@@ -233,13 +233,14 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     })
 
     await step('the iPad moves the house, which every view shares', async () => {
-      // Nothing is held since the board opened, so the Pencil takes hold of the house.
+      // Nothing is held since the board opened: tap selects the house, then dragging moves it.
       await expect(ipad.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute(
         'aria-pressed',
         'false',
       )
       const box = (await shape(ipad, 'house').boundingBox())!
-      await pen_drag(ipad, { x: box.x + 2, y: box.y + box.height / 2 }, { x: 60, y: 40 })
+      await pen_drag(ipad, { x: box.x + 2, y: box.y + box.height / 2 }, { x: 0, y: 0 })
+      await pen_drag(ipad, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, { x: 60, y: 40 })
 
       // Moved, and settled: the board holds the same place twice in a row.
       let last = house!.x

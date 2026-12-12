@@ -35,6 +35,36 @@ const tray = (page: Page) => page.getByRole('group', { name: 'Comments', exact: 
 const send = (page: Page) => page.getByRole('button', { name: 'Send comments' })
 const tap_pen = (page: Page, at: { x: number; y: number }) => stroke(page, at, { x: 0, y: 0 })
 
+// Hold briefly before dragging to box-select (a bare drag pans the board when no tool is held).
+async function box_select(
+  ipad: Page,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+) {
+  const cdp = await ipad.context().newCDPSession(ipad)
+
+  try {
+    const send_pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number) =>
+      cdp.send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        button: 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        pointerType: 'pen',
+        force: 0.5,
+        clickCount: 1,
+      })
+    await send_pen('mousePressed', from.x, from.y)
+    await ipad.waitForTimeout(450)
+    await send_pen('mouseMoved', (from.x + to.x) / 2, (from.y + to.y) / 2)
+    await send_pen('mouseMoved', to.x, to.y)
+    await send_pen('mouseReleased', to.x, to.y)
+  } finally {
+    await cdp.detach()
+  }
+}
+
 // Two strokes, then the pen put down so the Pencil selects.
 async function two_strokes(ipad: Page) {
   await stroke(ipad, first, { x: 30, y: 12 })
@@ -170,7 +200,7 @@ test('a comment is removed, markers renumber, and a lost Mac holds the Send', as
 
     // Both strokes together are a third set of shapes, with a comment of its own.
     await ipad.keyboard.press('Escape')
-    await stroke(ipad, { x: 250, y: 250 }, { x: 125, y: 105 })
+    await box_select(ipad, { x: 250, y: 250 }, { x: 625, y: 565 })
     await add(ipad).tap()
     await box_field(ipad).fill('Align these')
     await box_field(ipad).press('Enter')
@@ -286,29 +316,7 @@ test('comments keep apart on shared shapes, across two pages, and while the canv
 }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await two_strokes(ipad)
-    // Hold briefly before dragging to box-select both strokes (bare drag pans when idle).
-    const cdp = await ipad.context().newCDPSession(ipad)
-
-    try {
-      const send_pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number) =>
-        cdp.send('Input.dispatchMouseEvent', {
-          type,
-          x,
-          y,
-          button: 'left',
-          buttons: type === 'mouseReleased' ? 0 : 1,
-          pointerType: 'pen',
-          force: 0.5,
-          clickCount: 1,
-        })
-      await send_pen('mousePressed', 250, 250)
-      await ipad.waitForTimeout(450)
-      await send_pen('mouseMoved', 450, 400)
-      await send_pen('mouseMoved', 625, 565)
-      await send_pen('mouseReleased', 625, 565)
-    } finally {
-      await cdp.detach()
-    }
+    await box_select(ipad, { x: 250, y: 250 }, { x: 625, y: 565 })
 
     await add(ipad).tap()
     await box_field(ipad).fill('Both')
