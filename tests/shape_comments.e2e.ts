@@ -501,7 +501,7 @@ test.describe('lasso voice annotate', () => {
         await expect(lasso).toHaveAttribute('data-listening', 'true')
         await expect(rail.locator('.strip__talk')).toHaveCount(0)
 
-        // Circle the upper shape without touching it (pure winding wrap), then speak.
+        // Circle the upper shape without touching it (pure winding wrap), then speak and pause.
         const cx = first.x + 45
         const cy = first.y + 18
         const ring = Array.from({ length: 28 }, (_, i) => {
@@ -509,18 +509,22 @@ test.describe('lasso voice annotate', () => {
           return { x: cx + Math.cos(a) * 85, y: cy + Math.sin(a) * 75 }
         })
         await pen_path(ipad, ring)
-        await say(ipad, 1800)
+        await say(ipad, true)
+        await ipad.waitForTimeout(1200)
+        await say(ipad, false)
         await expect(marker(ipad, 1)).toBeVisible({ timeout: 20_000 })
         await expect(marker(ipad, 1)).toHaveAccessibleName(/^Comment 1: phrase 1 heard/)
         await expect(ipad.locator('.board')).toHaveAttribute('data-chat', 'false')
 
-        // Brush from lower shape to upper shape, then speak phrase 2.
+        // Brush from lower shape to upper shape, then speak phrase 2 and pause.
         await pen_path(ipad, [
           { x: second.x + 45, y: second.y - 18 },
           { x: 430, y: 410 },
           { x: first.x + 45, y: first.y + 18 },
         ])
-        await say(ipad, 1800)
+        await say(ipad, true)
+        await ipad.waitForTimeout(1200)
+        await say(ipad, false)
         await expect(marker(ipad, 2)).toBeVisible({ timeout: 20_000 })
         await expect(marker(ipad, 2)).toHaveAccessibleName(/^Comment 2: phrase 2 heard/)
 
