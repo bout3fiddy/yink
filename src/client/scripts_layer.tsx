@@ -21,7 +21,7 @@ import {
 import type { BoardScripts, ScriptState, Standing } from './board_scripts'
 import { finger_uses_board } from './finger'
 import { pencil_quiet_ms } from './block_scroll'
-import { markers_place, type Point } from './comment_drafts'
+import { markers_place, type Point } from './markers_place'
 import { contacts_listen } from './contacts'
 import { contact_free, drags_listen } from './script_drags'
 import { icon_run, icon_stop } from './icons'

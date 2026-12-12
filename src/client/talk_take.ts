@@ -11,7 +11,8 @@
 // nothing drawn is tied. The take ends on Stop, when the page is left or hidden, when the
 // recorder fails, or when the board cannot be reached: what was said until then is kept, and
 // waits in the chat to be sent. A few stopped takes wait there together, and another may be
-// recorded while they do.
+// recorded while they do. The lasso records takes too, and what it circles stands for what is
+// drawn (`lasso.ts`).
 //
 // A drawing tapped while the take runs is given what is said from then on (`aim`): its shapes
 // are each phrase's from the phrase's start, as if drawn again, until another drawing or the
@@ -56,7 +57,7 @@ import {
 } from './voice_record'
 
 export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
-export type TalkMode = 'sketch' | 'annotate'
+export type TalkMode = 'sketch' | 'lasso'
 
 // What was drawn for a phrase, as it is sent: its shapes in order, and when each was drawn.
 type Drawn = { readonly ids: readonly string[]; readonly drawn_ms: readonly DrawnMs[] }
@@ -69,7 +70,6 @@ export type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
 export type TakeShown = {
   readonly phase: Signal<TalkPhase>
   readonly mode?: Signal<TalkMode>
-  readonly hidden_phrases?: Signal<ReadonlySet<number>>
   readonly said: Signal<readonly Said[]>
   readonly pending: Signal<readonly string[]>
   readonly clock: Signal<{ readonly seconds: number; readonly level: number }>
@@ -173,7 +173,6 @@ export class TalkTake implements TakeShown {
   readonly ability = voice_ability()
   readonly phase = atom<TalkPhase>('talk phase', 'idle')
   readonly mode = atom<TalkMode>('talk mode', 'sketch')
-  readonly hidden_phrases = atom<ReadonlySet<number>>('talk hidden phrases', new Set())
   readonly clock = atom('talk clock', { seconds: 0, level: 0 })
 
   // The take being recorded: its phrases so far and the shapes of the one being said.
@@ -192,7 +191,6 @@ export class TalkTake implements TakeShown {
   private run: Run | null = null
   private opening: Gather | null = null
   private readonly watching = new Set<string>()
-  private readonly settling = new Set<string>()
   private timer = 0
 
   constructor(readonly session: string) {}
@@ -203,11 +201,8 @@ export class TalkTake implements TakeShown {
   }
 
   // Whether a press would start a take: none is running, and there is room to hold another.
-  startable(mode: TalkMode = 'sketch'): boolean {
-    return (
-      this.phase.get() === 'idle' &&
-      (mode === 'annotate' || this.held.get().length < takes_held_max)
-    )
+  startable(): boolean {
+    return this.phase.get() === 'idle' && this.held.get().length < takes_held_max
   }
 
   // The press is coming down on a control that starts a take: the microphone is asked for
@@ -225,7 +220,7 @@ export class TalkTake implements TakeShown {
   start(editor: Editor, mode: TalkMode = 'sketch'): void {
     if (this.phase.get() !== 'idle') return
 
-    if (!this.startable(mode)) {
+    if (!this.startable()) {
       this.trouble.set(`${takes_held_max} takes are waiting in the chat. Send them first.`)
       return
     }
@@ -244,7 +239,6 @@ export class TalkTake implements TakeShown {
     const gather = this.gather(editor, mode)
     this.opening = gather
     this.mode.set(mode)
-    this.hidden_phrases.set(new Set())
     this.said.set([])
     this.pending.set([])
     this.aimed.set([])
@@ -282,20 +276,19 @@ export class TalkTake implements TakeShown {
     this.opening = null
     gather.unlisten()
     this.mode.set('sketch')
-    this.hidden_phrases.set(new Set())
     this.pending.set([])
     this.aimed.set([])
     this.phase.set('idle')
   }
 
   // Notes the shapes made or changed on the page from the press on, while the take is
-  // starting or running: paused, what is drawn is tied to nothing. Annotate takes gather
-  // shapes only from ephemeral strokes (`aim`), never from permanent document ink.
+  // starting or running: paused, what is drawn is tied to nothing. The lasso's takes gather
+  // shapes only from what it circles (`aim`): it draws nothing.
   private gather(editor: Editor, mode: TalkMode): Gather {
     const page = editor.getCurrentPageId()
     const shapes = new Map<string, DrawnMs>()
 
-    if (mode === 'annotate') return { page, shapes, unlisten: () => {}, drew_ms: 0 }
+    if (mode === 'lasso') return { page, shapes, unlisten: () => {}, drew_ms: 0 }
     const on_page = (record: TLRecord) =>
       record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
     const gone = (id: string) => editor.store.get(id as TLShape['id']) === undefined
@@ -459,7 +452,7 @@ export class TalkTake implements TakeShown {
     run.carried.clear()
     this.aimed.set(capped)
 
-    if (run.mode === 'annotate' && capped.length > 0) run.gather.drew_ms = performance.now()
+    if (run.mode === 'lasso' && capped.length > 0) run.gather.drew_ms = performance.now()
 
     if (this.phase.get() === 'running') return this.carry(run)
 
@@ -504,8 +497,8 @@ export class TalkTake implements TakeShown {
       return this.segment_start(run)
     }
 
-    const active_stroke = editor.isIn('draw.drawing') || editor.isIn('comment_lasso.stroking')
-    const hand_rest = run.mode === 'annotate' && run.shapes.size > 0 ? rested : drawn
+    const active_stroke = editor.isIn('draw.drawing') || editor.isIn('lasso.stroking')
+    const hand_rest = run.mode === 'lasso' && run.shapes.size > 0 ? rested : drawn
     const cut = phrase_cut(levels, levels_per_second, active_stroke ? 0 : hand_rest)
 
     if (cut === 'go') {
@@ -541,7 +534,7 @@ export class TalkTake implements TakeShown {
 
       run.carried.clear()
 
-      if (run.mode === 'annotate') this.aimed.set([])
+      if (run.mode === 'lasso') this.aimed.set([])
 
       this.pending.set(drawn_of(run.shapes).ids)
       run.window_start_ms = end_ms
@@ -626,10 +619,7 @@ export class TalkTake implements TakeShown {
       run.queued -= 1
 
       // The board has the take from its first piece: its words are read from then on.
-      const shown =
-        this.run === run ||
-        this.settling.has(run.id) ||
-        this.held.get().some((held) => held.id === run.id)
+      const shown = this.run === run || this.held.get().some((held) => held.id === run.id)
 
       if (refusal === null && shown && !this.watching.has(run.id)) void this.watch(run.id)
 
@@ -699,14 +689,13 @@ export class TalkTake implements TakeShown {
     run.live_since_ms = null
     const start_ms = run.window_start_ms
     const drawn = { n: run.n, start_ms, end_ms: length_ms, ...drawn_of(run.shapes) }
-    const tail = run.mode === 'sketch' && drawn.ids.length > 0 ? drawn : null
+    const tail = drawn.ids.length > 0 ? drawn : null
     assert(length_ms >= start_ms, 'a take is as long as its phrases')
 
     const said = tail === null ? this.said.get() : [...this.said.get(), tail]
     run.release()
     this.phase.set('idle')
     this.mode.set('sketch')
-    this.hidden_phrases.set(new Set())
     this.now.set(null)
     this.said.set([])
     this.pending.set([])
@@ -715,34 +704,10 @@ export class TalkTake implements TakeShown {
 
     if (said.length === 0) return this.forget([run.id])
 
-    if (run.mode === 'annotate') {
-      this.settling.add(run.id)
-      run.ending = { length_ms, tail: null }
-      return this.finish(run)
-    }
-
     assert(this.held.get().length < takes_held_max, 'a take starts only with room to hold it')
     run.ending = { length_ms, tail }
     this.finish(run)
     this.held.set([...this.held.get(), { id: run.id, length_ms, said }])
-  }
-
-  // Hides a committed annotate phrase from live threads as its comment marker appears.
-  annotate_hide(n: number): void {
-    const prev = this.hidden_phrases.get()
-
-    if (prev.has(n)) return
-
-    const next = new Set(prev)
-    next.add(n)
-    this.hidden_phrases.set(next)
-  }
-
-  // Discards a finished temporary annotate take once all its phrases have settled into comments.
-  annotate_done(id: string): void {
-    this.settling.delete(id)
-    this.forget([id])
-    void take_post(this.session, { take: id, discard: true })
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final
@@ -794,7 +759,6 @@ export class TalkTake implements TakeShown {
     this.stop()
     microphone_unprime()
     this.watching.clear()
-    this.settling.clear()
   }
 
   // Reads a take from the board as its words come, for as long as this page shows it and

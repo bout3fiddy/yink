@@ -1,12 +1,12 @@
-// The drawing tools, down the left edge under the hand that is not holding the Pencil: pen and
-// eraser, undo and redo, and at the foot Fit and Paste, and nothing else. Paste is always there:
-// the board cannot see the clipboard without asking. The pen and the eraser are one choice:
-// pressing one lets go of the other, and pressing the one already held puts both down, leaving
-// the pointer, which selects and moves shapes. Both tools edit the shared drawing.
+// The drawing tools, down the left edge under the hand that is not holding the Pencil: pen,
+// eraser and lasso, undo and redo, and at the foot Fit and Paste, and nothing else. Paste is
+// always there: the board cannot see the clipboard without asking. The pen, the eraser and the
+// lasso are one choice: pressing one lets go of the others, and pressing the one already held
+// puts it down, leaving the pointer, which selects and moves shapes. The lasso draws nothing.
 //
 // Held, the pen also listens: talk while sketching (`talk_board.tsx`). Its own cell grows
 // downward in place and nothing is added beside it. The board's menu starts it too, for hands
-// and keys that cannot hold.
+// and keys that cannot hold. Pressed, the lasso listens at once (`lasso.ts`).
 
 import { useContext, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, useEditor, useValue, type Editor } from 'tldraw'
@@ -20,7 +20,7 @@ import {
   icon_redo,
   icon_undo,
 } from './icons'
-import { comment_lasso_tool } from './comment_lasso'
+import { lasso_tool } from './lasso'
 import { camera_fit } from './surface_fit'
 import { use_press_hold } from './press_hold'
 import { TalkBoard, TalkRunning } from './talk_board'
@@ -32,14 +32,14 @@ export const pen_ink = 'black'
 // The tool held when neither the pen nor the eraser is: tldraw's pointer.
 export const pointer_tool = 'select'
 
-type HeldTool = 'draw' | 'eraser' | typeof comment_lasso_tool
+type HeldTool = 'draw' | 'eraser' | typeof lasso_tool
 
 // What pressing a tool does: take it up, or put it down if it is already held. Pure, so the
 // strip's whole rule can be checked without a canvas.
 export function tool_after_press(current: string, pressed: HeldTool): string {
   assert(
-    pressed === 'draw' || pressed === 'eraser' || pressed === comment_lasso_tool,
-    'only the pen, eraser, and comment lasso are held',
+    pressed === 'draw' || pressed === 'eraser' || pressed === lasso_tool,
+    'only the pen, eraser, and lasso are held',
   )
   const next = current === pressed ? pointer_tool : pressed
   assert(next !== current || current === pointer_tool, 'a press always changes the tool')
@@ -71,23 +71,17 @@ function use_strip_state(editor: Editor, take: TalkTake | null) {
   const redo = useValue('redo', () => editor.getCanRedo(), [editor])
   const empty = useValue('empty', () => editor.getCurrentPageShapeIds().size === 0, [editor])
   const listening = useValue(
-    'annotate listening',
-    () => take !== null && take.mode.get() === 'annotate' && take.phase.get() !== 'idle',
+    'lasso listening',
+    () => take !== null && take.mode.get() === 'lasso' && take.phase.get() !== 'idle',
     [take],
   )
   return { tool, undo, redo, empty, listening }
 }
 
 // `paste` puts the clipboard's picture on the canvas; without it, as for a guest, who brings no
-// pictures to the owner's computer, there is no Paste. `annotate` toggles the ephemeral comment
-// lasso (only on the owner's drawing board, placed under Eraser and above Undo).
-export function ToolStrip({
-  paste,
-  annotate,
-}: {
-  paste?: () => Promise<void>
-  annotate?: () => void
-}) {
+// pictures to the owner's computer, there is no Paste. `lasso` takes the lasso up or puts it
+// down (only on the owner's drawing board, placed under Eraser and above Undo).
+export function ToolStrip({ paste, lasso }: { paste?: () => Promise<void>; lasso?: () => void }) {
   const editor = useEditor()
   const take = useContext(TalkBoard)?.take ?? null
   const { tool, undo, redo, empty, listening } = use_strip_state(editor, take)
@@ -118,12 +112,12 @@ export function ToolStrip({
         >
           {icon_eraser}
         </StripButton>
-        {annotate && (
+        {lasso && (
           <StripButton
-            label="Comment"
-            active={tool === comment_lasso_tool}
-            listening={tool === comment_lasso_tool && listening}
-            onPress={annotate}
+            label="Lasso"
+            active={tool === lasso_tool}
+            listening={tool === lasso_tool && listening}
+            onPress={lasso}
           >
             {icon_lasso}
           </StripButton>

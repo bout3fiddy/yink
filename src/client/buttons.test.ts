@@ -30,8 +30,6 @@ const apart = new Set([
   // A page's name, set as its title, pressed to rename it.
   'pages__rename',
   // Markers: they mark a place on the canvas, not an action.
-  'comments__marker',
-  'comments__add',
   'agent-marks__marker',
   'scripts__marker',
   // Over the drawing, in a white frame of their own.

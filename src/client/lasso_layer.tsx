@@ -1,16 +1,14 @@
-// Visual overlay and voice bridge for the ephemeral comment lasso: renders the live green
-// stroke, fading lifted trails, and evergreen outline glow over matched shapes, and commits
-// settled annotate phrases straight into `CommentStore`.
+// What the lasso shows: its live green stroke, the trails it leaves fading, and an evergreen
+// outline over the shapes it would pick. Nothing here is written to the drawing.
 
-import './comment_lasso.css'
+import './lasso.css'
 import { useEffect } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
-import { comment_lasso_attach, type CommentLasso } from './comment_lasso'
-import type { CommentStore } from './comment_store'
+import { lasso_attach, type Lasso } from './lasso'
 import { outline_path, outlines_of, polyline_path } from './talk_shapes'
 import type { TalkTake } from './talk_take'
 
-function layer_read(editor: Editor, lasso: CommentLasso) {
+function layer_read(editor: Editor, lasso: Lasso) {
   const active = lasso.active.get()
   const trails = lasso.trails.get()
   const preview = lasso.preview.get()
@@ -29,25 +27,12 @@ function layer_read(editor: Editor, lasso: CommentLasso) {
   }
 }
 
-type LayerProps = {
-  lasso: CommentLasso
-  comments: CommentStore
-  take: TalkTake
-  notice_show: (text: string) => void
-}
-
-export function CommentLassoLayer({ lasso, comments, take, notice_show }: LayerProps) {
+export function LassoLayer({ lasso, take }: { lasso: Lasso; take: TalkTake }) {
   const editor = useEditor()
   useEffect(() => {
     lasso.bind_take(take)
-    return comment_lasso_attach(editor, lasso)
+    return lasso_attach(editor, lasso)
   }, [editor, lasso, take])
-
-  const now_id = useValue('lasso take now', () => take.now.get(), [take])
-  const views = useValue('lasso take views', () => take.views.get(), [take])
-  useEffect(() => {
-    lasso.sync_voice(editor, take, comments, notice_show)
-  }, [editor, lasso, take, comments, notice_show, now_id, views])
 
   const shown = useValue('lasso overlay', () => layer_read(editor, lasso), [editor, lasso])
 

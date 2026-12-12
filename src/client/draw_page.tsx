@@ -3,7 +3,7 @@ import { BoardPages, page_opening_install } from './board_pages_view'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
@@ -14,11 +14,8 @@ import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
-import { CommentLasso, CommentLassoTool } from './comment_lasso'
-import { CommentLassoLayer } from './comment_lasso_layer'
-import { CommentStore } from './comment_store'
-import { comments_parse } from '../shared/shape_comments'
-import { ShapeComments } from './shape_comments'
+import { Lasso, LassoTool } from './lasso'
+import { LassoLayer } from './lasso_layer'
 import { use_linked } from './use_linked'
 import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
@@ -64,7 +61,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   use_follow_page(session, editor)
   const chat = { session, linked, online, editor, viewing: chat_open }
   const [notice, notice_show] = use_notice()
-  const { views, log, comments, lasso, marks, scripts } = use_draw_stores(session)
+  const { views, log, lasso, marks, scripts } = use_draw_stores(session)
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
@@ -82,7 +79,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const paste = async () => {
     if (editor) await picture_paste(editor, session, notice_show)
   }
-  const annotate = () => {
+  const lasso_press = () => {
     if (editor) lasso.toggle(editor)
   }
   return (
@@ -93,14 +90,12 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           editor={editor}
           mount={mount}
           paste={paste}
-          annotate={annotate}
-          comments={comments}
+          lasso_press={lasso_press}
           lasso={lasso}
           take={take}
           marks={marks}
           scripts={scripts}
           views={views}
-          notice_show={notice_show}
         />
         {editor && (
           <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
@@ -109,7 +104,6 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
         {logging && <UndoLogPanel log={log} />}
         <DrawChat
           chat={chat}
-          comments={comments}
           marks={marks}
           title={title}
           setOpen={chat_open_set}
@@ -124,36 +118,21 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   )
 }
 
-const draw_tools = [...pencil_tools, CommentLassoTool]
+const draw_tools = [...pencil_tools, LassoTool]
 
 function DrawSurface(props: {
   store: Parameters<typeof Surface>[0]['store']
   editor: Editor | null
   mount: Parameters<typeof Surface>[0]['onMount']
   paste: () => Promise<void>
-  annotate: () => void
-  comments: CommentStore
-  lasso: CommentLasso
+  lasso_press: () => void
+  lasso: Lasso
   take: TalkTake
   marks: AgentMarks
   scripts: BoardScripts
   views: NativeViewChoice
-  notice_show: (text: string) => void
 }) {
-  const {
-    store,
-    editor,
-    mount,
-    paste,
-    annotate,
-    comments,
-    lasso,
-    take,
-    marks,
-    scripts,
-    views,
-    notice_show,
-  } = props
+  const { store, editor, mount, paste, lasso_press, lasso, take, marks, scripts, views } = props
   return (
     <Surface
       store={store}
@@ -162,16 +141,8 @@ function DrawSurface(props: {
       visibility={scripts.visibility}
       tools={draw_tools}
     >
-      {editor && <ToolStrip paste={paste} annotate={annotate} />}
-      {editor && <ShapeComments store={comments} lasso={lasso} />}
-      {editor && (
-        <CommentLassoLayer
-          lasso={lasso}
-          comments={comments}
-          take={take}
-          notice_show={notice_show}
-        />
-      )}
+      {editor && <ToolStrip paste={paste} lasso={lasso_press} />}
+      {editor && <LassoLayer lasso={lasso} take={take} />}
       {editor && <TalkMarks take={take} />}
       {editor && <TalkThreads take={take} />}
       <TalkStrip take={take} />
@@ -186,13 +157,11 @@ function DrawSurface(props: {
 function use_draw_stores(session: string) {
   const views = useMemo(() => new NativeViewChoice(), [session])
   const log = useMemo(() => new UndoLog(), [session])
-  const comments = useMemo(() => new CommentStore(session), [session])
-  useEffect(() => () => comments.dispose(), [comments])
-  const lasso = useMemo(() => new CommentLasso(), [session])
+  const lasso = useMemo(() => new Lasso(), [session])
   useEffect(() => () => lasso.dispose(), [lasso])
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'draw', views), [session, views])
-  return { views, log, comments, lasso, marks, scripts }
+  return { views, log, lasso, marks, scripts }
 }
 
 // What the chat and the canvas are told of this board, the same until one of these changes.
@@ -227,52 +196,8 @@ function use_talk_take(
   return take
 }
 
-type Talk = ReturnType<typeof use_board_chat>
-
-// The chat sends the canvas's comments, as its one durable request, and says what it holds
-// of a send begun before a reload.
-function use_comment_port(comments: CommentStore, talk: Talk) {
-  const { composer, composer_props, chat } = talk
-  const latest = useRef(composer)
-  latest.current = composer
-  const reason = !composer_props.online
-    ? 'Lost the computer'
-    : !composer_props.linked || chat.denied
-      ? 'No agent linked'
-      : composer.busy || composer.pending !== null
-        ? 'Sending the last message'
-        : chat.items === null || !composer.readable
-          ? 'Opening the chat'
-          : null
-  useEffect(() => {
-    comments.port.set({ reason, send: (...send) => latest.current.aside(...send) })
-    return () => {
-      comments.port.set(null)
-    }
-  }, [comments, reason])
-  // Comments sent again from the chat and refused there come back to the canvas.
-  const { returned, returned_set } = composer
-  useEffect(() => {
-    if (returned === null) return
-
-    const back = comments_parse(returned.send.text ?? '')
-
-    if (back !== null) comments.restore(back, returned.message)
-
-    returned_set(null)
-  }, [comments, returned, returned_set])
-  const pending = composer.pending?.request_id ?? null
-  useEffect(() => {
-    if (composer.busy) return
-
-    const held = chat.items?.flatMap((item) => item.request_id ?? []) ?? null
-    comments.reconcile(pending, held)
-  }, [comments, pending, chat.items, composer.busy])
-}
-
 function DrawChat({
   chat,
-  comments,
   marks,
   title,
   setOpen,
@@ -281,7 +206,6 @@ function DrawChat({
   onOpenCanvas,
 }: {
   chat: Parameters<typeof use_board_chat>[0]
-  comments: CommentStore
   marks: AgentMarks
   title: string
   setOpen: (open: boolean) => void
@@ -290,7 +214,6 @@ function DrawChat({
   onOpenCanvas: (page?: string) => void
 }) {
   const talk = use_board_chat(chat)
-  use_comment_port(comments, talk)
   useEffect(
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],

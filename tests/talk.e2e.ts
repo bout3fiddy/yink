@@ -770,6 +770,90 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
   })
 })
 
+// A path drawn with the Pencil, point by point: the lasso's stroke.
+async function pen_path(ipad: Page, points: readonly { x: number; y: number }[]) {
+  const cdp = await ipad.context().newCDPSession(ipad)
+
+  try {
+    for (const [index, pt] of points.entries()) {
+      const last = index === points.length - 1
+      const type = index === 0 ? 'mousePressed' : last ? 'mouseReleased' : 'mouseMoved'
+      await cdp.send('Input.dispatchMouseEvent', {
+        type,
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        buttons: last ? 0 : 1,
+        pointerType: 'pen',
+        force: 0.5,
+        clickCount: 1,
+      })
+    }
+  } finally {
+    await cdp.detach()
+  }
+}
+
+// Pressed, the lasso listens as the pen's hold does, and what it circles is given what is said.
+// The person found their words in the chat, pressed Send, and nothing went: the take was kept
+// for comments pinned on the canvas, sent only from a plate of their own. Now Send sends it.
+test('the lasso’s take waits in the chat, and Send sends it with what was circled', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad }) => {
+    const heard = listener(root, file)
+
+    try {
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      const lasso = rail.getByRole('button', { name: 'Lasso', exact: true })
+      const chat = ipad.getByRole('complementary', { name: 'Chat' })
+      const rows = chat.getByRole('group', { name: 'Talking while sketching' }).locator('li')
+      const before = await shape_ids(ipad)
+      await stroke(ipad, { x: 200, y: 200 }, { x: 30, y: 12 })
+      const [upper] = (await shape_ids(ipad)).filter((id) => !before.includes(id))
+      await stroke(ipad, { x: 200, y: 440 }, { x: 30, y: -12 })
+      const drawn = await shape_ids(ipad)
+      expect(drawn).toHaveLength(before.length + 2)
+      await pen_of(rail).click()
+      await ipad.waitForTimeout(3000)
+      await chat_open(ipad)
+
+      await lasso.click()
+      await microphone_wake(ipad)
+      await expect(lasso).toHaveAttribute('aria-pressed', 'true')
+      await expect(lasso).toHaveAttribute('data-listening', 'true')
+
+      // Circled without being touched, the upper stroke is given what is said next. The lasso
+      // draws nothing and moves nothing.
+      const ring = Array.from({ length: 28 }, (_, i) => {
+        const a = (i / 27) * Math.PI * 2
+        return { x: 245 + Math.cos(a) * 75, y: 218 + Math.sin(a) * 55 }
+      })
+      await pen_path(ipad, ring)
+      await say(ipad, true)
+      await expect(rows.first()).toContainText('phrase 1 so far')
+      await say(ipad, false)
+      await expect(rows.first()).toHaveText(/^phrase 1 heard in \d+ bytes$/)
+      expect(await shape_ids(ipad)).toEqual(drawn)
+
+      // Send, with the lasso still listening, ends its take and sends it.
+      await send_button(ipad).click()
+      await expect(lasso).not.toHaveAttribute('data-listening')
+      await expect(chat.locator('.talk-draft')).toHaveCount(0)
+      const event = JSON.parse(String((await heard.lines.next()).value))
+      expect(event.text).toBe(`Talked while sketching: take ${event.take.id}`)
+      const tied = event.take.phrases.map(({ ids }: { ids: string[] }) => ids)
+      expect(tied).toEqual([[upper]])
+
+      await lasso.click()
+      await expect(lasso).toHaveAttribute('aria-pressed', 'false')
+    } finally {
+      await heard.stop()
+    }
+  })
+})
+
 test('the Mac shows the words said while sketching on the iPad, and only watches', async ({
   browser,
 }) => {

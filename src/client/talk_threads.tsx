@@ -137,11 +137,9 @@ function threads_read(editor: Editor, take: TakeShown, chat_open: boolean): Plac
   if (take.phase.get() === 'idle') return []
 
   const said = take.said.get()
-  const hidden = take.hidden_phrases?.get()
-  const visible_said = hidden?.size ? said.filter((item) => !hidden.has(item.n)) : said
   const phrases = talk_phrases(said, take.view_now())
   const now_n = said.length + 1
-  const threads = threads_of([...visible_said, { n: now_n, ids: take.pending.get() }]).sort(
+  const threads = threads_of([...said, { n: now_n, ids: take.pending.get() }]).sort(
     (a, b) => Number(b.ns.includes(now_n)) - Number(a.ns.includes(now_n)),
   )
   const seen = editor.getViewportPageBounds()
@@ -298,7 +296,7 @@ function aims_listen(
 
       if (
         (phase !== 'running' && phase !== 'paused') ||
-        take.mode?.get() === 'annotate' ||
+        take.mode?.get() === 'lasso' ||
         on_strip({ x, y })
       ) {
         return

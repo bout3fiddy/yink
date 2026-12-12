@@ -76,7 +76,7 @@ export const icon_eraser = drawn([
   'M14 4.5l5.5 5.5-8.5 8.5H6.5L4.5 16.5z',
   'M9 9.5l5.5 5.5M11 18.5h8.5',
 ])
-// Ephemeral comment lasso: an evenly dashed ring, no dot.
+// The lasso: an evenly dashed ring, no dot.
 export const icon_lasso = (
   <svg
     width={icon_size_px}
