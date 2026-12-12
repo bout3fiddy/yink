@@ -8,7 +8,7 @@ image: https://yink.app/media/link-preview.png
 
 > Some ideas don't fit in a text box. Yink is a shared whiteboard where you and your AI think together: sketch, circle and talk out loud on a tablet or phone, and your agent answers right on the board.
 
-This is all of https://yink.app in Markdown, for agents and for anyone reading without a browser. The page itself is short: a 77 second film, the install line and a hello. What the film shows is written out here.
+This is all of https://yink.app in Markdown, for agents and for anyone reading without a browser. The page itself is short: a 76 second film, the install line and a hello. What the film shows is written out here.
 
 ## What it is
 
@@ -69,5 +69,5 @@ Questions, bugs, a board you drew? On X: [@fiddyresearch](https://x.com/fiddyres
 
 - [Docs](https://yink.app/docs/): install, the command line, how it works
 - [Code on GitHub](https://github.com/bout3fiddy/yink)
-- [The film, 77 seconds](https://yink.app/media/film/promo.mp4)
+- [The film, 76 seconds](https://yink.app/media/film/promo.mp4)
 - [tldraw SDK](https://tldraw.dev)
