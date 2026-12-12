@@ -119,7 +119,8 @@ class Drags {
 
     const fresh = { woken: null, woken_ms: 0, begun: false, lifted: false }
     this.held = { contact, id, asleep, at: contact, ...fresh }
-    this.taken = isPenMode ? null : contact.id
+    const taken = !isPenMode || this.editor.getCurrentToolId() === 'select'
+    this.taken = taken ? contact.id : null
   }
 
   private keep = (event: PointerEvent) => {

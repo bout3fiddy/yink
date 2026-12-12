@@ -192,9 +192,10 @@ class BlockScroll {
     // A chosen block moves under a finger that is the pen, as what else is chosen does.
     if (block === null || chosen_under_finger(this.editor, block.id)) return
 
-    // Beside a Pencil the canvas already ignores a finger. Where it does not, the finger
-    // would pan or draw as well, so there the canvas is not told of this one.
-    const taken = !this.editor.getInstanceState().isPenMode
+    // Beside a Pencil while drawing, the canvas already ignores a finger. Otherwise the finger
+    // would pan or draw as well, so the canvas is not told of this one.
+    const taken =
+      !this.editor.getInstanceState().isPenMode || this.editor.getCurrentToolId() === 'select'
     const { pointerId: pointer, clientY: y, timeStamp: at_ms } = event
     this.drag = { pointer, block, taken, y, at_ms, speed_px_ms: 0 }
 

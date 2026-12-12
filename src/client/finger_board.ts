@@ -1,16 +1,16 @@
-// With nothing held, where a finger is the pen (`finger.ts`), one finger moves the board as two
-// do. Held still a moment first, it is the select tool's: a drag from a shape moves it, a drag
-// across the empty board chooses what it crosses, and a lift chooses what is under it. A tap on
-// the empty board lets go of what was chosen; a tap on a shape is the shape's own, for the
-// drawings' controls (`scripts_layer.tsx`). A press on what is chosen is the select tool's at
-// once, handles and all. The drawings' grips and scrolling blocks hear a finger first, on the
-// editor's container above the canvas, and keep it from here. A second finger makes it tldraw's
-// pinch, which hears touches and not these pointers.
+// With nothing held (`select`), one finger, an Apple Pencil, or a mouse/trackpad drags to move
+// the board with momentum glide — even starting over an unselected shape, so nothing is nudged
+// by accident. A tap on an unselected shape chooses it (with Pencil or mouse, or a finger on a
+// phone for non-scripted shapes), and a tap on empty paper lets go. A drag on what is already
+// chosen (or its handles) moves or resizes it natively, and holding still a moment hands off to
+// tldraw's select tool (marquee box or direct grab). Interactive drawings (`script_drags.ts`)
+// and scrolling blocks (`block_scroll.ts`) listen above the canvas and keep their own contacts.
+// Two fingers always pinch-zoom natively.
 
-import { getPointerInfo, setPointerCapture, type Editor } from 'tldraw'
+import { getPointerInfo, setPointerCapture, type Editor, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
+import { pencil_quiet_ms } from './block_scroll'
 import { tap_slop_px } from './contacts'
-import { finger_uses_board } from './finger'
 
 // Long enough to tell a hold from the start of a drag, short of the iPad's own long press.
 export const finger_hold_ms = 300
@@ -18,7 +18,7 @@ export const finger_hold_ms = 300
 // Room round what is chosen for its handles, which a finger meets from outside it.
 const handle_room_px = 24
 
-// A finger still this long before it lifts lets the board stop where it is.
+// A pointer still this long before it lifts lets the board stop where it is.
 const slide_rest_ms = 50
 
 type Point = { x: number; y: number }
@@ -35,6 +35,31 @@ type Press = {
   panning: boolean
 }
 
+function shape_scripted(editor: Editor, shape: TLShape): boolean {
+  const carries = ({ meta }: TLShape) => 'script' in meta
+  return carries(shape) || editor.findShapeAncestor(shape, carries) !== undefined
+}
+
+function shape_at_tap(editor: Editor, point: Point): TLShape | undefined {
+  const margin = editor.options.hitTestMargin / editor.getZoomLevel()
+  const direct = editor.getShapeAtPoint(point, {
+    margin,
+    renderingOnly: true,
+    hitInside: false,
+    hitLabels: true,
+  })
+
+  if (direct !== undefined) return direct
+
+  return editor.getShapeAtPoint(point, {
+    margin,
+    renderingOnly: true,
+    hitInside: true,
+    hitLabels: true,
+    filter: (shape) => shape.type !== 'draw' && shape.type !== 'frame',
+  })
+}
+
 export function finger_board_install(editor: Editor): () => void {
   const canvas = editor.getContainer().querySelector<HTMLElement>('.tl-canvas')
   assert(canvas !== null, 'The board mounts with its canvas.')
@@ -43,11 +68,12 @@ export function finger_board_install(editor: Editor): () => void {
 
 class FingerBoard {
   private press: Press | null = null
+  private pen_at_ms = Number.NEGATIVE_INFINITY
 
-  // Fingers kept from the canvas until each lifts: the one moving the board, and any beside it.
+  // Pointers kept from the canvas until each lifts: the one moving the board, and a second touch.
   private readonly kept = new Set<number>()
 
-  // The finger handed to the select tool, whose cancel the canvas would not pass on.
+  // A held pointer handed to the select tool, whose cancel the canvas would not pass on.
   private handed: number | null = null
 
   constructor(
@@ -72,13 +98,26 @@ class FingerBoard {
     }
   }
 
+  // On iPad (once a Pencil has been seen), only the Pencil selects; fingers only pan and run
+  // scripts. Elsewhere (phone touch or desktop mouse), every primary pointer can select too.
+  private can_select(pointer_type: string): boolean {
+    return pointer_type !== 'touch' || !this.editor.getInstanceState().isPenMode
+  }
+
   private down = (event: PointerEvent) => {
+    if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
+
     // A second finger beside a kept one: the two are the pinch's, and the board stops following.
     if (this.kept.size > 0) {
-      this.kept.add(event.pointerId)
+      if (event.pointerType === 'touch') {
+        this.kept.add(event.pointerId)
+        this.press_drop()
+        event.stopPropagation()
+        return
+      }
+
       this.press_drop()
-      event.stopPropagation()
-      return
+      this.kept.clear()
     }
 
     if (!this.mine(event)) return
@@ -91,23 +130,33 @@ class FingerBoard {
     const speed = { x: 0, y: 0 }
     const still = { timer: 0, panning: false }
     const press: Press = { pointer, down: event, from: at, camera, at, at_ms, speed, ...still }
-    press.timer = window.setTimeout(() => this.hand(press), finger_hold_ms)
+
+    if (this.can_select(event.pointerType)) {
+      press.timer = window.setTimeout(() => this.hand(press), finger_hold_ms)
+    }
+
     this.press = press
     this.kept.add(pointer)
 
-    // The finger's moves come to the canvas even once what it began on is gone from under it.
+    // The pointer's moves come to the canvas even once what it began on is gone from under it.
     setPointerCapture(this.canvas, event)
   }
 
-  // One finger, alone, on the board itself, away from what is chosen and from text being written.
+  // Primary pointer when all tools are off, clear of already-chosen shapes and their handles.
   private mine(event: PointerEvent): boolean {
     const editor = this.editor
 
-    if (event.pointerType !== 'touch' || !event.isPrimary || event.button !== 0) return false
+    if (!event.isPrimary || event.button !== 0) return false
 
-    if (!finger_uses_board(editor) || editor.getEditingShapeId() !== null) return false
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
+
+    if (editor.getCurrentToolId() !== 'select' || editor.getEditingShapeId() !== null) return false
 
     if (editor.inputs.getIsPinching()) return false
+
+    if (event.pointerType === 'touch' && event.timeStamp - this.pen_at_ms < pencil_quiet_ms) {
+      return false
+    }
 
     const chosen = editor.getSelectionPageBounds()
 
@@ -119,6 +168,8 @@ class FingerBoard {
   }
 
   private move = (event: PointerEvent) => {
+    if (event.pointerType === 'pen' && event.buttons !== 0) this.pen_at_ms = event.timeStamp
+
     if (!this.kept.has(event.pointerId)) return
 
     event.stopPropagation()
@@ -126,8 +177,7 @@ class FingerBoard {
 
     if (press === null || event.pointerId !== press.pointer) return
 
-    // A Pencil met the board: from now on a finger moves it only in pairs.
-    if (!finger_uses_board(this.editor)) return this.press_drop()
+    if (this.editor.getCurrentToolId() !== 'select') return this.press_drop()
 
     const at = { x: event.clientX, y: event.clientY }
     const elapsed_ms = Math.max(1, event.timeStamp - press.at_ms)
@@ -143,7 +193,12 @@ class FingerBoard {
     }
 
     window.clearTimeout(press.timer)
-    press.panning = true
+
+    if (!press.panning) {
+      press.panning = true
+      this.editor.setCursor({ type: 'grabbing', rotation: 0 })
+    }
+
     const { camera, from } = press
     const x = camera.x + (at.x - from.x) / camera.z
     const y = camera.y + (at.y - from.y) / camera.z
@@ -151,6 +206,8 @@ class FingerBoard {
   }
 
   private lift = (event: PointerEvent, up: boolean) => {
+    if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
+
     if (event.pointerId === this.handed) return this.handed_lift(event, up)
 
     if (!this.kept.delete(event.pointerId)) return
@@ -166,16 +223,25 @@ class FingerBoard {
 
     if (!press.panning) return this.tapped(press)
 
-    // The board glides on as a thrown one does, unless the finger stopped before it lifted.
-    const speed = Math.min(Math.hypot(press.speed.x, press.speed.y), 2)
-    const thrown = event.timeStamp - press.at_ms < slide_rest_ms && speed > 0.1
+    // Touch flicks glide on as a thrown board does; Pencil and mouse stop cleanly where lifted.
+    if (press.down.pointerType === 'touch') {
+      const speed = Math.min(Math.hypot(press.speed.x, press.speed.y), 2)
+      const thrown = event.timeStamp - press.at_ms < slide_rest_ms && speed > 0.1
 
-    if (thrown) this.editor.slideCamera({ speed, direction: { ...press.speed, z: 0 } })
+      if (thrown) this.editor.slideCamera({ speed, direction: { ...press.speed, z: 0 } })
+    }
   }
 
-  // Held still: from here the press is the select tool's, as a Pencil's is, from where it rests.
+  // Held still: from here the press is the select tool's, from where it rests.
   private hand(press: Press) {
-    if (this.press !== press || press.panning || !finger_uses_board(this.editor)) return
+    if (
+      this.press !== press ||
+      press.panning ||
+      this.editor.getCurrentToolId() !== 'select' ||
+      !this.can_select(press.down.pointerType)
+    ) {
+      return
+    }
 
     this.press = null
     this.kept.delete(press.pointer)
@@ -198,22 +264,41 @@ class FingerBoard {
     this.editor.dispatch({ type: 'pointer', target: 'canvas', name: 'pointer_up', ...info })
   }
 
-  // A tap on the empty board lets go of what was chosen.
+  // A tap on empty paper lets go of what was chosen; a tap on a shape chooses it (except a
+  // finger tap on iPad with Pencil, or a finger tap on a scripted drawing on a phone).
   private tapped(press: Press) {
     const editor = this.editor
-
-    if (editor.getSelectedShapeIds().length === 0) return
-
-    const margin = editor.options.hitTestMargin / editor.getZoomLevel()
     const point = editor.screenToPage(press.at)
+    const hit = shape_at_tap(editor, point)
 
-    if (editor.getShapeAtPoint(point, { margin, renderingOnly: true }) === undefined) {
-      editor.selectNone()
+    if (hit === undefined) {
+      if (editor.getSelectedShapeIds().length > 0) {
+        editor.run(
+          () => {
+            editor.selectNone()
+            editor.setHoveredShape(null)
+          },
+          { history: 'ignore' },
+        )
+      }
+
+      return
     }
+
+    if (!this.can_select(press.down.pointerType)) return
+
+    if (press.down.pointerType === 'touch' && shape_scripted(editor, hit)) return
+
+    const target = editor.getOutermostSelectableShape(hit)
+    editor.run(() => editor.select(target.id), { history: 'ignore' })
   }
 
   private press_drop() {
-    if (this.press !== null) window.clearTimeout(this.press.timer)
+    if (this.press !== null) {
+      window.clearTimeout(this.press.timer)
+
+      if (this.press.panning) this.editor.setCursor({ type: 'default', rotation: 0 })
+    }
 
     this.press = null
   }

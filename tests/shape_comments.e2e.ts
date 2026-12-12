@@ -286,7 +286,30 @@ test('comments keep apart on shared shapes, across two pages, and while the canv
 }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await two_strokes(ipad)
-    await stroke(ipad, { x: 250, y: 250 }, { x: 125, y: 105 })
+    // Hold briefly before dragging to box-select both strokes (bare drag pans when idle).
+    const cdp = await ipad.context().newCDPSession(ipad)
+
+    try {
+      const send_pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number) =>
+        cdp.send('Input.dispatchMouseEvent', {
+          type,
+          x,
+          y,
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          pointerType: 'pen',
+          force: 0.5,
+          clickCount: 1,
+        })
+      await send_pen('mousePressed', 250, 250)
+      await ipad.waitForTimeout(450)
+      await send_pen('mouseMoved', 450, 400)
+      await send_pen('mouseMoved', 625, 565)
+      await send_pen('mouseReleased', 625, 565)
+    } finally {
+      await cdp.detach()
+    }
+
     await add(ipad).tap()
     await box_field(ipad).fill('Both')
     await box_field(ipad).press('Enter')
