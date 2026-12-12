@@ -105,7 +105,7 @@ a { color: inherit }
 .easel video[hidden] { display: none }
 .easel__film:focus { outline: none }
 .easel__film:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px }
-.easel.playing .easel__loop, .easel.playing .easel__play, .easel.playing .easel__length { display: none }
+.easel.playing .easel__loop, .easel.playing .easel__play { display: none }
 .easel__edge { position: absolute; left: calc(-7 * var(--u)); top: calc(-7 * var(--u)); width: calc(100% + 14 * var(--u)); height: calc(100% + 14 * var(--u)); overflow: visible; pointer-events: none }
 .easel__edge path { fill: none; stroke: var(--ink); stroke-width: max(2px, calc(3.6 * var(--u))); stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
 .easel__play {
@@ -130,7 +130,6 @@ a { color: inherit }
 .easel__play:hover { transform: scale(1.08) rotate(-4deg) }
 .easel__play:active { transform: scale(.94); transition-duration: 120ms }
 .easel__play:focus-visible { outline: 3px solid var(--leaf); outline-offset: 4px }
-.easel__length { position: absolute; right: calc(28 * var(--u)); bottom: calc(28 * var(--u)); padding: 5px 11px; border-radius: 999px; background: #26231EC7; color: #FBFAF6; font: 700 13px/16px Figtree, system-ui, sans-serif; pointer-events: none }
 
 /* the cast: the fern sketches on the board and talks, the bird sings on its edge, the cat and the
    person love it; each one answers a tap in its own voice */
@@ -366,7 +365,6 @@ a { color: inherit }
   .easel { --x: 22; --y: 41; --w: 346; padding: calc(8 * var(--u)); border-radius: calc(10 * var(--u)) }
   .easel__edge path { stroke-width: max(2px, calc(2.8 * var(--u))) }
   .easel__play { width: max(48px, calc(52 * var(--u))); height: max(48px, calc(52 * var(--u))) }
-  .easel__length { right: calc(16 * var(--u)); bottom: calc(16 * var(--u)); padding: 3px 8px; font-size: 11px; line-height: 14px }
   .stand--wide { display: none }
   .stand--narrow { display: block }
   .cast--bird { --x: 233; --y: 7; --w: 47 }

@@ -15,15 +15,15 @@
 <p align="center">
   <a href="https://yink.app"><strong>Website</strong></a> ·
   <a href="https://yink.app/docs/"><strong>Docs</strong></a> ·
-  <a href="https://yink.app/media/film/promo.mp4"><strong>Watch the 76s film</strong></a>
+  <a href="https://yink.app/media/film/promo.mp4"><strong>Watch the film</strong></a>
 </p>
 
 <p align="center">
   <a href="https://yink.app/media/film/promo.mp4">
-    <img src="site/media/film/loop.webp" width="760" alt="Watch the 76-second Yink film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
+    <img src="site/media/film/loop.webp" width="760" alt="Watch the Yink film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
   </a>
   <br />
-  <sub><a href="https://yink.app/media/film/promo.mp4">▶ Watch the 76-second film (with sound)</a></sub>
+  <sub><a href="https://yink.app/media/film/promo.mp4">▶ Watch the film (with sound)</a></sub>
 </p>
 
 ```sh
