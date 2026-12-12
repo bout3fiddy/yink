@@ -8,6 +8,7 @@ import {
   ask_latest,
   asks_now,
   asks_squares,
+  asks_who,
   squares_scaled,
   boards_asks,
   day_words,
@@ -45,6 +46,15 @@ function ask(board: string, state: AskState, at_ms: number): Ask {
     chat: null,
   }
 }
+
+test('a project keeps same-named agents on different boards distinct', () => {
+  const first = ask(board_a, 'check', 50)
+  const second = ask(board_b, 'done', 40)
+  expect(asks_who([first, second, first])).toEqual([
+    { board: board_a, who: 'Fern' },
+    { board: board_b, who: 'Fern' },
+  ])
+})
 
 test('now holds the asks at work, and those to check with the ones needing attention first', () => {
   const asks = [

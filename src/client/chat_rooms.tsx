@@ -7,6 +7,7 @@
 
 import type { KeyboardEvent, ReactNode } from 'react'
 import { assert } from '../shared/assert'
+import { use_agent_status } from './agent_presence'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
 import { use_end_hold } from './chat_agents'
@@ -114,7 +115,8 @@ export function ChatSwitch(props: SwitchProps) {
   const others = rooms.filter((other) => other.lane !== room.lane && other.here !== null)
   const news = rooms.reduce((count, other) => count + (other === room ? 0 : other.unread), 0)
   const hold = use_end_hold(name, room.here === null ? undefined : props.end)
-  const away = connected === false ? ', not connected' : ''
+  const sleeping = use_agent_status(room.here) === 'sleeping'
+  const away = connected === false ? ', not connected' : sleeping ? ', sleeping' : ''
   const told = news > 0 ? `, ${news} new in other chats` : ''
   assert(others.length < rooms.length, 'the open chat is not among the others')
   return (
@@ -269,7 +271,8 @@ function RoomRow({ room, named, open, connected, working, when, choose }: RowPro
   const news = room.unread > 0 ? `${room.unread} new` : null
   const at = room.at_ms === null ? null : when(room.at_ms)
   const away = connected === false && room.here !== null ? ', not connected' : ''
-  const said = `${working ? ', working' : ''}${away}`
+  const sleeping = use_agent_status(room.here) === 'sleeping'
+  const said = sleeping ? ', sleeping' : `${working ? ', working' : ''}${away}`
   return (
     <Button
       kind="row"

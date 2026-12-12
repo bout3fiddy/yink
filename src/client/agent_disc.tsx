@@ -16,6 +16,7 @@ import { Feather } from '@phosphor-icons/react/dist/csr/Feather'
 import { Fish } from '@phosphor-icons/react/dist/csr/Fish'
 import { Ghost } from '@phosphor-icons/react/dist/csr/Ghost'
 import { Rabbit } from '@phosphor-icons/react/dist/csr/Rabbit'
+import { use_agent_status } from './agent_presence'
 import { agent_place } from './agent_color'
 
 // Handed out in the order agents join a board, as the colours are.
@@ -38,9 +39,10 @@ type DiscProps = { name: string | undefined; agents: readonly string[] }
 
 // Drawn inside an element tinted by `agent_tint`, whose colour it fills.
 export function AgentDisc({ name, agents }: DiscProps) {
+  const status = use_agent_status(name)
   const Creature = creatures[agent_place(name, agents) % creatures.length]!
   return (
-    <span className="chat__disc" aria-hidden="true">
+    <span className="chat__disc" aria-hidden="true" data-agent-status={status}>
       <Creature weight="fill" focusable="false" />
     </span>
   )

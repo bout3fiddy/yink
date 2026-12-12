@@ -5,7 +5,7 @@
 import { origin_own } from './http_origin'
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
-import { initial_member } from '../shared/board_member'
+import { initial_member, type BoardMember } from '../shared/board_member'
 import { board_news, type BoardNews } from '../shared/board_news'
 import { project_id_pattern } from '../shared/board_project'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
@@ -24,6 +24,8 @@ export function sessions_list_response(registry: BoardRegistry): Response {
   const sessions = registry.list()
   assert(registry.open_count() <= sessions.length, 'open boards appear in the list')
   assert(sessions.length <= board_sessions_count_max, 'sessions are bounded')
+  const working = boards_working(registry)
+  const presence = boards_listening(registry, working)
   return json_no_store({
     sessions,
 
@@ -31,8 +33,9 @@ export function sessions_list_response(registry: BoardRegistry): Response {
     projects: registry.projects(),
     arranged: registry.loose_order(),
     news: boards_news(registry),
-    working: boards_working(registry),
-    listening: boards_listening(registry),
+    working,
+    listening: Object.keys(presence),
+    presence,
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })
@@ -85,15 +88,29 @@ function boards_working(registry: BoardRegistry): string[] {
 
 // The boards where an agent is there now, its listener connected, at work or waiting for words.
 // Each board the list says is at work is among them, as only an agent that is there works.
-function boards_listening(registry: BoardRegistry): string[] {
-  const listening = registry.list().flatMap(({ id }) => {
-    const there = registry.members(id).some((member) => registry.listening(id, member.id))
-    return there ? [id] : []
-  })
-  const working = boards_working(registry)
-  assert(new Set(listening).size === listening.length, 'a board is named once')
-  assert(working.every((id) => listening.includes(id)), 'an agent at work is there')
-  return listening
+function boards_listening(registry: BoardRegistry, working: string[]) {
+  const presence: Record<string, ReturnType<typeof listener_names>> = {}
+  for (const { id } of registry.list()) {
+    const names = listener_names(registry, id, registry.members(id))
+    if (names.listening.length > 0) presence[id] = names
+  }
+  assert(Object.keys(presence).length <= registry.list().length, 'each board is listed once')
+  assert(working.every((id) => presence[id]), 'an agent at work is there')
+  return presence
+}
+
+// The same names for the list of boards and for the chat's faster, held reads.
+export function listener_names(
+  registry: BoardRegistry,
+  session: string,
+  members: readonly BoardMember[] = registry.members(session).slice(0, agents_shown_max),
+) {
+  const here = members.filter((m) => registry.listening(session, m.id))
+  const listening = here.map((m) => m.label)
+  const sleeping = here.filter((m) => registry.sleeping(session, m.id)).map((m) => m.label)
+  assert(listening.length <= members.length, 'only a board’s own agents listen to it')
+  assert(sleeping.length <= listening.length, 'only connected agents can sleep')
+  return { listening, ...(sleeping.length > 0 && { sleeping }) }
 }
 
 // `{"name": "..."}` names the new board; `{}` or `{"name": null}` leaves it for a title.

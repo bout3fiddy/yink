@@ -32,10 +32,14 @@ test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation
 const told_ms = chat_wait_ms / 4
 
 // An agent's staying listener, connected until it is stopped. Nothing is sent to it here.
-function listener(root: string, binding: string) {
+function listener(root: string, binding: string, sleeping = false) {
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', binding, '--jsonl']
   const child = spawn(process.env.BUN ?? 'bun', args, {
-    env: { ...process.env, BOARD_DATA_DIR: root },
+    env: {
+      ...process.env,
+      BOARD_DATA_DIR: root,
+      ...(sleeping && { YINK_HOST_SLEEP: '1' }),
+    },
     stdio: ['ignore', 'ignore', 'inherit'],
   })
   const closed = once(child, 'close')
@@ -101,7 +105,7 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
 test('on a board with several agents, the list of chats says whose agent is connected', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, cli, session, ipad }) => {
+  await board_linked(browser, async ({ root, file, cli, session, ipad }) => {
     const second = path.join(root, 'second.json')
     const join = ['--session', session, '--label', 'Second', '--out', second]
     expect(cli('whiteboard-join', ...join).code).toBe('joined')
@@ -124,6 +128,20 @@ test('on a board with several agents, the list of chats says whose agent is conn
       await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, not connected. Chats')
       await expect(mark(ipad)).toHaveAttribute('data-present', 'true')
       await shot_checked(ipad, 'chats-one-there.png')
+
+      // A sleeper is still connected. The other agent keeps the board awake.
+      const asleep = listener(root, file, true)
+      try {
+        await expect(chat('Agent').locator('.chat__disc'))
+          .toHaveAttribute('data-agent-status', 'sleeping')
+        await expect(chat('Second').locator('.chat__disc'))
+          .toHaveAttribute('data-agent-status', 'awake')
+        await expect(mark(ipad)).not.toHaveAttribute('data-sleeping')
+        await expect(chat_pill(ipad)).toHaveAccessibleName('Agent, sleeping. Chats')
+        await shot_checked(ipad, 'chats-one-sleeping.png')
+      } finally {
+        await asleep()
+      }
     } finally {
       await leave()
     }

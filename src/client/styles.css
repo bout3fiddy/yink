@@ -33,6 +33,7 @@
   --sprout: #4f9a4a;
   --sprout-pale: #9dc08f;
   --amber: #d9a441;
+  --moon: radial-gradient(circle at 76% 24%, transparent 40%, var(--amber) 46%);
   /* Rosehip: a recording being made, and a press that cannot be undone. */
   --rose: #a8324a;
   /* An agent's own colour, where one is not given by name. */
@@ -697,6 +698,16 @@ button {
 
 .chat-toggle__button[aria-expanded='true'] .chat-toggle__presence[data-present='false']::after {
   background: transparent;
+}
+
+.chat-toggle__presence[data-sleeping] {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-toggle__button .chat-toggle__presence[data-sleeping]::after {
+  inset: 1.5px;
+  background: var(--moon);
 }
 
 /* The way back down, shown only by a phone's chat pulled up. */
@@ -2062,6 +2073,57 @@ button {
 .chat__disc svg {
   width: 16px;
   height: 16px;
+}
+
+/* The same mark on every live agent. Hold it above the next disc in a stack.
+   An earlier chat keeps its empty ring. */
+:is(.chat__disc, .home__disc)[data-agent-status],
+:is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc {
+  position: relative;
+}
+
+:is(.chat__disc, .home__disc)[data-agent-status]::after,
+:is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc::after {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--cut, var(--sheet));
+  border-radius: 50%;
+  content: '';
+}
+
+:is(.chat__disc, .home__disc)[data-agent-status='awake']::after {
+  background: var(--green);
+}
+
+:is(.chat__disc, .home__disc)[data-agent-status='sleeping']::after {
+  right: -5px;
+  bottom: -5px;
+  width: 15px;
+  height: 15px;
+  background: var(--moon), var(--cut, var(--sheet));
+}
+
+:is(.chat__switch-others, .chat__asked-pair, .work__discs) [data-agent-status]::after {
+  z-index: 1;
+}
+
+.home__disc[data-small][data-agent-status]::after,
+.chat__switch-others [data-agent-status]::after {
+  right: -5px;
+  bottom: -5px;
+  width: 13px;
+  height: 13px;
+  border-width: 1.5px;
+}
+
+/* Leave the comment number at the right, and the next creature in the tightly folded tray. */
+:is(.agent-marks__marker, .chat__tray-discs) [data-agent-status]::after {
+  right: auto;
+  left: -3px;
 }
 
 .chat__when {
@@ -3500,6 +3562,11 @@ button {
   border-radius: 50%;
   background: #5f9a45;
   pointer-events: none;
+}
+
+.rail__listening[data-sleeping] {
+  --dot: 13px;
+  background: var(--moon);
 }
 
 /* What waits on a board, in one place in every row: a stone, a ring, or the one in the other. */

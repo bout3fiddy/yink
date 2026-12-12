@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
+import { all_sleeping } from './agent_presence'
 import { listening_key } from '../shared/board_chat'
 import type { AgentMessage, AskedItem, ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_poll_interval_ms } from '../shared/constants'
@@ -76,6 +77,7 @@ export type Chat = {
   // The agents connected now. Read alongside the conversation, and told at once when one comes
   // or goes, since the board lets a held question go then.
   readonly listening: readonly string[]
+  readonly sleeping?: readonly string[]
   readonly answers_count: number
   readonly denied: boolean
 
@@ -150,7 +152,7 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
 
   // Whether the board answered with something new, so the next question follows at once.
   const read = async (gone: AbortSignal): Promise<boolean> => {
-    const here = shown === null ? undefined : listening_key(shown.listening)
+    const here = shown === null ? undefined : listening_key(shown.listening, shown.sleeping)
     const chat = window.document.hidden ? null : await ask(session, since, gone, here)
 
     if (stopped || chat === null) return false
@@ -222,7 +224,7 @@ const chat_poll_pause_ms = 50
 // asked again at once, so a coming or going just after it is not missed.
 function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | null {
   const agents = chat.agents ?? []
-  const { items, listening, answers_count } = chat
+  const { items, listening, sleeping, answers_count } = chat
   const startable = chat.startable ?? []
   const starting = chat.starting ?? null
   const crew = chat.crew ?? []
@@ -231,7 +233,7 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    const offer = { startable, starting, crew, members }
+    const offer = { startable, starting, crew, members, sleeping }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
@@ -240,11 +242,12 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   const same =
     names_same(shown.agents, agents) &&
     names_same(shown.listening, listening) &&
+    names_same(shown.sleeping ?? [], sleeping ?? []) &&
     names_same(shown.startable, startable) &&
     names_same(shown.crew, crew) &&
     JSON.stringify(shown.members) === JSON.stringify(members) &&
     shown.starting === starting
-  return same ? null : { ...shown, agents, listening, startable, starting, crew, members }
+  return same ? null : { ...shown, agents, listening, sleeping, startable, starting, crew, members }
 }
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
@@ -655,6 +658,7 @@ export function use_board_chat(props: BoardChatProps) {
     chat,
     joined,
     present,
+    sleeping: present === true && all_sleeping(chat),
     read_seq,
     reads,
     unread,

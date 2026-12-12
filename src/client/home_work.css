@@ -198,7 +198,12 @@
   font: var(--text-count);
 }
 
+.work__card[data-state='check'] .home__disc {
+  --cut: var(--moss);
+}
+
 .work__discs {
+  --cut: var(--vellum);
   display: flex;
   flex: none;
 }

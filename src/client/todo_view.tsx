@@ -158,7 +158,7 @@ function TodoRow(props: RowProps) {
         <span className="todo__body">
           <span className="todo__title">{item.title}</span>
           <span className="todo__meta">
-            <Disc who={item.who} small />
+            <Disc who={item.who} board={item.board} small />
             {show_project && project_name !== null && (
               <span className="todo__project">{project_name}</span>
             )}
@@ -212,7 +212,7 @@ function SuggestedRow(props: SuggestedRowProps) {
   return (
     <li className="todo__srow">
       <span className="todo__disc-slot">
-        <Disc who={item.who} />
+        <Disc who={item.who} board={item.board} />
       </span>
       <div className="todo__sbody">
         <Button

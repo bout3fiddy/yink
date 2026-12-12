@@ -135,6 +135,38 @@ function output_open(spool: string | null): { write: WriteLine; close: () => voi
   return { write: (line, done) => stdout.write(line, done), close: () => stdout.end() }
 }
 
+// Only a hosted listener has this pipe. Keep the latest byte across reconnects, and report
+// changes on the request socket so an old connection can never update its replacement.
+class HostSleep {
+  private sleeping = process.env.YINK_HOST_SLEEP === '1'
+  private socket: WebSocket | null = null
+
+  private read = (bytes: Buffer) => {
+    this.sleeping = bytes.at(-1) === '1'.charCodeAt(0)
+    this.tell()
+  }
+
+  connect(socket: WebSocket | null) {
+    this.socket = socket
+    socket?.addEventListener('open', () => this.tell(), { once: true })
+  }
+
+  private tell() {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(this.sleeping ? 'sleep' : 'awake')
+    }
+  }
+
+  constructor() {
+    process.stdin.on('data', this.read)
+  }
+
+  close() {
+    process.stdin.off('data', this.read)
+    process.stdin.pause()
+  }
+}
+
 async function listen(
   binding: Binding,
   session_stdin: boolean,
@@ -161,6 +193,8 @@ async function listen(
   }
 
   const { write } = output
+  const host = !session_stdin && process.env.YINK_HOST_SLEEP !== undefined
+  const sleep = host ? new HostSleep() : null
 
   for (const signal of signals) process.once(signal, stop)
 
@@ -172,7 +206,7 @@ async function listen(
       ? (program: string, cancel: AbortSignal) => hearer_staying(program, cancel, idle_ms)
       : hearer_each
     const hearer = hears === null ? null : open(hears.program, signal)
-    const dial = () => attempt_stream(binding, signal, write, hearer, hears?.stays === true)
+    const dial = () => attempt_stream(binding, signal, write, hearer, sleep, !!hears?.stays)
     const result = await listen_retry(signal, dial, undefined, undefined, gone_ms)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
@@ -183,6 +217,7 @@ async function listen(
 
     for (const signal of signals) process.off(signal, stop)
 
+    sleep?.close()
     output.close()
   }
 }
@@ -192,6 +227,7 @@ async function attempt_stream(
   signal: AbortSignal,
   write: WriteLine,
   hearer: Hearer | null,
+  sleep: HostSleep | null,
   // A transcriber that stays may be handed voice messages as they are recorded.
   staying = false,
 ) {
@@ -245,8 +281,11 @@ async function attempt_stream(
 
   try {
     const socket = new HostSocket(url, { headers })
+    // Older servers only understand 'next'. Sending a new frame would disconnect them.
+    if (reply.body.sleep === true) sleep?.connect(socket)
     return await stream_session(socket, binding, signal, write, ear, inline)
   } finally {
+    sleep?.connect(null)
     stop()
     signal.removeEventListener('abort', stop)
     await Promise.all([takes, early])

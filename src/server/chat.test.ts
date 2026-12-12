@@ -617,7 +617,19 @@ test('a held reader is told by name when an agent connects and when it goes', as
   const second = joined.member.id
   await told(() => registry.subscribe(session, () => {}, second))
   expect((await read('wait=1')).listening).toEqual(['Agent', 'Second'])
-  expect((await told(leave)).listening).toEqual(['Second'])
+  // Sleeping changes neither membership nor the chat. The held reader and Home both see it.
+  const sleep = (on: boolean) => registry.listener_sleep(session, 'initial', on)
+  const names = ['Agent', 'Second']
+  const sleeping = await told(() => sleep(true))
+  expect(sleeping).toMatchObject({ listening: names, sleeping: ['Agent'] })
+  const list = await sessions_list_response(registry).json()
+  expect(list.presence[session]).toEqual({ listening: names, sleeping: ['Agent'] })
+  expect((await told(() => sleep(false))).sleeping).toBeUndefined()
+  sleep(true)
+  const after = await told(leave)
+  expect(after.listening).toEqual(['Second'])
+  expect(after.sleeping).toBeUndefined()
+  expect(registry.sleeping(session, 'initial')).toBe(false)
 
   // One whose place on the board is taken away is gone with it.
   const revision = registry.membership_revision(key, session)

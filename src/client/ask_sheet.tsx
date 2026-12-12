@@ -6,7 +6,7 @@
 // and read again as it changes while it is open. Behind the `ask_reply` flag, the chat's own
 // composer stands at its foot, so the person answers the agent without going to the board.
 
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { ChatItem } from '../shared/board_chat'
 import { chat_of } from '../shared/board_news'
@@ -21,6 +21,7 @@ import { use_features } from './features_data'
 import { use_linked } from './use_linked'
 import { ask_item_read, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
+import { BoardAgents, Here } from './agent_presence'
 import { Disc } from './home_work'
 import { time_of } from './chat_pane'
 import { WorkDone } from './chat_work'
@@ -48,6 +49,15 @@ type Props = {
 }
 
 export function AskSheet(props: Props) {
+  const presence = useContext(BoardAgents)
+  return (
+    <Here.Provider value={props.ask ? presence[props.ask.board] : undefined}>
+      <AskPanel {...props} />
+    </Here.Provider>
+  )
+}
+
+function AskPanel(props: Props) {
   const { ask, asks, list, onOpen } = props
 
   // What was open stays on the sheet as it goes down.
@@ -220,7 +230,7 @@ function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: 
   const where = place_words(board, ask.page_name) || 'A board'
   return (
     <div className="ask-sheet__by">
-      <Disc who={ask.who} />
+      <Disc who={ask.who} board={ask.board} />
       <span>{ask.who === null ? where : `${ask.who} in ${where}`}</span>
       <Button kind="close" className="ask-sheet__close" aria-label="Close" onClick={onClose} />
     </div>

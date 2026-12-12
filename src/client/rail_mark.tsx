@@ -41,10 +41,11 @@ function use_plant(now: Plant | null): Plant | null {
 }
 
 // A board's row says too whether an agent is there, as its dot shows (`.rail__listening`).
-export function mark_words({ unread, working, listening = false }: WordsProps): string {
+export function mark_words({ unread, working, listening, sleeping }: WordsProps): string {
   const answers = `, ${unread} new ${unread === 1 ? 'answer' : 'answers'}`
-  const agent = working ? ', agent working' : listening ? ', agent listening' : ''
+  const connected = sleeping ? ', agent sleeping' : ', agent listening'
+  const agent = working ? ', agent working' : listening ? connected : ''
   return `${agent}${unread > 0 ? answers : ''}`
 }
 
-type WordsProps = MarkProps & { listening?: boolean }
+type WordsProps = MarkProps & { listening?: boolean; sleeping?: boolean }

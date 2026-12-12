@@ -19,6 +19,7 @@ import {
 } from './home_asks'
 import type { Place } from './home_place'
 import { StepWords } from './chat_message'
+import { use_agent_status } from './agent_presence'
 import { goes, who_color } from './home_rows'
 import { Fold } from './motion'
 import { icon_done, icon_row_opens, icon_tick } from './icons'
@@ -26,15 +27,21 @@ import './home_work.css'
 import { Button } from './button'
 
 // An agent's disc: its first letter on its colour. A request nobody has taken has none.
-export function Disc({ who, small }: { who: string | null; small?: boolean }) {
+type DiscProps = { who: string | null; board: string | null; small?: boolean }
+
+export function Disc({ who, board, small }: DiscProps) {
+  const status = use_agent_status(who, board)
   if (who === null) return null
 
   return (
     <span
       className="home__disc"
+      data-agent-status={status}
       data-small={small || undefined}
       style={{ background: who_color(who) }}
-      aria-hidden="true"
+      aria-hidden={status !== 'sleeping'}
+      role={status === 'sleeping' ? 'img' : undefined}
+      aria-label={status === 'sleeping' ? `${who}, sleeping` : undefined}
     >
       {who.slice(0, 1).toUpperCase()}
     </span>
@@ -43,13 +50,13 @@ export function Disc({ who, small }: { who: string | null; small?: boolean }) {
 
 // The agents who worked here, their discs overlapping, a few at most. With none, the place they
 // would take is kept, so the rows' columns stay in line.
-export function Discs({ names }: { names: readonly string[] }) {
+export function Discs({ names }: { names: readonly DiscProps[] }) {
   if (names.length === 0) return <span className="work__discs" aria-hidden="true" />
 
   return (
-    <span className="work__discs" aria-hidden="true">
-      {names.slice(0, 3).map((name) => (
-        <Disc key={name} who={name} />
+    <span className="work__discs">
+      {names.slice(0, 3).map(({ who, board }) => (
+        <Disc key={`${board} ${who}`} who={who} board={board} />
       ))}
     </span>
   )
@@ -72,7 +79,7 @@ export function AskCard({ ask, board, onOpen, onTick }: CardProps) {
         <span className="work__title">{ask.title}</span>
         {board !== null && (
           <span className="work__where">
-            <Disc who={ask.who} small />
+            <Disc who={ask.who} board={ask.board} small />
             <span>{board === undefined ? 'A board' : board_label(board)}</span>
             {ask.state === 'attention' && <b>{state_words.attention}</b>}
           </span>
@@ -134,7 +141,7 @@ export function AgentCard({ agent, board, onOpen }: AgentProps) {
     <li className="work__card" data-state="working">
       <button type="button" className="work__open" onClick={() => onOpen(agent)}>
         <span className="work__title work__agent">
-          <Disc who={agent.name} small />
+          <Disc who={agent.name} board={agent.board} small />
           <span>{agent.name}</span>
           <span className="work__agent-where">
             {board === undefined ? 'A board' : board_label(board)}

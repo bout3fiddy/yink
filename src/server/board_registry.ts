@@ -165,8 +165,11 @@ export class BoardRegistry {
   private readonly reconcile_needed = new Set<string>()
   private readonly listener_activity = new Map<string, number>()
   private registry_writes = 0
-  private readonly listeners = new Map<string, (detached: boolean) => void>()
-  private readonly listener_joined = new Map<string, number>()
+  private readonly listeners = new Map<string, {
+    notify: (detached: boolean) => void
+    since_ms: number
+    sleeping: boolean
+  }>()
 
   subscribe(session: string, notify: (detached: boolean) => void, member = 'initial') {
     assert(
@@ -179,16 +182,15 @@ export class BoardRegistry {
 
     if (this.listeners.has(id)) return null
 
-    this.listeners.set(id, notify)
-    this.listener_joined.set(id, this.now_ms())
+    const listener = { notify, since_ms: this.now_ms(), sleeping: false }
+    this.listeners.set(id, listener)
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     assert(this.listening(session, member), 'a subscriber is listening')
     this.listeners_told(session)
     return () => {
-      if (this.listeners.get(id) !== notify) return
+      if (this.listeners.get(id) !== listener) return
 
       this.listeners.delete(id)
-      this.listener_joined.delete(id)
       assert(!this.listening(session, member), 'one that left is not listening')
       this.listeners_told(session)
     }
@@ -207,16 +209,15 @@ export class BoardRegistry {
     // listener has no credit; a wake competes only after its private socket connects.
     const prefix = `${session}:`
 
-    for (const [lane, notify] of this.listeners) {
+    for (const [lane, { notify }] of this.listeners) {
       if (lane.startsWith(prefix)) notify(false)
     }
   }
 
   private detach(session: string, member = 'initial'): void {
     const id = `${session}:${member}`
-    const notify = this.listeners.get(id)
+    const notify = this.listeners.get(id)?.notify
     this.listeners.delete(id)
-    this.listener_joined.delete(id)
     notify?.(true)
     assert(!this.listeners.has(id), 'a displaced writer cannot subscribe during revocation')
 
@@ -370,8 +371,22 @@ export class BoardRegistry {
     return this.listeners.has(`${session}:${member}`)
   }
 
+  sleeping(session: string, member: string): boolean {
+    return this.listeners.get(`${session}:${member}`)?.sleeping ?? false
+  }
+
+  listener_sleep(session: string, member: string, sleeping: boolean): void {
+    const state = this.listeners.get(`${session}:${member}`)
+    assert(state !== undefined, 'only a connected listener reports sleep')
+
+    if (state.sleeping === sleeping) return
+
+    state.sleeping = sleeping
+    this.listeners_told(session)
+  }
+
   listener_since_ms(session: string, member: string): number {
-    const since = this.listener_joined.get(`${session}:${member}`) ?? 0
+    const since = this.listeners.get(`${session}:${member}`)?.since_ms ?? 0
     assert(Number.isSafeInteger(since) && since >= 0, 'listener join time is valid')
     assert(since === 0 || this.listening(session, member), 'join time matches live listener')
     return since

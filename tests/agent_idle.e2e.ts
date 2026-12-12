@@ -1,4 +1,4 @@
-// Invisible idle-agent lifecycle end-to-end: helpers start lazily and shed when idle; an idle
+// Idle-agent lifecycle end-to-end: helpers start lazily and shed when idle; an idle
 // agent stays awake while its board is open or while it owns a background child job; once quiet
 // and closed it hibernates its model process and wakes transparently with --resume on the next
 // message; a long-dormant agent outside the keep floor retires cleanly; and a host whose daemon
@@ -6,7 +6,7 @@
 //
 // Run: bun run build && bunx playwright test tests/agent_idle.e2e.ts
 
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -28,6 +28,18 @@ test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation
 
 const joined_ms = 20_000
 
+async function wake(page: Page) {
+  const badge = chat_pill(page).locator('.chat__disc')
+  const bubble = page.getByTestId('chat-presence')
+  await expect(chat_pill(page)).toHaveAccessibleName(/sleeping/)
+  await expect(bubble).toHaveAttribute('data-sleeping', 'true')
+  await expect(badge).toHaveAttribute('data-agent-status', 'sleeping')
+  await field(page).fill('resume?')
+  await send_button(page).click()
+  await expect(badge).toHaveAttribute('data-agent-status', 'awake')
+  await expect(bubble).not.toHaveAttribute('data-sleeping')
+}
+
 function count_procs(pattern: string): number {
   const out = spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' }).stdout
   return out
@@ -35,7 +47,7 @@ function count_procs(pattern: string): number {
     .filter((line) => line.includes(pattern) && !line.includes('ps -A')).length
 }
 
-test('helpers shed, thinker hibernates and resumes invisibly, and guards protect live work', async ({
+test('helpers shed, thinker shows sleep and resumes, and guards protect live work', async ({
   browser,
 }) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-idle-e2e-')))
@@ -97,6 +109,8 @@ test('helpers shed, thinker hibernates and resumes invisibly, and guards protect
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
 
+    const badge = chat_pill(page).locator('.chat__disc')
+    await expect(badge).toHaveAttribute('data-agent-status', 'awake')
     // 1. Lazy helpers: only the thinker is running after join (no desk or drawer spawned yet).
     expect(fake_procs()).toBe(1)
 
@@ -119,15 +133,24 @@ test('helpers shed, thinker hibernates and resumes invisibly, and guards protect
     expect(fake_procs()).toBe(1)
 
     // 3. Close the board tab -> thinker hibernates to 0 fake_claude procs while staying on board.
-    await page.goto('about:blank')
+    const project = command(root, 'project-create', '--name', 'Coast').project.id
+    command(root, 'session-move', '--session', session, '--project', project)
+    await page.goto(`http://127.0.0.1:${port}/draw`)
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
+    const discs = page.locator('.home__disc[data-agent-status="sleeping"]')
+    await expect(discs.first()).toHaveAccessibleName('Pip, sleeping')
+    await page.getByRole('button', { name: 'Fold Coast' }).click()
+    await expect(page.getByTestId('rail-listening')).toHaveAttribute('data-sleeping', 'true')
+    await page.goto(`http://127.0.0.1:${port}/draw?at=project-${project}`)
+    const row = page.locator('a.work__line')
+    await expect(row.locator(discs)).toBeVisible()
+    await expect(row).toHaveAccessibleName(/Pip, sleeping/)
 
-    // 4. Reopen board: agent is seamlessly present; sending a message wakes it with --resume.
+    // 4. Reopen board: sleeping but connected. Sending wakes it with --resume.
     await page.goto(board_url)
     await chat_open(page)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
-    await field(page).fill('resume?')
-    await send_button(page).click()
+    await wake(page)
     await expect(
       answers(page, `Resumed: ${session_id} (session ${session_id}).`),
     ).toBeVisible({ timeout: joined_ms })
@@ -337,8 +360,7 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
     await chat_open(page)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
     expect((await chat_pill(page).textContent()) ?? '').toBe(named)
-    await field(page).fill('resume?')
-    await send_button(page).click()
+    await wake(page)
     await expect(
       answers(page, `Resumed: ${session_id} (session ${session_id}).`),
     ).toBeVisible({ timeout: joined_ms })

@@ -78,6 +78,11 @@ export class RequestListener {
   next(peer: Peer, message: unknown): void {
     if (!this.unsubscribe) return
 
+    // The host can sleep or wake on either side of a delivery. This grants no credit.
+    if (message === 'sleep' || message === 'awake') {
+      return this.registry.listener_sleep(this.session, this.member.id, message === 'sleep')
+    }
+
     if (message !== 'next' || this.credit) return this.stop(peer, 1002)
 
     this.credit = true

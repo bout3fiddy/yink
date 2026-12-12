@@ -312,7 +312,7 @@ export function TodoDetailSheet(props: DetailProps) {
   }
   const lead = (
     <div className="ask-sheet__by">
-      <Disc who={one.who} />
+      <Disc who={one.who} board={one.board} />
       <span>{who_line}</span>
       <Button kind="close" className="ask-sheet__close" aria-label="Close" onClick={onClose} />
     </div>

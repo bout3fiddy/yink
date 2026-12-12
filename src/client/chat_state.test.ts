@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { listening_key } from '../shared/board_chat'
+import { all_sleeping, presence_valid } from './agent_presence'
 import { chat_reader } from './chat_state'
 
 type Ask = NonNullable<Parameters<typeof chat_reader>[3]>
@@ -55,10 +56,12 @@ test('who is connected is shown when only that changes, and asked again at once'
     const answers = [
       { ...chat, items: [], listening: [] },
       { ...chat, items: null, listening: ['Agent'] },
+      { ...chat, items: null, listening: ['Agent'], sleeping: ['Agent'] },
+      { ...chat, items: null, listening: ['Agent'] },
       { ...chat, items: null, listening: ['Agent'] },
     ]
     let asked = 0
-    const shown: (readonly string[])[] = []
+    const shown: string[] = []
     const heres: (string | undefined)[] = []
 
     // Then held, as a board holds a reader that has seen everything.
@@ -71,16 +74,31 @@ test('who is connected is shown when only that changes, and asked again at once'
 
       return new Promise((done) => gone.addEventListener('abort', () => done(null)))
     }) as Ask
-    const reader = chat_reader('0123456789abcdef', true, (chat) => shown.push(chat.listening), ask)
+    const reader = chat_reader('0123456789abcdef', true, (chat) => {
+      shown.push(all_sleeping(chat) ? 'sleep' : chat.listening.join())
+    }, ask)
     reader.run()
     await Bun.sleep(400)
 
     // The same names again are not news: the next question waits the plain interval.
-    expect(shown).toEqual([[], ['Agent']])
-    expect(asked).toBe(3)
+    expect(shown).toEqual(['', 'Agent', 'sleep', 'Agent'])
+    expect(asked).toBe(5)
 
     // Each question after the first says whom the reader shows connected.
-    expect(heres).toEqual([undefined, listening_key([]), listening_key(['Agent'])])
+    const awake = listening_key(['Agent'])
+    const asleep = listening_key(['Agent'], ['Agent'])
+    expect(asleep).not.toBe(awake)
+    expect(heres).toEqual([undefined, listening_key([]), awake, asleep, awake])
     reader.stop()
   })
+})
+
+test('a board sleeps only when every connected agent sleeps', () => {
+  const listening = ['A', 'B']
+  expect(all_sleeping({ listening: [] })).toBe(false)
+  expect(all_sleeping({ listening, sleeping: ['A'] })).toBe(false)
+  expect(all_sleeping({ listening, sleeping: listening })).toBe(true)
+  expect(presence_valid({ listening })).toBe(true)
+  expect(presence_valid({ listening, sleeping: ['C'] })).toBe(false)
+  expect(presence_valid({ listening, sleeping: ['A', 'A'] })).toBe(false)
 })

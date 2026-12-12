@@ -107,9 +107,13 @@ export function squares_scaled(counts: readonly number[], max: number): number[]
 }
 
 // Who worked on these asks, by name, the one who worked latest first.
-export function asks_who(asks: readonly Ask[]): string[] {
-  const names = asks.flatMap((ask) => (ask.who === null ? [] : [ask.who]))
-  return [...new Set(names)]
+export function asks_who(asks: readonly Ask[]) {
+  // Names belong to a board. Two agents called Pip can be awake and asleep independently.
+  const agents = new Map<string, { board: string; who: string }>()
+  for (const { board, who } of asks) {
+    if (who !== null) agents.set(`${board} ${who}`, { board, who })
+  }
+  return [...agents.values()]
 }
 
 export const done_count = (asks: readonly Ask[]) =>

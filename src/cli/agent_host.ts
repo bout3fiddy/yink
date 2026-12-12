@@ -634,6 +634,7 @@ class AgentHost {
     })
     this.claude = claude
     this.hibernated = false
+    this.listener?.stdin?.write('0')
     claude.exits((code) => {
       if (this.claude === claude) void this.claude_gone(code)
     })
@@ -1147,7 +1148,10 @@ class AgentHost {
     const argv = [cli_entry, 'whiteboard-listen', '--binding', this.binding_file, '--jsonl']
     const listener = spawn(process.execPath, [...argv, ...hearing], {
       stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, YINK_HOST_SLEEP: this.hibernated ? '1' : '0' },
     })
+    // The listener may be exiting. Its replacement starts with the current state.
+    listener.stdin.on('error', (error) => this.log(`listener pipe: ${error.message}`))
     const born_ms = Date.now()
     let said = ''
     this.listener = listener
@@ -1620,6 +1624,7 @@ class AgentHost {
     this.drawer_shed()
     this.claude = null
     this.hibernated = true
+    this.listener?.stdin?.write('1')
     this.log(`hibernating ${this.place.agent.name} (${this.resume_id})`)
     kill_group(stale.process.pid)
   }

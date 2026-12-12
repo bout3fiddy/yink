@@ -16,6 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { all_sleeping, BoardAgents, Here } from './agent_presence'
 import { createPortal } from 'react-dom'
 import { assert } from '../shared/assert'
 import {
@@ -130,7 +131,6 @@ export function SessionShell(props: ShellProps) {
   const inline = apart && !roomy
   const empty = sessions.list?.length === 0
   const shown = empty || docked || open || inline
-
   const strip = use_strip(active, shown, toggle)
   const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold)
   const { close, choose, go, place } = moves
@@ -161,7 +161,11 @@ export function SessionShell(props: ShellProps) {
       <BoardMenuContext.Provider value={menu_set}>
         <TitleSlotContext.Provider value={slot}>
           <RailSlotContext.Provider value={within_set}>
-            <div className="shell__board">{children}</div>
+            <BoardAgents.Provider value={sessions.presence}>
+              <Here.Provider value={active ? sessions.presence[active] : undefined}>
+                <div className="shell__board">{children}</div>
+              </Here.Provider>
+            </BoardAgents.Provider>
           </RailSlotContext.Provider>
         </TitleSlotContext.Provider>
       </BoardMenuContext.Provider>
@@ -961,6 +965,7 @@ function rail_row(
         unread={unread(session.id)}
         working={sessions.working.includes(session.id)}
         listening={sessions.listening.includes(session.id)}
+        sleeping={all_sleeping(sessions.presence[session.id])}
         menu={session.id === active ? menu : none}
         menu_open={row_menu.open(own)}
         onMenuOpen={(open) => row_menu.open_set(own, open)}
@@ -985,6 +990,7 @@ type ItemProps = {
 
   // An agent is there, at work or waiting for words.
   listening: boolean
+  sleeping: boolean
 
   // The board on screen's own actions, and whether the row's menu is open.
   menu: readonly BoardMenuItem[]
@@ -1039,7 +1045,13 @@ function RailItem(props: ItemProps) {
         onRemove={onRemoved}
         onError={() => problem_set('Not deleted. Try again.')}
       >
-        {listening && <span className="rail__listening" data-testid="rail-listening" />}
+        {listening && (
+          <span
+            className="rail__listening"
+            data-testid="rail-listening"
+            data-sleeping={props.sleeping || undefined}
+          />
+        )}
         <BoardLink {...props} link={link} />
         <RailMark unread={unread} working={working} />
       </BoardActions>
@@ -1081,7 +1093,9 @@ function BoardLink(props: LinkProps) {
       {session.name === null && session.id !== board_default_id && (
         <span className="rail__meta">{created_text(session.created_at_ms)}</span>
       )}
-      <span className="visually-hidden">{mark_words({ unread, working, listening })}</span>
+      <span className="visually-hidden">
+        {mark_words({ unread, working, listening, sleeping: props.sleeping })}
+      </span>
     </a>
   )
 }

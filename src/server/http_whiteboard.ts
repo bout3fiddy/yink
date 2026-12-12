@@ -57,7 +57,7 @@ import type { BoardWake } from './board_wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
-import { json_no_store } from './http_sessions'
+import { json_no_store, listener_names } from './http_sessions'
 import { authorized } from './whiteboard_keys'
 import { attach_route, type PrepareBinding } from './http_attach'
 import { native_edit_route, native_revert_route, native_scene_route } from './http_native'
@@ -385,7 +385,7 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   // A binding check proves identity without polling or opening the event journal.
   if (action === 'binding' && request.method === 'GET') {
-    return json_no_store({ session, owner, protocol: whiteboard_protocol })
+    return json_no_store({ session, owner, protocol: whiteboard_protocol, sleep: true })
   }
 
   const posted = posted_routes.get(action)
@@ -1114,7 +1114,10 @@ async function chat_held(
   if (events.chat().changes_count !== Number(since)) return read()
 
   // A reader that shows other agents connected than are is behind too.
-  if (here !== null && here !== listening_key(listening_names(registry, session))) return read()
+  if (here !== null) {
+    const { listening, sleeping } = listener_names(registry, session)
+    if (here !== listening_key(listening, sleeping)) return read()
+  }
 
   await new Promise<void>((resolve) => {
     // Whichever comes first ends the wait and lets go of the other two.
@@ -1158,7 +1161,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const members = crew.map(read)
   const agents = members.map((member) => member.label)
   assert(members.every((member, at) => member.id === crew[at]!.id), 'each agent is read as itself')
-  const listening = listening_names(registry, session)
+  const presence = listener_names(registry, session)
   // What agents asked one another is kept apart: it is shown in the asker's conversation, and
   // is never one of the person's requests.
   const shown = events.filter((event) => event.asked === undefined)
@@ -1167,13 +1170,13 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const items = unchanged ? null : shown.map((event) =>
     chat_item(event, read, lookup.board.native.answer_page(event)),
   )
-  assert(listening.length <= agents.length, 'only the board’s own agents listen to it')
+  assert(presence.listening.length <= agents.length, 'only members listen')
   const chat: ChatResponse = {
     session,
     changes_count,
     answers_count,
     items,
-    listening,
+    ...presence,
     ...(agents.length > 1 && { agents }),
     ...(agents.length > 0 && { crew: agents }),
     ...(members.length > 0 && { members }),
@@ -1192,14 +1195,6 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
   assert(lookup.board.session === session, 'a chat is read from its own board only')
   assert(items === null || items.length === shown.length, 'every request is shown once')
   return json_no_store({ protocol: whiteboard_protocol, ...chat })
-}
-
-// The names of the board's agents that are listening now, in the order they joined.
-function listening_names(registry: BoardRegistry, session: string): string[] {
-  const members = registry.members(session).slice(0, agents_shown_max)
-  const names = members.filter((m) => registry.listening(session, m.id)).map((m) => m.label)
-  assert(names.length <= members.length, 'only the board’s own agents listen to it')
-  return names
 }
 
 async function say_route(

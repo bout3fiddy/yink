@@ -5,7 +5,7 @@
 
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
-import { agents_shown_max } from '../shared/addressed'
+import { agent_names_valid, presence_valid } from './agent_presence'
 import { member_label_valid, member_valid } from '../shared/board_member'
 import { thinkers_checked, type Thinkers } from '../shared/agent_models'
 import {
@@ -819,20 +819,15 @@ function chat_checked(value: unknown, session: string): ChatResponse | null {
   )
     return null
 
-  const names = (list: unknown): list is readonly string[] =>
-    Array.isArray(list) && list.length <= agents_shown_max && list.every(member_label_valid)
-  const { agents, listening } = chat
+  if (!presence_valid(value)) return null
 
-  if (agents !== undefined && !names(agents)) return null
-
-  // Only the board's own agents listen to it.
-  if (!names(listening) || !listening.every((name) => (agents ?? listening).includes(name))) {
-    return null
-  }
+  const agents = chat.agents
+  if (agents !== undefined && !agent_names_valid(agents)) return null
+  if (agents && !value.listening.every((name) => agents.includes(name))) return null
 
   if (offer_checked(chat) === null) return null
 
-  if (chat.crew !== undefined && !names(chat.crew)) return null
+  if (chat.crew !== undefined && !agent_names_valid(chat.crew)) return null
 
   // The crew as the board knows it: the same agents, in the same order, each whole.
   const members = chat.members ?? []

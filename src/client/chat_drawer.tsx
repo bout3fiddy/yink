@@ -79,14 +79,15 @@ type ButtonProps = {
 
   // Whether an agent is connected, or null until the board has said.
   present: boolean | null
+  sleeping?: boolean
   onToggle: () => void
 }
 
-// Whether an agent is there is a mark on the bubble, whether the chat is open or not: a filled
-// dot while one is connected, an empty ring once none is. On an upright phone the button is its
+// Whether an agent is there is a mark on the bubble, whether the chat is open or not: a moon
+// if all sleep, a dot if any is awake, a ring if none is connected. On a phone it is the
 // bubble alone, the word kept for its name, and the count of answers sits on the bubble; with
 // the chat pulled up over the whole screen, it shows the way back down instead (`styles.css`).
-export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
+export function ChatButton({ open, unread, present, sleeping, onToggle }: ButtonProps) {
   return (
     <div className="chat-toggle">
       <button
@@ -103,6 +104,7 @@ export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
               className="chat-toggle__presence"
               data-testid="chat-presence"
               data-present={present}
+              data-sleeping={sleeping || undefined}
               aria-hidden="true"
             />
           )}
@@ -113,7 +115,7 @@ export function ChatButton({ open, unread, present, onToggle }: ButtonProps) {
         <span className="chat-toggle__label">Chat</span>
         {present !== null && (
           <span className="visually-hidden">
-            , {present ? 'agent connected' : 'no agent connected'}
+            , {sleeping ? 'agent sleeping' : present ? 'agent connected' : 'no agent connected'}
           </span>
         )}
         {unread > 0 && (

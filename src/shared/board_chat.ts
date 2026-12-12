@@ -141,7 +141,13 @@ export type AskedItem = {
   readonly to_chat?: string
 }
 
-export type ChatResponse = {
+// A sleeping agent is still listening. Sleep is live state, never part of a saved answer.
+export type AgentPresence = {
+  readonly listening: readonly string[]
+  readonly sleeping?: readonly string[]
+}
+
+export type ChatResponse = AgentPresence & {
   readonly session: string
   readonly changes_count: number
   readonly answers_count: number
@@ -153,10 +159,6 @@ export type ChatResponse = {
 
   // The agents' names, when a board has more than one to choose between.
   readonly agents?: readonly string[]
-
-  // The names of the agents connected now, listening for what is sent: none when every agent
-  // has gone, though their answers stay and what is sent waits for one.
-  readonly listening: readonly string[]
 
   // The agents the person can start on this board, set up on the Mac, and the one starting.
   readonly startable?: readonly string[]
@@ -176,11 +178,14 @@ export type ChatResponse = {
 // lists that share a key only leave a reader as late as a plain wait would.
 export const listening_key_pattern = /^[0-9a-f]{8}$/
 
-export function listening_key(names: readonly string[]): string {
+export function listening_key(names: readonly string[], sleeping: readonly string[] = []): string {
+  assert(sleeping.every((name) => names.includes(name)), 'sleeping agents still listen')
   assert(names.every((name) => !name.includes('\n')), 'no name holds the break that joins them')
   let hash = 0x811c9dc5
 
-  for (const char of names.join('\n')) {
+  // An empty name separates the lists. With none asleep keep the old key.
+  const both = sleeping.length === 0 ? names : [...names, '', ...sleeping]
+  for (const char of both.join('\n')) {
     hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0
   }
 

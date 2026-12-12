@@ -13,6 +13,7 @@
 import { MediaSent } from './chat_media'
 import { Wave } from './chat_voice'
 import { agent_tint } from './agent_color'
+import { Here } from './agent_presence'
 import { AgentDisc } from './agent_disc'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
@@ -103,6 +104,14 @@ export const time_of = (ms: number) => time_format.format(ms)
 const day_of = (ms: number) => day_format.format(ms)
 
 export function ChatPane(props: ChatProps) {
+  return (
+    <Here.Provider value={props.present ? props.chat : undefined}>
+      <Conversation {...props} />
+    </Here.Provider>
+  )
+}
+
+function Conversation(props: ChatProps) {
   const { chat, composer, lane } = props
   const items = chat.items ?? []
   const { messages, asked } = chat

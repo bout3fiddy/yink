@@ -184,26 +184,7 @@
   height: 20px;
 }
 
-/* Whether a chat's agent is connected, on the pill and in the list alike: a dot by its
-   creature, evergreen while it is. One that is not keeps an empty ring there, and its creature
-   fades. The dot is cut from what lies behind it; the small discs of other chats carry none. */
-:is(.chat__switch, .chat__room)[data-present] > .chat__disc {
-  position: relative;
-}
-
-:is(.chat__switch, .chat__room)[data-present] > .chat__disc::after {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--cut);
-  border-radius: 50%;
-  background: var(--green);
-  content: '';
-}
-
+/* Only the switch and chat list show a disconnected agent with an empty ring. */
 :is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc {
   background: color-mix(in srgb, var(--agent) 40%, var(--cut));
 }
