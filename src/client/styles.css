@@ -74,6 +74,9 @@
   --radius: calc(12px * var(--turn));
   --radius-inner: 999px;
   --edge: 16px;
+  /* Room between a box and the words that sit under it: never less, so a note does not hug
+     its field. tests/layout_faults.ts finds any screen where words stand closer than 6px. */
+  --space-under: 12px;
   --rail-width: 288px;
   --drawer-width: 440px;
   /* The chat's column, and the width of an answer within it: about 66 characters of body

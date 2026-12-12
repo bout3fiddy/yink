@@ -124,7 +124,7 @@ textarea.settings__field {
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  margin: 6px 0 0;
+  margin: var(--space-under) 0 0;
   color: var(--lead);
   font: var(--text-small);
 }
@@ -137,7 +137,7 @@ textarea.settings__field {
 
 .settings__refusal,
 .settings__pair-said {
-  margin: 10px 0 0;
+  margin: var(--space-under) 0 0;
   color: var(--lead);
   font: var(--text-small);
 }

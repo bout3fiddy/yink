@@ -132,6 +132,47 @@ export async function layout_faults(page: Page, scope = 'main, .bottom-sheet, .c
       }
     }
 
+    // Words under or over a box keep room from it: the person found "Guests see you as" 4px
+    // under the name field on 2026-12-13. The lines of text are measured, not their elements.
+    const text_apart_px = 6
+
+    for (const root of roots) {
+      const boxes: Element[] = []
+      const gather = (node: Element) => {
+        for (const child of node.children) {
+          if (floats(child) || !seen(child)) continue
+
+          if (drawn(child)) boxes.push(child)
+
+          gather(child)
+        }
+      }
+      gather(root)
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const owner = node.parentElement
+        if (owner === null || (node.textContent ?? '').trim() === '' || !seen(owner)) continue
+
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const t = range.getBoundingClientRect()
+
+        for (const box of boxes) {
+          if (box.contains(owner) || owner.contains(box) || floats(owner)) continue
+
+          const b = box.getBoundingClientRect()
+          const across = Math.min(t.right, b.right) - Math.max(t.left, b.left)
+          const gap = Math.max(t.top - b.bottom, b.top - t.bottom)
+
+          if (across > 0 && gap >= -0.5 && gap < text_apart_px)
+            faults.push(
+              `${name(owner)} is ${gap.toFixed(1)}px from ${name(box)}, under ${text_apart_px}px`,
+            )
+        }
+      }
+    }
+
     return faults
   }, scope)
 }
