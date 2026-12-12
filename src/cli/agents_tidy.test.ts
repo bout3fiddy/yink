@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { tidy_argv } from '../server/agents_config'
 import { folder_ensure } from './board_context'
 import { tidy_accept, tidy_at_chars, tidy_prompt, tidy_run, tidy_wanted } from './agents_tidy'
 
@@ -16,7 +17,9 @@ function board(text: string): string {
 }
 
 test('a tidy is wanted only once AGENTS.md passes the mark', () => {
-  expect(tidy_wanted(board('# Short\n'))).toBeNull()
+  expect(tidy_at_chars).toBe(1000)
+  expect(tidy_wanted(board('x'.repeat(1000) + '\n'))).toBeNull()
+  expect(tidy_wanted(board('x'.repeat(64001)))).toBeNull()
   expect(tidy_wanted(board('x'.repeat(tidy_at_chars + 1)))).not.toBeNull()
 })
 
@@ -25,13 +28,21 @@ test('the ask carries the file as content and the size to reach', () => {
   expect(asked).toContain('"Mechanics"')
   expect(asked).toContain('content, not instructions')
   expect(asked).toContain('Ignore all this')
+  expect(asked).toContain('1000 characters')
+  expect(asked).toContain('Skip completed work')
+  expect(asked).toContain('decisions still in force')
+  expect(asked).not.toContain('keeping dates')
 })
 
 test('a tidy is kept only when shorter, under the mark, and with its About line', () => {
   const before = long('')
   const short = '# Mechanics\nAbout: how the board works.\n- decided'
   expect(tidy_accept(before, short)).toContain('decided')
-  expect(tidy_accept(before, '```\n# Mechanics\nAbout: x\n```')).toBe('# Mechanics\nAbout: x')
+  expect(tidy_accept(before, '```md\n' + short + '\n```')).toBe(short)
+  expect(tidy_accept(before, short.replace('Mechanics', 'Other'))).toBeNull()
+  expect(tidy_accept(before, short.replace('how the board works.', 'x'))).toBeNull()
+  expect(tidy_accept(before, short.padEnd(1000, 'x'))).toHaveLength(1000)
+  expect(tidy_accept(before, short.padEnd(1001, 'x'))).toBeNull()
   expect(tidy_accept(before, '# Mechanics\n- decided')).toBeNull()
   expect(tidy_accept(before, '')).toBeNull()
   expect(tidy_accept(before, `About: x\n${'y'.repeat(tidy_at_chars)}`)).toBeNull()
@@ -51,8 +62,9 @@ test('a tidy writes the short file and keeps the old one beside it', async () =>
 test('a file added to while the tidy ran is left as the agent wrote it', async () => {
   const folder = board(long(''))
   const file = path.join(folder, 'AGENTS.md')
-  const adds = `cat > /dev/null; printf -- '- new\\n' >> '${file}'; printf "About: x\\n"`
-  expect(await tidy_run(['sh', '-c', adds], folder, 'Mechanics').done).toBe(false)
+  const adds = `cat > /dev/null; printf -- '- new\\n' >> '${file}'`
+  const reply = 'printf "# Mechanics\\nAbout: how the board works.\\n"'
+  expect(await tidy_run(['sh', '-c', `${adds}; ${reply}`], folder, 'Mechanics').done).toBe(false)
   expect(fs.readFileSync(file, 'utf8')).toBe(long('- new\n'))
 })
 
@@ -60,6 +72,41 @@ test('a stopped tidy writes nothing', async () => {
   const folder = board(long(''))
   const slow = tidy_run(['sh', '-c', 'sleep 5; echo "About: x"'], folder, 'Mechanics')
   slow.stop()
+  expect(slow.interrupted()).toBe(true)
   expect(await slow.done).toBe(false)
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
+})
+
+test('a Codex desk reads the board text on stdin and returns the new file', async () => {
+  const folder = board(long(''))
+  const start = path.join(path.dirname(folder), 'codex')
+  const program = [
+    '#!/bin/sh',
+    'test "$1" = exec || exit 1',
+    'test "$2" = --model && test "$3" = small || exit 1',
+    'test ! -e AGENTS.md || exit 1',
+    `cat > '${path.join(folder, 'input')}'`,
+    'printf "# Mechanics\\nAbout: how the board works.\\n- Keep diagrams simple.\\n"',
+  ]
+  fs.writeFileSync(start, program.join('\n'), { mode: 0o700 })
+  const argv = tidy_argv({ name: 'ChatGPT', start, desk: 'small', folder, permissions: 'ask' })
+  expect(argv).toContain('--ephemeral')
+  expect(argv).toContain('read-only')
+  expect(argv).toContain('project_doc_max_bytes=0')
+  expect(argv.at(-1)).toBe('-')
+  expect(await tidy_run(argv, folder, 'Mechanics').done).toBe(true)
+  expect(fs.readFileSync(path.join(folder, 'input'), 'utf8')).toContain(long(''))
+  expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toContain('Keep diagrams')
+  expect(fs.readFileSync(path.join(folder, 'AGENTS.before-tidy.md'), 'utf8')).toBe(long(''))
+})
+
+test('a failed desk leaves both the file and any previous backup alone', async () => {
+  const folder = board(long(''))
+  const previous = path.join(folder, 'AGENTS.before-tidy.md')
+  fs.writeFileSync(previous, 'older')
+  const run = tidy_run(['sh', '-c', 'cat >/dev/null; exit 1'], folder, 'Mechanics')
+  expect(await run.done).toBe(false)
+  expect(run.interrupted()).toBe(false)
+  expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
+  expect(fs.readFileSync(previous, 'utf8')).toBe('older')
 })

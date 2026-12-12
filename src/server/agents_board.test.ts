@@ -23,6 +23,7 @@ import {
   desk_argv,
   drawer_argv,
   note_argv,
+  tidy_argv,
   type AgentConfig,
 } from './agents_config'
 import { claude_listed } from './agent_models'
@@ -458,6 +459,7 @@ test("an agent may use its board's folder beside its own; desk notes run without
   expect(added).toEqual(['/b/Mechanics (acc4ecca1f00000c)', '/b/parts'])
   expect(argv.at(-2)).toBe('--append-system-prompt')
   const notes = note_argv(claude!)
+  expect(tidy_argv(claude!)).toEqual(notes)
   const tools = notes.indexOf('--tools')
   expect(notes.slice(tools, tools + 2)).toEqual(['--tools', ''])
   expect(notes).toContain('--no-session-persistence')

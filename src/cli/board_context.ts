@@ -2,7 +2,7 @@
 // agent joining it knows the board without digging through it. Each board has one folder:
 //
 //   ~/tldraw-sync/boards/Mechanics (acc4ecca1f00000c)/
-//     AGENTS.md    what the board is for and what was decided: its agents add to it
+//     AGENTS.md    its purpose, standing preferences, active decisions and open questions
 //     CLAUDE.md    one line, @AGENTS.md, as Claude reads CLAUDE.md and every other agent AGENTS.md
 //     brief.md     the board as it is now, written by the host from the board itself
 //     pages/       one note per page, kept by the desk while the board is quiet
@@ -27,7 +27,15 @@ const chat_lines_max = 12
 const chat_line_chars_max = 300
 const folder_name_chars_max = 60
 const note_chars_max = 2000
+// Read older and hand-written files generously. Only the desk's rewrite has a hard limit.
 export const agents_chars_max = 8000
+export const agents_target_chars = 1000
+export const agents_rule = [
+  `Keep AGENTS.md within ${agents_target_chars} characters. Keep only the board's purpose,`,
+  'standing instructions and preferences, decisions still in force and open questions.',
+  'Replace stale points and combine duplicates. Skip completed work, dates of past changes,',
+  'commit IDs and test results.',
+].join(' ')
 
 // Where the folders are: ~/tldraw-sync for the board's own data, and beside the data of any
 // other board, as a test's or a throwaway board's, so those never reach the person's folder.
@@ -201,19 +209,7 @@ function file_ensure(file: string, text: string): void {
   if (!fs.existsSync(file)) fs.writeFileSync(file, text, { mode: 0o600 })
 }
 
-const agents_template = (board: string) =>
-  [
-    `# ${board}`,
-    '',
-    'About: ',
-    '',
-    'What this board is for, what has been decided on it, and how its people like things done.',
-    'The line "About:" above says in one plain sentence what the board is about: its agents',
-    'write it once they know, and keep it true. The person reads it on Home.',
-    'Agents of this board add here what should outlast a conversation, and keep it short:',
-    'brief.md says what is on the board now, and pages/ holds a note for each page.',
-    '',
-  ].join('\n')
+const agents_template = (board: string) => `# ${board}\n\nAbout: \n`
 
 const parts_readme = [
   '# Parts',

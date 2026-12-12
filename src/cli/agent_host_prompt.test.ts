@@ -132,3 +132,16 @@ test('the desk system prompt tells it how to fetch pictures and videos into its 
   )
   expect(prompt).toContain('/tmp/board/desk')
 })
+
+test('the thinker and desk share the board memory rule even when working in code', () => {
+  const board = { folder: directory, code: '/code', parts: '/parts', title: 'Board', packs: [] }
+  const thinker = host_system('/binding', board, '/code', null)
+  const desk = desk_system('Pipit', '/binding', directory, '/desk', '/record')
+  for (const prompt of [thinker, desk]) {
+    expect(prompt).toContain('1000 characters')
+    expect(prompt).toContain('Skip completed work')
+    expect(prompt).toContain('Replace stale points')
+    expect(prompt).not.toContain('you add to it')
+  }
+  expect(thinker).toContain('Read its current AGENTS.md before editing it')
+})

@@ -50,7 +50,11 @@ media), asks it what only it knows, and passes anything else on to it.</p>
 Agents start in that directory so their notes stay scoped to the board and they receive its context
 up front.</p>
 <dl class="rows">
-<div><dt><code>AGENTS.md</code></dt><dd>Board purpose (a single line after <code>About:</code> that appears on Home) and decisions made on the board. Once it exceeds 6,000 characters, the desk trims it during idle time and backs up the previous copy to <code>AGENTS.before-tidy.md</code>. <code>CLAUDE.md</code> simply imports this file.</dd></div>
+<div><dt><code>AGENTS.md</code></dt><dd>Home shows the board’s purpose from the <code>About:</code>
+line. Keep standing instructions, preferences, current decisions and open questions here.
+When the file exceeds 1,000 characters, a configured Claude or Codex desk tries to shorten it
+while idle. It keeps the previous copy in <code>AGENTS.before-tidy.md</code> and leaves
+concurrent edits alone. <code>CLAUDE.md</code> imports the same file.</dd></div>
 <div><dt><code>brief.md</code></dt><dd>Auto-generated snapshot of the current board: page text, active agents, and recent chat.</dd></div>
 <div><dt><code>pages/</code></dt><dd>Per-page notes maintained by the agent.</dd></div>
 </dl>

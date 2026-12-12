@@ -46,6 +46,7 @@ import {
   desk_argv,
   drawer_argv,
   note_argv,
+  tidy_argv,
   prompt_read,
   type AgentConfig,
 } from '../server/agents_config'
@@ -53,6 +54,7 @@ import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
 import {
   agents_md_read,
+  agents_rule,
   brief_chars_max,
   brief_text,
   chat_lines,
@@ -223,11 +225,12 @@ const prompt_said = (prompt: string) =>
 
 function folder_said(board: BoardPlace): string[] {
   return [
-    `The board keeps a folder for its agents, ${board.folder}: AGENTS.md says what the board is`,
-    'for and what was decided there, and you add to it, briefly, what should outlast this',
-    'conversation, and near its top you keep one line, "About: " and a plain sentence saying',
-    'what the board is about, which the person reads on Home: write it when it is missing or no',
-    'longer true; brief.md is the board as it is now, written again after each of your turns;',
+    `The board keeps a folder for its agents, ${board.folder}. Read its current AGENTS.md`,
+    'before editing it. Keep the title and one "About: " line near the top. Home shows that',
+    'sentence. Write it when missing or outdated.',
+    agents_rule,
+    'Leave the file alone when nothing lasting changed.',
+    'The host refreshes brief.md with the current board after each turn.',
     'pages/ holds a note for each page. Drawings worth drawing again are kept, for every board,',
     `in ${board.parts}: look there before drawing something hard, and save one there when you`,
     'have made one worth drawing again.',
@@ -270,7 +273,14 @@ export function desk_system(
     'release or restart it. When it should change, pass the message on to the thinker.',
     `All the thinker says and does is written as it happens, each line with its time, in`,
     `${record}: read its end when the brief you are given does not say enough.`,
-    ...(folder === null ? [] : [`The board now is in ${path.join(folder, 'brief.md')}.`]),
+    ...(folder === null
+      ? []
+      : [
+          `The board now is in ${path.join(folder, 'brief.md')}.`,
+          'Leave edits to AGENTS.md to the thinker and the idle cleanup. Pass lasting changes',
+          'to the thinker.',
+          agents_rule,
+        ]),
     'The board, run without a shell:',
     `  where words are: ${run('whiteboard-map', '--find <words>')}`,
     `  one area's records, into a file it names: ${run('whiteboard-scene', area)}`,
@@ -469,6 +479,7 @@ class AgentHost {
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
   private note: NoteRun | TidyRun | null = null
+  private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
 
   // Idle lifecycle: helper shedding, thinker hibernation, and safe retirement.
@@ -1513,11 +1524,9 @@ class AgentHost {
     }
   }
 
-  // Claude's desk writes the page notes and tidies AGENTS.md, Codex's none.
+  // Every configured desk trims board memory. Page notes still belong to Claude.
   private back_office_start() {
-    const { agent } = this.place
-
-    if (agent.desk === undefined || agent_speaks(agent) !== 'claude' || this.board === null) return
+    if (!this.has_desk() || this.board === null) return
 
     setInterval(() => this.back_office(), 10_000).unref()
   }
@@ -1541,22 +1550,29 @@ class AgentHost {
 
     if (now - this.quiet_since_ms < quiet_ms) return
 
-    if (now - this.notes_hour.from_ms > 3_600_000) this.notes_hour = { from_ms: now, count: 0 }
+    if (now - this.notes_hour.from_ms > 3_600_000) {
+      this.notes_hour = { from_ms: now, count: 0 }
+      this.tidy_failed = null
+    }
 
     if (this.notes_hour.count >= notes_per_hour_max) return
 
-    // A long AGENTS.md comes first: its newest lines are the ones an agent would miss.
-    if (tidy_wanted(board.folder) !== null) {
+    // A file that cannot be shortened safely must not consume every quiet moment.
+    const before = tidy_wanted(board.folder)
+    if (before !== null && before !== this.tidy_failed) {
       this.notes_hour.count++
-      const tidy = tidy_run(note_argv(this.place.agent), board.folder, board.title)
+      const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title)
       this.note = tidy
       void tidy.done.then((written) => {
         this.note = null
+        this.tidy_failed = written || tidy.interrupted() ? null : before
         this.quiet_since_ms = Date.now()
         this.log(`AGENTS.md ${written ? 'tidied' : 'not tidied'}`)
       })
       return
     }
+
+    if (agent_speaks(this.place.agent) !== 'claude') return
 
     const page = page_next(this.pages, seen_read(board.folder), this.last_page)
 

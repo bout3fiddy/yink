@@ -341,6 +341,31 @@ export function note_argv(agent: AgentConfig): string[] {
   return [...argv, '--no-session-persistence', '--output-format', 'text']
 }
 
+// A single reply on stdin/stdout. Only the host may write the result. Codex receives
+// the file once as data, without loading it as project instructions or starting user tools.
+export function tidy_argv(agent: AgentConfig): string[] {
+  assert(agent.desk !== undefined, 'only a desk tidies board memory')
+  if (agent_speaks(agent) === 'claude') return note_argv(agent)
+
+  assert(agent_speaks(agent) === 'codex', 'only Claude and Codex have desks')
+  return [
+    ...agent.start.split(/\s+/u),
+    'exec',
+    '--model', agent.desk,
+    '--skip-git-repo-check',
+    '--ephemeral',
+    '--ignore-user-config',
+    '--sandbox', 'read-only',
+    '-c', 'project_doc_max_bytes=0',
+    '-c', 'features.shell_tool=false',
+    '-c', 'features.apps=false',
+    '-c', 'features.memories=false',
+    '-c', 'web_search="disabled"',
+    '-c', 'model_reasoning_effort="low"',
+    '-',
+  ]
+}
+
 // Codex's own command, as the person runs it, serving the host instead of a terminal.
 export function codex_argv(agent: AgentConfig): string[] {
   assert(agent_speaks(agent) === 'codex', 'only Codex has an app server')
