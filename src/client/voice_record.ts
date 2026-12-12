@@ -74,43 +74,114 @@ export const levels_per_second = 20
 const dead_seconds = 2
 export const dead_text = 'The microphone gives no sound. Start again, or reload if it stays silent.'
 
-// Listens beside the recorder to how loud the microphone is. Nothing here is kept but numbers.
-export function meter(stream: MediaStream, live: () => boolean) {
+// Keep one track on the recorder. Changing its tracks stops it, and two recordings joined
+// byte for byte need not play past the join. Here only the source feeding that track changes.
+// Keep the audio session until the recording ends, even while replacing the microphone.
+function microphone_input(
+  first: MediaStream,
+  context: AudioContext,
+  analyser: AnalyserNode,
+  ended: () => void,
+) {
+  const output = context.createMediaStreamDestination()
+  analyser.connect(output)
+  const connect = (stream: MediaStream) => {
+    const source = context.createMediaStreamSource(stream)
+    source.connect(analyser)
+    for (const track of stream.getAudioTracks()) track.addEventListener('ended', ended)
+    return () => {
+      for (const track of stream.getAudioTracks()) track.removeEventListener('ended', ended)
+      source.disconnect()
+      stream_stop(stream)
+    }
+  }
+  let disconnect = connect(first)
+  let stopped = false
+  const reopen = async () => {
+    // Let go first. Otherwise a new track can share the same silent device capture.
+    disconnect()
+    let stream: MediaStream
+    try {
+      stream = await microphone()
+    } catch (error) {
+      if (!(error instanceof VoiceError)) throw error
+      return false
+    }
+    if (stopped || document.hidden || !stream.active) {
+      stream_stop(stream)
+      return false
+    }
+    disconnect = connect(stream)
+    return true
+  }
+  const stop = () => {
+    stopped = true
+    disconnect()
+    stream_stop(output.stream)
+    void context.close()
+  }
+  return { stream: output.stream, reopen, stop }
+}
+
+// A track can be live and unmuted yet give only zeroes. Try once per stretch of silence.
+// A failed replacement leaves the recording so far intact and the warning in view.
+export function meter(stream: MediaStream, live: () => boolean, ended: () => void) {
   const levels: number[] = []
   const Context =
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
 
-  if (Context === undefined) return { levels, stop: () => undefined, dead: () => false }
+  if (Context === undefined || !Context.prototype.createMediaStreamDestination) {
+    for (const track of stream.getAudioTracks()) track.addEventListener('ended', ended)
+    return { stream, levels, stop: () => stream_stop(stream), dead: () => false }
+  }
 
   const context = new Context()
   const analyser = context.createAnalyser()
   analyser.fftSize = 1024
-  context.createMediaStreamSource(stream).connect(analyser)
+  const input = microphone_input(stream, context, analyser, ended)
   void context.resume()
   const wave = new Float32Array(analyser.fftSize)
+  const limit = dead_seconds * levels_per_second
   let nought = 0
+  let tried = false
+  let opening = false
+  let stalled = 0
   const timer = window.setInterval(() => {
-    // A page may be refused sound until it is pressed again: until then nothing is measured.
-    if (context.state !== 'running') return void context.resume()
-
     if (!live()) return
+
+    // The recorder now hears this context too. A suspended one cannot measure the mic.
+    if (context.state !== 'running') {
+      stalled += 1
+      if (stalled === 1) void context.resume()
+      return
+    }
+    stalled = 0
+    if (opening) return void levels.push(0)
 
     analyser.getFloatTimeDomainData(wave)
     let peak = 0
-
     for (const sample of wave) peak = Math.max(peak, Math.abs(sample))
-
-    nought = peak === 0 ? nought + 1 : 0
 
     // The root lifts ordinary speech, which sits well below full scale, into view.
     levels.push(Math.sqrt(Math.min(1, peak)))
+    nought = peak === 0 ? nought + 1 : 0
+    if (peak > 0) tried = false
+    if (nought < limit || tried || document.hidden) return
+
+    tried = true
+    opening = true
+    void input.reopen().then((opened) => {
+      opening = false
+      if (opened) nought = 0
+    })
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
-    void context.close()
+    input.stop()
   }
-  return { levels, stop, dead: () => nought >= dead_seconds * levels_per_second }
+  const dead = () => stalled >= limit || (!opening && nought >= limit)
+  return { stream: input.stream, levels, stop, dead }
 }
 
 // An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
@@ -434,18 +505,16 @@ export async function voice_record(session: string, full: () => void): Promise<R
 
   const { stream, session_back } = await microphone_taken()
   const options = { mimeType: format, audioBitsPerSecond: voice_bits_per_second }
-  const recorder = new MediaRecorder(stream, options)
   const [parts, pauses, early] = [[] as Blob[], [] as number[], voice_early(session)]
   let bytes = 0
   const clock = spoken_clock()
-  const { levels, dead, stop } = meter(stream, clock.live)
+  const input = meter(stream, clock.live, full)
+  const { levels, dead } = input
+  const recorder = new MediaRecorder(input.stream, options)
   const said_ms = clock.said_ms
   const release = () => {
     window.clearInterval(limit)
-    stop()
-
-    for (const track of stream.getTracks()) track.stop()
-
+    input.stop()
     session_back()
   }
   const limit = window.setInterval(() => {
@@ -472,16 +541,16 @@ export async function voice_record(session: string, full: () => void): Promise<R
     // Stop while what is recorded still fits, with a second's worth to spare.
     if (bytes > voice_bytes_max - 2 * (voice_bits_per_second / 8)) full()
   }
+  const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
   recorder.start(1000)
 
   const finish = async (): Promise<VoiceDraft> => {
     const seconds = Math.round(said_ms() / 100) / 10
-    const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
 
     if (recorder.state !== 'inactive') recorder.stop()
 
-    await ended
     release()
+    await ended
     return voice_draft(session, parts, seconds, levels, early.named())
   }
   const cancel = () => {

@@ -351,19 +351,16 @@ export class TalkTake implements TakeShown {
     mode: TalkMode,
   ): void {
     const live = () => this.phase.get() === 'running'
-    const heard = meter(stream, live)
+    const heard = meter(stream, live, this.stop)
     const release = () => {
       heard.stop()
-
-      for (const track of stream.getTracks()) track.stop()
-
       session_back()
     }
     const run: Run = {
       id: crypto.randomUUID(),
       mode,
       page: gather.page,
-      stream,
+      stream: heard.stream,
       format,
       levels: heard.levels,
       dead: heard.dead,
@@ -388,8 +385,6 @@ export class TalkTake implements TakeShown {
     this.phase.set('running')
     this.segment_start(run)
     this.timer = window.setInterval(() => this.tick(editor, run), tick_ms)
-
-    for (const track of stream.getTracks()) track.addEventListener('ended', this.stop)
 
     document.addEventListener('visibilitychange', this.hidden)
     window.addEventListener('pagehide', this.stop)
@@ -495,7 +490,7 @@ export class TalkTake implements TakeShown {
     const dead = run.dead()
 
     if (dead && !run.dead_said) this.trouble.set(dead_text)
-
+    if (!dead && run.dead_said && this.trouble.get() === dead_text) this.trouble.set('')
     run.dead_said = dead
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
@@ -692,8 +687,6 @@ export class TalkTake implements TakeShown {
     run.gather.unlisten()
     document.removeEventListener('visibilitychange', this.hidden)
     window.removeEventListener('pagehide', this.stop)
-
-    for (const track of run.stream.getTracks()) track.removeEventListener('ended', this.stop)
 
     if (run.segment !== null) {
       this.segment_end(run, this.ended_phrase(run, run.segment))

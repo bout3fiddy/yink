@@ -317,6 +317,8 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await expect(told).toHaveCount(0)
     await microphone_dead(ipad, true)
     await expect(told).toHaveText(/^The microphone gives no sound/)
+    // One replacement also gave silence. It stays open without asking in a loop.
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await shot_checked(ipad, 'dead.png')
     await microphone_dead(ipad, false)
     await expect(told).toHaveCount(0)
@@ -328,7 +330,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
     // the finger asked for, and no other.
     await finger_hold(ipad, record, 60)
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 6 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
 
@@ -338,9 +340,29 @@ test('the recording row opens with the press, before a slow microphone has', asy
     const [y, right] = [box.y + box.height / 2, box.x + box.width]
     await finger_drift(ipad, { x: right - 4, y }, { x: right + 4, y })
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 6 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 7 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+  })
+})
+
+// A microphone silent from the first press is replaced even if it reports itself live.
+// A retry that returns after Discard belongs to nobody and must release its track.
+test('discard while a silent microphone is being replaced', async ({ browser }) => {
+  await board_linked(browser, async ({ stage }) => {
+    await chat_open(stage)
+    await microphone_fake(stage)
+    await microphone_dead(stage, true)
+    await stage.getByRole('button', { name: 'Record a voice message' }).click()
+    await microphone_wake(stage)
+    const state = () => microphone_state(stage)
+    await expect.poll(state).toEqual({ live: 1, asked: 1 })
+    await microphone_slow(stage, 2000)
+    await expect.poll(state, { intervals: [100] }).toEqual({ live: 0, asked: 2 })
+    await stage.getByRole('button', { name: 'Discard recording' }).click()
+    await stage.waitForTimeout(2200)
+    expect(await state()).toEqual({ live: 0, asked: 2 })
+    await expect(stage.locator('.chat__take')).toHaveCount(0)
   })
 })
 
