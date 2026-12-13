@@ -716,6 +716,7 @@ export class Board {
     const request: EventRequest = {
       request_id: draft.request_id,
       text: draft.text,
+      guest_name: draft.guest_name,
       include_sketch: false,
       ...(selection !== undefined && { selection }),
     }

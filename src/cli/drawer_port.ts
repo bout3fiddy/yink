@@ -140,6 +140,19 @@ export function entity_said(name: string | null): string {
   )
 }
 
+// The name the person gave in Settings, which each part of an agent calls them by. Their words
+// to agents and the rest of what agents are told say "the person", so this says who that is.
+export function person_said(person: string | null): string[] {
+  if (person === null) return []
+  return [
+    [
+      `The person you work for is ${person}. Call them ${person}, never "the person", in your`,
+      'answers, to other agents and in what you write, and use "they" unless told otherwise.',
+      `Where your instructions say "the person", they mean ${person}.`,
+    ].join(' '),
+  ]
+}
+
 // What the drawer knows before its first drawing: what it is, the quick way to draw, where the
 // board keeps its styles and the parts, and the commands, as its agent has them.
 export function drawer_system(
@@ -147,6 +160,7 @@ export function drawer_system(
   binding_file: string,
   board: DrawerBoard | null,
   primer: string,
+  person: string | null = null,
 ): string {
   assert(agent !== '' && binding_file !== '', 'the drawer is of an agent with a binding')
   const role = [
@@ -198,5 +212,5 @@ export function drawer_system(
             'and run that.',
           ].join(' '),
         ]
-  return [role, quick, ...place, primer].join('\n\n')
+  return [role, ...person_said(person), quick, ...place, primer].join('\n\n')
 }

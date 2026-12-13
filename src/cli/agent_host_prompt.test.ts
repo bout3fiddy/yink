@@ -16,6 +16,7 @@ import {
 import { desk_system, host_system } from './agent_host'
 import { AgyBridge } from './agy_bridge'
 import { drawer_system, entity_said } from './drawer_port'
+import { request_words } from './agent_host_core'
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-prompt-'))
 const config_before = process.env.XDG_CONFIG_HOME
@@ -144,4 +145,24 @@ test('the thinker and desk share the board memory rule even when working in code
     expect(prompt).not.toContain('you add to it')
   }
   expect(thinker).toContain('Read its current AGENTS.md before editing it')
+})
+
+test('each part of an agent is told the name from Settings, and nothing when none', () => {
+  const line = 'The person you work for is Maya. Call them Maya, never "the person"'
+  const parts = (person: string | null) => [
+    host_system('/binding', null, directory, null, false, false, person),
+    desk_system('Pipit', '/binding', null, '/desk', '/record', person),
+    drawer_system('Pipit', '/binding', null, '', person),
+  ]
+  for (const told of parts('Maya')) expect(told).toContain(line)
+  for (const told of parts(null)) expect(told).not.toContain('The person you work for')
+})
+
+test('a request says who wrote it: the person by name, a guest or an agent by theirs', () => {
+  const request = { id: 'r1', state: 'queued', text: 'Hello' }
+  expect(request_words(request, 'Maya')).toStartWith('Maya says on the board')
+  expect(request_words(request)).toStartWith('The person says on the board')
+  expect(request_words({ ...request, guest_name: 'Sam' }, 'Maya')).toStartWith('Sam, a guest, says')
+  const asked = request_words({ ...request, asked_by: 'Moss' }, 'Maya')
+  expect(asked).toStartWith('Moss, an agent, says')
 })

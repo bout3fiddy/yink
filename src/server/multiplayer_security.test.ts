@@ -381,6 +381,7 @@ test('Draft & Approve freezes shapes, verifies hash, and queues only on accept',
   })
   expect(accepted.status).toBe(200)
   expect(board.events.chat().events[0]!.text).toBe('@Birch Add a bounded retry step here')
+  expect(board.events.latest()!.guest_name).toBe('Sam') // Never taken for the person's own.
 
   const replay = await decide({
     draft_id: draft.id,

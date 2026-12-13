@@ -51,6 +51,9 @@ export type HostRequest = {
   hydrated?: string
   asked_by?: string
   asked_from?: string
+
+  // Set when a guest wrote it and the person let it through.
+  guest_name?: string
 }
 
 // Said under a request whose turn went on with the person's next message.
@@ -212,6 +215,7 @@ export class HostCore {
   constructor(
     private readonly uuid: () => string,
     private readonly context: (request: HostRequest) => string | null = () => null,
+    private readonly person: () => string | null = () => null,
   ) {}
 
   // Before it joins, the agent chooses what it is called on the board, apart from the names
@@ -292,7 +296,7 @@ export class HostCore {
     this.from.set(request.id, sender)
     this.wants.set(request.id, request.transcript ?? request.text ?? '(a drawing)')
     const told = this.context(request)
-    const words = request_words(request)
+    const words = request_words(request, this.person())
     const text = told === null ? words : `${words}\n\n${told}`
     return { kind: 'write', line: user_line(uuid, text) }
   }
@@ -572,16 +576,20 @@ export function user_line(uuid: string, text: string): string {
   })
 }
 
+// Whose message a request is, as an agent is told: a guest or an agent by name, else the
+// person by the name they gave in Settings.
+export function request_sender(request: HostRequest, person: string | null): string {
+  if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
+  if (request.asked_by === undefined) return person ?? 'The person'
+  if (request.asked_from === undefined) return `${request.asked_by}, an agent,`
+  return `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
+}
+
 // What Claude is told of a request: the person's words, and what came with them, each with the
 // line the listener printed so it can fetch a picture or a recording by the request's id.
-export function request_words(request: HostRequest): string {
+export function request_words(request: HostRequest, person: string | null = null): string {
   const words = request.transcript ?? request.text
-  const from =
-    request.asked_by === undefined
-      ? 'The person'
-      : request.asked_from === undefined
-        ? `${request.asked_by}, an agent,`
-        : `${request.asked_by}, an agent of board ${request.asked_from} in this project,`
+  const from = request_sender(request, person)
   const parts = [`${from} says on the board (request ${request.id}):`]
   parts.push(words === undefined || words === '' ? '(no words)' : words)
 
@@ -879,6 +887,7 @@ export class DeskCore {
     private readonly draws = false,
     private readonly key: () => string = uuid,
     private readonly consults = true,
+    private readonly person: () => string | null = () => null,
   ) {}
 
   ask(request: HostRequest, brief: string): DeskAction[] {
@@ -1005,7 +1014,7 @@ export class DeskCore {
     const words = cut(raw === '' && request.crop !== undefined ? '(picture)' : raw, consult_chars)
     const text = [
       `Your desk asks, so that it can answer the person now: ${cut(question, consult_chars)}`,
-      `(The person said to it: "${words}")`,
+      `(${request_sender(request, this.person())} said to it: "${words}")`,
       'Answer in a line or two that begins "Desk:", then carry on with what you were doing.',
       'This is no new request and does not change your work: your desk tells the person.',
     ].join('\n')
@@ -1023,7 +1032,8 @@ export class DeskCore {
     const words = raw.trim() === '' ? '(no words)' : raw
     const attached = desk_attachments(first.request)
     const text = [
-      `The person says to you, ${this.name}, on the board: ${words}`,
+      `${request_sender(first.request, this.person())} says to you, ${this.name}, ` +
+        `on the board: ${words}`,
       ...(attached.length === 0 ? [] : ['', ...attached]),
       '',
       'What you are doing now, each step with what it came back with:',

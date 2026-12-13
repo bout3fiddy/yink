@@ -104,7 +104,7 @@ function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name>
     <Section name="Your name">
       <KeptField
         label="Your name"
-        placeholder="How guests see you"
+        placeholder="What agents and guests call you"
         length_max={person_name_length_max}
         kept={profile.name}
         save={profile.save}

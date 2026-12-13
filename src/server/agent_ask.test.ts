@@ -105,6 +105,16 @@ test('a listener is told who asked, and a forged name is refused', () => {
   expect(request_line(forged, binding)).toBeNull()
 })
 
+test('a listener is told when a guest wrote a request, and by what name', () => {
+  const log = BoardEvents.open(new SimulatedDisk())
+  log.staffed([initial_member], () => true)
+  log.queue('sketch_notify', hash, 1, id(1), { ...words(1), guest_name: 'Sam' })
+  const [event] = log.poll(initial_member)
+  const frame = request_frame('s', initial_member.id, event!)
+  const binding = { session: 's', owner: initial_member.id, token: 't' }
+  expect(JSON.parse(request_line(frame, binding)!)).toMatchObject({ guest_name: 'Sam' })
+})
+
 test('a request asked of an agent that leaves ends and says so', () => {
   const log = BoardEvents.open(new SimulatedDisk())
   log.staffed([initial_member, second], () => true)

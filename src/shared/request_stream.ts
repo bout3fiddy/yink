@@ -1,4 +1,5 @@
 import { board_id_pattern } from './board_session'
+import { person_name_clean } from './multiplayer'
 import { member_label_valid } from './board_member'
 import { selection_bytes_max, selection_delivery_valid } from './chat_selection'
 import { assert } from './assert'
@@ -49,6 +50,7 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     state,
     request_id,
     text: delivery_text(event),
+    guest_name: event.guest_name,
     page: event.page,
     page_name: event.page_name,
     include_sketch,
@@ -111,7 +113,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
   const value = carried_known(parsed)
   const { protocol, session, owner, id, kind, created_at_ms, state, request_id, text } = value
   const { include_sketch, sketch_hash, selection, selected_shapes, asked_by, asked_from } = value
-  const { page, page_name } = value
+  const { page, page_name, guest_name } = value
 
   if (!selection_delivery_valid(selection, selected_shapes, include_sketch, binding.session)) {
     return null
@@ -133,7 +135,8 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     (include_sketch !== undefined && typeof include_sketch !== 'boolean') ||
     !event_request_complete(value) ||
     !event_carried_here(value, session) ||
-    !asker_valid(asked_by, asked_from)
+    !asker_valid(asked_by, asked_from) ||
+    !guest_valid(guest_name)
   )
     return null
 
@@ -167,6 +170,7 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     selected_shapes,
     asked_by,
     asked_from,
+    guest_name,
   })}\n`
 }
 
@@ -181,6 +185,10 @@ function frame_object(frame: unknown): Record<string, any> | null {
     return null
   }
 }
+
+// A guest's name as a request says it: none, or a plain one.
+export const guest_valid = (name: unknown) =>
+  name === undefined || person_name_clean(name) === name
 
 // Who asked, as a request says it: none, or another agent by its name, with its board when that
 // is another board of the project, named by its id.

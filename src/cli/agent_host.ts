@@ -53,6 +53,7 @@ import {
   prompt_read,
   type AgentConfig,
 } from '../server/agents_config'
+import { profile_name_read } from '../server/profile'
 import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
 import {
@@ -101,6 +102,7 @@ import {
   type ListenerGone,
   last_lines,
   relisten_after,
+  request_sender,
   request_words,
   user_line,
 } from './agent_host_core'
@@ -112,6 +114,7 @@ import {
   port_write,
   drawer_system,
   entity_said,
+  person_said,
   style_file,
   type PortAnswer,
   type PortAsk,
@@ -169,6 +172,7 @@ export const host_system = (
   prompt: string | null,
   draws = false,
   desk = false,
+  person: string | null = null,
 ) =>
   [
     [
@@ -184,6 +188,7 @@ export const host_system = (
       ...(board === null ? [] : folder_said(board)),
       `You work in ${folder}.`,
     ].join(' '),
+    ...person_said(person),
     ...(prompt === null ? [] : [prompt_said(prompt)]),
     ...(board?.code == null ? [] : agents_said(board.folder)),
     ...packs_said(board?.packs ?? []),
@@ -258,6 +263,7 @@ export function desk_system(
   folder: string | null,
   bench: string,
   record: string,
+  person: string | null = null,
 ): string {
   const run = (command: string, rest: string) =>
     `yink ${command} --binding ${binding_file} ${rest} --json`
@@ -273,6 +279,7 @@ export function desk_system(
     'person at once: you look things up, work things out, and ask the thinker what only it',
     'knows. You may read anything and run anything you need. To the person you are the one',
     'agent: what the thinker did, you did, so say "I", never "the thinker".',
+    ...person_said(person),
     `Your workbench is ${bench}: write and run there whatever code or notes help you answer.`,
     'What the thinker is making is the thinker\'s to change: you do not edit it, commit, push,',
     'release or restart it. When it should change, pass the message on to the thinker.',
@@ -432,6 +439,12 @@ type Place = {
 
 type Adopt = { binding_file: string; resume: string }
 
+// The name the person gave in Settings, read each time so a new one is used from their next
+// message on. None until they give one.
+function person_name(): string | null {
+  return profile_name_read(context_home(data_directory(), path.join(repo_root, 'data')))
+}
+
 class AgentHost {
   private readonly log_fd: number
   private readonly binding_file: string
@@ -439,6 +452,7 @@ class AgentHost {
   private readonly core = new HostCore(
     () => crypto.randomUUID(),
     (request) => this.context_for(request, this.told_agent),
+    person_name,
   )
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, string>()
@@ -626,6 +640,7 @@ class AgentHost {
       prompt_read(),
       this.draws(),
       this.has_desk(),
+      person_name(),
     )
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
@@ -777,12 +792,14 @@ class AgentHost {
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
     const agy = speaks === 'agy'
-    const core = new DeskCore(() => crypto.randomUUID(), this.name, this.draws(), uuid_v7, !agy)
+    const uuid = () => crypto.randomUUID()
+    const core = new DeskCore(uuid, this.name, this.draws(), uuid_v7, !agy, person_name)
     if (this.desk_bench === null || this.record === null) this.record_open(this.name)
     const bench = this.desk_bench!
     const record = this.record!.file
     const board_dir = this.board?.folder ?? null
-    const system = desk_system(this.name, this.binding_file, board_dir, bench, record)
+    const person = person_name()
+    const system = desk_system(this.name, this.binding_file, board_dir, bench, record, person)
     const folders = [...new Set([...this.folders_also(), bench])]
     const desk = engine_start({
       argv: codex
@@ -924,7 +941,8 @@ class AgentHost {
     const cwd = this.board?.folder ?? this.folder
     const also = this.board === null ? [] : [this.board.parts]
     const binding = this.binding_file
-    const system = drawer_system(this.name, binding, this.board, primer(binding))
+    const person = person_name()
+    const system = drawer_system(this.name, binding, this.board, primer(binding), person)
     const core = new DrawerCore(() => crypto.randomUUID())
     const said = spare ? 'spare drawer' : 'drawer'
     const engine = engine_start({
@@ -1024,7 +1042,7 @@ class AgentHost {
         return this.act(this.core.request(request))
       }
 
-      const text = [request_words(request), ...told].join('\n\n')
+      const text = [request_words(request, person_name()), ...told].join('\n\n')
       this.drawer_act(lane.core.draw({ id: request.id, from: 'person', text }), lane)
     })
   }
@@ -1227,7 +1245,7 @@ class AgentHost {
         : request.video !== undefined
           ? ' [with video]'
           : ''
-    const from = request.asked_by === undefined ? 'The person' : `${request.asked_by}, an agent,`
+    const from = request_sender(request, person_name())
     this.recorded([`${from} said (request ${request.id}): ${said}${media}`])
 
     if (this.lanes().some((lane) => lane.core.holding().includes(request.id))) return

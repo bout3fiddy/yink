@@ -10,7 +10,7 @@ import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
 import { selection_delivery_valid } from '../shared/chat_selection'
-import { asker_valid } from '../shared/request_stream'
+import { asker_valid, guest_valid } from '../shared/request_stream'
 import { AssertionError } from '../shared/assert'
 import { generation_headers, generation_valid } from '../shared/generation'
 import { board_sessions_count_max, document_hash_pattern, path_sessions } from '../shared/constants'
@@ -743,7 +743,9 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
 // its pictures, recording, video and selection.
 function carried_handed(event: BoardEvent) {
   const { page, page_name, crop, crops, voice, video, selection, selected_shapes } = event
+  const { guest_name } = event
   return {
+    ...(guest_name !== undefined && { guest_name }),
     ...(page !== undefined && { page }),
     ...(page_name !== undefined && { page_name }),
     ...(crop && { crop }),
@@ -797,7 +799,8 @@ function poll_checked(body: Record<string, unknown>, binding: Binding) {
       !event_carried_here(event, String(session)) ||
       (event.crops && !event.crop) ||
       !event_request_complete(event) ||
-      !asker_valid(asked_by, asked_from)
+      !asker_valid(asked_by, asked_from) ||
+      !guest_valid(event.guest_name)
     )
       return null
 

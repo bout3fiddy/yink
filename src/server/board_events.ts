@@ -1,4 +1,5 @@
 import { addressed_to } from '../shared/addressed'
+import { person_name_clean } from '../shared/multiplayer'
 import { createHash } from 'node:crypto'
 import { selection_delivery_valid, selection_equal } from '../shared/chat_selection'
 import { assert, AssertionError } from '../shared/assert'
@@ -80,6 +81,7 @@ const event_keys = new Set([
   'said',
   'request_id',
   'text',
+  'guest_name',
   'page',
   'page_name',
   'include_sketch',
@@ -1226,6 +1228,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
     ...(request.text === undefined ? {} : { text: request.text }),
+    ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
     ...(request.page === undefined ? {} : { page: request.page }),
     ...(request.page_name === undefined ? {} : { page_name: request.page_name }),
     ...(request.include_sketch === undefined ? {} : { include_sketch: request.include_sketch }),
@@ -1446,6 +1449,7 @@ function event_valid(value: unknown): value is BoardEvent {
       (typeof e.request_id === 'string' && request_id_pattern.test(e.request_id))) &&
     (e.text === undefined ||
       (e.request_id !== undefined && request_text_valid(e.text) && e.text.length > 0)) &&
+    (e.guest_name === undefined || person_name_clean(e.guest_name) === e.guest_name) &&
     (e.include_sketch === undefined ||
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&
     (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&

@@ -73,6 +73,9 @@ export type BoardEvent = {
   text?: string
   request_id?: string
 
+  // The guest who wrote it, when the person let a guest's words through to the agent.
+  guest_name?: string
+
   // The page of the board the person was on when they sent it: each device turns its own.
   page?: string
 
@@ -146,6 +149,7 @@ export type EventRequest = Pick<
   BoardEvent,
   | 'request_id'
   | 'text'
+  | 'guest_name'
   | 'page'
   | 'page_name'
   | 'include_sketch'
