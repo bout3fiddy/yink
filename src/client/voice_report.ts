@@ -1,16 +1,16 @@
 // What the page knew of a microphone that gave it only silence, and what two other ways of
-// hearing that microphone heard, told to the Mac's log (`server/http_voice_report.ts`). An
-// iPhone back from another app recorded nothing until the page was loaded again, a microphone
-// opened by the press as much as one opened before it (2026-12-13), and only the phone can say
-// which part went quiet: the microphone itself, or the page's sound.
+// hearing that microphone heard, told to the Mac's log (`server/http_voice_report.ts`): only
+// the phone can say which part went quiet, the microphone itself or the page's sound. Its first
+// reports (2026-12-13) found the page's sound deaf and the microphone heard, which the meter now
+// works around (`voice_record.ts`); one is sent where both are silent.
 
 import { voice_report_bytes_max, voice_report_path } from '../shared/chat_voice'
 import { page_write } from './page_generation'
+import { recorder_samples, samples_peak } from './voice_heard'
 
 // A page sends a few reports at most: the first tries say all there is to say.
 const reports_max = 3
 const listen_ms = 1200
-const recorder_formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
 let reports = 0
 
 // When the page was last hidden and shown, and how often it has been hidden since it loaded.
@@ -96,46 +96,16 @@ async function context_heard(stream: MediaStream): Promise<Report> {
   }
 }
 
-// The loudest sample in a moment the browser's recorder takes of the stream by itself, with no
-// sound context between them, as the recording's own file would hold it.
-async function recorder_heard(stream: MediaStream, format: string): Promise<Report> {
-  try {
-    const recorder = new MediaRecorder(stream, { mimeType: format })
-    const parts: Blob[] = []
-    recorder.ondataavailable = (event) => parts.push(event.data)
-    const stopped = new Promise((resolve) => (recorder.onstop = resolve))
-    recorder.start()
-    await wait(listen_ms)
-    recorder.stop()
-    await stopped
-    const file = new Blob(parts, { type: format })
-    const decoder = new OfflineAudioContext(1, 1, 44_100)
-    const sound = await decoder.decodeAudioData(await file.arrayBuffer())
-    let peak = 0
-    for (const sample of sound.getChannelData(0)) peak = Math.max(peak, Math.abs(sample))
-    return { bytes: file.size, seconds: Math.round(sound.duration * 10) / 10, peak }
-  } catch (error) {
-    return { error: error_name(error) }
-  }
-}
-
-// Tells the Mac, once the meter has found this microphone silent and opening another has not
-// helped. Listens to a copy of the track, so a recording ended meanwhile takes nothing away.
-export async function voice_report(
-  stream: MediaStream,
-  context: AudioContext,
-  reopened: boolean,
-): Promise<void> {
-  const format = recorder_formats.find((type) => MediaRecorder.isTypeSupported(type))
-
-  if (reports >= reports_max || format === undefined) return
+// Tells the Mac, once the meter has found this microphone silent, the page's sound context and
+// the recorder alone alike. Listens to a copy of the track, so a recording ended meanwhile takes
+// nothing away.
+export async function voice_report(stream: MediaStream, context: AudioContext): Promise<void> {
+  if (reports >= reports_max) return
 
   reports += 1
   const copy = stream.clone()
   const report: Report = {
     report: reports,
-    reopened,
-    format,
     track: track_facts(stream.getAudioTracks()[0]),
     page: page_facts(context),
   }
@@ -146,7 +116,9 @@ export async function voice_report(
       .map((device) => device.label.slice(0, 40))
     report.copy = track_facts(copy.getAudioTracks()[0])
     report.new_context = await context_heard(copy)
-    report.recorder_alone = await recorder_heard(copy, format)
+    const heard = await recorder_samples(copy, listen_ms)
+    report.recorder_alone =
+      heard === null ? null : { bytes: heard.bytes, peak: samples_peak(heard.samples) }
   } finally {
     for (const track of copy.getTracks()) track.stop()
   }

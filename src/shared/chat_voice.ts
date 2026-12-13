@@ -130,3 +130,6 @@ export const voice_ref_valid = (value: unknown, session?: string): value is Voic
 // much it may say (`server/http_voice_report.ts`).
 export const voice_report_path = '/api/voice/report'
 export const voice_report_bytes_max = 4096
+
+// How often a recording's loudness is read: the strip's bars, and the measure of a phrase.
+export const levels_per_second = 20

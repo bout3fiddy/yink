@@ -8,6 +8,7 @@
 
 import type { PointerEvent } from 'react'
 import {
+  levels_per_second,
   voice_bits_per_second,
   voice_bytes_max,
   voice_container,
@@ -21,6 +22,7 @@ import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
+import { heard_floor, recorder_levels, recorder_samples, samples_peak } from './voice_heard'
 import { voice_report } from './voice_report'
 
 // Written for the person recording: each says what to do next.
@@ -65,138 +67,103 @@ export type Recording = {
   cancel: () => void
 }
 
-export const levels_per_second = 20
+export { levels_per_second }
 
-// A device can hand over a microphone that gives nothing. Its sound is not quiet but nought,
-// which no open microphone gives for long. Seen on an iPad, on a page that had been open for
-// hours: each microphone it opened was silent until the page was opened again. An iPad mutes
-// a microphone the page holds when Siri, dictation, a call or another tab takes it, and may
-// never give it back (`microphone_taken` opens a new one in its place).
+// A device can hand over a microphone whose sound the page cannot hear. Its sound is not quiet
+// but nought, which no open microphone gives for long. An iPhone back from another app, and an
+// iPad on a page open for hours, gave the page's sound context only zeroes until the page was
+// loaded again, from a microphone the browser's recorder heard plainly (2026-12-13, told by the
+// phone's own report, `voice_report.ts`). So the recording takes the microphone's own track,
+// and the context only measures it. Where the context has heard nothing for a while, the
+// recorder alone is asked (`voice_heard.ts`): if it hears, the levels come from it, a moment
+// late; if not, the microphone gives no sound, and the person is told.
 const dead_seconds = 2
 export const dead_text = 'The microphone gives no sound. Start again, or reload if it stays silent.'
 
-// Keep one track on the recorder. Changing its tracks stops it, and two recordings joined
-// byte for byte need not play past the join. Here only the source feeding that track changes.
-// Keep the audio session until the recording ends, even while replacing the microphone.
-function microphone_input(
-  first: MediaStream,
-  context: AudioContext,
-  analyser: AnalyserNode,
-  ended: () => void,
-) {
-  const output = context.createMediaStreamDestination()
-  analyser.connect(output)
-  const connect = (stream: MediaStream) => {
-    const source = context.createMediaStreamSource(stream)
-    source.connect(analyser)
-    for (const track of stream.getAudioTracks()) track.addEventListener('ended', ended)
-    return () => {
-      for (const track of stream.getAudioTracks()) track.removeEventListener('ended', ended)
-      source.disconnect()
-      stream_stop(stream)
-    }
-  }
-  let disconnect = connect(first)
-  let now = first
-  let stopped = false
-  const reopen = async () => {
-    // Let go first. Otherwise a new track can share the same silent device capture.
-    disconnect()
-    let stream: MediaStream
-    try {
-      stream = await microphone()
-    } catch (error) {
-      if (!(error instanceof VoiceError)) throw error
-      return false
-    }
-    if (stopped || document.hidden || !stream.active) {
-      stream_stop(stream)
-      return false
-    }
-    disconnect = connect(stream)
-    now = stream
-    return true
-  }
-  const stop = () => {
-    stopped = true
-    disconnect()
-    stream_stop(output.stream)
-    void context.close()
-  }
-  return { stream: output.stream, reopen, stop, now: () => now }
-}
-
-// A track can be live and unmuted yet give only zeroes. Try once per stretch of silence.
-// A failed replacement leaves the recording so far intact and the warning in view.
-export function meter(stream: MediaStream, live: () => boolean, ended: () => void) {
-  const levels: number[] = []
-  const Context =
+function audio_context(): typeof AudioContext | undefined {
+  return (
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  )
+}
 
-  if (Context === undefined || !Context.prototype.createMediaStreamDestination) {
-    for (const track of stream.getAudioTracks()) track.addEventListener('ended', ended)
-    return { stream, levels, stop: () => stream_stop(stream), dead: () => false }
-  }
-
+// The context hears the track into an analyser, which a destination keeps running.
+function context_listening(stream: MediaStream, Context: typeof AudioContext) {
   const context = new Context()
   const analyser = context.createAnalyser()
   analyser.fftSize = 1024
-  const input = microphone_input(stream, context, analyser, ended)
+  context.createMediaStreamSource(stream).connect(analyser)
+  analyser.connect(context.createMediaStreamDestination())
   void context.resume()
   const wave = new Float32Array(analyser.fftSize)
-  const limit = dead_seconds * levels_per_second
-  let nought = 0
-  let tried = false
-  let opening = false
-  let stalled = 0
-  let [reported, reopened] = [false, false]
-  const report = () => {
-    if (!reported) void voice_report(input.now(), context, reopened)
-    reported = true
-  }
-  const dead = () => stalled >= limit || (!opening && nought >= limit)
-  const timer = window.setInterval(() => {
-    if (dead()) press_awaited = true
 
-    if (!live()) return
-
-    // The recorder now hears this context too. A suspended one cannot measure the mic.
-    if (context.state !== 'running') {
-      stalled += 1
-      if (stalled === 1) void context.resume()
-      if (stalled === limit) report()
-      return
-    }
-    stalled = 0
-    if (opening) return void levels.push(0)
+  // The loudest sample just now, or null while the context does not run.
+  const peak = () => {
+    if (context.state !== 'running') return null
 
     analyser.getFloatTimeDomainData(wave)
-    let peak = 0
-    for (const sample of wave) peak = Math.max(peak, Math.abs(sample))
+    return samples_peak(wave)
+  }
+  return { context, peak }
+}
 
-    // The root lifts ordinary speech, which sits well below full scale, into view.
-    levels.push(Math.sqrt(Math.min(1, peak)))
-    nought = peak === 0 ? nought + 1 : 0
-    if (peak > 0) tried = false
-    if (nought < limit || reported || document.hidden) return
+export function meter(stream: MediaStream, live: () => boolean, ended: () => void) {
+  const levels: number[] = []
+  const tracks = stream.getAudioTracks()
+  for (const track of tracks) track.addEventListener('ended', ended)
+  let over = false
+  const let_go = () => {
+    over = true
+    for (const track of tracks) track.removeEventListener('ended', ended)
+    stream_stop(stream)
+  }
+  const Context = audio_context()
 
-    // Another microphone gave nothing either, or none opened: the Mac is told what was seen.
-    if (tried) return report()
+  if (Context === undefined) return { stream, levels, stop: let_go, dead: () => false }
 
-    tried = true
-    opening = true
-    void input.reopen().then((opened) => {
-      opening = false
-      reopened = opened
-      if (opened) nought = 0
+  const { context, peak } = context_listening(stream, Context)
+  const limit = dead_seconds * levels_per_second
+  let [unheard, asked, silent] = [0, false, false]
+  let heard_by_recorder: (() => number) | null = null
+
+  // The context heard nothing for a while: the recorder alone says whether there is sound.
+  const ask = () => {
+    asked = true
+    void recorder_samples(stream, 1000).then((heard) => {
+      if (over) return
+
+      if (heard !== null && samples_peak(heard.samples) > heard_floor) {
+        heard_by_recorder = recorder_levels(stream, live, () => over)
+        return
+      }
+      silent = true
+      void voice_report(stream, context)
     })
+  }
+  const timer = window.setInterval(() => {
+    if (!live()) return
+
+    if (heard_by_recorder !== null) return void levels.push(heard_by_recorder())
+
+    const loudest = peak()
+
+    // A context that does not run says nothing, and is asked to run once.
+    if (loudest === null) {
+      unheard += 1
+      if (unheard === 1) void context.resume()
+    } else {
+      levels.push(Math.sqrt(Math.min(1, loudest)))
+      unheard = loudest === 0 ? unheard + 1 : 0
+    }
+    if (unheard === 0) [asked, silent] = [false, false]
+    if (unheard >= limit && !asked && !document.hidden) ask()
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
-    input.stop()
+    let_go()
+    void context.close()
   }
-  return { stream: input.stream, levels, stop, dead }
+  return { stream, levels, stop, dead: () => silent }
 }
 
 // An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
@@ -334,23 +301,6 @@ let primed: { opening: Promise<Held>; timer: number } | null = null
 // is hidden.
 let kept = false
 
-// A phone or tablet back from another app gave a microphone opened before the person pressed
-// that was live and unmuted and silent, and so was every one opened after it until the page
-// was loaded again, when the press that records opened it and it heard (2026-12-13: switching
-// to X and back, each recording was silent, the kept one and its replacement alike). So once
-// the page has been hidden, or a microphone has given no sound, none is opened before a
-// recording asks for its own (`microphone_taken`), in the press that starts it.
-let press_awaited = false
-
-function page_hidden(): void {
-  if (document.visibilityState !== 'hidden') return
-
-  press_awaited = true
-  primed_release()
-}
-
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', page_hidden)
-
 const held_release = ({ stream, session_back }: Held) => {
   stream_stop(stream)
   session_back()
@@ -358,8 +308,6 @@ const held_release = ({ stream, session_back }: Held) => {
 
 export function microphone_prime(): void {
   if (primed !== null || voice_ability() !== 'ready' || !microphone_allowed()) return
-
-  if (press_awaited) return
 
   const opening = microphone_held()
   const mine = { opening, timer: kept ? 0 : window.setTimeout(microphone_unprime, primed_ms_max) }
@@ -383,14 +331,9 @@ function microphone_lifted(): void {
 }
 
 export function microphone_unprime(): void {
-  if (!kept) primed_release()
-}
-
-// Closes the microphone opened for a press that has not taken it, kept for the chat or not.
-function primed_release(): void {
   const let_go = primed
 
-  if (let_go === null) return
+  if (let_go === null || kept) return
 
   primed = null
   window.clearTimeout(let_go.timer)
@@ -419,7 +362,6 @@ const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
 export function microphone_taken(): Promise<Held> {
-  press_awaited = false
   const taken = primed
 
   if (taken === null) return microphone_held()

@@ -317,8 +317,9 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await expect(told).toHaveCount(0)
     await microphone_dead(ipad, true)
     await expect(told).toHaveText(/^The microphone gives no sound/)
-    // One replacement also gave silence. It stays open without asking in a loop.
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
+    // The recorder alone heard nothing either. Nothing else is opened, and nothing asks in a loop.
+    await ipad.waitForTimeout(1500)
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
     await shot_checked(ipad, 'dead.png')
     await microphone_dead(ipad, false)
     await expect(told).toHaveCount(0)
@@ -330,7 +331,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
     // the finger asked for, and no other.
     await finger_hold(ipad, record, 60)
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 6 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
 
@@ -340,15 +341,15 @@ test('the recording row opens with the press, before a slow microphone has', asy
     const [y, right] = [box.y + box.height / 2, box.x + box.width]
     await finger_drift(ipad, { x: right - 4, y }, { x: right + 4, y })
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 7 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 6 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
   })
 })
 
-// A microphone silent from the first press is replaced even if it reports itself live.
-// A retry that returns after Discard belongs to nobody and must release its track.
-test('discard while a silent microphone is being replaced', async ({ browser }) => {
+// A microphone silent from the first press is heard by the recorder alone before the person is
+// told. Discarded while it listens, nothing stays open and nothing is said.
+test('discard while a silent microphone is being checked', async ({ browser }) => {
   await board_linked(browser, async ({ stage }) => {
     await chat_open(stage)
     await microphone_fake(stage)
@@ -357,12 +358,12 @@ test('discard while a silent microphone is being replaced', async ({ browser }) 
     await microphone_wake(stage)
     const state = () => microphone_state(stage)
     await expect.poll(state).toEqual({ live: 1, asked: 1 })
-    await microphone_slow(stage, 2000)
-    await expect.poll(state, { intervals: [100] }).toEqual({ live: 0, asked: 2 })
+    await stage.waitForTimeout(2400)
     await stage.getByRole('button', { name: 'Discard recording' }).click()
-    await stage.waitForTimeout(2200)
-    expect(await state()).toEqual({ live: 0, asked: 2 })
+    await stage.waitForTimeout(2000)
+    expect(await state()).toEqual({ live: 0, asked: 1 })
     await expect(stage.locator('.chat__take')).toHaveCount(0)
+    await expect(stage.getByText(/^The microphone gives no sound/)).toHaveCount(0)
   })
 })
 
@@ -371,7 +372,7 @@ test('discard while a silent microphone is being replaced', async ({ browser }) 
 // as it lands. Where the browser may ask, nothing opens before the first press of each load,
 // though the board has had the microphone on this device: an iPad asks again for a board saved
 // to the Home Screen, and asked as the page opened. Nothing is held while the page is hidden or
-// the chat closed, nor opened on the page's return before the press. One the device has muted is let go at the press, and one that never opens
+// the chat closed. One the device has muted is let go at the press, and one that never opens
 // holds nothing up.
 test('on a touch screen the open chat holds the microphone, so a press records as it lands', async ({
   browser,
@@ -432,34 +433,24 @@ test('on a touch screen the open chat holds the microphone, so a press records a
     await discard()
     await expect.poll(state).toEqual({ live: 1, asked: 5 })
 
-    // Hidden, the page holds nothing. Shown again, it opens none before the press: a phone
-    // back from another app gives a silent microphone to a page that asks before a touch
-    // (2026-12-13). The press opens one, and records.
+    // Hidden, the page holds nothing; shown again, it asks for one, which never comes. A press
+    // waits for it only so long, asks again, and records.
     await shown(false)
     await expect.poll(state).toEqual({ live: 0, asked: 5 })
-    await shown(true)
-    await ipad.waitForTimeout(300)
-    expect(await state()).toEqual({ live: 0, asked: 5 })
-    await record.click()
-    await expect(row).toHaveAccessibleName('Recording')
-    expect(await state()).toEqual({ live: 1, asked: 6 })
-
-    // The one then held for the next press never comes: the press waits for it only so long,
-    // asks again, and records.
     await microphone_slow(ipad, 60_000)
-    await discard()
-    await expect.poll(state).toEqual({ live: 0, asked: 7 })
+    await shown(true)
+    await expect.poll(state).toEqual({ live: 0, asked: 6 })
     await microphone_slow(ipad, 1500)
     await record.click()
     await expect(row).toHaveAccessibleName('Starting to record')
     await expect(row).toHaveAccessibleName('Recording', { timeout: 8000 })
-    expect(await state()).toEqual({ live: 1, asked: 8 })
+    expect(await state()).toEqual({ live: 1, asked: 7 })
     await discard()
-    await expect.poll(state).toEqual({ live: 1, asked: 9 })
+    await expect.poll(state).toEqual({ live: 1, asked: 8 })
 
     // Closed, the chat holds none.
     await chat_button(ipad).click()
-    await expect.poll(state).toEqual({ live: 0, asked: 9 })
+    await expect.poll(state).toEqual({ live: 0, asked: 8 })
 
     // After a reload nothing opens before the press, as on the first load.
     await loaded()
