@@ -186,6 +186,7 @@ One ordered list, lowest first; within a part, 0, 1, 2 or -1.
 | `--layer-talk-marks` | 320: marks a talk leaves on the drawing. |
 | `--layer-lasso` | 325: the lasso. |
 | `--layer-on-drawing` | 330: what lies on the drawing: scripts, a line found, talk threads. |
+| `--layer-sketch` | 335: a living sketch's marks and its controls, over what lies on the drawing. |
 | `--layer-agent-marks` | 340: agents' marks. |
 | `--layer-talk-strip` | 390: the talk strip. |
 | `--layer-tools` | 400: tools over the drawing, a floating notice, the undo log. |

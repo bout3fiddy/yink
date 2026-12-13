@@ -1,7 +1,7 @@
 .sketch {
   position: absolute;
   inset: 0;
-  z-index: 331;
+  z-index: var(--layer-sketch);
   overflow: hidden;
   pointer-events: none;
   color: var(--ink);
@@ -32,7 +32,7 @@
 }
 
 .sketch__handle:focus-visible {
-  outline: 2px solid var(--green);
+  outline: var(--stroke-firm) solid var(--green);
 }
 
 .sketch__label {
