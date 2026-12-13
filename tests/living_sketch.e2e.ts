@@ -269,3 +269,39 @@ test('switch drawings without leaving a paused sketch first', async ({ browser }
     expect(h.read().hashes).toEqual(ready.hashes)
   })
 })
+
+test('start and Done follow the same caption through zoom and pan', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 1180, height: 820 })
+    const { ready } = await draw(board, routes())
+    await flag(board, true)
+    const editor = await canvas_editor(ipad)
+    const id = by_text(ready, 'Script').id
+    const caption = painted(ipad, ready, 'Script')
+
+    async function check(name: string, z: number, x: number, y: number) {
+      await editor.evaluate((e, { id, z, x, y }) => {
+        const box = e.getShapePageBounds(id)!
+        e.setCamera({ x: x / z - box.minX, y: y / z - box.maxY, z }, { force: true })
+      }, { id, z, x, y })
+      await camera_rested(ipad)
+      const mark = (await caption.boundingBox())!
+      const action = (await button(ipad, name).boundingBox())!
+      expect(Math.abs(action.x - mark.x)).toBeLessThan(1)
+      expect(Math.abs(action.y - mark.y - mark.height)).toBeLessThan(1)
+      expect(action.height).toBeGreaterThanOrEqual(44)
+    }
+
+    for (const name of ['Simulate', 'Done']) {
+      await check(name, 0.56, 320, 250)
+      await check(name, 0.54, 320, 250)
+      await check(name, 0.35, 360, 199)
+      await check(name, 0.35, 360, 201)
+      await check(name, 0.65, 1100, 740)
+      await check(name, 0.75, 320, 200)
+      await button(ipad, name).tap()
+    }
+    await expect(button(ipad, 'Simulate')).toBeVisible()
+  })
+})

@@ -353,8 +353,9 @@ missing. The design pack's `tokens.mjs --paper` prints the tokens for a Paper fi
 
 ### Living sketches
 
-A named action sits below the caption. At a small zoom it sits above the heading so the marks
-stay clear. Starting from the overview brings that drawing closer. Other starts stay visible.
+A named action and Done stay at the lower left of the caption through pan and zoom. Reserve
+space below it for the full touch target. Only decisions and notices adjust to stay readable.
+Starting from the overview brings that drawing closer. Other starts stay visible.
 While a sketch runs, pressing a control on another drawing switches to it on that first gesture.
 Keep the camera still during a gesture. Done returns all marks to ordinary editing.
 Each control covers its mark, at least one control wide and high, with a spoken name, a keyboard

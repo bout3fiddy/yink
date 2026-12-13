@@ -184,20 +184,22 @@ function position(editor: Editor, id: string, active: boolean, expanded: boolean
   const at = editor.pageToViewport({ x: box.minX, y: box.maxY })
   const { w, h } = editor.getViewportScreenBounds()
   const right = editor.pageToViewport({ x: box.maxX, y: box.maxY }).x
-  if (right < 0 || at.x >= w || at.y < 0 || at.y >= h) {
-    if (!active) return null
-    if (!expanded) return { left: '50%', transform: 'translateX(-50%)', top: 0 }
-    return { left: 0, top: 64, maxWidth: w }
+  const outside = right < 0 || at.x >= w || at.y < 0 || at.y >= h
+  // Project one page point through every camera change. The hit area stays finger-sized.
+  // Keep the active layer mounted for gestures even when its caption leaves the viewport.
+  if (!expanded) {
+    if (outside && !active) return null
+    return { left: at.x, top: at.y, maxWidth: 180 }
   }
-  const left = Math.max(0, Math.min(at.x, w - (expanded ? 320 : 88)))
-  const maxWidth = Math.min(w - left, expanded ? 360 : 180)
-  // At fit-to-page scale a full-size action can cover the first row of marks.
-  // Float above the heading when zoomed out. Allow the confirmation to grow upward.
-  if (editor.getZoomLevel() < 0.55 && at.y > 200 && at.y <= h) {
+
+  // A decision or error must remain reachable even after panning away.
+  if (outside) return { left: 0, top: 64, maxWidth: w }
+  const left = Math.max(0, Math.min(at.x, w - 320))
+  const maxWidth = Math.min(w - left, 360)
+  if (editor.getZoomLevel() < 0.55 && at.y > 200) {
     return { left, bottom: h - at.y + 68, maxWidth }
   }
-  const top = Math.max(0, Math.min(at.y, h - 144))
-  return { left, top, maxWidth }
+  return { left, top: Math.max(0, Math.min(at.y, h - 144)), maxWidth }
 }
 
 // One focused instrument. Turning the page, disabling the flag or losing its caption
