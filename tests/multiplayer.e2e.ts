@@ -112,15 +112,16 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
       .click({ button: 'right' })
     const invite = ipad.getByRole('menuitem', { name: 'Invite', exact: true })
     await expect(invite.locator('svg')).toHaveCount(1)
-    const word_x = (row: typeof invite) =>
-      row.evaluate((element) => {
+    // Both rows are read in one frame: read one after the other, a menu still opening had moved.
+    const rename = ipad.getByRole('menuitem', { name: 'Rename', exact: true })
+    const [invite_x, rename_x] = await invite.evaluate((row, other) => {
+      return [row, other as Element].map((element) => {
         const range = document.createRange()
         range.selectNodeContents(element.lastChild!)
         return Math.round(range.getBoundingClientRect().left)
       })
-    expect(await word_x(invite)).toBe(
-      await word_x(ipad.getByRole('menuitem', { name: 'Rename', exact: true })),
-    )
+    }, await rename.elementHandle())
+    expect(invite_x).toBe(rename_x)
     await invite.click()
 
     // The sheet: its label the menu's word, one main deed (Copy link), and Done quiet.
