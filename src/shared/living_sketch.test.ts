@@ -28,6 +28,17 @@ test('roles have distinct real ids and explicitly granted controls', () => {
   ]) expect(read(extra)).toBeNull()
 })
 
+test('entry marks default to all controls and cannot grant new ones', () => {
+  expect([...read({})!.starts]).toEqual(['Guests'])
+  const limited = read({ controls: ['Guests', 'Table'], starts: ['Table'] })!
+  expect([...limited.starts]).toEqual(['Table'])
+  expect(limited.controls.has('Guests')).toBe(true)
+  expect(read({ starts: [] })!.starts.size).toBe(0)
+  for (const starts of ['Guests', ['Table'], ['Unknown'], null]) {
+    expect(read({ starts })).toBeNull()
+  }
+})
+
 test('only explicit writable roles can propose moves, one invalid part refuses the lot', () => {
   const sketch = read({ writable: ['Guests'] })!
   const move = { id, x: -40, y: 15, rotation: 0 }

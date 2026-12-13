@@ -353,11 +353,12 @@ missing. The design pack's `tokens.mjs --paper` prints the tokens for a Paper fi
 
 ### Living sketches
 
-A named action and Done stay at the lower left of the caption through pan and zoom. Reserve
-space below it for the full touch target. Only decisions and notices adjust to stay readable.
-Starting from the overview brings that drawing closer. Other starts stay visible.
-While a sketch runs, pressing a control on another drawing switches to it on that first gesture.
-Keep the camera still during a gesture. Done returns all marks to ordinary editing.
+The drawing is the control. A first tap or drag starts its sketch and reaches the mark.
+For a dense drawing, name only its entry marks in starts so the rest stays free for panning.
+A transparent target covers the caption itself. Tap it to start or finish. A tap on empty
+paper also finishes. A caption tap can bring the drawing closer from overview. Touching a
+mark keeps the camera still. A new drawing takes over on the first gesture.
+Only decisions and notices get a visible surface. Keep their actions reachable when panning.
 Each control covers its mark, at least one control wide and high, with a spoken name, a keyboard
 focus ring and the same action on Enter. Use a short spoken label for a change that matters,
 never for every animation frame. Keep temporary paths in evergreen.

@@ -151,7 +151,10 @@ export class SketchRun {
     this.notice.set(reason)
   }
 
-  input(name: 'tap' | 'drag', detail: Drag | { id: string; x: number; y: number }) {
+  input(
+    name: 'tap' | 'drag',
+    detail: Drag | { id: string; x: number; y: number; initial: boolean },
+  ) {
     if (this.pending.get() || this.sending.get()) return
     const role = this.sketch.roles.get(detail.id)
     if (role && this.sketch.controls.has(role)) {

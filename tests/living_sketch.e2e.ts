@@ -1,6 +1,6 @@
 // Run the actual examples on disposable boards. Never retain a host credential in a trace.
 import { expect, test, type Page } from '@playwright/test'
-import { by_text, fit, host, painted, type Json } from './script_board'
+import { by_text, fit, host, painted, tap_shape, type Json } from './script_board'
 import { bells, connect, dinner, routes } from './sketch_examples'
 import { finger_drift } from './finger'
 import { camera_rested, canvas_editor } from './canvas_editor'
@@ -52,7 +52,10 @@ test('music stays local, switching off removes the controls and the route', asyn
     const status = () => ipad.evaluate(async () => (await fetch('/api/sketches')).status)
     expect(await status()).toBe(404)
     await flag(board, true)
-    await listen.click()
+    await expect(listen).toHaveText('')
+    await tap_shape(ipad, ready, 'bell0')
+    await expect(button(ipad, 'Done')).toHaveText('')
+    await expect(ipad.getByText('Muted', { exact: true })).toHaveCount(0)
     const first = button(ipad, '392 Hz')
     await first.click()
     await expect(ipad.getByText('Muted', { exact: true })).toBeVisible()
@@ -75,7 +78,7 @@ test('drag, discard, tap, apply and Undo are one shared edit', async ({ browser 
     const { h, ready } = await draw(board, dinner())
     const jo = button(ipad, 'Jo')
     await flag(board, true)
-    await button(ipad, 'Arrange').click()
+    await expect(jo).toBeVisible()
     const seat = painted(ipad, ready, 'seat1')
     const box = (await seat.boundingBox())!
     const from = (await jo.boundingBox())!
@@ -110,8 +113,7 @@ test('a guest moves into the seat between preview and write', async ({ browser }
     await ipad.setViewportSize({ width: 390, height: 844 })
     const { h, ready } = await draw(board, dinner())
     await flag(board, true)
-    await button(ipad, 'Arrange').click()
-    await button(ipad, 'Jo').click()
+    await tap_shape(ipad, ready, 'jo')
     await expect(button(ipad, 'Apply move')).toBeVisible()
     const actions = (await ipad.locator('.sketch__actions').boundingBox())!
     const top = (await painted(ipad, ready, 'guest1').boundingBox())!
@@ -265,7 +267,9 @@ test('switch drawings without leaving a paused sketch first', async ({ browser }
     await button(ipad, 'Simulate').tap()
     await expect(ipad.locator('.sketch__paths path')).toHaveCount(4)
     await button(ipad, 'Done').tap()
-    await expect(ipad.locator('.sketch__handle')).toHaveCount(0)
+    await expect(button(ipad, 'Done')).toHaveCount(0)
+    await expect(ipad.locator('.sketch__actions')).toHaveCount(0)
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
     expect(h.read().hashes).toEqual(ready.hashes)
   })
 })
@@ -288,8 +292,13 @@ test('start and Done follow the same caption through zoom and pan', async ({ bro
       await camera_rested(ipad)
       const mark = (await caption.boundingBox())!
       const action = (await button(ipad, name).boundingBox())!
-      expect(Math.abs(action.x - mark.x)).toBeLessThan(1)
-      expect(Math.abs(action.y - mark.y - mark.height)).toBeLessThan(1)
+      for (const [pos, size] of [['x', 'width'], ['y', 'height']] as const) {
+        const offset = action[pos] - mark[pos] + (action[size] - mark[size]) / 2
+        expect(Math.abs(offset)).toBeLessThan(1)
+      }
+      await expect(button(ipad, name)).toHaveText('')
+      await expect(button(ipad, name)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(ipad.locator('.sketch__actions')).toHaveCount(0)
       expect(action.height).toBeGreaterThanOrEqual(44)
     }
 
@@ -358,6 +367,7 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
               source,
               roles: { Pad: ['shape:new-pad'], Hide: ['shape:new-hide'] },
               controls: ['Pad', 'Hide'],
+              starts: ['Pad'],
               writable: [],
             },
           },
@@ -368,6 +378,12 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
     const ready = h.read()
     await fit(ipad, ready)
     await flag(board, true)
+    await expect(button(ipad, 'Hide')).toHaveCount(0)
+    await button(ipad, 'Pad').press('Enter')
+    await expect(button(ipad, 'Hide')).toBeVisible()
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(2)
+    await button(ipad, 'Done').press('Enter')
+    await expect(button(ipad, 'Hide')).toHaveCount(0)
     await button(ipad, 'Play').click()
 
     // Tap two distinct points on the single Pad surface; verify coordinates and styled paths.
@@ -413,5 +429,56 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
     await expect(button(ipad, 'Hide')).toHaveCount(0)
     await tap_at(0.5, 0.5)
     await expect(button(ipad, 'Hide')).toHaveCount(1)
+  })
+})
+
+test('first tap reaches a mark with the caption offscreen, empty paper stops', async ({
+  browser,
+}) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 390, height: 844 })
+    const { h, ready } = await draw(board, routes())
+    await ipad.evaluate(() => {
+      // Desktop WebKit can synthesize a touch but reports no touch hardware.
+      if (!navigator.maxTouchPoints) {
+        Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+      }
+    })
+    await flag(board, true)
+    const editor = await canvas_editor(ipad)
+    const id = by_text(ready, 'a').id
+    await editor.evaluate((e, id) => {
+      const centre = e.getShapePageBounds(id)!.center
+      e.setCamera({ x: 195 - centre.x, y: 145 - centre.y, z: 1 }, { force: true })
+    }, id)
+    await camera_rested(ipad)
+    const before = await editor.evaluate((e) => e.getCamera())
+    await expect(button(ipad, 'Simulate')).toHaveCount(0)
+    await editor.evaluate((e) => {
+      e.updateInstanceState({ isPenMode: false })
+      e.setCurrentTool('draw')
+    })
+    await expect(button(ipad, 'Server A')).toHaveCount(0)
+    await editor.evaluate((e) => { e.setCurrentTool('select') })
+    await expect(button(ipad, 'Server A')).toBeVisible()
+    await tap_shape(ipad, ready, 'a')
+    await expect(ipad.getByText('Offline', { exact: true })).toBeVisible()
+    expect(await editor.evaluate((e) => e.getCamera())).toEqual(before)
+    await ipad.touchscreen.tap(36, 670)
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
+    await button(ipad, 'Server A').click()
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(2)
+    await ipad.mouse.move(36, 670)
+    await ipad.mouse.down()
+    await ipad.mouse.move(120, 670, { steps: 6 })
+    await ipad.mouse.up()
+    await camera_rested(ipad)
+    expect(await editor.evaluate((e) => e.getCamera().x)).not.toBe(before.x)
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(2)
+    await ipad.mouse.click(36, 670)
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
+    await expect(ipad.locator('.sketch__label')).toHaveCount(0)
+    expect(h.read().hashes).toEqual(ready.hashes)
   })
 })

@@ -17,6 +17,7 @@ export type Sketch = {
   action: string
   roles: Map<string, string>
   controls: Set<string>
+  starts: Set<string>
   writable: Set<string>
 }
 
@@ -75,11 +76,11 @@ function roles_check(names: unknown): RolesCheck {
 }
 
 function list_check(
-  field: 'controls' | 'writable',
+  field: 'controls' | 'starts' | 'writable',
   value: unknown,
   names: object,
 ): { ok: true; set: Set<string> } | { ok: false; error: string } {
-  assert(field === 'controls' || field === 'writable', 'list field is known')
+  assert(['controls', 'starts', 'writable'].includes(field), 'list field is known')
   if (!Array.isArray(value)) {
     return { ok: false, error: `meta.sketch.${field} must be an array of role names` }
   }
@@ -114,6 +115,14 @@ export function sketch_check(meta: unknown): SketchCheck {
   if (!roles.ok) return roles
   const controls = list_check('controls', record.controls ?? [], record.roles as object)
   if (!controls.ok) return controls
+  const starts = record.starts === undefined
+    ? controls : list_check('starts', record.starts, record.roles as object)
+  if (!starts.ok) return starts
+  for (const role of starts.set) {
+    if (!controls.set.has(role)) {
+      return { ok: false, error: 'meta.sketch.starts may only name controls' }
+    }
+  }
   const writable = list_check('writable', record.writable ?? [], record.roles as object)
   if (!writable.ok) return writable
 
@@ -126,6 +135,7 @@ export function sketch_check(meta: unknown): SketchCheck {
       source: script.source,
       roles: roles.roles,
       controls: controls.set,
+      starts: starts.set,
       writable: writable.set,
     },
   }

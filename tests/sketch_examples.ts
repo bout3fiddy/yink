@@ -56,7 +56,8 @@ board.on('scene', (shapes) => {
   play()
   timer = setInterval(play, 330)
 })
-board.on('tap', ({id,role}) => {
+board.on('tap', ({id,role,initial}) => {
+  if (initial) return
   if (role === 'Pause or resume') {
     paused = !paused
     if (paused) board.hush()
@@ -73,7 +74,7 @@ board.on('tap', ({id,role}) => {
 export function bells() {
   const { adds, text, disc, line } = drawing()
   text('title', 0, 0, 'Rain bells', 2.85)
-  text('caption', 0, 80, 'Tap a bell to mute it. Tap again to bring it back.', 1.85)
+  text('caption', 0, 80, 'Tap a bell to play. Tap again to mute it.', 1.85)
   disc('pause', 898, 51, 82, 'black', 'Ⅱ   ▷', 'none')
   const roles: Roles = { 'Pause or resume': ['pause'] }
   const tune = [392, 523, 659, 784, 587, 440, 523, 659]

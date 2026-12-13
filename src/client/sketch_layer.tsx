@@ -5,15 +5,17 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
 import { sketch_read, type Sketch } from '../shared/living_sketch'
 import type { BoardScripts } from './board_scripts'
+import { pencil_quiet_ms } from './block_scroll'
 import { Button } from './button'
 import { contacts_listen, tap_slop_px } from './contacts'
 import { finger_holds_tool } from './finger'
+import { contact_free } from './script_drags'
 import { Tones } from './script_tones'
 import { polyline_path } from './talk_shapes'
 import { SketchRun } from './sketch_run'
 import { pen_through } from './view_switch'
 
-// Large hit surfaces belong only to the active sketch so inactive ones never capture panning.
+// Leave room at the edges of a large idle surface to pan across it.
 const inactive_handle_px_max = 220
 
 type Owner = { id: string; sketch: Sketch }
@@ -27,6 +29,8 @@ type Control = {
   id: string
   name: string
   active: boolean
+  toggle?: () => void
+  disabled?: boolean
 }
 
 function handle_at(
@@ -42,25 +46,28 @@ function handle_at(
   const z = editor.getZoomLevel()
   const width = box.w * z
   const height = box.h * z
-  if (!active && Math.max(width, height) > inactive_handle_px_max) return null
   if (!held && !editor.getViewportPageBounds().collides(box)) return null
   const { x, y } = editor.pageToViewport(box.center)
-  return { left: x, top: y, width, height }
+  const reach = (size: number) => active ? size : Math.min(size, inactive_handle_px_max)
+  return { left: x, top: y, width: reach(width), height: reach(height) }
 }
 
-function key_tap(editor: Editor, store: BoardScripts, owner: Owner, begin: Begin, id: string) {
+function key_tap(control: Control, editor: Editor) {
+  const { toggle, store, id, owner, begin, active } = control
+  if (toggle) return toggle()
   const box = store.poses.box(editor, id)
   const point = box ? store.poses.within(editor, id, box.center) : { x: 0, y: 0 }
-  begin(owner)?.input('tap', { id, ...point })
+  begin(owner)?.input('tap', { id, ...point, initial: !active })
 }
 
-function Handle({ owner, store, begin, id, name, active }: Control) {
+function Handle(control: Control) {
+  const { owner, store, begin, id, name, active, toggle, disabled } = control
   const held = useRef<Press | null>(null)
   const editor = useEditor()
   const at = useValue(
     'sketch handle',
-    () => handle_at(editor, store, id, active, held.current !== null),
-    [editor, store, id, active],
+    () => handle_at(editor, store, id, active || !!toggle, held.current !== null),
+    [editor, store, id, active, !!toggle],
   )
   const within = (x: number, y: number) =>
     store.poses.within(editor, id, editor.screenToPage({ x, y }))
@@ -100,6 +107,7 @@ function Handle({ owner, store, begin, id, name, active }: Control) {
     if (!press || press.pointer !== pointer) return
     event.stopPropagation()
     if (!press.target && Math.hypot(x - press.x, y - press.y) > tap_slop_px) {
+      if (toggle) return cancel()
       const target = begin(owner)
       if (!target) return cancel()
       press.target = target
@@ -108,22 +116,25 @@ function Handle({ owner, store, begin, id, name, active }: Control) {
     if (event.type === 'pointermove') return void (press.target && drag(press.target, 'move', x, y))
     held.current = null
     if (press.target) drag(press.target, 'end', x, y)
-    else begin(owner)?.input('tap', { id, ...within(x, y) })
+    else if (toggle) toggle()
+    else begin(owner)?.input('tap', { id, ...within(x, y), initial: !active })
   }
 
   if (!at) return null
   return (
-    <Button kind="icon" className="sketch__handle" aria-label={name} style={at}
+    <Button kind="icon" disabled={disabled} className="sketch__handle"
+      aria-label={name} style={at}
       onPointerDown={pointer} onPointerMove={pointer} onPointerUp={pointer}
       onLostPointerCapture={cancel} onPointerCancel={cancel}
-      onClick={(e) => { if (!e.detail) key_tap(editor, store, owner, begin, id) }}
+      onClick={(e) => { if (!e.detail) key_tap(control, editor) }}
     />
   )
 }
 
 function actions(owner: Owner, store: BoardScripts, begin: Begin, active: boolean) {
   const { sketch } = owner
-  const entries = [...sketch.roles].filter(([, role]) => sketch.controls.has(role))
+  const controls = active ? sketch.controls : sketch.starts
+  const entries = [...sketch.roles].filter(([, role]) => controls.has(role))
   const names = new Map<string, number>()
   return entries.map(([id, role]) => {
     const n = (names.get(role) ?? 0) + 1
@@ -161,7 +172,7 @@ function Feedback({ run }: { run: SketchRun }) {
   )
 }
 
-function Active({ run, session, done }: {
+function Decision({ run, session, done }: {
   run: SketchRun
   session: string
   done: () => void
@@ -185,7 +196,7 @@ function Active({ run, session, done }: {
   return (
     <>
       {notice && <span role="status">{notice}</span>}
-      <Button kind="quiet" onClick={done}>Done</Button>
+      <Button kind="quiet" onClick={done}>Dismiss</Button>
     </>
   )
 }
@@ -218,20 +229,13 @@ function bring_close(editor: Editor, { id, sketch }: Owner) {
   }
 }
 
-function position(editor: Editor, id: string, active: boolean, expanded: boolean) {
+function position(editor: Editor, id: string) {
   const box = editor.getShapePageBounds(id as TLShapeId)
   if (!box) return null
   const at = editor.pageToViewport({ x: box.minX, y: box.maxY })
   const { w, h } = editor.getViewportScreenBounds()
   const right = editor.pageToViewport({ x: box.maxX, y: box.maxY }).x
   const outside = right < 0 || at.x >= w || at.y < 0 || at.y >= h
-  // Project one page point through every camera change. The hit area stays finger-sized.
-  // Keep the active layer mounted for gestures even when its caption leaves the viewport.
-  if (!expanded) {
-    if (outside && !active) return null
-    return { left: at.x, top: at.y, maxWidth: 180 }
-  }
-
   // A decision or error must remain reachable even after panning away.
   if (outside) return { left: 0, top: 64, maxWidth: w }
   const left = Math.max(0, Math.min(at.x, w - 320))
@@ -240,6 +244,29 @@ function position(editor: Editor, id: string, active: boolean, expanded: boolean
     return { left, bottom: h - at.y + 68, maxWidth }
   }
   return { left, top: Math.max(0, Math.min(at.y, h - 144)), maxWidth }
+}
+
+// A tap on empty paper ends a preview. Neither a pan nor a tap on the drawing does.
+function use_empty_tap(editor: Editor, run: SketchRun | null, pending: boolean, done: () => void) {
+  useEffect(() => {
+    if (!run || pending) return
+    let pen_at = Number.NEGATIVE_INFINITY
+    return contacts_listen({
+      began(contact) {
+        if (contact.type === 'pen') pen_at = contact.at_ms
+      },
+      ended({ contact, tap, x, y }) {
+        if (contact.type === 'pen') pen_at = performance.now()
+        if (!tap || !contact.primary || contact.button !== 0 || run.pending.get()) return
+        if (contact.type === 'touch' && contact.at_ms - pen_at < pencil_quiet_ms) return
+        const mouse = contact.type === 'mouse' && editor.getCurrentToolId() === 'select'
+          && contact.target instanceof Element && contact.target.closest('.tl-canvas')
+        if (!mouse && !contact_free(editor, contact)) return
+        const point = editor.screenToPage({ x, y })
+        if (!editor.getShapeAtPoint(point, { hitInside: true })) done()
+      },
+    })
+  }, [editor, run, pending])
 }
 
 // One focused instrument. Turning the page, disabling the flag or losing its caption
@@ -253,11 +280,12 @@ export function SketchLayer({ store, session }: Props) {
   const drawing = useValue('sketch drawing tool', () => finger_holds_tool(editor), [editor])
   const pending = useValue('reviewing', () => !!run?.pending.get(), [run])
   const notice = useValue('stopped', () => !!run?.notice.get(), [run])
-  const visible = useValue('sketch controls', () => drawings.flatMap((owner) => {
-    const active = owner.id === run?.owner
-    const style = position(editor, owner.id, active, active && (pending || notice))
-    return style ? [{ owner, style }] : []
-  }), [editor, drawings, run, pending, notice])
+  const decision = useValue(
+    'sketch decision',
+    () => run && (pending || notice) ? position(editor, run.owner) : null,
+    [editor, run, pending, notice],
+  )
+  use_empty_tap(editor, run, pending, done)
   useEffect(() => {
     if (run && !drawings.some((d) => d.id === run.owner)) done()
   }, [drawings, run])
@@ -288,24 +316,27 @@ export function SketchLayer({ store, session }: Props) {
     if (started && !started.notice.get()) bring_close(editor, owner)
   }
 
-  if (!visible.length) return null
+  if (!drawings.length) return null
   return (
     <div className="sketch">
-      {visible.map(({ owner, style }) => (
-        <div key={owner.id} className="sketch__actions" style={style}
-          onPointerDown={(event) => event.stopPropagation()}>
-          {run?.owner === owner.id
-            ? <Active run={run} session={session} done={done} />
-            : <Button kind="action" disabled={pending} onClick={() => launch(owner)}>
-                {owner.sketch.action}
-              </Button>}
-        </div>
-      ))}
       {run && <Feedback run={run} />}
-      {run && !drawing && drawings.flatMap((owner) =>
-        notice && run.owner === owner.id
+      {!drawing && drawings.flatMap((owner) =>
+        notice && run?.owner === owner.id
           ? []
-          : actions(owner, store, begin, run.owner === owner.id))}
+          : actions(owner, store, begin, run?.owner === owner.id))}
+      {!drawing && drawings.map((owner) => {
+        const active = run?.owner === owner.id
+        if (active && decision) return null
+        return <Handle key={owner.id} {...{ owner, store, begin, active }} id={owner.id}
+          name={active ? 'Done' : owner.sketch.action} disabled={pending}
+          toggle={active ? done : () => launch(owner)} />
+      })}
+      {decision && run && (
+        <div className="sketch__actions" style={decision}
+          onPointerDown={(event) => event.stopPropagation()}>
+          <Decision run={run} session={session} done={done} />
+        </div>
+      )}
     </div>
   )
 }
