@@ -73,23 +73,6 @@ export function Choices<Value extends string>(props: ChoiceProps<Value>) {
   )
 }
 
-type SwitchProps = { name: string; on: boolean; onSet: (on: boolean) => void }
-
-export function SwitchRow({ name, on, onSet }: SwitchProps) {
-  return (
-    <Button
-      kind="row"
-      role="switch"
-      aria-checked={on}
-      className="settings__row"
-      onClick={() => onSet(!on)}
-    >
-      <span className="settings__row-name">{name}</span>
-      <span className="button__switch" aria-hidden="true" />
-    </Button>
-  )
-}
-
 type PageProps = { title: string; back: string; onBack: () => void; children?: ReactNode }
 
 // A page of Settings, or Settings itself: its name, and the way back to where it came from.

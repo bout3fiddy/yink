@@ -1,9 +1,8 @@
 // Settings: what the person tells every agent, how each agent asks before it acts, the devices
-// that may open the boards, and this Mac's voice, chime and address. Plain lists: a row says
+// that may open the boards, and this Mac's voice and address. Plain lists: a row says
 // what a thing is set to and opens the few choices for it. The only field is the prompt's.
 
 import { useCallback, useEffect, useState } from 'react'
-import { chime_on, chime_set } from './chime'
 import { icon_check_small, icon_copy, icon_update } from './icons'
 import {
   asks_words,
@@ -24,7 +23,6 @@ import {
   SaidRow,
   Section,
   SettingsFrame,
-  SwitchRow,
 } from './settings_parts'
 import { text_copy } from './text_copy'
 import { update_waits, use_update, type Update } from './update_data'
@@ -231,7 +229,6 @@ function VoicePage({ hear, onBack, onKept }: VoiceProps) {
 type MacProps = { settings: Settings; onVoice: () => void }
 
 function MacSection({ settings, onVoice }: MacProps) {
-  const [chime, chime_shown] = useState(chime_on)
   const [copied, copied_set] = useState(false)
   const { voice, version } = settings
 
@@ -248,14 +245,6 @@ function MacSection({ settings, onVoice }: MacProps) {
           name="Voice heard by"
           value={voice.hear === null ? 'Not set' : hear_words[voice.hear]}
           onOpen={onVoice}
-        />
-        <SwitchRow
-          name="Chime"
-          on={chime}
-          onSet={(on) => {
-            chime_set(on)
-            chime_shown(on)
-          }}
         />
         {link !== null && (
           <Button kind="row" className="settings__row" onClick={() => void copy()}>
