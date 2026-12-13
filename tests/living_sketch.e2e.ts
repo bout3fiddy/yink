@@ -445,14 +445,15 @@ test('first tap reaches a mark with the caption offscreen, empty paper stops', a
   await board_linked(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
-    const { h, ready } = await draw(board, routes())
-    await ipad.evaluate(() => {
-      // Desktop WebKit can synthesize a touch but reports no touch hardware.
-      if (!navigator.maxTouchPoints) {
+    // Desktop WebKit reports no touch hardware. Install the phone profile before the
+    // drawing layer first reads the device, even when sketches are enabled at startup.
+    if (!await ipad.evaluate(() => navigator.maxTouchPoints)) {
+      await ipad.addInitScript(() => {
         Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
-      }
-    })
-    await flag(board, true)
+      })
+      await ipad.reload()
+    }
+    const { h, ready } = await draw(board, routes())
     const editor = await canvas_editor(ipad)
     const id = by_text(ready, 'a').id
     await editor.evaluate((e, id) => {
