@@ -15,7 +15,7 @@ import { assert } from '../shared/assert'
 import { script_request_read, type ScriptRequest } from '../shared/board_script'
 
 // What a script calls. Run in the worker, before the script.
-export const harness = `
+const worker_api = (sketch: boolean) => `
 const handlers = { tap: [], scene: [], drag: [] }
 const calls = new Map()
 let call_next = 1
@@ -30,6 +30,7 @@ const board = Object.freeze({
   show: (ids) => send({ kind: 'show', ids: [].concat(ids) }),
   look: (ids, line) => send({ kind: 'look', ids: [].concat(ids), line }),
   grab: (ids) => send({ kind: 'grab', ids: [].concat(ids) }),
+  ${sketch ? "paths: (paths) => send({ kind: 'paths', paths })," : ''}
   pose: (poses) => send({ kind: 'pose', poses: [].concat(poses) }),
   label: (id, text) => send({ kind: 'label', id, text: text == null ? null : String(text) }),
   choose: (control, value) => send({ kind: 'choose', control, value }),
@@ -63,6 +64,8 @@ self.addEventListener('message', (event) => {
 })
 `
 
+export const harness = worker_api(false)
+
 const policy = [
   "default-src 'none'",
   "script-src 'unsafe-inline' blob:",
@@ -72,15 +75,15 @@ const policy = [
 ].join('; ')
 
 // What the worker runs: the harness, then the script, then word that it is ready to hear.
-export function script_program(source: string): string {
+export function script_program(source: string, sketch = false): string {
   assert(typeof source === 'string', 'a script is text')
   const run = `try {\n${source}\n} catch (error) { failed(error) }`
-  return `${harness}\n${run}\nsend({ kind: 'ready' })\n`
+  return `${worker_api(sketch)}\n${run}\nsend({ kind: 'ready' })\n`
 }
 
 // The frame's document: it starts the worker on the script and passes messages both ways.
-export function sandbox_document(source: string): string {
-  const program = script_program(source)
+export function sandbox_document(source: string, sketch = false): string {
+  const program = script_program(source, sketch)
 
   // Carried as JSON inside a script element: no text of the script can end the element.
   const carried = JSON.stringify(program).replace(/</g, '\\u003c')
@@ -114,14 +117,14 @@ export class Sandbox {
   // What the page said before the script was up, told once it is.
   private waiting: SandboxEvent[] | null = []
 
-  constructor(source: string, heard: (request: ScriptRequest) => void) {
+  constructor(source: string, heard: (request: ScriptRequest) => void, sketch = false) {
     assert(typeof heard === 'function', 'someone hears the script')
     this.frame = document.createElement('iframe')
     this.frame.setAttribute('sandbox', 'allow-scripts')
     this.frame.setAttribute('aria-hidden', 'true')
     this.frame.tabIndex = -1
     this.frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden'
-    this.frame.srcdoc = sandbox_document(source)
+    this.frame.srcdoc = sandbox_document(source, sketch)
     this.listen = (event) => {
       if (this.stopped || event.source !== this.frame.contentWindow) return
 

@@ -469,6 +469,31 @@ test('an agent tidies an original human stroke, and a revert restores its bytes'
   ])
 })
 
+test('a preview guards even the shapes it only read while a save is in flight', async () => {
+  const board = board_open()
+  board.human_put(stroke('shape:a'), stroke('shape:b'))
+  const reads = [{ id: 'shape:b', base_hash: board.hash('shape:b') }]
+  const edit = { ...request({ updates: [update(board, 'shape:a', { x: 21 })] }), reads }
+  const before = board.hash('shape:a')
+  let raced = false
+  const result = await revision_write({
+    room: board.room, room_epoch, journal: board.journal,
+    action: { kind: 'edit', request_id: 'race-sketch', request: edit },
+    saver: { save: (journal) => {
+      if (!journal.pending || raced) return
+      raced = true
+      board.human_put({ ...board.record('shape:b'), x: 82 })
+    } },
+  })
+  expect(result.kind).toBe('diverged')
+  expect(board.hash('shape:a')).toBe(before)
+  expect(board.record('shape:b').x).toBe(82)
+  const stale = revision_edit_plan(board.journal, board.view(), 'late-sketch', edit)
+  expect(stale).toMatchObject({
+    kind: 'refused', conflicts: [{ id: 'shape:b', reason: 'stale_base', related_id: null }],
+  })
+})
+
 test('a stale base refuses the whole edit atomically, whoever changed the record', async () => {
   const board = board_open()
   board.human_put(stroke('shape:a'), stroke('shape:b', { x: 40 }))

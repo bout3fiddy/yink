@@ -271,7 +271,7 @@ export function revision_edit_plan(
     record: references_rewrite(update.record, mapping),
     base_hash: update.base_hash,
   }))
-  const checking = checking_create(view)
+  const checking = checking_create(view, request.reads)
 
   for (const record of adds) checking.final.set(record.id, record)
 
@@ -386,7 +386,7 @@ type Checking = {
   missing_count: number
 }
 
-function checking_create(view: RoomView): Checking {
+function checking_create(view: RoomView, reads: SceneRequest['reads'] = []): Checking {
   assert(view.documents.size <= room_records_max, 'the room view is bounded')
 
   const checking: Checking = {
@@ -400,6 +400,11 @@ function checking_create(view: RoomView): Checking {
     missing_count: 0,
   }
   assert(checking.conflicts.length === 0, 'checking starts without conflicts')
+  for (const { id, base_hash } of reads) {
+    guard_read(checking, id)
+    if (checking.guards.get(id) !== base_hash) conflict_add(checking, id, 'stale_base', null)
+  }
+  assert(checking.guards.size <= reads.length, 'only preview inputs have been read')
   return checking
 }
 

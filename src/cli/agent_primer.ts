@@ -58,6 +58,18 @@ export function primer(
     assert(words !== undefined, 'every command named is in the directives')
     return `  ${what}: ${words.join(' ')}`
   })
+  if (feature_is_on('sketches', home)) {
+    lines.push(
+      'Living sketches: give an existing caption meta.sketch with source, action (start word),',
+      'roles (names to arrays of existing shape IDs, up to 128 total), controls and writable',
+      '(lists of role names). Keep caption separate. Use real IDs from the prior edit.',
+      'Only bound shapes reach board.on("scene"), with role, transform, paths and links.',
+      'Confirm ambiguous units and missing marks first. Reserve space below the caption.',
+      'Read-only gets a fresh scene on changes. board.paths([[{x,y},…],…]) in page space.',
+      'Controls take tap and drag. Use pose, tone and label locally. board.edit proposes only',
+      'x, y or rotation updates to writable roles. The person confirms. No adds or deletes.',
+    )
+  }
   if (feature_is_on('todos', home)) {
     lines.push(
       `  suggest a human-only follow-up (errand, approval, date; max 1/turn, 2/board): ` +

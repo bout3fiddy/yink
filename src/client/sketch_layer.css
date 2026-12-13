@@ -1,0 +1,56 @@
+.sketch {
+  position: absolute;
+  inset: 0;
+  z-index: 331;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--ink);
+  font: var(--text-label);
+}
+
+.sketch__actions {
+  display: flex;
+  position: absolute;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-under);
+  pointer-events: auto;
+  background: var(--vellum);
+  overflow-wrap: anywhere;
+  z-index: 1;
+}
+
+.sketch__handle,
+.sketch__label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.sketch__handle {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.sketch__handle:focus-visible {
+  outline: 2px solid var(--green);
+}
+
+.sketch__label {
+  transform: translateX(-50%);
+  color: var(--green);
+  background: var(--vellum);
+  max-width: min(100%, var(--measure));
+  overflow-wrap: anywhere;
+}
+
+.sketch__paths {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

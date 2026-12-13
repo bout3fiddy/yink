@@ -29,6 +29,15 @@ type Flag = {
 }
 
 export const features = {
+  sketches: {
+    on: false,
+    asked: '2026-12-13',
+    decide_by: '2027-01-13',
+    needs: null,
+    routes: ['/api/sketches'],
+    commands: [],
+    places: [],
+  },
   packs: {
     on: true,
     asked: '2026-12-11',

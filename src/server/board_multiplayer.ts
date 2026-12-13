@@ -68,12 +68,13 @@ export function draft_bundle_hash(
 function shape_sanitized(record: DocumentRecord): DocumentRecord {
   assert(record.typeName === 'shape', 'only shapes attach to a guest draft')
   const raw = record as DocumentRecord & { meta?: Record<string, unknown> }
-  if (!raw.meta || typeof raw.meta !== 'object' || !(script_key in raw.meta)) {
+  if (!raw.meta || typeof raw.meta !== 'object') {
     assert(typeof record.id === 'string', 'a shape has an id')
     return structuredClone(record)
   }
   const copy = structuredClone(raw)
   delete copy.meta![script_key]
+  delete copy.meta!.sketch
   return copy
 }
 

@@ -242,3 +242,14 @@ test("a script is told a shape's meta, all but its script, within bounds", () =>
     .toBeLessThanOrEqual(script_meta_bytes_max)
   expect(script_meta({ ok: 'é'.repeat(script_meta_bytes_max / 2) })).toEqual({})
 })
+
+test('temporary paths are bounded point lists and never accept markup', () => {
+  const point = { x: 7, y: -3 }
+  const line = [point, point]
+  const read = (paths: unknown) => script_request_read({ kind: 'paths', paths })
+  expect(read([line])).toEqual({ kind: 'paths', paths: [line] })
+  expect(read([])).toEqual({ kind: 'paths', paths: [] })
+  for (const bad of [null, [[]], [[point]], [Array(4097).fill(point)], Array(65).fill(line),
+    [[point, { x: NaN, y: 1 }]], [[point, { ...point, html: '<svg>' }]], [[point, null]],
+  ]) expect(read(bad)).toBeNull()
+})

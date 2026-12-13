@@ -42,6 +42,7 @@ export class Lasso {
   readonly trails = atom<readonly LassoTrail[]>('lasso trails', [])
   readonly preview = atom<readonly string[]>('lasso preview', [])
 
+  incomplete?: (message: string) => void
   private trail_serial = 0
   private preview_at_ms = 0
   private readonly timers = new Set<number>()
@@ -117,7 +118,10 @@ export class Lasso {
     const min_step = 1 / Math.max(editor.getZoomLevel(), 0.1)
     const points = stroke_append(current, point, min_step)
     this.trail_add(points)
-    const { ids } = stroke_pick(editor, points)
+    const { ids, omitted } = stroke_pick(editor, points)
+    if (omitted) {
+      this.incomplete?.(`Selected ${ids.length} of ${ids.length + omitted}. Check the marks.`)
+    }
 
     if (this.take !== null && this.listening()) return this.aim(this.take, points, ids)
 
@@ -150,7 +154,9 @@ export class Lasso {
     }
 
     const aimed = take.aimed.get()
-    take.aim([...aimed, ...ids.filter((id) => !aimed.includes(id))].slice(0, phrase_ids_max))
+    const all = [...aimed, ...ids.filter((id) => !aimed.includes(id))]
+    if (all.length > phrase_ids_max) this.incomplete?.('Too many marks. Circle fewer at a time.')
+    take.aim(all.slice(0, phrase_ids_max))
   }
 
   dispose(): void {

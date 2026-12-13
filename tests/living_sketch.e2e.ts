@@ -1,0 +1,182 @@
+// Run the actual examples on disposable boards. Never retain a host credential in a trace.
+import { expect, test, type Page } from '@playwright/test'
+import { by_text, fit, host, painted, type Json } from './script_board'
+import { bells, connect, dinner, routes } from './sketch_examples'
+import { board_linked, type Linked } from './whiteboard_board'
+
+test.use({ trace: 'off' })
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+async function flag({ cli, ipad }: Linked, on: boolean) {
+  const cmd = on ? 'feature-on' : 'feature-off'
+  expect(cli(cmd, '--name', 'sketches').code).toBe(on ? 'feature_on' : 'feature_off')
+  await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+}
+
+function change(scene: Json, name: string, fields: Json) {
+  const { id, type } = by_text(scene, name)
+  return { record: { id, type, ...fields }, base_hash: scene.hashes[id] }
+}
+
+async function draw(board: Linked, example: ReturnType<typeof bells>) {
+  const h = host(board)
+  const adds = example.adds.map((shape) => ({
+    ...shape, meta: { fixture: shape.id.slice('shape:new-'.length) },
+  }))
+  const made = h.edit(h.read(), { adds })
+  expect(made.code, made.message).toBe('edit_written')
+  const scene = h.read()
+  const sketch = connect(example, (name) => by_text(scene, name).id)
+  const meta = { sketch, fixture: 'Script' }
+  const done = h.edit(scene, { updates: [change(scene, 'caption', { meta })] })
+  expect(done.code, done.message).toBe('edit_written')
+  const ready = h.read()
+  await fit(board.ipad, ready)
+  return { h, ready }
+}
+
+test('music stays local, switching off removes the controls and the route', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad, stage } = board
+    const { h, ready } = await draw(board, bells())
+    const listen = button(ipad, 'Listen')
+    await expect(listen).toHaveCount(0)
+    const status = () => ipad.evaluate(async () => (await fetch('/api/sketches')).status)
+    expect(await status()).toBe(404)
+    await flag(board, true)
+    await listen.click()
+    const first = button(ipad, '392 Hz')
+    await first.click()
+    await expect(ipad.getByText('Muted', { exact: true })).toBeVisible()
+    await expect(stage.locator('.sketch')).toHaveCount(0)
+    await ipad.screenshot({ path: test.info().outputPath('bells.png') })
+    await first.press('Enter')
+    await expect(ipad.getByText('Muted', { exact: true })).toHaveCount(0)
+    await button(ipad, 'Pause or resume').click()
+    await expect(ipad.getByText('Paused', { exact: true })).toBeVisible()
+    await flag(board, false)
+    await expect(ipad.locator('.sketch')).toHaveCount(0)
+    expect(await status()).toBe(404)
+    expect(h.read().hashes).toEqual(ready.hashes)
+  })
+})
+
+test('drag, discard, tap, apply and Undo are one shared edit', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad, stage } = board
+    const { h, ready } = await draw(board, dinner())
+    const jo = button(ipad, 'Jo')
+    await flag(board, true)
+    await button(ipad, 'Arrange').click()
+    const seat = painted(ipad, ready, 'seat1')
+    const box = (await seat.boundingBox())!
+    const from = (await jo.boundingBox())!
+    await ipad.mouse.move(from.x + 22, from.y + 22)
+    await ipad.mouse.down()
+    await ipad.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 })
+    await ipad.mouse.up()
+    await expect(button(ipad, 'Apply move')).toBeVisible()
+    await expect.poll(async () => Math.round((await painted(ipad, ready, 'jo')
+      .boundingBox())!.x)).toBe(Math.round(box.x))
+    await expect(stage.locator('.sketch')).toHaveCount(0)
+    expect(h.read().hashes).toEqual(ready.hashes)
+    await button(ipad, 'Discard').click()
+    expect(h.read().hashes).toEqual(ready.hashes)
+    await jo.click()
+    await expect(button(ipad, 'Apply move')).toBeVisible()
+    await expect.poll(async () => Math.round((await painted(ipad, ready, 'jo')
+      .boundingBox())!.x)).toBe(Math.round(box.x))
+    await expect(ipad.getByText('1 free', { exact: true })).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('dinner.png') })
+    await button(ipad, 'Apply move').click()
+    await expect(ipad.getByText('Applied. Undo restores the drawing.')).toBeVisible()
+    expect(by_text(h.read(), 'jo').x).toBe(by_text(ready, 'seat1').x)
+    await button(ipad, 'Undo').click()
+    await expect.poll(() => by_text(h.read(), 'jo').x).toBe(by_text(ready, 'jo').x)
+  })
+})
+
+test('a guest moves into the seat between preview and write', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 390, height: 844 })
+    const { h, ready } = await draw(board, dinner())
+    await flag(board, true)
+    await button(ipad, 'Arrange').click()
+    await button(ipad, 'Jo').click()
+    await expect(button(ipad, 'Apply move')).toBeVisible()
+    const actions = (await ipad.locator('.sketch__actions').boundingBox())!
+    const top = (await painted(ipad, ready, 'guest1').boundingBox())!
+    expect(actions.y + actions.height).toBeLessThan(top.y)
+    expect(actions.x + actions.width).toBeLessThanOrEqual(390)
+    await ipad.screenshot({ path: test.info().outputPath('phone.png') })
+    await ipad.route('**/api/sketches**', async (route) => {
+      const { x, y } = by_text(ready, 'seat1')
+      const updates = [change(ready, 'guest0', { x, y })]
+      expect(h.edit(ready, { updates }).code).toBe('edit_written')
+      await route.continue()
+    })
+    const response = ipad.waitForResponse('**/api/sketches**')
+    await button(ipad, 'Apply move').click()
+    expect((await response).status()).toBe(409)
+    await expect(ipad.getByText(/drawing changed/)).toBeVisible()
+    expect(by_text(h.read(), 'jo').x).toBe(by_text(ready, 'jo').x)
+  })
+})
+
+test('routing follows bindings even after a move and a disconnect', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    const { h, ready } = await draw(board, routes())
+    await flag(board, true)
+    await button(ipad, 'Simulate').click()
+    const lines = ipad.locator('.sketch__paths path')
+    await expect(lines).toHaveCount(4)
+    await expect(ipad.getByText('50%', { exact: true })).toHaveCount(2)
+    await button(ipad, 'Server A').press('Enter')
+    await expect(lines).toHaveCount(2)
+    await expect(ipad.getByText('100%', { exact: true })).toBeVisible()
+    const before = await lines.first().getAttribute('d')
+    const updates = [change(ready, 'b', { x: 245 })]
+    expect(h.edit(ready, { updates }).code).toBe('edit_written')
+    await expect.poll(() => lines.first().getAttribute('d')).not.toBe(before)
+    await expect(ipad.getByText('Offline', { exact: true })).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('route.png') })
+    const scene = h.read()
+    const binding = scene.records.find((r: Json) => r.fromId === by_text(scene, 'bs').id)
+    const deletes = [{ id: binding.id, base_hash: scene.hashes[binding.id] }]
+    expect(h.edit(scene, { deletes }).code).toBe('edit_written')
+    await expect(ipad.getByText('Disconnected', { exact: true })).toBeVisible()
+    await expect(ipad.getByText('No route', { exact: true })).toBeVisible()
+    await expect(lines).toHaveCount(0)
+    await button(ipad, 'Server A').click()
+    await expect(lines).toHaveCount(2)
+  })
+})
+
+test('a cancelled drag restores the preview and removed parts stop it', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 1180, height: 820 })
+    const { h, ready } = await draw(board, dinner())
+    await flag(board, true)
+    await button(ipad, 'Arrange').click()
+    const jo = button(ipad, 'Jo')
+    const box = (await jo.boundingBox())!
+    await ipad.mouse.move(box.x + 22, box.y + 22)
+    await ipad.mouse.down()
+    await ipad.mouse.move(box.x + 210, box.y + 22, { steps: 4 })
+    await expect.poll(async () => (await jo.boundingBox())!.x).toBeGreaterThan(box.x + 100)
+    await jo.dispatchEvent('pointercancel', { pointerType: 'mouse', pointerId: 1 })
+    await ipad.mouse.up()
+    await expect.poll(async () => (await jo.boundingBox())!.x).toBeCloseTo(box.x, 0)
+    await expect(button(ipad, 'Apply move')).toHaveCount(0)
+    expect(h.read().hashes).toEqual(ready.hashes)
+    const id = by_text(ready, 'guest1').id
+    const deletes = [{ id, base_hash: ready.hashes[id] }]
+    expect(h.edit(ready, { deletes }).code).toBe('edit_written')
+    await expect(ipad.getByText(/Reconnect the drawing/)).toBeVisible()
+    await expect(jo).toHaveCount(0)
+    await expect(ipad.locator('.sketch__label')).toHaveCount(0)
+  })
+})

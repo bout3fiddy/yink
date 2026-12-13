@@ -1,5 +1,6 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
 import { BoardPages, page_opening_install } from './board_pages_view'
+import { SketchLayer } from './sketch_layer'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
@@ -86,6 +87,8 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
     <TalkBoard.Provider value={talk_board}>
       <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
         <DrawSurface
+          session={session}
+          notice={notice_show}
           store={board.store}
           editor={editor}
           mount={mount}
@@ -121,6 +124,8 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
 const draw_tools = [...pencil_tools, LassoTool]
 
 function DrawSurface(props: {
+  session: string
+  notice: (message: string) => void
   store: Parameters<typeof Surface>[0]['store']
   editor: Editor | null
   mount: Parameters<typeof Surface>[0]['onMount']
@@ -132,7 +137,12 @@ function DrawSurface(props: {
   scripts: BoardScripts
   views: NativeViewChoice
 }) {
+  const features = use_features()
   const { store, editor, mount, paste, lasso_press, lasso, take, marks, scripts, views } = props
+  useEffect(() => {
+    lasso.incomplete = features?.sketches ? props.notice : undefined
+    return () => { lasso.incomplete = undefined }
+  }, [lasso, features, props.notice])
   return (
     <Surface
       store={store}
@@ -149,6 +159,7 @@ function DrawSurface(props: {
       <AgentMarksLayer store={marks} />
       <PlaceWash />
       <ScriptsLayer store={scripts} />
+      {features?.sketches && <SketchLayer store={scripts} session={props.session} />}
       <NativeViews choice={views} />
     </Surface>
   )

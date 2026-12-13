@@ -138,6 +138,7 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
   assert(guest.name.length > 0 && guest.name.length <= person_name_length_max, 'guest has a name')
   const prior = record.meta && typeof record.meta === 'object' ? { ...record.meta } : {}
   delete prior[script_key]
+  delete prior.sketch
   prior[guest_meta_key] = { id: guest.id, name: guest.name }
   return { ...record, meta: prior }
 }

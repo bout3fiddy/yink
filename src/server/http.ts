@@ -90,6 +90,8 @@ import {
 import { path_latest } from '../shared/board_latest'
 import { latest_route } from './http_latest'
 import { project_paths, projects_route } from './http_projects'
+import { sketch_path } from '../shared/living_sketch'
+import { sketches_route } from './http_sketches'
 import { feature_closed, feature_refusal, features_path, features_route } from './http_features'
 import { follow_route } from './http_follow'
 import { path_follow } from '../shared/follow_state'
@@ -578,6 +580,7 @@ function api_route(
   // A feature switched off has no routes: asked here once, for every flagged route there is.
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
+  if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === path_follow) return follow_route(request, url, options.registry)
   if (url.pathname.startsWith(path_multiplayer)) {
     return route_multiplayer(request, url, server, options)
@@ -685,6 +688,14 @@ async function sessions_route(request: Request, registry: BoardRegistry): Promis
   }
 
   return sessions_list_response(registry)
+}
+
+function sketch_route(request: Request, target: string | null, options: ServerOptions) {
+  if (!target) return json_error(400, 'missing_board', 'Choose a board.')
+  return sketches_route(request, options.registry, target).catch((error) => {
+    if (error instanceof AssertionError) options.on_fatal(error)
+    return json_error(503, 'storage_failure', 'Check the board before trying again.')
+  })
 }
 
 function board_route(

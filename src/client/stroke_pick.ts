@@ -16,6 +16,7 @@ export type EphemeralStroke = {
 export type PickResult = {
   readonly ids: readonly string[]
   readonly ordered: boolean
+  readonly omitted?: number
 }
 
 export type Rect = {
@@ -191,7 +192,8 @@ export function candidates_finalize(candidates: readonly Candidate[]): PickResul
     ? combined.map((item) => item.id)
     : combined.map((item) => item.id).sort()
   assert(ids.length <= selection_count_max, 'picked shapes stay within selection cap')
-  return { ids, ordered }
+  const omitted = candidates.length - ids.length
+  return omitted ? { ids, ordered, omitted } : { ids, ordered }
 }
 
 // Decimate raw pointer samples so strokes stay smooth yet bounded at `stroke_points_max`.

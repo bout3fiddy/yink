@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { primer, primer_chars_max } from './agent_primer'
 import { feature_names, features } from '../shared/features'
 import { command_refusal, features_shown } from './feature_commands'
 import { feature_is_on, feature_switch, features_file, features_switched } from './features_kept'
@@ -17,6 +18,14 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(path.dirname(home), { recursive: true })
+})
+
+test('an agent only hears how to wire sketches when enabled, within the primer budget', () => {
+  expect(primer('a', home)).not.toContain('meta.sketch')
+  feature_switch(home, 'sketches', true)
+  const text = primer('a', home)
+  expect(text).toContain('meta.sketch')
+  expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
 })
 
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {

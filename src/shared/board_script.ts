@@ -165,7 +165,7 @@ export function script_meta(meta: unknown): Record<string, unknown> {
   let bytes = 2
 
   for (const [key, value] of Object.entries(held)) {
-    if (key === script_key) continue
+    if (key === script_key || key === 'sketch') continue
 
     const json = JSON.stringify(value)
     const entry = json === undefined ? null : byte_length(JSON.stringify(key) + json) + 2
@@ -201,7 +201,9 @@ export type Tone = {
 }
 
 // What a script asks of the page. `call` numbers an edit, so its answer finds its promise.
+export type SketchPaths = { x: number; y: number }[][]
 export type ScriptRequest =
+  | { readonly kind: 'paths'; readonly paths: SketchPaths }
   | { readonly kind: 'tone'; readonly tone: Tone }
   | { readonly kind: 'hush' | 'end' }
   | { readonly kind: 'hide' | 'show' | 'grab'; readonly ids: readonly string[] }
@@ -374,6 +376,22 @@ export function script_edit_read(value: unknown): ScriptEdit | null {
   return new Set(touched).size === touched.length ? { update, remove, add } : null
 }
 
+// Local line work. Accept only points, never SVG or styling from a worker.
+function paths_read(paths: unknown): SketchPaths | null {
+  if (!Array.isArray(paths) || paths.length > 64) return null
+  let left = 4096
+  for (const path of paths) {
+    if (!Array.isArray(path) || path.length < 2 || path.length > left) return null
+    left -= path.length
+    for (const point of path) {
+      if (!finite(point?.x) || !finite(point?.y) || !keys_only(point, ['x', 'y'])) return null
+    }
+  }
+  assert(left >= 0, 'local paths fit the point budget')
+  assert(paths.length === 0 || left < 4096, 'every path used points')
+  return paths
+}
+
 // What a script sent, as a request the page understands, or null for anything else.
 export function script_request_read(value: unknown): ScriptRequest | null {
   const sent = value as Record<string, unknown> | null
@@ -395,6 +413,10 @@ export function script_request_read(value: unknown): ScriptRequest | null {
     return !read ? null : line === undefined ? { kind, ids } : { kind, ids, line: line as number }
   }
 
+  if (kind === 'paths') {
+    const paths = paths_read(sent.paths)
+    return paths && { kind, paths }
+  }
   if (kind === 'pose') {
     const listed = Array.isArray(poses) && poses.length <= script_poses_max
     return listed && poses.every(pose_valid) ? { kind, poses } : null

@@ -150,7 +150,9 @@ test('backdrop filter drops enclosing containers, keeps solo images and equal pa
   // Circling the button inside the backdrop touches the backdrop and wraps the button:
   // backdrop drops, leaving only the button.
   const around_btn = arc_points(160, 124, 95, 0, Math.PI * 2)
-  expect(stroke_pick(editor, around_btn)).toEqual({ ids: ['shape:btn'], ordered: false })
+  expect(stroke_pick(editor, around_btn)).toEqual({
+    ids: ['shape:btn'], ordered: false, omitted: 1,
+  })
 
   // Circling an empty region on the flat image matches only the image: keep the image!
   const on_image = arc_points(550, 420, 60, 0, Math.PI * 2)
@@ -189,6 +191,7 @@ test('selection cap limits results to selection_count_max, touched before wrappe
   const big_loop = arc_points(180, 180, 220, 0, Math.PI * 2)
   const picked = stroke_pick(editor, big_loop)
   expect(picked.ids.length).toBe(selection_count_max)
+  expect(picked.omitted).toBe(shapes.length - selection_count_max)
 })
 
 test('stroke_append skips tiny jitter and stays within stroke_points_max', () => {

@@ -43,10 +43,12 @@ describe('guest provenance and text extraction', () => {
     const raw = {
       id: 'shape:1',
       typeName: 'shape',
-      meta: { [script_key]: 'evil()', guest: { id: '0000000000000000', name: 'Fake' }, keep: 1 },
+      meta: { [script_key]: 'evil()', sketch: {},
+        guest: { id: '0000000000000000', name: 'Fake' }, keep: 1 },
     }
     const stamped = shape_as_guest(raw, guest)
     expect(script_key in stamped.meta!).toBe(false)
+    expect('sketch' in stamped.meta!).toBe(false)
     expect(stamped.meta!.keep).toBe(1)
     expect(shape_guest_stamp(stamped)).toEqual(guest)
     expect(shape_is_guest(stamped)).toBe(true)

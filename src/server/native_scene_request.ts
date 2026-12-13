@@ -26,6 +26,8 @@ export type SceneDelete = { readonly id: string; readonly base_hash: string }
 // its id names; a shape's parentId; a page's place among the pages; and, in an update, every
 // field it keeps. A binding added names both its shapes, and a page added its name.
 export type SceneRequest = {
+  // Internal only. Inputs a preview depended on, including shapes it does not move.
+  readonly reads?: readonly SceneDelete[]
   readonly view_controls?: ControlsEdit
   readonly adds: readonly SceneRecord[]
   readonly updates: readonly SceneUpdate[]
