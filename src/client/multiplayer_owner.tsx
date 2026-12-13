@@ -15,6 +15,7 @@ import {
 import { assert } from '../shared/assert'
 import { Button } from './button'
 import type { PeopleRoom } from './chat_rooms'
+import { ConfirmDelete } from './confirm_delete'
 import type { InviteInfo } from './multiplayer_data'
 import { PeopleComposer, PeopleThread, names_said, type PeopleLine } from './people_chat'
 import { QrCode, qr_modules } from './qr_code'
@@ -35,10 +36,46 @@ type InviteSheetProps = {
   onClose: () => void
 }
 
+// What the owner is asked about: one guest to remove, or the room to end.
+type Asking = GuestListed | 'room'
+
+// The invite, and what it asks before a guest is removed or the room is ended, as the board
+// asks before a board is deleted: beside the invite, not in it, so the invite hears neither
+// the question's Escape nor its presses.
+export function InviteSheet(props: InviteSheetProps) {
+  const [asking, asking_set] = useState<Asking | null>(null)
+  return (
+    <>
+      <InviteDialog {...props} ask={asking_set} />
+      {asking !== null && (
+        <ConfirmDelete
+          {...asked(asking)}
+          onCancel={() => asking_set(null)}
+          onConfirm={() => {
+            asking_set(null)
+            if (asking === 'room') props.onEndRoom()
+            else props.onKick(asking.id)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+// The question, in the words the owner reads, and the press that does it.
+const asked = (asking: Asking) =>
+  asking === 'room'
+    ? {
+        title: 'End the room?',
+        said: 'Every guest leaves this board at once, and the code stops working.',
+        action: 'End the room',
+      }
+    : { title: `Remove ${asking.name}?`, said: 'They leave this board at once.', action: 'Remove' }
+
 // The invite: the code on its own side, to scan or type; the people on the other. On a phone
 // the two stand one above the other, in a sheet from the foot of the screen.
-export function InviteSheet(props: InviteSheetProps) {
-  const { board_title, invite, knocks, guests, error, onClose } = props
+function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void }) {
+  const { board_title, invite, knocks, guests, error, ask, onClose } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const minted = useRef(false)
   const title_id = useId()
@@ -88,11 +125,11 @@ export function InviteSheet(props: InviteSheetProps) {
           onAdmit={props.onAdmit}
           onDeny={props.onDeny}
         />
-        <InTheRoom guests={guests} onKick={props.onKick} />
+        <InTheRoom guests={guests} onRemove={ask} />
         {error && <p className="mp-error">{error}</p>}
         <div className="sheet-foot">
           {guests.length > 0 ? (
-            <Button kind="danger" onClick={props.onEndRoom}>
+            <Button kind="danger" onClick={() => ask('room')}>
               End the room
             </Button>
           ) : (
@@ -205,10 +242,10 @@ const since_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute:
 
 function InTheRoom({
   guests,
-  onKick,
+  onRemove,
 }: {
   guests: readonly GuestListed[]
-  onKick: (id: string) => void
+  onRemove: (guest: GuestListed) => void
 }) {
   if (guests.length === 0) return null
 
@@ -224,11 +261,7 @@ function InTheRoom({
               Guest since {since_format.format(guest.admitted_ms)}
             </span>
           </span>
-          <Button
-            kind="danger"
-            aria-label={`Remove ${guest.name}`}
-            onClick={() => onKick(guest.id)}
-          >
+          <Button kind="danger" aria-label={`Remove ${guest.name}`} onClick={() => onRemove(guest)}>
             Remove
           </Button>
         </div>

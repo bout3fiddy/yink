@@ -13,6 +13,7 @@ import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
 import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
+import { ConfirmDelete } from './confirm_delete'
 import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
 import { Fold } from './motion'
 import { use_second } from './press_hold'
@@ -179,9 +180,10 @@ type CrewProps = {
 }
 
 // Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
-// its own. Holding an agent brings up End for it, which asks first; touching the chat opens the
-// list of chats. One sheet is open at a time, and each opens and closes as a fold, but for the
-// offer on a phone held upright, which rises from the foot of the chat.
+// its own. Holding an agent brings up End for it, which asks first, as deleting a board does;
+// touching the chat opens the list of chats. One sheet is open at a time, and each opens and
+// closes as a fold, but for the offer on a phone held upright, which rises from the foot of the
+// chat.
 export function AgentsCrew(props: CrewProps) {
   const { agents, startable, starting, actions } = props
   const [open, open_set] = useState<{ end: string } | 'start' | 'chats' | null>(null)
@@ -223,16 +225,16 @@ export function AgentsCrew(props: CrewProps) {
           )}
         </div>
       </div>
-      <Fold open={actions !== undefined && ending !== null}>
-        {actions && ending !== null && (
-          <EndSheet
-            agent={ending}
-            agents={agents}
-            keep={() => show(null)}
-            end={() => done(actions.end(ending))}
-          />
-        )}
-      </Fold>
+      {actions && ending !== null && (
+        <EndAsk
+          agent={ending}
+          keep={() => show(null)}
+          end={() => {
+            show(null)
+            void actions.end(ending).then(outcome_set)
+          }}
+        />
+      )}
       {actions && (
         <StartOffer
           open={open === 'start'}
@@ -494,28 +496,20 @@ function ModelChoices({ name, offered, chosen, choose }: ChoicesProps) {
   )
 }
 
-type EndProps = { agent: string; agents: readonly string[]; keep: () => void; end: () => void }
+type EndProps = { agent: string; keep: () => void; end: () => void }
 
-// Ending is asked first: the agent stops and leaves, and only its words stay.
-function EndSheet({ agent, agents, keep, end }: EndProps) {
+// Ending is asked first, as deleting a board is: the agent stops and leaves, and only its words
+// stay. Asked, the question is put away at once; if the computer did not end it, the chat says
+// so under its head.
+function EndAsk({ agent, keep, end }: EndProps) {
   return (
-    <div className="chat__sheet" role="group" aria-label={`End ${agent}?`}>
-      <p className="chat__sheet-title">End {agent}?</p>
-      <p>It stops and leaves this board. What it said stays here.</p>
-      <div className="sheet-foot">
-        <Button kind="quiet" className="chat__sheet-keep" onClick={keep}>
-          Keep
-        </Button>
-        <Button
-          kind="danger"
-          className="chat__sheet-end"
-          style={agent_tint(agent, agents)}
-          onClick={end}
-        >
-          End {agent}
-        </Button>
-      </div>
-    </div>
+    <ConfirmDelete
+      title={`End ${agent}?`}
+      said="It stops and leaves this board. What it said stays here."
+      action={`End ${agent}`}
+      onCancel={keep}
+      onConfirm={end}
+    />
   )
 }
 

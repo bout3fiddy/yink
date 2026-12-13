@@ -11,6 +11,7 @@ import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { chat_open_keep } from './chat_drawer'
 import { chat_lane_keep } from './chat_state'
+import { ConfirmDelete } from './confirm_delete'
 import { Disc } from './home_work'
 import { icon_done, icon_row_opens } from './icons'
 import {
@@ -241,7 +242,8 @@ function DetailRows(props: DetailRowsProps) {
   )
 }
 
-function detail_foot(one: TodoItem, busy: boolean, onRun: SaveAction) {
+// Delete only asks: the question's own Delete takes the to do away.
+function detail_foot(one: TodoItem, busy: boolean, onRun: SaveAction, ask: () => void) {
   if (one.status === 'suggested') {
     return (
       <div className="sheet-foot">
@@ -257,7 +259,7 @@ function detail_foot(one: TodoItem, busy: boolean, onRun: SaveAction) {
   const next = one.status === 'done' ? 'open' : 'done'
   return (
     <div className="sheet-foot">
-      <Button kind="danger" disabled={busy} onClick={() => onRun(() => todo_delete(one.id), true)}>
+      <Button kind="danger" disabled={busy} onClick={ask}>
         Delete
       </Button>
       <Button
@@ -269,6 +271,40 @@ function detail_foot(one: TodoItem, busy: boolean, onRun: SaveAction) {
       </Button>
     </div>
   )
+}
+
+// The sheet asks before a to do is deleted, as the board asks before a board is.
+function TodoDeleting(props: { one: TodoItem; onRun: SaveAction; done: () => void }) {
+  const { one, onRun, done } = props
+  return (
+    <ConfirmDelete
+      title={`Delete “${one.title}”?`}
+      said="This deletes it from your list. It cannot be undone."
+      action="Delete"
+      onCancel={done}
+      onConfirm={() => {
+        done()
+        onRun(() => todo_delete(one.id), true)
+      }}
+    />
+  )
+}
+
+// One change saved at a time: busy while it is sent, and what went wrong said in the sheet.
+function use_save(onClose: () => void) {
+  const [busy, busy_set] = useState(false)
+  const [error, error_set] = useState<string | null>(null)
+  const run: SaveAction = (fn, close_after = false) => {
+    void (async () => {
+      busy_set(true)
+      error_set(null)
+      const res = await fn()
+      busy_set(false)
+      if (!res.ok) return error_set(res.message ?? 'Could not save.')
+      if (close_after) onClose()
+    })()
+  }
+  return { busy, error, error_set, run }
 }
 
 type DetailProps = {
@@ -287,10 +323,11 @@ export function TodoDetailSheet(props: DetailProps) {
   const one = item ?? kept.current
   const side = use_media(ask_side_query)
   const [editing, editing_set] = useState<'due' | 'project' | null>(null)
-  const [busy, busy_set] = useState(false)
-  const [error, error_set] = useState<string | null>(null)
+  const [asking, asking_set] = useState(false)
+  const { busy, error, error_set, run } = use_save(onClose)
   useEffect(() => {
     editing_set(null)
+    asking_set(false)
     error_set(null)
   }, [item?.id])
   if (one === null) return null
@@ -300,16 +337,6 @@ export function TodoDetailSheet(props: DetailProps) {
   const muted = one.board !== null && muted_boards.includes(one.board)
   const who_line =
     one.who !== null ? (board ? `${one.who} in ${board_label(board)}` : one.who) : 'Added by you'
-  const run: SaveAction = (fn, close_after = false) => {
-    void (async () => {
-      busy_set(true)
-      error_set(null)
-      const res = await fn()
-      busy_set(false)
-      if (!res.ok) return error_set(res.message ?? 'Could not save.')
-      if (close_after) onClose()
-    })()
-  }
   const lead = (
     <div className="ask-sheet__by">
       <Disc who={one.who} board={one.board} />
@@ -318,29 +345,34 @@ export function TodoDetailSheet(props: DetailProps) {
     </div>
   )
   return (
-    <div className="ask-sheet">
-      <BottomSheet
-        open={item !== null}
-        title={one.title}
-        lead={lead}
-        line={null}
-        close={onClose}
-        foot={detail_foot(one, busy, run)}
-        pull={!side}
-      >
-        {one.note !== null && <p className="todo-sheet__note">{one.note}</p>}
-        <DetailRows
-          {...{ one, project, projects, board, muted, busy, editing, onClose, onChooseBoard }}
-          today={today_iso()}
-          onEdit={editing_set}
-          onRun={run}
-        />
-        {error !== null && (
-          <p className="todo__error" role="alert">
-            {error}
-          </p>
-        )}
-      </BottomSheet>
-    </div>
+    <>
+      <div className="ask-sheet">
+        <BottomSheet
+          open={item !== null}
+          title={one.title}
+          lead={lead}
+          line={null}
+          close={onClose}
+          foot={detail_foot(one, busy, run, () => asking_set(true))}
+          pull={!side}
+        >
+          {one.note !== null && <p className="todo-sheet__note">{one.note}</p>}
+          <DetailRows
+            {...{ one, project, projects, board, muted, busy, editing, onClose, onChooseBoard }}
+            today={today_iso()}
+            onEdit={editing_set}
+            onRun={run}
+          />
+          {error !== null && (
+            <p className="todo__error" role="alert">
+              {error}
+            </p>
+          )}
+        </BottomSheet>
+      </div>
+      {asking && item !== null && (
+        <TodoDeleting one={item} onRun={run} done={() => asking_set(false)} />
+      )}
+    </>
   )
 }

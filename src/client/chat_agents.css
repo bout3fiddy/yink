@@ -80,9 +80,8 @@
   margin: 0;
 }
 
-/* 24 on every side, as a dialog has. Words ending a sheet are 44 tall, so they reach 12 into
+/* 24 on every side, as a dialog has. Words ending a card are 44 tall, so they reach 12 into
    its foot and 24 stands under what shows. */
-.chat__sheet > .sheet-foot:last-child,
 .chat__question > .chat__sheet-actions:last-child {
   margin-bottom: -12px;
 }

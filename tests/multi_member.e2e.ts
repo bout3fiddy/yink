@@ -311,7 +311,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       // its agent's id once the agent has gone.
       await pill.focus()
       await ipad.keyboard.press('Shift+F10')
-      const end = ipad.getByRole('group', { name: 'End Second?' })
+      const end = ipad.getByRole('dialog', { name: 'End Second?' })
       await end.getByRole('button', { name: 'End Second' }).click()
       await expect(pill).toHaveAccessibleName(/^Second, not connected/)
       await expect(answers(ipad, 'Done')).toHaveCount(1)

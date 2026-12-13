@@ -221,7 +221,9 @@ typed, with a tick).
   foot on a phone. Its title is the name of what it is about. One thing per sheet.
   Examples: `BoardPrompt`, `BoardPacks`, `InviteSheet`.
 - **`BottomSheet`** (`bottom_sheet.tsx`): one choice made in the chat, rising from its foot.
-- **`ConfirmDelete`** (`confirm_delete.tsx`): asks before deleting, by name; Cancel has the focus.
+- **`ConfirmDelete`** (`confirm_delete.tsx`): the one way a danger word asks once, by name:
+  deleting, forgetting a device, ending a room or an agent, removing a guest. Cancel has the
+  focus. Over another dialog it stands beside it, not in it.
 
 ### Menu under a row (`board_actions.tsx`)
 

@@ -168,9 +168,33 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await check_shot(ipad, '5-detail-phone')
       await detail.getByRole('button', { name: 'Close' }).click()
 
-      // Project page (yink): scoped to 1 open item (personal cake is not in yink).
+      // Delete only asks, as deleting a board does: Cancel has the focus, Escape puts the
+      // question away and leaves the sheet open, and only the question's Delete sends one.
       await ipad.setViewportSize(ipad_landscape)
       await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'docked')
+      const deletes: string[] = []
+      ipad.on('request', (request) => {
+        const sent = request.postData() ?? ''
+        if (request.url().includes('/api/todos') && sent.includes('"delete"')) deletes.push(sent)
+      })
+      const cake_title = 'Order birthday cake for Saturday dinner'
+      await ipad.getByRole('button', { name: new RegExp(`^${cake_title}`) }).click()
+      const cake = ipad.getByRole('group', { name: cake_title })
+      await cake.getByRole('button', { name: 'Delete' }).click()
+      const asking = ipad.getByRole('dialog', { name: `Delete “${cake_title}”?` })
+      await expect(asking.getByRole('button', { name: 'Cancel' })).toBeFocused()
+      await check_shot(ipad, '5b-delete-asks-ipad-wide')
+      await ipad.keyboard.press('Escape')
+      await expect(asking).toHaveCount(0)
+      await expect(cake).toBeVisible()
+      await expect(todo_tab).toHaveText('To do2')
+      await cake.getByRole('button', { name: 'Delete' }).click()
+      await asking.getByRole('button', { name: 'Delete' }).click()
+      await expect(cake).toHaveCount(0)
+      await expect(todo_tab).toHaveText('To do1')
+      expect(deletes).toHaveLength(1)
+
+      // Project page (yink): scoped to 1 open item (the cake, deleted, was never in yink).
       await ipad.goto(`${origin}/draw?at=project-${proj_main_id}`)
       const proj_tab = ipad.getByRole('tablist').getByRole('tab', { name: /To do/ })
       await expect(proj_tab).toHaveText('To do1')

@@ -1,7 +1,9 @@
-// The board asks before it deletes: what goes, by name, what becomes of it, and the press that
-// deletes it, a rose word, as what cannot be undone is. Cancel has the focus, and Escape is
-// Cancel. Keys pressed here go no further, so
-// nothing under the question hears them.
+// The board asks once before what cannot be undone, as deleting a board, forgetting a device,
+// ending a room or an agent, or removing a guest: what goes, by name, what becomes of it, and
+// the press that does it, a rose word. Cancel has the focus, and Escape is Cancel. Keys pressed
+// here go no further, so nothing under the question hears them. Asked over another dialog, it
+// stands beside that dialog, not in it, so the dialog under it hears neither its Escape nor
+// its presses.
 //
 // Cancel is focused once the question is open: React's autoFocus came while the dialog was still
 // shut, and the open dialog then held the focus itself.
@@ -13,7 +15,7 @@ type Props = {
   title: string
   said: string
 
-  // The words on the press that deletes, such as "Delete board".
+  // The words on the press that does it, such as "Delete board" or "End the room".
   action: string
   onCancel(): void
   onConfirm(): void

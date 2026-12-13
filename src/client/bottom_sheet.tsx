@@ -55,7 +55,8 @@ export function BottomSheet(props: Props) {
   )
 }
 
-// Escape puts the sheet away, and only it, wherever the focus is: the chat stays open.
+// Escape puts the sheet away, and only it, wherever the focus is: the chat stays open. But for
+// a question asked over the sheet, such as Delete's: its Escape is its own Cancel.
 function use_escape(open: boolean, close: () => void) {
   const closing = useRef(close)
   closing.current = close
@@ -64,6 +65,8 @@ function use_escape(open: boolean, close: () => void) {
 
     const key_down = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+
+      if (event.target instanceof Element && event.target.closest('dialog[open]') !== null) return
 
       event.preventDefault()
       event.stopPropagation()

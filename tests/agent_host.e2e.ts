@@ -343,17 +343,18 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await chat_choose(ipad, 'Second')
     await agent.hover()
     await ipad.mouse.down()
-    const second_end = ipad.getByRole('group', { name: 'End Second?' })
+    const second_end = ipad.getByRole('dialog', { name: 'End Second?' })
     await expect(second_end).toBeVisible()
     await ipad.mouse.up()
+    await expect(second_end.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await shot(ipad, '9b-end-asks')
     await second_end.getByRole('button', { name: 'End Second' }).click()
     await expect(pill_name(ipad)).toHaveText('Pip')
     await expect(agent.locator('.chat__switch-others')).toHaveCount(0)
 
-    // Alone again, the pill is held the same way; a tap opens the list of chats instead, Keep
-    // puts End away, and from the keyboard it comes up at once.
-    const sheet = ipad.getByRole('group', { name: 'End Pip?' })
+    // Alone again, the pill is held the same way; a tap opens the list of chats instead, Cancel
+    // puts End away with Pip still here, and from the keyboard it comes up at once.
+    const sheet = ipad.getByRole('dialog', { name: 'End Pip?' })
     await agent.click()
     await expect(sheet).toHaveCount(0)
     await expect(chats_list(ipad)).toBeVisible()
@@ -363,8 +364,10 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await ipad.mouse.down()
     await expect(sheet).toBeVisible()
     await ipad.mouse.up()
-    await sheet.getByRole('button', { name: 'Keep' }).click()
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet).toHaveCount(0)
+    await expect(agent).toHaveAttribute('data-present', 'true')
+    expect(command(root, 'whiteboard-members', '--session', session).members).toHaveLength(1)
     await agent.focus()
     await ipad.keyboard.press('Shift+F10')
     await sheet.getByRole('button', { name: 'End Pip' }).click()
@@ -406,7 +409,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     // left: here Pip, whose chat Ash carried on. That chat stays in the list beside it.
     await agent.focus()
     await ipad.keyboard.press('Shift+F10')
-    const end_ash = ipad.getByRole('group', { name: 'End Ash?' })
+    const end_ash = ipad.getByRole('dialog', { name: 'End Ash?' })
     await end_ash.getByRole('button', { name: 'End Ash' }).click()
     await expect(carry).toContainText('Ash has left this chat', { timeout: joined_ms })
     await plus.click()

@@ -75,6 +75,19 @@ test('every button is a Button, but a card, a marker or a stone over the drawing
   expect(bare).toEqual([])
 })
 
+// A danger word asks once, the same way everywhere: where one stands, ConfirmDelete asks.
+// To do's Delete, End the room and Remove went at once until 2026-12-13.
+test('every danger word asks through ConfirmDelete', () => {
+  const danger = sources.filter(({ text }) => /kind=(?:"danger"|\{[^}]*'danger')/.test(text))
+  const unasked = danger.filter(
+    ({ name, text }) =>
+      name !== 'confirm_delete.tsx' &&
+      !text.includes("import { ConfirmDelete } from './confirm_delete'"),
+  )
+  expect(danger.length).toBeGreaterThan(2)
+  expect(unasked.map(({ name }) => name)).toEqual([])
+})
+
 type Declaration = { sheet: string; selector: string; property: string; value: string }
 
 // Every declaration of every innermost rule, with each of its selectors.

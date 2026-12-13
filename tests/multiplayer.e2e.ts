@@ -156,6 +156,19 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
       await expect(dialog.getByText('Wants to draw with you')).toBeVisible()
       await dialog.getByRole('button', { name: 'Let Sam in' }).click()
       await expect(dialog.getByText('In the room')).toBeVisible()
+
+      // Remove only asks, as deleting a board does, beside the invite: Cancel has the focus, and
+      // Escape keeps Sam in and the invite open. Every guest step below is Sam still in.
+      const kicks: string[] = []
+      ipad.on('request', (request) => {
+        if (request.url().includes('/api/multiplayer/kick')) kicks.push(request.postData() ?? '')
+      })
+      await dialog.getByRole('button', { name: 'Remove Sam' }).click()
+      const removing = ipad.getByRole('dialog', { name: 'Remove Sam?' })
+      await expect(removing.getByRole('button', { name: 'Cancel' })).toBeFocused()
+      await expect(removing.getByRole('button', { name: 'Remove', exact: true })).toBeVisible()
+      await ipad.keyboard.press('Escape')
+      await expect(removing).toHaveCount(0)
       await expect(dialog.getByRole('button', { name: 'Remove Sam' })).toBeVisible()
       await dialog.getByRole('button', { name: 'Done' }).click()
 
@@ -205,10 +218,21 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
       const polled = bound('poll')
       expect(JSON.stringify(polled)).toContain('Add a retry box')
 
-      // Owner ends the room; the guest sees it closed at once.
+      // Owner ends the room. The first press only asks, and Cancel leaves Sam in; the question's
+      // own End the room ends it, and the guest sees it closed at once. Only that press sent a
+      // kick: not Remove's question, nor the first End the room.
       await ipad.getByRole('button', { name: 'Manage' }).click()
-      await ipad.getByRole('dialog').getByRole('button', { name: 'End the room' }).click()
+      const end_room = ipad.getByRole('dialog').getByRole('button', { name: 'End the room' })
+      await end_room.click()
+      const ending = ipad.getByRole('dialog', { name: 'End the room?' })
+      await expect(ending.getByRole('button', { name: 'Cancel' })).toBeFocused()
+      await ending.getByRole('button', { name: 'Cancel' }).click()
+      await expect(ending).toHaveCount(0)
+      await expect(guest.locator('.mp-guest-bar__badge')).toHaveText('Guest')
+      await end_room.click()
+      await ending.getByRole('button', { name: 'End the room' }).click()
       await expect(guest.getByRole('heading', { name: 'The room has closed' })).toBeVisible()
+      expect(kicks).toEqual([JSON.stringify({ all: true })])
     } finally {
       await guest_ctx.close()
     }

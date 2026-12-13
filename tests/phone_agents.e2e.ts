@@ -176,7 +176,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const well = await box(page.locator('.chat__composer'))
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
-    const ending = page.getByRole('group', { name: 'End Pip?' })
+    const ending = page.getByRole('dialog', { name: 'End Pip?' })
     await ending.getByRole('button', { name: 'End Pip' }).click()
     const carry = page.getByRole('group', { name: 'Carry this chat on' })
     await expect(carry).toHaveText('Pip has left this chatAdd an agent', { timeout: joined_ms })
