@@ -698,6 +698,32 @@ button {
   color: var(--green);
 }
 
+/* Answers waiting on the other boards, on the shoulder of the button for the list: an evergreen
+   count hung a little off its corner, as the presence dot hangs off Chat. The button does not
+   clip it. */
+:is(.rail-toggle, .home__boards) {
+  position: relative;
+  overflow: visible;
+}
+
+.boards-waiting {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--count);
+  height: var(--count);
+  padding: 0 6px;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--white);
+  font: var(--text-count);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 /* Answers not yet read on this device: their count on an evergreen stone by Chat. */
 .chat-toggle__unread {
   display: grid;
