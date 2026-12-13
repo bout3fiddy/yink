@@ -42,10 +42,12 @@ const ended = (fields: Partial<BoardEvent> = {}) =>
   event({ state: 'updated', message: 'Done.', answered_at_ms: now_ms - 1000, ...fields })
 
 test('an ask is working, needs attention, waits to be checked, or is done', () => {
-  const question = { text: 'Which one?', choices: ['A', 'B'] } as BoardEvent['question']
+  const question = { key: crypto.randomUUID(), text: 'Which one?', choices: ['A', 'B'] }
   expect(ask_state(event(), 0)).toBe('working')
   expect(ask_state(event({ state: 'working' }), 0)).toBe('working')
   expect(ask_state(event({ state: 'working', question }), 0)).toBe('attention')
+  const chosen = { ...question, chosen: 0 }
+  expect(ask_state(event({ state: 'working', question: chosen }), 0)).toBe('working')
   expect(ask_state(ended(), 0)).toBe('check')
   expect(ask_state(ended({ state: 'failed', message: 'It broke.' }), 0)).toBe('check')
 

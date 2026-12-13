@@ -13,7 +13,7 @@ import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
 import { page_id_pattern, take_words, takes_named } from './take'
-import { carried_message, event_state_terminal, type BoardEvent } from './whiteboard'
+import { carried_message, event_state_terminal, question_open, type BoardEvent } from './whiteboard'
 
 // Working: an agent has it. Attention: the agent asks the person something on it. Check: it is
 // answered and waits for the person to look. Done: looked at, stopped, or carried on by the
@@ -79,7 +79,7 @@ export function ask_state(event: BoardEvent, tracked_from_ms = asks_tracked_from
   assert(event.asked === undefined, 'only the person asks')
 
   if (!event_state_terminal(event.state)) {
-    return event.question === undefined ? 'working' : 'attention'
+    return question_open(event.question) ? 'attention' : 'working'
   }
 
   const state = kept_state(ask_kept(event), tracked_from_ms)

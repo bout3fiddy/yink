@@ -10,6 +10,7 @@ import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
 import { page_id_pattern } from './take'
+import { event_in_hand, question_open } from './whiteboard'
 
 // A screen shows the busy ones and folds the rest: more than this is no list to read.
 export const agents_now_max = 64
@@ -60,7 +61,8 @@ const idle = (board: string, member: BoardMember): AgentNow => ({
 const holder = (event: AgentAsked) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
 
 // The agents of one board that are there (`present`), each with the request it has in hand, if
-// any: the newest it claimed that has not ended.
+// any. A receipt at the desk counts, but cannot hide a step in progress. A question still
+// appears under To check for its own request while this agent works on another.
 export function board_agents_now(
   board: string,
   members: readonly BoardMember[],
@@ -69,11 +71,14 @@ export function board_agents_now(
 ): readonly AgentNow[] {
   assert(board_id_pattern.test(board), 'the agents are of a board')
   const agents = members.filter((member) => present(member.id)).map((member) => {
-    const held = events.filter((e) => e.state === 'working' && holder(e) === member.id).at(-1)
+    const taken = events.filter((e) => event_in_hand(e.state) && holder(e) === member.id)
+    const active = taken.filter((e) => !question_open(e.question))
+    const held =
+      active.filter((e) => e.state === 'working').at(-1) ?? active.at(-1) ?? taken.at(-1)
 
     if (held === undefined) return idle(board, member)
 
-    const asks = held.question !== undefined && held.question.chosen === undefined
+    const asks = question_open(held.question)
     const doing = held.steps?.at(-1)?.text ?? held.message ?? ''
     return {
       ...idle(board, member),

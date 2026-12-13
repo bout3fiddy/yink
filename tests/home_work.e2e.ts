@@ -70,8 +70,6 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const [event] = bound('poll').events
     const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
     expect(told('--state', 'received')).toBe('success')
-    expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
-    expect(told('--state', 'working', '--message', 'Running `bun tides.ts`')).toBe('success')
 
     // Working tells which agents are at work and on what, as the person asked: an agent that
     // is not there is not at work, whatever it said last.
@@ -83,6 +81,17 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
     await expect.poll(there, { timeout: navigation_ms }).toBe(1)
     const card = now.getByRole('button', { name: /^Agent/ })
+    // The desk can do the whole job between receipt and reply. Home used to show
+    // nobody working here, even as the chat held the request in its tray.
+    await expect(card).toContainText('Starting', { timeout: navigation_ms })
+    for (const size of [{ width: 390, height: 844 }, ipad_portrait, ipad_landscape]) {
+      await ipad.setViewportSize(size)
+      await expect(card).toBeInViewport()
+      await shot(ipad, '0-received-' + size.width)
+    }
+    expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
+    expect(told('--state', 'working', '--message', 'Running `bun tides.ts`')).toBe('success')
+
     await expect(card).toContainText('bun tides.ts', { timeout: navigation_ms })
     await expect(card.locator('code')).toHaveText('bun tides.ts')
     await expect(now.getByText('Nothing to check')).toBeVisible()

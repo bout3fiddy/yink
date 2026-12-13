@@ -47,6 +47,21 @@ test('an agent asks, works or is idle, and one that left is not told of', () => 
   expect(agents_now_valid(agents)).toBe(true)
 })
 
+test('work already in hand survives a receipt or a question on another request', () => {
+  const who = sorrel!
+  const doing = held(who, 10, { message: 'Testing' })
+  const desk = held(who, 20, { state: 'received' })
+  const asks = held(who, 30, { question: { text: 'Which one?' } })
+  const shown = (...events: AgentAsked[]) => board_agents_now(board, [who], () => true, events)[0]
+  expect(shown({ ...desk, state: 'queued' })?.state).toBe('idle')
+  expect(shown(desk)).toMatchObject({ state: 'working', since_ms: 20, text: '' })
+  expect(shown(doing, desk, asks)).toMatchObject({ state: 'working', text: 'Testing' })
+  expect(shown(doing, asks)?.since_ms).toBe(10)
+  expect(shown(desk, asks)?.since_ms).toBe(20)
+  expect(shown({ ...asks, state: 'received' })?.state).toBe('asks')
+  expect(shown({ ...desk, state: 'updated' })?.state).toBe('idle')
+})
+
 test('a question already answered is work again, and words fall back to the status', () => {
   const question = { text: 'May I?', chosen: 0 }
   const events = [held(sorrel!, 10, { question, message: 'Pushing' })]

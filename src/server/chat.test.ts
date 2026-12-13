@@ -259,10 +259,10 @@ test('the list of boards says where an agent is at work, while it is there', asy
   expect((await poll()).events).toMatchObject([{ id }])
   const leave = registry.subscribe(session, () => {})!
 
-  // Sent and taken is not yet work.
+  // A poll alone is not work. A receipt puts it in the tray, even for a desk reply.
   expect(await working()).toEqual([])
   expect((await ack('received')).status).toBe(200)
-  expect(await working()).toEqual([])
+  expect(await working()).toEqual([session])
   expect((await ack('working', 'Building')).status).toBe(200)
   expect(await working()).toEqual([session])
 

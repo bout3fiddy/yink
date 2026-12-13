@@ -14,6 +14,7 @@ import {
   board_sessions_count_max,
   session_request_size_bytes_max,
 } from '../shared/constants'
+import { event_in_hand } from '../shared/whiteboard'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
@@ -78,7 +79,7 @@ function boards_working(registry: BoardRegistry): string[] {
     const events = registry.board_open(id)?.events.chat().events ?? []
     const at_work = events.some(
       ({ state, claim }) =>
-        state === 'working' && registry.listening(id, claim?.id ?? initial_member.id),
+        event_in_hand(state) && registry.listening(id, claim?.id ?? initial_member.id),
     )
     return at_work ? [id] : []
   })

@@ -34,6 +34,12 @@ export const event_states = ['queued', 'received', 'working', 'updated', 'failed
 export type EventState = (typeof event_states)[number]
 export const event_state_terminal = (state: EventState) => state === 'updated' || state === 'failed'
 
+// The desk may answer a request between receipt and reply, without a separate working step.
+export const event_in_hand = (state: string) => state === 'received' || state === 'working'
+
+export const question_open = (question?: { readonly chosen?: number }) =>
+  question !== undefined && question.chosen === undefined
+
 // A durable request and what became of it. `message` is a short status line while the agent
 // works, and the agent's answer for the pad once the request has ended. The board alone fills
 // `shapes_count`, `revision_sent`, `revision_answered`, `answer_seq` and `answered_at_ms`; a

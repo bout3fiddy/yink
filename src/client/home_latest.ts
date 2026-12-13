@@ -5,7 +5,12 @@
 
 import { useEffect, useState } from 'react'
 import { assert } from '../shared/assert'
-import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
+import {
+  agents_now_max,
+  agents_now_merge,
+  agents_now_valid,
+  type AgentNow,
+} from '../shared/board_agents_now'
 import { ask_days_valid, asks_valid, type Ask, type AskDays } from '../shared/board_asks'
 import { initial_member } from '../shared/board_member'
 import {
@@ -32,7 +37,8 @@ export function use_latest(): HomeNews | null {
   useEffect(() => {
     let stopped = false
     let timer = 0
-    let shown = ''
+    let shown: string | null = ''
+    let previous: readonly AgentNow[] = []
 
     const poll = async (): Promise<void> => {
       const text = window.document.hidden && shown !== '' ? null : await latest_get()
@@ -41,8 +47,12 @@ export function use_latest(): HomeNews | null {
         const read = latest_parse(text)
 
         if (read !== null) {
-          shown = text
-          latest_set(read)
+          const next = through_reconnect(previous, read)
+          // Remember only the actual listeners. Read even an identical reply next time
+          // when a card was kept, so two absent polls always clear it.
+          previous = read.agents
+          shown = next === read ? text : null
+          latest_set(next)
         }
       }
 
@@ -73,6 +83,35 @@ export type HomeNews = Latest & {
   readonly agents: readonly AgentNow[]
   readonly asks: readonly Ask[]
   readonly days: readonly AskDays[]
+}
+
+// A listener can reconnect between polls. Keep a working card through one missed poll
+// only while the board still reports the same request at work. Never infer a new worker
+// from an open request alone: its agent may have left for good.
+export function through_reconnect(previous: readonly AgentNow[], read: HomeNews): HomeNews {
+  const room = agents_now_max - read.agents.length
+  if (room === 0) return read
+
+  const missing = previous.filter((agent) => {
+    if (agent.state !== 'working') return false
+
+    const present = read.agents.some(
+      (one) => one.board === agent.board && (one.id === agent.id || one.name === agent.name),
+    )
+    return (
+      !present &&
+      read.asks.some(
+        (ask) =>
+          ask.state === 'working' &&
+          ask.board === agent.board &&
+          ask.at_ms === agent.since_ms &&
+          ask.who === agent.name,
+      )
+    )
+  })
+  if (missing.length === 0) return read
+
+  return { ...read, agents: agents_now_merge([...read.agents, ...missing.slice(0, room)]) }
 }
 
 export function latest_parse(text: string): HomeNews | null {

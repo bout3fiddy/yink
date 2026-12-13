@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { LatestEntry } from '../shared/board_latest'
 import type { BoardSession } from '../shared/board_session'
-import { agents_shown, place_words } from './home_latest'
+import { agents_shown, place_words, through_reconnect, type HomeNews } from './home_latest'
 
 const board_a = '0000000000000001'
 const board_b = '0000000000000002'
@@ -31,6 +31,32 @@ const answer = (board: string, who: string, seq: number, at_ms: number): LatestE
   page: null,
   page_name: 'Page 1',
   at_ms,
+})
+
+test('one missed poll keeps only a known worker with the same active request', () => {
+  const worker = { ...agent(board_a, 'Pip', 'working', 20), id: 'initial' }
+  const ask = {
+    board: board_a,
+    id: 'abc',
+    who: 'Pip',
+    at_ms: 20,
+    state: 'working' as const,
+    title: 'Measure it',
+    page: null,
+    page_name: null,
+    ended_ms: null,
+    seq: null,
+    chat: null,
+  }
+  const lost: HomeNews = { boards: [], entries: [], asks: [ask], agents: [], days: [] }
+  const next = (read: HomeNews) => through_reconnect([worker], read).agents
+  expect(next(lost)).toEqual([worker])
+  expect(through_reconnect(lost.agents, lost).agents).toEqual([])
+  expect(next({ ...lost, agents: [worker] })).toEqual([worker])
+  expect(next({ ...lost, asks: [{ ...ask, board: board_b }] })).toEqual([])
+  expect(next({ ...lost, asks: [{ ...ask, at_ms: 30 }] })).toEqual([])
+  expect(next({ ...lost, asks: [{ ...ask, state: 'attention' }] })).toEqual([])
+  expect(next({ ...lost, asks: [{ ...ask, state: 'done', ended_ms: 21 }] })).toEqual([])
 })
 
 // The person was told nothing when an agent finished: it showed as idle. An idle agent with an
