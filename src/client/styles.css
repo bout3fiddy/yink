@@ -3196,7 +3196,7 @@ button {
     height: 100%;
     transform: scaleY(0.07);
     animation: chat-wave-wakes var(--pulse) var(--breathe) infinite;
-    animation-delay: calc(var(--step) * 14ms);
+    animation-delay: calc(var(--step) * var(--pulse) / 160);
   }
 
   .chat__plate .chat__voice[data-waking='true'] svg {
