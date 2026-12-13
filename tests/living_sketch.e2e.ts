@@ -43,15 +43,15 @@ async function draw(board: Linked, example: ReturnType<typeof bells>) {
   return { h, ready }
 }
 
-test('music stays local, switching off removes the controls and the route', async ({ browser }) => {
+test('sketches start enabled and a local switch hides controls and route', async ({ browser }) => {
   await board_linked(browser, async (board) => {
     const { ipad, stage } = board
     const { h, ready } = await draw(board, bells())
     const listen = button(ipad, 'Listen')
-    await expect(listen).toHaveCount(0)
-    const status = () => ipad.evaluate(async () => (await fetch('/api/sketches')).status)
-    expect(await status()).toBe(404)
-    await flag(board, true)
+    const status = () => ipad.evaluate(async (id) =>
+      (await fetch('/api/sketches?session=' + id)).status, board.session)
+    // An enabled endpoint only accepts POST. A disabled one is absent.
+    expect(await status()).toBe(405)
     await expect(listen).toHaveText('')
     await tap_shape(ipad, ready, 'bell0')
     await expect(button(ipad, 'Done')).toHaveText('')
@@ -68,6 +68,9 @@ test('music stays local, switching off removes the controls and the route', asyn
     await flag(board, false)
     await expect(ipad.locator('.sketch')).toHaveCount(0)
     expect(await status()).toBe(404)
+    await flag(board, true)
+    await expect(listen).toBeVisible()
+    await expect(button(ipad, 'Done')).toHaveCount(0)
     expect(h.read().hashes).toEqual(ready.hashes)
   })
 })

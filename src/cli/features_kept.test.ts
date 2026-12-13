@@ -20,12 +20,15 @@ afterEach(() => {
   fs.rmSync(path.dirname(home), { recursive: true })
 })
 
-test('an agent only hears how to wire sketches when enabled, within the primer budget', () => {
-  expect(primer('a', home)).not.toContain('meta.sketch')
-  feature_switch(home, 'sketches', true)
+test('agents learn sketches by default and a local switch can still hide them', () => {
+  expect(features_switched(home)).toEqual({})
   const text = primer('a', home)
   expect(text).toContain('meta.sketch')
   expect(text.length - 1).toBeLessThanOrEqual(primer_chars_max)
+  feature_switch(home, 'sketches', false)
+  expect(primer('a', home)).not.toContain('meta.sketch')
+  feature_switch(home, 'sketches', true)
+  expect(primer('a', home)).toBe(text)
 })
 
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {

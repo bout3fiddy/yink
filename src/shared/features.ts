@@ -30,7 +30,7 @@ type Flag = {
 
 export const features = {
   sketches: {
-    on: false,
+    on: true,
     asked: '2026-12-13',
     decide_by: '2027-01-13',
     needs: null,
