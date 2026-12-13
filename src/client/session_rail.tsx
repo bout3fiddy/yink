@@ -129,6 +129,14 @@ function use_rail_place(screen: Screen, pinned: boolean, open: boolean, empty: b
   return { wide, apart, narrow, docked, mode, shown, over: !stands && !docked }
 }
 
+// A phone with no board yet opens the list over the page, to make the first: nothing else on
+// Home can be done. Closed, it stays so.
+function use_first_board(none: boolean, open_set: (open: boolean) => void) {
+  useEffect(() => {
+    if (none) open_set(true)
+  }, [none, open_set])
+}
+
 export function SessionShell(props: ShellProps) {
   const { role, sessions, active, title, project, stand, onStand, screen, children } = props
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
@@ -139,6 +147,7 @@ export function SessionShell(props: ShellProps) {
   const empty = sessions.list?.length === 0
   const where = use_rail_place(screen, pinned, open, empty)
   const { wide, apart, narrow, docked, mode, shown, over } = where
+  use_first_board(narrow && empty, open_set)
   const strip = use_strip(active, shown, toggle)
   const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold)
   const { close, choose, go, place } = moves

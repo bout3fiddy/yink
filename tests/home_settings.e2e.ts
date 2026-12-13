@@ -212,6 +212,19 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await boards.getByRole('button', { name: 'Close the list of boards' }).click()
       await expect(boards).toHaveCount(0)
       await expect(open).toBeFocused()
+
+      // With no board yet the list opens by itself, to make the first, and closes to Home.
+      const sessions = '**/api/sessions'
+      const none = { sessions: [], projects: [] }
+      await phone.route(sessions, (route) => route.fulfill({ json: none }))
+      await phone.reload()
+      await expect(boards.getByRole('button', { name: 'New board' })).toBeVisible()
+      await shot(phone, '5-phone-first-board')
+      await boards.getByRole('button', { name: 'Close the list of boards' }).click()
+      await expect(boards).toHaveCount(0)
+      await expect(open).toBeVisible()
+      await phone.unroute(sessions)
+      await phone.reload()
       await phone_home.getByRole('button', { name: 'Settings' }).click()
       const phone_settings = phone.getByRole('main', { name: 'Settings' })
       await expect(phone_settings.getByRole('region', { name: 'Devices' })).toContainText('iPhone')
