@@ -28,3 +28,4 @@ Run it in a terminal, then scan the code it prints with your tablet or phone.
 - [The film](https://yink.app/media/film/promo.mp4)
 - [tldraw SDK](https://tldraw.dev)
 - [Say hi on X](https://x.com/fiddyresearch): @fiddyresearch
+- [Say hi by email](mailto:nanda.swadhin@gmail.com): nanda.swadhin@gmail.com

@@ -63,7 +63,7 @@ Paste it into a terminal on your Mac or Linux computer, then scan the code it pr
 
 ## Say hi
 
-Questions, bugs, a board you drew? On X: [@fiddyresearch](https://x.com/fiddyresearch).
+Questions, bugs, a board you drew? On X: [@fiddyresearch](https://x.com/fiddyresearch). Not on X? Send a paper plane to [nanda.swadhin@gmail.com](mailto:nanda.swadhin@gmail.com): pressing the address on the page sends a paper plane off and back, copies the address and opens your mail app.
 
 ## Links
 

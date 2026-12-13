@@ -113,12 +113,20 @@ for (const [name, width, height] of [
         await expect(page.getByRole('link', { name: 'Say hi on X' })).toHaveAttribute('href', x)
         await expect(page.getByRole('link', { name: 'Say hi to @fiddyresearch on X' })).toHaveAttribute('href', x)
         await expect(page.getByRole('link', { name: '@fiddyresearch on X', exact: true })).toHaveAttribute('href', x)
-        const hello = await page.locator('.hi__handle').evaluate((handle) => {
-          const parts = [handle, ...handle.querySelectorAll('svg, span')].map((one) => one.getBoundingClientRect())
-          return { left: Math.min(...parts.map((box) => box.left)), right: Math.max(...parts.map((box) => box.right)) }
-        })
-        expect(hello.left).toBeGreaterThanOrEqual(0)
-        expect(hello.right).toBeLessThanOrEqual(wide.view)
+        // Not on X: the address, with its paper plane and the plane's trail, keeps to the screen too.
+        await expect(page.getByRole('link', { name: 'nanda.swadhin@gmail.com', exact: true })).toHaveAttribute(
+          'href', /^mailto:nanda\.swadhin@gmail\.com\?/,
+        )
+        for (const selector of ['.hi__handle', '.hi__mail']) {
+          const hello = await page.locator(selector).evaluate((handle) => {
+            const parts = [handle, ...handle.querySelectorAll('svg, span:not(:empty)')].map((one) =>
+              one.getBoundingClientRect(),
+            )
+            return { left: Math.min(...parts.map((box) => box.left)), right: Math.max(...parts.map((box) => box.right)) }
+          })
+          expect(hello.left).toBeGreaterThanOrEqual(0)
+          expect(hello.right).toBeLessThanOrEqual(wide.view)
+        }
 
         // The doodle's figures answer a key as they answer a tap.
         await page.evaluate(() => scrollTo(0, 0))
@@ -176,6 +184,14 @@ test.describe('on a small phone', () => {
       expect(nav.left).toBeGreaterThanOrEqual(12)
       expect(nav.right).toBeLessThanOrEqual(small.view - 12)
       expect(nav.overflows).toBe(false)
+
+      // The address, its paper plane and the plane's trail keep to the screen.
+      const mail = await page.locator('.hi__mail').evaluate((link) => {
+        const parts = [link, ...link.querySelectorAll('svg')].map((one) => one.getBoundingClientRect())
+        return { left: Math.min(...parts.map((box) => box.left)), right: Math.max(...parts.map((box) => box.right)) }
+      })
+      expect(mail.left).toBeGreaterThanOrEqual(0)
+      expect(mail.right).toBeLessThanOrEqual(small.view)
 
       // Turned on its side, the two buttons at the foot ran past the edge at this width, 700
       // across in one row: they take two.

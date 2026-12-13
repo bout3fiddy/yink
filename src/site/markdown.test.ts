@@ -96,6 +96,7 @@ test('the Markdown holds every line the page keeps for agents', () => {
   const missing = lines.filter((line) => !line.startsWith('Install:') && !flat.includes(line))
   expect(missing).toEqual([])
   expect(markdown).toContain('https://x.com/fiddyresearch')
+  expect(markdown).toContain('mailto:nanda.swadhin@gmail.com')
 })
 
 test('all three versions of the landing page point to the Yink installer and repository', () => {

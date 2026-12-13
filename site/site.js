@@ -221,6 +221,26 @@ $$('[data-copy]').forEach((button) => button.addEventListener('click', async () 
   button.done_timer = setTimeout(() => button.classList.remove('done'), 1300)
   sound.say(voices.bloops)
 }))
+// The address: a press sends the paper plane off and back with a whoosh, copies the address for
+// a mail on the web, and lets the link open the mail app.
+const mail = $('.hi__mail')
+mail.addEventListener('click', () => {
+  sound.wake()
+  mail.classList.remove('sent')
+  void mail.offsetWidth
+  mail.classList.add('sent')
+  sound.say(() => { voices.whistle(480, 1500, 0.36); voices.plink(1046.5, 1.4) })
+  navigator.clipboard.writeText(mail.dataset.mail).then(() => {
+    const copied = $('.hi__copied', mail)
+    copied.textContent = 'copied!'
+    copied.classList.remove('show')
+    void copied.offsetWidth
+    copied.classList.add('show')
+  }, () => {})
+})
+$('.hi__plane', mail).addEventListener('animationend', (event) => {
+  if (event.animationName === 'plane-trip') mail.classList.remove('sent')
+})
 const mute = $('#mute')
 mute.addEventListener('click', () => {
   const on = mute.getAttribute('aria-pressed') !== 'true'

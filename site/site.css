@@ -222,6 +222,22 @@ a { color: inherit }
 .hi__circle path { fill: none; stroke: var(--green); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
 .hi__bird { position: absolute; right: 52px; top: -41px; width: 78px; height: 46px; overflow: visible; transform-origin: 50% 100% }
 .hi__notes { position: absolute; right: -4px; top: -78px; color: var(--green); font: 700 27px/30px Figtree, system-ui, sans-serif; letter-spacing: 0 }
+/* not on X: the address, underlined by the trail of a paper plane that loops once and climbs away;
+   a press sends it off and back, copies the address and opens mail. Sizes are in em, so the plane
+   and its trail grow and shrink with the address. */
+.hi__or { margin: 34px 0 0; color: var(--green); font: 700 clamp(22px, 7vw, 32px)/1.2 Caveat, cursive; rotate: -2deg }
+.hi__mail { position: relative; display: inline-block; margin: 18px 3.4em 0 0; padding: 0 .1em .5em; color: var(--ink); font-size: clamp(17px, 5.4vw, 30px); font-weight: 800; letter-spacing: -.03em; line-height: 1.2; text-decoration: none; white-space: nowrap; transition: transform 420ms var(--spring) }
+.hi__mail:hover { transform: rotate(-1deg) }
+.hi__mail:hover .hi__plane { animation: plane-bob 900ms var(--spring) }
+.hi__mail:focus-visible { outline: 3px solid var(--leaf); outline-offset: 8px; border-radius: 12px }
+.hi__trail { position: absolute; left: -3.3%; top: -1.333em; width: 129.7%; height: 4.333em; overflow: visible; pointer-events: none }
+.hi__trail path { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.hi__plane { position: absolute; left: 109.9%; top: -.32em; width: 2.3em; height: 1.53em; overflow: visible; rotate: -16deg; transform-origin: 6% 42% }
+.hi__mail.sent .hi__plane { animation: plane-trip 1600ms cubic-bezier(.45, 0, .3, 1) }
+.js .hi__mail.sent .hi__trail path { animation: redraw 760ms cubic-bezier(.6, .05, .3, 1) 780ms backwards }
+.hi__copied { position: absolute; left: 50%; top: calc(100% + .35em); translate: -50% 0; font: 700 .9em/1 Caveat, cursive; letter-spacing: 0; color: var(--green); pointer-events: none }
+.hi__copied:empty { display: none }
+.hi__copied.show { animation: copied 1400ms var(--spring) both }
 
 /* buttons */
 .button {
@@ -298,7 +314,7 @@ a { color: inherit }
 .js [data-in] svg path { stroke-dasharray: 1 1 }
 .js [data-in]:not(.in) svg path { stroke-dashoffset: 1 }
 .js [data-in].in svg path { animation: draw 720ms cubic-bezier(.6, .05, .3, 1) calc(var(--d, 0ms) + 380ms) backwards }
-.js .actions svg path, .js .hi__bird path { stroke-dasharray: none; animation: none }
+.js .actions svg path, .js .hi__bird path, .js .hi__plane path { stroke-dasharray: none; animation: none }
 .js .nav__circle path { stroke-dasharray: 1 1; animation: draw 720ms cubic-bezier(.6, .05, .3, 1) 1500ms backwards }
 .js .bye__title:not(.in) { opacity: 1 }
 .js .bye__title:not(.in) .ch { opacity: 0 }
@@ -310,6 +326,13 @@ a { color: inherit }
 @keyframes hop { from { opacity: 0; transform: translateY(.28em) rotate(calc((var(--i) - 6) * 5deg)) scale(.5) } }
 @keyframes draw { from { stroke-dashoffset: 1 } }
 @keyframes hi-hop { 40% { transform: translateY(-12px) rotate(-6deg) } }
+@keyframes redraw { from { stroke-dashoffset: 1; opacity: 0 } 2% { opacity: 1 } }
+@keyframes plane-bob { 40% { transform: translate(.15em, -.3em) rotate(-8deg) } }
+@keyframes plane-trip {
+  14% { transform: translate(-.3em, .2em) rotate(8deg) }
+  46% { transform: translate(6em, -6em) rotate(-24deg) scale(.6); opacity: 0 }
+  47% { transform: translate(-3em, -3em) scale(.8); opacity: 0 }
+}
 @keyframes sway { 50% { transform: rotate(-9deg) } }
 @keyframes bob { 50% { transform: translateY(7px) } }
 @keyframes copied {
