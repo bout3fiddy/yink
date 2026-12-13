@@ -68,7 +68,7 @@
   gap: 8px;
   margin-top: 8px;
   padding: 24px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
@@ -108,7 +108,7 @@
   gap: 10px;
   margin-top: 10px;
   padding: 24px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
@@ -131,7 +131,7 @@
   margin: 0;
   padding: 12px 14px;
   overflow-x: auto;
-  border-radius: var(--radius);
+  border-radius: var(--corner-m);
   background: var(--blotter);
   color: var(--ink);
   font: var(--text-code);
@@ -156,15 +156,15 @@
 }
 
 .chat__shell-name {
-  color: #946a1e;
+  color: var(--shell-name);
 }
 
 .chat__shell-flag {
-  color: #6e3f5c;
+  color: var(--shell-flag);
 }
 
 .chat__shell-string {
-  color: #9a4a2a;
+  color: var(--shell-string);
 }
 
 .chat__shell-operator {
@@ -384,7 +384,7 @@
   box-sizing: border-box;
   min-height: calc(var(--control) + 2 * 4px);
   padding: 4px 16px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--blotter);
 }

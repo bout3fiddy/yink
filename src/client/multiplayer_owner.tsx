@@ -66,7 +66,7 @@ export function InviteSheet(props: InviteSheetProps) {
       onKeyDown={(event) => event.stopPropagation()}
     >
       <div className="mp-invite__head">
-        <p className="mp-label">Invite a guest</p>
+        <p className="mp-label">Invite</p>
         <h3 id={title_id} className="mp-invite__title">
           {board_title}
         </h3>
@@ -98,7 +98,7 @@ export function InviteSheet(props: InviteSheetProps) {
           ) : (
             <span />
           )}
-          <Button kind="main" onClick={onClose}>
+          <Button kind="quiet" onClick={onClose}>
             Done
           </Button>
         </div>
@@ -130,7 +130,7 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
       <p className="mp-code__or">Scan with a phone’s camera, or send the link</p>
       <TimeLeft expires_ms={invite.expires_ms} />
       <div className="mp-code__do">
-        <Button kind="action" onClick={copy}>
+        <Button kind="main" onClick={copy}>
           {copied ? 'Copied' : 'Copy link'}
         </Button>
         <Button kind="quiet" onClick={onCreate}>

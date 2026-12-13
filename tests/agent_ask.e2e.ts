@@ -118,7 +118,9 @@ test('what one agent asked another shows in the asker’s conversation and opens
       const folding = li.querySelector('.fold[data-open="false"]') !== null
       return { folding, round: getComputedStyle(li).borderTopLeftRadius }
     })
-    expect(closing).toEqual({ folding: true, round: '20px' })
+    // The corner turns as every corner does: longer where the engine draws squircles.
+    const squircle = await ipad.evaluate(() => CSS.supports('corner-shape', 'squircle'))
+    expect(closing).toEqual({ folding: true, round: squircle ? '36px' : '20px' })
     await expect(line.locator('.fold')).toHaveCount(0)
     await expect(line).toHaveCSS('border-top-left-radius', '999px')
 

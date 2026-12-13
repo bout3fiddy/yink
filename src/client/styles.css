@@ -23,7 +23,6 @@
   --rule: rgb(38 35 30 / 0.12);
   --wash: rgb(38 35 30 / 0.05);
   --ink-quiet: rgb(38 35 30 / 0.28);
-  --paper-quiet: rgb(251 250 246 / 0.72);
   /* Bone: a well, or a control under the pointer. */
   --blotter: #f3f0e8;
   /* Evergreen: mine, chosen, Send. Moss is its wash. */
@@ -36,9 +35,33 @@
   --moon: radial-gradient(circle at 76% 24%, transparent 40%, var(--amber) 46%);
   /* Rosehip: a recording being made, and a press that cannot be undone. */
   --rose: #a8324a;
-  /* An agent's own colour, where one is not given by name. */
+  /* An agent's own colour, where one is not given by name. A guest's is slate. */
   --agent: #a87a2a;
   --agent-wash: rgb(168 122 42 / 0.1);
+  --guest: #386485;
+  /* White and dark that stay so where a scope turns the roles round, as the person's green slip
+     does: words on evergreen, the ground behind a picture, a video's, the shade under a sheet.
+     A mask reads only the alpha of its solid. */
+  --white: #fffefb;
+  --dark: #26231e;
+  --mask: #000;
+  /* Code and paths in words (chat_message.css): 7.6:1 on the vellum, 8.6:1 on the sheet; on
+     the white code sheet keyword 7.3:1, string 6.8:1, literal 7.1:1. */
+  --reference: #8e2f1f;
+  --code-keyword: #9a2a5e;
+  --code-string: #8a4b00;
+  --code-literal: #0b5a9c;
+  /* A shell line's name, flag and quoted words, in three of the agents' own colours. */
+  --shell-name: #946a1e;
+  --shell-flag: #6e3f5c;
+  --shell-string: #9a4a2a;
+  /* Drawings: the cast's heart, and the plant beside a board at work. */
+  --heart: #e07a66;
+  --leaf: #6fa24c;
+  --leaf-shade: #44834a;
+  --bud: #8db85a;
+  --bud-shade: #639a48;
+  --stem: #3f7a48;
   /* The squared paper: a faint line every square, a firmer one every fifth. */
   --grid: rgb(38 35 30 / 0.1);
   --grid-major: rgb(38 35 30 / 0.17);
@@ -54,25 +77,32 @@
   --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
   /* Every button's size comes from the control (buttons.css): a disc drawn in it, the white
-     stone of Stop, Stop's edged mark on a line, a row, a pill's sides, and a white pill floating
-     over the drawing in its frame. */
+     stone of Stop, Stop's edged mark on a line, a row, and a pill's sides. */
   --disc: calc(var(--control) - 4px);
   --stone: calc(var(--control) - 8px);
   --mark: calc(var(--control) - 16px);
   --row: calc(var(--control) + 4px);
   --pill-side: 16px;
-  --floating: calc(var(--control) + 2 * var(--frame));
   /* A shape that holds another, and the shape it holds, turn as squircles. Pills, round
      buttons and an agent's disc stand alone and stay fully round. A squircle keeps nearer its
      corner than an arc of the same radius, so it takes a longer one to look as soft. Where the
      browser has none, as in WebKit, both are exactly the round corner. */
   --corner: round;
   --turn: 1;
-  /* Cards and sheets turn at 26px, small panels at 12px. */
+  /* The corners, one scale (DESIGN.md says which is for what). Every step turns with the
+     squircle but the hair, the round end of a bar or a ring. */
+  --corner-hair: 2px;
+  --corner-2xs: calc(6px * var(--turn));
+  --corner-xs: calc(8px * var(--turn));
+  --corner-s: calc(10px * var(--turn));
+  --corner-m: calc(12px * var(--turn));
+  --corner-l: calc(14px * var(--turn));
+  --corner-xl: calc(16px * var(--turn));
+  --corner-2xl: calc(20px * var(--turn));
+  --corner-3xl: calc(22px * var(--turn));
+  --corner-card: calc(26px * var(--turn));
+  --corner-sheet: calc(28px * var(--turn));
   --round: 999px;
-  --card: calc(26px * var(--turn));
-  --radius: calc(12px * var(--turn));
-  --radius-inner: 999px;
   --edge: 16px;
   /* Room between a box and the words that sit under it: never less, so a note does not hug
      its field. tests/layout_faults.ts finds any screen where words stand closer than 6px. */
@@ -223,7 +253,7 @@ button {
   .board .drawer {
     top: 46%;
     width: 100%;
-    box-shadow: 0 -1px 0 rgb(38 35 30 / 0.12);
+    box-shadow: 0 -1px 0 color-mix(in srgb, var(--dark) 12%, transparent);
     translate: none;
     transition: top var(--standard) var(--ease);
     animation-name: sheet-arrive;
@@ -351,7 +381,7 @@ button {
   left: calc(50% - 18px);
   width: 36px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--ink-quiet);
   content: '';
 }
@@ -369,7 +399,7 @@ button {
 .sheet-edge:focus-visible::after {
   top: 8px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--corner-hair);
   background: var(--green);
 }
 
@@ -625,7 +655,7 @@ button {
   height: var(--control);
   padding: 0 16px 0 12px;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: var(--round);
   background: transparent;
   color: var(--ink);
   font: var(--text-body);
@@ -648,9 +678,9 @@ button {
   height: 24px;
   margin: 0 -8px 0 -2px;
   padding: 0 7px;
-  border-radius: 12px;
+  border-radius: var(--round);
   background: var(--green);
-  color: #fffefb;
+  color: var(--white);
   font: var(--text-count);
   font-variant-numeric: tabular-nums;
 }
@@ -729,7 +759,7 @@ button {
   width: min(var(--drawer-width), 100%);
   background: var(--sheet);
   /* One hairline where the panel meets the paper, and no shade past it. */
-  box-shadow: -1px 0 0 rgb(38 35 30 / 0.12);
+  box-shadow: -1px 0 0 color-mix(in srgb, var(--dark) 12%, transparent);
   translate: var(--pull, none);
   transition: translate var(--standard) var(--ease);
   animation: drawer-arrive var(--standard) var(--ease) backwards;
@@ -760,7 +790,7 @@ button {
   left: 4px;
   width: 3px;
   height: 36px;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--ink-quiet);
   content: '';
 }
@@ -773,7 +803,7 @@ button {
 .chat-edge:focus-visible::after {
   left: 3px;
   width: 5px;
-  border-radius: 3px;
+  border-radius: var(--corner-hair);
   background: var(--green);
 }
 
@@ -839,7 +869,7 @@ button {
   flex-direction: column;
   box-sizing: border-box;
   max-height: calc(100dvh - env(safe-area-inset-top) - 108px);
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--ink);
@@ -1121,7 +1151,7 @@ button {
     height: 18px;
     margin: 0;
     padding: 0 5px;
-    border-radius: 9px;
+    border-radius: var(--round);
     font: var(--text-count);
     box-shadow: 0 0 0 2px var(--sheet);
   }
@@ -1249,7 +1279,7 @@ button {
   box-sizing: border-box;
   max-width: min(34rem, calc(100% - 9rem));
   padding: 12px 16px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--ink);
   color: var(--vellum);
@@ -1286,7 +1316,7 @@ button {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.14);
+  background: color-mix(in srgb, var(--white) 14%, transparent);
 }
 
 /* The opt-in undo log (`#undo-log`): a field of lines to copy by hand, and one button. It sits
@@ -1306,7 +1336,7 @@ button {
   width: 100%;
   padding: 8px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
@@ -1376,7 +1406,7 @@ button {
   height: var(--control);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: var(--round);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -1456,11 +1486,11 @@ button {
   max-width: calc(100vw - 16px);
   padding: 12px;
   background: var(--sheet);
-  border-radius: calc(34px * var(--turn));
+  border-radius: var(--corner-sheet);
   corner-shape: var(--corner);
   box-shadow:
-    0 2px 6px rgb(38 35 30 / 0.06),
-    0 22px 56px rgb(38 35 30 / 0.16);
+    0 2px 6px color-mix(in srgb, var(--dark) 6%, transparent),
+    0 22px 56px color-mix(in srgb, var(--dark) 16%, transparent);
 }
 
 .pair__words {
@@ -1500,7 +1530,7 @@ button {
   width: 11.5rem;
   min-height: 11.5rem;
   padding: 6px;
-  border-radius: calc(24px * var(--turn));
+  border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
   background: var(--blotter);
 }
@@ -1731,22 +1761,22 @@ button {
   --ends-fade: 28px;
   --ends-fade-before: var(--ends-fade);
   --ends-fade-after: var(--ends-fade);
-  --before-0: #000;
-  --before-1: #000;
-  --before-2: #000;
-  --before-3: #000;
-  --after-0: #000;
-  --after-1: #000;
-  --after-2: #000;
-  --after-3: #000;
+  --before-0: var(--mask);
+  --before-1: var(--mask);
+  --before-2: var(--mask);
+  --before-3: var(--mask);
+  --after-0: var(--mask);
+  --after-1: var(--mask);
+  --after-2: var(--mask);
+  --after-3: var(--mask);
   --ends-mask: linear-gradient(
     var(--ends-way),
     var(--before-0) var(--ends-clear),
     var(--before-1) calc(var(--ends-clear) + var(--ends-fade-before) * 0.25),
     var(--before-2) calc(var(--ends-clear) + var(--ends-fade-before) * 0.5),
     var(--before-3) calc(var(--ends-clear) + var(--ends-fade-before) * 0.75),
-    #000 calc(var(--ends-clear) + var(--ends-fade-before)),
-    #000 calc(100% - var(--ends-clear) - var(--ends-fade-after)),
+    var(--mask) calc(var(--ends-clear) + var(--ends-fade-before)),
+    var(--mask) calc(100% - var(--ends-clear) - var(--ends-fade-after)),
     var(--after-3) calc(100% - var(--ends-clear) - var(--ends-fade-after) * 0.75),
     var(--after-2) calc(100% - var(--ends-clear) - var(--ends-fade-after) * 0.5),
     var(--after-1) calc(100% - var(--ends-clear) - var(--ends-fade-after) * 0.25),
@@ -1764,16 +1794,16 @@ button {
 /* The steps of a smooth step, from gone to whole. */
 .scroll-ends[data-before='true'] {
   --before-0: transparent;
-  --before-1: rgb(0 0 0 / 0.16);
-  --before-2: rgb(0 0 0 / 0.5);
-  --before-3: rgb(0 0 0 / 0.84);
+  --before-1: color-mix(in srgb, var(--mask) 16%, transparent);
+  --before-2: color-mix(in srgb, var(--mask) 50%, transparent);
+  --before-3: color-mix(in srgb, var(--mask) 84%, transparent);
 }
 
 .scroll-ends[data-after='true'] {
   --after-0: transparent;
-  --after-1: rgb(0 0 0 / 0.16);
-  --after-2: rgb(0 0 0 / 0.5);
-  --after-3: rgb(0 0 0 / 0.84);
+  --after-1: color-mix(in srgb, var(--mask) 16%, transparent);
+  --after-2: color-mix(in srgb, var(--mask) 50%, transparent);
+  --after-3: color-mix(in srgb, var(--mask) 84%, transparent);
 }
 
 .chat__scroll {
@@ -1922,21 +1952,21 @@ button {
   box-sizing: border-box;
   max-width: min(420px, 88%);
   background: var(--green);
-  color: #fffefb;
+  color: var(--white);
   border-radius:
-    calc(20px * var(--turn))
-    calc(20px * var(--turn))
-    calc(6px * var(--turn))
-    calc(20px * var(--turn));
+    var(--corner-2xl)
+    var(--corner-2xl)
+    var(--corner-2xs)
+    var(--corner-2xl);
   corner-shape: var(--corner);
   overflow: hidden;
-  --ink: #fffefb;
-  --lead: rgb(255 254 251 / 0.8);
-  --rule: rgb(255 254 251 / 0.2);
-  --ink-quiet: rgb(255 254 251 / 0.42);
-  --sheet: rgb(255 254 251 / 0.12);
-  --blotter: rgb(255 254 251 / 0.12);
-  --reference: #fffefb;
+  --ink: var(--white);
+  --lead: color-mix(in srgb, var(--white) 80%, transparent);
+  --rule: color-mix(in srgb, var(--white) 20%, transparent);
+  --ink-quiet: color-mix(in srgb, var(--white) 42%, transparent);
+  --sheet: color-mix(in srgb, var(--white) 12%, transparent);
+  --blotter: color-mix(in srgb, var(--white) 12%, transparent);
+  --reference: var(--white);
 }
 
 .chat__words {
@@ -2070,7 +2100,7 @@ button {
   height: 26px;
   border-radius: 50%;
   background: var(--agent);
-  color: #fffefb;
+  color: var(--white);
 }
 
 .chat__disc svg {
@@ -2192,7 +2222,7 @@ button {
 .chat__work-stop > span {
   width: 11px;
   height: 11px;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--rose);
 }
 
@@ -2390,7 +2420,7 @@ button {
   display: grid;
   gap: 2px;
   padding: 7px 14px 7px 7px;
-  border-radius: 20px;
+  border-radius: var(--corner-2xl);
   background: var(--moss);
 }
 
@@ -2402,7 +2432,7 @@ button {
 /* Open, and while its fold closes: a pill's round ends on a box still tall draw a circle. */
 .chat__asked:has(> .fold) {
   padding-bottom: 12px;
-  border-radius: 20px;
+  border-radius: var(--corner-2xl);
 }
 
 /* The fold's head: a line of the chat, 26 tall, whose press reaches the 44 a finger needs. */
@@ -2519,11 +2549,11 @@ button {
   max-height: 10.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 6px;
+  border-radius: var(--corner-2xs);
 }
 
 .chat__asked-answer[data-more='true'] {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.5rem), transparent);
+  mask-image: linear-gradient(to bottom, var(--mask) calc(100% - 2.5rem), transparent);
 }
 
 .chat__asked-answer .chat-text {
@@ -2620,7 +2650,7 @@ button {
   display: flex;
   flex-direction: column;
   max-height: min(44vh, 400px);
-  border-radius: calc(24px * var(--turn));
+  border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
   background: var(--moss);
 }
@@ -2801,7 +2831,7 @@ button {
   background: var(--ink);
   color: var(--vellum);
   font: var(--text-body);
-  border-radius: calc(16px * var(--turn));
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
 }
 
@@ -2815,9 +2845,9 @@ button {
   height: 22px;
   margin-right: -6px;
   padding: 0 6px;
-  border-radius: 11px;
+  border-radius: var(--round);
   background: var(--green);
-  color: #fffefb;
+  color: var(--white);
   font: var(--text-count);
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -2868,7 +2898,7 @@ button {
   margin-bottom: 6px;
   padding: 4px;
   background: var(--sheet);
-  border-radius: calc(22px * var(--turn));
+  border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
   box-shadow: var(--lift);
   overflow: hidden;
@@ -2890,7 +2920,7 @@ button {
   display: flex;
   position: relative;
   flex-direction: column;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--blotter);
 }
@@ -3071,7 +3101,7 @@ button {
   width: 2px;
   min-height: 2px;
   background: var(--ink);
-  border-radius: 1px;
+  border-radius: var(--corner-hair);
 }
 
 .chat__take[data-paused='true'] .chat__wave i:not([data-quiet='true']) {
@@ -3118,7 +3148,7 @@ button {
   align-items: center;
   margin: 4px 4px 0;
   padding: 0 0 0 12px;
-  border-radius: calc(22px * var(--turn));
+  border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
 }
 
@@ -3151,7 +3181,7 @@ button {
   max-height: min(216px, 32dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: var(--card) var(--card) 0 0;
+  border-radius: var(--corner-card) var(--corner-card) 0 0;
   corner-shape: var(--corner);
   --ends-clear: 4px;
 }
@@ -3169,9 +3199,9 @@ button {
   flex: none;
   width: 48px;
   height: 32px;
-  background: #fff;
+  background: var(--white);
   object-fit: cover;
-  border-radius: calc(10px * var(--turn));
+  border-radius: var(--corner-s);
   corner-shape: var(--corner);
   box-shadow: var(--lift-low);
 }
@@ -3198,7 +3228,7 @@ button {
   overflow: hidden;
   color: var(--lead);
   background: var(--blotter);
-  border-radius: calc(10px * var(--turn));
+  border-radius: var(--corner-s);
   corner-shape: var(--corner);
   box-shadow: var(--lift-low);
 }
@@ -3216,8 +3246,8 @@ button {
 }
 
 .chat__film img + .chat__film-mark {
-  color: #fff;
-  background: rgb(38 35 30 / 0.55);
+  color: var(--white);
+  background: color-mix(in srgb, var(--dark) 55%, transparent);
 }
 
 .chat__film-mark svg {
@@ -3244,7 +3274,7 @@ button {
   margin-right: 4px;
   overflow: hidden;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--wash);
   accent-color: var(--green);
   appearance: none;
@@ -3324,7 +3354,7 @@ button {
   height: var(--control);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: var(--round);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -3334,7 +3364,7 @@ button {
   position: absolute;
   inset: 0;
   z-index: 590;
-  background: rgb(29 29 29 / 0.12);
+  background: color-mix(in srgb, var(--dark) 12%, transparent);
   animation: scrim-arrive var(--standard) var(--ease) backwards;
 }
 
@@ -3521,7 +3551,7 @@ button {
 /* The board on screen lies on a pale moss wash with soft square ends, its name in dark ink:
    a solid round pill grew into a slab when a row had more than one line (2026-12-11). */
 .rail__item[data-active='true'] > .rail__row {
-  border-radius: calc(14px * var(--turn));
+  border-radius: var(--corner-l);
   corner-shape: var(--corner);
   background: var(--moss);
   color: var(--ink);
@@ -3563,7 +3593,7 @@ button {
   height: var(--dot);
   margin: 0 calc(-1 * (var(--before) + var(--dot))) 0 var(--before);
   border-radius: 50%;
-  background: #5f9a45;
+  background: var(--sprout);
   pointer-events: none;
 }
 
@@ -3597,9 +3627,9 @@ button {
   min-width: 22px;
   height: 22px;
   padding: 0 6px;
-  border-radius: 11px;
+  border-radius: var(--round);
   background: var(--green);
-  color: #fffefb;
+  color: var(--white);
   font: var(--text-count);
   font-variant-numeric: tabular-nums;
 }
@@ -3643,7 +3673,7 @@ button {
 .rail__menu,
 .rail__confirm {
   box-sizing: border-box;
-  border-radius: calc(16px * var(--turn));
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--ink);
@@ -3701,7 +3731,7 @@ button {
     max-width: 100%;
     margin: auto 0 0;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
-    border-radius: calc(28px * var(--turn)) calc(28px * var(--turn)) 0 0;
+    border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
   }
 }
 
@@ -3879,7 +3909,7 @@ button {
   min-height: var(--control);
   padding: 0 12px;
   border: 0;
-  border-radius: calc(12px * var(--turn));
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
@@ -3982,7 +4012,7 @@ button {
   height: var(--control);
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-inner);
+  border-radius: var(--round);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -4030,7 +4060,7 @@ button {
   width: min(752px, calc(100vw - 2 * var(--edge)));
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 96px);
   padding: 20px 24px 24px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
@@ -4129,7 +4159,7 @@ button {
   aspect-ratio: 14 / 9;
   padding: 12px;
   overflow: hidden;
-  border-radius: var(--radius);
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
   background: var(--blotter);
 }
@@ -4252,7 +4282,7 @@ button {
   margin: -4px 0 -12px;
   padding: 0 10px;
   border: 0;
-  border-radius: calc(12px * var(--turn));
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
@@ -4351,7 +4381,7 @@ button {
   align-items: center;
   gap: 16px;
   padding: 6px;
-  border-radius: calc(18px * var(--turn));
+  border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
 }
 

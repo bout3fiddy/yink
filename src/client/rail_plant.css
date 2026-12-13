@@ -1,11 +1,6 @@
 /* The plant beside a board where an agent is at work (`rail_plant.tsx`). */
 
 .rail__plant {
-  --leaf: #6fa24c;
-  --leaf-shade: #44834a;
-  --bud: #8db85a;
-  --bud-shade: #639a48;
-  --stem: #3f7a48;
   --grows: 3s;
 
   position: absolute;

@@ -24,7 +24,7 @@ import { Notice, use_notice } from './notice'
 import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
-import { icon_offline } from './icons'
+import { icon_invite, icon_offline } from './icons'
 import { use_line_blocked } from './line_notice'
 import { finger_board_install } from './finger_board'
 import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
@@ -252,7 +252,7 @@ function DrawChat({
 
 const lost_text = 'Lost the computer. Keep drawing: strokes sync when it is back.'
 
-// Guests, on a board whose multiplayer is on: the menu's Invite guest, the invite, a guest's
+// Guests, on a board whose multiplayer is on: the menu's Invite, the invite, a guest's
 // words for an agent in the agent's chat, the people's chat in the list of chats, and, while the
 // chat is put away, who is at the door or here, at the top of the board.
 function use_draw_multiplayer(session: string, title: string) {
@@ -266,11 +266,10 @@ function use_draw_multiplayer(session: string, title: string) {
   useEffect(() => {
     if (people_open) seen_set(heard)
   }, [people_open, heard])
-  const menu = useMemo(
-    () =>
-      mp_on ? [{ label: 'Invite guest', run: () => invite_open_set(true), disabled: false }] : [],
-    [mp_on],
-  )
+  const menu = useMemo(() => {
+    const invite = { icon: icon_invite, label: 'Invite', disabled: false }
+    return mp_on ? [{ ...invite, run: () => invite_open_set(true) }] : []
+  }, [mp_on])
   use_board_menu(menu)
   if (!mp_on) return { chat_extra: undefined, people: undefined, overlay: null }
 

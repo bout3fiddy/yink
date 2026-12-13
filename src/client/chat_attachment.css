@@ -7,8 +7,8 @@
   width: 32px;
   height: 32px;
   object-fit: contain;
-  background: white;
-  border-radius: calc(10px * var(--turn));
+  background: var(--white);
+  border-radius: var(--corner-s);
   corner-shape: var(--corner);
   box-shadow: var(--lift-low);
 }
@@ -26,7 +26,7 @@
   z-index: 2;
   box-sizing: border-box;
   padding: 4px;
-  border-radius: calc(18px * var(--turn));
+  border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
@@ -46,7 +46,7 @@
 .attachment__inspect {
   width: min(274px, 100%);
   padding: 6px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   display: flex;
   flex-direction: column;
@@ -60,8 +60,8 @@
   max-height: min(196px, 24dvh);
   margin: 10px 10px 4px;
   object-fit: contain;
-  background: white;
-  border-radius: calc(12px * var(--turn));
+  background: var(--white);
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
   box-shadow: var(--lift-low);
 }
@@ -82,7 +82,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
 }
 
@@ -164,8 +164,8 @@
 
 .crop__rect {
   position: absolute;
-  outline: 1px solid white;
-  box-shadow: 0 0 0 200vmax rgb(38 35 30 / 0.4);
+  outline: 1px solid var(--white);
+  box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--dark) 40%, transparent);
 }
 
 .crop [data-handle] {
@@ -181,7 +181,7 @@
   content: '';
   width: 10px;
   height: 10px;
-  border: 1.5px solid white;
+  border: 1.5px solid var(--white);
   border-radius: 50%;
   background: var(--green);
 }
@@ -213,7 +213,7 @@
 .chat__composer[data-dropping='true'] .chat__plate {
   outline: 2px solid var(--green);
   outline-offset: 2px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
 }
 

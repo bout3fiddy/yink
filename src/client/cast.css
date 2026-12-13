@@ -47,7 +47,7 @@
 }
 
 .cast .cast__heart {
-  fill: #e07a66;
+  fill: var(--heart);
   translate: var(--x) var(--y);
   transform-box: fill-box;
   transform-origin: 50% 100%;

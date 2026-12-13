@@ -13,7 +13,7 @@
   gap: 3px;
   max-width: 100%;
   overflow: hidden;
-  border-radius: calc(20px * var(--turn));
+  border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   /* Only an edge, so a light picture keeps its shape on the sheet: no soft shadow. */
@@ -51,7 +51,7 @@
   overflow: hidden;
   border: 0;
   background: var(--blotter);
-  color: #fffefb;
+  color: var(--white);
   font: inherit;
   -webkit-user-select: none;
   user-select: none;
@@ -91,7 +91,7 @@ button.media__tile:active {
   position: absolute;
   inset: 0;
   place-items: center;
-  background: rgb(38 35 30 / 0.45);
+  background: color-mix(in srgb, var(--dark) 45%, transparent);
   font: var(--text-heading);
 }
 
@@ -107,7 +107,7 @@ button.media__tile:active {
   height: 52px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: rgb(38 35 30 / 0.55);
+  background: color-mix(in srgb, var(--dark) 55%, transparent);
 }
 
 .media__play svg {
@@ -122,7 +122,7 @@ button.media__tile:active {
   left: 10px;
   padding: 3px 8px;
   border-radius: var(--round);
-  background: rgb(38 35 30 / 0.65);
+  background: color-mix(in srgb, var(--dark) 65%, transparent);
   font: var(--text-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -159,13 +159,13 @@ button.media__tile:active {
   padding: 0;
   overflow: hidden;
   border: 0;
-  background: #191714;
-  color: #fffefb;
+  background: var(--dark);
+  color: var(--white);
   overscroll-behavior: contain;
 }
 
 .viewer::backdrop {
-  background: #191714;
+  background: var(--dark);
 }
 
 .viewer__strip {
@@ -202,15 +202,15 @@ button.media__tile:active {
   max-width: 100%;
   height: auto;
   max-height: 100%;
-  border-radius: calc(16px * var(--turn));
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
-  background: #26231e;
+  background: var(--dark);
 }
 
 /* Over a picture the cross is cream, on a stone of its own that a dark picture or a light one
    leaves in sight. */
 .viewer__close {
-  --lead: #fffefb;
+  --lead: var(--white);
   position: absolute;
   top: calc(env(safe-area-inset-top) + 16px);
   left: calc(env(safe-area-inset-left) + 16px);
@@ -220,7 +220,7 @@ button.media__tile:active {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: rgb(255 254 251 / 0.14);
+  background: color-mix(in srgb, var(--white) 14%, transparent);
   content: '';
 }
 
@@ -229,6 +229,6 @@ button.media__tile:active {
 }
 
 :where(:root:not([data-pressed])) .viewer__close:focus-visible {
-  outline: 2px solid #fffefb;
+  outline: 2px solid var(--white);
   outline-offset: 2px;
 }

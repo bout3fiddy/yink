@@ -27,7 +27,7 @@
   bottom: calc(-1 * var(--block-foot));
   left: calc(-1 * (var(--block-gutter) + var(--block-pad)));
   min-width: var(--block-min);
-  border-radius: calc(18px * var(--turn));
+  border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift);
@@ -91,15 +91,15 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent,
-    #000 var(--block-fade-above),
-    #000 calc(100% - var(--block-fade-below)),
+    var(--mask) var(--block-fade-above),
+    var(--mask) calc(100% - var(--block-fade-below)),
     transparent
   );
   mask-image: linear-gradient(
     to bottom,
     transparent,
-    #000 var(--block-fade-above),
-    #000 calc(100% - var(--block-fade-below)),
+    var(--mask) var(--block-fade-above),
+    var(--mask) calc(100% - var(--block-fade-below)),
     transparent
   );
 }

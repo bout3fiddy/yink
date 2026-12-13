@@ -3,10 +3,6 @@
    size comes from type.css and every button from buttons.css. The approved Paper design
    "Redesign, gently rounded (12 Dec)". */
 
-:root {
-  --guest: #386485;
-}
-
 /* A guest's initial in a slate disc. */
 .mp-disc {
   display: inline-grid;
@@ -27,7 +23,7 @@
 
 .mp-label {
   margin: 0;
-  color: var(--guest);
+  color: var(--lead);
   font: var(--text-label);
 }
 
@@ -91,7 +87,7 @@
   max-height: calc(100dvh - 32px);
   padding: 0;
   overflow: auto;
-  border-radius: calc(10px * var(--turn));
+  border-radius: var(--corner-s);
 }
 
 .rail__confirm.mp-invite[open] {
@@ -120,7 +116,6 @@
   justify-content: center;
   padding: 28px 24px 20px;
   border-right: 1px solid var(--rule);
-  background: var(--vellum);
 }
 
 .mp-invite__people {
@@ -217,7 +212,7 @@
   display: block;
   height: 3px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--rule);
 }
 
@@ -281,7 +276,7 @@
     width: 100%;
     max-width: 100%;
     max-height: 92dvh;
-    border-radius: calc(10px * var(--turn)) calc(10px * var(--turn)) 0 0;
+    border-radius: var(--corner-s) var(--corner-s) 0 0;
   }
 
   .rail__confirm.mp-invite[open] {
@@ -298,10 +293,8 @@
   }
 
   .mp-invite__code {
-    padding: 16px 24px 12px;
-    border-top: 1px solid var(--rule);
+    padding: 8px 24px 12px;
     border-right: 0;
-    border-bottom: 1px solid var(--rule);
   }
 
   .mp-code__frame,
@@ -388,8 +381,8 @@
   box-sizing: border-box;
   max-width: min(420px, 88%);
   overflow: hidden;
-  border-radius: calc(20px * var(--turn)) calc(20px * var(--turn)) calc(20px * var(--turn))
-    calc(6px * var(--turn));
+  border-radius: var(--corner-2xl) var(--corner-2xl) var(--corner-2xl)
+    var(--corner-2xs);
   corner-shape: var(--corner);
   background: var(--blotter);
   color: var(--ink);
@@ -435,13 +428,13 @@
 
 .mp-ask .mp-said__slip {
   background: var(--guest);
-  color: #fffefb;
+  color: var(--white);
 }
 
 .mp-ask__shapes {
   margin: 0;
   padding: 0 16px 10px;
-  color: rgb(255 254 251 / 0.8);
+  color: color-mix(in srgb, var(--white) 80%, transparent);
   font: var(--text-small);
 }
 
@@ -452,10 +445,10 @@
   margin: 8px;
   padding: 8px 10px;
   border: 0;
-  border-radius: calc(8px * var(--turn));
+  border-radius: var(--corner-xs);
   corner-shape: var(--corner);
-  background: rgb(255 254 251 / 0.14);
-  color: #fffefb;
+  background: color-mix(in srgb, var(--white) 14%, transparent);
+  color: var(--white);
   font: var(--text-yours);
   resize: vertical;
 }
@@ -524,6 +517,15 @@
 .mp-door__mark {
   width: 28px;
   height: 28px;
+  color: var(--green);
+}
+
+.mp-door__mark-white {
+  fill: var(--white);
+}
+
+.mp-door__mark-cut {
+  stroke: var(--white);
 }
 
 .mp-door__middle {
@@ -685,7 +687,7 @@
   max-width: calc(100% - 2 * var(--edge) - var(--module) - 8px);
   box-sizing: border-box;
   padding: 6px 10px 6px 6px;
-  border-radius: calc(10px * var(--turn));
+  border-radius: var(--corner-s);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
@@ -703,7 +705,7 @@
   flex: none;
   padding: 0 7px;
   border: 1px solid var(--guest);
-  border-radius: calc(6px * var(--turn));
+  border-radius: var(--corner-2xs);
   corner-shape: var(--corner);
   color: var(--guest);
   font: var(--text-small);

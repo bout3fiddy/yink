@@ -1,9 +1,11 @@
 // The board's own menu: actions the board on screen offers, beside Rename and Delete in the
 // list of boards.
 
-import { createContext, useContext, useEffect } from 'react'
+import { createContext, useContext, useEffect, type ReactNode } from 'react'
 
+// A row of the menu is an icon and a word, the word the sheet it opens is called by.
 export type BoardMenuItem = {
+  icon: ReactNode
   label: string
   run: () => void
   disabled: boolean

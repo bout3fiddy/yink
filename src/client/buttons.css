@@ -17,7 +17,8 @@
   name or a count is a word, since it grows; a pill keeps only a word that never changes.
 
   A sheet ends as Packs does (.sheet-foot): a quiet word on the left, the one to take on the
-  right, both on the content edge.
+  right, both on the content edge. A sheet has one main: where its one to take stands elsewhere
+  on it, as the invite's Copy link, the Done that closes it is quiet.
 
   This is the only stylesheet that gives a button its size, shape, type or resting colour.
   Another places it, colours a state of it, as pressed or recording, draws a mark inside it
@@ -121,7 +122,7 @@
 .button:where([data-kind='firm']) {
   height: var(--control);
   padding: 0 var(--pill-side);
-  border-radius: calc(8px * var(--turn));
+  border-radius: var(--corner-xs);
   corner-shape: var(--corner);
   background: var(--green);
   color: var(--sheet);
@@ -180,7 +181,7 @@
   height: var(--stone);
   min-width: var(--stone);
   min-height: var(--stone);
-  border-radius: calc(10px * var(--turn));
+  border-radius: var(--corner-s);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-low);
@@ -202,7 +203,7 @@
   min-width: var(--mark);
   min-height: var(--mark);
   border: 1.5px solid var(--lead);
-  border-radius: calc(8px * var(--turn));
+  border-radius: var(--corner-xs);
   corner-shape: var(--corner);
 }
 
@@ -219,7 +220,7 @@
   width: 100%;
   min-height: var(--row);
   padding: 4px 12px;
-  border-radius: calc(14px * var(--turn));
+  border-radius: var(--corner-l);
   corner-shape: var(--corner);
   font: var(--text-body);
   text-align: left;

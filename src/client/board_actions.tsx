@@ -205,7 +205,7 @@ function ActionMenu(props: MenuProps) {
           disabled={item.disabled}
           onClick={() => onExtra(item)}
         >
-          {item.label}
+          {item.icon} {item.label}
         </Button>
       ))}
       <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('delete')}>

@@ -79,7 +79,7 @@
   height: 100%;
   min-height: 168px;
   padding: 18px 20px 16px;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
@@ -239,7 +239,7 @@
 
 /* The place on screen as the board on screen: pale moss, soft square ends, dark ink. */
 .rail__place[aria-current='page'] {
-  border-radius: calc(14px * var(--turn));
+  border-radius: var(--corner-l);
   corner-shape: var(--corner);
   background: var(--moss);
   color: var(--ink);

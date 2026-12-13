@@ -97,7 +97,7 @@
   width: 100%;
   padding: 14px 16px;
   border: 0;
-  border-radius: calc(16px * var(--turn));
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
@@ -164,7 +164,7 @@ textarea.settings__field {
   place-items: center;
   width: min(280px, 70vw);
   aspect-ratio: 1;
-  border-radius: var(--card);
+  border-radius: var(--corner-card);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
@@ -295,7 +295,7 @@ textarea.settings__field {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--amber);
   content: '';
 }

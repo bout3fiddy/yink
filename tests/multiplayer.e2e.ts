@@ -63,13 +63,13 @@ test('multiplayer switched off leaves nothing of it on iPad or phone', async ({ 
     const status = await ipad.evaluate(async () => (await fetch('/api/multiplayer/name')).status)
     expect(status).toBe(404)
 
-    // Board menu has no Invite guest item.
+    // Board menu has no Invite item.
     const rail = await open_boards_drawer(ipad)
     await rail
       .getByRole('link', { name: /Untitled board|Board/ })
       .first()
       .click({ button: 'right' })
-    await expect(ipad.getByRole('menuitem', { name: 'Invite guest' })).toHaveCount(0)
+    await expect(ipad.getByRole('menuitem', { name: 'Invite', exact: true })).toHaveCount(0)
     await ipad.keyboard.press('Escape')
 
     // Settings has no Your name section on iPad or Phone.
@@ -102,17 +102,31 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
     await expect(ipad.getByText('Saved').first()).toBeVisible()
     await expect(ipad.getByText('Guests see you as')).toBeVisible()
 
-    // Owner opens board and opens Invite guest sheet from the board menu.
+    // Owner opens board and opens the Invite sheet from the board menu: an icon and the word the
+    // sheet is called by, in line with the menu's other rows.
     await ipad.goto(`${origin}/s/${session}/draw`)
     const rail = await open_boards_drawer(ipad)
     await rail
       .getByRole('link', { name: /Untitled board|Board/ })
       .first()
       .click({ button: 'right' })
-    await ipad.getByRole('menuitem', { name: 'Invite guest' }).click()
+    const invite = ipad.getByRole('menuitem', { name: 'Invite', exact: true })
+    await expect(invite.locator('svg')).toHaveCount(1)
+    const word_x = (row: typeof invite) =>
+      row.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element.lastChild!)
+        return Math.round(range.getBoundingClientRect().left)
+      })
+    expect(await word_x(invite)).toBe(
+      await word_x(ipad.getByRole('menuitem', { name: 'Rename', exact: true })),
+    )
+    await invite.click()
 
+    // The sheet: its label the menu's word, one main deed (Copy link), and Done quiet.
     const dialog = ipad.getByRole('dialog')
-    await expect(dialog.getByText('Invite a guest')).toBeVisible()
+    await expect(dialog.getByText('Invite', { exact: true })).toBeVisible()
+    await expect(dialog.locator("[data-kind='main']")).toHaveText(['Copy link'])
     await expect(dialog.getByRole('img', { name: 'Guest invite QR code' })).toBeVisible()
     await expect(dialog.getByText('Works once')).toBeVisible()
     await expect(dialog.getByText('Nobody yet. Let them scan, or send the link.')).toBeVisible()

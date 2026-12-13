@@ -11,12 +11,6 @@
 .chat-text,
 .chat-code,
 .board-block {
-  /* 7.6:1 on the vellum, 8.6:1 on the sheet. */
-  --reference: #8e2f1f;
-  /* On the white code sheet: keyword 7.3:1, string 6.8:1, literal 7.1:1, comment 6.4:1. */
-  --code-keyword: #9a2a5e;
-  --code-string: #8a4b00;
-  --code-literal: #0b5a9c;
   --code-comment: var(--lead);
 }
 
@@ -114,7 +108,7 @@
 /* Code reads as code at a glance: on a well of its own, its corners turned. */
 .chat-text__code {
   padding: 1px 5px;
-  border-radius: 6px;
+  border-radius: var(--corner-2xs);
   background: var(--blotter);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -173,7 +167,7 @@
   position: relative;
   min-width: 0;
   padding: 0 calc(var(--copy-size) + 2 * var(--copy-inset)) 0 16px;
-  border-radius: var(--radius);
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
   background: var(--blotter);
 }
@@ -298,7 +292,7 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: var(--radius);
+  border-radius: var(--corner-m);
   background: var(--ink);
   color: var(--vellum);
   font: var(--text-count);
@@ -329,7 +323,7 @@
   margin: 0;
   padding: 10px 12px;
   border: 0;
-  border-radius: calc(18px * var(--turn));
+  border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
   background: var(--blotter);
   color: inherit;

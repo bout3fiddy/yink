@@ -32,6 +32,7 @@ import { PushPin } from '@phosphor-icons/react/dist/csr/PushPin'
 import { QrCode } from '@phosphor-icons/react/dist/csr/QrCode'
 import { LockSimple } from '@phosphor-icons/react/dist/csr/LockSimple'
 import { Users } from '@phosphor-icons/react/dist/csr/Users'
+import { UserPlus } from '@phosphor-icons/react/dist/csr/UserPlus'
 import { EyeSlash } from '@phosphor-icons/react/dist/csr/EyeSlash'
 import { SlidersHorizontal } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
 import { Trash } from '@phosphor-icons/react/dist/csr/Trash'
@@ -177,6 +178,7 @@ export const icon_home = glyph(House, 20)
 export const icon_settings = glyph(SlidersHorizontal, 20)
 export const icon_prompt = glyph(TextAlignLeft, 20)
 export const icon_packs = glyph(Stack, 20)
+export const icon_invite = glyph(UserPlus, 20)
 export const icon_back = glyph(CaretLeft, 20)
 export const icon_row_opens = glyph(CaretRight, 14)
 export const icon_phone = glyph(DeviceMobile, 22)

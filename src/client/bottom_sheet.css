@@ -6,7 +6,7 @@
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: rgb(38 35 30 / 0.22);
+  background: color-mix(in srgb, var(--dark) 22%, transparent);
   animation: bottom-sheet-tint-arrive var(--open) var(--ease) backwards;
 }
 
@@ -22,7 +22,7 @@
   max-height: calc(100% - var(--edge));
   padding: 0 calc(env(safe-area-inset-right) + 16px) max(24px, env(safe-area-inset-bottom))
     calc(env(safe-area-inset-left) + 16px);
-  border-radius: calc(28px * var(--turn)) calc(28px * var(--turn)) 0 0;
+  border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--lead);
@@ -86,7 +86,7 @@
   width: 36px;
   height: 4px;
   margin-bottom: 16px;
-  border-radius: 2px;
+  border-radius: var(--corner-hair);
   background: var(--ink-quiet);
 }
 

@@ -212,19 +212,24 @@ const mark_wave = [
 function BrandMark() {
   return (
     <svg className="mp-door__mark" viewBox="0 0 220 220" aria-hidden="true">
-      <rect width="220" height="220" rx="50" fill="#2F5D46" />
-      <path d={mark_bubble} fill="#FFFEFB" />
+      <rect width="220" height="220" rx="50" fill="currentColor" />
+      <path d={mark_bubble} className="mp-door__mark-white" />
       <path
         d={mark_wave}
         fill="none"
-        stroke="#2F5D46"
+        stroke="currentColor"
         strokeWidth="7"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path d="M112 106C96 80 126 52 160 56C166 82 138 110 112 106Z" fill="#2F5D46" />
-      <path d="M153 63L114 104" stroke="#FFFEFB" strokeWidth="4" strokeLinecap="round" />
-      <path d="M112 106L96 124" stroke="#2F5D46" strokeWidth="7" strokeLinecap="round" />
+      <path d="M112 106C96 80 126 52 160 56C166 82 138 110 112 106Z" fill="currentColor" />
+      <path
+        d="M153 63L114 104"
+        className="mp-door__mark-cut"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      <path d="M112 106L96 124" stroke="currentColor" strokeWidth="7" strokeLinecap="round" />
     </svg>
   )
 }
