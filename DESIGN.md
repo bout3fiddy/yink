@@ -291,6 +291,14 @@ and one word, the word the sheet it opens is called by: Rename, Prompt, Packs, I
 A board offers its own items with `use_board_menu` (`board_menu.ts`), and each must carry an
 icon.
 
+### Model and thinking (chat_agents.tsx)
+
+Under each agent’s name, two quiet buttons show the model and, when available, Thinking with
+the current level. Keep both targets 44 high. Wrap the second under a long name. The open
+button turns green and its chevron points up. Only one list unfolds at a time. Reuse the
+model rows with a tick under the agent mark, a label and a small hint. Changing model resets
+Thinking to Default. The send arrow starts the agent with both choices.
+
 ### Smaller parts
 
 - **Icons** (`icons.tsx`): Phosphor at its regular weight, imported one by one, beside a few

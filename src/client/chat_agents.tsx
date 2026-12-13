@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { assert } from '../shared/assert'
-import type { Thinkers } from '../shared/agent_models'
+import type { Effort, Thinker, Thinkers } from '../shared/agent_models'
 import type { Question } from '../shared/whiteboard'
 import { AgentDisc } from './agent_disc'
 import { agent_tint } from './agent_color'
@@ -47,10 +47,10 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
   const press: Press = {
     busy: pressed !== null && outcome === null,
     told: outcome_text(outcome),
-    start: async (name, model) => {
+    start: async (name, model, effort) => {
       pressed_set(name)
       outcome_set(null)
-      outcome_set(await actions.start(name, carry?.chat, model))
+      outcome_set(await actions.start(name, carry?.chat, model, effort))
     },
   }
 
@@ -82,7 +82,8 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
 
 // A press that starts or adds an agent: whether one is on its way, how the last went, in words,
 // and how to press, with the model chosen or the agent's own.
-type Press = { busy: boolean; told: string | null; start: (name: string, model?: string) => void }
+type Start = (name: string, model?: string, effort?: Effort) => void
+type Press = { busy: boolean; told: string | null; start: Start }
 
 type Models = AgentActions['models']
 
@@ -110,9 +111,9 @@ type CarryProps = Press & {
 function CarryBar({ left, startable, joining, models, busy, told, start }: CarryProps) {
   const [choosing, choosing_set] = useState(false)
   const only = startable.length === 1 ? startable[0]! : null
-  const add = (name: string, model?: string) => {
+  const add = (name: string, model?: string, effort?: Effort) => {
     choosing_set(false)
-    start(name, model)
+    start(name, model, effort)
   }
 
   return (
@@ -242,7 +243,7 @@ export function AgentsCrew(props: CrewProps) {
           told={open === 'start' ? told : null}
           models={actions.models}
           cancel={() => show(null)}
-          start={(name, model) => done(actions.start(name, undefined, model))}
+          start={(name, model, effort) => done(actions.start(name, undefined, model, effort))}
         />
       )}
       {open === 'chats' && props.chats?.(() => show(null))}
@@ -274,7 +275,7 @@ function CrewButton({ label, open, press, children }: CrewButtonProps) {
 }
 
 const start_title = 'Start an agent'
-const start_line = 'Each starts in a new chat of its own.'
+const start_line = 'Each agent gets a new chat.'
 
 type OfferProps = {
   open: boolean
@@ -284,7 +285,7 @@ type OfferProps = {
   told: string | null
   models: Models
   cancel: () => void
-  start: (name: string, model?: string) => void
+  start: Start
 }
 
 // Each agent set up on the Mac, to start in a chat of its own. On a phone held upright the offer
@@ -336,7 +337,7 @@ type RowsProps = {
   // What a press does beyond its name, for a reader to hear.
   description?: string
   models: Models
-  press: (name: string, model?: string) => void
+  press: Start
 }
 
 // The models each agent may work with, as the board last said: the same for every board, as
@@ -394,13 +395,26 @@ type RowProps = Omit<RowsProps, 'names' | 'models'> & {
   toggle: (opening: boolean) => void
 }
 
-function AgentRow({ name, verb, description, offered, open, toggle, press }: RowProps) {
-  const [ticked, ticked_set] = useState<string | null>(null)
-  const place = useRef<HTMLLIElement>(null)
-  const chosen = offered?.models.find((one) => one.id === (ticked ?? offered.chosen))
-  const showing = open && chosen !== undefined
-  const model = chosen === undefined || chosen.id === offered?.chosen ? undefined : chosen.id
+const thinking_levels = {
+  default: ['Default', 'Use the model’s usual level'],
+  none: ['None', 'Skip extra reasoning'],
+  minimal: ['Minimal', 'Very little time to reason'],
+  low: ['Low', 'Faster replies'],
+  medium: ['Medium', 'Balance speed and depth'],
+  high: ['High', 'More time to reason'],
+  xhigh: ['Extra high', 'For harder problems'],
+  max: ['Max', 'The most time to reason'],
+  ultra: ['Ultra', 'Delegate parts of complex work'],
+  persistent: ['Persistent', 'Keep working on long tasks'],
+} satisfies Record<Effort | 'default', [string, string]>
 
+function level_choice(id: Effort | 'default') {
+  const [name, about] = thinking_levels[id]
+  return { id, name, about }
+}
+
+function use_reveal(showing: boolean, show_levels: boolean) {
+  const place = useRef<HTMLLIElement>(null)
   // A list opened at the foot of a sheet is brought into sight once it has unfolded.
   useEffect(() => {
     const row = place.current
@@ -413,27 +427,80 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
     void Promise.all(motions.map((motion) => motion.finished.catch(() => null))).then(() => {
       if (row.isConnected) row.scrollIntoView({ block: 'nearest', behavior })
     })
-  }, [showing])
+  }, [showing, show_levels])
 
+  return place
+}
+
+type PicksProps = {
+  chosen: Thinker | undefined
+  level: Effort | 'default'
+  open: 'model' | 'thinking' | null
+  change: (thinking: boolean) => void
+}
+
+function ModelPicks({ chosen, level, open, change }: PicksProps) {
+  return (
+    <span className="chat__start-picks">
+      <Button
+        kind="quiet"
+        className="chat__start-model"
+        aria-label={`Model: ${chosen?.name ?? 'Choose model'}`}
+        aria-expanded={open === 'model'}
+        onClick={() => change(false)}
+      >
+        <span>{chosen?.name ?? 'Choose model'}</span>
+        {icon_fold}
+      </Button>
+      {chosen?.efforts && (
+        <Button
+          kind="quiet"
+          className="chat__start-model"
+          aria-label={`Thinking: ${thinking_levels[level][0]}`}
+          aria-expanded={open === 'thinking'}
+          onClick={() => change(true)}
+        >
+          <span>
+            <span className="chat__start-thinking">Thinking</span> {thinking_levels[level][0]}
+          </span>
+          {icon_fold}
+        </Button>
+      )}
+    </span>
+  )
+}
+
+function AgentRow({ name, verb, description, offered, open, toggle, press }: RowProps) {
+  const [ticked, ticked_set] = useState<Thinker | null>(null)
+  const [level, level_set] = useState<Effort | 'default'>('default')
+  const [thinking, thinking_set] = useState(false)
+  const chosen = offered?.models.find((one) => one.id === (ticked?.id ?? offered.chosen))
+  const levels = chosen?.efforts
+  const effort = level === 'default' ? undefined : level
+  const unavailable = !!offered && ((!chosen && !!ticked) || (effort && !levels?.includes(effort)))
+  const model = ticked?.id === offered?.chosen && !effort ? undefined : ticked?.id
+  const showing = open && offered !== undefined
+  const show_levels = thinking && levels !== undefined
+  const change = (next: boolean) => {
+    toggle(!showing || next !== show_levels)
+    thinking_set(next)
+  }
+  const place = use_reveal(showing, show_levels)
   return (
     <li className="chat__start-place" ref={place}>
       <div className="chat__start-row">
         <span className="chat__start-mark">{icon_agent}</span>
         <span className="chat__start-what">
           <span className="chat__start-name">{name}</span>
-          {chosen === undefined ? (
-            <span className="chat__start-line">Runs on your computer</span>
+          {offered ? (
+            <ModelPicks
+              chosen={chosen}
+              level={level}
+              open={showing ? (show_levels ? 'thinking' : 'model') : null}
+              change={change}
+            />
           ) : (
-            <Button
-              kind="quiet"
-              className="chat__start-model"
-              aria-label={`Model: ${chosen.name}`}
-              aria-expanded={showing}
-              onClick={() => toggle(!showing)}
-            >
-              <span>{chosen.name}</span>
-              {icon_fold}
-            </Button>
+            <span className="chat__start-line">Uses the model set on this Mac</span>
           )}
         </span>
         <Button
@@ -441,19 +508,30 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
           className="chat__sheet-start"
           aria-label={`${verb} ${name}`}
           aria-description={description}
-          onClick={() => press(name, model)}
+          disabled={!!unavailable}
+          onClick={() => press(name, chosen && model, chosen && effort)}
         >
           {icon_go}
         </Button>
       </div>
+      {unavailable && <ChoiceGone model={chosen ? null : ticked} />}
       <Fold open={showing}>
-        {offered !== undefined && chosen !== undefined && (
+        {offered && (
           <ModelChoices
             name={name}
-            offered={offered}
-            chosen={chosen.id}
+            thinking={show_levels}
+            options={
+              show_levels ? [level_choice('default'), ...levels.map(level_choice)] : offered.models
+            }
+            chosen={show_levels ? level : chosen?.id}
             choose={(id) => {
-              ticked_set(id)
+              if (show_levels) {
+                level_set(levels.find((one) => one === id) ?? 'default')
+                ticked_set(chosen ?? null)
+              } else {
+                if (id !== chosen?.id || unavailable) level_set('default')
+                ticked_set(offered.models.find((one) => one.id === id) ?? null)
+              }
               toggle(false)
             }}
           />
@@ -463,18 +541,30 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
   )
 }
 
+function ChoiceGone({ model }: { model: Thinker | null }) {
+  return (
+    <p className="chat__start-note" role="status">
+      {model
+        ? model.name + ' is unavailable. Choose another model.'
+        : 'Choose a new thinking level or model.'}
+    </p>
+  )
+}
+
 type ChoicesProps = {
   name: string
-  offered: Thinkers
-  chosen: string
+  options: readonly Thinker[]
+  thinking: boolean
+  chosen: string | undefined
   choose: (id: string) => void
 }
 
 // The models an agent may work with, the chosen one ticked.
-function ModelChoices({ name, offered, chosen, choose }: ChoicesProps) {
+function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps) {
+  const label = name + (thinking ? "'s thinking" : "'s model")
   return (
-    <div className="chat__models" role="radiogroup" aria-label={`${name}'s model`}>
-      {offered.models.map((one) => (
+    <div className="chat__models" role="radiogroup" aria-label={label}>
+      {options.map((one) => (
         <Button
           kind="row"
           key={one.id}

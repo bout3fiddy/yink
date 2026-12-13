@@ -77,7 +77,7 @@ test('a stopped tidy writes nothing', async () => {
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
 })
 
-test('a Codex desk reads the board text on stdin and returns the new file', async () => {
+test('a Codex notes model reads the board text on stdin and returns the new file', async () => {
   const folder = board(long(''))
   const start = path.join(path.dirname(folder), 'codex')
   const program = [
@@ -89,7 +89,7 @@ test('a Codex desk reads the board text on stdin and returns the new file', asyn
     'printf "# Mechanics\\nAbout: how the board works.\\n- Keep diagrams simple.\\n"',
   ]
   fs.writeFileSync(start, program.join('\n'), { mode: 0o700 })
-  const argv = tidy_argv({ name: 'ChatGPT', start, desk: 'small', folder, permissions: 'ask' })
+  const argv = tidy_argv({ name: 'ChatGPT', start, notes: 'small', folder, permissions: 'ask' })
   expect(argv).toContain('--ephemeral')
   expect(argv).toContain('read-only')
   expect(argv).toContain('project_doc_max_bytes=0')
@@ -100,7 +100,7 @@ test('a Codex desk reads the board text on stdin and returns the new file', asyn
   expect(fs.readFileSync(path.join(folder, 'AGENTS.before-tidy.md'), 'utf8')).toBe(long(''))
 })
 
-test('a failed desk leaves both the file and any previous backup alone', async () => {
+test('a failed notes run leaves both the file and any previous backup alone', async () => {
   const folder = board(long(''))
   const previous = path.join(folder, 'AGENTS.before-tidy.md')
   fs.writeFileSync(previous, 'older')

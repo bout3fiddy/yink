@@ -727,20 +727,21 @@ Transient failures retry indefinitely with capped, jittered backoff.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
   'agent-host': `Usage: yink agent-host --session <board-id> [--agent <name>]
-    [--model <name>]
+    [--model <name> [--effort <level>]]
 Run one hosted agent for a board until ended. The server runs this automatically when you tap
 Start on a board; run it manually to start an agent from a terminal. It launches the agent from
 ~/.config/tldraw-sync/agents.toml (the first entry if --agent is omitted) in its configured folder,
 lets it pick a one-word name, joins the board, and relays requests, progress, and replies. Uses
 --model if passed, otherwise the model in agents.toml, otherwise the CLI default; picking a model
-in the board UI updates agents.toml. Stop interrupts the active turn; End removes the agent.
+in the board UI updates agents.toml. With thinking enabled, --effort sets a supported level for
+this session only. Every message goes to this agent. Stop interrupts the turn. End removes it.
 Logs are written under data/agents/.`,
   install: `Usage: yink install [--permissions ask|auto|never-ask] [--folder <path>]
     [--voice here|openai|groq]
 Configure agents for your boards. Creates ~/.config/tldraw-sync/agents.toml once (preserving an
 existing file): adds Claude Code, ChatGPT when codex is on PATH, and Antigravity when agy is on
 PATH, using --folder (defaults to your home directory). Codex runs via codex app-server; agy runs
-via stream-json without a desk (headless agy cannot prompt, so "ask" rejects actions requiring
+via stream-json (headless agy cannot prompt, so "ask" rejects actions requiring
 approval); any other command runs as Claude Code.
 
 Permissions (prompted interactively once if omitted): "auto" (recommended and default in

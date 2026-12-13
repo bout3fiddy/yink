@@ -4,12 +4,17 @@
 eight total) in <code>~/.config/tldraw-sync/agents.toml</code>. <code>yink install</code>
 creates this file on first install and leaves it untouched on updates.</p>
 <dl class="rows">
-<div><dt><code>start</code></dt><dd>Executable to launch. <code>codex</code> runs via <code>codex app-server</code>; <code>agy</code> runs as Antigravity (without a desk); any other command is launched as Claude Code.</dd></div>
+<div><dt><code>start</code></dt><dd>Executable to launch. <code>codex</code> runs via <code>codex app-server</code>; <code>agy</code> runs as Antigravity; any other command is launched as Claude Code.</dd></div>
 <div><dt><code>permissions</code></dt><dd><code>ask</code>, <code>auto</code>, or <code>never-ask</code>. Defaults to <code>ask</code>.</dd></div>
 <div><dt><code>folder</code></dt><dd>Working directory for the agent.</dd></div>
 <div><dt><code>model</code></dt><dd>Model used by the agent. Switching models in the board UI updates this field.</dd></div>
-<div><dt><code>desk</code></dt><dd>Lightweight model that answers quick questions while the main agent is busy. Omit to disable.</dd></div>
-<div><dt><code>drawer</code></dt><dd>Dedicated model for drawing tasks. When set, the desk routes each message appropriately (see <a href="architecture-agents.html#drawer">The drawer</a>). <code>yink install</code> sets this to <code>"sonnet"</code>. Supported for Claude Code agents only; ChatGPT and Antigravity do not have a drawer yet.</dd></div>
+<div><dt><code>notes</code></dt><dd>Optional model for idle work. Claude writes page notes.
+Claude and Codex can shorten the board’s AGENTS.md. Existing <code>desk</code> entries work as
+a fallback for <code>notes</code> only. If both are present, <code>notes</code> wins.
+Remove both to disable automatic notes and shortening.</dd></div>
+<div><dt><code>drawer</code></dt><dd>Optional model for drawings the agent delegates.
+The installer uses <code>sonnet</code> for Claude. See
+<a href="architecture-agents.html#drawer">The drawer</a>.</dd></div>
 <div><dt><code>transcriber</code></dt><dd>Speech-to-text program for voice recordings. See <a href="voice.html">Voice</a>.</dd></div>
 </dl>
 </div><div class="beside">
@@ -18,7 +23,7 @@ creates this file on first install and leaves it untouched on updates.</p>
 <b>start</b> = <em>"claude"</em>
 <b>permissions</b> = <em>"auto"</em>
 <b>folder</b> = <em>"~/Projects/app"</em>
-<b>desk</b> = <em>"haiku"</em>
+<b>notes</b> = <em>"haiku"</em>
 <b>drawer</b> = <em>"sonnet"</em>
 
 [ChatGPT]
@@ -32,6 +37,10 @@ creates this file on first install and leaves it untouched on updates.</p>
 </code-block>
 </div></section>
 <section class="part"><div>
+<h2 id="model">Model and thinking</h2>
+<p>Set <code>model = "haiku"</code> under Claude to use Haiku for chat if your CLI offers it.
+Choosing a <a href="agents.html#thinking">thinking level</a> at startup leaves this file alone.
+The notes and drawer models are independent of both choices.</p>
 <h2 id="permissions">Permissions</h2>
 <dl class="rows">
 <div><dt><code>auto</code></dt><dd>Actions the agent’s built-in reviewer considers safe run automatically; everything else prompts on the board. Recommended by the installer.</dd></div>

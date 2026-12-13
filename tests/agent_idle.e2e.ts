@@ -19,6 +19,7 @@ import {
   command,
   field,
   ipad_portrait,
+  messages,
   navigation_ms,
   send_button,
   start_disposable,
@@ -122,10 +123,13 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     const initial_text = (await fresh.textContent()) ?? ''
     const session_id = /fake-session-[a-f0-9]+/.exec(initial_text)![0]
 
-    // Trigger desk + drawer on demand, then confirm both shed back to 1 when idle.
-    await field(page).fill('draw: a quick card')
-    await send_button(page).click()
-    await expect(answers(page, 'Drew: draw: a quick card')).toBeVisible({ timeout: joined_ms })
+    // No desk started. An explicit drawing starts a drawer, which sheds when idle.
+    expect(fake_procs()).toBe(1)
+    const agents_dir = path.join(root, 'agents')
+    const binding = fs.readdirSync(agents_dir).find((name) => name.endsWith('.binding'))!
+    const file = path.join(agents_dir, binding)
+    command(root, 'whiteboard-draw', '--binding', file, '--message', 'a quick card')
+    await expect(messages(page).getByText('Drew: a quick card')).toBeVisible({ timeout: joined_ms })
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(1)
 
     // 2. Board-open guard: while the page is open, thinker stays awake past hibernate_idle_ms.

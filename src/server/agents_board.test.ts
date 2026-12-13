@@ -16,14 +16,11 @@ import {
   agents_model_save,
   agents_model_set,
   agents_parse,
-  agy_desk_argv,
   agy_drawer_argv,
   claude_argv,
   codex_argv,
   codex_thread,
-  codex_desk_thread,
   codex_drawer_thread,
-  desk_argv,
   drawer_argv,
   note_argv,
   tidy_argv,
@@ -63,9 +60,11 @@ async function board(models?: Models) {
   const launched: string[] = []
   let ended = () => {}
   const devices = Devices.open(new SimulatedDisk())
-  const launch = (board: string, agent: string, chat?: string, model?: string) => {
+  const launch = (board: string, agent: string, chat?: string, model?: string, effort?: string) => {
     const thinking = model === undefined ? '' : `@${model}`
-    launched.push(`${board}:${agent}${chat === undefined ? '' : `:${chat}`}${thinking}`)
+    const carried = chat === undefined ? '' : ':' + chat
+    const level = effort === undefined ? '' : '/' + effort
+    launched.push(board + ':' + agent + carried + thinking + level)
     return { ended: new Promise<void>((resolve) => (ended = resolve)) }
   }
   let later_ms = 0
@@ -175,6 +174,39 @@ test("a chat carried on by the name of its first agent is told by that agent's i
   registry.close()
 })
 
+test('Start accepts only a level offered for this model with thinking on', async () => {
+  let on = false
+  const listed = claude_listed([
+    { value: 'opus', supportedEffortLevels: ['high'] },
+    { value: 'haiku', supportedEffortLevels: ['low'] },
+  ])
+  const { registry, session, launched, route } = await board({
+    ask: async () => listed,
+    save: () => true,
+    settings: () => '',
+    thinking: () => on,
+  })
+  const offer = async () => {
+    const url = 'http://mac.local/api/whiteboard/agent/models?session=' + session
+    return (await (await route(new Request(url), true)).json()).thinkers.Claude.models
+  }
+  const start = (effort: unknown, model?: string) =>
+    route(post('agent/start', session, { agent: 'Claude', model, effort }), true)
+
+  expect((await offer())[1]).not.toHaveProperty('efforts')
+  expect((await start('low', 'haiku')).status).toBe(400)
+  on = true
+  expect((await offer())[1].efforts).toEqual(['low'])
+  expect((await start('low')).status).toBe(400)
+  for (const effort of ['high', '--help', null, 2]) {
+    expect((await (await start(effort, 'haiku')).json()).code).toBe('unknown_effort')
+  }
+  expect(launched).toEqual([])
+  expect((await start('low', 'haiku')).status).toBe(200)
+  expect(launched).toEqual([session + ':Claude@haiku/low'])
+  registry.close()
+})
+
 test("the page is offered each agent's models, and Start takes one and keeps it", async () => {
   const models = [
     { value: 'default', resolvedModel: 'o' },
@@ -184,7 +216,7 @@ test("the page is offered each agent's models, and Start takes one and keeps it"
   const kept: string[] = []
   const save = (agent: string, model: string) => (kept.push(`${agent}:${model}`), true)
   const { registry, session, launched, route } = await board({
-    ask: async () => claude_listed(models, undefined),
+    ask: async () => claude_listed(models),
     save,
     settings: () => '',
   })
@@ -309,7 +341,7 @@ test('the agents file names each agent, its command, how it asks and where it wo
       '[Claude]\nstart = "claude"\npermissions = "never-ask"\nfolder = "/w"\ndesk = "haiku"',
     ),
   ).toEqual([
-    { name: 'Claude', start: 'claude', permissions: 'never-ask', folder: '/w', desk: 'haiku' },
+    { name: 'Claude', start: 'claude', permissions: 'never-ask', folder: '/w', notes: 'haiku' },
   ])
   expect(agents_parse('[Claude]\nstart = "claude"')).toEqual([
     { name: 'Claude', start: 'claude', permissions: 'ask', folder: '~' },
@@ -337,6 +369,12 @@ test('an agent works with its model: Claude Code told with --model, Codex in its
     'fable',
   ])
   expect(claude_argv({ ...agents[0]!, model: undefined }, 'board')).not.toContain('--model')
+  expect(claude_argv(agents[0]!, 'board')).not.toContain('--effort')
+  const high = claude_argv({ ...agents[0]!, effort: 'high' }, 'board')
+  expect(high[high.indexOf('--effort') + 1]).toBe('high')
+  expect(codex_thread({ ...agents[1]!, effort: 'xhigh' }, 'board')).toMatchObject({
+    model: 'gpt-6.2-astra', effort: 'xhigh',
+  })
   expect(codex_thread(agents[1]!, 'board')).toMatchObject({ model: 'gpt-6.2-astra' })
   expect(new CodexBridge(codex_thread(agents[1]!, 'board')).open()[2]).toContain(
     '"model":"gpt-6.2-astra"',
@@ -375,7 +413,7 @@ test("a model chosen on a board is kept in the agent's own table, the rest as wr
   ])
   const codex_set = agents_model_set(claude_set, 'My Codex', 'gpt-6.2-astra')!
   expect(agents_parse(codex_set)).toMatchObject([
-    { name: 'Claude', model: 'fable', desk: 'haiku' },
+    { name: 'Claude', model: 'fable', notes: 'haiku' },
     { name: 'My Codex', model: 'gpt-6.2-astra' },
   ])
   expect(codex_set).not.toContain('gpt-6.2-sol')
@@ -437,7 +475,7 @@ test('install writes ChatGPT beside Claude when Codex is here, each hearing with
       start: 'claude',
       permissions: 'ask',
       transcriber: ear,
-      desk: 'haiku',
+      notes: 'haiku',
       drawer: 'sonnet',
     },
     { name: 'ChatGPT', start: 'codex', permissions: 'ask', folder: '~/w', transcriber: ear },
@@ -449,13 +487,13 @@ test('install writes ChatGPT beside Claude when Codex is here, each hearing with
       start: 'claude',
       permissions: 'auto',
       folder: '~',
-      desk: 'haiku',
+      notes: 'haiku',
       drawer: 'sonnet',
     },
   ])
 })
 
-test("an agent may use its board's folder beside its own; desk notes run without tools", () => {
+test("an agent may use its board's folder beside its own; page notes run without tools", () => {
   const [claude] = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"') as AgentConfig[]
   const argv = claude_argv(claude!, 'board', ['/b/Mechanics (acc4ecca1f00000c)', '/b/parts'])
   const added = argv.flatMap((word, at) => (argv[at - 1] === '--add-dir' ? [word] : []))
@@ -469,32 +507,6 @@ test("an agent may use its board's folder beside its own; desk notes run without
   expect(notes).not.toContain('--dangerously-skip-permissions')
   expect(codex_thread({ ...claude!, start: 'codex' }, 'board', '/b/Tempo')).toMatchObject({
     cwd: '/b/Tempo',
-  })
-})
-
-test("a desk is the agent's own command on a small model, with all its agent has", () => {
-  const [claude] = agents_parse('[Claude]\nstart = "claude"\ndesk = "haiku"') as AgentConfig[]
-  const free = desk_argv({ ...claude!, permissions: 'never-ask' }, 'desk', ['/b/Mechanics'])
-  const after = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1]
-  expect(after(free, '--model')).toBe('haiku')
-  expect(after(free, '--add-dir')).toBe('/b/Mechanics')
-  // Nothing is taken from it: no list of tools, no list of commands, the person's own settings
-  // and servers as its agent has them. It asks as its agent asks.
-  for (const flag of ['--tools', '--allowedTools', '--strict-mcp-config', '--setting-sources']) {
-    expect(free).not.toContain(flag)
-  }
-  expect(free).toContain('--dangerously-skip-permissions')
-  expect(free).toContain('--no-session-persistence')
-  expect(free.at(-2)).toBe('--append-system-prompt')
-  const asking = desk_argv({ ...claude!, permissions: 'ask' }, 'desk')
-  expect(asking).not.toContain('--dangerously-skip-permissions')
-  expect(after(asking, '--permission-prompt-tool')).toBe('stdio')
-  const codex = { ...claude!, start: 'codex', permissions: 'never-ask' as const }
-  expect(codex_desk_thread(codex, 'desk', '/b/Tempo')).toMatchObject({
-    model: 'haiku',
-    approval: 'never',
-    sandbox: 'danger-full-access',
-    ephemeral: true,
   })
 })
 
@@ -534,12 +546,8 @@ test("a drawer is the agent's command on a small model, with the tools drawing t
     start: 'agy',
     permissions: 'never-ask',
     folder: '/b/Board',
-    desk: 'gemini-low',
     drawer: 'gemini-draw',
   }
-  const desk_args = agy_desk_argv(agy)
-  expect(desk_args[desk_args.indexOf('--model') + 1]).toBe('gemini-low')
-  expect(desk_args).toContain('--dangerously-skip-permissions')
   const draw_args = agy_drawer_argv(agy)
   expect(draw_args[draw_args.indexOf('--model') + 1]).toBe('gemini-draw')
   expect(draw_args).toContain('--dangerously-skip-permissions')

@@ -7,7 +7,20 @@ import { member_label_valid } from './board_member'
 // A model's name as its program takes it, such as "fable" or "gpt-6.2-astra": never an option.
 export const model_pattern = /^[a-z0-9][a-z0-9.-]{0,63}$/u
 
-export type Thinker = { readonly id: string; readonly name: string; readonly about: string }
+// The names the two programs accept. Only levels listed for the chosen model are offered.
+export const efforts = [
+  'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent',
+] as const
+export type Effort = (typeof efforts)[number]
+export const effort_valid = (value: unknown): value is Effort =>
+  efforts.some((level) => level === value)
+
+export type Thinker = {
+  readonly id: string
+  readonly name: string
+  readonly about: string
+  readonly efforts?: readonly Effort[]
+}
 
 // For one agent: a few of its program's models, and the one it starts with, which is among them.
 export type Thinkers = { readonly models: readonly Thinker[]; readonly chosen: string }
@@ -15,6 +28,8 @@ export type Thinkers = { readonly models: readonly Thinker[]; readonly chosen: s
 // Offered at most, newest first as the program orders them; the chosen one besides, when it is
 // an older one.
 export const thinkers_max = 3
+// Haiku can follow the first few, and the configured model can follow both.
+export const offer_max = thinkers_max + 2
 export const thinker_name_max = 40
 export const thinker_about_max = 160
 
@@ -48,7 +63,7 @@ function thinkers_valid(value: unknown): value is Thinkers {
 
   const { models, chosen } = value as { models?: unknown; chosen?: unknown }
 
-  if (!Array.isArray(models) || models.length === 0 || models.length > thinkers_max + 1) {
+  if (!Array.isArray(models) || models.length === 0 || models.length > offer_max) {
     return false
   }
 
@@ -58,6 +73,12 @@ function thinkers_valid(value: unknown): value is Thinkers {
 
 function thinker_valid(value: unknown): value is Thinker {
   if (typeof value !== 'object' || value === null) return false
+
+  if ('efforts' in value) {
+    const levels = value.efforts
+    if (!Array.isArray(levels) || !levels.length || levels.length > efforts.length) return false
+    if (!levels.every(effort_valid) || new Set(levels).size !== levels.length) return false
+  }
 
   const { id, name, about } = value as { id?: unknown; name?: unknown; about?: unknown }
   return (

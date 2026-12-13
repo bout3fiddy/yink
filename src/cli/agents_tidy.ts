@@ -1,5 +1,5 @@
-// During idle time the desk condenses this board's memory. Only the host writes the reply,
-// after checking the title, the Home description and the file the desk started from.
+// During idle time the notes model condenses this board's memory. Only the host writes the reply,
+// after checking the title, the Home description and the file it started from.
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -91,7 +91,7 @@ function tidy_start(argv: readonly string[]): ChildProcess | null {
   }
 }
 
-// One tidy, by one run of the desk's model. Stopped, failed, unfit, or the file changed while it
+// One tidy, by one run of the notes model. Stopped, failed, unfit, or the file changed while it
 // ran (an agent added to it): nothing is written, and the next quiet moment tries again.
 export function tidy_run(argv: readonly string[], folder: string, board: string): TidyRun {
   assert(argv.length > 0, 'a tidy is done by a program')

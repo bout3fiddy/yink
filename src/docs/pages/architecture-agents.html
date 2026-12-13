@@ -36,40 +36,30 @@ and <code>--find</code> locates shapes matching a search term with their page, b
 Agents then call <a href="cli-whiteboard-scene.html"><code>whiteboard-scene --area</code></a> to
 read only the records and hashes needed for a targeted edit. To add new content without overlapping
 existing drawings, agents place shapes outside all reported regions.</p>
-<h2 id="desk">The desk</h2>
-<p>An agent can run with a desk: the same agent on a small, fast model, which answers the person
-while the main agent, the thinker, is busy. The desk starts with the thinker’s command, tools,
-folders and permission mode; only the model differs. It keeps a workbench in the board’s folder
-(<code>desk/</code>) for code and notes of its own, and is told to leave what the thinker is making
-to the thinker.</p>
-<p>The host writes everything the thinker says and does, with the time, to
-<code>desk/&lt;name&gt;.record.md</code>, and gives the desk the latest steps, the thinker’s
-latest words, and any attached pictures or media with each message (including image-only messages).
-The desk then replies in one of three ways: it answers; it asks the
-thinker a question, which the thinker reads between two steps and answers in a line that begins
-<code>Desk:</code>, without ending its turn (the desk waits up to 90 seconds); or it passes the
-message on, and the board shows that the thinker reads it when its current step ends. Desk replies
-are plain answers, in the agent’s voice. During idle time, the desk also silently updates
-page notes when a page’s text changes (up to 20 updates per hour).</p>
+<h2 id="desk">Direct delivery</h2>
+<p>The host sends each request to the selected agent. If the agent is busy, a follow-up from
+the same person steers its current turn. If the agent is asleep, the host resumes its session
+and delivers the request. The host reports progress from the agent’s own steps.</p>
+<p>The host no longer starts a desk or keeps a separate record for it. During idle time, an
+optional <a href="agents-toml.html">notes model</a> can maintain the board’s notes independently.</p>
+<h2 id="models">Model selection</h2>
+<p>Claude Code reports models and levels during initialization. Codex reports them through
+<code>model/list</code>. With Thinking enabled, the server checks the chosen level against the
+model’s offer before launching. The host passes it to Claude Code as <code>--effort</code> or
+to Codex with each turn. Default sends no override.</p>
 <h2 id="drawer">The drawer</h2>
-<p>When <code>drawer</code> is configured in <a href="agents-toml.html">agents.toml</a>, the host
-runs a third process alongside the main agent and desk. The drawer runs Claude Code with the
-configured drawer model (<code>sonnet</code> by default), limited to drawing tools, started in the
-board’s folder, and inheriting the agent’s permission mode.</p>
-<p>With a drawer enabled, the desk triages every incoming message (whether the main agent is busy or
-not) as <code>ANSWER</code>, <code>PASS</code>, or <code>DRAW</code>. Straightforward drawing
-requests go directly to the drawer; its progress appears under the request and its final reply is
-posted under the agent’s name. Anything it cannot handle is handed back to the main agent.</p>
-<p>The main agent can also offload large, straightforward drawings with
-<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a>, which returns immediately.
-Small edits and complex visual work (such as music notation, charts, or custom diagrams) stay with
-the main agent. If the main drawer is busy, incoming quick drawing requests spawn a temporary spare
-drawer (up to two concurrently, each capped at three minutes).</p>
+<p>When <code>drawer</code> is configured, the agent can hand off a drawing through
+<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a>. The drawer works in the
+board’s folder and inherits the agent’s permission mode. By default the command returns at
+once, and the drawer reports the result on the board. If the drawing needs more work, the host
+hands it back to the agent. With <code>--wait</code>, the command returns the result directly.</p>
+<p>If the drawer is busy, another delegated drawing can use a temporary spare. The host allows
+up to two spares at once, each for up to three minutes.</p>
 <h2 id="idle">Idle lifecycle</h2>
 <p>Idle agents free memory automatically in the background without changing how they appear on the
 board:</p>
 <dl class="rows">
-<div><dt>Helper shedding</dt><dd>The speech transcriber starts on the first voice recording and exits after 5 minutes idle. The desk and drawer start on demand and exit after 10 minutes idle.</dd></div>
+<div><dt>Helper shedding</dt><dd>The speech transcriber starts on the first voice recording and exits after 5 minutes idle. The drawer starts on demand and exits after 10 minutes idle.</dd></div>
 <div><dt>Thinker hibernation</dt><dd>After 30 minutes idle, a thinker that supports session resume (Claude Code via <code>--resume</code>, Codex via thread resume, Antigravity via <code>--conversation</code>) shuts down its engine process while its listener stays connected. When the next message arrives, the host resumes the saved session transparently.</dd></div>
 <div><dt>Safe retirement</dt><dd>After 48 hours idle, an agent leaves the board cleanly.</dd></div>
 <div><dt>Active-work guards</dt><dd>An agent never hibernates or retires while a device has its board open, while it has queued or active requests or an unanswered question, or while it has live background child processes (builds, dev servers, or watchers started after the 30-second boot grace; internal helpers such as MCP servers, git’s <code>fsmonitor--daemon</code>, <code>codex-code-mode-host</code>, and <code>node_repl</code> are ignored).</dd></div>

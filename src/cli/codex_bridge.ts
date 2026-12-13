@@ -19,7 +19,7 @@ export type CodexThread = {
   readonly model?: string
   readonly effort?: string
 
-  // Kept in no history, as the desk's is.
+  // Kept in no history, as the drawer's is.
   readonly ephemeral?: boolean
 
   // Existing thread id to resume after hibernation instead of starting a new thread.
@@ -214,7 +214,7 @@ export class CodexBridge {
       return text === '' ? [] : [{ type: 'said', text }]
     }
 
-    // A command done says what it printed, as Claude's tool result does, for the desk's brief.
+    // A command done says what it printed, as Claude's tool result does, for failure reporting.
     if (method === 'item/completed' && item.type === 'commandExecution') {
       const output = typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : ''
       const failed = typeof item.exitCode === 'number' && item.exitCode !== 0

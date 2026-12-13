@@ -5,7 +5,7 @@
 //     AGENTS.md    its purpose, standing preferences, active decisions and open questions
 //     CLAUDE.md    one line, @AGENTS.md, as Claude reads CLAUDE.md and every other agent AGENTS.md
 //     brief.md     the board as it is now, written by the host from the board itself
-//     pages/       one note per page, kept by the desk while the board is quiet
+//     pages/       one note per page, kept while the board is quiet
 //     code         a link to a folder of code, for a board whose agents work in code
 //   ~/tldraw-sync/parts/   drawings worth drawing again, shared by every board
 //
@@ -28,7 +28,7 @@ const chat_lines_max = 12
 const chat_line_chars_max = 300
 const folder_name_chars_max = 60
 const note_chars_max = 2000
-// Read older and hand-written files generously. Only the desk's rewrite has a hard limit.
+// Read older and hand-written files generously. Only the automatic rewrite has a hard limit.
 export const agents_chars_max = 8000
 export const agents_target_chars = 1000
 export const agents_rule = [

@@ -51,7 +51,6 @@ test('the same requests, timed', async ({ browser }) => {
     'start = "claude"',
     'permissions = "never-ask"',
     `folder = "${process.env.FOLDER ?? work}"`,
-    'desk = "haiku"',
     `model = "${process.env.MODEL ?? 'sonnet'}"`,
     ...(drawer ? [`drawer = "${process.env.DRAWER_MODEL ?? 'haiku'}"`] : []),
     '',
@@ -109,7 +108,7 @@ test('the same requests, timed', async ({ browser }) => {
 
       return undefined
     }
-    // While the drawer is on a big drawing, a simple one is asked for: it gets a spare.
+    // While the drawer is on a big drawing, ask the agent for a simple one.
     let lane = 0
 
     if (drawer) {

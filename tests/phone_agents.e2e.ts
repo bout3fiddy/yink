@@ -224,3 +224,108 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('thinking is optional, follows the model and reaches the agent', async ({ browser }) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'phone-agents-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
+  const agent = (name: string) =>
+    [`[${name}]`, `start = "${fake}"`, 'permissions = "ask"', `folder = "${root}"`, ''].join('\n')
+  fs.writeFileSync(path.join(config, 'agents.toml'), [agent('Claude'), agent('Codex')].join('\n'))
+  const config_before = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  const context = await browser.newContext({ viewport: upright, hasTouch: true })
+  const page = await context.newPage()
+
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Agents')
+    const session = String(created.session.id)
+    const port = new URL(String(created.stage_url)).port
+    const flag = (on: boolean) => {
+      const result = command(root, on ? 'feature-on' : 'feature-off', '--name', 'thinking')
+      expect(result.on).toBe(on)
+    }
+    flag(false)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await chat_open(page)
+    const rows = page.locator('.chat__start-place')
+    const row = rows.first()
+    const model = row.getByRole('button', { name: /^Model:/ })
+    const thinking = row.getByRole('button', { name: /^Thinking:/ })
+    const pick = (name: RegExp) => row.getByRole('radio', { name }).click()
+
+    await expect(model).toHaveAccessibleName('Model: Opus')
+    await expect(thinking).toHaveCount(0)
+    await model.click()
+    await pick(/^Haiku/)
+    await expect(thinking).toHaveCount(0)
+
+    flag(true)
+    await page.reload()
+    await chat_open(page)
+    await expect(thinking).toHaveAccessibleName('Thinking: Default')
+    await thinking.click()
+    await expect(row.getByRole('radio')).toHaveCount(6)
+    await rested(page)
+    await shot(page, 'thinking-open')
+    await pick(/^Extra high/)
+    await expect(thinking).toHaveAccessibleName('Thinking: Extra high')
+    await model.click()
+    await pick(/^Sonnet/)
+    await expect(thinking).toHaveCount(0)
+    await model.click()
+    await pick(/^Haiku/)
+    await expect(thinking).toHaveAccessibleName('Thinking: Default')
+    await thinking.click()
+    await expect(row.getByRole('radio')).toHaveCount(3)
+    await expect(row.getByRole('radio').first()).toHaveAttribute('aria-checked', 'true')
+    await pick(/^Low/)
+    await expect(thinking).toHaveAccessibleName('Thinking: Low')
+    await rested(page)
+    await shot(page, 'haiku-low')
+
+    // The feature can change while the chooser is open. Never silently launch at a new level.
+    flag(false)
+    const start = row.getByRole('button', { name: 'Start Claude' })
+    await start.click()
+    await expect(start).toBeDisabled()
+    await expect(thinking).toHaveCount(0)
+    await model.click()
+    await pick(/^Haiku/)
+    await expect(start).toBeEnabled()
+    flag(true)
+    await page.reload()
+    await chat_open(page)
+    await model.click()
+    await pick(/^Haiku/)
+    await thinking.click()
+    await pick(/^Low/)
+    await row.getByRole('button', { name: 'Start Claude' }).click()
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    await field(page).fill('Which level?')
+    await send_button(page).click()
+    await expect(answers(page, 'Started haiku with low.')).toBeVisible({ timeout: joined_ms })
+    await page.getByRole('separator', { name: 'Chat height' }).click()
+    await rested(page)
+
+    await page.getByRole('button', { name: 'Start an agent' }).click()
+    const offer = page.getByRole('group', { name: 'Start an agent' })
+    const claude = offer.getByRole('listitem').first()
+    await expect(claude.getByRole('button', { name: 'Model: Haiku' })).toBeVisible()
+    await claude.getByRole('button', { name: 'Thinking: Default' }).click()
+    await rested(page)
+    await offer_fits(offer)
+    await shot(page, 'haiku-levels')
+  } finally {
+    await context.close()
+    // A listener left reconnecting to this board, once stopped, is ended with it; its host
+    // goes with it.
+    spawnSync('pkill', ['-f', root])
+    command(root, 'stop')
+    if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = config_before
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

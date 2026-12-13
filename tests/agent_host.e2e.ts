@@ -194,7 +194,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(model).toHaveAccessibleName('Model: Opus', { timeout: joined_ms })
     await model.click()
     const thinkers = ipad.getByRole('radiogroup', { name: "Claude's model" }).getByRole('radio')
-    await expect(thinkers).toHaveText(['OpusFor most', 'FableFor hard', 'SonnetQuick'])
+    await expect(thinkers).toHaveText(['OpusFor most', 'FableFor hard', 'SonnetQuick', 'HaikuQuickest'])
     await expect(thinkers.first()).toHaveAttribute('aria-checked', 'true')
     await shot(ipad, '2b-models')
     await thinkers.nth(1).click()

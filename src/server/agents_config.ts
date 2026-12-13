@@ -18,7 +18,7 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { toml_parse } from '../runtime/runtime'
 import type { CodexThread } from '../cli/codex_bridge'
-import { model_pattern } from '../shared/agent_models'
+import { model_pattern, type Effort } from '../shared/agent_models'
 
 export const permissions_modes = ['ask', 'auto', 'never-ask'] as const
 export type Permissions = (typeof permissions_modes)[number]
@@ -33,16 +33,18 @@ export type AgentConfig = {
   // whiteboard-listen --help. Without one, the agent hears recordings itself.
   readonly transcriber?: string
 
-  // The model of the desk that answers quick questions while the agent works, or none.
-  readonly desk?: string
+  // Background page notes and board memory only. This model never receives chat requests.
+  readonly notes?: string
 
-  // The model of the drawer, which only draws: the desk sends it simple drawings and the agent
-  // hands it its own. None without one.
+  // The model that draws when the agent hands it work.
   readonly drawer?: string
 
   // The model that does the work, as chosen on a board or written here; without one, the
   // program's own default.
   readonly model?: string
+
+  // Per start, never saved to agents.toml.
+  readonly effort?: Effort
 }
 
 export const agents_max = 8
@@ -131,7 +133,9 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] is not a table.` }
     }
 
-    const { start, permissions = 'ask', folder = '~', transcriber, desk, drawer, model } = entry
+    // Older files called the background model "desk". Keep notes working without a chat desk.
+    const { start, permissions = 'ask', folder = '~', transcriber, drawer, model } = entry
+    const { notes = entry.desk } = entry
 
     if (typeof start !== 'string' || start.trim() === '') {
       return { error: `[${name}] needs start, the command that starts it.` }
@@ -149,7 +153,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       return { error: `[${name}] transcriber is the path of a program.` }
     }
 
-    const unnamed = model_unnamed(name, { desk, drawer, model })
+    const unnamed = model_unnamed(name, { notes, drawer, model })
 
     if (unnamed !== null) return unnamed
 
@@ -159,7 +163,7 @@ export function agents_parse(text: string): AgentConfig[] | { error: string } {
       permissions: permissions as Permissions,
       folder,
       ...(transcriber !== undefined && { transcriber: home(transcriber) }),
-      ...(typeof desk === 'string' && { desk }),
+      ...(typeof notes === 'string' && { notes }),
       ...(typeof drawer === 'string' && { drawer }),
       ...(typeof model === 'string' && { model }),
     })
@@ -213,13 +217,6 @@ export function agy_argv(agent: AgentConfig, conversation?: string): string[] {
   return [...argv, ...model, ...resumed, ...asking]
 }
 
-// The desk on Antigravity: the fast model, asking as its agent does, keeping no conversation.
-export function agy_desk_argv(agent: AgentConfig): string[] {
-  assert(agent.desk !== undefined, 'only an agent with a desk starts one')
-  assert(agent_speaks(agent) === 'agy', 'this desk is agy')
-  return agy_argv({ ...agent, model: agent.desk })
-}
-
 // The drawer on Antigravity: the fast model that only draws, asking as its agent does.
 export function agy_drawer_argv(agent: AgentConfig): string[] {
   assert(agent.drawer !== undefined, 'only an agent with a drawer starts one')
@@ -265,6 +262,7 @@ export function claude_argv(
     '--replay-user-messages',
     ...resumed,
     ...model,
+    ...(agent.effort === undefined ? [] : ['--effort', agent.effort]),
     ...added,
     ...asking,
   ]
@@ -289,30 +287,6 @@ export function claude_models_argv(agent: AgentConfig): string[] {
   const argv = [...stream_argv(words), '--no-session-persistence', '--strict-mcp-config']
   assert(argv[0] === words[0], "the program is the person's own")
   return argv
-}
-
-// The desk: the agent's own command on a small, fast model, and nothing else apart. It has the
-// thinker's tools, its folders, the person's own settings and its way of asking: what the
-// thinker may do, the desk may. It keeps no session of its own between starts.
-export function desk_argv(
-  agent: AgentConfig,
-  system: string,
-  folders: readonly string[] = [],
-): string[] {
-  assert(agent.desk !== undefined, 'only an agent with a desk starts one')
-  assert(agent_speaks(agent) === 'claude', 'this desk is Claude Code')
-  const words = agent.start.split(/\s+/u)
-  const argv = [
-    ...stream_argv(words),
-    '--model',
-    agent.desk,
-    ...folders.flatMap((folder) => ['--add-dir', folder]),
-    ...asking_argv(agent),
-    '--no-session-persistence',
-  ]
-  const skips = argv.includes('--dangerously-skip-permissions')
-  assert(skips === (agent.permissions === 'never-ask'), 'it skips asking only when told to')
-  return [...argv, '--append-system-prompt', system]
 }
 
 // The drawer: the same command on a small model, with the tools drawing takes (commands and
@@ -344,13 +318,13 @@ export function drawer_argv(
   return [...argv, '--append-system-prompt', system]
 }
 
-// The desk's back office: one run of its small model that is given words and answers in words,
+// One run of the notes model that is given words and answers in words,
 // with no tools at all, none of the person's own, and nothing kept of it.
 export function note_argv(agent: AgentConfig): string[] {
-  assert(agent.desk !== undefined, 'only an agent with a desk writes notes')
+  assert(agent.notes !== undefined, 'a notes model is set')
   assert(agent_speaks(agent) === 'claude', 'notes are written by Claude Code')
   const words = agent.start.split(/\s+/u)
-  const argv = [...words, '-p', '--model', agent.desk, '--tools', '', '--strict-mcp-config']
+  const argv = [...words, '-p', '--model', agent.notes, '--tools', '', '--strict-mcp-config']
   assert(!argv.includes('--dangerously-skip-permissions'), 'a note never skips asking')
   return [...argv, '--no-session-persistence', '--output-format', 'text']
 }
@@ -358,14 +332,14 @@ export function note_argv(agent: AgentConfig): string[] {
 // A single reply on stdin/stdout. Only the host may write the result. Codex receives
 // the file once as data, without loading it as project instructions or starting user tools.
 export function tidy_argv(agent: AgentConfig): string[] {
-  assert(agent.desk !== undefined, 'only a desk tidies board memory')
+  assert(agent.notes !== undefined, 'a notes model is set')
   if (agent_speaks(agent) === 'claude') return note_argv(agent)
 
-  assert(agent_speaks(agent) === 'codex', 'only Claude and Codex have desks')
+  assert(agent_speaks(agent) === 'codex', 'only Claude and Codex write notes')
   return [
     ...agent.start.split(/\s+/u),
     'exec',
-    '--model', agent.desk,
+    '--model', agent.notes,
     '--skip-git-repo-check',
     '--ephemeral',
     '--ignore-user-config',
@@ -406,24 +380,13 @@ export function codex_thread(
   const asking = codex_asking[agent.permissions]
   const model = agent.model === undefined ? {} : { model: agent.model }
   const resumed = resume === undefined ? {} : { resume }
-  const thread = { cwd, instructions, ...asking, ...model, ...resumed }
+  const effort = agent.effort === undefined ? {} : { effort: agent.effort }
+  const thread = { cwd, instructions, ...asking, ...model, ...effort, ...resumed }
   assert(
     (thread.approval === 'never') === (agent.permissions === 'never-ask'),
     'it skips asking only when told to',
   )
   return thread
-}
-
-// The desk on Codex: the small model, quickly, asking as its agent does, and keeping no history.
-export function codex_desk_thread(
-  agent: AgentConfig,
-  instructions: string,
-  cwd = agent_folder(agent),
-): CodexThread {
-  assert(agent.desk !== undefined, 'only an agent with a desk starts one')
-  assert(path.isAbsolute(cwd), 'the desk works in a definite folder')
-  const asking = codex_asking[agent.permissions]
-  return { cwd, instructions, ...asking, model: agent.desk, effort: 'low', ephemeral: true }
 }
 
 // The drawer on Codex: its fast model, quickly, asking as its agent does, and keeping no history.
@@ -460,8 +423,8 @@ export function agents_default(
     '[Claude]',
     'start = "claude"',
     ...shared,
-    'desk = "haiku"   # answers quick questions while Claude works; remove for none',
-    'drawer = "sonnet"   # draws simple drawings at once, and big ones Claude hands it',
+    'notes = "haiku"   # keeps page notes and board memory while idle',
+    'drawer = "sonnet"   # draws what Claude hands it',
     ...(here.codex ? chatgpt : []),
     ...(here.agy === true ? antigravity : []),
     '',

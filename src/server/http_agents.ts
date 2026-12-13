@@ -11,7 +11,7 @@ import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
 import { agents_config_path, agents_max, agents_read, type AgentConfig } from './agents_config'
 import { ModelBook, type Listed } from './agent_models'
-import { model_pattern, type Thinkers } from '../shared/agent_models'
+import { effort_valid, model_pattern, type Effort, type Thinkers } from '../shared/agent_models'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -28,11 +28,13 @@ export type Launch = (
   agent: string,
   chat?: string,
   model?: string,
+  effort?: Effort,
 ) => { ended: Promise<void> }
 
 // How the models an agent may work with are found, and how the one chosen is kept for its next
 // start. A board under test asks no program and keeps nothing.
 export type Models = {
+  thinking?: () => boolean
   ask: (agent: AgentConfig) => Promise<Listed | null>
   save: (agent: string, model: string) => boolean
   settings: (agent: AgentConfig) => string
@@ -65,7 +67,7 @@ export function agents_serve(
   models: Models = models_none,
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
-  const book = new ModelBook(models.ask, now_ms, models.settings)
+  const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
   state = { devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
@@ -151,6 +153,8 @@ export function devices_serving(): { devices: Devices; now_ms: () => number } | 
   return state === null ? null : { devices: state.devices, now_ms: state.now_ms }
 }
 
+type StartRequest = { agent?: unknown; chat?: unknown; model?: unknown; effort?: unknown }
+
 export async function agent_start_route(
   request: Request,
   registry: BoardRegistry,
@@ -167,10 +171,7 @@ export async function agent_start_route(
 
   if (!agents_power(request, local)) return unpaired()
 
-  const asked = body.value as { agent?: unknown; chat?: unknown; model?: unknown } | null
-  const name = asked?.agent
-  const chat = asked?.chat
-  const model = asked?.model
+  const { agent: name, chat, model, effort } = (body.value ?? {}) as StartRequest
   const agent = state.agents().find((known) => known.name === name)
   assert(agent === undefined || typeof name === 'string', 'an agent is started by its name')
 
@@ -183,6 +184,13 @@ export async function agent_start_route(
 
   if (model !== undefined && !(named && state.models.allows(agent, model))) {
     return json_error(400, 'unknown_model', 'That model is not one this agent offers.')
+  }
+
+  if (
+    effort !== undefined &&
+    (!named || !effort_valid(effort) || !state.models.allows_effort(agent, model, effort))
+  ) {
+    return json_error(400, 'unknown_effort', 'Choose a thinking level this model offers.')
   }
 
   // A chat carried on is named by the id of the agent that began it.
@@ -208,7 +216,7 @@ export async function agent_start_route(
     console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
   }
 
-  const { ended } = state.launch(session, agent.name, chat, model)
+  const { ended } = state.launch(session, agent.name, chat, model, effort)
   void ended.then(() => {
     if (state?.starting.get(session) === starting) state.starting.delete(session)
   })
@@ -393,13 +401,22 @@ export const unpaired = () => {
 }
 
 // The host runs on its own, apart from the board: a board restarted leaves its agents running.
-function host_launch(session: string, agent: string, chat?: string, model?: string) {
+function host_launch(
+  session: string,
+  agent: string,
+  chat?: string,
+  model?: string,
+  effort?: Effort,
+) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
   assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
   assert(model === undefined || model_pattern.test(model), 'a model is named, never an option')
+  assert(effort === undefined || effort_valid(effort), 'a level is never an option')
+  assert(effort === undefined || model !== undefined, 'an override follows its model')
   const carried = chat === undefined ? [] : ['--chat', chat]
   const thinking = model === undefined ? [] : ['--model', model]
+  if (effort !== undefined) thinking.push('--effort', effort)
   const child = spawn(
     process.execPath,
     [cli_entry, 'agent-host', '--session', session, '--agent', agent, ...carried, ...thinking],

@@ -1,16 +1,10 @@
-// The drawer: a small fast model beside an agent that only draws. It is handed drawings one at
-// a time, from the desk, which sends it a message of the person's that asks only for a simple
-// drawing, or from the agent itself, which hands it what to draw and goes on thinking. Its steps
-// show under the person's request, and its last words are the answer; a job that needs more
-// than drawing it hands up, and the agent takes it. Like the host's core it has no clock,
-// process or network of its own: what happens goes in, and what to do about it comes out.
+// The agent hands its drawer one job at a time. A job that needs more than drawing
+// is handed back. Only the agent holds the original board request.
 
 import { assert } from '../shared/assert'
-import { answer_text, interrupt, step_text, user_line } from './agent_host_core'
+import { answer_text, step_text, user_line } from './agent_host_core'
 
-// A drawing to do: for the person, by the id of their request, or for the agent, by an id of
-// the host's own.
-export type DrawerJob = { id: string; from: 'person' | 'agent'; text: string }
+export type DrawerJob = { id: string; text: string }
 
 export type DrawerAction =
   | { kind: 'write'; line: string }
@@ -29,8 +23,6 @@ const hand_up = /^\s*HANDUP:?\s*/u
 export class DrawerCore {
   private readonly waiting: DrawerJob[] = []
   private current: DrawerJob | null = null
-  private stopped = false
-  private interrupting = false
   private said: string | null = null
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
 
@@ -60,22 +52,6 @@ export class DrawerCore {
     return []
   }
 
-  // The person stopped a request the drawer holds. The board has ended it already.
-  stop(id: string): DrawerAction[] {
-    const at = this.waiting.findIndex((job) => job.id === id)
-
-    if (at >= 0) {
-      this.waiting.splice(at, 1)
-      return []
-    }
-
-    if (this.current?.id !== id || this.interrupting) return []
-
-    this.stopped = true
-    this.interrupting = true
-    return [interrupt(this.uuid())]
-  }
-
   // The person answered a question the drawer asked before acting.
   answer(key: string, allow: boolean): DrawerAction[] {
     const ask = this.asks.get(key)
@@ -102,11 +78,6 @@ export class DrawerCore {
     return held.map((job) => ({ kind: 'handed_up', id: job.id, why: drawer_gone }))
   }
 
-  // The drawing in hand, when there is one: a question before acting is put under it.
-  in_hand(): DrawerJob | null {
-    return this.current
-  }
-
   holding(): readonly string[] {
     const first = this.current === null ? [] : [this.current.id]
     return [...first, ...this.waiting.map((job) => job.id)]
@@ -123,8 +94,6 @@ export class DrawerCore {
     if (job === undefined) return []
 
     this.current = job
-    this.stopped = false
-    this.interrupting = false
     this.said = null
     return [{ kind: 'write', line: user_line(this.uuid(), job.text) }]
   }
@@ -132,7 +101,7 @@ export class DrawerCore {
   private stepped(message: Record<string, unknown>): DrawerAction[] {
     const job = this.current
 
-    if (job === null || this.stopped) return []
+    if (job === null) return []
 
     const content = (message.message as { content?: unknown } | undefined)?.content
     const blocks = Array.isArray(content) ? content : []
@@ -162,9 +131,6 @@ export class DrawerCore {
     const words = typeof message.result === 'string' ? message.result : ''
     const failed = message.is_error === true || message.subtype !== 'success'
 
-    // A stopped request was ended by the board: nothing more is said under it.
-    if (this.stopped) return this.next()
-
     const told: DrawerAction =
       !failed && hand_up.test(words)
         ? { kind: 'handed_up', id: job.id, why: words.replace(hand_up, '').trim() }
@@ -188,7 +154,7 @@ export class DrawerCore {
 // At most this many spare drawers run at once beside the kept one.
 export const spares_max = 2
 
-// Which drawer takes a drawing of the person's: the kept one when it is free; a spare of its
+// Which drawer takes a delegated drawing: the kept one when it is free; a spare of its
 // own, started for it and ended with it, while the kept one is busy and there is room; else
 // the kept one's queue. With no kept drawer there is none to take it.
 export function lane_pick(kept_idle: boolean | null, spares_count: number): 'kept' | 'spare' {

@@ -59,7 +59,7 @@ import { media_forget, media_keep } from './media_kept'
 import { use_film, type Film } from './chat_film'
 import { member_label_valid } from '../shared/board_member'
 import type { VideoRef } from '../shared/chat_video'
-import type { Thinkers } from '../shared/agent_models'
+import type { Effort, Thinkers } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
 import { follow_hub, follow_reads_changed, use_follow_reads_tick } from './follow_client'
@@ -654,7 +654,7 @@ export function use_board_chat(props: BoardChatProps) {
 export type AgentActions = {
   // In a new chat, or carrying on the chat named by the id of the agent that began it; with the
   // model chosen, or the agent's own.
-  start: (agent: string, chat?: string, model?: string) => Promise<AgentOutcome>
+  start: (agent: string, chat?: string, model?: string, effort?: Effort) => Promise<AgentOutcome>
   end: (agent: string) => Promise<AgentOutcome>
   choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>
 
@@ -662,25 +662,29 @@ export type AgentActions = {
   models: () => Promise<Record<string, Thinkers> | null>
 }
 
-export type AgentOutcome = 'done' | 'refused' | 'unpaired'
+export type AgentOutcome = 'done' | 'refused' | 'unpaired' | 'changed'
 
 function use_agent_actions(session: string, refresh: () => void, follow: () => void): AgentActions {
+  // A stale picker must fetch a new offer before the person retries.
+  const [revision, revise] = useState(0)
   return useMemo(() => {
-    const told = async (sent: Promise<boolean | 'unpaired'>): Promise<AgentOutcome> => {
+    const told = async (sent: Promise<boolean | 'unpaired' | 'changed'>): Promise<AgentOutcome> => {
       const outcome = await sent.catch(() => false as const)
       refresh()
-      return outcome === 'unpaired' ? 'unpaired' : outcome ? 'done' : 'refused'
+      if (outcome === 'changed') revise((last) => last + 1)
+      if (typeof outcome === 'string') return outcome
+      return outcome ? 'done' : 'refused'
     }
     return {
-      start: (agent, chat, model) => {
+      start: (agent, chat, model, effort) => {
         follow()
-        return told(agent_start(session, agent, chat, model))
+        return told(agent_start(session, agent, chat, model, effort))
       },
       end: (agent) => told(agent_end(session, agent)),
       choose: (id, key, choice) => told(question_choose(session, id, key, choice)),
       models: () => agent_models(session),
     }
-  }, [session, refresh, follow])
+  }, [session, refresh, follow, revision])
 }
 
 // Whether an agent is connected now to hear what is sent, or null until the board has said.

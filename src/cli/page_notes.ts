@@ -1,6 +1,6 @@
-// The desk's back office: a note for each page of a board, written while nobody is talking to
-// its agent. Each note is a fresh, short run of the desk's small model, given the page's words
-// and its earlier note, so the desk never holds the board and never grows. Nothing of it shows
+// A note for each page of a board, written while nobody is talking to
+// its agent. Each note is a fresh, short run of the notes model, given the page's words
+// and its earlier note, without keeping a conversation. Nothing of it shows
 // on the board: a request that comes in stops it at once, and it tries again when all is quiet.
 
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -68,7 +68,7 @@ function seen_write(folder: string, seen: Record<string, string>): void {
 
 export type NoteRun = { stop: () => void; done: Promise<boolean> }
 
-// One note, written by one run of the desk's model. Stopped, failed or silent, nothing is kept.
+// One note, written by one run of the notes model. Stopped, failed or silent, nothing is kept.
 export function note_run(
   argv: readonly string[],
   folder: string,

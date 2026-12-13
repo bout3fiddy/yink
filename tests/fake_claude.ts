@@ -1,6 +1,6 @@
 // A stand-in for Claude Code over stream-json, for the host's journeys: it speaks the same
 // lines the real one does (replay, tool use, a question before acting, interrupt, result) and
-// decides what to do from the words it is sent. Flags are ignored but --model.
+// decides what to do from the words it is sent. Reads --model and --effort.
 //
 //   "Choose a name"  -> names itself Pip; Ash, when it carries on Pip's chat and has read it
 //   "slow:"          -> takes a step that lasts until it is interrupted
@@ -10,16 +10,10 @@
 //   "Which packs?"   -> what this message told it of the board's packs
 //   anything else    -> reads a file, then answers with the words
 //
-//   "busy:"          -> works for a few seconds, hearing its desk meanwhile
-//   "Your desk asks" -> tells its desk, in a line that begins "Desk:", and carries on
+//   "busy:"          -> accepts steering before the turn ends
 //
-// Started as a desk it replies DRAW to a message with "draw:", asks its thinker for one with
-// "consult:" and answers with the thinker's word, and replies PASS to any other; started as
-// a drawer it takes a step and answers "Drew: " and the words, after a while with "long:", or
-// hands up one with "handup:".
-//
-// Asked to initialize, it lists models as Claude Code does: its default alias, three it offers,
-// a small one for the desk, and an older one kept apart.
+// As a drawer it answers "Drew: " and the words, or hands up one with "handup:".
+// The old desk always swallows the message, so a regression cannot pass by forwarding it.
 
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -39,12 +33,17 @@ const model = model_at < 0 ? 'default' : process.argv[model_at + 1]
 const resume_at = process.argv.indexOf('--resume')
 const resumed = resume_at < 0 ? null : (process.argv[resume_at + 1] ?? null)
 const session_id = resumed ?? `fake-session-${crypto.randomUUID().slice(0, 8)}`
+let steering: string[] | null = null
+const level_at = process.argv.indexOf('--effort')
+const level = level_at < 0 ? 'default' : process.argv[level_at + 1]
 const models = [
   { value: 'default', resolvedModel: 'fake-opus', displayName: 'Default', description: 'Opus' },
-  { value: 'opus', resolvedModel: 'fake-opus', displayName: 'Opus', description: 'For most' },
+  { value: 'opus', resolvedModel: 'fake-opus', displayName: 'Opus', description: 'For most',
+    supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
   { value: 'fable', resolvedModel: 'fake-fable', displayName: 'Fable', description: 'For hard' },
   { value: 'sonnet', resolvedModel: 'fake-sonnet', displayName: 'Sonnet', description: 'Quick' },
-  { value: 'haiku', resolvedModel: 'fake-haiku', displayName: 'Haiku', description: 'Quickest' },
+  { value: 'haiku', resolvedModel: 'fake-haiku', displayName: 'Haiku', description: 'Quickest',
+    supportsEffort: true, supportedEffortLevels: ['low', 'high'] },
   { value: 'fake-opus-1', resolvedModel: 'fake-opus-1', displayName: 'Opus 1', overflow: true },
 ]
 say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none', session_id })
@@ -90,19 +89,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   const words = text.split('\n\n')[1] ?? ''
 
   if (system.includes('the front desk')) {
-    const first = text.split('\n')[0]!
-    const word = /^The thinker answers: (.*)$/u.exec(first)?.[1]
-
-    if (word !== undefined) result(`ANSWER: ${word}`)
-    else if (first.includes('consult:')) result('ASK: how far along are you?')
-    else result(first.includes('draw:') ? 'DRAW' : 'PASS')
-
+    result('ANSWER: swallowed')
     continue
   }
-
-  if (text.startsWith('Your desk asks')) {
-    const said = { type: 'text', text: 'Desk: two of three steps are done.' }
-    say({ type: 'assistant', message: { content: [said] } })
+  if (steering !== null) {
+    steering.push(words)
     continue
   }
 
@@ -124,6 +115,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     const now = /Packs on for this board now: ([^(]+) \(/.exec(text)?.[1] ?? 'none'
     const changed = changes.map((change) => `${change[1]} ${change[2]}`).join(', ')
     result(`Changed: ${changed || 'nothing'}. On now: ${now}.`)
+  } else if (words.includes('Which level?')) {
+    result('Started ' + model + ' with ' + level + '.')
   } else if (words.includes('Which model?')) {
     result(`I work with ${model}.`)
   } else if (words.includes('resume?')) {
@@ -133,7 +126,12 @@ for await (const line of createInterface({ input: process.stdin })) {
     result('Started background job.')
   } else if (words.includes('busy:')) {
     tool('Bash', { command: 'bun run build', description: 'Build it' })
-    setTimeout(() => result(`Built: ${words}`), 5000)
+    const turn = [words]
+    steering = turn
+    setTimeout(() => {
+      steering = null
+      result('Built: ' + turn.join(' / '))
+    }, 5000)
   } else if (words.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })

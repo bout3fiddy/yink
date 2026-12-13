@@ -1,8 +1,8 @@
 // The models an agent may work with, as its own program lists them today, so that the board
 // offers what Claude Code or Codex offers and nothing written here goes stale: Claude Code
 // answers its initialize with its models, Codex's app server answers model/list. A few are
-// offered, in the program's own order, leaving out its default alias, the older ones it keeps
-// apart and the desk's small model; the one chosen is the agent's own model, or the one its
+// offered, in the program's own order, leaving out its default alias and older models.
+// Include Haiku when available. Choose the agent's own model or the one its
 // program would use. Each program is asked again an hour on, and at once when its agent or the
 // program's own settings change.
 
@@ -13,7 +13,10 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { assert } from '../shared/assert'
 import {
+  effort_valid,
   model_pattern,
+  offer_max,
+  type Effort,
   thinker_about_max,
   thinker_name_max,
   thinkers_max,
@@ -42,12 +45,20 @@ type Entry = Record<string, unknown>
 const is_entry = (value: unknown): value is Entry =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function listing(id: unknown, name: unknown, about: unknown, apart: boolean): Listing | null {
+function listing(
+  id: unknown,
+  name: unknown,
+  about: unknown,
+  apart: boolean,
+  levels?: unknown,
+): Listing | null {
   if (typeof id !== 'string' || !model_pattern.test(id)) return null
 
   const named = typeof name === 'string' && name.trim() !== '' ? name.trim() : id
   const said = typeof about === 'string' ? about.trim() : ''
+  const efforts = Array.isArray(levels) ? [...new Set(levels.filter(effort_valid))] : []
   const listed = {
+    ...(efforts.length > 0 && { efforts }),
     id,
     name: named.slice(0, thinker_name_max),
     about: said.length > thinker_about_max ? `${said.slice(0, thinker_about_max - 1)}…` : said,
@@ -60,17 +71,16 @@ function listing(id: unknown, name: unknown, about: unknown, apart: boolean): Li
 
 // Claude Code's models from its answer to initialize: `default` is its alias for the one it
 // uses, `overflow` marks the older ones it lists apart.
-export function claude_listed(models: unknown, desk: string | undefined): Listed | null {
-  assert(desk === undefined || model_pattern.test(desk), 'the desk is a model')
-
+export function claude_listed(models: unknown): Listed | null {
   if (!Array.isArray(models)) return null
 
   const entries = models.filter(is_entry)
   const usual_model = entries.find((entry) => entry.value === 'default')?.resolvedModel
   const named = entries.filter((entry) => entry.value !== 'default')
   const listed = named.flatMap((entry) => {
-    const apart = entry.overflow === true || entry.value === desk
-    const one = listing(entry.value, entry.displayName, entry.description, apart)
+    const apart = entry.overflow === true
+    const levels = entry.supportsEffort === false ? undefined : entry.supportedEffortLevels
+    const one = listing(entry.value, entry.displayName, entry.description, apart, levels)
     return one === null ? [] : [one]
   })
   const usual = named.find((entry) => entry.resolvedModel === usual_model)?.value
@@ -81,15 +91,17 @@ export function claude_listed(models: unknown, desk: string | undefined): Listed
 
 // Codex's models from model/list, and the model its own config names, if any: hidden ones are
 // those it lists apart; isDefault is the one it uses when its config names none.
-export function codex_listed(list: unknown, configured: unknown, desk: string | undefined) {
-  assert(desk === undefined || model_pattern.test(desk), 'the desk is a model')
-
+export function codex_listed(list: unknown, configured: unknown) {
   if (!is_entry(list) || !Array.isArray(list.data)) return null
 
   const entries = list.data.filter(is_entry)
   const listed = entries.flatMap((entry) => {
-    const apart = entry.hidden === true || entry.model === desk
-    const one = listing(entry.model, entry.displayName, entry.description, apart)
+    const apart = entry.hidden === true
+    const supported = entry.supportedReasoningEfforts
+    const levels = Array.isArray(supported)
+      ? supported.filter(is_entry).map((level) => level.reasoningEffort)
+      : undefined
+    const one = listing(entry.model, entry.displayName, entry.description, apart, levels)
     return one === null ? [] : [one]
   })
   const own = listed.some((model) => model.id === configured) ? configured : undefined
@@ -132,15 +144,29 @@ function listed_with(models: Listing[], usual: unknown): Listed | null {
 
 // What the board offers for an agent: the first few its program offers, and the agent's own
 // model ticked, added after them when it is not among them, as the program names it if listed.
-export function thinkers_offered(listed: Listed, own: string | undefined): Thinkers {
+export function thinkers_offered(
+  listed: Listed,
+  own: string | undefined,
+  thinking = false,
+): Thinkers {
   assert(own === undefined || model_pattern.test(own), "the agent's own model is named")
   const chosen = own ?? listed.usual
   const offered = listed.models.filter((model) => !model.apart).slice(0, thinkers_max)
+  const haiku = listed.models.find((model) => !model.apart && model.id === 'haiku')
+  if (haiku !== undefined && !offered.includes(haiku)) offered.push(haiku)
+
   const found = listed.models.find((model) => model.id === chosen)
-  const its = found ?? { id: chosen, name: chosen.slice(0, thinker_name_max), about: '' }
+  const its: Thinker = found ?? { id: chosen, name: chosen.slice(0, thinker_name_max), about: '' }
   const shown = offered.some((model) => model.id === chosen) ? offered : [...offered, its]
-  const models = shown.map(({ id, name, about }) => ({ id, name, about }))
-  assert(models.length <= thinkers_max + 1, 'a few models are offered')
+  const models = shown.map(({ id, name, about, efforts }) => ({
+    id,
+    name,
+    about,
+    ...(thinking && efforts !== undefined && { efforts }),
+  }))
+  assert(models.length <= offer_max, 'a few models are offered')
+  assert(!haiku || models.some((one) => one.id === 'haiku'), 'current Haiku is offered')
+  assert(thinking || models.every((one) => !one.efforts), 'levels are hidden when off')
   assert(
     models.some((model) => model.id === chosen),
     'the chosen model is among them',
@@ -150,8 +176,6 @@ export function thinkers_offered(listed: Listed, own: string | undefined): Think
 
 // The models the agent's program lists, or null when it does not say in time.
 export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
-  assert(agent.desk === undefined || model_pattern.test(agent.desk), 'the desk is a model')
-
   if (agent_speaks(agent) === 'claude') {
     const asked = JSON.stringify({
       type: 'control_request',
@@ -163,7 +187,7 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
       const answered = message.type === 'control_response' && response?.request_id === 'models'
       return answered && is_entry(response.response) ? { models: response.response.models } : null
     })
-    return answer === null ? null : claude_listed(answer.models, agent.desk)
+    return answer === null ? null : claude_listed(answer.models)
   }
 
   if (agent_speaks(agent) === 'agy') return agy_models(agent)
@@ -185,7 +209,7 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
     return list !== null && config !== undefined ? { list, config } : null
   })
   const configured = is_entry(answer?.config) ? answer.config.model : undefined
-  return answer === null ? null : codex_listed(answer.list, configured, agent.desk)
+  return answer === null ? null : codex_listed(answer.list, configured)
 }
 
 // Runs the program in the agent's folder, writes it the lines, and reads the lines it prints
@@ -251,7 +275,7 @@ type Kept = {
 }
 
 // The models each agent's program lists, kept: asked when first wanted, again an hour on, a
-// minute on when it did not say, and at once when the agent's command, folder or desk change,
+// minute on when it did not say, and at once when the agent's command or folder changes,
 // or the settings where its program keeps the model it uses (`settings_stamp`).
 // Asked by one question at a time for each agent.
 export class ModelBook {
@@ -261,6 +285,7 @@ export class ModelBook {
     private readonly ask: (agent: AgentConfig) => Promise<Listed | null>,
     private readonly now_ms: () => number,
     private readonly settings: (agent: AgentConfig) => string,
+    private readonly thinking: () => boolean = () => false,
   ) {}
 
   // What is offered for the agent now, asking its program first when nothing is known yet.
@@ -270,20 +295,31 @@ export class ModelBook {
 
     if (kept.listed === null && kept.asking !== null) await kept.asking
 
-    return kept.listed === null ? null : thinkers_offered(kept.listed, agent.model)
+    return kept.listed === null ? null : thinkers_offered(kept.listed, agent.model, this.thinking())
   }
 
   // Whether the agent may start with the model: its own, or one its program lists.
   allows(agent: AgentConfig, model: string): boolean {
     assert(model_pattern.test(model), 'a model is named')
     assert(agent.model === undefined || model_pattern.test(agent.model), 'its model is named')
-    const listed = this.kept.get(agent.name)?.listed
+    const listed = this.asked(agent).listed
     return model === agent.model || (listed?.models.some((one) => one.id === model) ?? false)
+  }
+
+  // Accept an override only for a model and level in the same live offer.
+  allows_effort(agent: AgentConfig, model: string, effort: Effort): boolean {
+    assert(model_pattern.test(model), 'a thinking level has a named model')
+    assert(effort_valid(effort), 'the level is a known program option')
+    if (!this.thinking()) return false
+    const listed = this.asked(agent).listed
+    if (listed === null) return false
+    const offer = thinkers_offered(listed, agent.model, true)
+    return offer.models.some((one) => one.id === model && one.efforts?.includes(effort))
   }
 
   // The agent's entry, its program asked again when what is kept is out of date.
   asked(agent: AgentConfig): Kept {
-    const key = [agent.start, agent.folder, agent.desk ?? '', this.settings(agent)].join('\n')
+    const key = [agent.start, agent.folder, this.settings(agent)].join('\n')
     const was = this.kept.get(agent.name)
     const kept = was?.key === key ? was : { key, listed: null, at_ms: -Infinity, asking: null }
     this.kept.set(agent.name, kept)

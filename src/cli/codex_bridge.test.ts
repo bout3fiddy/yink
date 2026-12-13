@@ -93,6 +93,22 @@ function joined(settings?: CodexThread) {
   return { host, named: host.actions.splice(0) }
 }
 
+test('the chosen thinking level reaches each Codex turn and Default omits it', () => {
+  for (const effort of [undefined, 'low', 'xhigh']) {
+    const { host } = joined({ ...thread, effort })
+    for (const id of ['one', 'two']) {
+      host.act(host.core.request(request(id, 'Check this')))
+      const turn = host.calls()[0]!
+      expect(turn.method).toBe('turn/start')
+      if (effort === undefined) expect(turn.params).not.toHaveProperty('effort')
+      else expect(turn.params).toMatchObject({ effort })
+      host.codex(turn_started())
+      host.codex(completed(answer('Done')))
+      host.codex(turn_completed('completed'))
+    }
+  }
+})
+
 test('Codex is started on a thread in its folder, and names itself from its first answer', () => {
   const host = hosted()
   const [initialize, initialized, start] = host.calls()
@@ -144,11 +160,10 @@ test('a request is worked: its steps are shown, and its final words are the answ
       status: 'inProgress',
     }),
   )
-  // A command done says what it printed, for the desk's brief, as Claude's tool result does.
+  // A command done says what it printed, for failure reporting, as Claude's tool result does.
   host.codex(
     completed({ type: 'commandExecution', id: 'x', aggregatedOutput: 'a.txt\nb.txt\ndone\n' }),
   )
-  expect(host.core.brief()).toContain("- Running `ls -la; echo 'done'` → b.txt; done")
   host.codex(
     started({
       type: 'fileChange',

@@ -129,13 +129,13 @@ type DrawerBoard = { folder: string; parts: string }
 // Where a board keeps how it draws each kind of thing: the drawer's own note, in its folder.
 export const style_file = (folder: string) => `${folder}/style.md`
 
-// Said first to each part of an agent (the thinker, its front desk and its drawer), so that all
-// three speak as the one agent, in the first person, and never of each other. The thinker is told
+// Said first to each part of an agent (the thinker and its drawer), so that
+// both speak as the one agent, in the first person, and never of each other. The thinker is told
 // before it has chosen its name.
 export function entity_said(name: string | null): string {
   const who = name ?? 'the agent you name'
   return (
-    `You are part of ${who}, an agent entity: a thinker, a front desk and a drawer. ` +
+    `You are part of ${who}, an agent entity: a thinker and a drawer. ` +
     `Speak as ${who}, in the first person.`
   )
 }
@@ -167,8 +167,7 @@ export function drawer_system(
     entity_said(agent),
     'You are the drawer, on a Yink whiteboard: you only draw, and',
     `you draw fast. What you draw is ${agent}'s, under its name. Each message is one drawing to`,
-    `do: a message of the person's on the board, sent to you because it asks only for a simple`,
-    `drawing, or what ${agent} hands you to draw while it thinks. Your last words of each`,
+    `do, handed to you by ${agent}. Your last words of each`,
     'drawing are its answer, read by the person on a screen or by the agent: a line or two on',
     'what you drew and where, and the ids of the main shapes when an agent asked. Do not run',
     'whiteboard-ack. When a job is more than drawing (it needs the code, a file elsewhere, the',
@@ -176,18 +175,15 @@ export function drawer_system(
     `why, in a line: ${agent} takes it. Your board binding is ${binding_file}.`,
   ].join(' ')
   const quick = [
-    'Every step you take costs the person about two seconds, so take few. With a drawing of the',
-    "person's you are told the page's shapes, each with its place, size, look, words and hash,",
-    'and the styles — and for takes or selections, a pre-hydrated bundle with phrases, visual',
-    'bounds, hashes and any rendered PNG: use them directly without re-running whiteboard-take,',
-    'whiteboard-scene, whiteboard-render, style.md or any help first. Draw in one command, the',
+    'Use the page and placement your agent gave you. Read the relevant area if you need',
+    'its shapes or the current sequence. Draw in one command, the',
     'edit written on its input and applied at once, then rendered where you drew:',
     `  yink whiteboard-edit --binding ${binding_file} --file - --json <<'EDIT' &&`,
     `yink whiteboard-render --binding ${binding_file} --area=<x,y,w,h> --page <page:id>`,
     '--json',
     '  {"base_sequence":<as told>,"adds":[…],"updates":[{"record":{…},"base_hash":"<hash>"}]}',
     '  EDIT',
-    'An edit names only the lists it uses, with the base_sequence you were told with the page',
+    'An edit names only the lists it uses, with the base_sequence from that area',
     '(after an edit of yours, the one it answered with). Give every shape you add',
     'its parentId, the page. The render answers with the box each shape is drawn in: read the',
     'boxes for overlaps and for words taller than their shape, fix with one more edit if there',

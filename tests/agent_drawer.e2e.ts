@@ -1,11 +1,5 @@
-// An agent with a drawer, from the board: a message that asks only for a simple drawing goes by
-// the desk to the drawer and is answered under the person's request, in the agent's name;
-// anything else goes to the agent as before; what the drawer hands up the agent takes; and the
-// agent hands its drawer a drawing of its own with whiteboard-draw, through its host's port,
-// and goes on: the drawer says on the board what it drew. A quick drawing of the person's
-// never waits behind a long one: it gets a spare drawer, ended once it has drawn.
-// Claude here is a stand-in (fake_claude.ts): as a desk it replies DRAW to "draw:", as a drawer
-// it answers "Drew: " and the words, and hands up "handup:".
+// Even an older installation with both desk and drawer configured must deliver every request
+// to the chosen agent. Only the agent may hand work to a drawer. A spare can draw in parallel.
 //
 // Run: bun run build && npx playwright test tests/agent_drawer.e2e.ts
 
@@ -32,7 +26,7 @@ test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation
 
 const joined_ms = 20_000
 
-test('a simple drawing goes to the drawer, the rest to the agent', async ({ browser }) => {
+test('the agent gets every message and can delegate drawings', async ({ browser }) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-drawer-e2e-')))
   const config = path.join(root, 'config', 'tldraw-sync')
   fs.mkdirSync(config, { recursive: true })
@@ -62,35 +56,19 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
 
-    // The desk sends a simple drawing to the drawer, whose last words are the answer.
-    await field(page).fill('draw: a card saying hello')
-    await send_button(page).click()
-    await expect(answers(page, 'Drew: draw: a card saying hello')).toBeVisible({
-      timeout: joined_ms,
-    })
-    await expect(page.getByRole('button', { name: /^Show \d+ steps?/ })).toBeVisible()
+    for (const words of ['draw: a card saying hello', 'merge it']) {
+      await field(page).fill(words)
+      await send_button(page).click()
+      await expect(answers(page, 'You said: ' + words)).toBeVisible({ timeout: joined_ms })
+    }
 
-    // Anything else the desk passes on, and the agent answers it.
-    await field(page).fill('hello there')
-    await send_button(page).click()
-    await expect(answers(page, /You said: hello there/)).toBeVisible({ timeout: joined_ms })
-
-    // While the agent works, the desk asks it what only it knows and answers with its word;
-    // the agent's own work ends as it would have.
+    // A follow-up steers the same turn while the agent is busy.
     await field(page).fill('busy: build it')
     await send_button(page).click()
     await expect(page.getByText('Build it').first()).toBeVisible({ timeout: joined_ms })
-    await field(page).fill('consult: how far along?')
+    await field(page).fill('also update docs')
     await send_button(page).click()
-    await expect(answers(page, /two of three steps are done\./)).toBeVisible({
-      timeout: joined_ms,
-    })
-    await expect(answers(page, /Built: busy: build it/)).toBeVisible({ timeout: joined_ms })
-
-    // What the drawer hands up, the agent takes as it came.
-    await field(page).fill('draw: handup: a chart of the test results')
-    await send_button(page).click()
-    await expect(answers(page, /You said: draw: handup: a chart/)).toBeVisible({
+    await expect(answers(page, 'Built: busy: build it / also update docs')).toBeVisible({
       timeout: joined_ms,
     })
 
@@ -124,7 +102,7 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     const run = spawnSync(process.env.BUN ?? 'bun', argv, { input: edit, env, encoding: 'utf8' })
     expect(JSON.parse(run.stdout)).toMatchObject({ status: 'success', code: 'edit_written' })
 
-    // While the drawer is on a long drawing, a quick one of the person's gets a spare drawer
+    // While the drawer is on a long drawing, another job gets a spare drawer
     // of its own, is answered first, and the spare is gone once it has drawn.
     // Every program of this board's agent names the root in its arguments: the spare is one
     // more of them while it draws, and none stays behind.
@@ -135,10 +113,10 @@ test('a simple drawing goes to the drawer, the rest to the agent', async ({ brow
     const before = programs()
     const long = ['--binding', file, '--message', 'long: a big map']
     expect(command(root, 'whiteboard-draw', ...long)).toMatchObject({ code: 'handed' })
-    await field(page).fill('draw: a quick card')
-    await send_button(page).click()
+    const quick = ['--binding', file, '--message', 'a quick card']
+    expect(command(root, 'whiteboard-draw', ...quick)).toMatchObject({ code: 'handed' })
     await expect.poll(programs, { timeout: joined_ms }).toBe(before + 1)
-    await expect(answers(page, 'Drew: draw: a quick card')).toBeVisible({ timeout: joined_ms })
+    await expect(messages(page).getByText('Drew: a quick card')).toBeVisible({ timeout: joined_ms })
     await expect(messages(page).getByText('Drew: long: a big map')).toHaveCount(0)
     await expect(messages(page).getByText('Drew: long: a big map')).toBeVisible({
       timeout: joined_ms,

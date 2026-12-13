@@ -109,8 +109,8 @@ const codex_list = {
 
 const ids = (listed: { models: readonly { id: string }[] }) => listed.models.map((one) => one.id)
 
-test("Claude's few are those it offers, not its alias, its older ones or the desk's", () => {
-  const listed = claude_listed(claude_models, 'haiku')!
+test("Claude offers Haiku alongside the first three current models", () => {
+  const listed = claude_listed(claude_models)!
   expect(listed.usual).toBe('opus')
   const offered = thinkers_offered(listed, undefined)
   expect(offered).toEqual({
@@ -118,6 +118,7 @@ test("Claude's few are those it offers, not its alias, its older ones or the des
       { id: 'opus', name: 'Opus 5.5', about: 'For complex work and everyday tasks' },
       { id: 'fable', name: 'Fable 5.2', about: 'For your toughest challenges' },
       { id: 'sonnet', name: 'Sonnet 5.5', about: 'Most efficient for simpler tasks' },
+      { id: 'haiku', name: 'Haiku 5.5', about: 'Fastest for quick answers' },
     ],
     chosen: 'opus',
   })
@@ -127,44 +128,56 @@ test("Claude's few are those it offers, not its alias, its older ones or the des
   // one its program does not list at all by the name it was given.
   expect(thinkers_offered(listed, 'fable').chosen).toBe('fable')
   const older = thinkers_offered(listed, 'claude-opus-4-8')
-  expect(ids(older)).toEqual(['opus', 'fable', 'sonnet', 'claude-opus-4-8'])
-  expect(older.models[3]).toEqual({ id: 'claude-opus-4-8', name: 'Opus 4.8', about: '' })
+  expect(ids(older)).toEqual(['opus', 'fable', 'sonnet', 'haiku', 'claude-opus-4-8'])
+  expect(older.models[4]).toEqual({ id: 'claude-opus-4-8', name: 'Opus 4.8', about: '' })
   const unknown = thinkers_offered(listed, 'mystery-1')
-  expect(unknown.models[3]).toEqual({ id: 'mystery-1', name: 'mystery-1', about: '' })
+  expect(unknown.models[4]).toEqual({ id: 'mystery-1', name: 'mystery-1', about: '' })
   expect(thinkers_checked({ Claude: unknown }, 8)).not.toBeNull()
 
-  // Without a desk, Haiku is offered as any other; nothing usable is nothing listed.
-  expect(ids(thinkers_offered(claude_listed(claude_models, undefined)!, undefined))).toEqual([
-    'opus',
-    'fable',
-    'sonnet',
-  ])
-  expect(claude_listed([{ value: 'default' }, { value: '-x' }], undefined)).toBeNull()
-  expect(claude_listed('no', undefined)).toBeNull()
+  expect(claude_listed([{ value: 'default' }, { value: '-x' }])).toBeNull()
+  expect(claude_listed('no')).toBeNull()
 })
 
 test("Codex's few are its first, the one its config names ticked, else its default", () => {
-  const listed = codex_listed(codex_list, 'gpt-6.2-astra', 'gpt-6-luna')!
+  const listed = codex_listed(codex_list, 'gpt-6.2-astra')!
   const offered = thinkers_offered(listed, undefined)
   expect(ids(offered)).toEqual(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra'])
   expect(offered.chosen).toBe('gpt-6.2-astra')
   expect(offered.models[1]!.about).toBe(
     'Our most capable model for complex coding and professional work.',
   )
-  expect(codex_listed(codex_list, undefined, 'gpt-6-luna')!.usual).toBe('gpt-6.2-sol')
-  expect(codex_listed(codex_list, 'gpt-gone', 'gpt-6-luna')!.usual).toBe('gpt-6.2-sol')
+  expect(codex_listed(codex_list, undefined)!.usual).toBe('gpt-6.2-sol')
+  expect(codex_listed(codex_list, 'gpt-gone')!.usual).toBe('gpt-6.2-sol')
 
   // Hidden ones are offered only when they are the agent's own.
   expect(ids(thinkers_offered(listed, 'gpt-reserve'))).toContain('gpt-reserve')
-  expect(codex_listed({ data: [] }, undefined, undefined)).toBeNull()
-  expect(codex_listed(null, undefined, undefined)).toBeNull()
+  expect(codex_listed({ data: [] }, undefined)).toBeNull()
+  expect(codex_listed(null, undefined)).toBeNull()
+})
+
+test('levels are read from each program and checked again at the page', () => {
+  const levels = ['low', 'low', null, 'high', '--flag']
+  const listed = claude_listed([
+    { value: 'opus', supportsEffort: false, supportedEffortLevels: levels },
+    { value: 'haiku', supportsEffort: true, supportedEffortLevels: levels },
+  ])!
+  const offered = thinkers_offered(listed, undefined, true)
+  expect(offered.models[0]).not.toHaveProperty('efforts')
+  expect(offered.models[1]?.efforts).toEqual(['low', 'high'])
+  expect(thinkers_checked({ Claude: offered }, 8)).not.toBeNull()
+  for (const efforts of [['--flag'], ['low', 'low'], [], 'high', null]) {
+    const models = [{ ...offered.models[0], efforts }]
+    expect(thinkers_checked({ Claude: { ...offered, models } }, 8)).toBeNull()
+  }
+  const supportedReasoningEfforts = [{ reasoningEffort: 'xhigh' }, null, { reasoningEffort: 'max' }]
+  const codex = codex_listed({ data: [{ model: 'sol', supportedReasoningEfforts }] }, null)!
+  expect(thinkers_offered(codex, undefined, true).models[0]?.efforts).toEqual(['xhigh', 'max'])
 })
 
 test('what a model is for is said briefly, and a page checks what it reads', () => {
   const long = 'word '.repeat(80)
   const listed = claude_listed(
     [{ value: 'fable', displayName: 'Fable', description: long }],
-    undefined,
   )!
   const about = listed.models[0]!.about
   expect(about.length).toBe(thinker_about_max)
@@ -175,7 +188,7 @@ test('what a model is for is said briefly, and a page checks what it reads', () 
   for (const bad of [
     { Claude: { models: [one], chosen: 'opus' } },
     { Claude: { models: [], chosen: 'fable' } },
-    { Claude: { models: [one, one, one, one, one], chosen: 'fable' } },
+    { Claude: { models: [one, one, one, one, one, one], chosen: 'fable' } },
     { Claude: { models: [{ ...one, id: '-x' }], chosen: '-x' } },
     { ' Claude ': { models: [one], chosen: 'fable' } },
     [],
@@ -199,7 +212,7 @@ test('the book asks a program once, again an hour on, and sooner when it did not
     () => now_ms,
     () => '',
   )
-  const listed = claude_listed(claude_models, 'haiku')!
+  const listed = claude_listed(claude_models)!
 
   // The first wanting waits for the program; then what it said is kept, and allows a start.
   answers.push(listed)
@@ -235,7 +248,7 @@ test('the book asks a program once, again an hour on, and sooner when it did not
 test("the book asks at once when its program's settings change, as Codex's model did", async () => {
   let stamp = '1'
   let asked = 0
-  const listed = claude_listed(claude_models, 'haiku')!
+  const listed = claude_listed(claude_models)!
   const book = new ModelBook(
     async () => {
       asked += 1
@@ -286,9 +299,9 @@ afterAll(() => fs.rmSync(folder, { recursive: true, force: true }))
 
 test('Claude Code and Codex are asked for their models; a failing program gives none', async () => {
   const fake_claude = `${process.execPath} ${path.resolve('tests/fake_claude.ts')}`
-  const asked = await models_ask({ ...claude, start: fake_claude, folder, desk: 'haiku' })
+  const asked = await models_ask({ ...claude, start: fake_claude, folder, notes: 'haiku' })
   expect(ids(asked!)).toEqual(['opus', 'fable', 'sonnet', 'haiku', 'fake-opus-1'])
-  expect(ids(thinkers_offered(asked!, undefined))).toEqual(['opus', 'fable', 'sonnet'])
+  expect(ids(thinkers_offered(asked!, undefined))).toEqual(['opus', 'fable', 'sonnet', 'haiku'])
 
   const codex = path.join(folder, 'codex')
   const said = JSON.stringify(codex_list)
@@ -308,7 +321,7 @@ test('Claude Code and Codex are asked for their models; a failing program gives 
     { mode: 0o755 },
   )
   const chatgpt = { name: 'ChatGPT', start: codex, permissions: 'ask' as const, folder }
-  const listed = await models_ask({ ...chatgpt, desk: 'gpt-6-luna' })
+  const listed = await models_ask(chatgpt)
   expect(listed?.usual).toBe('gpt-6.2-astra')
   expect(ids(thinkers_offered(listed!, undefined))).toEqual([
     'gpt-6.2-sol',

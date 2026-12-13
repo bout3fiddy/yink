@@ -23,19 +23,17 @@ replaced.</p>
 actions that would require approval. Any paired device can respond to Allow/Deny prompts, so only
 pair devices you trust to approve actions on your computer.</p>
 <h2 id="drawer">The drawer</h2>
-<p>The drawer process is restricted to basic shell and file tools (Bash, Read, Write, Edit, Glob,
-and Grep) with no MCP servers. It starts in the board’s folder, inherits the main agent’s permission
-mode, and communicates with the board through the host. Temporary spare drawers exit once their
-drawing finishes (capped at two concurrent spares, three minutes each).</p>
-<h2 id="desk">The desk</h2>
-<p>The desk is the main agent on a smaller model, with the same tools, folders, settings and
-permission mode: under <code>never-ask</code> it runs any command without asking, and under
-<code>ask</code> its questions appear on the board under the request it is answering. It is told to
-write only in its workbench in the board’s folder and to leave the main agent’s work alone, but
-nothing enforces that: treat the desk as you treat the main agent.</p>
-<p>The host keeps a record of what the main agent says and does, commands and the ends of their
-output included, in the board’s folder (<code>desk/&lt;name&gt;.record.md</code>, at most 2 MB).
-Keep sensitive credentials outside your OS user account’s reach, just as with the main agents.</p>
+<p>The agent can delegate drawings. The drawer starts in the board’s folder and inherits the
+agent’s permission mode. For Claude Code, the host limits tools to Bash, Read, Write, Edit, Glob
+and Grep, and disables MCP servers. The shell can still run commands with the agent’s permissions.</p>
+<h2 id="desk">Background notes and older desk records</h2>
+<p>The host no longer starts a second chat agent or writes desk records. Existing files in
+<code>desk/</code> can contain past messages, commands and output. Updating leaves those files
+in place.</p>
+<p>A configured <code>notes</code> model can receive page text and earlier notes for Claude,
+or board memory for shortening with Claude or Codex. The host checks and writes the result.
+An older <code>desk</code> setting still enables this background work. Remove both settings
+to turn it off.</p>
 <h2 id="folder">Working directory</h2>
 <p>Agents start in the board’s folder or its linked project directory. Yink does not enforce
 filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission

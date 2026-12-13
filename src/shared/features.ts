@@ -29,6 +29,16 @@ type Flag = {
 }
 
 export const features = {
+  // The model list offers thinking levels and Start accepts them together.
+  thinking: {
+    on: false,
+    asked: '2026-12-13',
+    decide_by: '2027-01-13',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: [],
+  },
   sketches: {
     on: true,
     asked: '2026-12-13',

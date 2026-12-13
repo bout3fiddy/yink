@@ -6,7 +6,7 @@
   gap: 14px;
   place-self: center;
   justify-items: center;
-  max-width: 23rem;
+  width: min(100%, 23rem);
   margin: auto;
   padding: 24px 12px;
   text-align: center;
@@ -66,6 +66,9 @@
 
 .chat__sheet {
   display: grid;
+  max-height: 65dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   gap: 8px;
   margin-top: 8px;
   padding: 24px;
@@ -207,10 +210,11 @@
 /* Offered agents, each in a place of its own: its mark, its name and what it is, then Start. */
 /* The agents to start, one row each on the sheet itself, parted by a hairline: the mark, the
    name over the model it works with, and Start, a small disc with an arrow whose press reaches
-   past it. The model is a pill on the moss; open, it is green, and the program's few models
+   past it. The model and thinking level open in green, and their choices
    lie under the row, the mark's lane holding each one's tick, its name over what it is for. */
 .chat__start-places {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 6px 0 0;
   padding: 0;
   list-style: none;
@@ -242,6 +246,7 @@
 .chat__start-what {
   display: grid;
   flex-grow: 1;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   justify-items: start;
   min-width: 0;
@@ -267,13 +272,23 @@
   font: var(--text-small);
 }
 
-/* The press of the model and of Start reach 44 points, past what is drawn. */
-
-/* The model: a word under the agent's name, its 44 reaching over the line's 20. */
-.chat__start-model {
-  gap: 6px;
+/* Each choice has a 44-point target. Wrap the second below a long model name. */
+.chat__start-picks {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
   max-width: 100%;
   margin-block: -12px;
+}
+
+.chat__start-thinking {
+  font-weight: 400;
+}
+
+.chat__start-model {
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .chat__start-model > span {
@@ -297,6 +312,7 @@
 
 .chat__models {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0 2px 12px;
 }
 
@@ -334,6 +350,7 @@
 
 .chat__model-what {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 2px;
   min-width: 0;
 }

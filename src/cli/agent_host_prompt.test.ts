@@ -13,7 +13,7 @@ import {
   prompt_read,
   type AgentConfig,
 } from '../server/agents_config'
-import { desk_system, host_system } from './agent_host'
+import { host_system } from './agent_host'
 import { AgyBridge } from './agy_bridge'
 import { drawer_system, entity_said } from './drawer_port'
 import { request_words } from './agent_host_core'
@@ -115,43 +115,21 @@ test('an agent is told the page of each pack its board is given, after the promp
   expect(none).not.toContain('pack')
 })
 
-test('the desk system prompt tells it how to fetch pictures and videos into its workbench', () => {
-  const prompt = desk_system(
-    'Alder',
-    '/tmp/binding.json',
-    '/tmp/board',
-    '/tmp/board/desk',
-    '/tmp/board/desk/Alder.record.md',
-  )
-  const crop_cmd =
-    'yink whiteboard-crop --binding /tmp/binding.json ' +
-    '--event <event-id> --picture <picture-number> --out <new-png>'
-  expect(prompt).toContain(crop_cmd)
-  expect(prompt).not.toContain(`${crop_cmd} --json`)
-  expect(prompt).toContain(
-    'yink whiteboard-video --binding /tmp/binding.json --event <event-id> --out <new-file>',
-  )
-  expect(prompt).toContain('/tmp/board/desk')
-})
-
-test('the thinker and desk share the board memory rule even when working in code', () => {
+test('the agent keeps board memory even when working in code', () => {
   const board = { folder: directory, code: '/code', parts: '/parts', title: 'Board', packs: [] }
   const thinker = host_system('/binding', board, '/code', null)
-  const desk = desk_system('Pipit', '/binding', directory, '/desk', '/record')
-  for (const prompt of [thinker, desk]) {
-    expect(prompt).toContain('1000 characters')
-    expect(prompt).toContain('Skip completed work')
-    expect(prompt).toContain('Replace stale points')
-    expect(prompt).not.toContain('you add to it')
-  }
+  expect(thinker).not.toContain('front desk')
+  expect(thinker).toContain('1000 characters')
+  expect(thinker).toContain('Skip completed work')
+  expect(thinker).toContain('Replace stale points')
+  expect(thinker).not.toContain('you add to it')
   expect(thinker).toContain('Read its current AGENTS.md before editing it')
 })
 
 test('each part of an agent is told the name from Settings, and nothing when none', () => {
   const line = 'The person you work for is Maya. Call them Maya, never "the person"'
   const parts = (person: string | null) => [
-    host_system('/binding', null, directory, null, false, false, person),
-    desk_system('Pipit', '/binding', null, '/desk', '/record', person),
+    host_system('/binding', null, directory, null, false, person),
     drawer_system('Pipit', '/binding', null, '', person),
   ]
   for (const told of parts('Maya')) expect(told).toContain(line)

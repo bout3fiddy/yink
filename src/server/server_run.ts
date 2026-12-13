@@ -6,6 +6,7 @@ import { license_read } from './canvas_license'
 import fs from 'node:fs'
 import path from 'node:path'
 import { binding_directory, binding_install, bindings_prune } from '../cli/whiteboard_file'
+import { feature_is_on } from '../cli/features_kept'
 import { context_home, folder_remove } from '../cli/board_context'
 import { repo_root } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
@@ -91,7 +92,12 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     const key = machine_key(disk)
     const devices = Devices.open(disk)
     // Each agent's program is asked which models it offers; the one chosen is kept in agents.toml.
-    const models = { ask: models_ask, save: agents_model_save, settings: settings_stamp }
+    const models = {
+      ask: models_ask,
+      save: agents_model_save,
+      settings: settings_stamp,
+      thinking: () => feature_is_on('thinking', home),
+    }
     agents_serve(devices, undefined, undefined, undefined, models)
     settings_serve(home)
     assert(registry.generation === null || registry.generation.length > 0, 'a generation or none')

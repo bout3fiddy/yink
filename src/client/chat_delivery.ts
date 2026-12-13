@@ -7,7 +7,7 @@ import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/c
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
 import { agent_names_valid, presence_valid } from './agent_presence'
 import { member_label_valid, member_valid } from '../shared/board_member'
-import { thinkers_checked, type Thinkers } from '../shared/agent_models'
+import { thinkers_checked, type Effort, type Thinkers } from '../shared/agent_models'
 import {
   crop_base64_max,
   crop_draft_valid,
@@ -642,16 +642,26 @@ async function agents_post(session: string, action: string, body: object) {
   if (response.ok) return true
 
   const refusal = await response.json().catch(() => null)
+  if (refusal?.code === 'unknown_model' || refusal?.code === 'unknown_effort') {
+    return 'changed' as const
+  }
   return refusal?.code === 'unpaired' ? ('unpaired' as const) : false
 }
 
 // An agent starts in a new chat, or carries on the chat named, by the id of the agent that began
 // it; with the model chosen for it, or its own.
-export const agent_start = (session: string, agent: string, chat?: string, model?: string) =>
+export const agent_start = (
+  session: string,
+  agent: string,
+  chat?: string,
+  model?: string,
+  effort?: Effort,
+) =>
   agents_post(session, 'agent/start', {
     agent,
     ...(chat !== undefined && { chat }),
     ...(model !== undefined && { model }),
+    ...(effort !== undefined && { effort }),
   })
 
 // The models each agent set up on the Mac may work with, as its own program lists them, or
