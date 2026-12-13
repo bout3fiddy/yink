@@ -1,54 +1,62 @@
 <section class="part"><div>
 <h1>Home and Settings</h1>
-<p class="lede">Home is the overview you see when no board is open. Settings controls how your agents
-and paired devices behave. Both are accessible from the board list.</p>
+<p class="lede">Home is the overview you see when no board is open. Settings controls how your
+agents, voice, and paired devices behave.</p>
 </div></section>
 <section class="part"><div>
 <h2 id="home">Home</h2>
-<p>Open Home from the board list (shown beside the board list on a tablet or computer, and inside it
-on a phone). It has two tabs — <strong>Work</strong> and <strong>To do</strong> — and tracks
-activity across all your boards:</p>
+<p>On a tablet or computer (760 px wide and above), Home sits beside the docked board list. On a
+phone, Home is the main screen: tap the <strong>Boards</strong> button at top-left (showing an
+unread count badge for waiting answers) to slide the board list over Home, or use the
+<strong>Packs</strong> and <strong>Settings</strong> buttons at top-right (Settings carries a green
+dot when an update is available). A phone with no boards yet opens the board list automatically so
+you can create the first one. Home has two tabs, <strong>Overview</strong> and
+<strong>To do</strong>:</p>
 <dl class="rows">
-<div><dt>Now</dt><dd>Two columns: <b>Working</b> lists active agents with their current task and board; opening one shows the live activity tray (current step, expandable step count, and <b>Stop</b>). <b>To check</b> lists completed replies waiting for your review, each with a checkbox. Checking one marks it done and marks the reply read in chat across every device. Tapping any task opens its sheet with the board chat’s composer at the foot, so you can reply or steer a working agent directly from Home without opening the board first, alongside <b>Open in chat</b> and <b>Checked</b>. Drafts are shared with the board’s chat composer. Extra items collapse under a summary count.</dd></div>
-<div><dt>Carry on</dt><dd>Your most recently used boards as text cards showing the board name, its one-line description, active agents or last-touched time, and page count (without loading canvas thumbnails).</dd></div>
-<div><dt>Projects</dt><dd>One row per project showing active agents, a bar of up to 24 squares for the week’s requests (color-coded by done, to check, needs attention, and working), and the weekly completed count. Tapping a row opens the project page.</dd></div>
+<div><dt>Now</dt><dd>Two columns (folding past 5 items each under a summary count): <b>Working</b> lists active agents with their unified creature disc, status (green dot when awake, yellow moon when hibernating), current task, and board; opening one shows the live activity tray with expandable step counts and <b>Stop</b>. <b>To check</b> lists asks needing your attention first (no checkbox), followed by completed replies with a checkbox. Opening an answered ask sheet on Home or a project page immediately marks it read in chat across every device; checking it marks it done and read. Each sheet includes the board chat’s composer at the foot (enabled by default; disable with <code>yink feature-off --name ask_reply</code>) so you can reply or steer directly from Home, with drafts shared with the board’s chat.</dd></div>
+<div><dt>Carry on</dt><dd>Up to three most recently used boards as cards (scrollable sideways on a phone) showing the board name, a two-line description, active or finished agent status (or last-touched time), and page count without loading canvas thumbnails.</dd></div>
+<div><dt>Projects</dt><dd>One row per top-level project (aggregating nested sub-projects), plus a non-clickable <b>In no project</b> row for ungrouped boards. Each row shows up to three agents who worked on the week’s asks, a bar of up to 24 squares (color-coded by done, to check, needs attention, and working), and the weekly completed count (or <b>Quiet since …</b> when none ran this week). Tapping a project row opens its project page.</dd></div>
 </dl>
-<p>Requests on Home are labeled by what you asked: typed messages use their title, and
-talk-while-sketching takes use the transcribed speech.</p>
-<p>Each board’s one-line description comes from the <code>About:</code> line in its
-<code>AGENTS.md</code>. Agents keep this line up to date; until one is written, the card lists the
-board’s first pages.</p>
+<p>Requests on Home take the agent’s <code>Title:</code> line when present, otherwise transcribed
+speech, the first eight words of typed text, or “A drawing” when no words were sent.</p>
+<p>Each board’s description comes from the <code>About:</code> line in its <code>AGENTS.md</code>.
+Agents keep this line up to date; until one is written, the card lists the board’s first four
+pages.</p>
 <h2 id="todos">To do</h2>
-<p>The <strong>To do</strong> tab on Home aggregates human-only follow-ups across every project, and
-each project page has its own scoped <strong>To do</strong> tab. Items come from agents in two
-ways:</p>
+<p>The <strong>To do</strong> tab on Home aggregates human-only follow-ups across every project,
+and each project page has its own scoped <strong>To do</strong> tab (enabled by default; disable
+with <code>yink feature-off --name todos</code>). Items come from agents in two ways:</p>
 <dl class="rows">
 <div><dt>Suggested</dt><dd>Unasked follow-ups an agent suggests with <a href="cli-todo-suggest.html"><code>todo-suggest</code></a> land in a quiet <b>Suggested</b> tray where you can <b>Keep</b> or <b>Skip</b> them. Anti-flood caps limit suggestions to 1 per turn, 2 per board, and 6 across Home; skipped topics cool off for 30 days, unhandled suggestions clear after 7 days, and skipping 3 in a row offers to quiet that board.</dd></div>
-<div><dt>Open</dt><dd>Items you keep from Suggested — or explicitly ask an agent to add with <a href="cli-todo-add.html"><code>todo-add</code></a> (up to 2 per turn) — appear in your open list and count on the tab.</dd></div>
+<div><dt>Open</dt><dd>Items you keep from Suggested, or explicitly ask an agent to add with <a href="cli-todo-add.html"><code>todo-add</code></a> (up to 2 per turn), appear in your open list sorted earliest due date first (list from the CLI with <a href="cli-todo-list.html"><code>todo-list</code></a>). Completed items fold under a summary count.</dd></div>
 </dl>
+<p>Tap any to-do to open its detail sheet, where you can read notes, set or clear a <strong>Due</strong>
+date, move it between projects, jump to its board chat, mute suggestions from that board, mark it
+<strong>Done</strong> (or <strong>Reopen</strong>), or <strong>Delete</strong> it (with
+confirmation).</p>
 <h2 id="project">Project page</h2>
-<p>Open a project page from <strong>Projects</strong> on Home or by tapping a project name in the
-board list. It mirrors Home’s layout: pending reviews with checkboxes alongside active agents (both
-with direct reply from their sheets), followed by a row per active board showing its latest request,
-two weeks of activity bars, and this week’s completed count. On a phone, the columns stack
-vertically and the latest request text is hidden.</p>
-<p>Home lives at <code>/draw</code> on your server’s address. Pairing codes and links also open Home
-directly instead of dropping you into whichever board happens to be first.</p>
+<p>Open a project page from <strong>Projects</strong> on Home, by tapping a project name in the
+board list, or from the project name in a board’s top-left menu. It mirrors Home’s layout across
+the project and any nested sub-projects: pending reviews with checkboxes alongside active agents
+(both with direct reply from their sheets), followed by a row per active board showing its latest
+request, two weeks of activity bars, and this week’s completed count, with quiet boards folded at
+the foot. On a phone, the columns stack vertically and the latest request text is hidden.</p>
+<p>Home lives at <code>/draw</code> on your server’s address. Pairing codes and links also open
+Home directly instead of dropping you into whichever board happens to be first.</p>
 <h2 id="settings">Settings</h2>
 <dl class="rows">
-<div><dt>Your name</dt><dd>What your agents call you, and what <a href="multiplayer.html">guests</a> see.</dd></div>
-<div><dt>Your words to agents</dt><dd>Global instructions passed to every agent on startup (Claude, ChatGPT, and Antigravity), stored in <code>prompt.md</code>.</dd></div>
-<div><dt>How agents ask</dt><dd>Per-agent approval mode (<code>ask</code>, <code>auto</code>, or <code>never-ask</code>), matching <a href="agents-toml.html#permissions">agents.toml</a>.</dd></div>
-<div><dt>This computer</dt><dd>Shows the running server version. When an update is available, an <b>Update to</b> button appears here alongside a dot on Settings in the board list. See <a href="installation.html#update">Update</a>.</dd></div>
-<div><dt>Paired devices</dt><dd>Lists each paired device by name with a button to revoke it.</dd></div>
-<div><dt>Pair another</dt><dd>Generates a pairing QR code and link from an already-paired device.</dd></div>
-<div><dt>Voice</dt><dd>Configures where speech is transcribed. See <a href="voice.html">Voice</a>.</dd></div>
-<div><dt>The computer’s link</dt><dd>Copies the Home URL for this computer.</dd></div>
+<div><dt>Your name</dt><dd>What your agents call you (used on every new turn and picked up on your next message when changed), and what <a href="multiplayer.html">guests</a> see beside your owner disc.</dd></div>
+<div><dt>System prompt</dt><dd>Global instructions passed to every agent on startup (Claude, ChatGPT, and Antigravity), up to 8,000 characters, stored in <code>prompt.md</code> beside <code>agents.toml</code>.</dd></div>
+<div><dt>Agents</dt><dd>Lists each configured agent with its model and approval mode. Open an agent to choose <b>Before it acts</b> (<b>Asks first</b> / <code>ask</code>, <b>Asks when unsure</b> / <code>auto</code>, or <b>Never asks</b> / <code>never-ask</code>, saved back to <a href="agents-toml.html#permissions"><code>agents.toml</code></a>) and see its <b>Model</b> and <b>Works in</b> folder.</dd></div>
+<div><dt>Devices</dt><dd>Shown on paired devices: lists each paired device by type, name, and last-seen time with a forget button (asks once for confirmation; cannot forget the current device), plus <b>Pair a device</b> to generate a pairing QR code and link.</dd></div>
+<div><dt>This computer</dt><dd>Contains <b>Voice heard by</b> (switch between <b>This computer</b>, <b>OpenAI</b>, and <b>Groq</b>; see <a href="voice.html">Voice</a>), <b>Link</b> (copies your computer’s Home URL), <b>Version</b> (running server version), and <b>Update to &lt;version&gt;</b> when a release is available (see <a href="installation.html#update">Update</a>).</dd></div>
 </dl>
 <h2 id="board">Board settings</h2>
-<p>Use a board’s menu to edit its prompt (<code>AGENTS.md</code>), which agents read when they
-start. If an agent modifies <code>AGENTS.md</code> while you are editing it, your save is rejected to
-prevent overwriting its changes.</p>
+<p>Hold, right-click, or press <code>Shift+F10</code> on a board in the board list to
+<strong>Rename</strong> it, edit its <strong>Prompt</strong> (<code>AGENTS.md</code>, up to 8,000
+characters; saves fail if an agent modified the file concurrently so you never overwrite its
+changes), manage <strong>Packs</strong>, <strong>Invite</strong> a guest (on the open drawing board),
+or <strong>Delete</strong> it (asks once for confirmation, as every irreversible action does).</p>
 <h2 id="safe">Who can change settings</h2>
 <p>Only a paired device or the host computer using its machine key can modify settings. See
 <a href="security-devices.html#settings">Devices and pairing</a>.</p>

@@ -1,21 +1,38 @@
 <section class="part"><div>
 <h1>Interactive drawings</h1>
-<p class="lede">Ask an agent for sliders, clickable prototypes, or live simulations. It attaches a
-sandboxed script to regular board shapes: tap the drawing to run it, and tap empty canvas to
-stop.</p>
+<p class="lede">Ask an agent for living sketches, sliders, clickable prototypes, or live
+simulations. Drawings can respond to taps, drags, and new ink you draw while they run, inside a
+local browser sandbox.</p>
 <clip name="boards/alerts" size="1416x984">“What if we get twice the alerts?” An interactive drawing with sliders simulates an alert queue.</clip>
 </div></section>
 <section class="part"><div>
-<h2 id="walkthrough">Try it</h2>
+<h2 id="walkthrough">Living sketches</h2>
+<p>Living sketches (<code>meta.sketch</code>, enabled by default) attach scoped behavior to a
+caption shape naming the roles in the drawing. Run <code>yink feature-off --name sketches</code> to
+disable them on your computer, or <code>feature-on</code> to restore them.</p>
 <ol>
-<li>Ask the agent for an interactive mockup, such as “mock up room booking so I can tap through
-it”.</li>
-<li>Once it draws the mockup, tap the drawing. The script starts on your device only.</li>
-<li>Tap controls or drag sliders. Visual updates stay local to your screen; if a script saves a
-result to the board, it syncs to every connected device and can be reverted with
+<li>Ask the agent for an interactive drawing, such as a simulation, a clickable mockup, or a track
+where whatever you draw joins the scene.</li>
+<li>Tap the drawing’s caption (which zooms closer if you are zoomed out) or directly tap or drag
+one of its entry controls. The sketch starts on your device only.</li>
+<li>Tap or drag controls to see live overlays, moving poses, labels, and tones. If the sketch uses
+<code>gather</code>, anything you draw inside its gathering area joins the simulation live as soon
+as you lift the pen, and erasing removes it live.</li>
+<li>If a writable sketch proposes moving shapes for everyone, it pauses with a preview and asks
+<strong>Move … for everyone?</strong> with <strong>Discard</strong> and
+<strong>Apply move</strong>. Applied moves sync to every device as one step you can revert with
 <strong>Undo</strong>.</li>
-<li>Tap empty canvas to stop the script and restore the drawing’s original state.</li>
+<li>Tap the caption again or tap empty paper (when no move confirmation is pending) to stop the
+sketch and restore the drawing.</li>
 </ol>
+<p>Apple Pencil passes straight through sketch controls so you can draw over a running sketch, and
+picking a drawing tool on a touch screen hides controls while you draw.</p>
+<h2 id="scripts">Board scripts and view controls</h2>
+<p>Two complementary mechanisms sit beside living sketches:</p>
+<dl class="rows">
+<div><dt>View controls</dt><dd>Zero-JavaScript <code>choice</code>, <code>steps</code>, and <code>toggle</code> controls (<code>view_controls</code> and <code>meta.view</code>) shown in the <strong>Views</strong> pill beside the board title, plus tap-to-switch shapes. Local to your screen and reset on reload.</dd></div>
+<div><dt>Board scripts</dt><dd>Page-wide sandboxed scripts (<code>meta.script</code>) attached to shapes or groups, used by the gallery examples below. A board script remembered on your device restarts after reload until you stop or edit it; on draw pages it can submit direct undoable edits.</dd></div>
+</dl>
 <div class="gallery">
 <clip name="boards/choose" size="1416x984">“Help me choose a flat.” Weight sliders rank the options as you drag them.</clip>
 <clip name="boards/week" size="1416x984">“Tuesday’s too full.” A week you can drag things across.</clip>
@@ -24,13 +41,35 @@ result to the board, it syncs to every connected device and can be reverted with
 </div>
 <h2 id="limits">Good to know</h2>
 <ul>
-<li>Scripts have no network access and never run until you tap them.</li>
-<li>Editing a script requires restarting it before changes take effect.</li>
-<li>Scripts cannot modify locked shapes or shapes that have scripts attached.</li>
+<li>Both living sketches and board scripts run in a sandbox with no network, storage, or page DOM
+access, and never run until you touch them.</li>
+<li>Only one living sketch runs at a time, on draw pages only (never on the stage or guest pages).
+It never auto-restarts across page reload, and stops automatically after 15 minutes, when you hide
+the tab, or when you turn the page.</li>
+<li>Living sketches can only propose <code>x</code>, <code>y</code>, and <code>rotation</code>
+moves on explicitly listed <code>writable</code> roles, always confirmed by you outside the sandbox.
+<code>gather</code> and <code>writable</code> cannot be combined.</li>
+<li>Legacy board scripts cannot modify locked shapes or shapes that carry scripts, and editing any
+script requires restarting it.</li>
 </ul>
 <h2 id="agents">For agents</h2>
-<p>Test a script locally before adding it to a board with
-<a href="cli-script-try.html"><code>script-try</code></a>. See
-<a href="architecture-scripts.html">how scripts are sandboxed</a> and the scripting API in
+<p>Put <code>meta.sketch</code> on a caption shape (never inside its own <code>roles</code>) in one
+<a href="cli-whiteboard-edit.html"><code>whiteboard-edit</code></a> (<code>shape:new-*</code>
+placeholders in <code>roles</code> are rewritten automatically, and JS syntax is checked on
+write): <code>{action, source, roles, controls, starts?, writable, gather?}</code> (up to 128
+shapes across roles and up to 8 gathered roles).</p>
+<p>Living sketches listen to <code>scene</code> (scoped to bound and gathered roles, with
+<code>bounds</code>, <code>paths</code>, and <code>links</code>), <code>tap</code>
+(<code>{id, role, x, y, initial}</code>), and <code>drag</code>
+(<code>{id, role, phase, x, y}</code>), and call <code>board.paths</code> (7 palette colors, 3
+widths), <code>board.pose</code> (<code>opacity: 0</code> disables a handle),
+<code>board.label</code>, <code>board.tone</code>, <code>board.hush</code>,
+<code>board.edit</code> (<code>writable</code> moves only), and <code>board.end</code>. Use
+<code>setInterval</code> or <code>setTimeout</code> rather than
+<code>requestAnimationFrame</code> for Safari Workers.</p>
+<p>Test any living sketch or board script locally before editing a board with
+<a href="cli-script-try.html"><code>script-try</code></a> (pass <code>--tap &lt;role&gt;</code>
+for a quick check). See <a href="architecture-scripts.html">Board scripts architecture</a>,
+<a href="security-scripts.html">Board scripts security</a>, and
 <a href="cli-whiteboard-edit.html"><code>whiteboard-edit</code></a>.</p>
 </div></section>

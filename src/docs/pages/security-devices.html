@@ -19,13 +19,17 @@ server refuses to start and prompts you to restore it.</p>
 <p>Device tokens are stored in an <code>HttpOnly</code>, <code>SameSite=Lax</code>,
 <code>Path=/</code> cookie lasting 400 days. Over HTTPS, it adds <code>Secure</code> and the
 <code>__Host-</code> prefix so no sibling subdomain under <code>tldraw-sync.com</code> can set or
-override it. Pages holding a token in memory may pass it via a header to exchange it for the
-cookie.</p>
+override it. Pages holding a previously stored token in <code>localStorage</code> pass it via the
+<code>x-board-device</code> header to exchange it for the cookie (the header is accepted directly on
+LAN HTTP requests and stripped on WebRTC bridge streams).</p>
 <h2 id="origin">Writes and origin checks</h2>
-<p>Every state-changing request and WebSocket upgrade must include an <code>Origin</code> header
-matching either the board’s own host or the exact handshake server origin. Missing or foreign
-origins are rejected. Combined with <code>SameSite=Lax</code>, this prevents cross-site request
-forgery. All pages also set <code>X-Frame-Options: DENY</code>.</p>
+<p>Every non-local browser state-changing request and WebSocket upgrade must include an
+<code>Origin</code> header matching either the board’s own host or the exact handshake server
+origin; missing or foreign origins are rejected. Localhost requests and LAN agent-credential calls
+allow a missing <code>Origin</code> (so CLI tools work) while still rejecting any foreign
+<code>Origin</code>. Over WebRTC, <code>Origin</code> is verified during signaling and stripped at
+the host bridge. Combined with <code>SameSite=Lax</code>, this prevents cross-site request forgery.
+All pages also set <code>X-Frame-Options: DENY</code>.</p>
 <h2 id="local">Localhost trust rules</h2>
 <p>A request is treated as local only when all of the following hold: it did not arrive via the
 handshake server; the <code>Host</code> is <code>127.0.0.1</code>, <code>localhost</code>, or
@@ -35,25 +39,35 @@ Requests forwarded through a proxy or external DNS pointing to loopback are not 
 <p><code>unpair</code> and access to the machine key are restricted to localhost. Any paired device
 (or a local caller with the machine key) can mint a pairing code or forget a single device.</p>
 <h2 id="settings">Changing settings</h2>
-<p>Only a paired device or the host computer using its machine key can modify settings, and every
-change is logged with its source. Prompts containing hidden or bidirectional Unicode control
-characters are rejected. Triggering an update follows the same authorization rules. Forgetting a
-device also invalidates all active pairing codes so a code created by that device cannot be used to
-re-pair it. Voice API keys are accepted only over HTTPS or from localhost, never over plain HTTP on
-a LAN. Because global prompts are passed to agent CLIs on the command line (visible to other local
-processes), keep secrets out of them.</p>
+<p>Only a paired device or the host computer using its machine key can modify Settings, prompts,
+packs, and updates, and each change is logged with its source (setting your display name at
+<code>/api/multiplayer/name</code> accepts owner authentication directly on localhost as well as
+paired devices). Prompts containing hidden or bidirectional Unicode control characters are rejected.
+Forgetting a device also invalidates all active pairing codes so a code created by that device cannot
+be used to re-pair it. Voice API keys are accepted only over HTTPS or from localhost, never over
+plain HTTP on a LAN. Because Claude Code receives global prompts on the command line (visible to
+other local processes; Codex and Antigravity receive them over stdio), keep secrets out of them.</p>
 <h2 id="guests">Multiplayer guests</h2>
-<p>Guests invited to a board via <a href="multiplayer.html">guest multiplayer</a> authenticate with a
-separate guest cookie (<code>__Host-tldraw-sync-guest</code> over HTTPS) that is never mixed with
-owner device cookies. Invite links are one-time and expire after 10 minutes; admitted sessions expire
-after 4 hours.</p>
-<p>A deny-by-default guest gate restricts guests to the single board they were admitted to: owner
-routes, settings, board lists, other boards, and agent endpoints are all blocked. Guests cannot send
-messages to agents directly: they submit frozen drafts that only reach an agent when you tap
-<strong>Send to</strong> it. <strong>Remove</strong> or <strong>End the room</strong> revokes the guest token
-and closes its WebSocket connections immediately.</p>
+<p>Guests invited to a board via <a href="multiplayer.html">guest multiplayer</a> follow a
+Knock-to-Admit protocol: a 128-bit hex one-time invite code (10-minute TTL, max 2 active per board)
+leads to a 256-bit one-time knock secret, and admitting the guest issues an in-memory 256-bit guest
+token in a separate guest cookie (<code>__Host-tldraw-sync-guest</code> over HTTPS,
+<code>tldraw-sync-guest</code> over HTTP) that is never mixed with owner device cookies, never
+persisted to <code>devices.registry</code>, and expires after 4 hours (or on server restart).</p>
+<p>A deny-by-default guest gate restricts guests to the single board they were admitted to (allowing
+board sync, people chat, draft asks, and talk-while-sketching takes on that board; blocking owner
+routes, settings, board lists, other boards, living sketches, and agent endpoints). The server
+stamps <code>meta.guest</code> onto guest shapes, strips <code>meta.script</code> and
+<code>meta.sketch</code>, locks owner shapes against guest edits, and hides unapproved guest shapes
+from agents. Guests cannot message agents directly: they submit frozen drafts (bound by a SHA-256
+<code>bundle_hash</code> with verbatim shape text shown to you) that reach an agent only when you
+tap <strong>Send to</strong>, carrying <code>guest_name</code> so the agent never mistakes a guest
+for you. <strong>Remove</strong> or <strong>End the room</strong> revokes the guest token and closes
+its WebSocket connections immediately. Guest invites currently authenticate directly against the
+board server rather than through the Cloudflare handshake Worker.</p>
 <h2 id="unpair">Losing a device</h2>
-<p>Revoke an individual device in <a href="home-settings.html">Settings</a>.</p>
+<p>Revoke an individual device under <strong>Devices</strong> in
+<a href="home-settings.html">Settings</a>.</p>
 <p>Running <code>yink unpair</code> wipes all stored token digests and active pairing codes,
 and immediately drops every connected device. Re-pair the devices you still own afterward.</p>
 </div></section>

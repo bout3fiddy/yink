@@ -38,26 +38,26 @@ const overview: Diagram = {
   zones: [
     zone('Your devices', [0, 0, 204, 480], [
       card('draw', 'device', [12, 70, 180, 110], 'Draw page',
-        'Tablet or phone: the canvas, the chat, pen and voice.'),
-      card('stage', 'device', [12, 270, 180, 110], 'Stage',
-        'Local read-only view. Renders snapshots when agents ask.'),
+        'Tablet or phone: the canvas, chat, living sketches, pen and voice.'),
+      card('stage', 'device', [12, 270, 180, 122], 'Stage',
+        'Local read-only view. Renders snapshots on demand; closes after 2 min idle.'),
     ]),
     zone('Your computer', [256, 0, 484, 480], [
       card('server', 'board', [272, 70, 200, 110], 'Board server',
-        'One process. A sync room, journal and chat for each board.'),
+        'One process. Sync rooms, journals, chat, to-dos and guests; closes idle boards.'),
       card('data', 'store', [272, 355, 200, 110], 'Data folder',
-        'Snapshots, journals, chat and pictures, replaced atomically.'),
+        'Snapshots, journals, chat, pictures and videos, replaced atomically.'),
       card('host', 'board', [540, 70, 180, 110], 'Agent host',
-        'One per started agent. Requests in, steps and answers out.'),
+        'One per started agent, with optional drawer and idle notes.'),
       card('agent', 'agent', [540, 215, 180, 110], 'Your agent',
         'Your own sign-in, working in the folder you chose.'),
       card('ear', 'agent', [540, 355, 180, 110], 'Transcription',
-        'Converts speech to text: local Whisper or a hosted API.'),
+        'Shared daemon: local Whisper or hosted API, plus transcript cleanup.'),
     ]),
     zone('Elsewhere', [760, 0, 200, 480], [
-      card('handshake', 'cloud', [772, 70, 176, 110], 'Handshake server',
-        'A Cloudflare Worker: app files, pairing, and the handshake when you are away.'),
-      card('provider', 'agent', [772, 215, 176, 110], 'Model provider',
+      card('handshake', 'cloud', [772, 70, 176, 144], 'Handshake & Names',
+        'Cloudflare Workers: app files, pairing, and signaling at home and away.'),
+      card('provider', 'agent', [772, 232, 176, 110], 'Model provider',
         'Anthropic, OpenAI or Google receives what the agent reads.'),
     ]),
   ],
@@ -72,7 +72,7 @@ const overview: Diagram = {
     arrow('server', 'data', 'save', 'store', [[340, 180], [340, 355]], [340, 268]),
     arrow('host', 'ear', 'transcribe', 'agent',
       [[720, 155], [735, 155], [735, 410], [720, 410]], [737, 197]),
-    arrow('agent', 'provider', 'API', 'agent', [[720, 270], [772, 270]], [750, 257], true),
+    arrow('agent', 'provider', 'API', 'agent', [[720, 282], [772, 282]], [746, 268], true),
     arrow('server', 'handshake', 'handshake', 'cloud',
       [[372, 70], [372, 42], [860, 42], [860, 70]], [620, 42]),
   ],
@@ -87,8 +87,7 @@ const requests: Diagram = {
   zones: [
     zone('Device', [0, 0, 232, 390], [
       card('send', 'device', [12, 40, 208, 118], 'Draw and send',
-        'Words, voice, a talked sketch, a selection or pictures. Kept on the device until ' +
-          'confirmed.'),
+        'Words, voice, pen or lasso takes, selections, up to 10 pictures and a video.'),
       card('chat', 'device', [12, 250, 208, 118], 'Chat',
         'Long-polls the board and shows the agent’s status, then its answer.'),
     ]),
@@ -99,10 +98,10 @@ const requests: Diagram = {
         '@Name picks the agent. Otherwise a free one.'),
     ]),
     zone('Agent', [716, 0, 244, 390], [
-      card('listener', 'board', [730, 40, 218, 118], 'Listener',
-        'Receives one JSON frame. Speech is transcribed before it is handed on.'),
+      card('listener', 'board', [730, 40, 218, 118], 'Listener & host',
+        'Receives one JSON frame, transcribes speech, pre-hydrates takes, routes direct.'),
       card('work', 'agent', [730, 250, 218, 118], 'Agent',
-        'Marks the shapes it is on, edits the drawing, writes the answer.'),
+        'Marks shapes in hand, edits the drawing (or delegates to drawer), writes the answer.'),
     ]),
   ],
   arrows: [
@@ -128,7 +127,7 @@ const edits: Diagram = {
       card('scene', 'agent', [12, 40, 208, 110], 'whiteboard-scene',
         'Reads records, a SHA-256 hash for each, and base_sequence.'),
       card('edit', 'agent', [12, 215, 208, 110], 'whiteboard-edit',
-        'Adds, updates and deletes. A change names the hash it read.'),
+        'Adds, updates, deletes, pages, view_controls and meta.sketch.'),
     ]),
     zone('Board server', [262, 0, 440, 420], [
       card('check', 'board', [280, 215, 186, 110], 'Check',
@@ -174,15 +173,15 @@ const storage: Diagram = {
       card('rename', 'store', [492, 40, 176, 100], '2. Rename',
         'Rename it over the old file and fsync the folder.'),
       card('envelope', 'store', [276, 175, 392, 100], 'Envelope',
-        'One header line with the kind, size and checksum, then the payload. Checked on every ' +
-          'read.'),
+        'One header line with the kind, size and wyhash checksum. Checked on every read.'),
     ]),
-    zone('data/sessions/&lt;id&gt;/', [716, 0, 244, 420], [
+    zone('data/ &amp; sessions/&lt;id&gt;/', [716, 0, 244, 420], [
       card('snapshot', 'board', [730, 40, 218, 76], 'board.snapshot', 'The drawing.'),
       card('revisions', 'board', [730, 132, 218, 76], 'native.journal', 'Agent revisions.'),
-      card('events', 'board', [730, 224, 218, 76], 'events.state', 'Chat and requests.'),
+      card('events', 'board', [730, 224, 218, 76], 'events, asks, takes',
+        'Chat, archived asks, takes.'),
       card('media', 'board', [730, 316, 218, 90], 'pictures/ videos/',
-        'Named by the SHA-256 of their bytes.'),
+        'Raw bytes named by their SHA-256.'),
     ]),
   ],
   arrows: [
@@ -220,10 +219,12 @@ const access: Diagram = {
   ],
   arrows: [
     arrow('home', 'handshake', 'HTTPS', 'device',
-      [[220, 90], [290, 90], [290, 315], [354, 315]], [290, 200]),
-    arrow('away', 'handshake', 'HTTPS', 'device', [[220, 340], [354, 340]], [286, 327]),
+      [[220, 112], [258, 112], [258, 315], [354, 315]], [258, 224]),
+    arrow('home', 'board', 'WebRTC, LAN', 'device',
+      [[220, 78], [312, 78], [312, 214], [730, 214]], [480, 214], true),
+    arrow('away', 'handshake', 'HTTPS', 'device', [[220, 345], [354, 345]], [286, 332]),
     arrow('board', 'names', 'identity once', 'cloud',
-      [[839, 165], [839, 95], [576, 95]], [700, 95]),
+      [[839, 165], [839, 95], [576, 95]], [653, 95]),
     arrow('board', 'handshake', 'one outbound wss', 'cloud',
       [[839, 275], [839, 340], [576, 340]], [705, 340]),
     arrow('away', 'board', 'WebRTC, direct', 'device',
@@ -236,70 +237,81 @@ const access: Diagram = {
 const scripts: Diagram = {
   title: 'A drawing that answers back',
   sub: 'started by a touch, run with no network and no page',
-  height: 380,
+  height: 390,
   zones: [
-    zone('Board page', [0, 0, 232, 380], [
-      card('shape', 'device', [12, 140, 208, 110], 'A shape with a script',
-        'Runs only after you touch it. Changed code needs a new touch.'),
+    zone('Board page', [0, 0, 216, 390], [
+      card('shape', 'device', [12, 120, 192, 144], 'Living sketch or script',
+        'Starts on tap or drag. Living sketches scope to roles and live gathered marks; never ' +
+          'auto-run on reload.'),
     ]),
-    zone('Sandboxed frame', [292, 0, 300, 380], [
-      card('worker', 'agent', [310, 140, 264, 110], 'Worker',
-        'No network, page or storage: the frame’s policy is default-src ’none’.'),
+    zone('Sandboxed frame', [314, 0, 256, 390], [
+      card('worker', 'agent', [326, 120, 232, 144], 'Worker',
+        'No network, page or storage: iframe sandbox="allow-scripts" with default-src ’none’.'),
     ]),
-    zone('What it can do', [668, 0, 292, 380], [
-      card('screen', 'device', [684, 50, 260, 100], 'On this screen',
-        'Label, hide, show and pose shapes, move the view, play tones.'),
-      card('shared', 'board', [684, 240, 260, 100], 'The shared drawing',
-        'board.edit: rate limited and undoable.'),
+    zone('What it can do', [648, 0, 312, 390], [
+      card('screen', 'device', [662, 40, 284, 124], 'On this screen',
+        'Living sketches: paths, pose, label, tones. Legacy scripts also hide, show, grab, ' +
+          'and move view.'),
+      card('shared', 'board', [662, 222, 284, 136], 'The shared drawing',
+        'Living sketches pause for Apply move, then POST /api/sketches (hash check, undoable). ' +
+          'Legacy scripts rate-limit edits.'),
     ]),
   ],
   arrows: [
-    arrow('shape', 'worker', 'taps, drags', 'device', [[220, 195], [310, 195]], [262, 182]),
-    arrow('worker', 'screen', 'calls', 'agent',
-      [[574, 175], [630, 175], [630, 100], [684, 100]], [630, 137]),
-    arrow('worker', 'shared', 'edits', 'board',
-      [[574, 215], [630, 215], [630, 290], [684, 290]], [630, 252]),
+    arrow('shape', 'worker', 'scene, taps, drags', 'device',
+      [[204, 192], [326, 192]], [265, 178]),
+    arrow('worker', 'screen', 'local calls', 'agent',
+      [[558, 170], [610, 170], [610, 102], [662, 102]], [610, 136]),
+    arrow('worker', 'shared', 'moves / edits', 'board',
+      [[558, 212], [610, 212], [610, 290], [662, 290]], [610, 251]),
   ],
-  foot: 'A loop that never ends holds up only the worker. Stopping removes the frame and all ' +
-    'it showed.',
+  foot: 'Living sketches stop after 15 min, on tab hide, or on empty paper. Stopping destroys ' +
+    'the iframe and clears all overlays, poses and tones.',
 }
 
 const trust: Diagram = {
   title: 'Who may reach what',
   sub: 'each layer checks again',
-  height: 430,
+  height: 460,
   zones: [
-    zone('Visitors', [0, 0, 232, 430], [
-      card('stranger', 'device', [12, 40, 208, 100], 'Unpaired visitor',
+    zone('Visitors', [0, 0, 232, 460], [
+      card('stranger', 'device', [12, 38, 208, 92], 'Unpaired visitor',
         'No cookie and no pairing code. Sees no board data.'),
-      card('paired', 'device', [12, 290, 208, 100], 'Paired device',
-        'Authenticates with a unique token in an HttpOnly cookie.'),
+      card('paired', 'device', [12, 174, 208, 104], 'Paired device',
+        'Unique 256-bit token in an HttpOnly cookie. Direct WebRTC to board.'),
+      card('guest', 'device', [12, 326, 208, 104], 'Invited guest',
+        'One-time invite + Knock-to-Admit. One board only; asks wait for approval.'),
     ]),
-    zone('Cloudflare', [340, 0, 250, 430], [
-      card('handshake', 'cloud', [354, 40, 222, 120], 'Handshake server',
-        'Admits a paired cookie or a live code. Serves the app it checked. No board data.'),
-      card('names', 'cloud', [354, 290, 222, 110], 'Names',
+    zone('Cloudflare', [340, 0, 250, 460], [
+      card('handshake', 'cloud', [354, 38, 222, 120], 'Handshake server',
+        'Admits paired cookies or live codes. Serves verified app builds. No board data.'),
+      card('names', 'cloud', [354, 226, 222, 108], 'Names',
         'Holds your computer’s identity and handshake address. Never board data.'),
     ]),
-    zone('Your computer', [716, 0, 244, 430], [
-      card('server', 'board', [730, 40, 216, 120], 'Board server',
-        'Checks the device and the origin of every write, direct or not.'),
-      card('agent', 'agent', [730, 195, 216, 100], 'An agent',
-        'Reaches one board with the key made for it.'),
-      card('keys', 'store', [730, 325, 216, 90], 'Secrets',
-        'Keys and tokens’ digests, readable by you alone.'),
+    zone('Your computer', [716, 0, 244, 460], [
+      card('server', 'board', [730, 38, 216, 126], 'Board server',
+        'Checks device/guest cookies, origin, and board-scoped guest gate.'),
+      card('agent', 'agent', [730, 206, 216, 102], 'An agent',
+        'Reaches one board (and its to-dos) with the key made for it.'),
+      card('keys', 'store', [730, 342, 216, 92], 'Secrets',
+        'Keys and token digests (0600), readable by you alone.'),
     ]),
   ],
   arrows: [
-    arrow('handshake', 'stranger', '404', 'cloud', [[354, 100], [220, 100]], [287, 87]),
-    arrow('paired', 'handshake', 'cookie', 'device',
-      [[220, 340], [290, 340], [290, 130], [354, 130]], [290, 235]),
-    arrow('server', 'handshake', 'one outbound wss', 'cloud', [[730, 100], [576, 100]], [655, 87]),
+    arrow('handshake', 'stranger', '404', 'cloud', [[354, 84], [220, 84]], [287, 71]),
+    arrow('paired', 'handshake', 'signaling', 'device',
+      [[220, 210], [286, 210], [286, 126], [354, 126]], [286, 168]),
+    arrow('paired', 'server', 'WebRTC', 'device',
+      [[220, 254], [306, 254], [306, 184], [698, 184], [698, 150], [730, 150]], [480, 184], true),
+    arrow('guest', 'server', 'guest gate', 'device',
+      [[220, 378], [674, 378], [674, 128], [730, 128]], [460, 378], true),
+    arrow('server', 'handshake', 'one outbound wss', 'cloud', [[730, 84], [576, 84]], [653, 71]),
     arrow('server', 'names', 'identity once', 'cloud',
-      [[730, 140], [660, 140], [660, 345], [576, 345]], [660, 345]),
-    arrow('agent', 'server', 'binding', 'agent', [[838, 195], [838, 160]], [875, 178]),
+      [[730, 106], [632, 106], [632, 280], [576, 280]], [632, 232]),
+    arrow('agent', 'server', 'binding', 'agent', [[838, 206], [838, 164]], [875, 185]),
   ],
-  foot: 'The board checks every request again, including those that arrive on a direct line.',
+  foot: 'The board checks every request again, including those on a direct WebRTC line; guests ' +
+    'never reach settings, other boards or agents directly.',
 }
 
 const pairing: Diagram = {
@@ -381,39 +393,40 @@ const handshake: Diagram = {
 const agents: Diagram = {
   title: 'A binding, a listener and a program',
   sub: 'each agent holds a key for one board and nothing else',
-  height: 430,
+  height: 484,
   zones: [
-    zone('Board server', [0, 0, 270, 430], [
-      card('request', 'store', [14, 40, 242, 100], 'The request',
-        'Kept before its receipt is sent. Carries the brief and the page’s note.'),
-      card('folder', 'store', [14, 170, 242, 100], 'The board’s folder',
-        'AGENTS.md, brief.md and a note for each page.'),
-      card('members', 'board', [14, 300, 242, 110], 'Members',
+    zone('Board server', [0, 0, 250, 484], [
+      card('request', 'store', [14, 40, 222, 110], 'The request',
+        'Saved in events.state before its receipt is sent.'),
+      card('members', 'board', [14, 320, 222, 120], 'Members',
         'A key for each agent, made for one board and one member.'),
     ]),
-    zone('Agent host', [345, 0, 270, 430], [
-      card('listener', 'board', [359, 40, 242, 100], 'Listener',
-        'Keeps a connection open to the board, transcribes speech, passes on one request.'),
-      card('progress', 'agent', [359, 160, 242, 110], 'Progress',
-        'Reports the selected agent’s steps and wakes it when a message arrives.'),
-      card('ask', 'board', [359, 278, 242, 80], 'Allow or Deny',
-        'Shown on the board when a step needs it.'),
+    zone('Agent host', [310, 0, 310, 484], [
+      card('listener', 'board', [324, 40, 282, 92], 'Listener & folder',
+        'Transcribes speech, pre-hydrates takes, refreshes brief.md and AGENTS.md.'),
+      card('progress', 'agent', [324, 146, 282, 92], 'Direct delivery',
+        'Sends every message to the agent, reports steps, and wakes it on arrival.'),
+      card('drawer', 'agent', [324, 252, 282, 92], 'Drawer & idle notes',
+        'Optional drawer for delegated work (+ spares) and notes model while idle.'),
+      card('ask', 'board', [324, 358, 282, 86], 'Allow or Deny',
+        'Shown on the board when a step needs approval.'),
     ]),
-    zone('Agent program', [690, 0, 270, 430], [
-      card('program', 'agent', [704, 40, 242, 110], 'Claude, Codex or Antigravity',
-        'Your own sign-in, working in the board’s folder.'),
-      card('cli', 'agent', [704, 300, 242, 110], 'The CLI',
+    zone('Agent program', [680, 0, 280, 484], [
+      card('program', 'agent', [694, 40, 252, 110], 'Claude, Codex or Antigravity',
+        'Your own sign-in, working in the board’s folder or linked code.'),
+      card('cli', 'agent', [694, 320, 252, 120], 'The CLI',
         'The same commands any agent uses. Each call carries its key.'),
     ]),
   ],
   arrows: [
-    arrow('request', 'listener', 'request', 'board', [[256, 90], [359, 90]], [307, 77]),
-    arrow('listener', 'program', 'turn', 'board', [[601, 90], [704, 90]], [652, 77]),
-    arrow('program', 'cli', 'runs', 'agent', [[825, 150], [825, 300]], [855, 225]),
-    arrow('cli', 'members', 'key', 'agent', [[704, 385], [256, 385]], [480, 372]),
+    arrow('request', 'listener', 'request', 'board', [[236, 86], [324, 86]], [280, 73]),
+    arrow('listener', 'program', 'turn', 'board', [[606, 86], [694, 86]], [650, 73]),
+    arrow('program', 'cli', 'runs', 'agent', [[820, 150], [820, 320]], [850, 235]),
+    arrow('cli', 'members', 'key', 'agent',
+      [[820, 440], [820, 466], [125, 466], [125, 440]], [460, 466]),
   ],
-  foot: 'Revoke or replace a member → its key stops working at once. A stopped listener is ' +
-    'started again; only End, a deleted board or deleted data ends an agent.',
+  foot: 'Revoke or replace a member → its key stops working at once. Idle agents hibernate ' +
+    '(yellow moon) after 30 min and retire after 48 hours; End or board deletion ends one at once.',
 }
 
 export const diagrams: Record<string, Diagram> = {

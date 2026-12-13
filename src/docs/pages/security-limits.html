@@ -6,18 +6,20 @@ tested against adversarial inputs.</p>
 <section class="part"><div>
 <h2 id="limits">Limits</h2>
 <dl class="rows">
-<div><dt>Boards</dt><dd>64 boards, 32 projects (nested up to 4 levels deep), 16 connections per board, 1,024 connections total.</dd></div>
+<div><dt>Boards</dt><dd>64 boards, 32 projects (nested up to 4 levels deep), 40 pages per board, 16 connections per board, 1,024 connections total.</dd></div>
 <div><dt>HTTP requests</dt><dd>2,048 concurrent requests (returns 503 above that). Request bodies over 32 MiB are rejected up front, except video uploads.</dd></div>
-<div><dt>Pictures</dt><dd>8 MiB max file size, 8,192 px max dimension, 64 per page, and 1,024 pictures / 512 MiB per board. Exceeding the per-page cap returns <code>page_pictures_full</code>.</dd></div>
-<div><dt>Voice</dt><dd>768 KB and 120 s max; container format validated by magic bytes.</dd></div>
+<div><dt>Pictures</dt><dd>8 MiB max file size, 8,192 px max dimension, 32 megapixels max, 64 per page (<code>page_pictures_full</code>), and 1,024 pictures / 512 MiB per board.</dd></div>
+<div><dt>Voice &amp; takes</dt><dd>Voice messages up to 768 KiB and 120 s (magic-byte validated). Talk-while-sketching takes up to 30 min, 20 s and 64 shapes per phrase, 600 phrases, 512 KiB per take, 8 kept per board, 4 held per send, 2 MiB audio backlog.</dd></div>
 <div><dt>Video</dt><dd>512 MiB per file, 2 GiB per board, 4 concurrent uploads max; file type validated by magic bytes.</dd></div>
-<div><dt>Agent edits</dt><dd>1 MiB payload, 800 shapes, 2,000 characters of text per edit.</dd></div>
-<div><dt>Sync</dt><dd>16 MiB max message, 256 KiB max record, 8,192 shapes per canvas.</dd></div>
-<div><dt>Handshake server</dt><dd>64 concurrent streams, 16 KiB header block, 64 headers, 16 MiB max message (same bounds apply on direct connections).</dd></div>
-<div><dt>Direct connections</dt><dd>Up to 64 concurrent direct connections across paired devices, 16 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, multicast, or unspecified addresses are rejected.</dd></div>
-<div><dt>Live follow</dt><dd>256 KiB max state, 32 KiB max update body, 8 synced drafts (24 KiB text each).</dd></div>
+<div><dt>Agent edits</dt><dd>1 MiB payload, 800 operations, 256 KiB max record; 1 write at a time per board (16 queued); <code>whiteboard-show</code> up to 2,000 lines / 252 KiB per block from a 4 MiB file.</dd></div>
+<div><dt>Sync</dt><dd>16 MiB max message, 256 KiB max record, 20,000 room records (and 20,000 tombstones).</dd></div>
+<div><dt>Living sketches</dt><dd>48 KiB source, 128 bound and gathered shapes, 8 <code>gather</code> roles, 512 guarded input records, 64 local paths / 4,096 path points, 32 KiB confirm body, 15-minute run limit.</dd></div>
+<div><dt>Handshake &amp; rates</dt><dd>64 concurrent streams per client (128 host-side across dual channels), 16 KiB header block, 64 headers, 16 MiB max message. Names Worker: 10 claims/hour per IPv4 or IPv6 <code>/64</code> (1 KiB body); app build fetches: 20/min; router port mappings: 12/min, 64 max open, 2-minute lease.</dd></div>
+<div><dt>Direct connections</dt><dd>Up to 64 concurrent direct connections across paired devices, 16 connections per device (one per open tab). Handshakes time out after 20 s; silent connections close after 35 s. Frames are chunked to 16 KiB. Offers listing loopback, link-local, IPv4-mapped IPv6, multicast, or unspecified addresses (&gt;32 candidates or &gt;16 KiB SDP) are rejected.</dd></div>
+<div><dt>Live follow</dt><dd>256 KiB max state, 32 KiB max update body, 8 synced drafts (24,576 characters each).</dd></div>
 <div><dt>To dos</dt><dd>512 items max, 512 KiB max state; agent suggestions capped at 1 per turn, 2 per board, and 6 across Home (7-day expiry, 30-day skip cool-off); agent adds capped at 2 per turn.</dd></div>
-<div><dt>Multiplayer guests</dt><dd>10-minute one-time invite TTL, 4-hour guest session TTL, 500 guest shapes, 200 people-chat messages (4,000 chars each), 24 drafts (64 shapes each).</dd></div>
+<div><dt>Packs</dt><dd>64 packs per catalog, 8 per board, 8,000-character <code>PACK.md</code>, 10,000 files per pack, symlinks rejected.</dd></div>
+<div><dt>Multiplayer guests</dt><dd>10-minute one-time invite TTL (max 2 active per board), 8 waiting knocks per board, 8 active guests total, 4-hour guest session TTL, 500 guest shapes, 200 people-chat messages (4,000 chars each), 24 drafts (64 shapes each).</dd></div>
 </dl>
 <h2 id="tests">Testing</h2>
 <dl class="rows">

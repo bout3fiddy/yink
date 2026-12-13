@@ -1,28 +1,49 @@
 <section class="part"><div>
 <h1>Several agents</h1>
-<p class="lede">A single board can host multiple agents at once, such as one that builds and another
-that tests. Each gets its own badge, chat thread, and pinned comments while sharing the same
-canvas.</p>
-<p>Messages go to whichever agent’s thread is currently open, or to a specific agent mentioned with
-<code>@Name</code>. Agents can also message each other on the same board or across boards in the
-same project; agent-to-agent exchanges stay separate from your own requests.</p>
+<p class="lede">A single board can host multiple agents at once, mixing Claude, ChatGPT, and
+Antigravity freely. Each wears one consistent creature disc across chat, canvas, and Home, with its
+own thread while sharing the same canvas.</p>
+<p>Messages go to whichever agent’s thread is currently open, or to a specific agent addressed with
+<code>@Name</code> at the start of a message (typing <code>@</code> opens an autocomplete picker).
+Agents can also message each other on the same board or across boards in the same project using
+<a href="cli-whiteboard-ask.html"><code>whiteboard-ask</code></a> (up to 3 hops deep);
+agent-to-agent exchanges stay separate from your own requests.</p>
 <clip name="stories/crew" size="1560x1084">Tester asks Builder whether a new link can be sent more than once and reports back.</clip>
 <h2 id="walkthrough">Try it</h2>
 <ol>
-<li>Tap <strong>+</strong> on the board to <a href="agents.html">start a second agent</a>. Each
-agent picks a unique one-word name.</li>
+<li>Tap <strong>+</strong> in the chat header to <a href="agents.html">start a second agent</a>.
+Each agent picks a unique one-word name and keeps its creature and color everywhere on the board
+and Home.</li>
 <li>Assign separate tasks in each thread, such as “Build the sign-up flow” and “Try to break
 it”.</li>
-<li>Mention an agent with <code>@Name</code> to address it from any thread.</li>
-<li>When one agent asks another on the same board, the exchange appears in both agents’ threads
-without cluttering your own request list.</li>
+<li>Start a message with <code>@Name</code> to address another agent from any thread, or tap the
+chat header to switch threads in the <strong>Chats</strong> sheet (<strong>Here now</strong> and
+<strong>Earlier</strong>). Ended threads stay readable under <strong>Earlier</strong> and can be
+carried on by starting a new agent.</li>
+<li>Hold (or right-click) the open agent’s name in the chat header to <strong>End</strong> it (with
+confirmation). When one agent asks another on the same board, the exchange appears in both agents’
+threads without cluttering your own request list.</li>
 </ol>
+<p>Each agent disc, the Chat button, and the board list show live presence: a green dot when
+connected and awake, a yellow moon when connected but hibernating after 30 minutes idle (waking
+transparently on your next message; see <a href="architecture-agents.html#idle">Idle
+lifecycle</a>), or an open ring when disconnected. Every agent’s pinned comments stay clickable in
+its chat thread, while the canvas displays markers for the newest pinning message in that agent’s
+color. Optional drawers work across all three engines.</p>
 </div><div class="beside">
 <code-block title="One agent asks another">
 yink whiteboard-ask \
   --binding &lt;file&gt; --to Tester \
   --message "Does sign-up still pass?" \
   --idempotency-key &lt;uuidv7&gt; \
-  --wait 120
+  --wait 120 --json
+</code-block>
+<code-block title="Ask across boards in a project">
+yink whiteboard-ask \
+  --binding &lt;file&gt; --board API \
+  --to Reviewer \
+  --message "Did the schema change?" \
+  --idempotency-key &lt;uuidv7&gt; \
+  --wait 120 --json
 </code-block>
 </div></section>

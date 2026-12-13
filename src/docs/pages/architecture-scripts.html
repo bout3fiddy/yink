@@ -1,13 +1,41 @@
 <section class="part"><div>
 <h1>Board scripts</h1>
-<p class="lede">Interactive board scripts are JavaScript snippets attached to shapes and executed
-locally in a browser sandbox.</p>
+<p class="lede">Interactive drawings use three layers on the canvas: zero-JavaScript view controls,
+role-scoped living sketches, and general page-wide board scripts.</p>
 </div></section>
 <diagram name="scripts"></diagram>
 <section class="part"><div>
-<h2 id="limits">Limits</h2>
-<p>Each device remembers which script you activated and restarts it automatically after a page
-reload. Scripts cannot modify locked shapes or shapes that carry scripts.</p>
-<p><a href="cli-script-try.html"><code>script-try</code></a> runs a script directly on your
-computer outside the browser sandbox, so only run scripts you trust.</p>
+<h2 id="layers">Three layers on the canvas</h2>
+<dl class="rows">
+<div><dt>View controls</dt><dd>Declarative <code>view_controls</code> on the document and <code>meta.view</code> (<code>visible_when</code>, <code>on_tap</code>) on shapes. Projected locally through tldraw visibility with no JavaScript; mounted on draw, stage, and demo pages (never guest pages) and reset on reload.</dd></div>
+<div><dt>Living sketches</dt><dd>Role-scoped scripts in <code>meta.sketch</code> on a caption shape (enabled by default under the <code>sketches</code> feature flag; disable with <code>yink feature-off --name sketches</code>). Mounted on draw pages only (never stage, demo, or guest pages), at most one running at a time, and never persisted across reloads.</dd></div>
+<div><dt>Board scripts</dt><dd>General page-wide scripts in <code>meta.script</code> on shapes or groups. Mounted on draw, stage, and demo pages (never guest pages). On live boards, each device remembers up to 32 activated script hashes per board in <code>localStorage</code> and restarts them across reloads until stopped or edited.</dd></div>
+</dl>
+<h2 id="runtime">Shared sandbox and runtime</h2>
+<p>Both living sketches and board scripts execute inside the same hidden
+<code>&lt;iframe sandbox="allow-scripts"&gt;</code> with strict CSP spawning a Blob Web Worker
+(enabling <code>board.paths</code> for living sketches only), sharing the CSS transform/opacity
+<code>ShapePoses</code> painter and Web Audio <code>Tones</code> engine so local visual motion never
+mutates the synced tldraw store.</p>
+<h2 id="pipeline">Living sketches pipeline</h2>
+<p>When an edit writes <code>meta.sketch</code> via <code>whiteboard-edit</code>, the board server
+validates the schema, checks JavaScript syntax without executing it, rewrites
+<code>shape:new-*</code> placeholders inside <code>roles</code>, and verifies every target exists on
+the caption’s page as a non-guest shape (and unlocked when <code>writable</code> is non-empty).</p>
+<p>While a read-only living sketch with <code>gather</code> runs, the client watches document
+changes so newly finished marks whose center lands inside an area role join the role live and
+re-emit <code>scene</code>. On writable sketches, any input change stops the sketch immediately so a
+move never rests on stale state. Unlike legacy <code>meta.script</code> (whose
+<code>board.edit</code> writes directly from a draw page), a living sketch’s <code>board.edit</code>
+pauses at a local preview until the person presses <strong>Apply move</strong> outside the sandbox,
+posting <code>{id, revision, edit}</code> to <code>POST /api/sketches</code> where the server
+re-verifies every input’s SHA-256 <code>document_hash</code> (returning 409 on drift) and commits one
+journaled, undoable native revision with CAS read guards.</p>
+<h2 id="limits">Limits and local testing</h2>
+<p>Living sketches stop automatically after 15 minutes, on tab hide, or on page turn; legacy board
+scripts cannot modify locked shapes or shapes carrying scripts.
+<a href="cli-script-try.html"><code>script-try</code></a> tests both <code>meta.sketch</code>
+(including <code>gather</code> and <code>--tap &lt;role&gt;</code>) and <code>meta.script</code> on a
+virtual clock directly on your computer outside the browser sandbox, so only run local files you
+trust.</p>
 </div></section>

@@ -4,9 +4,9 @@
 <code>tldraw-sync.com</code> over HTTPS, which browsers require for microphone access and clipboard
 paste. There are no certificates per computer to issue or renew.</p>
 <dl class="rows">
-<div><dt>At home and away</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker covered by Cloudflare’s wildcard HTTPS certificate), which brokers a direct DTLS-encrypted WebRTC connection straight to your computer: over local Wi-Fi when at home, and across the internet when away. No port forwarding is required.</dd></div>
-<div><dt>Plain HTTP on LAN</dt><dd>Plain HTTP also remains available on your local network as a local fallback (and on <code>localhost</code> on the computer itself).</dd></div>
-<div><dt>Tailscale</dt><dd>On macOS, <code>yink status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key.</dd></div>
+<div><dt>At home and away</dt><dd>Your device loads the app from the handshake server (a Cloudflare Worker covered by Cloudflare’s wildcard HTTPS certificate), which brokers a direct DTLS-encrypted WebRTC connection straight to your computer: over local Wi-Fi when at home, and across the internet when away. Each connection uses two data channels so large image or video uploads never stall live strokes. No port forwarding is required.</dd></div>
+<div><dt>Plain HTTP on LAN</dt><dd>Plain HTTP also remains available on your local network as a local fallback (and on <code>localhost</code> on the computer itself). Because remote browsers treat plain HTTP as insecure, microphone recording is disabled and Settings refuses saving voice API keys over plain LAN HTTP.</dd></div>
+<div><dt>Tailscale</dt><dd>On macOS, <code>yink status</code> also prints your tailnet address. Using HTTPS over a Tailscale domain requires your own tldraw license key (set <code>TLDRAW_LICENSE_KEY</code> in the server environment or save it in <code>~/.tldraw-sync/data/tldraw_license_key</code>).</dd></div>
 </dl>
 <div class="note"><p><strong>What the handshake server sees.</strong> It serves the app’s static
 files and handles pairing and WebRTC signaling (including the DTLS certificate fingerprints used by
@@ -15,12 +15,18 @@ over an encrypted peer-to-peer WebRTC data channel directly between your browser
 Board data never passes through Cloudflare. Pairing QR codes use the handshake server URL so one
 Home Screen icon works both at home and away.</p>
 <p><strong>Your router may open a port.</strong> If your home router supports PCP, NAT-PMP, or
-UPnP and has a public address, your computer asks it to forward one UDP port while a paired device
-is connected from away, and removes it when the device disconnects. This lets devices on stricter
-networks connect. It needs no setup; set <code>YINK_WAY_IN=0</code> to turn it off.</p>
+UPnP and has a public IPv4 address matching what STUN sees, your computer asks it to forward one UDP
+port per WebRTC connection opened through the handshake address, renewing it while active and
+removing it on disconnect. This lets devices on stricter networks connect without manual setup. Add
+<code>YINK_WAY_IN=0</code> to the board server’s service environment to turn it off (any mappings left
+from before are still removed).</p>
 <p><strong>When a direct connection fails.</strong> Some restrictive networks block peer-to-peer
 WebRTC. In that case, the board displays <em>Your computer cannot be reached from this network.</em>
-along with the reason. Traffic never falls back to proxying through Cloudflare. The page retries
-automatically and whenever you return to the tab or reconnect to a network. Older servers that have
-not been updated yet continue to be proxied until upgraded.</p></div>
+along with the specific cause (opening more than 16 tabs on one device or using an unsupported
+browser shows a standalone message instead). Traffic never falls back to proxying through
+Cloudflare. The page retries automatically and whenever you return to the tab or reconnect to a
+network. Aggregate connection counts are tallied locally in <code>direct_tally.json</code> (no IP
+addresses, device IDs, or timestamps). See <a href="architecture-handshake.html">The handshake
+server</a> for full protocol details, and <a href="operations.html#troubleshooting">Run and
+troubleshoot</a> for common fixes.</p></div>
 </div></section>

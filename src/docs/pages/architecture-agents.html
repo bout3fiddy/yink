@@ -11,65 +11,85 @@ ID, and a per-board token. Every CLI command reads this file so the server can a
 caller and restrict access to that specific board.</p>
 <p>Each board maintains a versioned member roster. <code>whiteboard-revoke</code> and
 <code>whiteboard-replace</code> check the roster revision to reject stale updates and invalidate
-old keys immediately.</p>
+old keys immediately. Each agent wears one deterministic creature disc across chat, canvas, and
+Home, with live presence driven by its listener’s WebSocket connection.</p>
 <h2 id="listener">The listener</h2>
 <p>The host runs a listener process for each active agent. It holds an open connection to the board,
-receives each request as a JSON frame, transcribes voice recordings before forwarding them, and
-posts status updates as the agent works. If the listener exits unexpectedly, the host restarts it
-and the board replays any unfinished requests.</p>
+transcribes voice recordings before forwarding them, signals sleep/awake state, and posts status
+updates as the agent works. If the listener exits unexpectedly, the host restarts it and the board
+replays any unfinished requests.</p>
 <p>Stopping or restarting the listener process does not remove the agent. An agent leaves the board
-when you tap <strong>End</strong>, delete the board, remove its data, or after an extended idle
-period (see <a href="#idle">Idle lifecycle</a>).</p>
-<h2 id="context">Initial agent context</h2>
-<p>The server maintains <code>brief.md</code> containing every page’s text in reading order, active
-agents, and recent chat. The first request includes this brief, and the first request on each page
-includes that page’s note. The system prompt also embeds a CLI primer generated dynamically from
-<code>--help</code> on every startup so it never goes stale. It states the binding path once and
-caps its own text at 9,000 characters so long filesystem paths never block agent startup.</p>
+when you end it from chat, delete the board, remove its data, or after an extended idle period (see
+<a href="#idle">Idle lifecycle</a>).</p>
+<h2 id="context">Initial agent context and memory</h2>
+<p>The agent host writes and refreshes <code>brief.md</code> (capped at 8,000 characters) at join
+and after each turn, holding every page’s regions and text in reading order, active agents, and
+recent chat. The first request includes this brief, the first request on each page includes that
+page’s note (<code>pages/&lt;name&gt;.md</code>, up to 2,000 characters), and active
+<a href="packs.html">packs</a> and your Settings display name are injected up front (with dynamic
+updates when changed). The host also embeds a CLI primer generated dynamically from
+<code>whiteboard-directives</code> and <code>help.ts</code> (plus conditional living-sketch and to-do
+sections when those flags are on), stating the binding path once and capping its own text at 10,000
+characters.</p>
+<p>Board memory in <code>AGENTS.md</code> is kept lean around a 1,000-character target (with
+<code>CLAUDE.md</code> importing <code>@AGENTS.md</code>), and shared reusable drawings live in
+<code>~/tldraw-sync/parts/</code>.</p>
 <h2 id="map">Board map</h2>
-<p>Shapes whose bounding boxes fall within 80 units of each other (and chains of them) are grouped
-into a <em>region</em>. The server computes regions directly from shape records without taking a
-screenshot or sending the full scene, widening the grouping gap if a page has more than 12 regions.
-<code>brief.md</code> lists each region’s bounding box and text.</p>
-<p><a href="cli-whiteboard-map.html"><code>whiteboard-map</code></a> returns the live region map,
-and <code>--find</code> locates shapes matching a search term with their page, box, and region.
-Agents then call <a href="cli-whiteboard-scene.html"><code>whiteboard-scene --area</code></a> to
-read only the records and hashes needed for a targeted edit. To add new content without overlapping
-existing drawings, agents place shapes outside all reported regions.</p>
+<p>Shapes whose bounding boxes fall within 80 units of each other (and chains of them; arrows and
+lines attach to their nearest region without merging regions) are grouped into a <em>region</em>.
+The CLI (<a href="cli-whiteboard-map.html"><code>whiteboard-map</code></a>) and agent host compute
+regions client-side from fetched scene records (widening the gap by 1.5× up to 8 times if a page
+has more than 12 regions), so agents see a compact layout map without reading the full scene or
+taking a screenshot. <code>--find</code> locates matching shapes with their page, box, and region,
+and agents then call <a href="cli-whiteboard-scene.html"><code>whiteboard-scene --area</code></a>
+for targeted edits.</p>
 <h2 id="desk">Direct delivery</h2>
-<p>The host sends each request to the selected agent. If the agent is busy, a follow-up from
-the same person steers its current turn. If the agent is asleep, the host resumes its session
-and delivers the request. The host reports progress from the agent’s own steps.</p>
-<p>The host no longer starts a desk or keeps a separate record for it. During idle time, an
-optional <a href="agents-toml.html">notes model</a> can maintain the board’s notes independently.</p>
+<p>The host sends each request directly to the selected agent. If the agent is busy, a follow-up
+from the same person steers its current turn (Antigravity queues it until the current turn ends). If
+the agent is asleep, the host resumes its saved session and delivers the request. Progress in chat
+comes from the agent’s own steps.</p>
+<p>The host no longer starts a front desk or writes a separate desk log. During idle time, an
+optional <a href="agents-toml.html"><code>notes</code> model</a> maintains the board’s notes
+independently: Claude updates <code>pages/</code> notes when page text changes, and Claude and Codex
+shorten <code>AGENTS.md</code> when it passes 1,000 characters (backing up to
+<code>AGENTS.before-tidy.md</code>), sharing a cap of 20 idle jobs per hour.</p>
 <h2 id="models">Model selection</h2>
-<p>Claude Code reports models and levels during initialization. Codex reports them through
-<code>model/list</code>. With Thinking enabled, the server checks the chosen level against the
-model’s offer before launching. The host passes it to Claude Code as <code>--effort</code> or
-to Codex with each turn. Default sends no override.</p>
+<p>Claude Code reports models (including Haiku when available) and supported thinking levels during
+initialization; Codex reports them through <code>model/list</code>. Available models refresh hourly
+and immediately when <code>agents.toml</code> or Claude Code / Codex settings files change. With
+Thinking enabled (<code>yink feature-on --name thinking</code>), the server validates the chosen
+level against the model’s live offer before launching, and the host passes it to Claude Code via
+<code>--effort</code> or to Codex with each turn. <strong>Default</strong> sends no override.</p>
 <h2 id="drawer">The drawer</h2>
-<p>When <code>drawer</code> is configured, the agent can hand off a drawing through
-<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a>. The drawer works in the
-board’s folder and inherits the agent’s permission mode. By default the command returns at
-once, and the drawer reports the result on the board. If the drawing needs more work, the host
-hands it back to the agent. With <code>--wait</code>, the command returns the result directly.</p>
-<p>If the drawer is busy, another delegated drawing can use a temporary spare. The host allows
-up to two spares at once, each for up to three minutes.</p>
+<p>When <code>drawer</code> is configured in <a href="agents-toml.html">agents.toml</a> (supported
+across Claude Code, Codex, and Antigravity; <code>yink install</code> writes
+<code>drawer = "sonnet"</code> for Claude by default), the agent can delegate large, straightforward
+drawings or self-contained visual edits through
+<a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a> over an authenticated loopback
+port. The drawer works in the board’s folder and inherits the agent’s permission mode (Claude
+drawers are additionally restricted to basic shell and file tools with no MCP servers). By default
+the command returns at once and the drawer reports the result on the board, handing back anything it
+cannot handle; with <code>--wait</code>, the command returns the result directly. If the kept drawer
+is busy, another delegated drawing spawns a temporary spare drawer (up to two concurrently, capped
+at three minutes each).</p>
 <h2 id="idle">Idle lifecycle</h2>
-<p>Idle agents free memory automatically in the background without changing how they appear on the
-board:</p>
+<p>Idle agents free memory automatically in the background and show a yellow moon while hibernating:</p>
 <dl class="rows">
-<div><dt>Helper shedding</dt><dd>The speech transcriber starts on the first voice recording and exits after 5 minutes idle. The drawer starts on demand and exits after 10 minutes idle.</dd></div>
-<div><dt>Thinker hibernation</dt><dd>After 30 minutes idle, a thinker that supports session resume (Claude Code via <code>--resume</code>, Codex via thread resume, Antigravity via <code>--conversation</code>) shuts down its engine process while its listener stays connected. When the next message arrives, the host resumes the saved session transparently.</dd></div>
+<div><dt>Helper shedding</dt><dd>Each listener’s transcriber client exits after 5 minutes idle while the shared <code>tools/hear.py --ear</code> daemon stays warm for 30 minutes (clearing its 1 GiB MLX GPU cache after 10 seconds quiet). The drawer starts on demand and exits after 10 minutes idle.</dd></div>
+<div><dt>Thinker hibernation</dt><dd>After 30 minutes idle, a thinker that supports session resume (Claude Code via <code>--resume</code>, Codex via thread resume, Antigravity via <code>--conversation</code>) shuts down its engine process while its listener stays connected, signalling sleep so the board shows a yellow moon on the agent’s disc and board list. When the next message arrives, the host wakes and resumes the saved session transparently.</dd></div>
+<div><dt>Code handoff</dt><dd>When a hibernating host detects newer code on disk than the commit it started on, it spawns a replacement host with <code>--adopt</code> and <code>--resume</code> to take over the binding, name, and saved session seamlessly (60-second confirmation timeout) without leaving the board.</dd></div>
 <div><dt>Safe retirement</dt><dd>After 48 hours idle, an agent leaves the board cleanly.</dd></div>
 <div><dt>Active-work guards</dt><dd>An agent never hibernates or retires while a device has its board open, while it has queued or active requests or an unanswered question, or while it has live background child processes (builds, dev servers, or watchers started after the 30-second boot grace; internal helpers such as MCP servers, git’s <code>fsmonitor--daemon</code>, <code>codex-code-mode-host</code>, and <code>node_repl</code> are ignored).</dd></div>
 <div><dt>Recency floors</dt><dd>Across all boards, the 3 most recently active agents stay warm (never hibernated) and the 5 most recently active are kept (never retired). An unread reply keeps an agent warm for 2 hours and blocks retirement for 7 days.</dd></div>
-<div><dt>Orphan reaping</dt><dd>If the board server stays unreachable for 5 minutes, orphaned listener processes exit on their own.</dd></div>
+<div><dt>Orphan reaping</dt><dd>If the board server stays unreachable for 5 minutes (or its data directory is removed), listener processes exit on their own.</dd></div>
 </dl>
 <h2 id="programs">Three providers, one host</h2>
-<p>Claude Code is driven via its <code>stream-json</code> interface, Codex via
-<code>codex app-server</code>, and Antigravity via an adapter that translates its events to
-Claude Code’s format, queuing mid-turn messages and Stop restarts so replies stay aligned with
-requests. The host handles all three identically: requests in, progress updates (including mid-turn
-messages recorded via <code>--said</code>) and final replies out.</p>
+<p>Claude Code is driven directly via its <code>stream-json</code> interface, while Codex
+(<code>CodexBridge</code> over <code>codex app-server</code> JSON-RPC, also terminating spawned
+shell commands on Stop) and Antigravity (<code>AgyBridge</code> over <code>agy</code>
+<code>stream-json</code>, queuing mid-turn messages and Stop restarts) translate in-process into
+the same event stream so one <code>HostCore</code> drives all three. The server discovers available
+models dynamically per CLI (cached hourly and invalidated immediately when <code>agents.toml</code>
+or Claude Code / Codex settings files change) and bounds host memory by skipping engine stdout lines
+over 256 KiB.</p>
 </div></section>

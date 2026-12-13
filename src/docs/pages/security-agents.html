@@ -8,39 +8,49 @@ which board it can access.</p>
 <section class="part"><div>
 <h2 id="key">Agent binding keys</h2>
 <p>A binding file stores <code>{session, owner, token, generation}</code>, is readable only by your
-user, is capped at 4 KiB, and must live in directories not writable by other users. The token is an
-HMAC derived from your computer’s machine key, the board ID, and the member ID, so it cannot be
-reused on another board. Tokens are verified in constant time, grant access only to
-<code>/api/whiteboard/*</code>, and stop working immediately when the member is revoked or
-replaced.</p>
+user (<code>0600</code>), is capped at 4 KiB, and must live in directories not writable by other
+users. The token is an HMAC derived from your computer’s machine key, the board ID, and the member
+ID, so it cannot be reused on another board. Tokens are verified in constant time, grant access only
+to <code>/api/whiteboard/*</code> (and localhost <code>POST /api/todos</code> for
+<code>todo-suggest</code> and <code>todo-add --requested-by</code>), and stop working immediately
+when the member is revoked or replaced.</p>
 <h2 id="modes">Permission modes</h2>
 <dl class="rows">
 <div><dt><code>ask</code></dt><dd>Prompts for <strong>Allow</strong> or <strong>Deny</strong> on the board before any action that requires approval. This is the default.</dd></div>
 <div><dt><code>auto</code></dt><dd>Lets the agent’s built-in safety reviewer approve safe actions automatically and prompts on the board for everything else.</dd></div>
-<div><dt><code>never-ask</code></dt><dd>Runs with no approval prompts: Claude launches with <code>--dangerously-skip-permissions</code>, and Codex runs without sandbox or approvals.</dd></div>
+<div><dt><code>never-ask</code></dt><dd>Runs with no approval prompts: Claude Code and Antigravity launch with <code>--dangerously-skip-permissions</code>, and Codex runs without sandbox or approvals.</dd></div>
 </dl>
 <p>Headless Antigravity cannot display interactive prompts, so under <code>ask</code> it rejects
 actions that would require approval. Any paired device can respond to Allow/Deny prompts, so only
 pair devices you trust to approve actions on your computer.</p>
 <h2 id="drawer">The drawer</h2>
-<p>The agent can delegate drawings. The drawer starts in the board’s folder and inherits the
-agent’s permission mode. For Claude Code, the host limits tools to Bash, Read, Write, Edit, Glob
-and Grep, and disables MCP servers. The shell can still run commands with the agent’s permissions.</p>
+<p>Agents can delegate drawings to an optional drawer on Claude Code, Codex, or Antigravity. The
+drawer starts in the board’s folder, inherits the main agent’s permission mode, and communicates
+with the board through the host. On Claude Code, the host limits tools to Bash, Read, Write, Edit,
+Glob, and Grep and disables MCP servers (<code>--strict-mcp-config</code>); Codex and Antigravity
+drawers run their configured drawer model without a separate tool allowlist, and the shell can still
+run commands with the agent’s permissions. Temporary spare drawers exit once their drawing finishes
+(capped at two concurrent spares, three minutes each).</p>
 <h2 id="desk">Background notes and older desk records</h2>
 <p>The host no longer starts a second chat agent or writes desk records. Existing files in
-<code>desk/</code> can contain past messages, commands and output. Updating leaves those files
-in place.</p>
-<p>A configured <code>notes</code> model can receive page text and earlier notes for Claude,
-or board memory for shortening with Claude or Codex. The host checks and writes the result.
-An older <code>desk</code> setting still enables this background work. Remove both settings
+<code>desk/</code> can contain past messages, commands, and output; updating leaves those files in
+place.</p>
+<p>A configured <code>notes</code> model can receive page text and earlier notes for Claude, or
+board memory for shortening with Claude or Codex (run without tools; the host checks and writes the
+result). An older <code>desk</code> setting still enables this background work; remove both settings
 to turn it off.</p>
-<h2 id="folder">Working directory</h2>
+<h2 id="folder">Working directory, code blocks and packs</h2>
 <p>Agents start in the board’s folder or its linked project directory. Yink does not enforce
 filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission
-mode you configure.</p>
+mode you configure. <code>whiteboard-show</code> refuses files that look like secrets
+(<code>.env*</code>, <code>*.binding</code>, <code>*.key</code>, <code>*.pem</code>, SSH private
+keys, and anything under <code>.ssh</code>, <code>.aws</code>, or <code>.gnupg</code>, checked after
+resolving symlinks). Downloading a <a href="packs.html">pack</a> never executes code, but helper
+scripts inside an enabled pack run with the agent’s permissions, so only enable packs you trust.</p>
 <h2 id="env">Environment</h2>
-<p>The host launches each agent with its own process environment plus the board name. Keep secrets
-you do not want exposed to agents out of that user account’s environment.</p>
+<p>The host launches each agent with its own process environment plus the board ID
+(<code>YINK_BOARD</code> / <code>TLDRAW_SYNC_BOARD</code>). Keep secrets you do not want exposed to
+agents out of that user account’s environment.</p>
 <h2 id="leaves">Model providers</h2>
 <p>Board content and local files read by an agent are sent to Anthropic, OpenAI, or Google by the
 agent CLI itself. Yink does not call any model APIs directly.</p>

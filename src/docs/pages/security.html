@@ -3,28 +3,28 @@
 <p class="lede">How your boards are protected, where the security boundaries are, and what to know
 before relying on Yink.</p>
 <p>Yink runs locally on your computer. Each remote device must be paired, each agent receives
-a key scoped to a single board, and all external network traffic is documented in
-<a href="security-data.html">Your data</a>.</p>
+a key scoped to a single board, invited guests stay inside a board-scoped gate, and all external
+network traffic is documented in <a href="security-data.html">Your data</a>.</p>
 </div></section>
 <diagram name="trust"></diagram>
 <section class="part"><div>
 <h2 id="layers">Defense layers</h2>
 <dl class="rows">
 <div><dt>Handshake server</dt><dd>Allows only requests with a valid paired cookie or live pairing code; all other requests receive an identical 404. Handles no board data. <a href="security-handshake.html">The handshake server</a></dd></div>
-<div><dt>Board server</dt><dd>Verifies the device token and checks the <code>Origin</code> header on every write and WebSocket upgrade, whether local or over WebRTC. <a href="security-devices.html">Devices</a></dd></div>
+<div><dt>Board server</dt><dd>Verifies the device token and enforces <code>Origin</code> checks on browser writes and WebSocket upgrades (localhost and LAN agent-credential calls allow a missing <code>Origin</code> and reject foreign ones; WebRTC streams check <code>Origin</code> at signaling and strip it on the bridge). <a href="security-devices.html">Devices</a></dd></div>
+<div><dt>Guest gate</dt><dd>A deny-by-default boundary restricts invited guests to one board, locks owner shapes, strips scripts and sketches, and freezes guest asks until you approve them. <a href="security-devices.html#guests">Multiplayer guests</a></dd></div>
 <div><dt>Per-agent keys</dt><dd>Each agent binding is scoped to one board and one member, and can be revoked immediately. <a href="security-agents.html">Agents</a></dd></div>
-<div><dt>Script sandbox</dt><dd>Interactive board scripts run inside a sandboxed iframe with no network, storage, or DOM access. <a href="security-scripts.html">Scripts</a></dd></div>
+<div><dt>Script and sketch sandbox</dt><dd>Living sketches and board scripts run inside a sandboxed iframe with no network, storage, or DOM access; living sketch shared moves also require your confirmation outside the sandbox and server-side input-hash verification. <a href="security-scripts.html">Scripts</a></dd></div>
 </dl>
 <h2 id="know">What to know</h2>
 <ul>
 <li><strong>Paired devices have full access.</strong> Any paired device can view and edit boards,
-start or stop agents, and approve agent actions. Revoke individual devices in Settings, or revoke
-all devices with <code>yink unpair</code>.</li>
-<li><strong>Remaining trust in the handshake server.</strong> Away from home, board data travels
-directly between your browser and your computer over encrypted WebRTC, bypassing Cloudflare.
-However, the handshake server still serves the frontend code and relays WebRTC signaling (including
-DTLS certificate fingerprints), so a compromised handshake server could interfere with those
-steps.</li>
+start or stop agents, change Settings, and approve agent actions. Revoke individual devices in
+Settings, or revoke all devices with <code>yink unpair</code>.</li>
+<li><strong>Remaining trust in the handshake server.</strong> Board data travels directly between
+your browser and your computer over encrypted WebRTC, bypassing Cloudflare. However, the handshake
+server still serves the frontend code and relays WebRTC signaling (including DTLS certificate
+fingerprints), so a compromised handshake server could interfere with those steps.</li>
 <li><strong>Local plain HTTP.</strong> On your local network, the server accepts plain HTTP as a
 local fallback; use your handshake server’s HTTPS address whenever local network security or
 microphone access matters.</li>
@@ -34,10 +34,11 @@ without approval prompts and can do anything your OS user account can do.</li>
 agent are sent to its model provider (Anthropic, OpenAI, or Google), and agents inherit the host’s
 environment variables.</li>
 <li><strong><code>script-try</code> is not sandboxed.</strong> Running <code>script-try</code>
-executes a local file directly on your computer without browser sandboxing.</li>
+executes a local board-script or living-sketch file directly on your computer without browser
+sandboxing.</li>
 </ul>
 <h2 id="not">Scope</h2>
-<p>Yink is designed for a single user’s own devices and agents. It does not provide
-multi-tenant isolation between untrusted users, nor does it defend against a compromised host
-machine.</p>
+<p>Yink is designed for a single user’s own devices and agents, plus invited guests on a single
+board behind the <a href="security-devices.html#guests">guest gate</a>. It is not a multi-tenant
+hosted service for untrusted users, nor does it defend against a compromised host machine.</p>
 </div></section>

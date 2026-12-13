@@ -24,11 +24,15 @@ never falls back to proxying through Cloudflare when a direct connection fails.<
 registered by your computer, or an active pairing code (limited to loading the page or completing
 pairing). All other requests return an identical 404 with no failure-count leakage.</p>
 <p>Writes and WebSocket upgrades require the handshake server’s own <code>Origin</code>; cross-site
-requests other than top-level page navigations are rejected.</p>
+and same-site non-navigation subresource requests are rejected at the edge with 404 before waking
+any Durable Object.</p>
 <h2 id="serves">App integrity</h2>
 <p>Frontend assets are served from the handshake server’s own verified copy of the published
-release matching your computer’s advertised app ID, never proxied from your computer. This prevents
-an individual host from serving arbitrary HTML or JavaScript under <code>tldraw-sync.com</code>.</p>
+release matching your computer’s advertised app ID (never proxied from your computer). The Worker
+verifies the exact SHA-256 <code>app_id</code> on fetch and on every KV read, caches verified
+bundles for 90 days (rate-limited to 20 fetches/minute), and returns 503 for unpublished builds.
+This prevents an individual host from serving arbitrary HTML or JavaScript under
+<code>tldraw-sync.com</code>.</p>
 <h2 id="passes">Route and response hardening</h2>
 <p>For updated servers using direct WebRTC, the handshake server returns 404 for all board data
 routes and only forwards the narrow set of pairing and signaling endpoints listed on
@@ -38,38 +42,43 @@ data, responses are restricted to an allowlist of safe MIME types with a single
 <code>Content-Security-Policy: default-src 'none'; sandbox</code>; redirects, SVG, and HTML are
 blocked. The Worker constructs the device cookie itself (retaining only the cookie name, 64-hex-char
 value, and hardened flags) so the host cannot inject a custom domain or <code>SameSite=None</code>.
-Every response sets HSTS, blocks framing, and enforces
-<code>Cross-Origin-Resource-Policy: same-origin</code>.</p>
+App, pairing, and forwarded responses set HSTS, block framing (<code>X-Frame-Options: DENY</code>),
+and enforce <code>Cross-Origin-Resource-Policy: same-origin</code> (bare 404/503 refusal responses
+return plain text with <code>Cache-Control: no-store</code>).</p>
 <h2 id="probes">ICE candidate filtering</h2>
 <p>During WebRTC setup, your computer probes the candidate addresses offered by the browser. To
 prevent SSRF-style probing, offers containing loopback (<code>127.x</code>, <code>::1</code>),
-link-local (<code>169.254.x</code>, <code>fe80:</code>), multicast, or unspecified
-(<code>0.0.0.0</code>) addresses are rejected outright, as is any host name other than the
-<code>.local</code> name a browser gives for itself, and any offer of more than one connection. Private LAN addresses remain allowed so
-devices on the same network can connect directly. Videos transferred over a direct connection are
-streamed incrementally rather than buffered whole in memory.</p>
+link-local (<code>169.254.x</code>, <code>fe80:</code>), IPv4-mapped IPv6 (<code>::ffff:*</code>),
+multicast, or unspecified (<code>0.0.0.0</code>) addresses are rejected outright, as is any host
+name other than the <code>.local</code> name a browser gives for itself, any offer of more than one
+connection, offers with more than 32 candidates, and offers larger than 16 KiB SDP. Private LAN
+addresses remain allowed so devices on the same network can connect directly. Videos transferred
+over a direct connection are streamed incrementally rather than buffered whole in memory.</p>
 <h2 id="router">The port on your router</h2>
-<p>While a paired device is connected from away, your computer may hold one UDP port open on your
-home router (<a href="architecture-handshake.html#router">router port mapping</a>). What listens
-behind it is that one connection’s WebRTC socket. It answers only ICE checks that name the
-connection and carry a valid <code>MESSAGE-INTEGRITY</code> under its password, which only the
+<p>While a paired device is connected through the handshake address, your computer may hold one UDP
+port open on your home router (<a href="architecture-handshake.html#router">router port mapping</a>).
+What listens behind it is that one connection’s WebRTC socket. It answers only ICE checks that name
+the connection and carry a valid <code>MESSAGE-INTEGRITY</code> under its password, which only the
 paired device was sent; anything else is dropped without a reply, so the port cannot be used to
 probe your computer or to reflect traffic at someone else. After that it speaks DTLS only with the
 peer whose certificate fingerprint was exchanged at signaling. Nothing of the board is served on
 it, and it closes with the connection.</p>
-<p>The router is whatever your computer’s default route points to. Only that address is asked and
-heard: a UPnP description or control URL on any other host is refused, redirects are not followed,
-and answers are bounded in size. A mapping is used only when the router’s public address is the
-one a STUN server saw your computer at, and it only adds a place to call: it never replaces or
-removes one. A router, or something on your home network pretending to be it, can at worst make a
-connection fail to gain this extra place. It cannot weaken the encryption between the two ends.</p>
+<p>The router is whatever non-public IPv4 default gateway your computer points to. Only that address
+is asked and heard: UPnP is skipped if <code>http_proxy</code> or <code>HTTP_PROXY</code> is set,
+any UPnP description or control URL on another host is refused (with query, hash, and credentials
+stripped), redirects are not followed, and answers are capped at 512 KiB. Mappings request a 120 s
+lease (capped at 64 open mappings, with a 24-hour UPnP cleanup retry window verified by router MAC
+address before issuing removals). A mapping is used only when the router’s public address matches
+what STUN saw, and it only adds a candidate: a router or LAN attacker can at worst prevent that
+extra candidate, never weaken DTLS encryption.</p>
 <p>A paired device can make your computer request at most 12 mappings a minute, a budget all
 devices share: one that asks over and over can leave the others to connect without a mapping for
 that minute, as they would with no router help at all.</p>
 <h2 id="names">Computer identity and handshake addresses</h2>
-<p>The names Worker issues a computer identity and a one-time secret on claim (rate-limited to 10
-claims per IP per hour, 1 KiB max body), and maps that identity to a random 26-character handshake
-address under <code>tldraw-sync.com</code> served behind Cloudflare’s wildcard TLS certificate.
-Your computer generates no TLS certificates of its own; WebRTC connections authenticate each other
-using ephemeral DTLS certificate fingerprints exchanged during signaling.</p>
+<p>The names Worker issues a 12-character computer identity and a 256-bit one-time secret on claim
+(rate-limited to 10 claims per IPv4 address or IPv6 <code>/64</code> per hour, 1 KiB max body), and
+maps that identity to a random 26-character (130-bit) handshake address under
+<code>tldraw-sync.com</code> served behind Cloudflare’s wildcard TLS certificate. Your computer
+generates no TLS certificates of its own; WebRTC connections authenticate each other using
+ephemeral DTLS certificate fingerprints exchanged during signaling.</p>
 </div></section>

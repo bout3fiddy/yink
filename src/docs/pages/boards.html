@@ -1,30 +1,48 @@
 <section class="part"><div>
 <h1>Boards, projects and pages</h1>
-<p class="lede">Each board has its own canvas, chat history, and agents. Projects organize boards and
-can be nested. A board supports up to 40 named pages, and each connected device can view a different
-page independently.</p>
-<p>The board list indicates which boards have an active agent listening. To invite someone else onto
-one board without sharing the rest of your workspace, see
-<a href="multiplayer.html">Guest multiplayer</a>.</p>
+<p class="lede">Each board has its own canvas, chat history, and agents. Organize up to 64 boards
+into up to 32 projects (nested up to four levels deep), with up to 40 named pages per board.</p>
+<p>The board list shows each board’s live agent state: a green dot when an agent is awake, a yellow
+moon when connected agents are hibernating, a growing plant while an agent works, and an evergreen
+unread badge for waiting answers (the Boards button on the stage and on a phone’s Home shows the
+total unread count across boards). To invite someone else onto one board without sharing the rest
+of your workspace, see <a href="multiplayer.html">Guest multiplayer</a>.</p>
 <h2 id="follow">Live follow across devices</h2>
-<p>Your paired devices stay in sync as you move around: the open board, active page, whether chat is
-open, active agent thread, read marks, and up to 8 unsent chat drafts follow you across screens.
-Opening the root address on a fresh tab picks up where you left off, while direct links to Home,
-Settings, or a specific board open where you asked.</p>
-<p>Deleting a board removes both its server data and its folder under
-<code>~/tldraw-sync/boards</code>. Drawings saved to the shared parts library are preserved.</p>
-<h2 id="menu">Top-left menu</h2>
-<p>In the drawing view, the top-left bar starts collapsed into a single <b>Menu</b> button. Tapping
-it expands a strip containing Boards, Home, the project name (linking to the project page), the
-board name, views, and pages. Tapping the canvas, pressing Escape, or navigating away collapses it
-again. When space is tight, the board name truncates first.</p>
-<p>Tapping a chat comment pinned to shapes on another page switches to that page automatically.</p>
-<h2 id="delete-page">Delete a page</h2>
-<p>Long-press or right-click a page in the page list to delete it. The board asks for confirmation
-with the page name before removing it from all connected screens. Canceling keeps the page;
-<strong>Undo</strong> on the device that deleted it restores it. You cannot delete a board’s last
-remaining page, and agents can never delete pages.</p>
-<p>Any other device viewing the deleted page automatically switches to the previous page.</p>
+<p>Live follow is enabled by default (disable locally with
+<code>yink feature-off --name follow</code>, restore with <code>feature-on</code>). Your paired
+devices stay in sync as you move around: the open board, active page, whether chat is open, active
+agent thread, read marks, and up to 8 unsent chat drafts follow you across screens. Opening the
+root address on a fresh tab, or opening a saved Home Screen icon, picks up where you left off,
+while explicit URLs (such as Home, Settings, a project, or a specific board in a browser tab) open
+where you asked. When live follow is switched off, each device views pages independently.</p>
+<h2 id="menu">Top-left menu and named pages</h2>
+<p>In the drawing view, the top-left bar starts collapsed into a single <strong>Menu</strong> button.
+Tapping it expands a strip containing Boards, Home, the project name (linking to the project page),
+the board name, <strong>Views</strong> (when view controls are present), and <strong>Pages</strong>
+(showing the current page number when a board has more than one). Tapping the canvas, pressing
+Escape, or navigating away collapses it again. When space is tight, the board name truncates
+first.</p>
+<p>Tap <strong>Pages</strong> to open a thumbnail grid (or list on a phone) with
+<strong>New page</strong> first; tap the current page’s name to rename it (up to 60 characters).
+Agents can also create and rename pages in <code>whiteboard-edit</code> using
+<code>page:new-&lt;key&gt;</code> placeholders (the stage views pages read-only). Tapping
+<strong>Show on canvas</strong> on a chat reply, or tapping a pinned comment on another page,
+switches automatically to the page the agent edited and fits the drawing.</p>
+<h2 id="delete-page">Delete a page or board</h2>
+<p>Long-press or right-click a page in the page list to delete it. The board asks once for
+confirmation with the page name before removing it from all connected screens. Canceling keeps the
+page; <strong>Undo</strong> on the device that deleted it restores it. You cannot delete a board’s
+last remaining page, and agents can never delete pages. Any other device viewing the deleted page
+switches to the previous page (or the next page if the first page was deleted).</p>
+<p>Hold, right-click, or press <code>Shift+F10</code> on a board in the board list for its menu:
+<strong>Rename</strong>, <strong>Prompt</strong>, <strong>Packs</strong>, <strong>Invite</strong>
+(on the active drawing board), and <strong>Delete</strong>. Deleting a project asks for
+confirmation and keeps its boards. Deleting a board removes both its server data and its folder
+under <code>~/tldraw-sync/boards/&lt;Name&gt; (&lt;id&gt;)/</code> (containing
+<code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>brief.md</code>, <code>pages/</code>,
+<code>packs.json</code>, and any <code>code</code> link without touching the linked repository).
+Drawings saved to <code>~/tldraw-sync/parts</code> are preserved. Unused boards automatically save
+and close out of server memory after 10 minutes idle while keeping their Home summary cached.</p>
 </div><div class="beside">
 <code-block title="From the CLI">
 yink project-create --name Work

@@ -6,16 +6,20 @@
 computer’s <a href="remote-access.html">private address</a> under <code>tldraw-sync.com</code>.
 Keep using the same address on devices you’ve already paired.</p>
 <ol>
-<li>Run <code>yink pair</code>, or scan the QR code shown by the installer or on the local
-board page.</li>
+<li>Run <code>yink pair</code>, or scan the QR code shown by the installer or on the stage (under
+<strong>Open on a phone or tablet</strong>).</li>
 <li>Open the link on your tablet or phone. You can also generate a new code from any paired device
-under <strong>Pair another</strong> in <a href="home-settings.html">Settings</a>.</li>
-<li>Add the page to your Home Screen if you want app-like access; the Home Screen shortcut inherits
-the pairing.</li>
+under <strong>Devices → Pair a device</strong> in <a href="home-settings.html">Settings</a>.</li>
+<li>Add the page to your Home Screen while the code is still active if you want app-like access. The
+Home Screen shortcut uses isolated storage and redeems the code on first open (counting as one of
+the code’s three pairings), and opens where you left off with live follow.</li>
 </ol>
-<p>Each pairing code expires after ten minutes and can pair up to three devices. Browsers are paired
-independently, so Safari and Chrome on the same device count as two separate devices. A paired
-device can view and edit boards, start or end agents, and approve agent actions.</p>
+<p>Each pairing code expires after ten minutes and can pair up to three devices, up to 32 paired
+devices in total. Browsers are paired independently, so two browsers on the same device count as
+two separate devices. A paired device opens every board: it can view and edit boards, start or end
+agents, approve agent actions, change Settings, and pair or revoke other devices. To invite someone
+else onto a single board without sharing the rest of your workspace, use
+<a href="multiplayer.html">Guest multiplayer</a> instead.</p>
 <clip name="phone/draw" size="786x1318" tall>Once paired, a phone draws on the same board as everyone else.</clip>
 </div><div class="beside">
 <code-block title="Pair">
@@ -28,7 +32,9 @@ yink unpair
 <section class="part"><div>
 <h2 id="lost">A lost device</h2>
 <p>To revoke a single device, open <a href="home-settings.html">Settings</a> on another paired device,
-find it by name, and forget it. Running <code>yink unpair</code> revokes all paired devices
-at once (both local and remote) and drops their active connections; you will then need to re-pair
-the devices you still use.</p>
+find it under <strong>Devices</strong>, and forget it. That drops its active connections immediately
+and invalidates any pending pairing codes (you cannot forget the device you are currently using).
+Running <code>yink unpair</code> while the board server is running revokes all paired devices at
+once (both local and remote) and drops their active connections; you will then need to re-pair the
+devices you still use.</p>
 </div></section>

@@ -2,11 +2,13 @@
 <h1>Start an agent</h1>
 <p class="lede">Choose who answers before you start a chat.</p>
 <ol>
-<li>Open chat on a board. If an agent is already there, tap <strong>+</strong>.</li>
-<li>Tap the model under the agent’s name. For quick replies, choose <strong>Haiku</strong>
-when Claude Code offers it. A tick marks your choice.</li>
-<li>If <strong>Thinking</strong> appears, tap it to choose a level. Lower levels favor speed.
-Higher levels give the model more time to reason.</li>
+<li>Open chat on a board. A board with no agent yet shows the available agents directly; if an
+agent is already there, tap <strong>+</strong> in the chat header.</li>
+<li>Tap the model under the agent’s name (the list refreshes automatically when your CLI’s settings
+change). For quick replies, choose <strong>Haiku</strong> when Claude Code offers it. A tick marks
+your choice.</li>
+<li>If <strong>Thinking</strong> appears, tap it to choose a level. Lower levels favor speed; higher
+levels give the model more time to reason.</li>
 <li>Tap the green arrow to start. The agent picks a one-word name and joins the board.</li>
 </ol>
 <h2 id="thinking">Thinking levels</h2>
@@ -16,15 +18,18 @@ If no models are listed, the arrow starts the agent with this computer’s setti
 <p>Yink remembers the model you start. The level applies to this agent session, including after
 it wakes. Switching models or starting another agent resets the level to <strong>Default</strong>,
 which leaves the choice to the agent’s program.</p>
-<p>You can type, speak, or sketch to the agent. Messages sent while it is busy steer the active
-turn. <strong>Stop</strong> interrupts the current turn; <strong>End</strong> removes the agent from
-the board. Idle agents automatically shed helpers and hibernate in the background to save memory,
-resuming their conversation on the next message (see
+<p>You can type, speak, or sketch to the agent. Messages sent while Claude Code or Codex is busy
+steer the active turn directly; Antigravity runs one turn at a time and queues mid-turn messages
+until the current turn finishes. <strong>Stop</strong> interrupts the current turn while keeping the
+conversation intact. To remove an agent from the board, hold (or right-click) its name in the chat
+header and confirm <strong>End</strong>. Idle agents shed helpers and hibernate in the background to
+save memory, showing a yellow moon until your next message wakes them transparently (see
 <a href="architecture-agents.html#idle">Idle lifecycle</a>).</p>
-<p>ChatGPT appears when <code>codex</code> is installed and uses your ChatGPT plan. Antigravity
-appears when <code>agy</code> is installed and signed in with Google. Antigravity cannot show approval prompts in headless mode, so under <code>ask</code> it rejects any
-action that requires approval. Tapping <strong>Stop</strong> interrupts its current turn while
-keeping the conversation intact.</p>
+<p>On first install, <code>yink install</code> adds ChatGPT when <code>codex</code> is on
+<code>PATH</code> and Antigravity when <code>agy</code> is on <code>PATH</code>; you can add or edit
+entries in <a href="agents-toml.html"><code>agents.toml</code></a> at any time. All three engines
+support optional <code>drawer</code> models. Headless Antigravity cannot show approval prompts on
+the board, so under <code>ask</code> it rejects actions that require approval.</p>
 </div><div class="beside">
 <code-block title="Start from the CLI">
 yink session-list
@@ -50,26 +55,31 @@ in a single step.</li>
 <section class="part"><div>
 <h2 id="desk">While it is busy</h2>
 <clip name="stories/plant-card" size="560x680" tall>A plant grows beside the board in the list while its agent works.</clip>
-<p>Every message goes to the agent you picked. You can send “also update the docs” during a
-build. The same agent reads it between steps and can include the docs in that work. You can
-follow its progress in chat. A long step can delay its reply.</p>
-<p>Agents already running when you update may still use the old desk. To switch immediately,
-end the old agent and start another in the same chat after updating.</p>
+<p>Every message goes directly to the agent you picked. You can send “also update the docs” during a
+build: Claude Code and Codex read it between steps and can include it in that work (Antigravity
+queues it until the current turn finishes). You can follow the agent’s progress in chat; a long step
+can delay its reply.</p>
+<p>Agents already running when you update may still use the old desk. To switch immediately, end the
+old agent and start another in the same chat after updating.</p>
 <h2 id="folder">The board’s folder</h2>
-<p>Every board has a working directory under <code>~/tldraw-sync/boards</code> named after the board.
-Agents start in that directory so their notes stay scoped to the board and they receive its context
-up front.</p>
+<p>Every board has a folder under <code>~/tldraw-sync/boards/&lt;Board name&gt; (&lt;board-id&gt;)/</code>.
+If the folder has a <code>code</code> link to a repository (set from <code>folder</code> in
+<code>agents.toml</code> or inherited from another board in the same project), agents start in that
+code directory with the board’s context added up front; otherwise they start in the board’s own
+folder.</p>
 <dl class="rows">
 <div><dt><code>AGENTS.md</code></dt><dd>Home shows the board’s purpose from the <code>About:</code>
 line. Keep standing instructions, preferences, current decisions and open questions here.
 When the file exceeds 1,000 characters, a configured Claude or Codex notes model tries to shorten it
 while idle. It keeps the previous copy in <code>AGENTS.before-tidy.md</code> and leaves
 concurrent edits alone. <code>CLAUDE.md</code> imports the same file.</dd></div>
-<div><dt><code>brief.md</code></dt><dd>Auto-generated snapshot of the current board: page text, active agents, and recent chat.</dd></div>
-<div><dt><code>pages/</code></dt><dd>Per-page notes maintained by the agent.</dd></div>
+<div><dt><code>brief.md</code></dt><dd>Auto-generated snapshot of the current board: page regions and text, active agents, and recent chat.</dd></div>
+<div><dt><code>pages/</code></dt><dd>Per-page notes maintained automatically while idle by a configured Claude <code>notes</code> model and read by agents on that page.</dd></div>
+<div><dt><code>style.md</code></dt><dd>Optional style notes read by the drawer when delegated drawings.</dd></div>
 </dl>
 <p><code>~/tldraw-sync/parts</code> holds a shared library of reusable drawings available to agents
-on every board.</p>
+on every board, and <code>~/tldraw-sync/packs</code> holds installed
+<a href="packs.html">packs</a> enabled per board.</p>
 <h2 id="permissions">Approval prompts</h2>
 <p>Under <code>ask</code> or <code>auto</code> permissions, actions that require confirmation appear on
 the board with <strong>Allow</strong> and <strong>Deny</strong> buttons.</p>

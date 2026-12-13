@@ -2,31 +2,28 @@
 <h1>Codebase and tests</h1>
 <p class="lede">Written in TypeScript, running on Bun or Node, with a React and tldraw frontend.</p>
 <dl class="rows">
-<div><dt><code>src/client/</code></dt><dd>Draw page and stage view, plus the browser side of direct WebRTC connections (<code>direct_meet.ts</code>, <code>direct_line.ts</code>, <code>direct_road.ts</code>, <code>roads.ts</code>).</dd></div>
-<div><dt><code>src/server/</code></dt><dd>Board storage, sync, HTTP, pairing, idle verdicts (<code>http_idle.ts</code>), router port mapping (<code>port_map.ts</code>), <code>handshake_keep.ts</code>, and the server side of direct connections (<code>direct.ts</code>, <code>direct_line.ts</code>, <code>http_direct.ts</code>, <code>relay_carrier.ts</code>).</dd></div>
-<div><dt><code>src/cli/</code></dt><dd>CLI commands, request listener, and agent host.</dd></div>
-<div><dt><code>src/shared/</code></dt><dd>Shared types and protocol limits, including <code>handshake_carries.ts</code>, <code>line_parts.ts</code>, <code>relay_visitor.ts</code>, <code>direct_why.ts</code>, and <code>agent_idle.ts</code>.</dd></div>
-<div><dt><code>src/runtime/</code></dt><dd>Runtime shims for Bun and Node differences.</dd></div>
+<div><dt><code>src/client/</code></dt><dd>Draw, stage, Home, Settings, Packs, and guest views; living sketches (<code>sketch_layer.tsx</code>, <code>sketch_run.ts</code>) and board scripts; lasso takes; live follow (<code>follow_client.ts</code>); to-dos (<code>todo_sheet.tsx</code>); multiplayer (<code>guest_page.tsx</code>, <code>multiplayer_owner.tsx</code>); and browser WebRTC (<code>direct_meet.ts</code>, <code>direct_line.ts</code>, <code>direct_road.ts</code>, <code>roads.ts</code>).</dd></div>
+<div><dt><code>src/server/</code></dt><dd>Board storage, sync, Home summaries (<code>board_summary.ts</code>), HTTP routes, pairing, guest multiplayer (<code>guests.ts</code>, <code>http_guest_gate.ts</code>, <code>http_multiplayer.ts</code>), living sketch confirmations (<code>http_sketches.ts</code>), follow, to-dos, packs, dynamic models (<code>agent_models.ts</code>), idle verdicts (<code>http_idle.ts</code>), router port mapping (<code>port_map.ts</code>), and host WebRTC (<code>direct.ts</code>, <code>direct_line.ts</code>, <code>http_direct.ts</code>, <code>relay_carrier.ts</code>).</dd></div>
+<div><dt><code>src/cli/</code></dt><dd>CLI commands, request listener, pre-hydration (<code>request_bundle.ts</code>), packs, <code>AGENTS.md</code> tidying (<code>agents_tidy.ts</code>), local <code>script-try</code>, and the agent host (with drawer, idle notes, Codex, and Antigravity bridges).</dd></div>
+<div><dt><code>src/shared/</code></dt><dd>Shared types, feature flags (<code>features.ts</code>), living sketches (<code>living_sketch.ts</code>), guest boundaries (<code>multiplayer.ts</code>), protocol limits, framing (<code>handshake_carries.ts</code>, <code>line_parts.ts</code>, <code>line_lanes.ts</code>), and idle rules (<code>agent_idle.ts</code>).</dd></div>
+<div><dt><code>src/runtime/</code></dt><dd>Runtime shims for Bun and Node differences, plus <code>YINK_*</code> environment mapping.</dd></div>
 <div><dt><code>src/relay/</code></dt><dd>Handshake server Cloudflare Worker (<code>handshake_core.ts</code>, <code>handshake_app.ts</code>).</dd></div>
 <div><dt><code>src/names/</code></dt><dd>Identity and handshake address Cloudflare Worker.</dd></div>
 <div><dt><code>src/site/</code></dt><dd>Landing page Worker serving <code>site/index.md</code> for <code>Accept: text/markdown</code>.</dd></div>
+<div><dt><code>src/docs/</code></dt><dd>Documentation generator, diagrams, CLI reference builder, and source pages.</dd></div>
 <div><dt><code>src/simulation/</code></dt><dd>Deterministic whole-system simulation tests.</dd></div>
-<div><dt><code>src/docs/</code></dt><dd>Documentation generator and source pages.</dd></div>
-<div><dt><code>tools/hear.py</code></dt><dd>Speech-to-text helper.</dd></div>
+<div><dt><code>src/dev/</code></dt><dd>Repository gate and release tooling.</dd></div>
+<div><dt><code>public/</code> and <code>tools/</code></dt><dd>Service worker (<code>public/sw.js</code>) for WebRTC media routing, plus speech transcription (<code>tools/hear.py</code>) and on-device transcript cleanup (<code>tools/voice_cleanup.py</code>).</dd></div>
 </dl>
-<h2 id="style">Engineering style</h2>
-<p>Follows <code>TIGER_STYLE.md</code>: bound all queues and caches, treat malformed input as
-expected, and assert invariants. Whenever a bug escapes, add a regression test at the boundary that
-missed it.</p>
+<h2 id="style">Engineering and design style</h2>
+<p>Code follows <code>TIGER_STYLE.md</code> (bounded queues and caches, explicit error handling for
+malformed input, enforced line and function bounds, and invariant assertions). Interface screens
+follow <code>DESIGN.md</code>, held by automated token, typography, button, and layout tests.</p>
 </div><div class="beside">
-<code-block title="Test">
-bun test
+<code-block title="Check locally">
+bun test &lt;file&gt;
 bun run typecheck
 bun run simulate
-bun run test:browser
 bun run test:handshake   # needs wrangler
-
-# replay a simulation failure
-SEED=&lt;seed&gt; STEPS=&lt;steps&gt; bun test simulation
 </code-block>
 </div></section>

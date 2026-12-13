@@ -9,7 +9,7 @@
 <p align="center">
   <strong>Some ideas don’t fit in a text box.</strong><br />
   A shared whiteboard where you and your AI think together.<br />
-  Sketch, circle, and talk out loud on any tablet or phone — your coding agent answers right on the board.
+  Sketch, circle, and talk out loud on any tablet or phone. Your coding agent answers right on the board.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://yink.app/media/film/promo.mp4">
-    <img src="site/media/film/loop.webp" width="760" alt="Watch the Yink film: sketch and talk on a tablet or phone while your agent draws back on the same board." />
+    <img src="site/media/film/loop.webp" width="760" alt="Watch the Yink film: a scribble becomes a theme park with a live track, a friend joins by scanning a code, and a festival stand runs as a live crowd." />
   </a>
   <br />
   <sub><a href="https://yink.app/media/film/promo.mp4">▶ Watch the film (with sound)</a></sub>
@@ -30,7 +30,7 @@
 curl -fsSL https://yink.app/install | sh
 ```
 
-> **Free and local.** Runs on macOS or Linux. Works with **Claude Code**, **Codex (ChatGPT)**, and **Antigravity**. Open on any tablet or phone by scanning the QR code it prints.
+> **Free and local.** Runs on macOS or Linux. Works with **Claude Code**, **Codex (ChatGPT)**, and **Antigravity**. Open on any tablet or phone by scanning the QR code it prints, at home or away, over direct encrypted peer-to-peer WebRTC (zero board data through the cloud).
 
 ---
 
@@ -43,8 +43,8 @@ curl -fsSL https://yink.app/install | sh
       <sub><strong>1.</strong> Sketch and talk out loud</sub>
     </td>
     <td align="center" width="33%">
-      <img src="site/media/panels/panel3.webp" alt="Tapping an envelope shape and asking what happens if the link expires" /><br />
-      <sub><strong>2.</strong> Tap any shape and ask</sub>
+      <img src="site/media/panels/panel3.webp" alt="Highlighting shapes while speaking phrases tied to each mark" /><br />
+      <sub><strong>2.</strong> Circle with the lasso or point and ask</sub>
     </td>
     <td align="center" width="33%">
       <img src="site/media/panels/panel5.webp" alt="Agent draws the updated flow directly under the sketch" /><br />
@@ -53,13 +53,13 @@ curl -fsSL https://yink.app/install | sh
   </tr>
 </table>
 
-Speech is transcribed locally and linked to the shapes you drew or pointed at. Your agent receives structured shape records rather than screenshots, edits the same canvas, and every agent edit can be reverted in one step with **Undo**.
+Hold **Pen** to draw while talking, or tap **Lasso** to circle existing shapes while speaking. With no tool held, drag anywhere to pan. Speech is transcribed locally (with automatic filler cleanup) and linked to the shapes you drew or circled. Your agent reads structured shape records rather than screenshots, edits the same canvas, and every agent edit reverts in one step with **Undo**.
 
 ---
 
-## Drawings that work
+## Living sketches & drawings that work
 
-Agents can attach sandboxed scripts to regular shapes to build live simulations, clickable UI prototypes, planners, and code-linked diagrams.
+Agents can attach role-scoped **living sketches** (where ink you draw while the sketch runs joins the simulation live, and any shared move waits for your confirmation), declarative **view controls**, and sandboxed **board scripts** to regular shapes, powering live simulations, clickable UI prototypes, planners, and code-linked diagrams.
 
 <table>
   <tr>
@@ -106,9 +106,40 @@ Agents can attach sandboxed scripts to regular shapes to build live simulations,
 
 ---
 
-## Multiple agents & projects
+## Guest multiplayer
 
-Run several agents on the same board—each with its own badge, thread, and pinned comments—and organize boards into nested projects across work and life.
+Invite a friend or teammate onto **one board** without installing Yink. They scan a one-time QR code, knock at the door, draw alongside you in a board-scoped guest gate, chat in **People**, and submit frozen **Ask an agent** drafts that reach your agent only when you approve them.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://yink.app/docs/multiplayer">
+        <img src="site/media/guests/invite.webp" alt="One-time guest invite QR code inside green crop marks" />
+      </a><br />
+      <sub>One-time invite QR code and Knock-to-Admit</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="https://yink.app/docs/multiplayer">
+        <img src="site/media/guests/ask.webp" alt="Guest draft ask waiting in agent chat for owner approval" />
+      </a><br />
+      <sub>Guests’ agent asks wait for your approval</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="site/media/guests/door.webp" width="26%" alt="Guest knock door with board name and animated cast" />
+  <img src="site/media/guests/guest.webp" width="26%" alt="Guest phone view showing the board and people chat" />
+</p>
+
+---
+
+## Multiple agents, Home, to-dos & packs
+
+- **Several agents on one board:** Mix Claude Code, ChatGPT (Codex), and Antigravity on the same canvas, each with its own creature disc, live awake/hibernating status, direct steering, optional **drawer** and idle notes, and cross-board `whiteboard-ask`.
+- **Home & To do:** Track active agents and replies waiting to check across all boards, reply or steer straight from Home, and review agent-suggested human follow-ups in the **To do** tab.
+- **Live follow across devices:** Your open board, page, chat thread, read marks, and unsent drafts stay in sync across your tablet, phone, and computer, so you can open your phone and pick up right where you left off.
+- **Reusable packs:** Give any board extra skill bundles (`PACK.md` + helper scripts) from the **Packs** screen or CLI.
 
 <table>
   <tr>
@@ -147,8 +178,8 @@ Full guides, architecture diagrams, security model, and CLI reference live at **
 
 | Topic | Link |
 | --- | --- |
-| **Get started** | [Installation](https://yink.app/docs/installation) · [Pair a device](https://yink.app/docs/pairing) · [Start an agent](https://yink.app/docs/agents) |
-| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Interactive drawings](https://yink.app/docs/interactive) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) |
+| **Get started** | [Installation](https://yink.app/docs/installation) · [Pair a device](https://yink.app/docs/pairing) · [Start an agent](https://yink.app/docs/agents) · [Voice](https://yink.app/docs/voice) · [HTTPS and remote access](https://yink.app/docs/remote-access) · [Run and troubleshoot](https://yink.app/docs/operations) |
+| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Chat, pictures and video](https://yink.app/docs/chat) · [Interactive drawings](https://yink.app/docs/interactive) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) · [Home and Settings](https://yink.app/docs/home-settings) · [Boards, projects and pages](https://yink.app/docs/boards) · [Guest multiplayer](https://yink.app/docs/multiplayer) · [Packs](https://yink.app/docs/packs) |
 | **Reference** | [CLI reference](https://yink.app/docs/cli) · [agents.toml](https://yink.app/docs/agents-toml) · [Connect your own agent](https://yink.app/docs/your-own-agent) |
 | **Internals** | [Architecture](https://yink.app/docs/architecture) · [Security](https://yink.app/docs/security) |
 

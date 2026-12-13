@@ -8,20 +8,25 @@ text and pin comments directly to individual lines.</p>
 <h2 id="walkthrough">Try it</h2>
 <ol>
 <li>Ask a question about your codebase, such as “where do we check if the link has expired?”</li>
-<li>The agent places the matching lines on the canvas as a code block with the file path and line
-numbers.</li>
-<li>Tap any pinned comment in chat to pan the canvas to that shape; for a code block, it also scrolls
-straight to the referenced line.</li>
+<li>The agent places the matching lines on the canvas as a syntax-colored code block with the file
+path and line numbers.</li>
+<li>Tap any pinned comment in chat (or its numbered marker on the code block) to switch pages if
+needed, scroll straight to the referenced line with two lines of context above, and flash a moss
+highlight across that line.</li>
 </ol>
-<p>Code blocks are live text, so you can select, annotate, or ask follow-up questions about specific
-parts. Blocks longer than 24 lines display a scrollable 24-line window.</p>
+<p>Code blocks are live text, so you can sketch over them with the pen, circle lines with the lasso
+while speaking, or select and attach them in chat. Blocks longer than 24 lines display a scrollable
+window (4 to 60 lines via <code>--rows</code>, or <code>--rows 0</code> to show every line) with
+independent per-device scrolling by finger drag, mouse wheel, or keyboard.</p>
 <h2 id="agents">For agents</h2>
 <p>Place code on the canvas with
-<a href="cli-whiteboard-show.html"><code>whiteboard-show</code></a>, which returns the new shape
-ID. Then pin comments using
+<a href="cli-whiteboard-show.html"><code>whiteboard-show</code></a> (supports
+<code>--lines</code>, <code>--rows</code>, <code>--language</code> across 23 detected extensions,
+<code>--page</code>, and <code>--x</code> / <code>--y</code>; revertible in one Undo step), which
+returns the new shape ID. Then pin up to 16 comments (400 characters each) after a blank line using
 <a href="cli-whiteboard-ack.html"><code>whiteboard-ack</code></a> or
 <a href="cli-whiteboard-say.html"><code>whiteboard-say</code></a>, appending <code>@line</code>
-after the shape ID:</p>
+when naming a single code-block shape ID:</p>
 </div><div class="beside">
 <code-block title="Show lines 12 to 40">
 yink whiteboard-show \
@@ -29,13 +34,18 @@ yink whiteboard-show \
   --file src/shared/addressed.ts \
   --lines 12-40 --json
 </code-block>
-<code-block title="Pin a comment to line 144">
+<code-block title="Pin a comment to line 21">
 Comments on shapes:
-1. [shape:d @144] Where a request finds its agent
+1. [shape:d @21] Where a request finds its agent
 </code-block>
 </div></section>
 <section class="part"><div>
 <h2 id="limits">Limits</h2>
-<p>Files must be UTF-8 text and at most 2,000 lines long. Files that look like secrets (such as
-<code>.env*</code>, private keys, and anything under <code>.ssh</code>) are blocked.</p>
+<p>Source files must be regular UTF-8 text without NUL bytes, up to 4 MiB. Each shown block or
+<code>--lines</code> range is capped at 2,000 lines and 252 KiB of stored rich text (long lines hit
+the byte limit first and report how many lines fit). Files that look like secrets
+(<code>.env*</code>, <code>*.binding</code>, <code>*.key</code>, <code>*.pem</code>,
+<code>id_rsa*</code>, <code>id_dsa*</code>, <code>id_ecdsa*</code>, <code>id_ed25519*</code>, and
+anything under <code>.ssh</code>, <code>.aws</code>, or <code>.gnupg</code>, checked after
+resolving symlinks) are blocked.</p>
 </div></section>

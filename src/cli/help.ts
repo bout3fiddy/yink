@@ -254,18 +254,32 @@ Example, a shape that plays three notes when tapped and says which is sounding:
     })
   })`
 
+const sketch_help = `Living sketches (meta.sketch). Put meta.sketch on a caption shape (never inside
+its own roles) in one edit: {action, source, roles, controls, starts?, writable, gather?}.
+roles maps role names (1-64 chars) to arrays of shape ids (up to 128 shapes total; shape:new-*
+placeholders from the same edit are rewritten automatically, and JS syntax is checked on write).
+controls names roles that take tap ({id, role, x, y, initial}) and drag ({id, role, phase, x, y});
+starts limits which controls can start the sketch on first touch. gather maps up to 8 role names to
+area roles in roles: while the sketch runs, marks drawn inside an area join that role live and
+re-emit scene (cannot be combined with writable). scene delivers only bound and gathered shapes
+with {role, id, type, x, y, w, h, bounds:{x,y,w,h,cx,cy}, rotation, text, paths, links}.
+Verbs: board.paths([{points:[{x,y},…], color, width}]) (up to 64 paths / 4,096 points; colors
+green|ink|lead|amber|rose|guest|sprout; widths thin|medium|thick), board.pose (opacity:0 disables a
+handle), board.label, board.tone, board.hush, board.end, and board.edit
+({update:[{id,x,y,rotation}]}) on writable roles only (pauses for Apply move confirmation and
+verifies input hashes on the server). Use setInterval/setTimeout (no requestAnimationFrame in
+Safari Workers). Test locally with script-try --tap <role>.`
+
 const request_workflow = `A sketch_notify is an intentional user request from the board's chat.
 Answer or act within the user's authorization.
 Use whiteboard-ack with the same --binding and --event <id>. From queued, ack received, then working
 before acting. Ack updated or failed with the reply in --message so it reaches that board.
 Record (session, id) and progress durably. On replay reconcile first; never act twice.
 With selection, use only selected_shapes, the attached native shape records. Do not expand their
-references or fetch the board. Text that begins "Comments on shapes:" holds comments pinned to
-those shapes, one per numbered line: "1. [shape:id shape:id] words". For a crop, use
-whiteboard-crop before the terminal ACK. When the request has pictures_count, it carries that
-many pictures: crop is the first and crops the rest, in order. Save each with --picture <n>
-before answering. A request with voice is something the person said:
-save it with whiteboard-voice before the terminal ACK, transcribe it yourself, and answer in
+references or fetch the board. For a crop, use whiteboard-crop before the terminal ACK. When the
+request has pictures_count, it carries that many pictures: crop is the first and crops the rest, in
+order. Save each with --picture <n> before answering. A request with voice is something the person
+said: save it with whiteboard-voice before the terminal ACK, transcribe it yourself, and answer in
 text. A request with video carries something the person filmed or chose: save it with
 whiteboard-video before the terminal ACK and look at it with the tools you have, for example
 frames cut with ffmpeg. Without a crop, voice, video or selection, include_sketch false means
@@ -415,7 +429,7 @@ Without --port use ${port_default} if available, otherwise a free port. Scan the
 Serve the native board in this terminal until Ctrl-C. No marker is required.
 Only a fresh root can start empty. For damaged or legacy storage, stop and restore a native backup.
 
-Optional offline fence: stop pih and the daemon, close pages and back up the root and bindings.
+Optional offline fence: stop agents and the daemon, close pages and back up the root and bindings.
 Create native.generation exclusively in the stopped native root with n1- followed by 32 fresh
 random lowercase hex digits (openssl rand -hex 16). Restart, reload pages and refresh each binding
 as in whiteboard-link --help. Never remove or recycle a pinned marker.`,
@@ -542,7 +556,7 @@ The words come from your own listener: with whiteboard-listen --transcriber the 
 heard as they are said and the person reads them on the canvas; without it a take arrives
 with its shapes and timings and no text. The board transcribes nothing.`,
   'whiteboard-wake': `Usage:
-       yink whiteboard-wake enable --binding <file> --receiver <name>
+       yink whiteboard-wake enable --binding <file> --receiver <name> [--json]
        yink whiteboard-wake status|disable --binding <file> [--json]
 Try it on the computer (from the repository, with binding set to your private binding file):
   bun src/cli/example_receiver.ts notes
@@ -624,18 +638,18 @@ On assignment_changed, inspect and confirm again; never retry automatically.
 After a lost reply, check BOARD_DATA_DIR/bindings/<inspected-revision>.json with whiteboard-link.
 A prepared file is valid only if its inspected move committed. Keep it private.`,
   'whiteboard-link': `Usage: yink whiteboard-link --protocol ${whiteboard_protocol}
-    --owner <id> --out <absolute-file> --json
+    --owner <id> [--binding <prior-file>] --out <absolute-file> --json
 Start or reopen the owner's native board. Credentials stay in the private binding file.
 An ordinary restart preserves the session and credentials; keep using that file.
 For a copy or a generation refresh, prove possession: --binding <prior-file> --out <new-file>.
-Verify the session before switching pih to the new binding. Do not reuse queued edits.`,
+Verify the session before switching agents to the new binding. Do not reuse queued edits.`,
   'whiteboard-poll': `Usage: yink whiteboard-poll --protocol ${whiteboard_protocol}
     --binding <file> --json
 Check for work. On a shared board, finish your outstanding requests before taking a new one.
 Polling is not an ack.
 ${request_workflow}`,
   'whiteboard-listen': `Usage: yink whiteboard-listen --binding <private-file> --jsonl
-    [--transcriber <program> [--transcriber-stays]] [--spool <dir>]
+    [--transcriber <program> [--transcriber-stays]] [--spool <dir>] [--session-stdin]
 Spawn this command directly as a child of the owning session process, with no runtime deadline:
   yink whiteboard-listen --binding "$binding" --jsonl
 There is no application session or idle deadline. A foreground command or a line-watching tool
@@ -656,8 +670,9 @@ use whiteboard-voice. The words are kept with the request: the person reads them
 recording.
 
 Loading a speech model costs about a second for every recording. With --transcriber-stays the
-program is started once, with no arguments, as the listener starts: load the model then. Each
-recording's path is written to its stdin as one line; print that recording's words as one
+program starts on the first recording (with no arguments), loads the model once, and stays warm
+until 5 minutes of inactivity, when the listener stops it and restarts it on the next recording.
+Each recording's path is written to its stdin as one line; print that recording's words as one
 line and flush. It stops with the listener, and is started again if it dies. For example:
   #!/usr/bin/env -S uvx --from mlx-whisper python -u
   import sys, mlx.core, mlx_whisper
@@ -708,7 +723,7 @@ Several requests can be open with you at a time: work on them together when you 
 order, and ack each by its own id.
 Stdout: one JSON object per line, no banner, heartbeat or end marker.
 Fields: protocol, session, owner, id, kind, created_at_ms, state, arrived_at_ms; optional
-request_id, text, page, page_name, include_sketch, crop, voice, video, take, takes or
+request_id, text, guest_name, page, page_name, include_sketch, crop, voice, video, take, takes or
 selection and selected_shapes; crops and pictures_count when a message carries more than one
 picture; sketch_hash only for legacy shared sketches. page, on a board of several pages, is
 the page the person sent it from, and page_name what that page is called: each of their
@@ -721,13 +736,14 @@ At least once: connect/reconnect catches up unfinished queued, received and work
 then new commits arrive over the private socket. Delivery is not an ack. Terminal events stay off
 future catch-ups. A slow reader backpressures the stream; a stalled output fails after 30 seconds.
 Exit 0 on owner loss, session pipe EOF, SIGINT, SIGTERM or SIGHUP; 1 on usage, owner setup,
-invalid/stale binding, takeover, busy listener, invalid frame or output failure.
-Report terminal failures; do not silently retry them.
-Transient failures retry indefinitely with capped, jittered backoff.
+invalid/stale binding, takeover, busy listener, board_gone, daemon_gone, invalid frame or output
+failure. Report terminal failures; do not silently retry them.
+Transient failures retry with capped, jittered backoff, exiting with board_gone if the board's data
+directory disappears or daemon_gone if the server stays unreachable for 5 minutes.
 Stderr: one error code on failure, otherwise silent. Consume only newline-terminated records.
 ${request_workflow}`,
   'agent-host': `Usage: yink agent-host --session <board-id> [--agent <name>]
-    [--model <name> [--effort <level>]]
+    [--model <name> [--effort <level>]] [--chat <id>]
 Run one hosted agent for a board until ended. The server runs this automatically when you tap
 Start on a board; run it manually to start an agent from a terminal. It launches the agent from
 ~/.config/tldraw-sync/agents.toml (the first entry if --agent is omitted) in its configured folder,
@@ -785,8 +801,8 @@ listener_stopped when nothing is kept and no listener is writing (start it again
 again), output_failed when the line could not be written (it is kept for the next waiter),
 usage_error when the directory is not a listener's spool.
 Delivery is not an ack. Reply with whiteboard-ack as in whiteboard-listen --help.`,
-  'whiteboard-say': `Usage: yink whiteboard-say --binding <file> --message <text>
-    --idempotency-key <uuidv7> [--json]
+  'whiteboard-say': `Usage: yink whiteboard-say --binding <file>
+    (--message <text> | --message-file <path>) --idempotency-key <uuidv7> [--json]
 Send 1 to ${text_code_points_max} characters from the agent. No sketch or event is read or changed.
 Instead of --message, --message-file <path> sends the words in a UTF-8 file as they are written.
 ${pinned_help}
@@ -797,8 +813,8 @@ Use whiteboard-ack, not say, to answer a particular request.`,
   'whiteboard-key': `Usage: yink whiteboard-key
 Print a new UUIDv7, the --idempotency-key whiteboard-say and whiteboard-ask take. Save it before
 sending, and retry with the same one: the board reads its age from it.`,
-  'whiteboard-ask': `Usage: yink whiteboard-ask --binding <file> --to <agent>
-    [--board <board>] --message <text> --idempotency-key <uuidv7> [--wait <seconds>] --json
+  'whiteboard-ask': `Usage: yink whiteboard-ask --binding <file> --to <agent> [--board <board>]
+    (--message <text> | --message-file <path>) --idempotency-key <uuidv7> [--wait <seconds>] --json
        yink whiteboard-ask --binding <file> --event <id> [--board <board>]
     [--wait <seconds>] --json
 Ask another agent on this board by name. The request is queued for that agent, delivered via poll
@@ -816,18 +832,19 @@ Nested agent-to-agent asks are capped at depth 3 (too_deep). An agent cannot ask
 Generate one UUIDv7 key and reuse it on retries to avoid duplicate requests.`,
   'whiteboard-draw': `Usage: yink whiteboard-draw --binding <file>
     (--message <what to draw> | --message-file <path>) [--wait <seconds>] --json
-Delegate a drawing task to the agent's drawer model (configured via drawer = "sonnet" in
-agents.toml). Describe what to draw rather than exact coordinates: target page, subject, exact
-labels, layout relationships, and what existing content it sits near or replaces. By default,
-returns immediately with handed; the drawer posts its result under the agent's name and notifies
-the agent if it cannot complete the task. Best for large, straightforward diagrams; keep tiny edits
-or complex custom visuals in the main agent.
+Delegate a drawing task to the agent's drawer model (configured via drawer in agents.toml, such as
+drawer = "sonnet" for Claude; supported for Claude, Codex, and Antigravity). Describe what to draw
+rather than exact coordinates: target page, subject, exact labels, layout relationships, and what
+existing content it sits near or replaces. By default, returns immediately with handed; the drawer
+posts its result under the agent's name and notifies the agent if it cannot complete the task.
+Best for large, straightforward diagrams; keep tiny edits or complex custom visuals in the main
+agent.
 With --wait <seconds> (up to 600), waits for completion without posting to chat and returns drawn
 (with summary and key shape IDs), handed_up (with reason to handle it yourself), or draw_failed.
 Returns no_drawer (exit 4) if no drawer is configured.`,
   'whiteboard-ack': `Usage: yink whiteboard-ack --binding <file> --event <id>
     --state <received|working|updated|failed> [--message <text> | --message-file <path>]
-    [--at <shape ids>] --json
+    [--at <shape ids>] [--draft <text>] [--said <text>] [--heard <text>] --json
        <your answer, as it is written> | yink whiteboard-ack --binding <file>
     --event <id> --stream --json
 With --stream the answer is read from stdin and shown on the board as it arrives: the person
@@ -916,6 +933,8 @@ A meta.view.on_tap names {control,value}. Keep other fields; repair all referenc
 Preserve unrelated topics, labels and values. Add a new value rather than repurposing one.
 Include authored canvas buttons and tap targets as needed; keep existing page navigation.
 Use empty adds, updates and deletes arrays for a controls-only edit.
+
+${sketch_help}
 
 ${script_help}
 

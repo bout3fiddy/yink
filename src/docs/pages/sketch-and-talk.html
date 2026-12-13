@@ -1,32 +1,56 @@
 <section class="part"><div>
 <h1>Talk while you sketch</h1>
-<p class="lede">Hold the pen button to record voice while you draw. Your speech is split into phrases
-at pauses, and each phrase is linked to the shapes you drew or touched while speaking.</p>
+<p class="lede">Speak while drawing with the pen or circling shapes with the lasso. Your speech is
+split into phrases at pauses, and each phrase is linked to the shapes you drew, touched, or circled
+while speaking.</p>
 <figure class="shot"><img src="../media/panels/panel3.webp" width="1400" height="870"
 alt="A sketch of a sign-up flow with transcribed phrases shown above their corresponding shapes." loading="lazy"></figure>
-<p>When you say “but what if <em>this</em> link has expired?” while tapping an envelope, the agent
-receives that phrase paired with that shape. Only the shapes you drew or pointed at are sent to the
-agent.</p>
+<p>When you say “but what if <em>this</em> link has expired?” while tapping or circling an envelope,
+the agent receives that phrase paired with that shape. Only the shapes you drew, pointed at, or
+circled are sent to the agent.</p>
 </div></section>
 <section class="part"><div>
-<h2 id="walkthrough">Try it</h2>
+<h2 id="walkthrough">Draw with the pen</h2>
 <ol>
 <li>Open a board with an <a href="agents.html">agent</a> active.</li>
-<li>Hold the pen button, draw a box while describing it, then draw a second box and an arrow between
-them while explaining the step.</li>
-<li>Release the button and send. Natural pauses between thoughts are fine; each phrase is preserved
-separately.</li>
-<li>The agent receives the phrases in order, each paired with the shapes drawn during it, and
-replies in chat. Any edits it makes can be reverted in one step with <strong>Undo</strong>.</li>
+<li>Press and hold the <strong>Pen</strong> button briefly until it expands into live voice bars
+with <strong>Pause</strong> and <strong>Stop</strong> controls, then lift your finger.</li>
+<li>Sketch and speak freely: draw boxes, arrows, or tap existing shapes to point at them. Natural
+pauses split your speech into separate phrases, and <strong>Pause / Carry on</strong> suspends
+recording without ending the take.</li>
+<li>Tap <strong>Stop</strong> (or tap <strong>Send</strong> directly in chat to auto-stop). Chat
+opens with the take ready to send alongside any typed words, pictures, video, or up to four queued
+takes. Any edits the agent makes can be reverted in one step with <strong>Undo</strong>.</li>
 </ol>
+<h2 id="lasso">Circle with the lasso</h2>
+<p>The canvas tool strip holds seven tools (Pen, Eraser, Lasso, Undo, Redo, Fit drawing, and Paste
+picture). Tap <strong>Lasso</strong> to circle or cross existing shapes while speaking: the canvas
+freezes shapes so circling never drags them, leaves a fading green trail, and links every shape
+crossed or wrapped (ignoring large backdrops like frames or screenshots when smaller shapes sit
+inside). Tap empty canvas to clear aimed shapes, and put down Lasso (or press Escape) to stop and
+send the take from chat. Without a ready microphone, Lasso selects the circled shapes on the canvas
+instead.</p>
 <clip name="boards/proto" size="1416x984">Circle an issue on a mockup and send it; the agent updates the screens.</clip>
-<h2 id="mic">Chat microphone</h2>
+<h2 id="pan">Panning the canvas</h2>
+<p>Boards open with no tool held, and tapping an active tool puts it down. With no tool held, drag
+anywhere with one finger, Apple Pencil, or a mouse to pan the board, even over unselected shapes;
+tap a shape to select it, hold briefly to box-select or drag, and pinch with two fingers to
+zoom.</p>
+<h2 id="mic">Chat microphone and limits</h2>
 <p>The microphone button in the chat panel records a standalone voice message up to two minutes
-long, without linking shapes. Hold the pen button whenever you want to narrate a sketch.</p>
+(768 KiB) without linking shapes. Talk-while-sketching takes run up to 30 minutes (20 seconds and
+64 shapes per phrase, 600 phrases per take); up to four takes can be queued in one message, and
+the board keeps the eight newest takes. Another open screen (such as the stage) displays live
+phrases and highlighted shapes as you speak, and recordings capture directly from the microphone
+track so switching apps on a tablet or phone does not silence them.</p>
 <h2 id="agents">For agents</h2>
-<p>Once all phrases are transcribed, the board saves the transcript to the request so Home and the
-work list label it using what you said.</p>
-<p>Each take arrives with its phrases and associated shape IDs. Agents fetch those shapes with
-<a href="cli-whiteboard-take.html"><code>whiteboard-take</code></a>; no other shapes from the
-board are shared.</p>
+<p>Once phrases are transcribed, the board saves the transcript to the request so Home and the work
+list label it using what you said.</p>
+<p>Each take arrives with its phrases, shape IDs, and per-shape <code>drawn_ms</code> timings
+(multi-take sends include <code>takes</code> alongside <code>take</code>; long stream frames
+truncate tail phrases with <code>phrases_omitted</code> and <code>read_with</code>). Custom CLI
+agents fetch the referenced shapes with
+<a href="cli-whiteboard-take.html"><code>whiteboard-take</code></a>; hosted agents receive a
+pre-hydrated take bundle automatically, including rendered bounds, hashes, and a snapshot when the
+stage is open.</p>
 </div></section>

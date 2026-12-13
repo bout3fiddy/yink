@@ -16,42 +16,33 @@ Yink is a shared whiteboard, built on the tldraw SDK, between you on a tablet or
 
 - You sketch with a finger or a pencil and talk while you draw. What you say is written down on your computer and tied to the shapes you drew while saying it.
 - Your agent reads the shapes themselves, not a screenshot, and answers on the same board: it marks what you circled and draws back diagrams, flows, interactive models, clickable prototypes and notes that open a line of your code.
+- Living sketches respond to taps, drags, and new ink you draw while they run inside a browser sandbox, with your confirmation before any shared move lands on the board.
+- Invite a friend onto one board with a one-time QR code and Knock-to-Admit: they draw live without installing Yink, and their agent asks wait for your approval.
 - Undo takes back a whole agent edit in one step. You can erase what it drew, or ask it to tidy what you drew.
 - Several agents can work on one board and ask one another. A board has named pages, and boards are kept in projects.
+- Home tracks active agents, replies to check, and suggested to-dos across every board, while live follow keeps your open board, page, chat thread, and drafts in sync across devices.
+- Reusable skill packs add domain instructions and helper scripts to any board.
 - Agents: Claude Code, ChatGPT (Codex), or Antigravity, started from the board.
-- Runs on a Mac or a Linux computer. The board opens in the browser of a tablet or phone.
+- Runs on a Mac or a Linux computer. The board opens in the browser of a tablet or phone over direct, encrypted peer-to-peer WebRTC at home and away, with zero board data passing through the cloud.
+- Draw with a finger on a phone. The chat rises halfway from below, with the drawing still in sight above it; pull it up, or away.
 - Free.
 
-## How it works
+## What the film shows
 
-1. You sketch with a finger and talk. You draw a person in a box and say: "So, someone signs up here."
-2. Your words stick to the shapes you drew while saying them.
-3. Tap a shape and ask about it: "But what if this link has expired?"
-4. Your agent gets the shapes and your words, not a screenshot.
-5. It draws back on the board, under your sketch: the sign-up flow, with a step that sends a new link when the old one has expired. Undo takes it back.
+1. **Sketch Park (living sketch on a tablet):** A scribble of a hill and stick figures becomes a theme park an agent draws on the board. Anything drawn inside its track area joins the ride live: draw a track, tap the cart, and watch it ride into the duck pond.
+2. **Live follow on a phone:** Waiting on the kettle, pick up your phone right where you left off and draw a loop with your thumb.
+3. **Guest multiplayer:** Share a one-time QR code from the board. A friend scans it with no sign-up, knocks at the door, draws a station beside you, and submits an agent ask for fireworks that runs once you approve it.
+4. **Home and to-dos:** Home shows busy agents, completed replies waiting to check, and human follow-ups an agent suggested for you to keep or skip.
+5. **Festival stand (live crowd + lasso):** Turn a floor plan into a live crowd simulation. Drag the visitors slider until the queue spills out the door, circle a corner with the lasso while asking for a second till, and watch the queue clear.
 
-## Drawings that work
+## More drawings that work
 
-What an agent drew back, for what someone asked:
+Other interactive drawings an agent can build on a board:
 
-- "What if we get twice the alerts?": a model of the alert queue, with sliders to try it.
-- "Mock up room booking, so I can tap through it": a prototype you can click through.
-- "Where do we check if the link has expired?": the code itself on the board, with notes pinned to its lines.
-- "Help me choose a flat": the flats ranked, with sliders for what matters most.
-- "Tuesday's too full": the week, with blocks you can drag to another day.
-- "Turn this into a talk": slides laid out on the board.
-
-## Several agents on one board
-
-Run several agents on one board, and they can ask one another: the Tester asks the Builder, and its notes land on the drawing. A small plant grows beside a board where an agent is at work.
-
-## A project for each part of your life
-
-Boards are kept in projects: work, a rowing club, family, fun. A project can hold projects, and touching one shows only its boards. A board has named pages.
-
-## On your phone too
-
-Draw with a finger on a phone. The chat rises halfway from below, with the drawing still in sight above it; pull it up, or away.
+- Alert queue model with sliders ("What if we get twice the alerts?").
+- Clickable room-booking prototype ("Mock up room booking, so I can tap through it").
+- Source code placed on the board with line-pinned comments ("Where do we check if the link has expired?").
+- Weighted flat ranker, draggable weekly schedule, and slide decks laid out on the canvas.
 
 ## Install
 
@@ -67,7 +58,7 @@ Questions, bugs, a board you drew? On X: [@fiddyresearch](https://x.com/fiddyres
 
 ## Links
 
-- [Docs](https://yink.app/docs/): install, the command line, how it works
+- [Docs](https://yink.app/docs/): install, guides, architecture, security, and the command line
 - [Code on GitHub](https://github.com/bout3fiddy/yink)
 - [The film](https://yink.app/media/film/promo.mp4)
 - [tldraw SDK](https://tldraw.dev)

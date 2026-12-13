@@ -1,7 +1,7 @@
 <section class="part"><div>
 <h1>The handshake server</h1>
-<p class="lede">A Cloudflare Worker that serves the web app and brokers WebRTC connections between
-remote devices and your computer. It never handles board data.</p>
+<p class="lede">A Cloudflare Worker that serves verified static web app builds and brokers direct
+WebRTC connections between devices and your computer. It never handles board data.</p>
 </div></section>
 <diagram name="handshake"></diagram>
 <section class="part"><div>
@@ -18,11 +18,14 @@ address, and your home router is asked for a <a href="#router">port mapping</a> 
 one. There is no TURN relay.</p>
 <h2 id="flow">Request flow</h2>
 <ol>
-<li>The Worker inspects each incoming request. Requests without a valid device cookie or active
-pairing code receive an identical 404 response before waking any Durable Object.</li>
+<li>The Worker inspects each incoming request at the edge. Requests without a valid device cookie or
+active pairing code, as well as cross-site or same-site non-navigation subresource requests,
+receive an identical 404 before waking any Durable Object. (Guest multiplayer invites are not yet
+admitted by the handshake Worker.)</li>
 <li>One Durable Object per computer verifies the cookie against the token digests published by your
 computer (or checks an active pairing code) and validates the <code>Origin</code> header on
-writes.</li>
+writes. When your computer is offline, paired devices receive 503 while strangers still receive
+404.</li>
 <li>Allowed signaling and pairing requests are forwarded over the single outbound WebSocket your
 computer holds open, and the response returns over the same socket.</li>
 </ol>
@@ -30,7 +33,9 @@ computer holds open, and the response returns over the same socket.</li>
 <p>Once signaling finishes, the browser and your computer open a direct, DTLS-encrypted WebRTC data
 channel (using <code>werift</code> on the host). All board API calls, live canvas sync
 (<code>/sync</code>), images, voice recordings, and video uploads travel over this direct channel,
-never through Cloudflare.</p>
+never through Cloudflare. On handshake origins, a service worker (<code>public/sw.js</code>)
+intercepts browser image, video, and audio requests so they tunnel over the direct WebRTC channel
+too.</p>
 <p>Updated servers advertise direct-connection support (<code>direct</code>) in their app frame.
 Once advertised, the handshake server returns 404 for all board data routes and permits only static
 GETs, <code>POST /api/devices/pair</code>, <code>POST /api/devices/cookie</code>,
@@ -64,39 +69,43 @@ that port. Nothing else in the answer changes.</p>
 <li>It is automatic. There is nothing to configure, and a router that cannot help changes
 nothing: the connection is attempted exactly as before.</li>
 <li>A mapping exists only for a connection. It is requested when a paired device asks to connect,
-renewed while the connection lives (2 minute lifetime, renewed every minute), and removed when the
-connection ends. A mapping is recorded in <code>ways_open.json</code> in the data directory before
-the router is asked for it, and stays there until the router confirms it is removed. A removal the
-router did not hear is retried every 30 seconds, and at the next start, only while your computer
-is behind that same router (told by its hardware address, since many routers share
-<code>192.168.1.1</code>). PCP and NAT-PMP routers drop the mapping themselves when its 2 minutes
-run out; a UPnP router is asked for up to a day.</li>
+renewed while the connection lives (2-minute lease across all three protocols, renewed every
+minute), and removed when the connection ends. A mapping is recorded in <code>ways_open.json</code>
+in the data directory before the router is asked for it, and stays there until the router confirms
+it is removed. An unacknowledged removal is retried every 30 seconds, and at the next start, only
+while your computer is behind that same router (verified by its hardware address, since many routers
+share <code>192.168.1.1</code>). Because PCP and NAT-PMP expire on their own after 2 minutes, those
+retries stop after 4 minutes; because some UPnP routers ignore the 2-minute lease, UPnP removal
+retries continue for up to a day.</li>
 <li>A mapping is requested only at the public address a STUN server saw your computer at. If the
-router reports another address, it is not used.</li>
+router reports another address, it is not used. Opened UDP ports drop unauthenticated STUN binding
+probes so they cannot be abused as reflectors.</li>
 <li>Three protocols are tried in order, and the first your router answers is used: PCP (RFC 6887),
-NAT-PMP (RFC 6886), then UPnP <code>WANIPConnection</code>.</li>
+NAT-PMP (RFC 6886), then UPnP (<code>WANIPConnection:2</code>, <code>WANIPConnection:1</code>, and
+<code>WANPPPConnection:1</code>).</li>
 <li>Discovery runs in the background at startup and then every 10 minutes at most (1 minute after
-a router stops answering), never while a device waits. A connection attempt asks only a router already known to answer, and waits at most 400 ms
-for it (1 second for UPnP). At most 12 mappings are requested a minute, for all devices together;
-past that, connections go on without one.</li>
+a router stops answering), never while a device waits. A connection attempt asks only a router
+already known to answer, and waits at most 400 ms for it (1 second for UPnP). At most 12 mappings
+are requested a minute (64 open max), for all devices together; past that, connections go on without
+one.</li>
 <li>A router without a public IPv4 address of its own (behind a second router, or behind carrier
-NAT) is not used. <code>server.log</code> says so: <em>way in: the router has no address of its
-own outside</em>.</li>
-<li>Some UPnP routers ignore the lifetime and keep a mapping until it is removed. The retried
-removal covers this; a router that cannot be reached for a day keeps the port forwarded to a
-socket that no longer exists.</li>
+NAT) is not used. <code>server.log</code> records <em>way in: the router has no address of its own
+outside (pcp|nat-pmp)</em> or <em>way in: the router says no address of its own outside
+(upnp)</em>.</li>
 <li>If your computer’s address on the home network changes, the mapping is removed rather than
 renewed. If the router refuses a port (another device has it), nothing is removed.</li>
 </ul>
-<p>Set <code>YINK_WAY_IN=0</code> in the server’s environment to request no mappings
-(ones left from before are still removed). UPnP is skipped when <code>http_proxy</code> is set. The
-code is <code>server/port_map.ts</code> (when to ask), <code>server/port_words.ts</code> (the three
-protocols), and <code>server/port_ask.ts</code> (sockets).</p>
+<p>Set <code>YINK_WAY_IN=0</code> in the server’s service environment to request no mappings
+(ones left from before are still removed). UPnP is skipped when <code>http_proxy</code> or
+<code>HTTP_PROXY</code> is set. The code is <code>server/port_map.ts</code> (when to ask),
+<code>server/port_words.ts</code> (the three protocols), and <code>server/port_ask.ts</code>
+(sockets).</p>
 <p>Connection outcomes (success or failure reason) are tallied in <code>direct_tally.json</code> in
 the data directory. Only aggregate counts are recorded (no IP addresses, device IDs, or timestamps).
 Inspect it with <code>cat</code> to see how reliably remote devices connect.</p>
 <p>Traffic never falls back to Cloudflare. The browser automatically retries after 1, 3, 8, 20, and
-60 seconds, as well as whenever the tab returns to focus or network connectivity changes.</p>
+60 seconds, as well as whenever the tab returns to focus, restores from page cache
+(<code>pageshow</code>), or regains network connectivity.</p>
 <h2 id="lines">Connections and channels</h2>
 <p>Your computer accepts up to 64 concurrent direct connections across paired devices, with up to
 16 connections per device (one per open browser tab). Opening a 17th tab displays <em>This device
@@ -111,17 +120,18 @@ opens the second channel only when the server advertises support, falling back t
 otherwise.</p>
 <h2 id="app">Verified app builds</h2>
 <p>The handshake server serves frontend assets from published release builds rather than from your
-computer. Your computer advertises its version via an <em>app id</em> (a digest of the build files);
-every push to <code>main</code> publishes that bundle under its ID. The handshake server fetches the
-bundle, verifies its digest matches the app ID, and caches it. Unpublished local builds display an
-error page.</p>
+computer. Your computer advertises its version via an <em>app id</em> (a SHA-256 digest of the build
+files); every push to <code>main</code> publishes that bundle under its ID. The handshake server
+fetches the bundle (at most 2 concurrent fetches, 20 per minute), verifies its digest matches the
+app ID on both fetch and every KV read, caches it in KV for 90 days (holding up to 3 builds in
+memory), and returns 503 for unpublished local builds.</p>
 <h2 id="passes">Legacy proxy restrictions</h2>
 <p>For older servers that still proxy through the handshake server, page requests only check
 authorization, and board routes allow only safe data types (JSON, images, video, audio, and raw
 bytes) with a single <code>Content-Type</code>, <code>X-Content-Type-Options: nosniff</code>, and a
 restrictive CSP sandbox. Redirects, SVG, and HTML are blocked.</p>
 <h2 id="bounds">Bounds</h2>
-<p>Connections are capped at 64 concurrent streams, 16 KiB header blocks, and 16 MiB messages. Any
-malformed frame disconnects the server immediately. Build fetches are rate-limited to 20 per
-minute.</p>
+<p>Connections are capped at 64 concurrent streams (128 host-side across dual channels), 16 KiB
+header blocks, and 16 MiB messages. Any malformed frame disconnects the server immediately. Build
+fetches are rate-limited to 20 per minute.</p>
 </div></section>

@@ -5,16 +5,37 @@ appears.</p>
 </div></section>
 <diagram name="requests"></diagram>
 <section class="part"><div>
-<h2 id="states">States</h2>
+<h2 id="states">States and idempotency</h2>
 <p><code>queued → received → working → updated</code> (or <code>failed</code>). Each board keeps
-the 64 most recent requests and drops the oldest completed one when full. While working, an agent
-can also attach mid-turn progress messages with <code>--said</code> (up to 12 per request, each
-timestamped); chat renders them as stops on a track, and the final answer keeps only what is new
-beyond what was already said.</p>
+the 64 most recent requests in <code>events.state</code>, archiving retired user asks as one-line
+summaries in <code>asks.state</code> (up to 4,096) and keeping up to 64 standalone
+<code>whiteboard-say</code> posts separately. Explicit <code>@Name</code> addressing claims that
+agent; otherwise the board assigns a free listening agent (or a busy one if all listeners are
+busy).</p>
+<p>UUIDv7 <code>request_id</code> keys deduplicate retries (replaying the same payload returns the
+original receipt; mismatched payloads return <code>conflict</code>). While working, an agent can
+stream live <code>draft</code> text, report tool <code>steps</code> (up to 50), post mid-turn
+progress stops with <code>--said</code> (up to 12 per request, timestamped; the final answer keeps
+only what is new), or prompt with Allow/Deny questions. Approved guest asks carry
+<code>guest_name</code> so agents know who wrote them, and agent-to-agent
+<code>whiteboard-ask</code> requests support cross-board questions within a project up to 3 hops
+deep.</p>
 <h2 id="steering">Steering and stopping</h2>
-<p>Messages sent while a hosted agent is working are injected into the active turn. Tapping
-<strong>Stop</strong> ends the request immediately and interrupts the agent.</p>
-<h2 id="voice">Voice</h2>
-<p>Audio streams to the server while you are still recording so the listener can begin transcribing
-early. The board server itself does not perform transcription.</p>
+<p>Every request goes directly to the selected agent (<a href="architecture-agents.html#desk">Direct
+delivery</a>). Claude Code and Codex receive mid-turn follow-ups from the same person in the active
+turn; Antigravity runs one turn per user event and queues mid-turn messages until the current turn
+ends, and agent-to-agent asks from another sender wait until the current turn finishes. Tapping
+<strong>Stop</strong> marks the request failed/stopped immediately and interrupts the agent (also
+terminating Codex’s spawned shell commands, and restarting Antigravity in the same conversation).</p>
+<h2 id="voice">Attachments and pre-hydration</h2>
+<p>A message can carry up to 10 pictures (≤768 KiB each, stored in <code>pictures/</code> by
+SHA-256), one video (≤512 MiB, uploaded ahead of send to <code>videos/</code>), a voice recording
+(≤120 s / 768 KiB; audio streams ahead in memory for early pause-based transcription, never
+transcribed by the board server), up to 4 pen or lasso talk-while-sketching takes (persisted in
+<code>takes.state</code>, up to 8 takes / 2 MiB audio backlog), or an explicit selection of up to 16
+shapes (12 KiB JSON).</p>
+<p>Before handing visual requests to a thinker or drawer, the agent host pre-hydrates takes
+(phrases, <code>base_sequence</code>, hashes, bounds, and a non-opening stage PNG snapshot if a
+stage tab is already open, up to 100 shapes / 10,000 characters) and formats shape selections into
+structured geometry text.</p>
 </div></section>

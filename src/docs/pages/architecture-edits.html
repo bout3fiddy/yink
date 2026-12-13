@@ -5,13 +5,35 @@ outside the sync room and instead read snapshots and submit atomic edits.</p>
 </div></section>
 <diagram name="edits"></diagram>
 <section class="part"><div>
-<h2 id="conflicts">Conflicts</h2>
+<h2 id="read">Reading and building edits</h2>
+<p><a href="cli-whiteboard-scene.html"><code>whiteboard-scene</code></a> reads the whole board or a
+targeted <code>--area</code> / <code>--page</code> slice, returning <code>base_sequence</code>,
+per-record SHA-256 <code>hashes</code>, <code>view_controls</code>, and unpacked stroke records
+(excluding unapproved guest shapes).</p>
+<p><a href="cli-whiteboard-edit.html"><code>whiteboard-edit</code></a> runs one write at a time per
+board (up to 16 queued, 800 operations, 1 MiB payload, 256 KiB per record, 20,000 room records).
+Placeholder IDs (<code>shape:new-*</code>, <code>binding:new-*</code>, <code>page:new-*</code>)
+are minted server-side and rewritten across <code>parentId</code>, <code>fromId</code>,
+<code>toId</code>, and <code>meta.sketch.roles</code>. Plain <code>props.text</code> converts to
+<code>richText</code>, omitted props and fractional indices fill automatically (including the custom
+<code>card</code> geo style), and pages can be added or renamed (never deleted). Edits return the
+minted IDs, updated <code>hashes</code>, and next <code>base_sequence</code> so chained edits need
+not re-read the scene; <code>--dry-run</code> validates without writing.</p>
+<p>Before applying, the server enforces referential integrity (returning missing child or binding
+hashes on refusal for one-shot retry) and validates both <code>view_controls</code> /
+<code>meta.view</code> references and living sketches in <code>meta.sketch</code> (schema, same-page
+non-guest role targets, unlocked writable targets, and JS syntax check without execution).</p>
+<h2 id="conflicts">Conflicts and crash recovery</h2>
 <p>Every record is checked by its SHA-256 hash, so you can keep drawing elsewhere on the canvas
-while an agent works. An edit is rejected only if a record it modifies changed after the agent read
-it.</p>
+while an agent works. An edit is rejected (exit 5, nothing written) only if a record it modifies
+changed after the agent read it. Each accepted edit is recorded as <code>pending</code> in
+<code>native.journal</code> before applying to the room with a <code>revision_marker</code> stamped
+on the document record, so a mid-edit crash settles deterministically on restart.</p>
 <h2 id="replay">Idempotency</h2>
-<p>Submitting the same edit file twice applies it only once.</p>
+<p>Submitting the same edit file twice applies it only once (defaulting <code>request_id</code> to
+the hash of the edit bytes; replays expire past the retained revision window).</p>
 <h2 id="undo">Undo</h2>
-<p>The server keeps the last 8 agent revisions. Undo is rejected if a shape touched by that revision
-has since been modified, and deletions made prior to a server restart cannot be undone.</p>
+<p>The server keeps the last 8 agent revisions. Undo verifies every touched record’s hash and clock
+and is rejected if a shape has since been modified; deletions made prior to a server restart cannot
+be undone because room tombstones are held in memory.</p>
 </div></section>
