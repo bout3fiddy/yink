@@ -353,3 +353,38 @@ test('living sketches run in script-try with --tap coords, styled paths and opac
     'shape handle is disabled at opacity 0',
   ])
 })
+
+test('script-try defaults omitted lists and passes visual bounds for draw strokes', async () => {
+  const stroke = {
+    id: 'shape:stroke', typeName: 'shape', type: 'draw', parentId: 'page:page', x: 300, y: 200,
+    rotation: 0,
+    props: {
+      scale: 0.72, scaleX: 1, scaleY: 1,
+      segments: [{ type: 'free', points: [{ x: -40, y: -20, z: 0.5 }, { x: 60, y: 80, z: 0.5 }] }],
+    },
+  }
+  const scene = file('draw-scene.json', { records: [page, stroke] })
+  const cap = {
+    id: 'shape:new-cap', type: 'text', x: 300, y: 120, props: { text: 'Draw' },
+    meta: {
+      sketch: {
+        action: 'Play', roles: { Stroke: ['shape:stroke'] }, controls: ['Stroke'], writable: [],
+        source: `
+          board.on('scene', (shapes) => {
+            const b = shapes[0].bounds
+            board.label(shapes[0].id, [b.x, b.y, b.w, b.h, b.cx, b.cy].join(','))
+          })
+        `,
+      },
+    },
+  }
+  // Omit updates and deletes, matching whiteboard-edit.
+  const edit = file('draw-edit.json', { base_sequence: 1, adds: [cap] })
+  const ran = await cli(
+    '--scene', scene, '--edit', edit, '--shape', 'shape:new-cap', '--seconds', '1',
+  )
+  expect(ran.code).toBe(0)
+  expect(ran.json.calls).toContainEqual(
+    expect.objectContaining({ kind: 'label', id: 'shape:stroke', text: '260,180,100,100,310,230' }),
+  )
+})

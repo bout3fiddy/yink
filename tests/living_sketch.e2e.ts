@@ -324,9 +324,13 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
       let hidden = false
       board.on('tap', ({ id, role, x, y }) => {
         if (role === 'Pad') {
+          const b = parts.Pad && parts.Pad.bounds
+          const ok = b && Math.round(b.x) === 100 && Math.round(b.y) === 160 &&
+            Math.round(b.w) === 420 && Math.round(b.h) === 300 &&
+            Math.round(b.cx) === 310 && Math.round(b.cy) === 310
           board.label(id, Math.round(x) + ',' + Math.round(y))
           board.paths([
-            { points: [{ x, y }, { x: x + 40, y }], color: 'amber', width: 'thick' },
+            { points: [{ x, y }, { x: x + 40, y }], color: ok ? 'amber' : 'green', width: 'thick' },
             { points: [{ x, y: y + 20 }, { x: x + 40, y: y + 20 }], color: 'rose', width: 'thin' },
           ])
           if (hidden) {

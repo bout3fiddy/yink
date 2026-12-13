@@ -52,6 +52,10 @@ function scene(editor: Editor, parts: TLShape[], sketch: Sketch) {
     const { id, type, x, y, rotation } = shape
     const { w, h } = editor.getShapeGeometry(shape).bounds
     const { a, b, c, d, e, f } = editor.getShapePageTransform(shape)
+    const pb = editor.getShapePageBounds(shape)
+    const bounds = pb
+      ? { x: pb.minX, y: pb.minY, w: pb.w, h: pb.h, cx: pb.midX, cy: pb.midY }
+      : { x: e, y: f, w, h, cx: e + w / 2, cy: f + h / 2 }
     const outlines = ['draw', 'line', 'highlight', 'geo'].includes(type)
       ? outlines_of(editor, [id]) : []
     const paths = outlines.map(({ points, width, closed }) => {
@@ -64,7 +68,7 @@ function scene(editor: Editor, parts: TLShape[], sketch: Sketch) {
       .map((link) => ({ terminal: link.props.terminal, id: link.toId })) : []
     const text = editor.getShapeUtil(shape).getText(shape)?.slice(0, 2000) ?? ''
     return {
-      role: sketch.roles.get(id), id, type, x, y, w, h, rotation, text, paths, links,
+      role: sketch.roles.get(id), id, type, x, y, w, h, bounds, rotation, text, paths, links,
       transform: { a, b, c, d, e, f }, parent: shape.parentId,
     }
   })

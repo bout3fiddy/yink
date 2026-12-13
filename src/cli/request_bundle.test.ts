@@ -1,0 +1,204 @@
+import { expect, test } from 'bun:test'
+import fs from 'node:fs'
+import http from 'node:http'
+import { segments_free } from '../shared/ink_points'
+import { whiteboard_path, type Binding } from '../shared/whiteboard'
+import type { SceneRecord } from './board_context'
+import {
+  bundle_chars_max,
+  selection_bundle_format,
+  shape_summary_line,
+  take_bundle_fetch,
+  take_bundle_format,
+} from './request_bundle'
+
+const rich = (text: string) => ({
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+})
+
+const draw_stroke = (id: string, x: number, y: number, packed: boolean): SceneRecord => ({
+  id,
+  typeName: 'shape',
+  type: 'draw',
+  parentId: 'page:a',
+  x,
+  y,
+  props: {
+    color: 'black',
+    scale: 0.72,
+    scaleX: 1,
+    scaleY: 1,
+    segments: packed
+      ? segments_free([
+          { x: -30, y: -10, z: 0.35 },
+          { x: 70, y: 90, z: 0.35 },
+        ])
+      : [
+          {
+            type: 'free',
+            points: [
+              { x: -30, y: -10, z: 0.35 },
+              { x: 70, y: 90, z: 0.35 },
+            ],
+          },
+        ],
+  },
+})
+
+const tiny_png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJ' +
+    'ggg==',
+  'base64',
+)
+
+function mock_board_server(take_id: string, stroke: SceneRecord, is_open: () => boolean) {
+  return http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === `${whiteboard_path}take/read`) {
+      res.end(
+        JSON.stringify({
+          id: take_id,
+          page: 'page:a',
+          seconds: 3.5,
+          phrases: [{ n: 0, start_ms: 0, end_ms: 3500, text: 'Launch bird', ids: ['shape:bird'] }],
+          shapes: [stroke],
+        }),
+      )
+      return
+    }
+    if (url.pathname === `${whiteboard_path}native/scene`) {
+      const body = { base_sequence: 19, records: [stroke], hashes: { 'shape:bird': 'h9' } }
+      res.end(JSON.stringify(body))
+      return
+    }
+    if (url.pathname === `${whiteboard_path}render`) {
+      if (!is_open()) {
+        res.statusCode = 503
+        res.end(JSON.stringify({ code: 'stage_closed' }))
+        return
+      }
+      res.end(
+        JSON.stringify({
+          session: '0123456789abcdef',
+          bounds: { x: 270, y: 390, w: 100, h: 100 },
+          scale: 1,
+          width: 1,
+          height: 1,
+          png: tiny_png.toString('base64'),
+          shapes: [{ id: 'shape:bird', x: 271, y: 391, w: 98, h: 98 }],
+        }),
+      )
+      return
+    }
+    res.statusCode = 404
+    res.end('{}')
+  })
+}
+
+test('shape_summary_line handles visual bounds, origin offset, style and packed draw', () => {
+  const plain = draw_stroke('shape:p', 200, 300, false)
+  const packed = draw_stroke('shape:k', 200, 300, true)
+  const by_id = new Map([plain, packed].map((s) => [s.id, s]))
+
+  const a = shape_summary_line(plain, by_id, 'h1')
+  const b = shape_summary_line(packed, by_id, 'h2')
+  expect(a).toBe(
+    '- shape:p draw box=170,290 100x100 c=220,340 at=200,300 black scale=0.72 z=0.35 #h1',
+  )
+  expect(b).toBe(
+    '- shape:k draw box=170,290 100x100 c=220,340 at=200,300 black scale=0.72 z=0.35 #h2',
+  )
+})
+
+test('selection_bundle_format summarizes only selected_shapes synchronously', () => {
+  const card: SceneRecord = {
+    id: 'shape:c',
+    typeName: 'shape',
+    type: 'geo',
+    parentId: 'page:a',
+    x: 40,
+    y: 80,
+    props: { w: 120, h: 60, geo: 'rectangle', color: 'green', richText: rich('Cannon') },
+  }
+  const text = selection_bundle_format([card, draw_stroke('shape:d', 200, 300, true)])
+  expect(text).not.toBeNull()
+  expect(text).toContain('no board read performed')
+  expect(text).toContain('- shape:c geo box=40,80 120x60 c=100,110 rectangle green "Cannon"')
+  expect(text).toContain('- shape:d draw box=170,290 100x100 c=220,340 at=200,300')
+  expect(selection_bundle_format([])).toBeNull()
+})
+
+test('take_bundle_format lists phrases, base_sequence, shapes, hashes and stays bounded', () => {
+  const stroke = draw_stroke('shape:b1', 100, 200, false)
+  const bundle = take_bundle_format({
+    takes: [
+      {
+        id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+        page: 'page:a',
+        seconds: 4.2,
+        phrases: [{ start_ms: 0, end_ms: 4200, text: 'Make this bird fly', ids: ['shape:b1'] }],
+        shapes: [stroke],
+      },
+    ],
+    base_sequence: 42,
+    hashes: { 'shape:b1': 'abc123' },
+    png_path: '/tmp/bundle.png',
+  })
+  expect(bundle).toContain('base_sequence: 42')
+  expect(bundle).toContain('rendered_png: /tmp/bundle.png')
+  expect(bundle).toContain('[0.0-4.2s] "Make this bird fly" -> shape:b1')
+  expect(bundle).toContain('- shape:b1 draw box=70,190 100x100 c=120,240 at=100,200')
+  expect(bundle).toContain('#abc123')
+
+  const huge = Array.from({ length: 120 }, (_, i) => ({
+    start_ms: i * 1000,
+    end_ms: (i + 1) * 1000,
+    text: 'x'.repeat(260),
+    ids: ['shape:b1'],
+  }))
+  const cut = take_bundle_format({
+    takes: [{ id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55', phrases: huge }],
+  })
+  expect(cut!.length).toBeLessThanOrEqual(bundle_chars_max)
+})
+
+test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when closed', async () => {
+  const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const stroke = draw_stroke('shape:bird', 300, 400, false)
+  let stage_open = true
+  const server = mock_board_server(take_id, stroke, () => stage_open)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const binding: Binding = {
+    session: '0123456789abcdef',
+    owner: 'm-1',
+    token: 'tok-1',
+  }
+  const request = {
+    id: 'ev-1',
+    state: 'received',
+    text: `@Fern Talked while sketching: take ${take_id}`,
+  }
+
+  try {
+    const open = await take_bundle_fetch(request, port, binding)
+    expect(open).toContain('base_sequence: 19')
+    expect(open).toContain('Launch bird')
+    expect(open).toContain('box=271,391 98x98 c=320,440')
+    expect(open).toContain('#h9')
+    const png_match = /rendered_png: (\S+)/.exec(open!)
+    expect(png_match).not.toBeNull()
+    expect(fs.existsSync(png_match![1]!)).toBe(true)
+    fs.rmSync(png_match![1]!, { force: true })
+
+    stage_open = false
+    const closed = await take_bundle_fetch(request, port, binding)
+    expect(closed).toContain('base_sequence: 19')
+    expect(closed).toContain('box=270,390 100x100 c=320,440')
+    expect(closed).not.toContain('rendered_png:')
+  } finally {
+    server.close()
+  }
+})

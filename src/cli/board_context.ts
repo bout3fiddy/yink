@@ -18,6 +18,7 @@ import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { shape_is_guest } from '../shared/multiplayer'
+import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
 
 export const brief_chars_max = 8000
@@ -410,9 +411,7 @@ function size_of(shape: SceneRecord): Box | null {
 
   if (shape.type === 'draw' || shape.type === 'highlight') {
     const segments = Array.isArray(props.segments) ? props.segments : []
-    const points = segments.flatMap((segment: { points?: unknown }) =>
-      Array.isArray(segment?.points) ? segment.points : [],
-    )
+    const points = segments.flatMap((segment: object | null) => segment_points(segment))
     // A stroke's scale is the weight of its line: its points are stretched by scaleX and scaleY.
     return points_box(points, number(props.scaleX, 1), number(props.scaleY, 1))
   }

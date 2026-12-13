@@ -40,6 +40,7 @@ import {
 import { shape_is_guest } from '../shared/multiplayer'
 import { native_edit_bytes_max } from '../shared/native_scene'
 import { script_program } from '../client/script_sandbox'
+import { box_of, type SceneRecord as ContextRecord } from './board_context'
 import { failure, outcome_print, success, type Outcome, type OutputMode } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { edit_defaults_load, edit_filled } from '../server/native_edit_fill'
@@ -220,8 +221,8 @@ export class Drawing {
     return [...sketch.roles.entries()].flatMap(([id, role]) => {
       const shape = this.records.get(id)
       if (!shape || shape.typeName !== 'shape') return []
-      const box = extent_of(shape, children, { x: 0, y: 0 }, 0)
-      const [w, h] = [Math.round(box.right - box.left), Math.round(box.bottom - box.top)]
+      const bounds = this.bounds_of(shape, children)
+      const [w, h] = [Math.round(bounds.w), Math.round(bounds.h)]
       const links = shape.type === 'arrow'
         ? bindings
             .filter((b) => b.fromId === id && sketch.roles.has(String(b.toId)))
@@ -229,11 +230,22 @@ export class Drawing {
         : []
       const [e, f] = [number_of(shape.x), number_of(shape.y)]
       return [{
-        role, id, type: String(shape.type), x: e, y: f, w, h,
+        role, id, type: String(shape.type), x: e, y: f, w, h, bounds,
         rotation: number_of(shape.rotation), text: text_of(shape), paths: [], links,
         transform: { a: 1, b: 0, c: 0, d: 1, e, f }, parent: String(shape.parentId),
       }]
     })
+  }
+
+  bounds_of(shape: Json, children: ReadonlyMap<string, Json[]>) {
+    const by_id = this.records as Map<string, ContextRecord>
+    const boxed = shape.type === 'group' ? null : box_of(shape as ContextRecord, by_id)
+    if (boxed !== null) {
+      return { ...boxed, cx: boxed.x + boxed.w / 2, cy: boxed.y + boxed.h / 2 }
+    }
+    const ext = extent_of(shape, children, { x: number_of(shape.x), y: number_of(shape.y) }, 0)
+    const [w, h] = [ext.right - ext.left, ext.bottom - ext.top]
+    return { x: ext.left, y: ext.top, w, h, cx: ext.left + w / 2, cy: ext.top + h / 2 }
   }
 
   center_of(id: string): { x: number; y: number } {
@@ -243,8 +255,8 @@ export class Drawing {
     for (const r of this.records.values()) {
       if (r.typeName === 'shape') children.set(r.parentId, [...(children.get(r.parentId) ?? []), r])
     }
-    const box = extent_of(shape, children, { x: number_of(shape.x), y: number_of(shape.y) }, 0)
-    return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }
+    const { cx, cy } = this.bounds_of(shape, children)
+    return { x: cx, y: cy }
   }
 
   // Makes an edit a script asked for, whole or not at all, as a screen does (`edit_apply`).
@@ -905,7 +917,12 @@ async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map
 
   if (edit === null) return { value: held }
 
-  const parsed = scene_request_parse(edit)
+  // Match whiteboard-edit: omitted adds/updates/deletes default to empty lists.
+  const normalized =
+    typeof edit === 'object' && !Array.isArray(edit)
+      ? { adds: [], updates: [], deletes: [], ...edit }
+      : edit
+  const parsed = scene_request_parse(normalized)
 
   if (!parsed.ok) {
     return { problem: `whiteboard-edit would refuse the edit file: ${parsed.errors.join('; ')}.` }

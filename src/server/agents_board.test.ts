@@ -16,10 +16,13 @@ import {
   agents_model_save,
   agents_model_set,
   agents_parse,
+  agy_desk_argv,
+  agy_drawer_argv,
   claude_argv,
   codex_argv,
   codex_thread,
   codex_desk_thread,
+  codex_drawer_thread,
   desk_argv,
   drawer_argv,
   note_argv,
@@ -514,4 +517,30 @@ test("a drawer is the agent's command on a small model, with the tools drawing t
   expect(agents_parse('[Claude]\nstart = "claude"\ndrawer = 3\n')).toMatchObject({
     error: '[Claude] drawer is the name of a model, such as "sonnet".',
   })
+
+  const codex = { ...agent!, start: 'codex', permissions: 'never-ask' as const, drawer: 'gpt-low' }
+  expect(codex_drawer_thread(codex, 'DRAWER', '/b/Board')).toMatchObject({
+    cwd: '/b/Board',
+    instructions: 'DRAWER',
+    model: 'gpt-low',
+    effort: 'low',
+    approval: 'never',
+    sandbox: 'danger-full-access',
+    ephemeral: true,
+  })
+
+  const agy: AgentConfig = {
+    name: 'Antigravity',
+    start: 'agy',
+    permissions: 'never-ask',
+    folder: '/b/Board',
+    desk: 'gemini-low',
+    drawer: 'gemini-draw',
+  }
+  const desk_args = agy_desk_argv(agy)
+  expect(desk_args[desk_args.indexOf('--model') + 1]).toBe('gemini-low')
+  expect(desk_args).toContain('--dangerously-skip-permissions')
+  const draw_args = agy_drawer_argv(agy)
+  expect(draw_args[draw_args.indexOf('--model') + 1]).toBe('gemini-draw')
+  expect(draw_args).toContain('--dangerously-skip-permissions')
 })

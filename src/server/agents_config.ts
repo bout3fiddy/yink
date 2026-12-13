@@ -213,6 +213,20 @@ export function agy_argv(agent: AgentConfig, conversation?: string): string[] {
   return [...argv, ...model, ...resumed, ...asking]
 }
 
+// The desk on Antigravity: the fast model, asking as its agent does, keeping no conversation.
+export function agy_desk_argv(agent: AgentConfig): string[] {
+  assert(agent.desk !== undefined, 'only an agent with a desk starts one')
+  assert(agent_speaks(agent) === 'agy', 'this desk is agy')
+  return agy_argv({ ...agent, model: agent.desk })
+}
+
+// The drawer on Antigravity: the fast model that only draws, asking as its agent does.
+export function agy_drawer_argv(agent: AgentConfig): string[] {
+  assert(agent.drawer !== undefined, 'only an agent with a drawer starts one')
+  assert(agent_speaks(agent) === 'agy', 'this drawer is agy')
+  return agy_argv({ ...agent, model: agent.drawer })
+}
+
 // How an agent asks before it acts: never, through the board, or as it decides.
 function asking_argv(agent: AgentConfig): string[] {
   assert(permissions_modes.includes(agent.permissions), 'a known way of asking')
@@ -410,6 +424,18 @@ export function codex_desk_thread(
   assert(path.isAbsolute(cwd), 'the desk works in a definite folder')
   const asking = codex_asking[agent.permissions]
   return { cwd, instructions, ...asking, model: agent.desk, effort: 'low', ephemeral: true }
+}
+
+// The drawer on Codex: its fast model, quickly, asking as its agent does, and keeping no history.
+export function codex_drawer_thread(
+  agent: AgentConfig,
+  instructions: string,
+  cwd = agent_folder(agent),
+): CodexThread {
+  assert(agent.drawer !== undefined, 'only an agent with a drawer starts one')
+  assert(path.isAbsolute(cwd), 'the drawer works in a definite folder')
+  const asking = codex_asking[agent.permissions]
+  return { cwd, instructions, ...asking, model: agent.drawer, effort: 'low', ephemeral: true }
 }
 
 // What install writes when there is no file yet: Claude, and ChatGPT when Codex is here, each

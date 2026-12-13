@@ -7,6 +7,7 @@ import {
   HostCore,
   desk_word,
   record_lines,
+  request_words,
   type DeskAction,
   type HostRequest,
 } from './agent_host_core'
@@ -337,4 +338,25 @@ test('the desk sees attached pictures (with or without words) and answers or pas
   core.result(said('PASS'))
   const plain_sketch: HostRequest = { id: 'sk-1', state: 'received', include_sketch: true }
   expect(core.ask(plain_sketch, 'brief')).toEqual([{ kind: 'pass', request: plain_sketch }])
+})
+
+test('a non-consulting desk omits ASK, and hydrated bundles reach desk and thinker cleanly', () => {
+  const core = new DeskCore(() => 'uuid', 'Fern', true, () => 'key-1', false)
+  const req: HostRequest = {
+    id: 'tk-1',
+    state: 'received',
+    text: '@Fern Talked while sketching: take 0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55',
+    selection: { session: 's', ids: ['shape:1'], hash: 'h' },
+    hydrated: 'Pre-hydrated take bundle\nbase_sequence: 7\n- shape:1 draw box=10,20 40x40',
+  }
+  const prompt = written(core.ask(req, 'brief')[0])
+  expect(prompt).not.toContain('reply ASK:')
+  expect(prompt).toContain('Pre-hydrated take bundle')
+  expect(prompt).not.toContain('"hydrated":')
+  // Without consults, ASK: passes on instead of consulting.
+  expect(core.result(said('ASK: status?'), true)).toEqual([{ kind: 'pass', request: req }])
+
+  const thinker_text = request_words(req)
+  expect(thinker_text).toContain('Pre-hydrated take bundle')
+  expect(thinker_text).not.toContain('"hydrated":')
 })

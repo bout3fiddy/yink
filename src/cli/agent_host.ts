@@ -40,8 +40,11 @@ import {
   agents_read,
   claude_argv,
   agy_argv,
+  agy_desk_argv,
+  agy_drawer_argv,
   codex_argv,
   codex_desk_thread,
+  codex_drawer_thread,
   codex_thread,
   desk_argv,
   drawer_argv,
@@ -114,6 +117,7 @@ import {
   type PortAsk,
 } from './drawer_port'
 import { page_shapes_text } from './drawer_page'
+import { request_takes, selection_bundle_format, take_bundle_fetch } from './request_bundle'
 import { api_request, board_find } from './board_client'
 import { cli_entry, data_directory, repo_root } from './board_process'
 import { output_directory, type Options } from './commands'
@@ -205,16 +209,17 @@ const desk_said = [
 function drawer_said(binding_file: string): string {
   return [
     'You have a drawer: a quick model that only draws, already holding the commands above, the',
-    "board's styles and the parts. Draw a small drawing yourself, up to a dozen shapes or so:",
-    'describing it costs more than drawing it. Draw a hard one yourself too, one that takes',
-    'working out (music, a chart, a designed diagram): the drawer cannot think it through as',
-    'you can. Hand the drawer a big plain one, many cards, notes, boxes and arrows whose words',
-    'you already know: write what to draw, not where each shape goes (the page, what the',
-    'drawing is of, its words in full, what goes beside what, and what on the board it sits near',
-    'or replaces), in as few lines as say it. The command returns at once and the drawer goes',
-    'on alone: do not wait for it, look at its drawing or check it. Go on with your own work,',
-    'and say in your answer that the drawing is on its way. The drawer says on the board, in',
-    'your name, what it drew when it is done, and you are told if it gives the job back:',
+    "board's styles and the parts. Draw a tiny edit yourself (a few shapes): describing it costs",
+    'more than drawing it. Draw a hard one yourself too, one that takes deep working out (a',
+    'complex designed diagram, code-coupled work): the drawer cannot think it through as you can.',
+    'Hand the drawer a big plain drawing (many cards, notes, boxes and arrows) OR a self-contained',
+    'visual edit / simple living sketch once you know the roles, words and rules: write what to',
+    'draw (the page, what it is of, its words/rules in full, what goes beside what, and what on',
+    'the board it sits near or replaces), in as few lines as say it. The command returns at once',
+    'and the drawer goes on alone: do not wait for it, look at its drawing or check it. Go on',
+    'with your own work, and say in your answer that the drawing is on its way. The drawer says',
+    'on the board, in your name, what it drew when it is done, and you are told if it gives the',
+    'job back:',
     `  yink whiteboard-draw --binding ${binding_file} --message-file <what-to-draw>`,
     '--json',
   ].join(' ')
@@ -437,6 +442,7 @@ class AgentHost {
   )
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, string>()
+  private readonly hydrating = new Map<string, { stopped: boolean }>()
   private claude: Engine | null = null
   private desk: { engine: Engine; core: DeskCore } | null = null
 
@@ -602,15 +608,13 @@ class AgentHost {
     return [board.folder, board.parts, ...packs].filter((folder) => folder !== this.folder)
   }
 
-  // Whether the agent has a drawer: Claude's only, for now.
+  // Any configured engine (Claude, Codex or Antigravity) may run a drawer or front desk.
   private draws(): boolean {
-    const { agent } = this.place
-    return agent.drawer !== undefined && agent_speaks(agent) === 'claude'
+    return this.place.agent.drawer !== undefined
   }
 
   private has_desk(): boolean {
-    const { agent } = this.place
-    return agent.desk !== undefined && agent_speaks(agent) !== 'agy'
+    return this.place.agent.desk !== undefined
   }
 
   private claude_start(resume?: string) {
@@ -770,8 +774,10 @@ class AgentHost {
     if (this.desk !== null) return this.desk
 
     const { agent } = this.place
-    const codex = agent_speaks(agent) === 'codex'
-    const core = new DeskCore(() => crypto.randomUUID(), this.name, this.draws(), uuid_v7)
+    const speaks = agent_speaks(agent)
+    const codex = speaks === 'codex'
+    const agy = speaks === 'agy'
+    const core = new DeskCore(() => crypto.randomUUID(), this.name, this.draws(), uuid_v7, !agy)
     if (this.desk_bench === null || this.record === null) this.record_open(this.name)
     const bench = this.desk_bench!
     const record = this.record!.file
@@ -779,9 +785,13 @@ class AgentHost {
     const system = desk_system(this.name, this.binding_file, board_dir, bench, record)
     const folders = [...new Set([...this.folders_also(), bench])]
     const desk = engine_start({
-      argv: codex ? codex_argv(agent) : desk_argv(agent, system, folders),
+      argv: codex
+        ? codex_argv(agent)
+        : agy
+          ? agy_desk_argv(agent)
+          : desk_argv(agent, system, folders),
       thread: codex ? codex_desk_thread(agent, system, this.folder) : null,
-      agy: null,
+      agy: agy ? new AgyBridge(system) : null,
       cwd: this.folder,
       log: (line) => this.log(`desk: ${line}`),
       log_fd: this.log_fd,
@@ -908,6 +918,9 @@ class AgentHost {
   // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
   private lane_start(spare: boolean): Lane {
     const { agent, session } = this.place
+    const speaks = agent_speaks(agent)
+    const codex = speaks === 'codex'
+    const agy = speaks === 'agy'
     const cwd = this.board?.folder ?? this.folder
     const also = this.board === null ? [] : [this.board.parts]
     const binding = this.binding_file
@@ -915,9 +928,13 @@ class AgentHost {
     const core = new DrawerCore(() => crypto.randomUUID())
     const said = spare ? 'spare drawer' : 'drawer'
     const engine = engine_start({
-      argv: drawer_argv(agent, system, also),
-      agy: null,
-      thread: null,
+      argv: codex
+        ? codex_argv(agent)
+        : agy
+          ? agy_drawer_argv(agent)
+          : drawer_argv(agent, system, also),
+      agy: agy ? new AgyBridge(system) : null,
+      thread: codex ? codex_drawer_thread(agent, system, cwd) : null,
       cwd,
       log: (line) => this.log(`${said}: ${line}`),
       log_fd: this.log_fd,
@@ -932,7 +949,7 @@ class AgentHost {
     })
     const lane: Lane = { engine, core, spare, timer: null }
     this.log(`${said} started in ${cwd}`)
-    engine.process.on('exit', (code) => {
+    engine.exits((code) => {
       if (this.drawer !== lane && !this.spares.includes(lane)) return
 
       this.log(`${said} exited ${code}`)
@@ -1215,6 +1232,36 @@ class AgentHost {
 
     if (this.lanes().some((lane) => lane.core.holding().includes(request.id))) return
 
+    if (this.hydrating.has(request.id)) return
+
+    if (request_takes(request).length > 0 && this.binding !== null) {
+      const pending = { stopped: false }
+      this.hydrating.set(request.id, pending)
+      void this.hydrate_and_dispatch(request, pending)
+      return
+    }
+
+    const hydrated =
+      request.selection !== undefined ? selection_bundle_format(request.selected_shapes) : null
+    this.request_dispatch(hydrated === null ? request : { ...request, hydrated })
+  }
+
+  private async hydrate_and_dispatch(request: HostRequest, pending: { stopped: boolean }) {
+    try {
+      const hydrated =
+        this.binding === null
+          ? null
+          : await take_bundle_fetch(request, this.place.port, this.binding)
+
+      if (this.ending || pending.stopped) return
+
+      this.request_dispatch(hydrated === null ? request : { ...request, hydrated })
+    } finally {
+      this.hydrating.delete(request.id)
+    }
+  }
+
+  private request_dispatch(request: HostRequest) {
     // With a drawer the desk is the switchboard for all the person says, busy or not.
     const routed = this.draws() && request.asked_by === undefined
     const by_desk = this.has_desk() && (this.core.busy() || routed)
@@ -1230,7 +1277,7 @@ class AgentHost {
     if (request.state === 'queued')
       this.ack_queue({ kind: 'ack', id: request.id, state: 'received' })
 
-    this.desk_asked.set(request.id, now)
+    this.desk_asked.set(request.id, Date.now())
     const brief = this.core.brief(output_tail)
     this.desk_act(desk.core.ask({ ...request, state: 'received' }, brief))
   }
@@ -1410,7 +1457,11 @@ class AgentHost {
         this.act(this.core.stop(item.id))
       }
 
-      if (item.stopped === true) this.questions_drop(item.id, 'its request was stopped')
+      if (item.stopped === true) {
+        const pending = this.hydrating.get(item.id)
+        if (pending !== undefined) pending.stopped = true
+        this.questions_drop(item.id, 'its request was stopped')
+      }
 
       const lane = this.lanes().find((lane) => lane.core.holding().includes(item.id))
 
@@ -1524,9 +1575,9 @@ class AgentHost {
     }
   }
 
-  // Every configured desk trims board memory. Page notes still belong to Claude.
+  // Every configured Claude or Codex desk trims board memory. Page notes still belong to Claude.
   private back_office_start() {
-    if (!this.has_desk() || this.board === null) return
+    if (!this.has_desk() || this.board === null || agent_speaks(this.place.agent) === 'agy') return
 
     setInterval(() => this.back_office(), 10_000).unref()
   }

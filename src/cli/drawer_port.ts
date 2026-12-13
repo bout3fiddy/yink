@@ -164,7 +164,9 @@ export function drawer_system(
   const quick = [
     'Every step you take costs the person about two seconds, so take few. With a drawing of the',
     "person's you are told the page's shapes, each with its place, size, look, words and hash,",
-    'and the styles: do not read the scene, style.md or any help first. Draw in one command, the',
+    'and the styles — and for takes or selections, a pre-hydrated bundle with phrases, visual',
+    'bounds, hashes and any rendered PNG: use them directly without re-running whiteboard-take,',
+    'whiteboard-scene, whiteboard-render, style.md or any help first. Draw in one command, the',
     'edit written on its input and applied at once, then rendered where you drew:',
     `  yink whiteboard-edit --binding ${binding_file} --file - --json <<'EDIT' &&`,
     `yink whiteboard-render --binding ${binding_file} --area=<x,y,w,h> --page <page:id>`,

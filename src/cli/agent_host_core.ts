@@ -45,6 +45,10 @@ export type HostRequest = {
   voice?: unknown
   video?: unknown
   selection?: unknown
+  selected_shapes?: unknown
+  take?: unknown
+  takes?: unknown
+  hydrated?: string
   asked_by?: string
   asked_from?: string
 }
@@ -602,10 +606,14 @@ export function request_words(request: HostRequest): string {
   else if (request.include_sketch !== false && request.crop === undefined)
     carried.push('the sketch')
 
+  const { hydrated, ...raw } = request
+
   if (carried.length > 0) {
     parts.push(`It came with ${carried.join(', ')}. The request as the board sent it:`)
-    parts.push(JSON.stringify(request))
+    parts.push(JSON.stringify(raw))
   }
+
+  if (hydrated !== undefined && hydrated !== '') parts.push(hydrated)
 
   return parts.join('\n\n')
 }
@@ -870,6 +878,7 @@ export class DeskCore {
     private readonly name: string,
     private readonly draws = false,
     private readonly key: () => string = uuid,
+    private readonly consults = true,
   ) {}
 
   ask(request: HostRequest, brief: string): DeskAction[] {
@@ -895,7 +904,10 @@ export class DeskCore {
     const request = this.current
     const words = typeof message.result === 'string' ? message.result : ''
     const fine = message.subtype === 'success'
-    const question = fine && thinking && !this.consulted ? desk_consult.exec(words)?.[1] : undefined
+    const question =
+      this.consults && fine && thinking && !this.consulted
+        ? desk_consult.exec(words)?.[1]
+        : undefined
 
     if (question !== undefined) {
       this.consulting = true
@@ -1025,10 +1037,14 @@ export class DeskCore {
       'Then reply ANSWER: and the answer, in a few plain sentences, as the person will read it.',
       'Say when what you tell was so, when it may have changed since: "at 10:12 the run had 3',
       'jobs left".',
-      'What only the thinker knows, and neither the brief nor the record says (what it does',
-      'next, why it waits, whether it is stuck, what it makes of a result), ask it: reply ASK:',
-      'and your question, in a line. Its answer is brought to you, and you then answer the',
-      'person. Ask rather than say you cannot confirm, or guess.',
+      ...(this.consults
+        ? [
+            'What only the thinker knows, and neither the brief nor the record says (what it does',
+            'next, why it waits, whether it is stuck, what it makes of a result), ask it: reply',
+            'ASK: and your question, in a line. Its answer is brought to you, and you then answer',
+            'the person. Ask rather than say you cannot confirm, or guess.',
+          ]
+        : []),
       `You are ${this.name}, and to the person you and the thinker are one: say I, as in`,
       `"I'm running the browser tests", never "${this.name} is" or "the thinker is".`,
       'New work on what the thinker is making, a change to it, a decision, or a question that',
@@ -1043,14 +1059,15 @@ export class DeskCore {
   private drawing_said(): string[] {
     return [
       '',
-      'There is a third reply, DRAW alone: for a message that asks only for a plain drawing, or',
-      'a plain change to one, of a few shapes, that needs nothing but drawing. Such as: add or',
-      'change a card, a note, a label or an arrow, recolour, move or tidy shapes, or a few boxes',
-      'and arrows of things the message itself names. Your drawer draws it at once.',
-      "Reply PASS, not DRAW, for a hard drawing, which is the thinker's: music, a chart, a scale,",
-      'a designed or many-part diagram, anything that takes working out; and when the',
-      'drawing needs what you know or are working out, the code, a file, the web, a decision,',
-      'or changes what you are doing now. When unsure, PASS.',
+      'There is a third reply, DRAW alone: for a message that asks only for a self-contained',
+      'board drawing, edit or simple living sketch that needs nothing outside the board. Such as:',
+      'add or change cards, notes, labels, shapes or arrows; recolour, move or tidy shapes; or',
+      'attach a straightforward interactive sketch to shapes already given in the request or',
+      'pre-hydrated take bundle. Your drawer draws it at once.',
+      "Reply PASS, not DRAW, for a hard drawing, which is the thinker's: complex diagrams,",
+      'multi-screen designs, or anything needing deep working out; and when the drawing needs',
+      'what you know or are working out, the code, a file, the web, a decision, or changes what',
+      'you are doing now. When unsure, PASS.',
     ]
   }
 }
@@ -1088,18 +1105,22 @@ function desk_attachments(request: HostRequest): string[] {
   }
 
   const carried = desk_carried(request)
+  const { hydrated, ...raw } = request
 
-  if (carried.length === 0) return lines
+  if (carried.length > 0) {
+    const fetch_hint =
+      request.crop === undefined
+        ? ''
+        : ' Save each picture into your workbench with whiteboard-crop and view it before ' +
+          'answering or deciding to PASS.'
+    lines.push(
+      `It came with ${carried.join(', ')} (request ${request.id}).${fetch_hint} ` +
+        'The request as the board sent it:',
+      JSON.stringify(raw),
+    )
+  }
 
-  const fetch_hint =
-    request.crop === undefined
-      ? ''
-      : ' Save each picture into your workbench with whiteboard-crop and view it before ' +
-        'answering or deciding to PASS.'
-  lines.push(
-    `It came with ${carried.join(', ')} (request ${request.id}).${fetch_hint} ` +
-      'The request as the board sent it:',
-    JSON.stringify(request),
-  )
+  if (hydrated !== undefined && hydrated !== '') lines.push(hydrated)
+
   return lines
 }
