@@ -181,23 +181,23 @@ test('a block is a plain text shape with one paragraph a line, and the board kee
 })
 
 test('the head names the path and the lines', () => {
-  expect(block_title(block, 29)).toBe('src/shared/addressed.ts · 12–40')
-  expect(block_title(block, 1)).toBe('src/shared/addressed.ts · 12')
+  expect(block_title(block, 29)).toBe('src/shared/addressed.ts, lines 12–40')
+  expect(block_title(block, 1)).toBe('src/shared/addressed.ts, line 12')
 })
 
 test('through a window the head counts the lines in view, of all there are', () => {
   const whole = { ...block, label: 'src/shared/addressed.test.ts', first: 1, rows: 18 }
-  expect(block_title(whole, 35, 10)).toBe('src/shared/addressed.test.ts · 11–28 of 35')
-  expect(block_title(whole, 35)).toBe('src/shared/addressed.test.ts · 1–18 of 35')
-  expect(block_title(whole, 35, 17)).toBe('src/shared/addressed.test.ts · 18–35 of 35')
+  expect(block_title(whole, 35, 10)).toBe('src/shared/addressed.test.ts, lines 11–28 of 35')
+  expect(block_title(whole, 35)).toBe('src/shared/addressed.test.ts, lines 1–18 of 35')
+  expect(block_title(whole, 35, 17)).toBe('src/shared/addressed.test.ts, lines 18–35 of 35')
 
   // A range that is not from the file's first line says the range it is of.
   const ranged = { ...block, rows: 24 }
-  expect(block_title(ranged, 60, 3)).toBe('src/shared/addressed.ts · 15–38 of 12–71')
+  expect(block_title(ranged, 60, 3)).toBe('src/shared/addressed.ts, lines 15–38 of 12–71')
 
   // Lines that fit their window are shown whole, and said as they always were.
-  expect(block_title(ranged, 24)).toBe('src/shared/addressed.ts · 12–35')
-  expect(block_title(whole, 18)).toBe('src/shared/addressed.test.ts · 1–18')
+  expect(block_title(ranged, 24)).toBe('src/shared/addressed.ts, lines 12–35')
+  expect(block_title(whole, 18)).toBe('src/shared/addressed.test.ts, lines 1–18')
 })
 
 test('a new block goes under everything on the page, at its left edge and in front', () => {

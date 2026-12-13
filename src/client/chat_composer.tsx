@@ -260,7 +260,7 @@ type PictureRowProps = Pick<ChatProps, 'composer'> & {
 
 function PictureRow({ composer, crop, index, count }: PictureRowProps) {
   const size = `${crop.width} × ${crop.height}`
-  const label = count > 1 ? `Picture ${index + 1} of ${count} · ${size}` : `Picture · ${size}`
+  const label = count > 1 ? `Picture ${index + 1} of ${count}, ${size}` : `Picture, ${size}`
   return (
     <div className="chat__take chat__take--picture" role="group" aria-label={label}>
       <img src={`data:image/png;base64,${crop.png}`} alt="" />
@@ -327,9 +327,9 @@ function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
 function film_label(arriving: Arriving | null, video: VideoRef | undefined): string {
   if (arriving?.state === 'failed') return arriving.message
 
-  if (arriving) return `Video · ${Math.round(arriving.progress * 100)}%`
+  if (arriving) return `Video, ${Math.round(arriving.progress * 100)}%`
 
-  return video?.seconds === undefined ? 'Video' : `Video · ${film_length(video.seconds)}`
+  return video?.seconds === undefined ? 'Video' : `Video, ${film_length(video.seconds)}`
 }
 
 // The arrow keys choose among the names. With the list open, Down and Up move the mark that

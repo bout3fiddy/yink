@@ -425,7 +425,7 @@ async function delivery(ipad: Page, bound: Cli) {
   await send_button(ipad).click()
   await field_holds(field(ipad), '')
   await expect(attach).toHaveAttribute('aria-pressed', 'false')
-  await expect(mine(ipad, question).getByRole('img', { name: /Selection · 1 shape/ })).toBeVisible()
+  await expect(mine(ipad, question).getByRole('img', { name: /Selection, 1 shape/ })).toBeVisible()
   await expect(mine(ipad, question).locator('.chat__receipt')).toContainText('Queued on the computer')
   const words = await words_alone(ipad, bound)
   await answered(ipad, bound, { question, words })
@@ -473,7 +473,7 @@ async function answered(ipad: Page, bound: Cli, { question, words }: Sent) {
   // What the agent is doing is written in its row just above the composer: one row for the
   // agent, however many requests it has in hand, and nothing says it is working.
   const place = ipad.locator('.chat__task')
-  await expect(place.locator('.chat__task-line')).toHaveText(/ · 2 messages · 1 step$/)
+  await expect(place.locator('.chat__task-line')).toHaveText(/, 2 messages, 1 step$/)
   await expect(place).toHaveCount(1)
   await expect(place).toHaveAttribute('data-work', 'working')
   await expect(place.getByRole('status')).toHaveText('Reading the sketch')

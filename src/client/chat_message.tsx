@@ -107,8 +107,8 @@ function CommentRow({ comment, n }: { comment: ShapeComment; n: number }) {
       </span>
       <span>
         {comment.text}
-        {comment.ids.length > 1 && <small> · {comment.ids.length} shapes</small>}
-        {gone && <small> · not on the board now</small>}
+        {comment.ids.length > 1 && <small>, {comment.ids.length} shapes</small>}
+        {gone && <small>, not on the board now</small>}
       </span>
     </>
   )

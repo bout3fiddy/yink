@@ -162,7 +162,7 @@ test('a pinned comment is pressed to go to its place only where there is a canva
   ].join('\n')
   const plain = renderToStaticMarkup(<AnswerText text={answer} />)
   expect(plain).not.toContain('<button')
-  expect(text_of(plain)).toBe('Two pieces.1Where a request finds its agent2The drawing · 2 shapes')
+  expect(text_of(plain)).toBe('Two pieces.1Where a request finds its agent2The drawing, 2 shapes')
 
   const placed = renderToStaticMarkup(
     <PlaceGo.Provider value={() => true}>

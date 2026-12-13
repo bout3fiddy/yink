@@ -135,7 +135,7 @@ function FilmSent({ mine, thumbs, kept }: SentProps) {
   const small = mine.request_id === null ? undefined : thumbs[film_key(mine.request_id)]?.[0]
   const frame: Seen | null = film?.poster ?? small_seen(small)
   const length = mine.filmed_seconds === undefined ? null : film_length(mine.filmed_seconds)
-  const words = length === null ? 'Video' : `Video · ${length}`
+  const words = length === null ? 'Video' : `Video, ${length}`
 
   // Nothing kept and no frame: the word, as on a device that did not send it.
   if (film === null && frame === null) return kept === null ? null : <MediaWord words={words} />

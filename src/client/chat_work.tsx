@@ -31,7 +31,7 @@ export function work_silence(steps: readonly WorkStep[], now_ms: number): number
 export function work_summary(steps: readonly WorkStep[], ended_ms: number): string {
   assert(steps.length > 0, 'a summary counts steps')
   const took_ms = Math.max(0, ended_ms - steps[0]!.at_ms)
-  return `${counted(steps)} · ${took_ms < 60_000 ? 'under a minute' : `${minutes(took_ms)} min`}`
+  return `${counted(steps)}, ${took_ms < 60_000 ? 'under a minute' : `${minutes(took_ms)} min`}`
 }
 
 // The time now, told again every so often, while something on screen depends on it.

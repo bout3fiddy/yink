@@ -360,7 +360,7 @@ async function sends({ ipad, bound, cli, session }: Linked) {
     include_sketch: false,
     selection: { session, ids: [id] },
   })
-  const chip = mine(ipad, 'Tidy this up.').getByRole('img', { name: 'Selection · 1 shape' })
+  const chip = mine(ipad, 'Tidy this up.').getByRole('img', { name: 'Selection, 1 shape' })
   await expect(chip).toBeVisible()
   await compact_chat(ipad, chip, test.info().outputPath('compact-chat.png'))
 
@@ -623,7 +623,7 @@ async function unreached({ ipad, bound }: Linked) {
   const replay = event_posted(ipad)
   await mine(ipad, words).getByRole('button', { name: 'Send again' }).click()
   expect((await replay).postData()).toEqual((await original).postData())
-  await expect(mine(ipad, words).getByRole('img', { name: 'Selection · 1 shape' })).toBeVisible()
+  await expect(mine(ipad, words).getByRole('img', { name: 'Selection, 1 shape' })).toBeVisible()
   await expect(mine(ipad, words)).toHaveAttribute('data-local', 'false')
   await expect(mine(ipad, words)).toHaveCount(1)
   await expect.poll(() => bound('poll').events.length).toBe(2)

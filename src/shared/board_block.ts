@@ -206,20 +206,20 @@ function lines_fitting(lines: readonly string[]): number {
 }
 
 // What a block's head says: the path and the lines, or the line. Seen through a window, the
-// lines in view and what they are lines of: `a.ts · 11–34 of 135`. `view_first` is the first
-// line in view, counted from 0.
+// lines in view and what they are lines of: `a.ts, lines 11–34 of 135`. `view_first` is the
+// first line in view, counted from 0.
 export function block_title(block: Block, lines_count: number, view_first = 0): string {
   assert(Number.isSafeInteger(lines_count) && lines_count >= 1, 'a block has a line')
-  const range = (from: number, to: number) => (from === to ? String(to) : `${from}–${to}`)
+  const range = (from: number, to: number) => (from === to ? `line ${to}` : `lines ${from}–${to}`)
   const last = block.first + lines_count - 1
   const rows = window_rows(block.rows, lines_count)
 
-  if (rows === null) return `${block.label} · ${range(block.first, last)}`
+  if (rows === null) return `${block.label}, ${range(block.first, last)}`
 
   assert(view_first >= 0 && view_first + rows <= lines_count, 'the lines in view are lines')
   const from = block.first + view_first
-  const whole = block.first === 1 ? String(last) : range(block.first, last)
-  return `${block.label} · ${range(from, from + rows - 1)} of ${whole}`
+  const whole = block.first === 1 ? String(last) : `${block.first}–${last}`
+  return `${block.label}, ${range(from, from + rows - 1)} of ${whole}`
 }
 
 export type BlockPlace = {

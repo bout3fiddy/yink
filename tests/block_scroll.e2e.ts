@@ -147,8 +147,8 @@ test('a long block is seen through a window that a finger and the wheel scroll',
       await expect(page.locator('.board-block')).toHaveCount(2)
       await expect(shown(page)).toHaveCount(1)
       await settled(page)
-      await expect(title(page)).toHaveText('long.ts · 1–24 of 60')
-      await expect(shown(page)).toHaveAttribute('aria-label', 'long.ts · 1–24 of 60')
+      await expect(title(page)).toHaveText('long.ts, lines 1–24 of 60')
+      await expect(shown(page)).toHaveAttribute('aria-label', 'long.ts, lines 1–24 of 60')
       await expect(shown(page)).toHaveAttribute('data-above', 'false')
       await expect(shown(page)).toHaveAttribute('data-below', 'true')
 
@@ -169,7 +169,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
       await expect(page.locator('.board-block__stock')).toHaveCount(1)
 
       // A block that fits is as it always was: all its lines, and the canvas's own beneath.
-      const whole = page.locator('.board-block').filter({ hasText: 'few.ts · 1–4' })
+      const whole = page.locator('.board-block').filter({ hasText: 'few.ts, lines 1–4' })
       await expect(whole.locator('.board-block__window')).toHaveCount(0)
       await expect(whole.locator('.board-block__paint > p')).toHaveCount(4)
       await expect(whole.locator('.board-block__numbers')).toHaveText('1\n2\n3\n4')
@@ -182,7 +182,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     const before = await seen(ipad)
     const middle = { x: before.left + before.width / 2, y: before.top + before.height / 2 }
     await finger_drag(ipad, middle, { x: 0, y: -10 * before.line })
-    await expect(title(ipad)).toHaveText('long.ts · 11–34 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
     await expect(shown(ipad)).toHaveAttribute('data-above', 'true')
     await expect.poll(() => row_off(ipad, 11, 0)).toBeLessThan(0.75)
     await expect.poll(() => row_off(ipad, 34, 23)).toBeLessThan(0.75)
@@ -190,7 +190,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await shot_checked(ipad, 'pad_middle.png')
 
     // The other screen's window is its own.
-    await expect(title(stage)).toHaveText('long.ts · 1–24 of 60')
+    await expect(title(stage)).toHaveText('long.ts, lines 1–24 of 60')
 
     // A finger off the block scrolls nothing. Beside the Pencil one finger does not move the
     // canvas either, as before; two fingers do, off the block and over it.
@@ -204,51 +204,51 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     await finger_drag(ipad, { x: middle.x - 45, y: panned.top + 200 }, { x: 0, y: 120 }, 2)
     await expect.poll(async () => (await seen(ipad)).camera).not.toBe(panned.camera)
     const back = await seen(ipad)
-    await expect(title(ipad)).toHaveText('long.ts · 11–34 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
 
     // The Pencil draws across the block, and scrolls nothing.
     expect(back.draws).toBe(0)
     await stroke(ipad, { x: back.left + 40, y: back.top + 80 }, { x: 60, y: 50 })
     await expect.poll(async () => (await seen(ipad)).draws).toBe(1)
-    await expect(title(ipad)).toHaveText('long.ts · 11–34 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
     expect((await seen(ipad)).camera).toBe(back.camera)
 
     // A finger beside the Pencil is the hand that holds it: for a moment it moves nothing.
     await finger_drag(ipad, { x: middle.x, y: back.top + 200 }, { x: 0, y: -100 })
-    await expect(title(ipad)).toHaveText('long.ts · 11–34 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 11–34 of 60')
     await ipad.waitForTimeout(1600)
 
     // The window stops at the last line, however far the finger goes, and at the first.
     const hold = { x: middle.x, y: back.top + back.height - 30 }
     await finger_drag(ipad, hold, { x: 0, y: -400 })
     await finger_drag(ipad, hold, { x: 0, y: -400 })
-    await expect(title(ipad)).toHaveText('long.ts · 37–60 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 37–60 of 60')
     await expect(shown(ipad)).toHaveAttribute('data-below', 'false')
     await expect.poll(() => row_off(ipad, 60, 23)).toBeLessThan(0.75)
     await finger_drag(ipad, hold, { x: 0, y: -400 })
-    await expect(title(ipad)).toHaveText('long.ts · 37–60 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 37–60 of 60')
     expect((await seen(ipad)).camera).toBe(back.camera)
     await shot_checked(ipad, 'pad_end.png')
     await finger_drag(ipad, { ...hold, y: back.top + 30 }, { x: 0, y: 2000 })
-    await expect(title(ipad)).toHaveText('long.ts · 1–24 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 1–24 of 60')
 
     // Being edited, the block is all its lines and the canvas's own words again; after, it is
     // its window once more.
     const pad = await canvas_editor(ipad)
     await finger_drag(ipad, hold, { x: 0, y: -5 * back.line })
-    await expect(title(ipad)).toHaveText('long.ts · 6–29 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 6–29 of 60')
     await pad.evaluate((editor, id) => {
       editor.setCurrentTool('select')
       editor.setEditingShape(id as Parameters<typeof editor.setEditingShape>[0])
     }, block.shape as string)
     await expect(shown(ipad)).toHaveCount(0)
     await expect(ipad.locator('.board-block__stock')).toHaveCount(2)
-    await expect(ipad.locator('.board-block__title').nth(1)).toHaveText('long.ts · 1–60')
+    await expect(ipad.locator('.board-block__title').nth(1)).toHaveText('long.ts, lines 1–60')
     await pad.evaluate((editor) => {
       editor.setEditingShape(null)
       editor.setCurrentTool('draw')
     })
-    await expect(title(ipad)).toHaveText('long.ts · 6–29 of 60')
+    await expect(title(ipad)).toHaveText('long.ts, lines 6–29 of 60')
     await expect(ipad.locator('.board-block__stock')).toHaveCount(1)
 
     await stage_scrolls(stage)
@@ -284,18 +284,18 @@ async function stage_scrolls(stage: Page) {
   const box = await seen(stage)
   await stage.mouse.move(box.left + box.width / 2, box.top + box.height / 2)
   await stage.mouse.wheel(0, 5 * box.line)
-  await expect(title(stage)).toHaveText('long.ts · 6–29 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 6–29 of 60')
   await expect.poll(() => row_off(stage, 6, 0)).toBeLessThan(0.75)
   expect((await seen(stage)).camera).toBe(box.camera)
 
   for (let turn = 0; turn < 6; turn += 1) await stage.mouse.wheel(0, 400)
 
-  await expect(title(stage)).toHaveText('long.ts · 37–60 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 37–60 of 60')
   expect((await seen(stage)).camera).toBe(box.camera)
   await stage.waitForTimeout(400)
   await stage.mouse.wheel(0, 120)
   await expect.poll(async () => (await seen(stage)).camera).not.toBe(box.camera)
-  await expect(title(stage)).toHaveText('long.ts · 37–60 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 37–60 of 60')
 
   // Off the block the wheel is the canvas's, and scrolls no window.
   await stage.waitForTimeout(400)
@@ -303,17 +303,17 @@ async function stage_scrolls(stage: Page) {
   await stage.mouse.move(moved.left + moved.width / 2, moved.top + moved.height + 150)
   await stage.mouse.wheel(0, -120)
   await expect.poll(async () => (await seen(stage)).camera).not.toBe(moved.camera)
-  await expect(title(stage)).toHaveText('long.ts · 37–60 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 37–60 of 60')
 
   await shown(stage).focus()
   await stage.keyboard.press('Home')
-  await expect(title(stage)).toHaveText('long.ts · 1–24 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 1–24 of 60')
   await stage.keyboard.press('ArrowDown')
-  await expect(title(stage)).toHaveText('long.ts · 2–25 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 2–25 of 60')
   await stage.keyboard.press('PageDown')
-  await expect(title(stage)).toHaveText('long.ts · 25–48 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 25–48 of 60')
   await stage.keyboard.press('End')
-  await expect(title(stage)).toHaveText('long.ts · 37–60 of 60')
+  await expect(title(stage)).toHaveText('long.ts, lines 37–60 of 60')
 }
 
 // A file of a thousand lines is one block. A finger scrolls it to its last line, and only the
@@ -324,7 +324,7 @@ test('a thousand lines are one block that scrolls to its last line', async ({ br
     fs.writeFileSync(file, source(1000))
     const block = bound('show', '--file', file)
     expect(block).toMatchObject({ code: 'block_shown', first: 1, last: 1000, rows: 24 })
-    await expect(title(ipad)).toHaveText('long.ts · 1–24 of 1000')
+    await expect(title(ipad)).toHaveText('long.ts, lines 1–24 of 1000')
     await settled(ipad)
 
     // Each drag is most of the height of the screen, and the window follows it line for line.
@@ -338,7 +338,7 @@ test('a thousand lines are one block that scrolls to its last line', async ({ br
       expect(await shown(ipad).locator('.board-block__paint > p').count()).toBeLessThan(62)
     }
 
-    await expect(title(ipad)).toHaveText('long.ts · 977–1000 of 1000')
+    await expect(title(ipad)).toHaveText('long.ts, lines 977–1000 of 1000')
     await expect(shown(ipad)).toHaveAttribute('data-below', 'false')
     await expect.poll(() => row_off(ipad, 1000, 23)).toBeLessThan(0.75)
     expect((await seen(ipad)).camera).toBe(box.camera)
@@ -376,7 +376,7 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
     expect(block).toMatchObject({ code: 'block_shown', first: 1, last: 2000, rows: 24 })
 
     for (const page of [ipad, stage]) {
-      await expect(title(page)).toHaveText('long.ts · 1–24 of 2000')
+      await expect(title(page)).toHaveText('long.ts, lines 1–24 of 2000')
     }
 
     const shown_ms = Date.now() - began
@@ -402,7 +402,7 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
       },
       { x: box.left + box.width / 2, y: box.top + box.height / 2 },
     )
-    await expect(title(stage)).toHaveText('long.ts · 1977–2000 of 2000')
+    await expect(title(stage)).toHaveText('long.ts, lines 1977–2000 of 2000')
     await expect.poll(() => row_off(stage, 2000, 23)).toBeLessThan(0.75)
     const cost = JSON.stringify({ lines: 2000, shown_ms, ...frames })
     test.info().annotations.push({ type: 'cost', description: cost })
@@ -424,7 +424,7 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
     const fitted = bound('show', '--file', long, '--lines', `1-${last}`)
     expect(fitted).toMatchObject({ code: 'block_shown', first: 1, last, rows: 24 })
     const head = ipad.locator('.board-block__title').filter({ hasText: 'wide.ts' })
-    await expect(head).toHaveText(`wide.ts · 1–24 of ${last}`)
+    await expect(head).toHaveText(`wide.ts, lines 1–24 of ${last}`)
     const stored = (await held(origin, session)).find((shape) => shape.id === fitted.shape)!
     expect(JSON.stringify(stored).length).toBeGreaterThan(240 * 1024)
   })

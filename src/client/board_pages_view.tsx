@@ -453,7 +453,7 @@ function PageWords({ page, day, day_shown, here, whole, pencil: named }: WordsPr
   const numbered = page.name === null ? null : `Page ${page.number}`
   const below = [numbered, day_shown ? day : null, here ? 'you are here' : null]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
   return (
     <span className="pages__words">
       <span className="pages__lead">

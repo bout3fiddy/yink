@@ -72,7 +72,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
       transfer.items.add(new File([data], 'Screenshot.png', { type: 'image/png' }))
       element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
     }, screen_quarters(400, 300).toString('base64'))
-    const picture = ipad.getByRole('group', { name: 'Picture · 400 × 300' })
+    const picture = ipad.getByRole('group', { name: 'Picture, 400 × 300' })
     await expect(picture).toBeVisible()
     await expect(pause).toBeVisible()
     await shot_checked(ipad, 'recording.png')

@@ -86,7 +86,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await expect(tile).toHaveAttribute('data-state', 'kept')
     const framed = await tile.locator('.chat__film img').count()
     const label = await tile.locator('.chat__take-label').textContent()
-    expect(label).toMatch(/^Video( · 0:02)?$/)
+    expect(label).toMatch(/^Video(, 0:02)?$/)
     await expect(send_ready(ipad)).toHaveCount(1)
     await tile.screenshot({ path: test.info().outputPath('composer-tile.png') })
     await shot_checked(ipad, 'composer.png')
@@ -112,7 +112,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     const event = await read_event(root, file)
     expect(event.text).toBe('Why does the hinge stick here?')
     expect(event.video).toMatchObject({ type: 'video/webm', bytes: bytes.length, sha256 })
-    expect(event.video.seconds === undefined ? 'Video' : 'Video · 0:02').toBe(label)
+    expect(event.video.seconds === undefined ? 'Video' : 'Video, 0:02').toBe(label)
     const saved = path.join(root, 'saved.webm')
     const bound = ['--binding', file, '--event', event.id]
     expect(cli('whiteboard-video', ...bound, '--out', saved)).toMatchObject({

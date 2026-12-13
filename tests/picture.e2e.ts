@@ -75,7 +75,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await choose(ipad, 'IMG_0042.PNG', screen_quarters(screenshot.width, screenshot.height), true)
     const thumb = ipad.locator('.chat__take--picture img').first()
     await expect(thumb).toBeVisible()
-    const label = `Inspect attachment: Picture · ${fitted.width} × ${fitted.height}`
+    const label = `Inspect attachment: Picture, ${fitted.width} × ${fitted.height}`
     await expect(selection_button(ipad)).toHaveAccessibleName(label)
 
     await selection_button(ipad).click()
@@ -145,7 +145,7 @@ test('a picture too detailed for its bytes is made smaller, and a file that is n
     const button = selection_button(ipad)
     await expect(ipad.locator('.chat__take--picture img')).toBeVisible({ timeout: 20_000 })
     const name = (await button.getAttribute('aria-label'))!
-    const [, width, height] = /Picture · (\d+) × (\d+)$/.exec(name)!.map(Number)
+    const [, width, height] = /Picture, (\d+) × (\d+)$/.exec(name)!.map(Number)
     expect(width! < 1400 && height! < 1000).toBe(true)
     expect(Math.abs(width! / height! - 1.4)).toBeLessThan(0.01)
     await send_button(ipad).click()
@@ -193,7 +193,7 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
       const paste = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true })
       element.dispatchEvent(paste)
     }, bytes)
-    const label = 'Inspect attachment: Picture · 400 × 300'
+    const label = 'Inspect attachment: Picture, 400 × 300'
     await expect(selection_button(ipad)).toHaveAccessibleName(label)
     await field_holds(field(ipad), 'Pasted.')
     await send_button(ipad).click()
@@ -205,7 +205,7 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
     await expect(selection_button(stage)).toHaveAccessibleName('Add attachment')
     await choose(stage, 'mac.png', screen_quarters(640, 480), false)
     await expect(selection_button(stage)).toHaveAccessibleName(
-      'Inspect attachment: Picture · 640 × 480',
+      'Inspect attachment: Picture, 640 × 480',
     )
     await field(stage).fill('From the Mac.')
     await stage.screenshot({ path: test.info().outputPath('mac.png') })
@@ -246,8 +246,8 @@ test('several pictures chosen at once are attached together', async ({ browser }
       ]),
     )
     await expect(rows).toHaveCount(3)
-    await expect(row('Picture 1 of 3 · 400 × 300')).toBeVisible()
-    await expect(row('Picture 3 of 3 · 200 × 100')).toBeVisible()
+    await expect(row('Picture 1 of 3, 400 × 300')).toBeVisible()
+    await expect(row('Picture 3 of 3, 200 × 100')).toBeVisible()
     await expect(ipad.getByRole('menu', { name: 'Attach' })).toHaveCount(0)
 
     // Eight more than the seven places left: seven go, and the menu says why one did not.
@@ -257,7 +257,7 @@ test('several pictures chosen at once are attached together', async ({ browser }
     const sizes = [120, 140, 160, 180, 200, 220, 240, 260].map((w) => [w, 90] as const)
     await (await second).setFiles(files(sizes))
     await expect(rows).toHaveCount(10)
-    await expect(row('Picture 10 of 10 · 240 × 90')).toBeVisible()
+    await expect(row('Picture 10 of 10, 240 × 90')).toBeVisible()
     await expect(ipad.getByRole('alert')).toHaveText(
       'A message carries up to 10 pictures. Remove one.',
     )
@@ -286,9 +286,9 @@ test('ten pictures go with one message and the agent saves each of them', async 
 
     // From the menu, then from the attachment itself, then by paste.
     await choose(ipad, 'one.png', screen_quarters(400, 300), true)
-    await expect(row('Picture · 400 × 300')).toBeVisible()
+    await expect(row('Picture, 400 × 300')).toBeVisible()
     await expect(selection_button(ipad)).toHaveAccessibleName(
-      'Inspect attachment: Picture · 400 × 300',
+      'Inspect attachment: Picture, 400 × 300',
     )
     const chooser = ipad.waitForEvent('filechooser')
     await selection_button(ipad).click()
@@ -300,13 +300,13 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(ipad.getByRole('dialog', { name: 'Attachment' })).toHaveCount(0)
     await paste(ipad, screen_quarters(200, 100))
     await expect(rows).toHaveCount(3)
-    await expect(row('Picture 1 of 3 · 400 × 300')).toBeVisible()
-    await expect(row('Picture 3 of 3 · 200 × 100')).toBeVisible()
+    await expect(row('Picture 1 of 3, 400 × 300')).toBeVisible()
+    await expect(row('Picture 3 of 3, 200 × 100')).toBeVisible()
 
     // The middle row lets only itself go. Another takes the last place.
-    await remove('Picture 2 of 3 · 320 × 240').click()
+    await remove('Picture 2 of 3, 320 × 240').click()
     await expect(rows).toHaveCount(2)
-    await expect(row('Picture 2 of 2 · 200 × 100')).toBeVisible()
+    await expect(row('Picture 2 of 2, 200 × 100')).toBeVisible()
     await paste(ipad, screen_quarters(640, 480))
     await expect(rows).toHaveCount(3)
     const later = [
@@ -325,9 +325,9 @@ test('ten pictures go with one message and the agent saves each of them', async 
     }
 
     // Ten rows scroll in the well: the newest is in view, and so is the field under them.
-    await expect(row('Picture 10 of 10 · 360 × 240')).toBeInViewport({ ratio: 1 })
+    await expect(row('Picture 10 of 10, 360 × 240')).toBeInViewport({ ratio: 1 })
     await expect(field(ipad)).toBeInViewport({ ratio: 1 })
-    await expect(row('Picture 1 of 10 · 400 × 300')).not.toBeInViewport()
+    await expect(row('Picture 1 of 10, 400 × 300')).not.toBeInViewport()
 
     // They fade above, where more waits, and show no scroll bar: it ran into the round corners.
     const well = ipad.locator('.chat__takes')
@@ -343,7 +343,7 @@ test('ten pictures go with one message and the agent saves each of them', async 
     await expect(rows).toHaveCount(10)
     await ipad.screenshot({ path: test.info().outputPath('ten.png') })
     await ipad.keyboard.press('Escape')
-    await remove('Picture 10 of 10 · 360 × 240').click()
+    await remove('Picture 10 of 10, 360 × 240').click()
     await expect(rows).toHaveCount(9)
     await paste(ipad, screen_quarters(360, 240))
     await expect(rows).toHaveCount(10)
@@ -353,8 +353,8 @@ test('ten pictures go with one message and the agent saves each of them', async 
     // A reload keeps every picture with the draft, in order.
     await ipad.reload()
     await expect(rows).toHaveCount(10)
-    await expect(row('Picture 3 of 10 · 640 × 480')).toBeVisible()
-    await expect(row('Picture 10 of 10 · 360 × 240')).toBeVisible()
+    await expect(row('Picture 3 of 10, 640 × 480')).toBeVisible()
+    await expect(row('Picture 10 of 10, 360 × 240')).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('held.png') })
     await send_button(ipad).click()
     await field_holds(field(ipad), '')

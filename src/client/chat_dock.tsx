@@ -178,7 +178,7 @@ export function crew_line(crew: Crew): string {
 
   if (crew.steps.length > 0) parts.push(counted(crew.steps))
 
-  return parts.join(' · ')
+  return parts.join(', ')
 }
 
 type DockProps = {

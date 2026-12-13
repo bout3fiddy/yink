@@ -111,7 +111,7 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await expect(card).toContainText('1 page')
       await expect(card.locator('.home__card-about')).not.toBeEmpty()
       await expect(carry.locator('img')).toHaveCount(0)
-      await expect(ipad).toHaveTitle('Home · Yink')
+      await expect(ipad).toHaveTitle('Home, Yink')
       await shot(ipad, '1-home')
 
       // The board touched last comes first, and opens; Back is Home again.
@@ -158,7 +158,9 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       expect(toml).toContain('permissions = "never-ask"')
       await shot(ipad, '3-agent')
       await agent.getByRole('button', { name: 'Settings' }).click()
-      await expect(settings.getByRole('button', { name: /^Claude/ })).toContainText('Never asks')
+      await expect(settings.getByRole('button', { name: /^Claude/ })).toContainText(
+        'opus, never asks',
+      )
 
       // This device is listed, and pairs another from a code it shows itself.
       const devices = settings.getByRole('region', { name: 'Devices' })

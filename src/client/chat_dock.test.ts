@@ -34,8 +34,8 @@ test('messages steering one agent are one crew, its steps one list in the order 
   expect(crews.map((crew) => crew.author)).toEqual(['Lichen', 'Fern'])
   expect(crews[0]!.answers).toEqual([first, second, third])
   expect(crews[0]!.steps.map((one) => one.text)).toEqual(['Read', 'Find names', 'Record'])
-  expect(crew_line(crews[0]!)).toBe('Lichen · 3 messages · 3 steps')
-  expect(crew_line(crews[1]!)).toBe('Fern · 1 step')
+  expect(crew_line(crews[0]!)).toBe('Lichen, 3 messages, 3 steps')
+  expect(crew_line(crews[1]!)).toBe('Fern, 1 step')
   expect(crew_doing(crews[0]!)).toBe('Record')
 })
 

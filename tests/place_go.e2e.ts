@@ -64,7 +64,7 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     for (const page of [stage, ipad]) {
       await expect(page.locator('.board-block')).toHaveCount(2)
       await chat_open(page)
-      await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts · 1–24 of 200')
+      await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts, lines 1–24 of 200')
 
       // The far block is out of sight until its comment is pressed.
       const editor = await canvas_editor(page)
@@ -81,7 +81,7 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
       // A line of a windowed block: the view comes to the block, scrolled to that line with
       // two lines above it.
       await place(page, 'Line 120 of the long file').click()
-      await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts · 118–141 of 200')
+      await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts, lines 118–141 of 200')
       await expect.poll(async () => (await seen(page, block.shape)).part).toBeGreaterThan(0.99)
       await camera_rested(page)
 

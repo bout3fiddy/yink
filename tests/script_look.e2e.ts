@@ -87,7 +87,7 @@ test('a script glides the view to a place, and to a line of a block of code', as
     const zooms = await zooms_watch(ipad)
     await tap_shape(ipad, scene, 'Button')
     const windowed = ipad.locator('.board-block__window')
-    await expect(windowed).toHaveAttribute('aria-label', 'long.ts · 118–141 of 200')
+    await expect(windowed).toHaveAttribute('aria-label', 'long.ts, lines 118–141 of 200')
     await expect.poll(() => whole(ipad, block.shape)).toBe(true)
     await camera_rested(ipad)
     await expect(ipad.locator(".place-wash[data-kind='line']")).toHaveCount(1)

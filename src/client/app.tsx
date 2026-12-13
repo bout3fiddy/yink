@@ -106,7 +106,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   )
 }
 
-// Whether the place may be shown. A place of a feature this computer has switched off is not
+// The tab's title, said plainly: the place, the project a board is in, then the app.
 function use_app_title(
   screen: Screen,
   session: BoardSession | null,
@@ -114,11 +114,11 @@ function use_app_title(
   opened: { readonly name: string } | null,
 ): void {
   const project = filed?.name ?? null
-  const within = project === null ? '' : `${project} · `
-  const named = session === null ? 'Yink' : `${board_label(session)} · ${within}Yink`
+  const within = project === null ? '' : ` in ${project}`
+  const named = session === null ? 'Yink' : `${board_label(session)}${within}, Yink`
   const project_title = opened?.name ?? 'Project'
   const titles = { home: 'Home', settings: 'Settings', packs: 'Packs', project: project_title }
-  const title = screen === 'board' ? named : `${titles[screen]} · Yink`
+  const title = screen === 'board' ? named : `${titles[screen]}, Yink`
   useEffect(() => {
     window.document.title = title
   }, [title])

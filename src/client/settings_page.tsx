@@ -76,7 +76,7 @@ export function SettingsPage({ onHome }: { onHome: () => void }) {
                 <OpenRow
                   key={name}
                   name={name}
-                  value={[model, asks_words[permissions]].filter(Boolean).join(' · ')}
+                  value={agent_said(model, permissions)}
                   onOpen={() => view_set({ at: 'agent', name })}
                 />
               ))}
@@ -90,6 +90,12 @@ export function SettingsPage({ onHome }: { onHome: () => void }) {
       </div>
     </SettingsFrame>
   )
+}
+
+// An agent's row, as one would say it: its model, then how it asks before it acts.
+function agent_said(model: string | null, permissions: Asks): string {
+  const asks = asks_words[permissions]
+  return model ? `${model}, ${asks.toLowerCase()}` : asks
 }
 
 // Your name, one line, and how a guest sees it beside the disc they meet you by.

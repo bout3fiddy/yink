@@ -45,7 +45,7 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   const button = (await add.boundingBox())!
   expect(button.height).toBeGreaterThanOrEqual(44)
   expect(button.width).toBeLessThan(320)
-  await expect(chip).toHaveText('Selection · 1 shape')
+  await expect(chip).toHaveText('Selection, 1 shape')
   expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(32)
   await expect(chip.locator('svg')).toBeVisible()
 

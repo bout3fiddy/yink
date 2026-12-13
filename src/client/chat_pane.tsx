@@ -635,15 +635,15 @@ function receipt_words(mine: Mine): string {
   const time = time_of(mine.at_ms)
   const held = mine.state === 'received' || mine.state === 'working' || mine.state === 'updated'
   assert(time !== '', 'a receipt has its time')
-  return held ? time : `${receipt_label(mine.state)} · ${time}`
+  return held ? time : `${receipt_label(mine.state)}, ${time}`
 }
 
 function SketchSent({ mine }: { mine: Mine }) {
   const shapes = mine.selected_count ?? mine.shapes_count
-  const count = shapes === null ? '' : ` · ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}`
+  const count = shapes === null ? '' : `, ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}`
   const name = mine.selected_count ? 'Selection' : 'Sketch'
   const label = `${name}${count}`
-  const snapshot = mine.sketch_hash ? ` · ${mine.sketch_hash}` : ''
+  const snapshot = mine.sketch_hash ? `, ${mine.sketch_hash}` : ''
 
   return (
     <span className="chat__sketch" role="img" aria-label={label} title={label + snapshot}>

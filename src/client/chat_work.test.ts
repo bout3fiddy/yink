@@ -14,7 +14,7 @@ test('silence is counted only once the newest step is old', () => {
 })
 
 test('finished work folds to how many steps it took and how long', () => {
-  expect(work_summary(steps.slice(0, 1), 31_000)).toBe('1 step · under a minute')
-  expect(work_summary(steps, 1_000 + 17 * 60_000)).toBe('2 steps · 17 min')
-  expect(work_summary(steps, 0)).toBe('2 steps · under a minute')
+  expect(work_summary(steps.slice(0, 1), 31_000)).toBe('1 step, under a minute')
+  expect(work_summary(steps, 1_000 + 17 * 60_000)).toBe('2 steps, 17 min')
+  expect(work_summary(steps, 0)).toBe('2 steps, under a minute')
 })

@@ -273,6 +273,7 @@ icon.
 | `src/client/type.test.ts` | Faces and sizes only from `type.css`; the serif in its places; no italics. |
 | `src/client/buttons.test.ts` | Every button a `<Button kind>`, sized only by `buttons.css`. |
 | `src/client/design.test.ts` | This page names every token and button kind, and none that is gone. |
+| `src/client/words.test.ts` | No dot separator in anything the client or shared code says. |
 | `tests/layout_faults.ts` | No screen with boxes over one another, words closer than 6px, a page that pans sideways, or a mark hung off a part cut off by what holds it. |
 | The design pack's `check.mjs` | A Paper design uses only these tokens. |
 

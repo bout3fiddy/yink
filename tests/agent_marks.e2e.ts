@@ -128,7 +128,7 @@ test('shapes in hand are framed while the agent works, and its comments are pinn
     const answer = answers(ipad, 'Two things.')
     await expect(answer.getByRole('listitem')).toHaveText([
       '1Make this bolder',
-      '2These two should line up · 2 shapes',
+      '2These two should line up, 2 shapes',
     ])
     await expect(messages(ipad)).not.toContainText('shape:')
 

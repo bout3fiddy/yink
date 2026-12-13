@@ -91,7 +91,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     const line = place.getByRole('status', { name: 'Reading the composer' })
     await expect(line).toBeVisible()
     await expect(title).toHaveText('Reading the composer')
-    await expect(under).toHaveText(/ · 1 step$/)
+    await expect(under).toHaveText(/, 1 step$/)
     await expect(ipad.getByRole('log', { name: 'Messages' }).getByRole('status')).toHaveCount(0)
     const composer = (await ipad.locator('.chat__composer').boundingBox())!
     const docked = (await tray.locator('.chat__tray').boundingBox())!
@@ -141,8 +141,8 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
     expect(told('--state', 'updated', '--message', 'Pasting no longer stops it.')).toBe('success')
     const answer = answers(ipad, 'Pasting no longer stops it.')
     await expect(tray).toHaveCount(0)
-    const folded = answer.getByRole('button', { name: /^Show 3 steps · / })
-    await expect(folded).toHaveText(/^3 steps · under a minute/)
+    const folded = answer.getByRole('button', { name: /^Show 3 steps, / })
+    await expect(folded).toHaveText(/^3 steps, under a minute/)
     await shot_checked(ipad, 'answered.png')
     await folded.click()
     const opened = answer.getByRole('button', { name: 'Hide 3 steps' })
@@ -258,7 +258,7 @@ test('several requests to one agent stand as one row in the tray', async ({ brow
 
     const tray = ipad.getByRole('region', { name: 'At work' })
     const rows = tray.locator('.chat__task')
-    await expect(rows.locator('.chat__task-line')).toHaveText(/ · 4 messages · 4 steps$/)
+    await expect(rows.locator('.chat__task-line')).toHaveText(/, 4 messages, 4 steps$/)
     await expect(rows).toHaveCount(1)
     await expect(rows.locator('.chat__status')).toHaveText('Step for Check the paste')
     await expect(tray.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(1)

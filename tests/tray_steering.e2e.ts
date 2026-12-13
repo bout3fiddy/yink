@@ -77,7 +77,7 @@ test('messages steering one busy agent stand as one row in the tray, with one St
     for (const [index, words] of asked.entries()) {
       await chat_send(phone, words)
       const held = index + 1
-      const count = held === 1 ? 'Pip · 1 step' : `Pip · ${held} messages · ${held} steps`
+      const count = held === 1 ? 'Pip, 1 step' : `Pip, ${held} messages, ${held} steps`
       await expect(line).toHaveText(count, { timeout: joined_ms })
     }
 

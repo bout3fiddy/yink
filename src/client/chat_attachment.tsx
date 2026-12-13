@@ -104,7 +104,7 @@ function attached_read(composer: ChatProps['composer'], count: number) {
     ? `${shapes} selected ${shapes === 1 ? 'shape' : 'shapes'}`
     : pictures.length > 1
       ? `${pictures.length} pictures`
-      : `Picture · ${crop.width} × ${crop.height}`
+      : `Picture, ${crop.width} × ${crop.height}`
   return { attached: !!selection || !!crop, picture, label, pictures_count: pictures.length }
 }
 
