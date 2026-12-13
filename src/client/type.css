@@ -5,7 +5,7 @@
     an agent     Atkinson Hyperlegible Next          --text-agent
     the app      Figtree                             every other role
     the machine  the system's monospace              --text-code
-    waits on you Newsreader, in three places only    --text-waits
+    waits on you Newsreader, three kinds of line only --text-waits
 
   This is the only file that names a typeface or a size. Everything else asks for a role,
   `font: var(--text-body)`, and may change only its weight (400, 600, 700) or its line height.

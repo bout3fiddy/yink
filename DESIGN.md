@@ -3,8 +3,8 @@
 The one place that says how Yink looks and how its screens are built. Read it before you design
 or build anything a person sees, in any agent: Claude, Codex, Antigravity. The code is the
 source: the tokens live in `src/client/styles.css` (`:root`) and `src/client/type.css`, the parts
-in `src/client`, and tests fail what strays from them. This page names every token and part; a
-test holds it to the code (`src/client/design.test.ts`).
+in `src/client`, and tests fail what strays from them. This page names every token and button
+kind, and `src/client/design.test.ts` holds it to the code.
 
 Our own style comes first. Borrow structure from other systems, never their look.
 
@@ -19,8 +19,9 @@ Our own style comes first. Borrow structure from other systems, never their look
    corner the palette lacks is added to `:root` with a line here saying what it is for.
 4. **Draw the phone with the iPad.** iPad wide 1180 by 820, upright 820 by 1180, phone 390 by 844.
 5. **Check.** Code: `bun test src/client/tokens.test.ts src/client/type.test.ts
-   src/client/buttons.test.ts src/client/design.test.ts`. Paper: the design pack's
-   `scripts/check.mjs`. Then a fresh reviewer for taste (the pack's `reviewer.md`).
+   src/client/buttons.test.ts src/client/design.test.ts src/client/words.test.ts`. Paper: the
+   design pack's `scripts/check.mjs`, on the design and on the file's tokens. Then a fresh
+   reviewer for taste (the pack's `reviewer.md`).
 
 ## What this person wants, always
 
@@ -89,7 +90,9 @@ person's green slip sets `--ink` to white); `--white` and `--dark` never turn.
 
 Do: green for the one action to take, lead for labels, ink for words.
 Don't: a second accent for headings (the invite sheet's slate labels, fixed 2026-12-13), a
-colour picked by eye, `white` or `#fff` where `--white` or `--sheet` means it.
+colour picked by eye, `white` or `#fff` where `--white` or `--sheet` means it, a mix that is
+already a token (`--rule` is ink at 12%), words on evergreen in `--sheet` (it thins to a veil in
+the green slip).
 
 ### Type
 
@@ -101,7 +104,7 @@ Sizes are in rem, so the reader's text size scales them.
 |---|---|---|
 | `--text-title` | Figtree 700, 28/34 | A page's name. |
 | `--text-heading` | Figtree 600, 20/26 | A section, a sheet's title. |
-| `--text-waits` | Newsreader 400, 19/26 | What waits on the person, in four places only: an answer to check, an agent asking on Home, an agent's question, a board's About line. |
+| `--text-waits` | Newsreader 400, 19/26 | What waits on the person, three kinds of line only: an answer to check or an agent asking first (Home, a project's page), an agent's question (the chat, an ask's sheet), a board's About line. |
 | `--text-agent` | Atkinson Hyperlegible Next 400, 17/26 | Everything an agent writes. |
 | `--text-yours` | Figtree 400, 17/24 | The person's own words. |
 | `--text-body` | Figtree 400, 16/24 | Rows, lists, settings. |
@@ -123,17 +126,17 @@ but the hair. `corner-shape: var(--corner)` makes it a squircle where the browse
 | Token | Value | For |
 |---|---|---|
 | `--corner-hair` | 2 | The round end of a bar, a grabber, a focus ring. |
-| `--corner-2xs` | 6 | Code in words, a slip's tail corner, a small badge. |
+| `--corner-2xs` | 6 | Code in words, a slip's tail corner. |
 | `--corner-xs` | 8 | A firm button, Stop's edged mark, a small field. |
 | `--corner-s` | 10 | Stop's stone, a thumbnail, the invite sheet, the guest bar. |
-| `--corner-m` | 12 | A field, a video on the canvas, a chip. |
+| `--corner-m` | 12 | A field (a well), a video on the canvas, a chip. |
 | `--corner-l` | 14 | A row, the place you are in the list, a take's thumb. |
-| `--corner-xl` | 16 | A sheet in the middle, a menu, a notice, a picture in the viewer. |
-| `--corner-2xl` | 20 | The person's slip, a tile, a place card, an agent's marks, an asked line opened. |
+| `--corner-xl` | 16 | A sheet in the middle, every menu, every notice, a picture in the viewer. |
+| `--corner-2xl` | 20 | The person's slip, a tile, Home's cards, an agent's marks, an asked line opened. |
 | `--corner-3xl` | 22 | A take, a talk card, a draft, the chat's tray. |
-| `--corner-card` | 26 | A card on the canvas, the chat's card. |
+| `--corner-card` | 26 | A card on the canvas, the chat's card, the views' list. |
 | `--corner-sheet` | 28 | A sheet's top corners, risen from the foot. |
-| `--round` | full | A pill, a disc, a badge, a stone that stands alone. |
+| `--round` | full | A pill, a disc, a count, a stone that stands alone. |
 
 `--corner` and `--turn` say how corners turn: round and 1, or squircle and 1.8 where the
 browser draws squircles. Circles are `50%`.
@@ -152,6 +155,7 @@ Everything a finger presses comes from `--control`, 44.
 | `--mark` | 28: Stop's edged mark on a line. |
 | `--row` | 48: a row of a list or menu. |
 | `--pill-side` | 16: a pill's sides. |
+| `--count` | 22: a count on a part, as unread messages: evergreen, white words, `--text-count`. |
 | `--edge` | 16: a screen's edge to its content. |
 | `--space-under` | 12: the least room between a box and words under it. |
 | `--rail-width` | 288: the list of boards. |
@@ -159,13 +163,48 @@ Everything a finger presses comes from `--control`, 44.
 | `--lane` | 720: the chat's column. |
 | `--measure` | 31em: an answer's line, about 66 letters. |
 
+Room (padding, margin, gap) is a step of one scale: 2px steps to 16, then 4px steps (0, 2, 4,
+6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 48 and on). Nothing between.
+
+Phone layouts begin under 720 wide; a few parts fold sooner (760 for a sheet at the side, 640,
+520). Draw at the artboard sizes above.
+
+### Lines
+
+| Token | For |
+|---|---|
+| `--stroke-hair` | 1: a rule, a well's edge, a frame in forced colours. |
+| `--stroke` | 1.5: a ring, an empty tick, a disc's edge. |
+| `--stroke-firm` | 2: focus, what is chosen, a drop's edge. |
+
+### Layers
+
+One ordered list, lowest first; within a part, 0, 1, 2 or -1.
+
+| Token | For |
+|---|---|
+| `--layer-talk-marks` | 320: marks a talk leaves on the drawing. |
+| `--layer-lasso` | 325: the lasso. |
+| `--layer-on-drawing` | 330: what lies on the drawing: scripts, a line found, talk threads. |
+| `--layer-agent-marks` | 340: agents' marks. |
+| `--layer-talk-strip` | 390: the talk strip. |
+| `--layer-tools` | 400: tools over the drawing, a floating notice, the undo log. |
+| `--layer-headline` | 500: the board's top row, and a guest's pill in it. |
+| `--layer-scrim` | 590: the shade under the rail. |
+| `--layer-rail` | 600: the rail, the guest's bar. |
+| `--layer-drawer` | 650: the chat beside the board. |
+| `--layer-corner` | 700: the corner's controls. |
+| `--layer-pages` | 900: the pages, over all. |
+
 ### Lift
 
 | Token | For |
 |---|---|
-| `--lift` | A panel or menu opened over the drawing. |
+| `--lift` | A panel or menu opened over the drawing. A menu in a list is edged by a rule inside it instead: the list cuts a shadow off. |
 | `--lift-near` | What is always there, standing on the page: a card, a marker. |
 | `--lift-low` | The least lift: a badge, a switch's knob, Stop's stone. |
+
+No other shadow. A shadow with no blur may draw a line or a ring: a disc's cut, a drawer's edge.
 
 ### Motion
 
@@ -176,8 +215,14 @@ Everything a finger presses comes from `--control`, 44.
 | `--open` | 280ms: an opening, which travels furthest. |
 | `--ease` | What arrives settles into place. |
 | `--ease-away` | What leaves gathers speed. |
+| `--pulse` | 1.6s: one breath of what waits or listens. |
+| `--breathe` | The ease of a breath. |
+| `--spin` | 0.9s: one turn of what loads. |
+| `--linger` | 1.6s: a mark that shows where, then fades. |
+| `--tick` | 1s: a clock's tick, as a code running out. |
 
-All are 0ms where the reader asks for stillness, and `motion.tsx` reads the same.
+The first three are 0ms where the reader asks for stillness, and `motion.tsx` reads the same.
+The creatures and the plant keep their own time (`cast.css`, `rail_plant.css`).
 
 ## Parts
 
@@ -205,8 +250,10 @@ shape, type and resting colour (`buttons.test.ts` holds it).
 | `stop-edged` | Its mark on a line | Stop, where there is no room for the stone. |
 | `row` | A line of 48 | A row of a list or menu. |
 
-A sheet ends with `.sheet-foot`: a quiet or danger word on the left, the one to take on the
-right. Where the sheet's deed stands elsewhere on it, the Done that closes it is quiet.
+A sheet ends with `.sheet-foot`: the one to take on the right, a quiet or danger word on its
+left. Done is main where closing is the deed; where the deed stands elsewhere on the sheet, as
+the invite's Copy link, Done is quiet. Where danger is the sheet's one deed, as
+`ConfirmDelete`'s Delete, it stands on the right, where main would.
 
 ### Settings rows (`settings_parts.tsx`)
 
@@ -220,10 +267,21 @@ typed, with a tick).
 - **A sheet in the middle** (`<dialog className="rail__confirm">`): centred on an iPad, from the
   foot on a phone. Its title is the name of what it is about. One thing per sheet.
   Examples: `BoardPrompt`, `BoardPacks`, `InviteSheet`.
-- **`BottomSheet`** (`bottom_sheet.tsx`): one choice made in the chat, rising from its foot.
+- **`BottomSheet`** (`bottom_sheet.tsx`): one choice made in the chat, rising from its foot. On
+  Home it holds an ask (`AskSheet`) or a to-do (`TodoDetailSheet`), and from 760 wide it stands
+  at the side.
 - **`ConfirmDelete`** (`confirm_delete.tsx`): the one way a danger word asks once, by name:
   deleting, forgetting a device, ending a room or an agent, removing a guest. Cancel has the
   focus. Over another dialog it stands beside it, not in it.
+
+### Cards on Home
+
+Home's cards are the one card allowed off the canvas: a place to go (Carry on, Now), on
+`--sheet`, `--lift-near`, `--corner-2xl`. Nowhere else is a thing boxed.
+
+### Tabs (`todo_view.tsx`)
+
+Words on a line, the chosen one in ink over a firm green line; the others lead.
 
 ### Menu under a row (`board_actions.tsx`)
 
@@ -234,15 +292,17 @@ icon.
 
 ### Smaller parts
 
-- **Icons** (`icons.tsx`): Phosphor, imported one by one, 1.75 stroke with round ends. 20 in a
-  row or menu.
+- **Icons** (`icons.tsx`): Phosphor at its regular weight, imported one by one, beside a few
+  drawn icons of 1.75 stroke. 20 in a row or menu; 14 for a caret or tick in a line; 22 for a
+  device.
 - **Discs**: `AgentDisc` (an agent, in its colour), `PersonDisc` (a guest, slate; the owner,
   moss). An agent's disc carries its status at its corner, hanging a little outside the disc.
   An agent wears one disc everywhere: its creature and colour go by its place among its
   board's agents, in the chat, on the canvas and on Home (`Disc` in `home_work.tsx`).
 - **Motion** (`motion.tsx`): `Fold` (opens in place), `Presence` (comes and goes), `Grow`.
-- **`QrCode`** (`qr_code.tsx`): black on pure white, for a camera; the invite frames it in green
-  crop marks.
+- **`QrCode`** (`qr_code.tsx`): ink squares and green finders on white, for a camera; the
+  invite frames it in green crop marks.
+- **A count** (unread, news): `--count` tall, on evergreen, white words. One size everywhere.
 - **Notice** (`notice.tsx`): a line that says what happened, gone after four seconds.
 
 ## Patterns
@@ -251,10 +311,16 @@ icon.
   optional icon in lead, a name in ink, an optional value in lead at the right, and a chevron
   where it opens something or a green tick where it is chosen. Under the pointer, a wash.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several
-  things to set end with Done, main, on the right.
-- **A menu**: under its row, icon and one word per item.
-- **Empty**: says what will be here and how it comes, in one line. An empty area that earns
-  nothing is removed.
+  things to set end with Done (see Button).
+- **A menu**: icon and one word per item, `--corner-xl`, a wash under the pointer.
+- **Chosen**: one of a few has a green tick; where you are in a list of places is pale moss. Never
+  a solid fill, a ring or a bold word.
+- **Open**: an open or pressed stone (Chat, Pages, the agents' plus) is pale moss, its icon
+  green. Rose stays for recording and what cannot be undone.
+- **Empty**: says what will be here and how it comes, in one line. In a pane (the chat, To do)
+  a heading and a line under it; in a section (Home, the rail) one line in small lead. An empty
+  area that earns nothing is removed.
+- **A field**: a well, `--blotter`, `--corner-m`, at least 44 tall.
 - **Failure**: says what went wrong and what to do, in the place it went wrong.
 - **Phone**: a side panel becomes a sheet from the foot; a row of controls becomes a list. Never
   shrink the iPad design.
@@ -273,13 +339,13 @@ icon.
 
 | Check | Holds |
 |---|---|
-| `src/client/tokens.test.ts` | Colours only from the palette; corners only from the scale. |
+| `src/client/tokens.test.ts` | Colours only from the palette; corners, layers, lines, motion and room only from their scales; no shadow but the lifts and unblurred lines. |
 | `src/client/type.test.ts` | Faces and sizes only from `type.css`; the serif in its places; no italics. |
 | `src/client/buttons.test.ts` | Every button a `<Button kind>`, sized only by `buttons.css`. |
 | `src/client/design.test.ts` | This page names every token and button kind, and none that is gone. |
 | `src/client/words.test.ts` | No dot separator in anything the client or shared code says. |
 | `tests/layout_faults.ts` | No screen with boxes over one another, words closer than 6px, a page that pans sideways, or a mark hung off a part cut off by what holds it. |
-| The design pack's `check.mjs` | A Paper design uses only these tokens. |
+| The design pack's `check.mjs` | A Paper design uses only these tokens, and the Paper file's tokens are the code's. |
 
 To change the system, change the code and this page in one commit; the tests say what is
 missing. The design pack's `tokens.mjs --paper` prints the tokens for a Paper file.

@@ -5,7 +5,7 @@
 .agent-marks {
   position: absolute;
   inset: 0;
-  z-index: 340;
+  z-index: var(--layer-agent-marks);
   overflow: hidden;
   pointer-events: none;
   font-family: var(--face-app);
@@ -38,7 +38,7 @@
   gap: 8px;
   max-width: min(340px, 80vw);
   margin-bottom: 8px;
-  padding: 5px 14px 5px 5px;
+  padding: 6px 14px 6px 6px;
   overflow: hidden;
   border-radius: var(--round);
   background: var(--sheet);
@@ -51,7 +51,7 @@
 
 /* With no name and no words, the creature alone. */
 .agent-marks__tab[data-bare='true'] {
-  padding-right: 5px;
+  padding-right: 6px;
 }
 
 .agent-marks__tab b,
@@ -76,7 +76,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-marks__tab .chat__disc {
-    animation: agent-marks-working 1.6s ease-in-out infinite;
+    animation: agent-marks-working var(--pulse) var(--breathe) infinite;
   }
 }
 
@@ -100,7 +100,7 @@
   background: var(--agent);
   box-shadow:
     0 0 0 3px var(--sheet),
-    0 2px 5px color-mix(in srgb, var(--dark) 22%, transparent);
+    var(--lift-near);
   font: inherit;
   cursor: pointer;
   pointer-events: auto;
@@ -133,7 +133,7 @@
   box-sizing: border-box;
   min-width: 19px;
   height: 19px;
-  padding: 0 5px;
+  padding: 0 6px;
   border-radius: var(--round);
   background: var(--sheet);
   box-shadow: var(--lift-low);
@@ -152,7 +152,7 @@
 /* An open note: a card lifted off the paper, the agent's words in the agent's face. */
 .agent-marks__box {
   box-sizing: border-box;
-  padding: 14px 14px 16px 18px;
+  padding: 14px 14px 16px 20px;
   border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
   background: var(--sheet);

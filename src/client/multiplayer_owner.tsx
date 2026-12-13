@@ -171,7 +171,7 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
           {copied ? 'Copied' : 'Copy link'}
         </Button>
         <Button kind="quiet" onClick={onCreate}>
-          New code
+          Make a new code
         </Button>
       </div>
     </div>

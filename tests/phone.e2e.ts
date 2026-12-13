@@ -982,17 +982,18 @@ async function row_closed(row: Row) {
   await shot(page, 'row-views-news.png')
 }
 
-// Halfway, Chat is evergreen over the drawing, and the chat's head is a row of its own.
+// Halfway, Chat is open, pale moss over the drawing, and the chat's head is a row of its own.
 async function row_half(page: Page) {
   const { strip, views, pages, chat, count, plus, agent } = top_row(page)
   await chat_open(page)
   await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
   await expect(count).toHaveCount(0)
   await row_apart(page, { Strip: strip, View: views, Pages: pages, Chat: chat })
-  const green = await chat.evaluate((element) => getComputedStyle(element).backgroundColor)
-  expect(green).toBe('rgb(47, 93, 70)')
+  const moss = await chat.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(moss).toBe('rgb(226, 233, 221)')
   await row_apart(page, { Agent: agent, Start: plus })
   await reach_44(plus)
+  await reach_44(agent)
   await shot(page, 'row-half.png')
 }
 

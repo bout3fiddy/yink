@@ -65,14 +65,14 @@
   /* The squared paper: a faint line every square, a firmer one every fifth. */
   --grid: rgb(38 35 30 / 0.1);
   --grid-major: rgb(38 35 30 / 0.17);
-  /* The one shadow: a stone lifted off the page. It is soft all round and never a hairline:
-     a line drawn round every stone reads as a stray border. */
+  /* Three lifts, no other shadow: a stone lifted off the page is soft all round and never a
+     hairline, as a line drawn round every stone reads as a stray border. */
   /* A panel or menu opened over the drawing is lifted off it; what is always there stands on it
      with a short, close shadow, so the screen is not soft all over. */
   --lift: 0 0 5px rgb(38 35 30 / 0.18), 0 10px 28px rgb(38 35 30 / 0.14);
   --lift-near: 0 1px 2px rgb(38 35 30 / 0.16), 0 2px 6px rgb(38 35 30 / 0.07);
   --lift-low: 0 1px 2px rgb(38 35 30 / 0.12);
-  /* Every floating instrument is one module tall or wide: a 44px control in a 3px frame. */
+  /* Every floating instrument is one module tall or wide: a 44px control in a 4px frame. */
   --control: 44px;
   --frame: 4px;
   --module: calc(var(--control) + 2 * var(--frame) + 2px);
@@ -83,6 +83,13 @@
   --mark: calc(var(--control) - 16px);
   --row: calc(var(--control) + 4px);
   --pill-side: 16px;
+  /* A count on a part: unread messages, news in a room. One size wherever it stands. */
+  --count: 22px;
+  /* Lines, three weights: a hair for a rule or a well's edge, a stroke for a ring or an empty
+     tick, a firm line for focus and what is chosen. */
+  --stroke-hair: 1px;
+  --stroke: 1.5px;
+  --stroke-firm: 2px;
   /* A shape that holds another, and the shape it holds, turn as squircles. Pills, round
      buttons and an agent's disc stand alone and stay fully round. A squircle keeps nearer its
      corner than an arc of the same radius, so it takes a longer one to look as soft. Where the
@@ -122,6 +129,28 @@
   --open: 280ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-away: cubic-bezier(0.4, 0, 0.9, 0.6);
+  /* What goes on by itself: a breath for what waits or listens, a turn for what loads, a mark
+     that lingers then fades, the tick of a clock. The creatures and the plant keep their own
+     time (cast.css, rail_plant.css). */
+  --pulse: 1.6s;
+  --breathe: ease-in-out;
+  --spin: 0.9s;
+  --linger: 1.6s;
+  --tick: 1s;
+  /* Layers, lowest first: marks on the drawing, the tools over it, the headline, the rail and
+     its scrim, the drawer, the corner, and the pages over all. */
+  --layer-talk-marks: 320;
+  --layer-lasso: 325;
+  --layer-on-drawing: 330;
+  --layer-agent-marks: 340;
+  --layer-talk-strip: 390;
+  --layer-tools: 400;
+  --layer-headline: 500;
+  --layer-scrim: 590;
+  --layer-rail: 600;
+  --layer-drawer: 650;
+  --layer-corner: 700;
+  --layer-pages: 900;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -198,7 +227,7 @@ button {
 }
 
 :where(:root:not([data-pressed])) :is(button, a, input, [role='button']):focus-visible {
-  outline: 2px solid var(--green);
+  outline: var(--stroke-firm) solid var(--green);
   outline-offset: 2px;
 }
 
@@ -253,7 +282,7 @@ button {
   .board .drawer {
     top: 46%;
     width: 100%;
-    box-shadow: 0 -1px 0 color-mix(in srgb, var(--dark) 12%, transparent);
+    box-shadow: 0 -1px 0 var(--rule);
     translate: none;
     transition: top var(--standard) var(--ease);
     animation-name: sheet-arrive;
@@ -490,7 +519,7 @@ button {
   top: calc(env(safe-area-inset-top) + var(--edge));
   right: calc(env(safe-area-inset-right) + var(--edge) + 112px);
   left: calc(env(safe-area-inset-left) + var(--edge));
-  z-index: 500;
+  z-index: var(--layer-headline);
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -631,7 +660,7 @@ button {
   position: absolute;
   top: calc(env(safe-area-inset-top) + var(--edge));
   right: calc(env(safe-area-inset-right) + var(--edge));
-  z-index: 700;
+  z-index: var(--layer-corner);
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -664,8 +693,8 @@ button {
 }
 
 .chat-toggle__button[aria-expanded='true'] {
-  background: var(--green);
-  color: var(--sheet);
+  background: var(--moss);
+  color: var(--green);
 }
 
 /* Answers not yet read on this device: their count on an evergreen stone by Chat. */
@@ -674,10 +703,10 @@ button {
   flex: none;
   place-items: center;
   box-sizing: border-box;
-  min-width: 24px;
-  height: 24px;
+  min-width: var(--count);
+  height: var(--count);
   margin: 0 -8px 0 -2px;
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: var(--round);
   background: var(--green);
   color: var(--white);
@@ -716,7 +745,7 @@ button {
 }
 
 .chat-toggle__presence[data-present='false']::after {
-  border: 1.5px solid var(--lead);
+  border: var(--stroke) solid var(--lead);
   background: transparent;
 }
 
@@ -754,12 +783,12 @@ button {
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 650;
+  z-index: var(--layer-drawer);
   box-sizing: border-box;
   width: min(var(--drawer-width), 100%);
   background: var(--sheet);
   /* One hairline where the panel meets the paper, and no shade past it. */
-  box-shadow: -1px 0 0 color-mix(in srgb, var(--dark) 12%, transparent);
+  box-shadow: -1px 0 0 var(--rule);
   translate: var(--pull, none);
   transition: translate var(--standard) var(--ease);
   animation: drawer-arrive var(--standard) var(--ease) backwards;
@@ -869,7 +898,7 @@ button {
   flex-direction: column;
   box-sizing: border-box;
   max-height: calc(100dvh - env(safe-area-inset-top) - 108px);
-  border-radius: var(--corner-card);
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   color: var(--ink);
@@ -924,12 +953,7 @@ button {
 }
 
 .switch__option[aria-checked='true'] {
-  background: var(--moss);
   color: var(--green);
-}
-
-.switch__option[aria-checked='true'] .switch__text {
-  font-weight: 600;
 }
 
 .switch__step:disabled {
@@ -963,12 +987,12 @@ button {
   .switch,
   .button__switch,
   .views__pill button {
-    outline: 1px solid CanvasText;
+    outline: var(--stroke-hair) solid CanvasText;
   }
 
   .switch__option[aria-checked='true'],
   [aria-checked='true'] > .button__switch {
-    outline: 2px solid CanvasText;
+    outline: var(--stroke-firm) solid CanvasText;
     outline-offset: -2px;
   }
 }
@@ -1150,7 +1174,7 @@ button {
     min-width: 18px;
     height: 18px;
     margin: 0;
-    padding: 0 5px;
+    padding: 0 6px;
     border-radius: var(--round);
     font: var(--text-count);
     box-shadow: 0 0 0 2px var(--sheet);
@@ -1274,12 +1298,12 @@ button {
 /* Something has gone wrong while drawing: the one notice set in solid ink. */
 .notice--floating {
   inset: calc(env(safe-area-inset-top) + var(--edge)) auto auto 50%;
-  z-index: 400;
+  z-index: var(--layer-tools);
   display: block;
   box-sizing: border-box;
   max-width: min(34rem, calc(100% - 9rem));
   padding: 12px 16px;
-  border-radius: var(--corner-card);
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
   background: var(--ink);
   color: var(--vellum);
@@ -1324,7 +1348,7 @@ button {
 .undo-log {
   position: absolute;
   inset: auto var(--edge) max(var(--edge), env(safe-area-inset-bottom)) auto;
-  z-index: 400;
+  z-index: var(--layer-tools);
   display: grid;
   gap: 8px;
   justify-items: end;
@@ -1359,7 +1383,7 @@ button {
   top: 0;
   bottom: 8px;
   left: calc(env(safe-area-inset-left) + var(--edge));
-  z-index: 400;
+  z-index: var(--layer-tools);
   display: flex;
   flex-direction: column;
   pointer-events: none;
@@ -1488,9 +1512,7 @@ button {
   background: var(--sheet);
   border-radius: var(--corner-sheet);
   corner-shape: var(--corner);
-  box-shadow:
-    0 2px 6px color-mix(in srgb, var(--dark) 6%, transparent),
-    0 22px 56px color-mix(in srgb, var(--dark) 16%, transparent);
+  box-shadow: var(--lift);
 }
 
 .pair__words {
@@ -1647,7 +1669,7 @@ button {
   box-sizing: border-box;
   width: 6px;
   height: 6px;
-  border: 1.5px solid var(--ink);
+  border: var(--stroke) solid var(--ink);
   background: transparent;
   border-radius: 50%;
 }
@@ -1865,7 +1887,7 @@ button {
 }
 
 .chat__newest[data-fresh='true'] {
-  padding: 0 16px 0 18px;
+  padding: 0 16px 0 20px;
   background: var(--green);
   color: var(--sheet);
 }
@@ -1897,13 +1919,13 @@ button {
 
 .chat__empty-title {
   color: var(--ink);
-  font: var(--text-title);
+  font: var(--text-heading);
 }
 
 /* The last line clears the composer by 40px. */
 .chat__scroll .chat__lane {
   container-type: inline-size;
-  padding: 22px 0 40px;
+  padding: 20px 0 40px;
 }
 
 /* 36px between turns; 28px in a lane under 480px. */
@@ -2019,7 +2041,7 @@ button {
   box-sizing: border-box;
   width: 8px;
   height: 8px;
-  border: 1.5px solid var(--ink);
+  border: var(--stroke) solid var(--ink);
   border-radius: 50%;
 }
 
@@ -2123,7 +2145,7 @@ button {
   box-sizing: border-box;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--cut, var(--sheet));
+  border: var(--stroke-firm) solid var(--cut, var(--sheet));
   border-radius: 50%;
   content: '';
 }
@@ -2150,7 +2172,7 @@ button {
   bottom: -5px;
   width: 13px;
   height: 13px;
-  border-width: 1.5px;
+  border-width: var(--stroke);
 }
 
 /* Leave the comment number at the right, and the next creature in the tightly folded tray. */
@@ -2234,7 +2256,7 @@ button {
 .chat__work-count--done {
   align-self: flex-start;
   gap: 8px;
-  margin-block: -9px;
+  margin-block: -8px;
 }
 
 .chat__work-tick {
@@ -2315,7 +2337,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 0 0 18px 30px;
+  padding: 0 0 20px 32px;
   overflow: clip;
   overflow-clip-margin: 4px;
 }
@@ -2346,7 +2368,7 @@ button {
   left: 0;
   width: 16px;
   height: 16px;
-  border: 2px solid var(--agent);
+  border: var(--stroke-firm) solid var(--agent);
   border-radius: 50%;
 }
 
@@ -2419,7 +2441,7 @@ button {
 .chat__asked {
   display: grid;
   gap: 2px;
-  padding: 7px 14px 7px 7px;
+  padding: 8px 14px 8px 8px;
   border-radius: var(--corner-2xl);
   background: var(--moss);
 }
@@ -2441,7 +2463,7 @@ button {
   align-items: center;
   gap: 10px;
   width: 100%;
-  margin-block: -9px;
+  margin-block: -8px;
   text-align: left;
 }
 
@@ -2497,7 +2519,7 @@ button {
 }
 
 .chat__asked-text {
-  margin: 0 0 2px 54px;
+  margin: 0 0 2px 56px;
   color: var(--lead);
   font: var(--text-body);
   overflow-wrap: anywhere;
@@ -2506,7 +2528,7 @@ button {
 .chat__asked-said {
   display: grid;
   gap: 6px;
-  margin: 8px 0 0 7px;
+  margin: 8px 0 0 8px;
   padding: 0;
   list-style: none;
 }
@@ -2592,7 +2614,7 @@ button {
   display: inline-block;
   width: 2px;
   height: 18px;
-  margin-left: 3px;
+  margin-left: 4px;
   background: var(--agent);
   vertical-align: text-bottom;
 }
@@ -2615,7 +2637,7 @@ button {
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
   .chat__answer[data-work='working'] .chat__disc,
   .chat__task[data-work='working']:not([data-quiet='true']) .chat__disc {
-    animation: chat-line-breathes 1.6s ease-in-out infinite;
+    animation: chat-line-breathes var(--pulse) var(--breathe) infinite;
   }
 }
 
@@ -2757,7 +2779,7 @@ button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 0 8px 4px 46px;
+  padding: 0 8px 4px 48px;
 }
 
 .chat__task-asks {
@@ -2777,7 +2799,7 @@ button {
 
 /* A control as tall as a finger, though its words are one line: it reaches past them. */
 .chat__task-count {
-  margin: -7px 0 -8px;
+  margin: -8px 0 -8px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2841,8 +2863,8 @@ button {
   flex: none;
   place-items: center;
   box-sizing: border-box;
-  min-width: 22px;
-  height: 22px;
+  min-width: var(--count);
+  height: var(--count);
   margin-right: -6px;
   padding: 0 6px;
   border-radius: var(--round);
@@ -2863,9 +2885,9 @@ button {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 36px;
-  padding: 0 12px 0 5px;
+  padding: 0 12px 0 6px;
   border: 0;
   border-radius: var(--round);
   background: var(--blotter);
@@ -2880,7 +2902,7 @@ button {
    2026-12-08. Held still for a reader who asks for stillness; the tray says who is at work. */
 @media (prefers-reduced-motion: no-preference) {
   [data-working='true'] > .chat__disc {
-    animation: chat-disc-pulses 1.6s ease-in-out infinite;
+    animation: chat-disc-pulses var(--pulse) var(--breathe) infinite;
   }
 }
 
@@ -3055,7 +3077,7 @@ button {
 /* With no one to write to, the well empties to a dashed outline. */
 .chat__composer:has(.chat__field[aria-disabled='true']) {
   background: transparent;
-  outline: 1px dashed var(--ink-quiet);
+  outline: var(--stroke-hair) dashed var(--ink-quiet);
   outline-offset: -1px;
 }
 
@@ -3136,7 +3158,7 @@ button {
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__wave em {
-    animation: chat-line-breathes 1.6s ease-in-out infinite;
+    animation: chat-line-breathes var(--pulse) var(--breathe) infinite;
   }
 }
 
@@ -3158,7 +3180,7 @@ button {
   width: 10px;
   height: 10px;
   margin-right: 12px;
-  border: 1.5px solid var(--lead);
+  border: var(--stroke) solid var(--lead);
   border-radius: 50%;
   content: '';
 }
@@ -3253,7 +3275,7 @@ button {
 .chat__film-mark svg {
   width: 12px;
   height: 12px;
-  margin-left: 1px;
+  margin-left: 2px;
 }
 
 .chat__take--picture .chat__film img,
@@ -3363,7 +3385,7 @@ button {
 .rail-scrim {
   position: absolute;
   inset: 0;
-  z-index: 590;
+  z-index: var(--layer-scrim);
   background: color-mix(in srgb, var(--dark) 12%, transparent);
   animation: scrim-arrive var(--standard) var(--ease) backwards;
 }
@@ -3389,7 +3411,7 @@ button {
   top: 0;
   bottom: 0;
   left: 0;
-  z-index: 600;
+  z-index: var(--layer-rail);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3624,8 +3646,8 @@ button {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  min-width: 22px;
-  height: 22px;
+  min-width: var(--count);
+  height: var(--count);
   padding: 0 6px;
   border-radius: var(--round);
   background: var(--green);
@@ -3714,8 +3736,10 @@ button {
   overflow-wrap: anywhere;
 }
 
-.rail__confirm h3 {
+/* A sheet's title, whichever sheet, is a heading: never the browser's own. */
+:is(.rail__confirm, .board-prompt, .board-packs__sheet) h3 {
   margin: 0;
+  font: var(--text-heading);
 }
 
 /* A finger let go after a hold leaves the focus on the question itself, which is no control:
@@ -3956,7 +3980,7 @@ button {
   .pair__button[aria-expanded='true'],
   .rail__item[data-active='true'] > .rail__row,
   .chat__add[aria-pressed='true'] {
-    outline: 2px solid CanvasText;
+    outline: var(--stroke-firm) solid CanvasText;
     outline-offset: -2px;
   }
 
@@ -3968,7 +3992,7 @@ button {
   .chat__newest,
   .rail__unread,
   .chat-toggle__unread {
-    outline: 1px solid CanvasText;
+    outline: var(--stroke-hair) solid CanvasText;
   }
 
   .rail__listening {
@@ -4039,7 +4063,7 @@ button {
 .pages {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--layer-pages);
   color: var(--ink);
   font-family: var(--face-app);
 }
@@ -4278,8 +4302,8 @@ button {
   display: block;
   box-sizing: border-box;
   width: 100%;
-  min-height: 36px;
-  margin: -4px 0 -12px;
+  min-height: var(--control);
+  margin: -8px 0 -16px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--corner-m);

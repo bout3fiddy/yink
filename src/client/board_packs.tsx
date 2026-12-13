@@ -10,6 +10,7 @@ import { PackFailed, PackMore, PacksStatus, PackWords } from './packs_page'
 import { use_packs } from './packs_use'
 import './settings_page.css'
 import { Button, ButtonLink } from './button'
+import { SwitchRow } from './settings_parts'
 
 type Props = { session: BoardSession; onClose: () => void }
 
@@ -48,17 +49,14 @@ export function BoardPacks({ session, onClose }: Props) {
         <ul className="settings__list board-packs__list" aria-label="Packs">
           {kept.map((pack) => (
             <li key={pack.name} className="packs__pack">
-              <Button
-                kind="row"
-                role="switch"
-                aria-checked={pack.on}
-                aria-label={pack.title}
+              <SwitchRow
+                on={pack.on}
+                label={pack.title}
                 className="settings__row"
-                onClick={() => give(pack.name, !pack.on)}
+                onToggle={() => give(pack.name, !pack.on)}
               >
                 <PackWords pack={pack} />
-                <span className="button__switch" aria-hidden="true" />
-              </Button>
+              </SwitchRow>
               <PackFailed pack={pack} seen={seen} />
             </li>
           ))}
@@ -77,7 +75,7 @@ export function BoardPacks({ session, onClose }: Props) {
               packs_go()
             }}
           >
-            All packs
+            See all packs
           </ButtonLink>
           <Button kind="main" onClick={onClose}>
             Done

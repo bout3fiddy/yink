@@ -170,7 +170,7 @@ export const icon_people = glyph(Users, 16)
 export const icon_unseen = glyph(EyeSlash, 14)
 export const icon_offline = glyph(WifiSlash, 20)
 export const icon_recenter = glyph(FrameCorners)
-export const icon_project_new = glyph(FolderPlus)
+export const icon_project_new = glyph(FolderPlus, 20)
 
 // Home and Settings, in the list of boards and on their own pages; a row that opens its
 // choices; and the kinds of device paired with this Mac.

@@ -45,7 +45,7 @@
 
 .chat-text__quote {
   padding: 2px 0 2px 14px;
-  border-left: 2px solid var(--ink-quiet);
+  border-left: var(--stroke-firm) solid var(--ink-quiet);
   color: var(--lead);
 }
 
@@ -54,7 +54,7 @@
   height: 0;
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--rule);
+  border-top: var(--stroke-hair) solid var(--rule);
 }
 
 /* Markers hang in a gutter: wrapped lines align with the words, never the number. */
@@ -107,7 +107,7 @@
 
 /* Code reads as code at a glance: on a well of its own, its corners turned. */
 .chat-text__code {
-  padding: 1px 5px;
+  padding: 2px 6px;
   border-radius: var(--corner-2xs);
   background: var(--blotter);
   box-decoration-break: clone;
@@ -151,7 +151,7 @@
 }
 
 :where(:root:not([data-pressed])) .chat-text__link:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: var(--stroke-firm) solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -192,7 +192,7 @@
 }
 
 :where(:root:not([data-pressed])) .chat-code:has(> .chat-code__scroll:focus-visible) {
-  outline: 2px solid var(--ink);
+  outline: var(--stroke-firm) solid var(--ink);
   outline-offset: 2px;
 }
 

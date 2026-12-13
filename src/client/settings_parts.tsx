@@ -73,6 +73,31 @@ export function Choices<Value extends string>(props: ChoiceProps<Value>) {
   )
 }
 
+type SwitchProps = {
+  on: boolean
+  label?: string
+  className?: string
+  onToggle: () => void
+  children: ReactNode
+}
+
+// On or off: a row whose switch says which, never a tick. Its words are the children.
+export function SwitchRow({ on, label, className, onToggle, children }: SwitchProps) {
+  return (
+    <Button
+      kind="row"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className={className}
+      onClick={onToggle}
+    >
+      {children}
+      <span className="button__switch" aria-hidden="true" />
+    </Button>
+  )
+}
+
 type PageProps = { title: string; back: string; onBack: () => void; children?: ReactNode }
 
 // A page of Settings, or Settings itself: its name, and the way back to where it came from.

@@ -4,7 +4,7 @@
 .lasso-layer {
   position: absolute;
   inset: 0;
-  z-index: 325;
+  z-index: var(--layer-lasso);
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -34,7 +34,7 @@
 
 .lasso-layer__trail {
   opacity: 0;
-  animation: lasso-fade 1.2s var(--ease) forwards;
+  animation: lasso-fade var(--linger) var(--ease) forwards;
 }
 
 @keyframes lasso-fade {
@@ -54,7 +54,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .strip__button[data-listening='true'] {
-    animation: lasso-listen 1.8s var(--ease) infinite;
+    animation: lasso-listen var(--pulse) var(--breathe) infinite;
   }
 }
 

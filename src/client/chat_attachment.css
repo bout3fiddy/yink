@@ -82,7 +82,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px;
-  border-radius: var(--corner-card);
+  border-radius: var(--corner-xl);
   corner-shape: var(--corner);
 }
 
@@ -119,7 +119,7 @@
 }
 
 .attachment__menu button:disabled {
-  opacity: 0.45;
+  color: var(--lead);
 }
 
 .crop {
@@ -164,7 +164,7 @@
 
 .crop__rect {
   position: absolute;
-  outline: 1px solid var(--white);
+  outline: var(--stroke-hair) solid var(--white);
   box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--dark) 40%, transparent);
 }
 
@@ -181,7 +181,7 @@
   content: '';
   width: 10px;
   height: 10px;
-  border: 1.5px solid var(--white);
+  border: var(--stroke) solid var(--white);
   border-radius: 50%;
   background: var(--green);
 }
@@ -211,13 +211,13 @@
 }
 
 .chat__composer[data-dropping='true'] .chat__plate {
-  outline: 2px solid var(--green);
+  outline: var(--stroke-firm) solid var(--green);
   outline-offset: 2px;
   border-radius: var(--corner-card);
   corner-shape: var(--corner);
 }
 
 .attachment__menu button:enabled:is(:hover, :focus-visible) {
-  background: var(--moss);
-  outline: 0;
+  background: var(--wash);
+  outline-color: var(--green);
 }

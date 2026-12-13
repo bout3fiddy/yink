@@ -90,17 +90,17 @@
   margin: 0 -12px 0 -8px;
 }
 
-/* The field: a sheet on the page. At 16px a focused field does not make the iPad zoom. */
+/* The field: a well in the page, as every field. At 16px a focused field does not make the
+   iPad zoom. */
 .settings__field {
   display: block;
   box-sizing: border-box;
   width: 100%;
   padding: 14px 16px;
   border: 0;
-  border-radius: var(--corner-xl);
+  border-radius: var(--corner-m);
   corner-shape: var(--corner);
-  background: var(--sheet);
-  box-shadow: var(--lift-near);
+  background: var(--blotter);
   color: var(--ink);
   font: var(--text-yours);
 }
@@ -115,7 +115,7 @@ textarea.settings__field {
 }
 
 .settings__field:focus-visible {
-  outline: 2px solid var(--green);
+  outline: var(--stroke-firm) solid var(--green);
   outline-offset: 2px;
 }
 
@@ -200,7 +200,7 @@ textarea.settings__field {
    its end how many boards have it, a switch, or the word for what can be done to it. What can
    be done is a word in green, never a filled button; what would only undo or leave is grey. */
 .packs__lede {
-  margin: 4px 0 18px;
+  margin: 4px 0 20px;
   color: var(--lead);
 }
 
@@ -392,7 +392,7 @@ textarea.settings__field {
 }
 
 .settings__spinner {
-  animation: settings-spin 0.9s linear infinite;
+  animation: settings-spin var(--spin) linear infinite;
 }
 
 @keyframes settings-spin {
@@ -403,6 +403,6 @@ textarea.settings__field {
 
 @media (prefers-reduced-motion: reduce) {
   .settings__spinner {
-    animation-duration: 3s;
+    animation-duration: calc(var(--spin) * 3);
   }
 }

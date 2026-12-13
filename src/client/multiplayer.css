@@ -45,7 +45,7 @@
   position: fixed;
   top: var(--edge);
   right: calc(var(--edge) + 116px);
-  z-index: 40;
+  z-index: var(--layer-headline);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -81,7 +81,7 @@
   }
 }
 
-/* The invite: the code on vellum at one side, the people at the other. */
+/* The invite: the code at one side, the people at the other. */
 .rail__confirm.mp-invite {
   width: min(46rem, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -115,7 +115,7 @@
   align-items: center;
   justify-content: center;
   padding: 28px 24px 20px;
-  border-right: 1px solid var(--rule);
+  border-right: var(--stroke-hair) solid var(--rule);
 }
 
 .mp-invite__people {
@@ -172,25 +172,25 @@
 .mp-code__crop[data-at='top-left'] {
   top: 0;
   left: 0;
-  border-width: 2px 0 0 2px;
+  border-width: var(--stroke-firm) 0 0 var(--stroke-firm);
 }
 
 .mp-code__crop[data-at='top-right'] {
   top: 0;
   right: 0;
-  border-width: 2px 2px 0 0;
+  border-width: var(--stroke-firm) var(--stroke-firm) 0 0;
 }
 
 .mp-code__crop[data-at='bottom-left'] {
   bottom: 0;
   left: 0;
-  border-width: 0 0 2px 2px;
+  border-width: 0 0 var(--stroke-firm) var(--stroke-firm);
 }
 
 .mp-code__crop[data-at='bottom-right'] {
   right: 0;
   bottom: 0;
-  border-width: 0 2px 2px 0;
+  border-width: 0 var(--stroke-firm) var(--stroke-firm) 0;
 }
 
 .mp-code__or {
@@ -220,7 +220,7 @@
   display: block;
   height: 100%;
   background: var(--green);
-  transition: width 1s linear;
+  transition: width var(--tick) linear;
 }
 
 .mp-time__words {
@@ -241,7 +241,7 @@
   flex-direction: column;
   gap: 4px;
   padding-top: 12px;
-  border-top: 1px solid var(--rule);
+  border-top: var(--stroke-hair) solid var(--rule);
 }
 
 .mp-person {
@@ -601,7 +601,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  border-bottom: 2px solid var(--ink);
+  border-bottom: var(--stroke-firm) solid var(--ink);
 }
 
 .mp-door__line:focus-within {
@@ -649,7 +649,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .mp-door__dots::after {
-    animation: mp-door-breathes 1.4s ease-in-out infinite;
+    animation: mp-door-breathes var(--pulse) var(--breathe) infinite;
   }
 }
 
@@ -680,7 +680,7 @@
   position: absolute;
   top: calc(env(safe-area-inset-top) + var(--edge));
   left: calc(env(safe-area-inset-left) + var(--edge));
-  z-index: 600;
+  z-index: var(--layer-rail);
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -703,8 +703,8 @@
 
 .mp-guest-bar__badge {
   flex: none;
-  padding: 0 7px;
-  border: 1px solid var(--guest);
+  padding: 0 8px;
+  border: var(--stroke-hair) solid var(--guest);
   border-radius: var(--corner-2xs);
   corner-shape: var(--corner);
   color: var(--guest);

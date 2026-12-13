@@ -8,10 +8,19 @@
   gap: 8px;
   min-width: 0;
   max-width: 100%;
+  position: relative;
   min-height: 40px;
   padding: 0 12px 0 6px;
   background: var(--moss);
   color: var(--green);
+}
+
+/* Seen at 40, as every stone of the head's row; pressed at 44. */
+.chat__agent.chat__switch::after {
+  position: absolute;
+  inset: -2px;
+  border-radius: var(--round);
+  content: '';
 }
 
 .chat__agent.chat__switch .chat__disc {
@@ -135,7 +144,7 @@
 }
 
 .chat__rooms-part + .chat__rooms-part {
-  margin-top: 18px;
+  margin-top: 20px;
 }
 
 .chat__sheet .chat__rooms-heading {
@@ -200,7 +209,7 @@
 .chat__room-what {
   display: grid;
   flex: 1;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   padding-block: 6px;
 }
@@ -244,13 +253,13 @@
 .chat__room-news {
   display: grid;
   box-sizing: border-box;
-  min-width: 20px;
-  height: 20px;
+  min-width: var(--count);
+  height: var(--count);
   padding: 0 6px;
   place-items: center;
   border-radius: var(--round);
   background: var(--green);
-  color: var(--sheet);
+  color: var(--white);
   font: var(--text-count);
 }
 

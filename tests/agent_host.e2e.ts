@@ -305,14 +305,14 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await shot(ipad, '8-allowed')
 
     // The plus offers another: each agent set up on the Mac in a place of its own, with one
-    // Start. Open, the plus is a cross on a red disc that puts the offer away, as Escape does.
+    // Start. Open, the plus is a cross on pale moss that puts the offer away, as Escape does.
     const plus = ipad.getByRole('button', { name: 'Start an agent' })
     const offer = ipad.getByRole('group', { name: 'Start an agent' })
     const plus_at = 'button[aria-label="Start an agent"]'
     const offer_at = '[role="group"][aria-label="Start an agent"]'
     drawer_moves(await fold_frames(ipad, plus_at, offer_at))
     await expect(offer.getByRole('listitem')).toHaveText(['ClaudeFable'])
-    await expect(plus).toHaveCSS('background-color', 'rgb(168, 50, 74)')
+    await expect(plus).toHaveCSS('background-color', 'rgb(226, 233, 221)')
     const turned = 'matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)'
     await expect(plus.locator('svg')).toHaveCSS('transform', turned)
     const wide = async (locator: typeof offer) => (await locator.boundingBox())!.width

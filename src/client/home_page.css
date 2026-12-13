@@ -84,8 +84,8 @@
   box-sizing: border-box;
   height: 100%;
   min-height: 168px;
-  padding: 18px 20px 16px;
-  border-radius: var(--corner-card);
+  padding: 20px 20px 16px;
+  border-radius: var(--corner-2xl);
   corner-shape: var(--corner);
   background: var(--sheet);
   box-shadow: var(--lift-near);
@@ -124,7 +124,7 @@
 .home__card-meta {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
   white-space: nowrap;
 }
@@ -145,7 +145,7 @@
   width: 8px;
   height: 8px;
   border-radius: var(--round);
-  background: var(--green);
+  background: var(--sprout);
   content: '';
 }
 

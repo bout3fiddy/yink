@@ -10,7 +10,7 @@
 /* One squircle that holds every tile: the pictures meet in thin seams of the chat's own sheet. */
 .media__tiles {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   max-width: 100%;
   overflow: hidden;
   border-radius: var(--corner-2xl);
@@ -81,7 +81,7 @@ button.media__tile:active {
 }
 
 :where(:root:not([data-pressed])) button.media__tile:focus-visible {
-  outline: 2px solid var(--green);
+  outline: var(--stroke-firm) solid var(--green);
   outline-offset: -4px;
 }
 
@@ -113,14 +113,14 @@ button.media__tile:active {
 .media__play svg {
   width: 20px;
   height: 20px;
-  margin-left: 3px;
+  margin-left: 4px;
 }
 
 .media__length {
   position: absolute;
   bottom: 10px;
   left: 10px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: var(--round);
   background: color-mix(in srgb, var(--dark) 65%, transparent);
   font: var(--text-small);
@@ -229,6 +229,6 @@ button.media__tile:active {
 }
 
 :where(:root:not([data-pressed])) .viewer__close:focus-visible {
-  outline: 2px solid var(--white);
+  outline: var(--stroke-firm) solid var(--white);
   outline-offset: 2px;
 }

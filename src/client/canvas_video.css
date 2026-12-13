@@ -34,10 +34,11 @@
 .board-video__spinner {
   display: block;
   box-sizing: border-box;
-  border: 2.5px solid color-mix(in srgb, var(--white) 35%, transparent);
+  border: var(--stroke-firm) solid
+    color-mix(in srgb, var(--white) 35%, transparent);
   border-top-color: var(--white);
   border-radius: var(--round);
-  animation: board-video-spin 0.8s linear infinite;
+  animation: board-video-spin var(--spin) linear infinite;
 }
 
 @keyframes board-video-spin {

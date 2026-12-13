@@ -4,7 +4,7 @@
 .scripts {
   position: absolute;
   inset: 0;
-  z-index: 330;
+  z-index: var(--layer-on-drawing);
   overflow: hidden;
   pointer-events: none;
   font-family: var(--face-app);
@@ -45,7 +45,7 @@
 /* A script whose shape is its button hides it as soon as it is up. The stop under the shape
    waits that moment to be seen, so none flashes there first; it can be pressed at once. */
 .scripts__marker[aria-pressed='true'][data-stood='false'][data-unseen='false'] {
-  animation: scripts-seen 120ms 400ms backwards;
+  animation: scripts-seen var(--quick) var(--open) backwards;
 }
 
 /* The drawing is started and stopped by a touch on it and beside it, and this is for who uses
@@ -106,24 +106,24 @@
 @media (prefers-reduced-motion: no-preference) {
   .scripts__marker[data-phase='coming'] {
     animation:
-      scripts-seen 80ms linear backwards,
-      scripts-ink 380ms linear backwards,
-      scripts-button 380ms cubic-bezier(0.3, 0, 0.1, 1) backwards;
+      scripts-seen var(--quick) linear backwards,
+      scripts-ink var(--open) linear backwards,
+      scripts-button var(--open) var(--ease) backwards;
   }
 
   .scripts__marker[data-phase='coming'] .scripts__opens {
-    animation: scripts-opens 380ms cubic-bezier(0.3, 0, 0.1, 1) backwards;
+    animation: scripts-opens var(--open) var(--ease) backwards;
   }
 
   .scripts__marker[data-phase='going'] {
     animation:
-      scripts-gone 380ms linear,
-      scripts-ink 300ms linear reverse forwards,
-      scripts-button 300ms cubic-bezier(0.3, 0, 0.1, 1) reverse forwards;
+      scripts-gone var(--open) linear,
+      scripts-ink var(--open) linear reverse forwards,
+      scripts-button var(--open) var(--ease-away) reverse forwards;
   }
 
   .scripts__marker[data-phase='going'] .scripts__opens {
-    animation: scripts-opens 300ms cubic-bezier(0.3, 0, 0.1, 1) reverse forwards;
+    animation: scripts-opens var(--open) var(--ease-away) reverse forwards;
   }
 }
 
@@ -171,7 +171,7 @@
 /* A script that failed: the marker is ringed in ink, the weight the board gives trouble. */
 .scripts__marker[data-failed='true'] {
   color: var(--ink);
-  outline: 2px solid var(--ink);
+  outline: var(--stroke-firm) solid var(--ink);
   outline-offset: 2px;
 }
 

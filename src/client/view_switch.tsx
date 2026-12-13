@@ -28,6 +28,7 @@ import { Presence } from './motion'
 import { use_scroll_ends } from './scroll_ends'
 import { TitleSlotContext } from './title_slot'
 import { Button } from './button'
+import { SwitchRow } from './settings_parts'
 
 // The least the list keeps between itself and the canvas's edges.
 const edge_px = 16
@@ -555,15 +556,12 @@ function ToggleRow({ control, value, choose }: RowProps) {
   const on = value === 'on'
   assert(on || value === 'off', 'a toggle is on or off')
   return (
-    <Button
-      kind="row"
-      role="switch"
+    <SwitchRow
+      on={on}
       className="switch__toggle"
-      aria-checked={on}
-      onClick={() => choose(control.id, on ? 'off' : 'on')}
+      onToggle={() => choose(control.id, on ? 'off' : 'on')}
     >
       <span className="switch__text">{control.label}</span>
-      <span className="button__switch" aria-hidden="true" />
-    </Button>
+    </SwitchRow>
   )
 }

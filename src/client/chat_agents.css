@@ -30,10 +30,11 @@
   margin-top: 6px;
 }
 
-/* Open, the plus turns into a cross on a red disc: pressed again, it puts the offer away. */
+/* Open, the plus turns into a cross on pale moss, as every open stone: pressed again, it puts
+   the offer away. */
 .chat__crew-button[aria-expanded='true'] {
-  background-color: var(--rose);
-  color: var(--sheet);
+  background-color: var(--moss);
+  color: var(--green);
 }
 
 .chat__crew-button[aria-expanded='true'] svg {
@@ -216,7 +217,7 @@
 }
 
 .chat__start-place {
-  border-top: 1px solid var(--rule);
+  border-top: var(--stroke-hair) solid var(--rule);
 }
 
 .chat__start-row {
@@ -241,7 +242,7 @@
 .chat__start-what {
   display: grid;
   flex-grow: 1;
-  gap: 5px;
+  gap: 6px;
   justify-items: start;
   min-width: 0;
 }
@@ -270,7 +271,7 @@
 
 /* The model: a word under the agent's name, its 44 reaching over the line's 20. */
 .chat__start-model {
-  gap: 5px;
+  gap: 6px;
   max-width: 100%;
   margin-block: -12px;
 }
@@ -320,19 +321,11 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--ink-quiet);
-  border-radius: 50%;
-  color: var(--sheet);
+  color: var(--green);
 }
 
 .chat__model-disc svg {
   visibility: hidden;
-}
-
-.chat__model[aria-checked='true'] .chat__model-disc {
-  border-color: var(--green);
-  background: var(--green);
 }
 
 .chat__model[aria-checked='true'] .chat__model-disc svg {
@@ -341,7 +334,7 @@
 
 .chat__model-what {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -413,6 +406,6 @@
 
 @media (forced-colors: active) {
   .chat__carry {
-    outline: 1px solid CanvasText;
+    outline: var(--stroke-hair) solid CanvasText;
   }
 }

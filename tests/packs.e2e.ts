@@ -213,7 +213,7 @@ test('a pack is got, switched on for a board, updated, switched off and removed'
       // The switch takes the pack back from this board; the computer still keeps it.
       await design.click()
       await expect(design).not.toBeChecked()
-      await sheet.getByRole('link', { name: 'All packs' }).click()
+      await sheet.getByRole('link', { name: 'See all packs' }).click()
       await expect(sheet).toHaveCount(0)
       await expect(ipad).toHaveURL(`${origin}/draw?at=packs`)
       await expect(kept.getByRole('listitem')).toContainText(['No board', '1 board'])

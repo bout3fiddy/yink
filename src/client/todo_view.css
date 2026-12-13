@@ -7,7 +7,7 @@
   align-items: center;
   gap: 24px;
   margin-bottom: 16px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: var(--stroke-hair) solid var(--rule);
 }
 
 .todo__tab {
@@ -51,7 +51,6 @@
   align-items: flex-start;
   gap: 2px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
 }
 
 /* Check circle: reuses the exact ring grammar of .work__tick, aligned flush with the page's
@@ -65,7 +64,7 @@
 .todo__tick::before {
   position: absolute;
   inset: 10px;
-  border: 1.75px solid var(--green);
+  border: var(--stroke) solid var(--green);
   border-radius: var(--round);
   content: '';
   transition: background var(--quick) var(--ease);
@@ -198,7 +197,7 @@
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: var(--stroke-hair) solid var(--rule);
 }
 
 .todo__section-title {
@@ -226,7 +225,6 @@
   align-items: flex-start;
   gap: 8px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--rule);
 }
 
 .todo__disc-slot {
@@ -259,7 +257,7 @@
   justify-content: space-between;
   gap: 8px 16px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: var(--stroke-hair) solid var(--rule);
   color: var(--lead);
   font: var(--text-small);
 }
@@ -310,7 +308,7 @@
 .todo-sheet__note {
   margin: 0 0 20px;
   padding-bottom: 20px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: var(--stroke-hair) solid var(--rule);
   color: var(--ink);
   font: var(--text-agent);
   white-space: pre-wrap;
@@ -326,7 +324,6 @@
 }
 
 .todo-sheet__row-wrap {
-  border-bottom: 1px solid var(--rule);
 }
 
 .todo-sheet__value-soon {

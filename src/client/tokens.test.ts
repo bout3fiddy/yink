@@ -1,7 +1,8 @@
-// The palette and the corners hold (DESIGN.md): a colour is named once, in the palette at the
-// top of styles.css, and every other stylesheet asks for it by name; a corner is a step of the
-// one scale. An agent who wants a colour or a corner the palette lacks adds it there, and says
-// in DESIGN.md what it is for.
+// The palette and the scales hold (DESIGN.md): a colour is named once, in the palette at the
+// top of styles.css, and every other stylesheet asks for it by name; a corner, a layer, a line,
+// a time and the room between things are each a step of their one scale, and a shadow is a lift.
+// An agent who wants a colour or a step the palette lacks adds it there, and says in DESIGN.md
+// what it is for.
 
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -103,4 +104,72 @@ test('the scale holds each step the stylesheets ask for, and nothing they do not
   )
   expect(defined.filter((name) => !asked.has(name))).toEqual([])
   expect([...asked].filter((name) => !defined.includes(name))).toEqual([])
+})
+
+test('a layer is named in the one ordered list, or is a step within its own part', () => {
+  const step = /^(var\(--layer-[\w-]+\)|-1|0|1|2|auto)$/
+  const wrong = all.filter(({ property, value }) => property === 'z-index' && !step.test(value))
+  expect(wrong.map(where)).toEqual([])
+})
+
+test('a line is a hair, a stroke or a firm line', () => {
+  const line = /^(border|outline)(-(top|right|bottom|left|block|inline)(-(start|end))?)?(-width)?$/
+  const wrong = all.filter(
+    ({ property, value }) => line.test(property) && /(?<![\w.-])\d*\.?\d+px/.test(value),
+  )
+  expect(wrong.map(where)).toEqual([])
+})
+
+// The creatures and the plant keep their own time.
+const own_time = new Set(['cast.css', 'rail_plant.css'])
+
+test("motion takes the board's times and eases", () => {
+  const motion = /^(transition|animation)(-duration|-delay|-timing-function)?$/
+  const time = (value: string) =>
+    [...value.matchAll(/(?<![\w.(-])(\d*\.?\d+)m?s\b/g)].some((match) => Number(match[1]) !== 0)
+  const ease = /(?<![\w-])(ease|ease-in|ease-out|ease-in-out|cubic-bezier)(?![\w-])/
+  const wrong = all.filter(
+    ({ sheet, property, value }) =>
+      !own_time.has(sheet) && motion.test(property) && (time(value) || ease.test(value)),
+  )
+  expect(wrong.map(where)).toEqual([])
+})
+
+test('room is a step of the scale: 2px steps to 16, then 4px steps', () => {
+  const room = /^(padding|margin|gap|row-gap|column-gap)(-[a-z-]+)?$/
+  const off = (px: number) => !(px === 0 || (Math.abs(px) <= 16 && px % 2 === 0) || px % 4 === 0)
+  const wrong = all.filter(
+    ({ property, value }) =>
+      room.test(property) &&
+      [...value.matchAll(/(?<![\w.-])(-?\d*\.?\d+)px/g)].some((match) => off(Number(match[1]))),
+  )
+  expect(wrong.map(where)).toEqual([])
+})
+
+// A shadow's layers, split at the commas between them and not at those inside a colour.
+function shadow_layers(value: string): string[] {
+  const layers = ['']
+  let depth = 0
+  for (const char of value) {
+    if (char === '(') depth += 1
+    if (char === ')') depth -= 1
+    if (char === ',' && depth === 0) layers.push('')
+    else layers[layers.length - 1] += char
+  }
+  return layers.map((layer) => layer.trim())
+}
+
+test('a shadow is one of the three lifts; any other is a line or a ring, never a blur', () => {
+  const blurred = (layer: string) => {
+    if (layer === 'none' || layer.startsWith('var(--lift')) return false
+    const lengths = layer
+      .replace(/^inset /, '')
+      .split(' ')
+      .filter((part) => /^-?\d*\.?\d+[a-z%]*$/.test(part))
+    return (lengths[2] ?? '0').replace(/[a-z%]+$/, '') !== '0'
+  }
+  const wrong = all.filter(
+    ({ property, value }) => property === 'box-shadow' && shadow_layers(value).some(blurred),
+  )
+  expect(wrong.map(where)).toEqual([])
 })

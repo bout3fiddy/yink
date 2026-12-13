@@ -139,7 +139,7 @@ export function PairPage({ link, onBack }: { link: string | null; onBack: () => 
             <p className="settings__pair-said">
               Scan with its camera. Good until {clock_words(made.until_ms)}.
             </p>
-            <Button kind="pill" className="settings__press" onClick={() => void copy()}>
+            <Button kind="main" className="settings__press" onClick={() => void copy()}>
               {copied ? icon_check_small : icon_copy} {copied ? 'Copied' : 'Copy link'}
             </Button>
           </>
