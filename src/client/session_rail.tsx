@@ -290,7 +290,8 @@ function HeadRow({ shown, slot, ...head }: HeadRowProps) {
 
 // The button for the list, and the name of the board on screen. The pen's folds into Menu, and
 // opens with Home and its project's page beside the list: see top_strip.ts.
-function Headline({ role, waiting, toggle, title, project, strip, onOpen, onPlace }: HeadlineProps) {
+function Headline(props: HeadlineProps) {
+  const { role, waiting, toggle, title, project, strip, onOpen, onPlace } = props
   if (strip_folds_here(role)) {
     return (
       <TopStrip
