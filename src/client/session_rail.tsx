@@ -155,11 +155,9 @@ export function SessionShell(props: ShellProps) {
   const { close, choose, go, place } = moves
   const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
-  const unread = use_unread(sessions, active)
-  const waiting = (sessions.list ?? []).reduce((sum, board) => sum + unread(board.id), 0)
-  const opener = narrow
-    ? { toggle, rail: rail_id, open, waiting, onOpen: () => open_set(true) }
-    : null
+  const waiting = use_waiting(sessions, active)
+  const onOpen = () => open_set(true)
+  const opener = narrow ? { toggle, rail: rail_id, open, waiting, onOpen } : null
   const rail = presence.mounted && (
     <Rail
       node={presence.ref}
@@ -204,11 +202,7 @@ export function SessionShell(props: ShellProps) {
   )
 }
 
-type KnownProps = {
-  sessions: SessionsState
-  active: string | null
-  children: ReactNode
-}
+type KnownProps = { sessions: SessionsState; active: string | null; children: ReactNode }
 
 // What every page knows of the boards' agents from the list: who is there on each board and
 // on the one on screen, and the names each board's agents are drawn by.
@@ -281,10 +275,7 @@ type HeadlineProps = {
   onPlace: (to: HomePlace) => void
 }
 
-type HeadRowProps = HeadlineProps & {
-  shown: boolean
-  slot: (node: HTMLElement | null) => void
-}
+type HeadRowProps = HeadlineProps & { shown: boolean; slot: (node: HTMLElement | null) => void }
 
 // The top left: the headline while the list of boards is not shown, and the slot beside it for
 // a control of the drawing on show, which folds with the pen's row.
@@ -299,16 +290,7 @@ function HeadRow({ shown, slot, ...head }: HeadRowProps) {
 
 // The button for the list, and the name of the board on screen. The pen's folds into Menu, and
 // opens with Home and its project's page beside the list: see top_strip.ts.
-function Headline({
-  role,
-  waiting,
-  toggle,
-  title,
-  project,
-  strip,
-  onOpen,
-  onPlace,
-}: HeadlineProps) {
+function Headline({ role, waiting, toggle, title, project, strip, onOpen, onPlace }: HeadlineProps) {
   if (strip_folds_here(role)) {
     return (
       <TopStrip
@@ -388,10 +370,7 @@ function Rail(props: RailProps) {
   use_rail_focus(rail, docked, empty)
 
   // What the list carries while it leaves, and while it lies over the page to be put away.
-  const carried = {
-    ...props.leaving,
-    ...use_rail_away(rail, over, props.onClose),
-  }
+  const carried = { ...props.leaving, ...use_rail_away(rail, over, props.onClose) }
 
   // A board or project held above the list, to go up a level from where it stands.
   const [rising, rising_set] = useState(false)
@@ -466,12 +445,7 @@ function PlacesUnder({ screen, onGo }: { screen: Screen; onGo: (to: Fixed) => vo
   )
 }
 
-type PlaceProps = {
-  to: Fixed
-  here: boolean
-  waits?: boolean
-  onGo: (to: Fixed) => void
-}
+type PlaceProps = { to: Fixed; here: boolean; waits?: boolean; onGo: (to: Fixed) => void }
 
 const places_said = {
   home: { name: 'Home', path: path_home, icon: icon_home },
@@ -505,11 +479,7 @@ function PlaceRow({ to, here, waits = false, onGo }: PlaceProps) {
   )
 }
 
-type EmptyProps = {
-  creating: boolean
-  onCreate: () => void
-  onClose: (() => void) | null
-}
+type EmptyProps = { creating: boolean; onCreate: () => void; onClose: (() => void) | null }
 
 // A list with no board yet: its name, and the press that makes the first. Opened over a page,
 // it closes as any list over a page does.
@@ -572,7 +542,11 @@ function use_rail_focus(rail: RefObject<HTMLElement>, docked: boolean, empty: bo
 
 // Making a board, in a project or in none, and making a project where the list stands: what is
 // in hand, and what went wrong with the last one.
-function use_making(sessions: SessionsState, stand: string | null, onChoose: (id: string) => void) {
+function use_making(
+  sessions: SessionsState,
+  stand: string | null,
+  onChoose: (id: string) => void,
+) {
   const [creating, creating_set] = useState(false)
   const [naming, naming_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
@@ -608,15 +582,7 @@ function use_making(sessions: SessionsState, stand: string | null, onChoose: (id
     if (made !== null) sessions.file((all) => projects_with(all, made))
   }
 
-  return {
-    creating,
-    naming,
-    naming_set,
-    problem,
-    problem_set,
-    create,
-    name_project,
-  }
+  return { creating, naming, naming_set, problem, problem_set, create, name_project }
 }
 
 type HeaderProps = {
@@ -707,10 +673,7 @@ function RailHeader(props: HeaderProps) {
   )
 }
 
-type AddProps = HeaderProps & {
-  trigger: RefObject<HTMLButtonElement>
-  onDone: () => void
-}
+type AddProps = HeaderProps & { trigger: RefObject<HTMLButtonElement>; onDone: () => void }
 
 // What the plus makes: a board, where the list stands, or a project there. One press for the
 // two, so the header holds one button for making and not a row and a button.
@@ -828,18 +791,7 @@ function RailList(props: ListProps) {
   const own = stood === null ? loose : project_boards(stood, list)
   const headed = stood === null && projects.length > 0
   const row = rail_row(props, unread, drag?.held ?? null, menu)
-  const parts = {
-    props,
-    list,
-    filing,
-    listed,
-    drag,
-    opened,
-    fold,
-    unread,
-    row,
-    menu,
-  }
+  const parts = { props, list, filing, listed, drag, opened, fold, unread, row, menu }
   const section = rail_section(parts)
   return (
     <nav
@@ -1105,11 +1057,7 @@ function RailItem(props: ItemProps) {
   const link = useRef<HTMLAnchorElement>(null)
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
-  const marks = {
-    'data-active': active,
-    'data-board': session.id,
-    'data-held': held || undefined,
-  }
+  const marks = { 'data-active': active, 'data-board': session.id, 'data-held': held || undefined }
 
   if (editing) {
     return (
@@ -1252,10 +1200,7 @@ function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: R
 function created_text(created_at_ms: number): string {
   const created = new Date(created_at_ms)
   const today = new Date().toDateString() === created.toDateString()
-  const time = created.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+  const time = created.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
   if (today) return `Today, ${time}`
 
@@ -1286,8 +1231,13 @@ function use_stored_flag(key: string): [boolean, (value: boolean) => void] {
   return [value, store]
 }
 
-// What waits unread behind the button for the list, over every other board: its count at the
-// button's corner, so the person sees from any page that an answer waits and where to look.
+// What waits unread behind the button for the list, over every other board.
+function use_waiting(sessions: SessionsState, active: string | null): number {
+  const unread = use_unread(sessions, active)
+  return (sessions.list ?? []).reduce((sum, board) => sum + unread(board.id), 0)
+}
+
+// Its count at the button's corner, so the person sees from any page that an answer waits.
 export function BoardsWaiting({ count }: { count: number }) {
   if (count === 0) return null
   return (

@@ -107,28 +107,17 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const { tick, ticked, untickable } = use_ticks()
   const asks = ticked(asks_listed(latest?.asks ?? [], list))
   const [open, open_set] = useState<Ask | null>(null)
-  const todo = use_todo_page(
-    use_features()?.todos === true,
-    (items) => items,
-    () => open_set(null),
-  )
+  const todo = use_todo_page(use_features()?.todos === true, (items) => items, () => open_set(null))
   const rows = project_rows(asks, list, sessions.projects, sessions.arranged)
   const touched = new Map(latest?.boards.map(({ id, at_ms }) => [id, at_ms]))
-  const overview = {
-    latest,
-    list,
-    boards,
-    agents,
-    asks,
-    rows,
-    touched,
-    working: sessions.working,
-  }
+  const overview = { latest, list, boards, agents, asks, rows, touched, working: sessions.working }
   return (
     <>
       <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
-        {todo.enabled && <TodoTabs tab={todo.tab} count={todo.open_count} onTab={todo.set_tab} />}
+        {todo.enabled && (
+          <TodoTabs tab={todo.tab} count={todo.open_count} onTab={todo.set_tab} />
+        )}
         {todo.tab === 'todo' ? (
           <TodoView
             {...todo.snapshot}
@@ -152,15 +141,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
         )}
       </main>
       <AskSheet
-        {...{
-          ask: open,
-          asks,
-          list,
-          untickable,
-          onOpen: open_set,
-          onTick: tick,
-          onChoose,
-        }}
+        {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
       />
       {todo.enabled && (
         <TodoDetailSheet
