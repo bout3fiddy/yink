@@ -3189,6 +3189,38 @@ button {
   }
 }
 
+/* While the microphone opens: an amber swell walks along the bars, and the stone breathes in
+   amber. Moving only; sound that is not yet taken is not drawn as taken. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat__wave[data-waking='true'] i {
+    height: 100%;
+    transform: scaleY(0.07);
+    animation: chat-wave-wakes var(--pulse) var(--breathe) infinite;
+    animation-delay: calc(var(--step) * 14ms);
+  }
+
+  .chat__plate .chat__voice[data-waking='true'] svg {
+    animation: chat-stone-wakes var(--pulse) var(--breathe) infinite;
+  }
+}
+
+@keyframes chat-wave-wakes {
+  35% {
+    background: var(--amber);
+    transform: scaleY(0.6);
+  }
+  70% {
+    background: var(--amber);
+    transform: scaleY(0.07);
+  }
+}
+
+@keyframes chat-stone-wakes {
+  50% {
+    box-shadow: var(--lift-low), 0 0 0 3px color-mix(in srgb, var(--amber) 60%, transparent);
+  }
+}
+
 /* What was said, held above the field. */
 /* What is held for the message lies in the well as rows of its own. The recording being
    made is the one raised strip, and the only rosehip on the screen; paused, it sinks back. */

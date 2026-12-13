@@ -8,7 +8,7 @@
 // link, to say so; elsewhere Send stays alone. On a touch screen it is held open while the
 // chat is, so a press records as it lands.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AssertionError } from '../shared/assert'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
@@ -91,7 +91,12 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   useEffect(() => discard, [])
   const said = trouble || (dead ? dead_text : null)
   const state = { phase, phase_set, said, trouble_set, recording }
-  return { ...state, start, discard, finish: (then: () => void) => finish.current(then) }
+  return {
+    ...state,
+    start,
+    discard,
+    finish: (then: () => void) => finish.current(then),
+  }
 }
 
 export function use_voice(props: ChatProps) {
@@ -118,7 +123,13 @@ export function use_voice(props: ChatProps) {
 
   // The microphone is asked for as a press that will start a recording comes down.
   const primes = ability === 'ready' && phase === 'idle' && !attached && !blocked
-  const controls = { ability, phase, open: phase !== 'idle', press, discard: recorder.discard }
+  const controls = {
+    ability,
+    phase,
+    open: phase !== 'idle',
+    press,
+    discard: recorder.discard,
+  }
   return {
     ...controls,
     send: () => recorder.finish(composer.send),
@@ -202,6 +213,7 @@ export function VoiceButton({ voice }: { voice: Voice }) {
       className="chat__voice"
       aria-label={voice_names[voice.phase]}
       data-open={voice.open}
+      data-waking={voice.phase === 'starting'}
       disabled={voice.blocked || voice.phase === 'starting'}
       onClick={voice.press}
       {...voice.primed}
@@ -229,9 +241,27 @@ export function Wave({ peaks }: { peaks: readonly number[] }) {
 // More bars than the widest composer shows: the strip is cut at its left edge.
 const live_bars = 160
 
+// Until the microphone has opened the bars are not yet the person's sound: a swell of amber
+// walks along them from the left, each bar a step behind the one before. No words.
+function WakingWave() {
+  return (
+    <span className="chat__wave" data-live="true" data-waking="true" aria-hidden="true">
+      {Array.from({ length: live_bars }, (_, index) => (
+        <i key={index} data-quiet="true" style={{ '--step': index } as CSSProperties} />
+      ))}
+    </span>
+  )
+}
+
 // The row while recording: the newest sound enters at the right and walks left, a small gap
 // stands where the person paused, and a line stands at the end while sound is still coming.
 function LiveWave({ voice }: { voice: Voice }) {
+  if (voice.phase === 'starting') return <WakingWave />
+
+  return <RecordedWave voice={voice} />
+}
+
+function RecordedWave({ voice }: { voice: Voice }) {
   const [, redraw] = useState(0)
   const live = voice.phase === 'recording'
 
