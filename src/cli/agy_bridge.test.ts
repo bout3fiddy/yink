@@ -32,7 +32,7 @@ test('stop is an interrupt, and agy answers a turn with a result', () => {
     .toEqual([
       {
         type: 'assistant',
-        message: { content: [{ type: 'tool_use', name: 'run_command', input: {} }] },
+        message: { content: [{ type: 'tool_use', name: 'Bash', input: {} }] },
       },
     ])
   const done = { step_index: 1, step_type: 'tool', state: 'DONE', tool_name: 'run_command' }
@@ -232,33 +232,35 @@ test('Stop restarts agy in its conversation and runs queued work there', async (
   expect(gone.length).toBe(1)
 })
 
-test('what agy writes before a step is told as a message of its own; its answer keeps all', () => {
+test('more than a line written before a step is a message of its own, not said again', () => {
   const bridge = new AgyBridge('x')
   const step = (step_update: object) => bridge.agy({ event: 'step_update', step_update }).host
   const said = (index: number, text_delta: string) =>
     step({ step_index: index, step_type: 'agent_response', state: 'DONE', text_delta })
   const tool = (index: number) =>
     step({ step_index: index, step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command' })
+  const long = 'Tests pass.\n\nMerging once the gate is green.'
 
   // A step with nothing written before it tells nothing.
   expect(tool(1)).toHaveLength(1)
-  said(2, 'Tests pass; merging once the gate is green.')
+  said(2, long)
   const merged = tool(3)
-  expect(merged[0]).toEqual({ type: 'said', text: 'Tests pass; merging once the gate is green.' })
+  expect(merged[0]).toEqual({ type: 'said', text: long })
   expect(merged[1]).toMatchObject({ type: 'assistant' })
   said(4, '\n\nMerged to main.')
-  expect(bridge.agy({ event: 'result', result: { status: 'SUCCESS' } }).host).toEqual([
+  const response = `${long}\n\nMerged to main.`
+  expect(bridge.agy({ event: 'result', result: { status: 'SUCCESS', response } }).host).toEqual([
     {
       type: 'result',
       subtype: 'success',
       is_error: false,
-      result: 'Tests pass; merging once the gate is green.\n\nMerged to main.',
+      result: 'Merged to main.',
     },
   ])
 
   // The next turn starts its count afresh.
-  said(5, 'Next.')
-  expect(tool(6)[0]).toEqual({ type: 'said', text: 'Next.' })
+  said(5, long)
+  expect(tool(6)[0]).toEqual({ type: 'said', text: long })
 })
 
 test('resuming a hibernated agy conversation omits instructions and keeps its id', () => {
@@ -268,5 +270,48 @@ test('resuming a hibernated agy conversation omits instructions and keeps its id
   expect(JSON.parse(sent.agy[0]!)).toEqual({
     event: 'user',
     message: { content: [{ type: 'text', text: 'welcome back' }] },
+  })
+})
+
+test('a short line before a tool is that step; the answer is only what follows the last', () => {
+  const host = new HostCore(() => 'u1')
+  const bridge = new AgyBridge('board')
+  const acks: Extract<HostAction, { kind: 'ack' }>[] = []
+  const feed = (messages: readonly Record<string, unknown>[]) => {
+    for (const message of messages) {
+      for (const action of host.claude(message)) if (action.kind === 'ack') acks.push(action)
+    }
+  }
+  for (const action of host.request({ id: 'r1', state: 'queued', text: 'audit' })) {
+    if (action.kind === 'write') feed(bridge.host(action.line).host)
+  }
+  const step = (step_update: object) => feed(bridge.agy({ event: 'step_update', step_update }).host)
+  const wrote = (step_index: number, text_delta: string) =>
+    step({ step_index, step_type: 'agent_response', text_delta })
+  const used = (step_index: number, tool_name: string, parameters: object) =>
+    step({
+      step_index,
+      step_type: 'tool',
+      tool_name,
+      tool_info: { parameters },
+    })
+  const lines = Array.from({ length: 20 }, (_, n) => `Reading file ${n}.`)
+  lines.forEach((line, n) => {
+    wrote(2 * n, `${line}\n`)
+    used(2 * n + 1, 'read_file', { Path: `/x/${n}.ts` })
+  })
+  used(50, 'run_command', { CommandLine: 'echo hi' })
+  used(51, 'update_steps', {})
+  wrote(52, 'The report.')
+  const response = [...lines, 'The report.'].join('\n')
+  feed(bridge.agy({ event: 'result', result: { status: 'SUCCESS', response } }).host)
+
+  expect(acks.filter((ack) => ack.said !== undefined)).toEqual([])
+  const steps = acks.filter((ack) => ack.state === 'working').map((ack) => ack.message)
+  expect(steps).toContain('Reading file 0.')
+  expect(steps).toContain('Running `echo hi`')
+  expect(acks.at(-1)).toMatchObject({
+    state: 'updated',
+    message: 'The report.',
   })
 })

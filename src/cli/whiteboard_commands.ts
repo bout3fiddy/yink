@@ -23,9 +23,9 @@ import {
   event_states,
   event_kinds,
   events_count_max,
-  text_code_points_max,
   request_id_pattern,
   request_text_valid,
+  reply_size_bytes_max,
   reply_text_valid,
   type BoardEvent,
   message_length_max,
@@ -204,7 +204,7 @@ function io_failure(error: unknown): Outcome {
 // Words too long or too marked up for an argument are read from a file, where no shell reads
 // them: backticks, quotes and new lines arrive as written. An answer is at most four bytes a
 // character. Null when the file cannot stand for --message.
-const message_file_bytes_max = text_code_points_max * 4
+const message_file_bytes_max = reply_size_bytes_max
 
 function message_filed(options: Options): Options | null {
   const file = options['message-file']
@@ -226,7 +226,7 @@ function message_filed(options: Options): Options | null {
 }
 
 const message_file_usage = (command: string) =>
-  usage(command, 'Give --message-file alone: a readable UTF-8 file of 1 to 4000 characters.')
+  usage(command, 'Give --message-file alone: a readable UTF-8 file of up to 16 KiB.')
 
 async function say(binding: Binding, said: Options): Promise<Outcome> {
   const options = message_filed(said)
@@ -237,7 +237,7 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
   const message = options.message
 
   if (!key || !request_id_pattern.test(key) || !reply_text_valid(message)) {
-    return usage('whiteboard-say', 'Supply a UUIDv7 --idempotency-key and 1 to 4000 characters.')
+    return usage('whiteboard-say', 'Supply a UUIDv7 --idempotency-key and up to 16 KiB of text.')
   }
 
   const port = await board_port()
@@ -380,7 +380,13 @@ async function ask_send(port: number, binding: Binding, options: Options) {
   const message = options.message
   const to = options.to
 
-  if (!key || !request_id_pattern.test(key) || !to || !reply_text_valid(message)) {
+  if (
+    !key ||
+    !request_id_pattern.test(key) ||
+    !to ||
+    !request_text_valid(message) ||
+    !message.trim()
+  ) {
     return usage(
       'whiteboard-ask',
       'Supply --to <agent>, a UUIDv7 --idempotency-key and 1 to 4000 characters.',
@@ -701,7 +707,7 @@ async function delivery(command: string, binding: Binding, given: Options): Prom
   // A status line while working; the answer for the pad when the request ends.
   if (ack && state !== undefined && !event_message_valid(state, message)) {
     return event_state_terminal(state)
-      ? usage(command, `Give --message as an answer of 1 to ${text_code_points_max} characters.`)
+      ? usage(command, 'Give --message as an answer of up to 16 KiB of text.')
       : usage(command, `Keep a --message for ${state} to ${message_length_max} characters.`)
   }
 

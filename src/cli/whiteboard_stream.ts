@@ -64,7 +64,7 @@ export async function answer_stream(
   const message = (text + decoder.decode()).trim()
 
   if (message === '' || !reply_text_valid(message)) {
-    return failure('usage_error', 'The answer piped in is 1 to 4000 characters.', {
+    return failure('usage_error', 'The answer piped in is up to 16 KiB of text.', {
       action: 'fix_usage',
       command: 'yink whiteboard-ack --help',
     })

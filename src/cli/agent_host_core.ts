@@ -13,7 +13,7 @@ import {
   carried_message,
   message_length_max,
   reply_text_valid,
-  text_code_points_max,
+  reply_size_bytes_max,
 } from '../shared/whiteboard'
 
 export type HostAction =
@@ -391,7 +391,10 @@ export class HostCore {
     for (const block of blocks) {
       if (!block || typeof block !== 'object' || block.type !== 'tool_use') continue
 
-      const step = step_text(String(block.name), (block.input ?? {}) as Record<string, unknown>)
+      // A bridge whose agent says what a step is for gives that line with the step.
+      const input = (block.input ?? {}) as Record<string, unknown>
+      const step =
+        typeof block.line === 'string' ? block.line : step_text(String(block.name), input)
 
       if (step === null) continue
 
@@ -613,14 +616,16 @@ export function answer_text(words: string, failed: boolean): string {
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/gu, '')
     .trim()
   const said = clean === '' ? (failed ? 'Stopped without an answer.' : 'Done.') : clean
-  const points = [...said]
-  let answer =
-    points.length <= text_code_points_max
-      ? said
-      : `${points.slice(0, text_code_points_max - 1).join('')}…`
-
-  while (!reply_text_valid(answer)) answer = `${[...answer].slice(0, -200).join('')}…`
-
+  // Through bytes and back, so half a character pair never stays in it.
+  const bytes = Buffer.from(said, 'utf8')
+  const room = reply_size_bytes_max - Buffer.byteLength('…')
+  const answer =
+    bytes.length <= reply_size_bytes_max
+      ? bytes.toString('utf8')
+      : `${bytes
+          .subarray(0, room)
+          .toString('utf8')
+          .replace(/\ufffd+$/u, '')}…`
   assert(reply_text_valid(answer), 'an answer the board takes')
   return answer
 }

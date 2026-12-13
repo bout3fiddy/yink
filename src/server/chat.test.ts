@@ -151,7 +151,7 @@ test('say checks current board authority again after the body read', async () =>
     { ...body, key: 'bad' },
     { ...body, message: '\u0001' },
     { ...body, message: '   ' },
-    { ...body, message: 'x'.repeat(4001) },
+    { ...body, message: 'x'.repeat(16385) },
   ]) {
     expect((await host(`say?session=${session}`, invalid)).status).toBe(400)
   }
@@ -335,7 +335,7 @@ test('a status line is short; the answer is the final acknowledgement and is kep
   expect((await ack('working', 'Reading the sketch')).status).toBe(200)
 
   // Refused answers change nothing: too long, controls, nothing but blanks.
-  for (const message of ['🌱'.repeat(4001), 'a\x00b', '   ']) {
+  for (const message of ['🌱'.repeat(4097), 'a\x00b', '   ']) {
     expect((await ack('updated', message)).status).toBe(400)
   }
 

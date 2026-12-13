@@ -236,7 +236,10 @@ test('steps and answers fit what the board takes', () => {
   expect([...step_text('Bash', { command: 'go', description: 'y'.repeat(500) })!]).toHaveLength(280)
   expect(answer_text('', false)).toBe('Done.')
   expect(answer_text('a\x00b\r\nc', false)).toBe('ab\nc')
-  expect([...answer_text('🌱'.repeat(5000), false)]).toHaveLength(4000)
+  expect([...answer_text('a'.repeat(9000), false)]).toHaveLength(9000)
+  const cut = answer_text('🌱'.repeat(5000), false)
+  expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(16 * 1024)
+  expect(cut.endsWith('🌱…')).toBe(true)
 })
 
 test('a listener that stops is started again unless the agent was ended on the board', () => {

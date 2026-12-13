@@ -138,10 +138,13 @@ export const request_text_valid = (value: unknown): value is string =>
   [...value].length <= text_code_points_max &&
   !text_controls.test(value)
 
-// The agent's answer: the same characters a note may use, at most 16 KiB of UTF-8.
+// The agent's answer: the same characters a note may use, at most 16 KiB of UTF-8, which
+// is longer than a note may be.
 export const reply_size_bytes_max = 16 * 1024
 export const reply_text_valid = (value: unknown): value is string =>
-  request_text_valid(value) &&
+  typeof value === 'string' &&
+  value.length <= reply_size_bytes_max &&
+  !text_controls.test(value) &&
   value.trim().length > 0 &&
   new TextEncoder().encode(value).length <= reply_size_bytes_max
 

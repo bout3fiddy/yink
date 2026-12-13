@@ -6,7 +6,7 @@
 import { assert } from '../shared/assert'
 import { reference_test } from './chat_reference'
 
-// Longer than any valid message (4000 code points, at most 8000 UTF-16 units). Longer text is
+// No valid message is longer (16 KiB of UTF-8, at most as many UTF-16 units). Longer text is
 // shown as written, unparsed, rather than parsed at a cost nobody planned for.
 export const markup_length_max = 16_384
 

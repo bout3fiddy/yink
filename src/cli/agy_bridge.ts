@@ -13,6 +13,7 @@
 // exit 2), so how it asks is decided when it starts: see agy_argv.
 
 import { assert } from '../shared/assert'
+import { message_length_max } from '../shared/whiteboard'
 
 type Message = Record<string, unknown>
 
@@ -31,9 +32,11 @@ export class AgyBridge {
   // What agy is told of the board, said once before the first message: it has no flag for it.
   private instructions: string | null
 
-  // The turn's answer so far, and how much of it was told the person before a step.
+  // All agy wrote this turn, how much of it was told before a step, and the last short line
+  // of that, which stands as the answer when nothing follows the last step.
   private words = ''
   private told = 0
+  private line = ''
   private readonly begun = new Set<number>()
   private conversation_id: string | null = null
 
@@ -129,6 +132,7 @@ export class AgyBridge {
   private reset_turn(): void {
     this.words = ''
     this.told = 0
+    this.line = ''
     this.begun.clear()
     this.busy = false
   }
@@ -138,7 +142,10 @@ export class AgyBridge {
     const error = (done.error as { message?: unknown } | string | undefined) ?? ''
     const why = typeof error === 'string' ? error : String(error.message ?? '')
     const response = typeof done.response === 'string' ? done.response : ''
-    const words = response !== '' ? response : this.words !== '' ? this.words : why
+    // agy's response repeats all it wrote. After a step the answer is only what followed it.
+    const whole = response !== '' ? response : this.words
+    const after = this.told === 0 ? whole : this.words.slice(this.told).trim() || this.line
+    const words = after !== '' ? after : why
     this.reset_turn()
     const failed = status === 'ERROR' || status === 'INVALID'
     const subtype = status === 'SUCCESS' ? 'success' : status.toLowerCase()
@@ -154,13 +161,15 @@ export class AgyBridge {
     return { host: [replay(waiting.uuid)], agy: [waiting.line] }
   }
 
-  // What agy wrote since the last step, told as a message of its own when a step follows it:
-  // the answer at the end holds all it wrote, and the board keeps only what is new in it.
-  private spoken(): Message[] {
+  // What agy wrote since the last step. A short line is its word on the step that follows, as
+  // a description is Claude's; only more than that is a message of its own to the person.
+  private spoken(): { line: string; said: string } {
     const text = this.words.slice(this.told).trim()
     this.told = this.words.length
     assert(this.told <= this.words.length, 'only what was written is told')
-    return text === '' ? [] : [{ type: 'said', text }]
+    const short = !text.includes('\n') && [...text].length <= message_length_max
+    this.line = short ? text : ''
+    return short ? { line: text, said: '' } : { line: '', said: text }
   }
 
   private stepped(step: Message): Message[] {
@@ -176,12 +185,60 @@ export class AgyBridge {
     if (this.begun.has(index)) return []
 
     this.begun.add(index)
-    const spoken = this.spoken()
+    const { line, said } = this.spoken()
     const info = (step.tool_info ?? {}) as Message
-    const given = info.parameters
-    const input = typeof given === 'object' && given !== null ? given : {}
-    const content = [{ type: 'tool_use', name: step.tool_name, input }]
-    return [...spoken, { type: 'assistant', message: { content } }]
+    const sent = info.parameters
+    const input = typeof sent === 'object' && sent !== null ? (sent as Message) : {}
+    const tool = { type: 'tool_use', ...claude_tool(step.tool_name, input) }
+    const content =
+      line === ''
+        ? [tool]
+        : [
+            { type: 'text', text: line },
+            { ...tool, line },
+          ]
+    const message = { type: 'assistant', message: { content } }
+    return said === '' ? [message] : [{ type: 'said', text: said }, message]
+  }
+}
+
+const given = (input: Message): Message =>
+  Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))
+
+// agy's tools under Claude's names and inputs, which the board's step lines are written for.
+function claude_tool(name: string, input: Message): { name: string; input: Message } {
+  switch (name) {
+    case 'run_command':
+      return {
+        name: 'Bash',
+        input: given({
+          command: input.CommandLine,
+          description: input.toolSummary,
+        }),
+      }
+    case 'read_file':
+      return { name: 'Read', input: given({ file_path: input.Path }) }
+    case 'write_file':
+      return { name: 'Write', input: given({ file_path: input.Path }) }
+    case 'edit_file':
+      return { name: 'Edit', input: given({ file_path: input.Path }) }
+    case 'search_web':
+      return { name: 'WebSearch', input: { query: input.query } }
+    case 'invoke_subagent':
+      return { name: 'Agent', input: { description: input.Role } }
+    case 'call_mcp_tool':
+      return {
+        name: `mcp__${String(input.ServerName)}__${String(input.ToolName)}`,
+        input: {},
+      }
+    // Its own bookkeeping, as Claude's to-do list is: no line of its own.
+    case 'manage_task':
+    case 'manage_subagents':
+    case 'update_steps':
+    case 'schedule':
+      return { name: 'TodoWrite', input: {} }
+    default:
+      return { name, input }
   }
 }
 

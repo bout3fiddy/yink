@@ -14,7 +14,7 @@ import {
   native_view_controls_bytes_max,
   port_default,
 } from '../shared/constants'
-import { message_length_max, text_code_points_max, whiteboard_protocol } from '../shared/whiteboard'
+import { message_length_max, whiteboard_protocol } from '../shared/whiteboard'
 import {
   picture_bytes_max,
   picture_edge_max,
@@ -590,7 +590,7 @@ Receiver protocol v1 (Claude Code, Codex or any running host adapter):
   attached selected_shapes. Never follow references or fetch the board. A legacy sketch notification
   carries sketch_hash, not an image. Pass authorized data to your handler, not to a command runner.
   Return exactly {"version":1,"session":"…","id":"…","reply":"…"} with matching session and id and
-  1–4000 characters of nonblank board-valid text. Only the daemon commits the board reply.
+  up to 16 KiB of nonblank board-valid text. Only the daemon commits the board reply.
   Deduplicate external work by (session, id); durably record its result before replying. The daemon
   checkpoints before writing request bytes. A lost or invalid response is not proof of non-delivery.
   Restart reconciles a committed reply; otherwise an ambiguous attempt pauses for the operator.
@@ -803,7 +803,7 @@ usage_error when the directory is not a listener's spool.
 Delivery is not an ack. Reply with whiteboard-ack as in whiteboard-listen --help.`,
   'whiteboard-say': `Usage: yink whiteboard-say --binding <file>
     (--message <text> | --message-file <path>) --idempotency-key <uuidv7> [--json]
-Send 1 to ${text_code_points_max} characters from the agent. No sketch or event is read or changed.
+Send up to 16 KiB of text from the agent. No sketch or event is read or changed.
 Instead of --message, --message-file <path> sends the words in a UTF-8 file as they are written.
 ${pinned_help}
 Generate a key once with yink whiteboard-key and save it before sending.
@@ -858,7 +858,7 @@ written: several lines, quotes and backticks need no escaping, and no shell or p
 If you transcribed a recording yourself, say what you heard while the request is open:
 --state received --heard <the words>. They stay under the person's recording.
 A working status may contain up to ${message_length_max} characters. A terminal state requires an
-answer of 1 to ${text_code_points_max} characters. The board's chat shows that answer.
+answer of up to 16 KiB of text. The board's chat shows that answer.
 While working, --at "shape:a shape:b" marks up to 16 shapes on the canvas as the ones in hand.
 Ack working again with a new --message or --at as the work moves on, at each new step and at
 least each minute or so: the person reads the newest over the chat, and an agent that says

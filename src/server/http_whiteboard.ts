@@ -83,7 +83,7 @@ import {
   take_page_route,
 } from './http_takes'
 
-// An answer of 4000 code points, escaped as JSON by any host, with the fields around it.
+// An answer of 16 KiB, escaped as JSON by any host, with the fields around it.
 const ack_body_bytes_max = 64 * 1024
 
 // What a host is told of a request: the fields it has always had, and `include_sketch` when
@@ -1317,7 +1317,8 @@ async function ask_route(
     typeof value.key !== 'string' ||
     !request_id_pattern.test(value.key) ||
     typeof value.to !== 'string' ||
-    !reply_text_valid(value.message) ||
+    !request_text_valid(value.message) ||
+    value.message.trim() === '' ||
     Object.keys(value).length !== (value.board === undefined ? 3 : 4)
   )
     return invalid()
@@ -1431,11 +1432,11 @@ function words_refused(state: string, draft: unknown, said: unknown, heard: unkn
     words === undefined || (state === 'working' && reply_text_valid(words) && words !== '')
 
   if (!working(draft)) {
-    return json_error(400, 'invalid_message', 'A draft is 1 to 4000 characters, while working.')
+    return json_error(400, 'invalid_message', 'A draft is up to 16 KiB of text, while working.')
   }
 
   if (!working(said)) {
-    return json_error(400, 'invalid_message', 'What is said is 1 to 4000 characters, at work.')
+    return json_error(400, 'invalid_message', 'What is said is up to 16 KiB of text, at work.')
   }
 
   // What a recording said, as its agent heard it: a request's kind of text.
@@ -1478,7 +1479,7 @@ async function ack_route(
 
   if (!event_message_valid(state, message)) {
     return event_state_terminal(state)
-      ? json_error(400, 'invalid_message', 'An answer is 1 to 4000 characters without controls.')
+      ? json_error(400, 'invalid_message', 'An answer is up to 16 KiB of text without controls.')
       : json_error(400, 'invalid_message', 'A status line is up to 280 characters.')
   }
 

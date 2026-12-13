@@ -839,7 +839,7 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
   expect((await ack('received')).code).toBe('acknowledged')
   expect((await ack('working', '--message', 'Reading')).state).toBe('working')
   expect((await ack('working', '--message', 'x'.repeat(281))).code).toBe('usage_error')
-  expect((await ack('updated', '--message', '🌱'.repeat(4001))).code).toBe('usage_error')
+  expect((await ack('updated', '--message', '🌱'.repeat(4097))).code).toBe('usage_error')
   const answer = 'The lower path loses fewer orders.\nI drew nothing.'
   expect((await ack('updated', '--message', answer)).state).toBe('updated')
   await run('stop')
