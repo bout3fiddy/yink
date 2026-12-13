@@ -105,7 +105,7 @@ export function through_reconnect(previous: readonly AgentNow[], read: HomeNews)
           ask.state === 'working' &&
           ask.board === agent.board &&
           ask.at_ms === agent.since_ms &&
-          ask.who === agent.name,
+          belongs_to(ask.who, agent),
       )
     )
   })
@@ -176,10 +176,9 @@ export type AgentsShown = {
   readonly idle: readonly AgentNow[]
 }
 
-// Whose an answer is: the agent it names, or, when it names none, the board's first agent's, as
-// a request nobody claimed is read for what each agent is doing (board_agents_now.ts).
-const answered_by = (entry: LatestEntry, agent: AgentNow) =>
-  entry.who === null ? agent.id === initial_member.id : entry.who === agent.name
+// A request or answer without a name belongs to the first agent (board_agents_now.ts).
+const belongs_to = (who: string | null, agent: AgentNow) =>
+  who === null ? agent.id === initial_member.id : who === agent.name
 
 export function agents_shown(
   agents: readonly AgentNow[],
@@ -194,7 +193,7 @@ export function agents_shown(
   // The entries come newest first, so each agent's answer is its newest not yet opened.
   const answer = (agent: AgentNow) =>
     entries.find(
-      (entry) => entry.board === agent.board && answered_by(entry, agent) && unread(entry),
+      (entry) => entry.board === agent.board && belongs_to(entry.who, agent) && unread(entry),
     )
   const finished = rest
     .map((agent) => ({ agent, answer: answer(agent) }))

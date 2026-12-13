@@ -51,6 +51,10 @@ test('one missed poll keeps only a known worker with the same active request', (
   const lost: HomeNews = { boards: [], entries: [], asks: [ask], agents: [], days: [] }
   const next = (read: HomeNews) => through_reconnect([worker], read).agents
   expect(next(lost)).toEqual([worker])
+  const unnamed = { ...lost, asks: [{ ...ask, who: null }] }
+  expect(next(unnamed)).toEqual([worker])
+  const other = { ...worker, id: 'm-aaaaaaaaaaaaaaaa-2' }
+  expect(through_reconnect([other], unnamed).agents).toEqual([])
   expect(through_reconnect(lost.agents, lost).agents).toEqual([])
   expect(next({ ...lost, agents: [worker] })).toEqual([worker])
   expect(next({ ...lost, asks: [{ ...ask, board: board_b }] })).toEqual([])
