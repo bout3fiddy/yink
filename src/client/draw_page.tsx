@@ -69,12 +69,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const talk_board = use_talk_board(session, editor, take, chat_open)
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
-  use_place_arrive(
-    session,
-    editor,
-    (arrived) => follow_page_turned(session, arrived),
-    () => notice_show('That is not on the board now'),
-  )
+  use_place_from_home(session, editor, notice_show)
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
   if (board.status === 'error') {
@@ -124,6 +119,21 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
         {!linked && !online && !blocked && <Notice floating icon={icon_offline} text={lost_text} />}
       </main>
     </TalkBoard.Provider>
+  )
+}
+
+// A comment pressed in an answer on Home: this board goes to its place, and the other devices
+// follow to the page.
+function use_place_from_home(
+  session: string,
+  editor: Editor | null,
+  notice_show: (text: string) => void,
+) {
+  use_place_arrive(
+    session,
+    editor,
+    (arrived) => follow_page_turned(session, arrived),
+    () => notice_show('That is not on the board now'),
   )
 }
 
