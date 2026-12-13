@@ -120,12 +120,15 @@
   font-weight: 600;
 }
 
-/* An agent at work: its disc, its name and where, then what it is doing, a command as code. */
+/* An agent at work: its disc, its name and where, then what it is doing, a command as code.
+   The row does not clip: the disc's status hangs off its corner and shows whole, and its words
+   cut themselves short (layout_faults holds it). */
 .work__agent {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: visible;
 }
 
 .work__agent > span:not(.home__disc) {

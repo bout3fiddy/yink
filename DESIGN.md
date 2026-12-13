@@ -235,7 +235,7 @@ icon.
 - **Icons** (`icons.tsx`): Phosphor, imported one by one, 1.75 stroke with round ends. 20 in a
   row or menu.
 - **Discs**: `AgentDisc` (an agent, in its colour), `PersonDisc` (a guest, slate; the owner,
-  moss).
+  moss). An agent's disc carries its status at its corner, hanging a little outside the disc.
 - **Motion** (`motion.tsx`): `Fold` (opens in place), `Presence` (comes and goes), `Grow`.
 - **`QrCode`** (`qr_code.tsx`): black on pure white, for a camera; the invite frames it in green
   crop marks.
@@ -254,6 +254,9 @@ icon.
 - **Failure**: says what went wrong and what to do, in the place it went wrong.
 - **Phone**: a side panel becomes a sheet from the foot; a row of controls becomes a list. Never
   shrink the iPad design.
+- **A mark hung off a part** (a status at a disc's corner, a count on an icon) shows whole. The
+  row or box that holds the part does not clip it: let the words in the row cut themselves
+  short, not the row.
 
 ## Words
 
@@ -270,7 +273,7 @@ icon.
 | `src/client/type.test.ts` | Faces and sizes only from `type.css`; the serif in its places; no italics. |
 | `src/client/buttons.test.ts` | Every button a `<Button kind>`, sized only by `buttons.css`. |
 | `src/client/design.test.ts` | This page names every token and button kind, and none that is gone. |
-| `tests/layout_faults.ts` | No screen with boxes over one another, words closer than 6px, or a page that pans sideways. |
+| `tests/layout_faults.ts` | No screen with boxes over one another, words closer than 6px, a page that pans sideways, or a mark hung off a part cut off by what holds it. |
 | The design pack's `check.mjs` | A Paper design uses only these tokens. |
 
 To change the system, change the code and this page in one commit; the tests say what is

@@ -221,6 +221,169 @@ export async function layout_faults(
       }
     }
 
+    // A mark hung off its holder, as an agent's status at a disc's corner or a count on an icon,
+    // shows whole: the person found the status marks on Home's agent cards cut off by the line
+    // that held them on 2026-12-13. A mark is a part placed absolutely, an element or a ::before
+    // or ::after, that draws something and lies partly outside the box it is placed in. Whatever
+    // clips round that box, the box itself too, must hold the mark whole, unless the box is only
+    // partly in it, as a row scrolled half out of sight. Marks hidden from a screen reader are
+    // still seen, and a touch area drawn as nothing is not a mark.
+    const shown = (node: Element) => {
+      const style = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      return (
+        rect.width > 1 &&
+        rect.height > 1 &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0 &&
+        node.closest("[data-leaving], [data-held], .tl-container") === null
+      );
+    };
+    const px = (value: string) =>
+      /^-?[\d.]+px$/.test(value) ? parseFloat(value) : null;
+    const paints = (style: CSSStyleDeclaration) =>
+      style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+      style.backgroundImage !== "none" ||
+      style.boxShadow !== "none" ||
+      ["Top", "Right", "Bottom", "Left"].some(
+        (side) =>
+          parseFloat(
+            style.getPropertyValue(`border-${side.toLowerCase()}-width`),
+          ) > 0 &&
+          style.getPropertyValue(`border-${side.toLowerCase()}-style`) !==
+            "none",
+      ) ||
+      /^["'].+["']$/.test(style.content);
+    type Box = { left: number; right: number; top: number; bottom: number };
+    const padding = (node: Element): Box => {
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        left: rect.left + parseFloat(style.borderLeftWidth),
+        right: rect.right - parseFloat(style.borderRightWidth),
+        top: rect.top + parseFloat(style.borderTopWidth),
+        bottom: rect.bottom - parseFloat(style.borderBottomWidth),
+      };
+    };
+    // Where a box clips: its padding box, out by its clip margin where it clips, and without end
+    // along a side it lets show.
+    const clip_edge = (node: Element): Box => {
+      const style = getComputedStyle(node);
+      const edge = padding(node);
+      const margin =
+        parseFloat(style.getPropertyValue("overflow-clip-margin")) || 0;
+      const sides = (
+        overflow: string,
+        low: "left" | "top",
+        high: "right" | "bottom",
+      ) => {
+        if (overflow === "visible")
+          [edge[low], edge[high]] = [-Infinity, Infinity];
+        if (overflow === "clip")
+          [edge[low], edge[high]] = [edge[low] - margin, edge[high] + margin];
+      };
+      sides(style.overflowX, "left", "right");
+      sides(style.overflowY, "top", "bottom");
+      return edge;
+    };
+    const within = (box: Box, edge: Box) =>
+      box.left >= edge.left - 0.5 &&
+      box.right <= edge.right + 0.5 &&
+      box.top >= edge.top - 0.5 &&
+      box.bottom <= edge.bottom + 0.5;
+
+    const pseudo_box = (
+      holder: Element,
+      style: CSSStyleDeclaration,
+    ): Box | null => {
+      const width = px(style.width);
+      const height = px(style.height);
+      if (width === null || height === null || style.transform !== "none")
+        return null;
+      const pad = padding(holder);
+      const [left, right, top, bottom] = [
+        style.left,
+        style.right,
+        style.top,
+        style.bottom,
+      ].map(px);
+      const x =
+        left !== null
+          ? pad.left + left
+          : right !== null
+            ? pad.right - right - width
+            : null;
+      const y =
+        top !== null
+          ? pad.top + top
+          : bottom !== null
+            ? pad.bottom - bottom - height
+            : null;
+      if (x === null || y === null) return null;
+      return { left: x, right: x + width, top: y, bottom: y + height };
+    };
+
+    const marks: { label: string; holder: Element; box: Box }[] = [];
+    for (const root of roots) {
+      for (const node of root.querySelectorAll("*")) {
+        if (!shown(node)) continue;
+        const style = getComputedStyle(node);
+        const holder = (node as HTMLElement).offsetParent;
+        const draws =
+          paints(style) ||
+          node.textContent?.trim() ||
+          node.querySelector("svg, img, canvas");
+        if (style.position === "absolute" && holder !== null && draws) {
+          const rect = node.getBoundingClientRect();
+          const box = {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+          };
+          marks.push({ label: name(node), holder, box });
+        }
+        if (style.position === "static") continue;
+        for (const which of ["::before", "::after"]) {
+          const mark = getComputedStyle(node, which);
+          if (
+            /^(none|normal)$/.test(mark.content) ||
+            mark.position !== "absolute"
+          )
+            continue;
+          if (mark.display === "none" || !paints(mark)) continue;
+          const box = pseudo_box(node, mark);
+          if (box !== null)
+            marks.push({ label: `${name(node)}${which}`, holder: node, box });
+        }
+      }
+    }
+
+    for (const { label, holder, box } of marks) {
+      if (within(box, padding(holder))) continue;
+      const whole = holder.getBoundingClientRect();
+      for (
+        let up: Element | null = holder;
+        up !== null && up !== document.body;
+      ) {
+        const clip = getComputedStyle(up);
+        if (clip.overflowX !== "visible" || clip.overflowY !== "visible") {
+          const edge = clip_edge(up);
+          if (up !== holder && !within(whole, edge)) break;
+          // A mark longer than the box that cuts it is a line drawn to be cut to that box, as the
+          // chat's step track draws its line from stop to stop.
+          const long =
+            box.right - box.left > edge.right - edge.left ||
+            box.bottom - box.top > edge.bottom - edge.top;
+          if (!within(box, edge) && !long) {
+            faults.push(`${label} is cut off by ${name(up)}`);
+          }
+          if (!within(box, edge)) break;
+        }
+        up = up.parentElement;
+      }
+    }
+
     return faults;
   }, scope);
 }

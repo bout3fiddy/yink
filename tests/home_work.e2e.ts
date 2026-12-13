@@ -92,6 +92,9 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const row = projects.getByRole('link', { name: /Coast/ })
     await expect(row.getByRole('img')).toHaveAccessibleName('1 Working')
     await shot(ipad, '1-now-working')
+    // The agent's disc holds its status at its corner, whole, not cut off by the card's line.
+    await expect(card.locator('.home__disc')).toHaveAttribute('data-agent-status', 'awake')
+    expect(await layout_faults(ipad)).toEqual([])
 
     // Now comes first, above Carry on, as the design has it.
     const top = async (name: string) => (await home.getByRole('region', { name }).boundingBox())!.y
