@@ -2,6 +2,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { by_text, fit, host, painted, type Json } from './script_board'
 import { bells, connect, dinner, routes } from './sketch_examples'
+import { finger_drift } from './finger'
+import { camera_rested, canvas_editor } from './canvas_editor'
 import { board_linked, type Linked } from './whiteboard_board'
 
 test.use({ trace: 'off' })
@@ -18,18 +20,24 @@ function change(scene: Json, name: string, fields: Json) {
   return { record: { id, type, ...fields }, base_hash: scene.hashes[id] }
 }
 
-async function draw(board: Linked, example: ReturnType<typeof bells>) {
+function place(board: Linked, example: ReturnType<typeof bells>, offset: number) {
   const h = host(board)
   const adds = example.adds.map((shape) => ({
-    ...shape, meta: { fixture: shape.id.slice('shape:new-'.length) },
+    ...shape, ...('x' in shape ? { x: shape.x + offset } : {}),
+    meta: { fixture: shape.id.slice('shape:new-'.length) },
   }))
   const made = h.edit(h.read(), { adds })
   expect(made.code, made.message).toBe('edit_written')
   const scene = h.read()
   const sketch = connect(example, (name) => by_text(scene, name).id)
-  const meta = { sketch, fixture: 'Script' }
+  const meta = { sketch, fixture: offset ? sketch.action : 'Script' }
   const done = h.edit(scene, { updates: [change(scene, 'caption', { meta })] })
   expect(done.code, done.message).toBe('edit_written')
+  return h
+}
+
+async function draw(board: Linked, example: ReturnType<typeof bells>) {
+  const h = place(board, example, 0)
   const ready = h.read()
   await fit(board.ipad, ready)
   return { h, ready }
@@ -178,5 +186,86 @@ test('a cancelled drag restores the preview and removed parts stop it', async ({
     await expect(ipad.getByText(/Reconnect the drawing/)).toBeVisible()
     await expect(jo).toHaveCount(0)
     await expect(ipad.locator('.sketch__label')).toHaveCount(0)
+  })
+})
+
+// The phone recording: pause music, pan to another drawing, touch B, then drag Jo.
+// Use the actual marks' coordinates. Clicking a button by name masks gaps in the hit area.
+async function focus(page: Page, x: number) {
+  const editor = await canvas_editor(page)
+  await editor.evaluate((e, x) => {
+    const { w, h } = e.getViewportScreenBounds()
+    const z = Math.min(w / 1120, h / 930)
+    e.setCamera({ x: w / 2 / z - x, y: h / 2 / z - 350, z }, { force: true })
+  }, x)
+  await camera_rested(page)
+}
+
+test('switch drawings without leaving a paused sketch first', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 390, height: 844 })
+    place(board, bells(), 0)
+    place(board, routes(), 1440)
+    const h = place(board, dinner(), 2880)
+    const ready = h.read()
+    await flag(board, true)
+    await fit(ipad, ready)
+    await expect(button(ipad, 'Simulate')).toBeVisible()
+    await expect(button(ipad, 'Arrange')).toBeVisible()
+    await button(ipad, 'Listen').tap()
+    await camera_rested(ipad)
+    const bell = (await painted(ipad, ready, 'bell0').boundingBox())!
+    expect(bell.width).toBeGreaterThan(25)
+    await ipad.setViewportSize({ width: 820, height: 1180 })
+    await fit(ipad, ready)
+    await button(ipad, 'Done').tap()
+    await button(ipad, 'Listen').tap()
+    await camera_rested(ipad)
+    await button(ipad, 'Done').tap()
+    await ipad.setViewportSize({ width: 390, height: 844 })
+    await fit(ipad, ready)
+    await button(ipad, 'Listen').tap()
+    await button(ipad, 'Pause or resume').tap()
+    await expect(ipad.getByText('Paused', { exact: true })).toBeVisible()
+    await focus(ipad, 1920)
+    await ipad.screenshot({ path: test.info().outputPath('switch.png') })
+    await expect(button(ipad, 'Simulate')).toBeVisible()
+    const b = (await painted(ipad, ready, 'b').boundingBox())!
+    await ipad.touchscreen.tap(b.x + b.width * 0.94, b.y + b.height / 2)
+    await expect(ipad.getByText('Offline', { exact: true })).toBeVisible()
+    await expect(ipad.getByText('Paused', { exact: true })).toHaveCount(0)
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(2)
+    const rate = (await ipad.getByText('100 requests/s', { exact: true }).boundingBox())!
+    expect(rate.x + rate.width).toBeLessThanOrEqual(390)
+    await ipad.screenshot({ path: test.info().outputPath('reroute.png') })
+    await focus(ipad, 3360)
+    await expect(button(ipad, 'Arrange')).toBeVisible()
+    const jo = (await painted(ipad, ready, 'jo').boundingBox())!
+    const seat = (await painted(ipad, ready, 'seat1').boundingBox())!
+    const from = { x: jo.x + jo.width / 2, y: jo.y + jo.height / 2 }
+    const to = { x: seat.x + seat.width / 2, y: seat.y + seat.height / 2 }
+    if (browser.browserType().name() === 'chromium') await finger_drift(ipad, from, to)
+    else {
+      await ipad.mouse.move(from.x, from.y)
+      await ipad.mouse.down()
+      await ipad.mouse.move(to.x, to.y, { steps: 8 })
+      await ipad.mouse.up()
+    }
+    await expect(button(ipad, 'Apply move')).toBeVisible()
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
+    expect(h.read().hashes).toEqual(ready.hashes)
+    await ipad.screenshot({ path: test.info().outputPath('review.png') })
+    await focus(ipad, 1920)
+    await expect(button(ipad, 'Simulate')).toBeDisabled()
+    await ipad.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+    await expect(button(ipad, 'Apply move')).toBeVisible()
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
+    await button(ipad, 'Discard').tap()
+    await button(ipad, 'Simulate').tap()
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(4)
+    await button(ipad, 'Done').tap()
+    await expect(ipad.locator('.sketch__handle')).toHaveCount(0)
+    expect(h.read().hashes).toEqual(ready.hashes)
   })
 })

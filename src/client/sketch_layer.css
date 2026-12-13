@@ -20,6 +20,11 @@
   z-index: 1;
 }
 
+/* A decision must stay reachable even when several captions fit under it. */
+.sketch__actions:has([role='status']) {
+  z-index: 2;
+}
+
 .sketch__handle,
 .sketch__label {
   position: absolute;
@@ -39,7 +44,9 @@
   transform: translateX(-50%);
   color: var(--green);
   background: var(--vellum);
+  width: max-content;
   max-width: min(100%, var(--measure));
+  text-align: center;
   overflow-wrap: anywhere;
 }
 

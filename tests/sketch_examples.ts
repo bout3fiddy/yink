@@ -1,4 +1,4 @@
-// Two ordinary drawings. The only domain rules live in the source sent to the worker.
+// Three ordinary drawings. The only domain rules live in the source sent to the worker.
 // Resolve roles after the host has minted IDs, just as an agent does on someone's drawing.
 type Shape = { id: string; type: string; x: number; y: number; props: object }
 type Link = { id: string; type: 'arrow'; fromId: string; toId: string; props: object }
@@ -13,9 +13,9 @@ function drawing() {
     add(key, 'text', x, y, { font: 'sans', size: 's', autoSize: true, text, scale, color })
   }
   function disc(key: string, x: number, y: number, d: number, color: string,
-    text = '', fill = 'solid') {
+    text = '', fill = 'solid', size = 's') {
     add(key, 'geo', x - d / 2, y - d / 2, {
-      geo: 'ellipse', w: d, h: d, color, fill, dash: 'solid', text, font: 'sans', size: 's',
+      geo: 'ellipse', w: d, h: d, color, fill, dash: 'solid', text, font: 'sans', size,
     })
   }
   function line(key: string, x: number, y: number, dx: number, dy: number, color: string) {
@@ -73,7 +73,7 @@ board.on('tap', ({id,role}) => {
 export function bells() {
   const { adds, text, disc, line } = drawing()
   text('title', 0, 0, 'Rain bells', 2.85)
-  text('caption', 0, 80, 'Tap a bell to mute it. Tap again to bring it back.', 1.32)
+  text('caption', 0, 80, 'Tap a bell to mute it. Tap again to bring it back.', 1.85)
   disc('pause', 898, 51, 82, 'black', 'Ⅱ   ▷', 'none')
   const roles: Roles = { 'Pause or resume': ['pause'] }
   const tune = [392, 523, 659, 784, 587, 440, 523, 659]
@@ -83,7 +83,7 @@ export function bells() {
     const x = 60 + i * 120
     const y = Math.round(595 - (hz - 392) * 0.61)
     const key = 'bell' + i
-    line('thread' + i, x, 238, 0, y - 45, 'grey')
+    line('thread' + i, x, 238, 0, y - 238 - 45, 'grey')
     disc('peg' + i, x, 238, 12, 'black')
     disc(key, x, y, 88, colors[i]!)
     const pitch = hz + ' Hz'
@@ -128,16 +128,16 @@ board.on('drag', ({phase,x,y}) => {
 export function dinner() {
   const { adds, text, disc, line } = drawing()
   text('title', 0, 0, 'Garden supper', 2.85)
-  text('caption', 0, 80, 'Tap Jo or drag to the other table. Check the move before sharing.', 1.32)
+  text('caption', 0, 80, 'Tap Jo or drag to the empty seat.', 1.85)
   const roles: Roles = { Jo: ['jo'], Seat: [], Guest: [] }
   const names = ['Ravi', 'Luz', 'Max', 'Nia', 'Ada', 'Sam']
   for (const [i, x] of [220, 740].entries()) {
     const color = i ? 'orange' : 'green'
-    disc('table' + i, x, 453, 244, color, i ? 'Citrus' : 'Olive', 'semi')
+    disc('table' + i, x, 453, 244, color, i ? 'Citrus' : 'Olive', 'semi', 'l')
     for (let j = 0; j < 3; j++) {
       const n = 3 * i + j
       const key = 'guest' + n
-      disc(key, x + (j - 1) * 181, j === 1 ? 272 : 453, 94, 'black', names[n], 'none')
+      disc(key, x + (j - 1) * 181, j === 1 ? 272 : 453, 94, 'black', names[n], 'none', 'm')
       roles.Guest!.push(key)
     }
     const key = 'seat' + i
@@ -147,7 +147,7 @@ export function dinner() {
     disc('fruit' + i, x + 5, 394, 19, color)
     disc('leaf' + i, x - 14, 412, 14, color)
   }
-  disc('jo', 220, 634, 94, 'blue', 'Jo', 'solid')
+  disc('jo', 220, 634, 94, 'blue', 'Jo', 'solid', 'xl')
   return { adds, roles, action: 'Arrange', controls: ['Jo'], writable: ['Jo'], source: supper }
 }
 
@@ -190,11 +190,11 @@ board.on('tap', ({id}) => { if (off.has(id)) off.delete(id); else off.add(id); r
 export function routes() {
   const { adds, text, disc, arrow } = drawing()
   text('title', 0, 0, 'Rush hour', 2.85)
-  text('caption', 0, 80, 'Tap A or B to take it offline. Follow the traffic along the arrows.', 1.32)
-  disc('client', 85, 439, 150, 'black', 'Client', 'none')
-  disc('store', 875, 439, 150, 'black', 'Store', 'none')
-  disc('a', 480, 302, 150, 'green', 'A')
-  disc('b', 480, 576, 150, 'orange', 'B')
+  text('caption', 0, 80, 'Tap A or B to reroute traffic.', 1.85)
+  disc('client', 85, 439, 150, 'black', 'Client', 'none', 'l')
+  disc('store', 875, 439, 150, 'black', 'Store', 'none', 'l')
+  disc('a', 480, 302, 150, 'green', 'A', 'solid', 'xl')
+  disc('b', 480, 576, 150, 'orange', 'B', 'solid', 'xl')
   arrow('ca', 'client', 'a')
   arrow('cb', 'client', 'b')
   arrow('as', 'a', 'store')

@@ -354,10 +354,13 @@ missing. The design pack's `tokens.mjs --paper` prints the tokens for a Paper fi
 ### Living sketches
 
 A named action sits below the caption. At a small zoom it sits above the heading so the marks
-stay clear. Only the chosen marks take taps while it runs. Each has a named icon button, a
-keyboard focus ring and the same action on Enter. Use a short spoken label for a change that
-matters, never for every animation frame. Keep temporary paths in evergreen.
+stay clear. Starting from the overview brings that drawing closer. Other starts stay visible.
+While a sketch runs, pressing a control on another drawing switches to it on that first gesture.
+Keep the camera still during a gesture. Done returns all marks to ordinary editing.
+Each control covers its mark, at least one control wide and high, with a spoken name, a keyboard
+focus ring and the same action on Enter. Use a short spoken label for a change that matters,
+never for every animation frame. Keep temporary paths in evergreen.
 
 A shared move waits for Discard (quiet) or Apply move (action). Say which marks will move.
-Done leaves the drawing alone. A missing mark calls for reconnection. A changed plan calls
-for another look before trying again.
+Finish that choice before switching drawings. A missing mark calls for reconnection.
+A changed plan calls for another look before trying again.
