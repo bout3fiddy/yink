@@ -32,6 +32,7 @@ import {
   phrase_cut,
   phrase_ids_max,
   phrase_spoken,
+  speech_run_seconds_min,
   take_phrases_max,
   take_seconds_max,
   take_view_valid,
@@ -110,6 +111,7 @@ type Segment = {
   before: readonly string[]
   slices: Blob[]
   sent: number
+  meterless: boolean
   spoken: boolean
   close: ({ readonly end_ms: number } & Drawn) | null
   stopped: boolean
@@ -124,6 +126,10 @@ type Run = {
   readonly stream: MediaStream
   readonly format: string
   readonly levels: readonly number[]
+
+  // Through which tick the sound is known, and which phrase is being measured.
+  readonly measured: () => number
+  readonly watch: (recorder: MediaRecorder) => void
 
   // Whether the microphone gives nothing, and whether the person has been told.
   readonly dead: () => boolean
@@ -157,7 +163,7 @@ const view_timeout_ms = 15_000
 
 // How long without a loudness reading before the page takes it that it has no meter, and
 // cuts by the clock alone.
-const meterless_ms = 2000
+const meterless_ms = 3500
 
 function drawn_of(shapes: ReadonlyMap<string, DrawnMs>): Drawn {
   const ids = [...shapes.keys()].sort().slice(0, phrase_ids_max)
@@ -357,6 +363,8 @@ export class TalkTake implements TakeShown {
       format,
       levels: heard.levels,
       dead: heard.dead,
+      watch: heard.watch,
+      measured: heard.measured,
       dead_said: false,
       release,
       gather,
@@ -396,6 +404,7 @@ export class TalkTake implements TakeShown {
       before: [],
       slices: [],
       sent: 0,
+      meterless: false,
       spoken: false,
       close: null,
       stopped: false,
@@ -412,6 +421,7 @@ export class TalkTake implements TakeShown {
       this.flush(run, segment)
     }
     segment.recorder.onerror = this.stop
+    run.watch(segment.recorder)
     segment.recorder.start(1000)
     run.segment = segment
     this.carry(run)
@@ -464,9 +474,13 @@ export class TalkTake implements TakeShown {
   private heard(run: Run, segment: Segment): readonly number[] {
     const age_ms = performance.now() - segment.began_ms
 
-    if (run.levels.length > 0 || age_ms < meterless_ms) return run.levels.slice(segment.from)
+    const levels = run.levels.slice(segment.from, run.measured())
+    const ticks = Math.floor((age_ms / 1000) * levels_per_second)
+    const behind_ms = ((ticks - levels.length) * 1000) / levels_per_second
+    segment.meterless ||= behind_ms >= meterless_ms
+    if (!segment.meterless) return levels
 
-    return Array<number>(Math.floor((age_ms / 1000) * levels_per_second)).fill(1)
+    return Array<number>(Math.max(ticks, levels.length)).fill(1)
   }
 
   private tick(editor: Editor, run: Run): void {
@@ -475,7 +489,8 @@ export class TalkTake implements TakeShown {
     if (this.run !== run || segment === null || this.phase.get() !== 'running') return
 
     const ms = this.said_ms(run)
-    this.clock.set({ seconds: ms / 1000, level: run.levels.at(-1) ?? 0 })
+    const level = run.levels[run.measured() - 1] ?? 0
+    this.clock.set({ seconds: ms / 1000, level })
     const full = ms >= take_seconds_max * 1000 || run.n > take_phrases_max
 
     if (full || run.failed || editor.getCurrentPageId() !== run.page) return this.stop()
@@ -633,7 +648,18 @@ export class TalkTake implements TakeShown {
   // A recorder ended by hand heard a phrase if its sound has begun to go to the board, or
   // if something was said.
   private ended_phrase(run: Run, segment: Segment): boolean {
-    return segment.sent > 0 || phrase_spoken(this.heard(run, segment), levels_per_second)
+    if (segment.sent > 0) return true
+
+    // A short phrase can finish before the recorder gives its first piece. A meter
+    // with no signal cannot rule out speech. Keep the file for the listener.
+    const levels = this.heard(run, segment)
+    if (phrase_spoken(levels, levels_per_second)) return true
+
+    const age_ms = performance.now() - segment.began_ms
+    const unknown = run.levels.length - Math.max(segment.from, run.measured())
+    if (run.levels.length === 0) return age_ms >= speech_run_seconds_min * 1000
+
+    return unknown >= speech_run_seconds_min * levels_per_second
   }
 
   pause = (): void => {

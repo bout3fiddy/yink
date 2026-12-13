@@ -138,19 +138,24 @@ export function use_voice(props: ChatProps) {
 // While the chat is open on a page on screen, a microphone stands open for its press
 // (`microphone_keep`).
 function use_kept(keeps: boolean) {
-  const [shown, shown_set] = useState(() => document.visibilityState === 'visible')
-
+  // The page can freeze before the next render. Release the held track in the
+  // event itself, even if React sees only the visible page when it resumes.
   useEffect(() => {
-    const seen = () => shown_set(document.visibilityState === 'visible')
+    if (!keeps) return
+
+    const seen = () => microphone_keep(document.visibilityState === 'visible')
+    const away = () => microphone_keep(false)
+    seen()
     document.addEventListener('visibilitychange', seen)
-    return () => document.removeEventListener('visibilitychange', seen)
-  }, [])
-  useEffect(() => {
-    if (!keeps || !shown) return
-
-    microphone_keep(true)
-    return () => microphone_keep(false)
-  }, [keeps, shown])
+    window.addEventListener('pagehide', away)
+    window.addEventListener('pageshow', seen)
+    return () => {
+      document.removeEventListener('visibilitychange', seen)
+      window.removeEventListener('pagehide', away)
+      window.removeEventListener('pageshow', seen)
+      away()
+    }
+  }, [keeps])
 }
 
 // A stopped recording becomes the composer's, and is sent at once when that was asked.

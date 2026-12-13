@@ -1,16 +1,12 @@
-// What the page knew of a microphone that gave it only silence, and what two other ways of
-// hearing that microphone heard, told to the Mac's log (`server/http_voice_report.ts`): only
-// the phone can say which part went quiet, the microphone itself or the page's sound. Its first
-// reports (2026-12-13) found the page's sound deaf and the microphone heard, which the meter now
-// works around (`voice_record.ts`); one is sent where both are silent.
+// Only measurements of the file actually being recorded go to the log. Reading a
+// second microphone track could keep it open after Discard if AudioContext.resume
+// never settled, and a failed second recorder looked just like a silent first one.
 
 import { voice_report_bytes_max, voice_report_path } from '../shared/chat_voice'
 import { page_write } from './page_generation'
-import { recorder_samples, samples_peak } from './voice_heard'
 
 // A page sends a few reports at most: the first tries say all there is to say.
 const reports_max = 3
-const listen_ms = 1200
 let reports = 0
 
 // When the page was last hidden and shown, and how often it has been hidden since it loaded.
@@ -30,17 +26,6 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 type Report = Record<string, unknown>
 
 const ago = (at_ms: number) => (at_ms < 0 ? null : Math.round(performance.now() - at_ms))
-const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
-const error_name = (error: unknown) =>
-  error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 160) : String(error)
-
-function audio_context(): typeof AudioContext {
-  return (
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-  )
-}
-
 function track_facts(track: MediaStreamTrack | undefined): Report {
   if (track === undefined) return { none: true }
 
@@ -70,57 +55,19 @@ function page_facts(context: AudioContext): Report {
   }
 }
 
-// The loudest sample a new sound context hears of the stream in a moment, and how it stood.
-async function context_heard(stream: MediaStream): Promise<Report> {
-  const context = new (audio_context())()
-
-  try {
-    await context.resume().catch(() => undefined)
-    const analyser = context.createAnalyser()
-    context.createMediaStreamSource(stream).connect(analyser)
-    analyser.connect(context.createMediaStreamDestination())
-    const wave = new Float32Array(analyser.fftSize)
-    let peak = 0
-
-    for (let at = 0; at < listen_ms; at += 100) {
-      await wait(100)
-      analyser.getFloatTimeDomainData(wave)
-      for (const sample of wave) peak = Math.max(peak, Math.abs(sample))
-    }
-
-    return { state: context.state, rate: context.sampleRate, peak }
-  } catch (error) {
-    return { error: error_name(error) }
-  } finally {
-    void context.close().catch(() => undefined)
-  }
-}
-
-// Tells the Mac, once the meter has found this microphone silent, the page's sound context and
-// the recorder alone alike. Listens to a copy of the track, so a recording ended meanwhile takes
-// nothing away.
-export async function voice_report(stream: MediaStream, context: AudioContext): Promise<void> {
+export async function voice_report(
+  stream: MediaStream,
+  context: AudioContext,
+  recording: { bytes: number; peak: number | null },
+): Promise<void> {
   if (reports >= reports_max) return
 
   reports += 1
-  const copy = stream.clone()
   const report: Report = {
     report: reports,
     track: track_facts(stream.getAudioTracks()[0]),
     page: page_facts(context),
-  }
-
-  try {
-    report.inputs = (await navigator.mediaDevices.enumerateDevices())
-      .filter((device) => device.kind === 'audioinput')
-      .map((device) => device.label.slice(0, 40))
-    report.copy = track_facts(copy.getAudioTracks()[0])
-    report.new_context = await context_heard(copy)
-    const heard = await recorder_samples(copy, listen_ms)
-    report.recorder_alone =
-      heard === null ? null : { bytes: heard.bytes, peak: samples_peak(heard.samples) }
-  } finally {
-    for (const track of copy.getTracks()) track.stop()
+    recording,
   }
 
   const body = JSON.stringify(report)

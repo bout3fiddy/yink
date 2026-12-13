@@ -1,46 +1,9 @@
-// What the browser's recorder alone hears of a microphone: a moment recorded and read back, with
-// no sound context between them. An iPhone back from another app gave the page's sound context
-// only zeroes from a microphone its recorder heard plainly, a new context as much as the old,
-// until the page was loaded again (2026-12-13: the phone's report, `voice_report.ts`, had the
-// recorder hear a voice at half of full scale while the context heard nought).
-
+// Web Audio can go deaf after an app switch while MediaRecorder still hears every
+// word. Read the file being made. A second recorder can fail independently, and
+// cannot tell us what was said before it started.
 import { levels_per_second } from '../shared/chat_voice'
 
-const formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
-
-// Below this, the recorder heard nothing: an open microphone hears the room well above it.
 export const heard_floor = 1e-4
-
-const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
-
-// The samples of a moment of the stream as the recorder alone hears it, from a copy of its
-// track, so a recording ended meanwhile loses nothing; null where the browser cannot say.
-export async function recorder_samples(stream: MediaStream, ms: number) {
-  const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
-
-  if (format === undefined) return null
-
-  const copy = stream.clone()
-
-  try {
-    const recorder = new MediaRecorder(copy, { mimeType: format })
-    const parts: Blob[] = []
-    recorder.ondataavailable = (event) => parts.push(event.data)
-    const stopped = new Promise((resolve) => (recorder.onstop = resolve))
-    recorder.start()
-    await wait(ms)
-    recorder.stop()
-    await stopped
-    const file = new Blob(parts, { type: format })
-    const reader = new OfflineAudioContext(1, 1, 44_100)
-    const sound = await reader.decodeAudioData(await file.arrayBuffer())
-    return { samples: sound.getChannelData(0), seconds: sound.duration, bytes: file.size }
-  } catch {
-    return null
-  } finally {
-    for (const track of copy.getTracks()) track.stop()
-  }
-}
 
 export function samples_peak(samples: Float32Array): number {
   let peak = 0
@@ -48,36 +11,66 @@ export function samples_peak(samples: Float32Array): number {
   return peak
 }
 
-// A moment's samples as the meter's levels, one a tick, each the loudest of its part. The root
-// lifts ordinary speech, which sits well below full scale, into view.
-export function samples_levels(samples: Float32Array, seconds: number): number[] {
-  const count = Math.max(1, Math.round(seconds * levels_per_second))
-  const size = Math.ceil(samples.length / count)
-  return Array.from({ length: count }, (_, at) => {
-    const peak = samples_peak(samples.subarray(at * size, (at + 1) * size))
-    return Math.sqrt(Math.min(1, peak))
-  })
+// The start of a file is not always decodable, even in a format the browser writes.
+// Keep it for the next piece. A failed read says nothing about the sound.
+async function recorded_levels(file: Blob) {
+  try {
+    const reader = new OfflineAudioContext(1, 1, 8000)
+    const sound = await reader.decodeAudioData(await file.arrayBuffer())
+    const samples = sound.getChannelData(0)
+    const size = sound.sampleRate / levels_per_second
+    const ticks = Math.floor(samples.length / size)
+    const levels = Array.from({ length: ticks }, (_, at) => {
+      const peak = samples_peak(samples.subarray(at * size, (at + 1) * size))
+      return Math.sqrt(Math.min(1, peak))
+    })
+    return levels
+  } catch {
+    return null
+  }
 }
 
-// Levels heard by the recorder alone, a moment at a time while the recording is live, each a
-// moment late: given out one a tick, so the strip moves as it did. At most two seconds wait.
-export function recorder_levels(stream: MediaStream, live: () => boolean, over: () => boolean) {
-  const waiting: number[] = []
-  const listen = async () => {
-    while (!over()) {
-      if (!live()) {
-        await wait(100)
-        continue
-      }
+// Each recorder has its own file, including each phrase of a take. Only read when
+// the meter needs help. One decode at a time, less often as the file grows (up to
+// two minutes for chat, twenty seconds for a phrase). Only the header and all the
+// pieces together make a file. The blobs themselves are shared with the sender.
+export function recorder_watch(
+  recorder: MediaRecorder,
+  needed: () => boolean,
+  arrived: () => void,
+  read: (levels: number[] | null, bytes: number) => void,
+) {
+  const parts: Blob[] = []
+  let busy = false
+  let next = 0
+  const piece = ({ data }: BlobEvent) => {
+    if (data.size === 0) return
 
-      const heard = await recorder_samples(stream, 1000)
+    arrived()
+    parts.push(data)
+    if (busy || parts.length < next || !needed()) return
 
-      if (heard === null) return
-
-      waiting.push(...samples_levels(heard.samples, heard.seconds))
-      waiting.splice(0, Math.max(0, waiting.length - 2 * levels_per_second))
-    }
+    busy = true
+    next = parts.length + 1 + Math.floor(parts.length / 30)
+    const file = new Blob(parts, { type: recorder.mimeType })
+    void recorded_levels(file).then((levels) => {
+      busy = false
+      if (needed()) read(levels, file.size)
+    })
   }
-  void listen()
-  return () => waiting.shift() ?? 0
+  recorder.addEventListener('dataavailable', piece)
+  return () => recorder.removeEventListener('dataavailable', piece)
+}
+
+// Changing echo cancellation makes WebKit reconfigure its capture unit on iOS
+// (CoreAudioCaptureSource::settingsDidChange). Keep the track and the file intact.
+// A device with fixed processing can decline. Never keep toggling it.
+export function microphone_reset(stream: MediaStream) {
+  const track = stream.getAudioTracks()[0]
+  if (!track || track.readyState !== 'live') return
+
+  const echo = track.getSettings().echoCancellation
+  if (typeof echo !== 'boolean') return
+
+  void track.applyConstraints({ echoCancellation: !echo }).catch(() => undefined)
 }

@@ -22,7 +22,7 @@ import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
-import { heard_floor, recorder_levels, recorder_samples, samples_peak } from './voice_heard'
+import { heard_floor, microphone_reset, recorder_watch, samples_peak } from './voice_heard'
 import { voice_report } from './voice_report'
 
 // Written for the person recording: each says what to do next.
@@ -78,6 +78,8 @@ export { levels_per_second }
 // recorder alone is asked (`voice_heard.ts`): if it hears, the levels come from it, a moment
 // late; if not, the microphone gives no sound, and the person is told.
 const dead_seconds = 2
+// A one-second timeslice can take two seconds in WebKit. Allow two such delays.
+const stalled_seconds = 4
 export const dead_text = 'The microphone gives no sound. Start again, or reload if it stays silent.'
 
 function audio_context(): typeof AudioContext | undefined {
@@ -107,63 +109,100 @@ function context_listening(stream: MediaStream, Context: typeof AudioContext) {
   return { context, peak }
 }
 
+function track_meter(stream: MediaStream, levels: number[], context: AudioContext) {
+  let unheard = 0
+  let measured = 0
+  let silent = false
+  let reset = false
+  let reported = false
+  let current: MediaRecorder | null = null
+  let detach = () => {}
+  let last_piece = 0
+
+  const check = (bytes: number, peak: number | null) => {
+    if (unheard < dead_seconds * levels_per_second || document.hidden) return
+
+    silent = bytes === 0 || (peak !== null && peak <= heard_floor)
+    if (peak !== null && !silent) return
+
+    if (!reported) {
+      reported = true
+      void voice_report(stream, context, { bytes, peak })
+    }
+    if (silent && !reset) {
+      reset = true
+      microphone_reset(stream)
+    }
+  }
+  const watch = (recorder: MediaRecorder) => {
+    detach()
+    current = recorder
+    const from = levels.length
+    last_piece = from
+    const needed = () =>
+      current === recorder && recorder.state === 'recording' && unheard >= levels_per_second / 4
+    const arrived = () => {
+      last_piece = levels.length
+    }
+    detach = recorder_watch(recorder, needed, arrived, (seen, bytes) => {
+      if (seen === null) return check(bytes, null)
+
+      // Fill the ticks where the words occurred. An unread tail is not a pause.
+      const count = Math.min(seen.length, levels.length - from)
+      for (let i = 0; i < count; i++) {
+        levels[from + i] = Math.max(levels[from + i]!, seen[i]!)
+      }
+      measured = Math.max(measured, from + count)
+      if (seen.length >= levels_per_second) {
+        check(bytes, Math.max(...seen.slice(-levels_per_second)) ** 2)
+      }
+    })
+  }
+  const sample = (loudest: number | null) => {
+    levels.push(Math.sqrt(Math.min(1, loudest ?? 0)))
+    unheard = loudest ? 0 : unheard + 1
+    if (unheard === 0) {
+      silent = false
+      measured = levels.length
+    }
+    if (loudest === null && unheard === 1) void context.resume()
+    if (levels.length - last_piece >= stalled_seconds * levels_per_second) check(0, null)
+  }
+  const stop = () => {
+    current = null
+    detach()
+  }
+  return { watch, sample, stop, dead: () => silent, measured: () => measured }
+}
+
 export function meter(stream: MediaStream, live: () => boolean, ended: () => void) {
   const levels: number[] = []
   const tracks = stream.getAudioTracks()
   for (const track of tracks) track.addEventListener('ended', ended)
-  let over = false
   const let_go = () => {
-    over = true
     for (const track of tracks) track.removeEventListener('ended', ended)
     stream_stop(stream)
   }
   const Context = audio_context()
 
-  if (Context === undefined) return { stream, levels, stop: let_go, dead: () => false }
+  if (Context === undefined) {
+    const none = { dead: () => false, watch: () => {}, measured: () => 0 }
+    return { stream, levels, stop: let_go, ...none }
+  }
 
   const { context, peak } = context_listening(stream, Context)
-  const limit = dead_seconds * levels_per_second
-  let [unheard, asked, silent] = [0, false, false]
-  let heard_by_recorder: (() => number) | null = null
-
-  // The context heard nothing for a while: the recorder alone says whether there is sound.
-  const ask = () => {
-    asked = true
-    void recorder_samples(stream, 1000).then((heard) => {
-      if (over) return
-
-      if (heard !== null && samples_peak(heard.samples) > heard_floor) {
-        heard_by_recorder = recorder_levels(stream, live, () => over)
-        return
-      }
-      silent = true
-      void voice_report(stream, context)
-    })
-  }
+  const reading = track_meter(stream, levels, context)
   const timer = window.setInterval(() => {
-    if (!live()) return
-
-    if (heard_by_recorder !== null) return void levels.push(heard_by_recorder())
-
-    const loudest = peak()
-
-    // A context that does not run says nothing, and is asked to run once.
-    if (loudest === null) {
-      unheard += 1
-      if (unheard === 1) void context.resume()
-    } else {
-      levels.push(Math.sqrt(Math.min(1, loudest)))
-      unheard = loudest === 0 ? unheard + 1 : 0
-    }
-    if (unheard === 0) [asked, silent] = [false, false]
-    if (unheard >= limit && !asked && !document.hidden) ask()
+    if (live()) reading.sample(peak())
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
+    reading.stop()
     let_go()
     void context.close()
   }
-  return { stream, levels, stop, dead: () => silent }
+  const { dead, watch, measured } = reading
+  return { stream, levels, stop, dead, watch, measured }
 }
 
 // An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
@@ -176,14 +215,12 @@ let sessions = 0
 function session_record(): () => void {
   const session = (navigator as { audioSession?: { type: string } }).audioSession
 
-  if (session === undefined) return () => undefined
-
   sessions += 1
-  session.type = 'play-and-record'
+  if (session !== undefined) session.type = 'play-and-record'
   return () => {
     sessions -= 1
 
-    if (sessions === 0) session.type = 'auto'
+    if (sessions === 0 && session !== undefined) session.type = 'auto'
   }
 }
 
@@ -269,7 +306,7 @@ export async function microphone_held() {
       session_back: () => {
         session_back()
 
-        if (kept) microphone_prime()
+        if (kept && sessions === 0) microphone_prime()
       },
     }
   } catch (error) {
@@ -350,7 +387,9 @@ export function microphone_keep(on: boolean): void {
 
   if (primed !== null) window.clearTimeout(primed.timer)
 
-  microphone_prime()
+  // A recording may still be using the microphone as this page comes back.
+  // Its release will prime the next press.
+  if (sessions === 0) microphone_prime()
 }
 
 // The microphone for a recording that is starting: the one its press primed, or a new one.
@@ -359,7 +398,9 @@ export function microphone_keep(on: boolean): void {
 // opened, as when it was asked for before the page was on screen, is asked for again by the
 // press. In each a new one opens.
 const sounding = ({ stream }: Held) =>
-  stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
+  stream.getAudioTracks().some(
+    (track) => track.readyState === 'live' && track.enabled && !track.muted,
+  )
 
 export function microphone_taken(): Promise<Held> {
   const taken = primed
@@ -524,6 +565,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
     if (bytes > voice_bytes_max - 2 * (voice_bits_per_second / 8)) full()
   }
   const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+  input.watch(recorder)
   recorder.start(1000)
 
   const finish = async (): Promise<VoiceDraft> => {
