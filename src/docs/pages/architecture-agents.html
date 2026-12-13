@@ -56,10 +56,10 @@ shorten <code>AGENTS.md</code> when it passes 1,000 characters (backing up to
 <h2 id="models">Model selection</h2>
 <p>Claude Code reports models (including Haiku when available) and supported thinking levels during
 initialization; Codex reports them through <code>model/list</code>. Available models refresh hourly
-and immediately when <code>agents.toml</code> or Claude Code / Codex settings files change. With
-Thinking enabled (<code>yink feature-on --name thinking</code>), the server validates the chosen
-level against the model’s live offer before launching, and the host passes it to Claude Code via
-<code>--effort</code> or to Codex with each turn. <strong>Default</strong> sends no override.</p>
+and immediately when <code>agents.toml</code> or Claude Code / Codex settings files change.
+Thinking is on by default. The picker selects <strong>Medium</strong> when the model offers it.
+The server validates the chosen level before launching and the host passes it to Claude Code via
+<code>--effort</code> or to Codex with each turn. <strong>Auto</strong> sends no override.</p>
 <h2 id="drawer">The drawer</h2>
 <p>When <code>drawer</code> is configured in <a href="agents-toml.html">agents.toml</a> (supported
 across Claude Code, Codex, and Antigravity; <code>yink install</code> writes

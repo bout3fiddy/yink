@@ -211,8 +211,10 @@ export async function agent_start_route(
   state.starting.set(session, starting)
   assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
 
-  // The model chosen is kept for the agent's next start, wherever it is started from.
-  if (model !== undefined && model !== agent.model && !state.save(agent.name, model)) {
+  // A level travels with a model name. Starting at Medium must not pin the program's own
+  // choice in agents.toml when the person left the model alone.
+  const current = agent.model ?? state.models.asked(agent).listed?.usual
+  if (model !== undefined && model !== current && !state.save(agent.name, model)) {
     console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
   }
 

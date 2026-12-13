@@ -396,7 +396,7 @@ type RowProps = Omit<RowsProps, 'names' | 'models'> & {
 }
 
 const thinking_levels = {
-  default: ['Default', 'Use the model’s usual level'],
+  default: ['Auto', 'Use the model’s usual level'],
   none: ['None', 'Skip extra reasoning'],
   minimal: ['Minimal', 'Very little time to reason'],
   low: ['Low', 'Faster replies'],
@@ -470,15 +470,28 @@ function ModelPicks({ chosen, level, open, change }: PicksProps) {
   )
 }
 
-function AgentRow({ name, verb, description, offered, open, toggle, press }: RowProps) {
-  const [ticked, ticked_set] = useState<Thinker | null>(null)
-  const [level, level_set] = useState<Effort | 'default'>('default')
-  const [thinking, thinking_set] = useState(false)
+// Resolve against the latest offer. A chosen level, including Auto, takes precedence over
+// Medium. If the person chose a level that disappeared, ask them to pick again.
+function resolve_pick(
+  offered: Thinkers | undefined,
+  ticked: Thinker | null,
+  picked: Effort | 'default' | null,
+) {
   const chosen = offered?.models.find((one) => one.id === (ticked?.id ?? offered.chosen))
   const levels = chosen?.efforts
+  const level = picked ?? (levels?.includes('medium') ? 'medium' : 'default')
   const effort = level === 'default' ? undefined : level
   const unavailable = !!offered && ((!chosen && !!ticked) || (effort && !levels?.includes(effort)))
-  const model = ticked?.id === offered?.chosen && !effort ? undefined : ticked?.id
+  const model = effort || chosen?.id !== offered?.chosen ? chosen?.id : undefined
+  return { chosen, levels, level, effort, unavailable, model }
+}
+
+function AgentRow({ name, verb, description, offered, open, toggle, press }: RowProps) {
+  const [ticked, ticked_set] = useState<Thinker | null>(null)
+  const [picked, picked_set] = useState<Effort | 'default' | null>(null)
+  const [thinking, thinking_set] = useState(false)
+  const pick = resolve_pick(offered, ticked, picked)
+  const { chosen, levels, level, effort, unavailable, model } = pick
   const showing = open && offered !== undefined
   const show_levels = thinking && levels !== undefined
   const change = (next: boolean) => {
@@ -526,10 +539,10 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
             chosen={show_levels ? level : chosen?.id}
             choose={(id) => {
               if (show_levels) {
-                level_set(levels.find((one) => one === id) ?? 'default')
+                picked_set(levels.find((one) => one === id) ?? 'default')
                 ticked_set(chosen ?? null)
               } else {
-                if (id !== chosen?.id || unavailable) level_set('default')
+                if (id !== chosen?.id || unavailable) picked_set(null)
                 ticked_set(offered.models.find((one) => one.id === id) ?? null)
               }
               toggle(false)

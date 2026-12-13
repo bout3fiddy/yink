@@ -296,8 +296,9 @@ icon.
 Under each agent’s name, two quiet buttons show the model and, when available, Thinking with
 the current level. Keep both targets 44 high. Wrap the second under a long name. The open
 button turns green and its chevron points up. Only one list unfolds at a time. Reuse the
-model rows with a tick under the agent mark, a label and a small hint. Changing model resets
-Thinking to Default. The send arrow starts the agent with both choices.
+model rows with a tick under the agent mark, a label and a small hint. On opening the picker
+or changing model, select Medium when offered, otherwise Auto for the model’s usual level.
+The send arrow starts the agent with both choices.
 
 ### Smaller parts
 

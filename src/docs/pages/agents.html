@@ -12,12 +12,12 @@ levels give the model more time to reason.</li>
 <li>Tap the green arrow to start. The agent picks a one-word name and joins the board.</li>
 </ol>
 <h2 id="thinking">Thinking levels</h2>
-<p>To try the picker, run <code>yink feature-on --name thinking</code> on this computer and reopen
-the picker. The switch is off by default. Only levels reported by the selected model appear.
-If no models are listed, the arrow starts the agent with this computer’s settings.</p>
-<p>Yink remembers the model you start. The level applies to this agent session, including after
-it wakes. Switching models or starting another agent resets the level to <strong>Default</strong>,
-which leaves the choice to the agent’s program.</p>
+<p>Thinking is on by default. When you start a new agent or switch models, Yink selects
+<strong>Medium</strong> if the model supports it. Choose <strong>Auto</strong> to use the model’s
+usual level. Yink selects Auto when Medium is unavailable and hides the picker when the model
+offers no levels.</p>
+<p>Yink remembers a model you change. The level applies to this agent session, including after
+it wakes. If no models are listed, the arrow starts the agent with this computer’s settings.</p>
 <p>You can type, speak, or sketch to the agent. Messages sent while Claude Code or Codex is busy
 steer the active turn directly; Antigravity runs one turn at a time and queues mid-turn messages
 until the current turn finishes. <strong>Stop</strong> interrupts the current turn while keeping the
