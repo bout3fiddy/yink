@@ -162,17 +162,6 @@
   flex: none;
 }
 
-.home__disc {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--round);
-  color: var(--sheet);
-  font: var(--text-label);
-}
-
 /* On a narrow screen the boards to carry on with pass sideways. */
 .shell[data-narrow] :is(.home, .settings) {
   padding-right: calc(env(safe-area-inset-right) + 20px);

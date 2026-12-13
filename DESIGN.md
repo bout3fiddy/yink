@@ -238,6 +238,8 @@ icon.
   row or menu.
 - **Discs**: `AgentDisc` (an agent, in its colour), `PersonDisc` (a guest, slate; the owner,
   moss). An agent's disc carries its status at its corner, hanging a little outside the disc.
+  An agent wears one disc everywhere: its creature and colour go by its place among its
+  board's agents, in the chat, on the canvas and on Home (`Disc` in `home_work.tsx`).
 - **Motion** (`motion.tsx`): `Fold` (opens in place), `Presence` (comes and goes), `Grow`.
 - **`QrCode`** (`qr_code.tsx`): black on pure white, for a camera; the invite frames it in green
   crop marks.

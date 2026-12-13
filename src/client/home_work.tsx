@@ -19,31 +19,37 @@ import {
 } from './home_asks'
 import type { Place } from './home_place'
 import { StepWords } from './chat_message'
-import { use_agent_status } from './agent_presence'
-import { goes, who_color } from './home_rows'
+import { use_agent_status, use_named } from './agent_presence'
+import { agent_tint } from './agent_color'
+import { agent_creature } from './agent_disc'
+import { goes } from './home_rows'
 import { Fold } from './motion'
 import { icon_done, icon_row_opens, icon_tick } from './icons'
 import './home_work.css'
 import { Button } from './button'
 
-// An agent's disc: its first letter on its colour. A request nobody has taken has none.
+// An agent's disc, the chat's (AgentDisc): its creature on its colour, by its place among its
+// board's agents, so it looks the same here as in its board's chat. A sleeping one says so; a
+// request nobody has taken has none.
 type DiscProps = { who: string | null; board: string | null; small?: boolean }
 
 export function Disc({ who, board, small }: DiscProps) {
   const status = use_agent_status(who, board)
+  const agents = use_named(board)
   if (who === null) return null
 
+  const Creature = agent_creature(who, agents)
   return (
     <span
-      className="home__disc"
+      className="chat__disc home__disc"
       data-agent-status={status}
       data-small={small || undefined}
-      style={{ background: who_color(who) }}
+      style={agent_tint(who, agents)}
       aria-hidden={status !== 'sleeping'}
       role={status === 'sleeping' ? 'img' : undefined}
       aria-label={status === 'sleeping' ? `${who}, sleeping` : undefined}
     >
-      {who.slice(0, 1).toUpperCase()}
+      <Creature weight="fill" focusable="false" />
     </span>
   )
 }

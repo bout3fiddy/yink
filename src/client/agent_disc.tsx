@@ -35,12 +35,17 @@ const creatures: readonly Icon[] = [
   Cherries,
 ]
 
+// An agent's creature, by its place among its board's agents, as its colour is.
+export const agent_creature = (name: string | undefined, agents: readonly string[]): Icon =>
+  creatures[agent_place(name, agents) % creatures.length]!
+
 type DiscProps = { name: string | undefined; agents: readonly string[] }
 
-// Drawn inside an element tinted by `agent_tint`, whose colour it fills.
+// Drawn inside an element tinted by `agent_tint`, whose colour it fills. Home draws the same
+// disc for an agent of any board (home_work.tsx).
 export function AgentDisc({ name, agents }: DiscProps) {
   const status = use_agent_status(name)
-  const Creature = creatures[agent_place(name, agents) % creatures.length]!
+  const Creature = agent_creature(name, agents)
   return (
     <span className="chat__disc" aria-hidden="true" data-agent-status={status}>
       <Creature weight="fill" focusable="false" />

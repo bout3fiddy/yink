@@ -46,6 +46,30 @@ export function all_sleeping(here?: AgentPresence): boolean {
 export const BoardAgents = createContext<BoardPresence>({})
 export const Here = createContext<AgentPresence | undefined>(undefined)
 
+// The names each board's agents are drawn by, in the order they joined, as the board list tells
+// them: where boards meet, an agent's colour and creature are the ones its board's chat gives
+// it. A board with one agent is not named, as one alone takes the first place.
+export type BoardsNamed = Readonly<Record<string, readonly string[]>>
+
+export function named_read(value: unknown, boards: Set<string>): BoardsNamed {
+  const result: Record<string, readonly string[]> = {}
+  if (!value || typeof value !== 'object') return result
+
+  for (const board of boards) {
+    const names = (value as Record<string, unknown>)[board]
+    if (agent_names_valid(names)) result[board] = names
+  }
+  return result
+}
+
+export const Named = createContext<BoardsNamed>({})
+
+// A board's agents, for the colour and creature of one of them; none for no board.
+export function use_named(board: string | null): readonly string[] {
+  const named = useContext(Named)
+  return board === null ? [] : (named[board] ?? [])
+}
+
 export function use_agent_status(name?: string | null, board?: string | null) {
   const boards = useContext(BoardAgents)
   const current = useContext(Here)

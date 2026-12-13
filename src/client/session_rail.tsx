@@ -16,7 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { all_sleeping, BoardAgents, Here } from './agent_presence'
+import { all_sleeping, BoardAgents, Here, Named } from './agent_presence'
 import { assert } from '../shared/assert'
 import {
   board_default_id,
@@ -179,11 +179,9 @@ export function SessionShell(props: ShellProps) {
       <BoardMenuContext.Provider value={menu_set}>
         <TitleSlotContext.Provider value={slot}>
           <RailOpenContext.Provider value={opener}>
-            <BoardAgents.Provider value={sessions.presence}>
-              <Here.Provider value={active ? sessions.presence[active] : undefined}>
-                <div className="shell__board">{children}</div>
-              </Here.Provider>
-            </BoardAgents.Provider>
+            <AgentsKnown sessions={sessions} active={active}>
+              <div className="shell__board">{children}</div>
+            </AgentsKnown>
           </RailOpenContext.Provider>
         </TitleSlotContext.Provider>
       </BoardMenuContext.Provider>
@@ -199,6 +197,22 @@ export function SessionShell(props: ShellProps) {
       )}
       {rail}
     </div>
+  )
+}
+
+type KnownProps = { sessions: SessionsState; active: string | null; children: ReactNode }
+
+// What every page knows of the boards' agents from the list: who is there on each board and
+// on the one on screen, and the names each board's agents are drawn by.
+function AgentsKnown({ sessions, active, children }: KnownProps) {
+  return (
+    <BoardAgents.Provider value={sessions.presence}>
+      <Named.Provider value={sessions.named}>
+        <Here.Provider value={active ? sessions.presence[active] : undefined}>
+          {children}
+        </Here.Provider>
+      </Named.Provider>
+    </BoardAgents.Provider>
   )
 }
 

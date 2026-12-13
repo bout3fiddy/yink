@@ -237,12 +237,6 @@
   padding-top: 10px;
 }
 
-.todo__disc-slot .home__disc {
-  width: 28px;
-  height: 28px;
-  font: var(--text-count);
-}
-
 .todo__sbody {
   display: flex;
   flex: 1;

@@ -6,7 +6,7 @@
 //
 // Run: bun run build && npx playwright test tests/home_work.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
@@ -107,6 +107,13 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     const tray = sheet.getByRole('region', { name: 'At work' })
     await expect(tray.getByRole('status')).toHaveAccessibleName(/bun tides\.ts/)
     await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
+    // The agent wears the chat's disc on Home too: its card's disc is the creature and colour
+    // the chat's tray draws for it, not a letter on a colour of Home's own.
+    const look = (disc: Locator) =>
+      disc.evaluate((one) => [getComputedStyle(one).backgroundColor, one.innerHTML])
+    expect(await look(card.locator('.home__disc'))).toEqual(
+      await look(tray.locator('.chat__task-head .chat__disc')),
+    )
     await expect(sheet).not.toContainText('Then you asked')
     await shot(ipad, '2-ask-working-line')
     // The row opens downwards here, so its caret points down while shut and up once open: the

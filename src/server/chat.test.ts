@@ -307,6 +307,22 @@ test('the list of boards says where an agent is there, at work or not, while it 
   registry.close()
 })
 
+// Home draws an agent as its board's chat does, by its place among the board's agents: the list
+// of boards names them in the chat's order, whether they are there or not.
+test('the list of boards names each board’s agents as its chat does', async () => {
+  const { pad, registry, session } = await linked()
+  const named = async () => (await sessions_list_response(registry).json()).named
+  expect(await named()).toEqual({})
+  const joined = registry.change_members(key, session, 'Second')
+
+  if (typeof joined === 'string' || !joined.member) throw Error('the second agent did not join')
+
+  const chat = await (await pad('chat')).json()
+  expect(chat.agents).toEqual(['Agent', 'Second'])
+  expect(await named()).toEqual({ [session]: chat.agents })
+  registry.close()
+})
+
 test('a status line is short; the answer is the final acknowledgement and is kept', async () => {
   const { pad, host, poll, board, registry } = await linked()
   const words = { kind: 'sketch_notify', request_id: request_id(5), include_sketch: false }

@@ -36,6 +36,7 @@ export function sessions_list_response(registry: BoardRegistry): Response {
     working,
     listening: Object.keys(presence),
     presence,
+    named: boards_named(registry),
     count_max: board_sessions_count_max,
     open_count: registry.open_count(),
   })
@@ -97,6 +98,23 @@ function boards_listening(registry: BoardRegistry, working: string[]) {
   assert(Object.keys(presence).length <= registry.list().length, 'each board is listed once')
   assert(working.every((id) => presence[id]), 'an agent at work is there')
   return presence
+}
+
+// The names each board's agents are drawn by where boards meet, on Home: its agents in the
+// order they joined, there or not, as its chat sends them, so an agent has one colour and one
+// creature everywhere. Only a board with more than one: one alone takes the first place.
+function boards_named(registry: BoardRegistry) {
+  const named: Record<string, string[]> = {}
+  for (const { id } of registry.list()) {
+    const names = registry
+      .members(id)
+      .slice(0, agents_shown_max)
+      .map((member) => member.label)
+    assert(new Set(names).size === names.length, 'a place goes by a name a board gives once')
+    if (names.length > 1) named[id] = names
+  }
+  assert(Object.keys(named).length <= registry.list().length, 'each board is named once')
+  return named
 }
 
 // The same names for the list of boards and for the chat's faster, held reads.

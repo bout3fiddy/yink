@@ -4,7 +4,7 @@
 // list at once; a list requested before that merge is dropped rather than allowed to undo it.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { presence_read, type BoardPresence } from './agent_presence'
+import { named_read, presence_read, type BoardPresence, type BoardsNamed } from './agent_presence'
 import { page_write } from './page_generation'
 import { assert } from '../shared/assert'
 import { news_valid, type BoardNews } from '../shared/board_news'
@@ -51,6 +51,9 @@ export type SessionsState = {
   readonly listening: readonly string[]
   readonly presence: BoardPresence
 
+  // Each board's agents in the order they joined, by which Home draws them as their chat does.
+  readonly named: BoardsNamed
+
   // The board did not answer the last request for the list.
   readonly failed: boolean
   merge(session: BoardSession, created?: boolean): void
@@ -72,6 +75,7 @@ type Listed = {
   working: readonly string[]
   listening: readonly string[]
   presence: BoardPresence
+  named: BoardsNamed
 }
 
 export type CreateOutcome =
@@ -79,10 +83,17 @@ export type CreateOutcome =
 
 export type RenameOutcome = { kind: 'renamed'; session: BoardSession } | { kind: 'failed' }
 
-type Marks = Pick<Listed, 'news' | 'working' | 'listening' | 'presence'>
+type Marks = Pick<Listed, 'news' | 'working' | 'listening' | 'presence' | 'named'>
 
-const marks_of = ({ news, working, listening, presence }: Listed): Marks =>
-  ({ news, working, listening, presence })
+const marks_of = ({ news, working, listening, presence, named }: Listed): Marks => ({
+  news,
+  working,
+  listening,
+  presence,
+  named,
+})
+
+const marks_none: Marks = { news: {}, working: [], listening: [], presence: {}, named: {} }
 
 const request_timeout_ms = 5000
 
@@ -90,7 +101,7 @@ export function use_sessions(): SessionsState {
   const [list, list_set] = useState<readonly BoardSession[] | null>(null)
   const [projects, projects_set] = useState<readonly BoardProject[]>([])
   const [arranged, arranged_set] = useState<readonly string[]>([])
-  const [marks, marks_set] = useState<Marks>({ news: {}, working: [], listening: [], presence: {} })
+  const [marks, marks_set] = useState<Marks>(marks_none)
   const [failed, failed_set] = useState(false)
   // Counts merges, so a list requested before a merge is known to be older than it.
   const merges = useRef(0)
@@ -219,13 +230,15 @@ function sessions_parse(text: string): Listed | null {
   if (!named || !arranged_consistent(arranged, projects, ids)) return null
 
   // A board from before the marks sends no news, and news that cannot be read marks nothing.
-  // One from before the dots says nowhere an agent is there.
-  const { news, working, listening, presence } = json as Record<string, unknown>
+  // One from before the dots says nowhere an agent is there, and one from before Home drew
+  // agents as their chats do names no board's agents.
+  const { news, working, listening, presence, named: drawn } = json as Record<string, unknown>
   return {
     sessions,
     projects,
     arranged,
     presence: presence_read(presence, ids),
+    named: named_read(drawn, ids),
     news: news_valid(news) ? news : {},
     working: Array.isArray(working) ? working.filter((id) => ids.has(id)) : [],
     listening: Array.isArray(listening) ? listening.filter((id) => ids.has(id)) : [],

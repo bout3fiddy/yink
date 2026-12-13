@@ -2110,12 +2110,12 @@ button {
 
 /* The same mark on every live agent. Hold it above the next disc in a stack.
    An earlier chat keeps its empty ring. */
-:is(.chat__disc, .home__disc)[data-agent-status],
+.chat__disc[data-agent-status],
 :is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc {
   position: relative;
 }
 
-:is(.chat__disc, .home__disc)[data-agent-status]::after,
+.chat__disc[data-agent-status]::after,
 :is(.chat__switch, .chat__room)[data-present='false'] > .chat__disc::after {
   position: absolute;
   right: -3px;
@@ -2128,11 +2128,11 @@ button {
   content: '';
 }
 
-:is(.chat__disc, .home__disc)[data-agent-status='awake']::after {
+.chat__disc[data-agent-status='awake']::after {
   background: var(--green);
 }
 
-:is(.chat__disc, .home__disc)[data-agent-status='sleeping']::after {
+.chat__disc[data-agent-status='sleeping']::after {
   right: -5px;
   bottom: -5px;
   width: 15px;

@@ -195,10 +195,26 @@
   }
 }
 
-.home__disc[data-small] {
+/* An agent's disc on Home is the chat's (.chat__disc): its creature on its colour, at Home's
+   two sizes. */
+.chat__disc.home__disc {
+  width: 28px;
+  height: 28px;
+}
+
+.chat__disc.home__disc svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chat__disc.home__disc[data-small] {
   width: 20px;
   height: 20px;
-  font: var(--text-count);
+}
+
+.chat__disc.home__disc[data-small] svg {
+  width: 12px;
+  height: 12px;
 }
 
 .work__card[data-state='check'] .home__disc {
@@ -209,12 +225,6 @@
   --cut: var(--vellum);
   display: flex;
   flex: none;
-}
-
-.work__discs .home__disc {
-  width: 28px;
-  height: 28px;
-  font: var(--text-count);
 }
 
 .work__discs .home__disc + .home__disc {
@@ -572,12 +582,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ask-sheet__by .home__disc {
-  width: 28px;
-  height: 28px;
-  font: var(--text-count);
 }
 
 /* The cross stands on the sheet's edge, its target reaching past it. */
