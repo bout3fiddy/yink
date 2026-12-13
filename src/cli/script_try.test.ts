@@ -291,8 +291,65 @@ test('agents are told how to name shapes, try a script, and pose with scale and 
   const edit = help_commands['whiteboard-edit']
   expect(help_top).toContain('script-try')
   expect(help_commands['script-try']).toContain('never run here')
+  expect(help_commands['script-try']).toContain('--tap')
   expect(edit).toContain("s.meta.name === 'knob'")
   expect(edit).toContain('board.pose([{id, x, y, rotation, scale, opacity}])')
   expect(edit).toContain('with script-try')
   expect(edit).toContain('dashed one piece at a time')
+})
+
+test('living sketches run in script-try with --tap coords, styled paths and opacity', async () => {
+  const scene_sketch = shape('shape:scene-cap', 0, {
+    sketch: {
+      action: 'Play', source: 'board.label("shape:other", "ran")',
+      roles: { Box: ['shape:other'] }, controls: ['Box'], writable: [],
+    },
+  })
+  const scene = file('sketch-scene.json', {
+    session: 'x', base_sequence: 1, records: [page, shape('shape:other', 10), scene_sketch],
+  })
+
+  // A living sketch only in the scene file is never executed.
+  const nope = await cli('--scene', scene, '--shape', 'shape:scene-cap')
+  expect(nope.code).toBe(1)
+  expect(nope.json.message).toContain('is not run here')
+
+  const source = `
+    board.on('scene', (shapes) => board.hide([shapes[0].id]))
+    board.on('tap', ({ id, role, x, y }) => {
+      board.label(id, role + ' ' + Math.round(x) + ',' + Math.round(y))
+      board.paths([{ points: [{ x, y }, { x: x + 20, y }], color: 'amber', width: 'thick' }])
+      board.pose({ id, opacity: 0 })
+    })
+  `
+  const cap = {
+    id: 'shape:new-cap', type: 'text', x: 100, y: 40, props: { text: 'Pad' },
+    meta: {
+      sketch: { action: 'Play', source, roles: { Pad: ['shape:new-pad'] }, controls: ['Pad'] },
+    },
+  }
+  const pad = { id: 'shape:new-pad', type: 'geo', x: 100, y: 100, props: { w: 200, h: 120 } }
+  const edit = file('sketch-edit.json', {
+    base_sequence: 1, adds: [pad, cap], updates: [], deletes: [],
+  })
+  const touches = file('sketch-touches.json', [{ at: 0.4, tap: 'Pad' }])
+  const ran = await cli(
+    '--scene', scene, '--edit', edit, '--shape', 'shape:new-cap',
+    '--tap', 'Pad@140,150', '--touches', touches, '--seconds', '1',
+  )
+  expect(ran.code).toBe(0)
+  expect(ran.json).toMatchObject({ code: 'script_tried' })
+  expect(ran.json.calls).toContainEqual(
+    expect.objectContaining({ kind: 'label', id: 'shape:new-pad', text: 'Pad 140,150' }),
+  )
+  expect(ran.json.calls).toContainEqual(
+    expect.objectContaining({
+      kind: 'paths',
+      paths: [{ points: [{ x: 140, y: 150 }, { x: 160, y: 150 }], color: 'amber', width: 'thick' }],
+    }),
+  )
+  expect(ran.json.refused.map((r: Json) => r.why)).toEqual([
+    'not available in living sketches',
+    'shape handle is disabled at opacity 0',
+  ])
 })

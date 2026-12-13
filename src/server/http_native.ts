@@ -316,6 +316,10 @@ function refused_message(conflicts: readonly RevisionConflict[]): string {
     return 'A shape view is invalid under the proposed controls. Nothing was written.'
   }
 
+  if (reasons.has('invalid_sketch')) {
+    return 'A living sketch names a missing, locked or other-page shape. Nothing was written.'
+  }
+
   if (reasons.has('dependent_kept')) {
     return 'A delete leaves records behind: delete those in missing too. Nothing was written.'
   }

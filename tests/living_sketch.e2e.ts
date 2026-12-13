@@ -305,3 +305,113 @@ test('start and Done follow the same caption through zoom and pan', async ({ bro
     await expect(button(ipad, 'Simulate')).toBeVisible()
   })
 })
+
+test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles and pen pass-through', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 1180, height: 820 })
+    const h = host(board)
+    const source = `
+      let hidden = false
+      board.on('tap', ({ id, role, x, y }) => {
+        if (role === 'Pad') {
+          board.label(id, Math.round(x) + ',' + Math.round(y))
+          board.paths([
+            { points: [{ x, y }, { x: x + 40, y }], color: 'amber', width: 'thick' },
+            { points: [{ x, y: y + 20 }, { x: x + 40, y: y + 20 }], color: 'rose', width: 'thin' },
+          ])
+          if (hidden) {
+            hidden = false
+            board.pose({ id: parts.Hide.id })
+          }
+          return
+        }
+        if (role === 'Hide') {
+          hidden = true
+          board.pose({ id, opacity: 0 })
+        }
+      })
+      let parts = {}
+      board.on('scene', (shapes) => {
+        parts = Object.fromEntries(shapes.map((s) => [s.role, s]))
+      })
+    `
+    const one_edit = h.edit(h.read(), {
+      adds: [
+        {
+          id: 'shape:new-pad', type: 'geo', x: 100, y: 160,
+          props: { geo: 'rectangle', w: 420, h: 300, dash: 'solid', fill: 'none', color: 'black' },
+          meta: { fixture: 'pad' },
+        },
+        {
+          id: 'shape:new-hide', type: 'geo', x: 560, y: 160,
+          props: { geo: 'rectangle', w: 120, h: 80, text: 'Hide' },
+          meta: { fixture: 'hide' },
+        },
+        {
+          id: 'shape:new-cap', type: 'text', x: 100, y: 60,
+          props: { text: 'Surface', font: 'sans', size: 'l', autoSize: true },
+          meta: {
+            fixture: 'Script',
+            sketch: {
+              action: 'Play',
+              source,
+              roles: { Pad: ['shape:new-pad'], Hide: ['shape:new-hide'] },
+              controls: ['Pad', 'Hide'],
+              writable: [],
+            },
+          },
+        },
+      ],
+    })
+    expect(one_edit.code, one_edit.message).toBe('edit_written')
+    const ready = h.read()
+    await fit(ipad, ready)
+    await flag(board, true)
+    await button(ipad, 'Play').click()
+
+    // Tap two distinct points on the single Pad surface; verify coordinates and styled paths.
+    const pad_box = (await painted(ipad, ready, 'pad').boundingBox())!
+    const tap_at = async (fx: number, fy: number) => {
+      await ipad.mouse.click(pad_box.x + pad_box.width * fx, pad_box.y + pad_box.height * fy)
+    }
+    await tap_at(0.25, 0.25)
+    const first_label = await ipad.locator('.sketch__label').textContent()
+    const [x1, y1] = first_label!.split(',').map(Number)
+    expect(x1).toBeGreaterThan(150)
+    expect(x1).toBeLessThan(260)
+    expect(y1).toBeGreaterThan(190)
+    expect(y1).toBeLessThan(290)
+
+    const paths = ipad.locator('.sketch__paths path')
+    await expect(paths).toHaveCount(2)
+    await expect(paths.nth(0)).toHaveAttribute('data-color', 'amber')
+    await expect(paths.nth(0)).toHaveAttribute('data-width', 'thick')
+    await expect(paths.nth(1)).toHaveAttribute('data-color', 'rose')
+    await expect(paths.nth(1)).toHaveAttribute('data-width', 'thin')
+
+    await tap_at(0.75, 0.75)
+    await expect.poll(async () => {
+      const text = await ipad.locator('.sketch__label').textContent()
+      return Number(text?.split(',')[0])
+    }).toBeGreaterThan(x1! + 120)
+
+    // Apple Pencil down on Pad passes through instead of triggering a Pad tap.
+    const before_pen = await ipad.locator('.sketch__label').textContent()
+    await button(ipad, 'Pad').dispatchEvent('pointerdown', {
+      pointerId: 9, pointerType: 'pen', isPrimary: true, button: 0,
+      clientX: pad_box.x + pad_box.width * 0.15, clientY: pad_box.y + pad_box.height * 0.15,
+    })
+    await button(ipad, 'Pad').dispatchEvent('pointerup', {
+      pointerId: 9, pointerType: 'pen', isPrimary: true, button: 0,
+      clientX: pad_box.x + pad_box.width * 0.15, clientY: pad_box.y + pad_box.height * 0.15,
+    })
+    expect(await ipad.locator('.sketch__label').textContent()).toBe(before_pen)
+
+    // Setting opacity: 0 removes the Hide handle from DOM and focus; restoring brings it back.
+    await button(ipad, 'Hide').click()
+    await expect(button(ipad, 'Hide')).toHaveCount(0)
+    await tap_at(0.5, 0.5)
+    await expect(button(ipad, 'Hide')).toHaveCount(1)
+  })
+})

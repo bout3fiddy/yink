@@ -176,6 +176,13 @@ export class ShapePoses {
     return moved_of(editor).get()
   }
 
+  // Effective opacity of a shape as this screen shows it (shape opacity times lineage poses).
+  opacity(editor: Editor, id: string): number {
+    const shape = editor.getShape(id as TLShapeId)
+    if (shape === undefined) return 0
+    return shape.opacity * faded(editor, this.shown.get(), shape)
+  }
+
   // The box a shape takes on the page as this screen shows it.
   box(editor: Editor, id: string): Box | undefined {
     const shape = editor.getShape(id as TLShapeId)

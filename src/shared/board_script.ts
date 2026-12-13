@@ -200,8 +200,28 @@ export type Tone = {
   readonly wave: (typeof script_waves)[number]
 }
 
+// Bounded palette (existing DESIGN.md tokens) and stroke weights for local sketch paths.
+export const sketch_path_colors = [
+  'green',
+  'ink',
+  'lead',
+  'amber',
+  'rose',
+  'guest',
+  'sprout',
+] as const
+export type SketchPathColor = (typeof sketch_path_colors)[number]
+export const sketch_path_widths = ['thin', 'medium', 'thick'] as const
+export type SketchPathWidth = (typeof sketch_path_widths)[number]
+export type SketchPoint = { readonly x: number; readonly y: number }
+export type SketchPath = {
+  readonly points: readonly SketchPoint[]
+  readonly color: SketchPathColor
+  readonly width: SketchPathWidth
+}
+export type SketchPaths = readonly SketchPath[]
+
 // What a script asks of the page. `call` numbers an edit, so its answer finds its promise.
-export type SketchPaths = { x: number; y: number }[][]
 export type ScriptRequest =
   | { readonly kind: 'paths'; readonly paths: SketchPaths }
   | { readonly kind: 'tone'; readonly tone: Tone }
@@ -376,20 +396,43 @@ export function script_edit_read(value: unknown): ScriptEdit | null {
   return new Set(touched).size === touched.length ? { update, remove, add } : null
 }
 
-// Local line work. Accept only points, never SVG or styling from a worker.
+function path_points_read(raw: unknown, left: number): SketchPoint[] | null {
+  assert(left >= 0 && left <= 4096, 'remaining point budget is bounded')
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > left) return null
+  for (const point of raw) {
+    if (!finite(point?.x) || !finite(point?.y) || !keys_only(point, ['x', 'y'])) return null
+  }
+  assert(raw.length >= 2, 'a path has at least two points')
+  return raw as SketchPoint[]
+}
+
+// Local line work. Accept points plus bounded palette color and width, never SVG or raw CSS.
 function paths_read(paths: unknown): SketchPaths | null {
   if (!Array.isArray(paths) || paths.length > 64) return null
   let left = 4096
-  for (const path of paths) {
-    if (!Array.isArray(path) || path.length < 2 || path.length > left) return null
-    left -= path.length
-    for (const point of path) {
-      if (!finite(point?.x) || !finite(point?.y) || !keys_only(point, ['x', 'y'])) return null
+  const read: SketchPath[] = []
+  for (const item of paths) {
+    if (Array.isArray(item)) {
+      const points = path_points_read(item, left)
+      if (!points) return null
+      left -= points.length
+      read.push({ points, color: 'green', width: 'medium' })
+      continue
     }
+    if (item === null || typeof item !== 'object') return null
+    if (!keys_only(item, ['points', 'color', 'width'])) return null
+    const entry = item as { points?: unknown; color?: unknown; width?: unknown }
+    const color = (entry.color ?? 'green') as SketchPathColor
+    const width = (entry.width ?? 'medium') as SketchPathWidth
+    if (!sketch_path_colors.includes(color) || !sketch_path_widths.includes(width)) return null
+    const points = path_points_read(entry.points, left)
+    if (!points) return null
+    left -= points.length
+    read.push({ points, color, width })
   }
   assert(left >= 0, 'local paths fit the point budget')
-  assert(paths.length === 0 || left < 4096, 'every path used points')
-  return paths
+  assert(read.length === paths.length, 'every path was parsed')
+  return read
 }
 
 // What a script sent, as a request the page understands, or null for anything else.

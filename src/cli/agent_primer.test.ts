@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
-import { binding_word, primer, primer_chars_max } from './agent_primer'
+import { binding_word, primer, primer_chars_max, sketch_example } from './agent_primer'
+import { scene_request_parse } from '../server/native_scene_request'
+import { Drawing, script_try } from './script_try'
+import { sketch_read } from '../shared/living_sketch'
 
 const binding = '/Users/someone/Projects/git/tldraw-sync/data/agents/0123456789abcdef-x.binding'
 
@@ -24,4 +27,41 @@ test('every command names the binding by its word', () => {
 // What an agent reads before its first stroke stays within its budget, the binding apart.
 test('the primer’s own words stay within their budget', () => {
   expect(primer(binding).length - binding.length).toBeLessThanOrEqual(primer_chars_max)
+})
+
+// The copyable living-sketch example in the primer parses as a valid one-edit request and runs.
+test('the primer living-sketch example parses and runs cleanly on first tap', async () => {
+  const raw = JSON.parse(sketch_example) as { adds: Record<string, any>[] }
+  const parsed = scene_request_parse({ adds: raw.adds, updates: [], deletes: [] })
+  expect(parsed.ok).toBe(true)
+  const cap = raw.adds.find((r) => r.id === 'shape:new-cap')!
+  const pad = raw.adds.find((r) => r.id === 'shape:new-pad')!
+  const sketch = sketch_read(cap.meta)!
+  expect(sketch).not.toBeNull()
+  const page = { id: 'page:page', typeName: 'page', name: 'Page 1', index: 'a1', meta: {} }
+  const records = new Map<string, Record<string, any>>([
+    [page.id, page],
+    [pad.id, { ...pad, typeName: 'shape', parentId: page.id, rotation: 0, opacity: 1, meta: {} }],
+    [cap.id, { ...cap, typeName: 'shape', parentId: page.id, rotation: 0, opacity: 1 }],
+  ])
+  const tried = await script_try(
+    new Drawing(records, page.id),
+    sketch.source,
+    [{ at: 0.1, tap: { id: 'Pad', x: 180, y: 190 } }],
+    1,
+    sketch,
+  )
+  expect(tried.errors).toEqual([])
+  expect(tried.refused).toEqual([])
+  expect(tried.calls).toContainEqual(
+    expect.objectContaining({ kind: 'label', id: 'shape:new-pad', text: '180,190' }),
+  )
+  expect(tried.calls).toContainEqual(
+    expect.objectContaining({
+      kind: 'paths',
+      paths: [
+        { points: [{ x: 166, y: 190 }, { x: 194, y: 190 }], color: 'amber', width: 'thick' },
+      ],
+    }),
+  )
 })

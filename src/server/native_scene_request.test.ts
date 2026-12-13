@@ -147,3 +147,56 @@ test('hostile requests are rejected before planning, with a reason', () => {
   const large = { ...geo('shape:new-l'), meta: { text: 'x'.repeat(scene_record_bytes_max - 1024) } }
   expect(scene_request_parse(adds(large)).ok).toBe(true)
 })
+
+test('living sketches validate roles, placeholders and JS syntax without running code', () => {
+  const sketch = (extra: Record<string, unknown> = {}) => ({
+    action: 'Play',
+    source: 'board.on("tap", ({ id }) => board.label(id, "ok"))',
+    roles: { Pad: ['shape:new-pad'] },
+    controls: ['Pad'],
+    writable: [],
+    ...extra,
+  })
+  const ok = scene_request_parse(
+    adds(geo('shape:new-pad'), { ...geo('shape:new-cap'), meta: { sketch: sketch() } }),
+  )
+  expect(ok.ok).toBe(true)
+
+  // A side-effectful script is parsed for syntax only, never executed during request parsing.
+  let ran = false
+  ;(globalThis as Record<string, unknown>).__sketch_parse_probe = () => {
+    ran = true
+  }
+  const probe_cap = {
+    ...geo('shape:new-cap'),
+    meta: { sketch: sketch({ source: 'globalThis.__sketch_parse_probe()' }) },
+  }
+  expect(scene_request_parse(adds(geo('shape:new-pad'), probe_cap)).ok).toBe(true)
+  expect(ran).toBe(false)
+  delete (globalThis as Record<string, unknown>).__sketch_parse_probe
+
+  const with_sketch = (extra: Record<string, unknown>) => ({
+    ...geo('shape:new-cap'),
+    meta: { sketch: sketch(extra) },
+  })
+  const bad_cases: [string, SceneRecord[], string][] = [
+    ['missing placeholder', [with_sketch({})], 'does not add'],
+    ['owner in roles', [with_sketch({ roles: { Pad: ['shape:new-cap'] } })], 'own id'],
+    ['syntax error', [geo('shape:new-pad'), with_sketch({ source: 'function (' })], 'syntax error'],
+    [
+      'brace escape',
+      [geo('shape:new-pad'), with_sketch({ source: '} catch (e) {} try {' })],
+      'syntax error',
+    ],
+    [
+      'unknown control',
+      [geo('shape:new-pad'), with_sketch({ controls: ['Nope'] })],
+      'meta.sketch.controls',
+    ],
+  ]
+  for (const [label, recs, want] of bad_cases) {
+    const parsed = scene_request_parse(adds(...recs))
+    expect([label, parsed.ok]).toEqual([label, false])
+    if (!parsed.ok) expect(parsed.errors.join(' ')).toContain(want)
+  }
+})

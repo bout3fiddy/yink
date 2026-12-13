@@ -26,6 +26,8 @@ import { member_valid, type BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
+import { sketch_present, sketch_read } from '../shared/living_sketch'
+import { shape_is_guest } from '../shared/multiplayer'
 import { native_mark_read, native_controls_read } from './scene_control_reader'
 import {
   controls_image, controls_image_valid, controls_merge, controls_project,
@@ -105,6 +107,7 @@ export type RevisionConflictReason =
   | 'parent_invalid'
   | 'parent_required'
   | 'invalid_view'
+  | 'invalid_sketch'
   | 'parent_cycle'
   | 'binding_endpoint_invalid'
   | 'pages_full'
@@ -492,7 +495,41 @@ function references_rewrite(
     if (minted !== undefined) rewritten[field] = minted
   }
 
-  return rewritten as SceneRecord
+  return sketch_roles_rewrite(rewritten as SceneRecord, mapping)
+}
+
+// Rewrites shape:new-* placeholders inside meta.sketch.roles only; leaves source untouched.
+function sketch_roles_rewrite(
+  record: SceneRecord,
+  mapping: ReadonlyMap<string, string>,
+): SceneRecord {
+  assert(['shape', 'binding', 'page'].includes(record.typeName), 'a scene record')
+  if (record.typeName !== 'shape' || !sketch_present(record['meta'])) return record
+
+  const meta = record['meta'] as Record<string, unknown>
+  const sketch = meta['sketch'] as Record<string, unknown> | null
+  const roles = sketch?.['roles']
+  if (!sketch || !roles || typeof roles !== 'object' || Array.isArray(roles)) return record
+
+  let changed = false
+  const next_roles: Record<string, unknown> = {}
+  for (const [name, ids] of Object.entries(roles)) {
+    if (!Array.isArray(ids)) {
+      next_roles[name] = ids
+      continue
+    }
+    next_roles[name] = ids.map((id) => {
+      if (typeof id !== 'string') return id
+      const minted = mapping.get(id)
+      if (placeholder_pattern.test(id)) assert(minted !== undefined, 'sketch placeholders resolve')
+      if (minted === undefined) return id
+      changed = true
+      return minted
+    })
+  }
+  assert(Object.keys(next_roles).length === Object.keys(roles).length, 'every role stays named')
+  if (!changed) return record
+  return { ...record, meta: { ...meta, sketch: { ...sketch, roles: next_roles } } }
 }
 
 // Minted ids are new to this journal; one already in the room or its tombstones was forged.
@@ -582,7 +619,75 @@ function integrity_check(checking: Checking): void {
   pages_check(checking)
   dependents_check(checking)
   views_check(checking)
+  sketches_check(checking)
   assert(checking.conflicts_count >= checking.conflicts.length, 'reported is a subset')
+}
+
+function record_final(checking: Checking, id: string): SceneRecord | null {
+  assert(id.length > 0, 'final record lookup names an id')
+  const planned = checking.final.get(id)
+  const state = planned === undefined ? guard_read(checking, id) : planned
+  assert(state === null || state.id === id, 'looked-up record matches its id')
+  return state
+}
+
+function shape_page_and_lock(
+  checking: Checking,
+  id: string,
+): { readonly page: string; readonly locked: boolean } | null {
+  assert(id.length > 0, 'shape lookup names an id')
+  const visited = new Set<string>()
+  let current: string = id
+  let locked = false
+
+  for (let depth = 0; depth <= parent_depth_max; depth += 1) {
+    if (visited.has(current)) return null
+    visited.add(current)
+    const state = record_final(checking, current)
+    if (state === null || state.typeName !== 'shape' || shape_is_guest(state)) return null
+    if (state['isLocked'] === true) locked = true
+    const parent = state['parentId']
+    if (typeof parent !== 'string') return null
+    if (parent.startsWith('page:')) {
+      const page = record_final(checking, parent)
+      assert(visited.size >= 1, 'at least the shape itself was checked')
+      return page !== null && page.typeName === 'page' ? { page: parent, locked } : null
+    }
+    current = parent
+  }
+
+  return null
+}
+
+// Validate every living sketch put in this edit against the resulting scene: every named role
+// must exist as a non-guest shape on the caption's page, and unlocked when the sketch is writable.
+function sketches_check(checking: Checking): void {
+  assert(checking.final.size <= scene_operations_max, 'final records are bounded')
+  for (const record of checking.final.values()) {
+    if (record === null || record.typeName !== 'shape' || !sketch_present(record['meta'])) continue
+
+    const sketch = sketch_read(record['meta'])
+    if (sketch === null || sketch.roles.has(record.id)) {
+      conflict_add(checking, record.id, 'invalid_sketch', null)
+      continue
+    }
+
+    const owner = shape_page_and_lock(checking, record.id)
+    const needs_unlocked = sketch.writable.size > 0
+    if (owner === null || (needs_unlocked && owner.locked)) {
+      conflict_add(checking, record.id, 'invalid_sketch', record.id)
+      continue
+    }
+
+    for (const role_id of sketch.roles.keys()) {
+      const target = shape_page_and_lock(checking, role_id)
+      const valid = target !== null && target.page === owner.page
+      if (!valid || (needs_unlocked && target.locked)) {
+        conflict_add(checking, record.id, 'invalid_sketch', role_id)
+      }
+    }
+  }
+  assert(checking.conflicts.length <= checking.conflicts_count, 'reported conflicts are bounded')
 }
 
 function pages_check(checking: Checking): void {

@@ -243,13 +243,38 @@ test("a script is told a shape's meta, all but its script, within bounds", () =>
   expect(script_meta({ ok: 'é'.repeat(script_meta_bytes_max / 2) })).toEqual({})
 })
 
-test('temporary paths are bounded point lists and never accept markup', () => {
+test('temporary paths accept points plus bounded palette and width, never markup', () => {
   const point = { x: 7, y: -3 }
   const line = [point, point]
   const read = (paths: unknown) => script_request_read({ kind: 'paths', paths })
-  expect(read([line])).toEqual({ kind: 'paths', paths: [line] })
+  expect(read([line])).toEqual({
+    kind: 'paths',
+    paths: [{ points: line, color: 'green', width: 'medium' }],
+  })
+  expect(read([{ points: line, color: 'amber', width: 'thick' }])).toEqual({
+    kind: 'paths',
+    paths: [{ points: line, color: 'amber', width: 'thick' }],
+  })
+  expect(read([line, { points: line, color: 'rose', width: 'thin' }])).toEqual({
+    kind: 'paths',
+    paths: [
+      { points: line, color: 'green', width: 'medium' },
+      { points: line, color: 'rose', width: 'thin' },
+    ],
+  })
   expect(read([])).toEqual({ kind: 'paths', paths: [] })
-  for (const bad of [null, [[]], [[point]], [Array(4097).fill(point)], Array(65).fill(line),
-    [[point, { x: NaN, y: 1 }]], [[point, { ...point, html: '<svg>' }]], [[point, null]],
+  for (const bad of [
+    null,
+    [[]],
+    [[point]],
+    [Array(4097).fill(point)],
+    Array(65).fill(line),
+    [[point, { x: NaN, y: 1 }]],
+    [[point, { ...point, html: '<svg>' }]],
+    [[point, null]],
+    [{ points: line, color: '#ff0000' }],
+    [{ points: line, width: 9 }],
+    [{ points: line, stroke: 'red' }],
+    [{ points: [point] }],
   ]) expect(read(bad)).toBeNull()
 })

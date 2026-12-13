@@ -19,6 +19,7 @@ import {
   budget_full,
   budget_spend,
   points_keyed,
+  pose_back,
   script_edit_refused,
   script_meta,
   script_read,
@@ -30,6 +31,13 @@ import {
   type ScriptEdit,
   type ScriptRequest,
 } from '../shared/board_script'
+import {
+  sketch_check,
+  sketch_moves,
+  sketch_present,
+  type Sketch,
+} from '../shared/living_sketch'
+import { shape_is_guest } from '../shared/multiplayer'
 import { native_edit_bytes_max } from '../shared/native_scene'
 import { script_program } from '../client/script_sandbox'
 import { failure, outcome_print, success, type Outcome, type OutputMode } from './output'
@@ -66,7 +74,8 @@ const refused_listed_max = 100
 const logs_listed_max = 200
 const listed_length_max = 1000
 
-export type Touch = { readonly at: number; readonly tap?: string; readonly drag?: Drag }
+export type TapTouch = string | { readonly id: string; readonly x: number; readonly y: number }
+export type Touch = { readonly at: number; readonly tap?: TapTouch; readonly drag?: Drag }
 type Entry = Record<string, unknown> & { readonly ms: number }
 type Answer = { ok: boolean; reason?: string }
 
@@ -196,6 +205,48 @@ export class Drawing {
     })
   }
 
+  // Bound shapes of a living sketch, matching client/sketch_run.ts scene().
+  sketch_scene(sketch: Sketch): Json[] {
+    const on_page = [...this.records.values()].filter(
+      (record) => record.typeName === 'shape' && this.shown(record.id, new Set()),
+    )
+    const children = new Map<string, Json[]>()
+    for (const shape of on_page) {
+      children.set(shape.parentId, [...(children.get(shape.parentId) ?? []), shape])
+    }
+    const bindings = [...this.records.values()].filter(
+      (record) => record.typeName === 'binding' && record.type === 'arrow',
+    )
+    return [...sketch.roles.entries()].flatMap(([id, role]) => {
+      const shape = this.records.get(id)
+      if (!shape || shape.typeName !== 'shape') return []
+      const box = extent_of(shape, children, { x: 0, y: 0 }, 0)
+      const [w, h] = [Math.round(box.right - box.left), Math.round(box.bottom - box.top)]
+      const links = shape.type === 'arrow'
+        ? bindings
+            .filter((b) => b.fromId === id && sketch.roles.has(String(b.toId)))
+            .map((b) => ({ terminal: b.props?.terminal, id: b.toId }))
+        : []
+      const [e, f] = [number_of(shape.x), number_of(shape.y)]
+      return [{
+        role, id, type: String(shape.type), x: e, y: f, w, h,
+        rotation: number_of(shape.rotation), text: text_of(shape), paths: [], links,
+        transform: { a: 1, b: 0, c: 0, d: 1, e, f }, parent: String(shape.parentId),
+      }]
+    })
+  }
+
+  center_of(id: string): { x: number; y: number } {
+    const shape = this.records.get(id)
+    if (!shape || shape.typeName !== 'shape') return { x: 0, y: 0 }
+    const children = new Map<string, Json[]>()
+    for (const r of this.records.values()) {
+      if (r.typeName === 'shape') children.set(r.parentId, [...(children.get(r.parentId) ?? []), r])
+    }
+    const box = extent_of(shape, children, { x: number_of(shape.x), y: number_of(shape.y) }, 0)
+    return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }
+  }
+
   // Makes an edit a script asked for, whole or not at all, as a screen does (`edit_apply`).
   apply(edit: ScriptEdit): Answer {
     const targets = [...edit.update.map((change) => change.id), ...edit.remove]
@@ -297,6 +348,7 @@ function why_refused(sent: unknown): string {
   const kind = (sent as { kind?: unknown } | null)?.kind
   const reasons: Record<string, string> = {
     pose: 'a pose is {id, x, y, rotation, scale, opacity} within bounds, at most 256 at once',
+    paths: 'paths is up to 64 point lists or {points, color, width} within 4096 total points',
     hide: 'ids are shape ids, at most 256',
     look: 'ids are shape ids, and a line is a whole number from 1',
     label: 'a label is for a shape id, at most 200 characters, or null',
@@ -389,6 +441,7 @@ class Run {
   private readonly frames = new Map<number, (ms: number) => unknown>()
   private readonly hidden = new Set<string>()
   private readonly labels = new Set<string>()
+  private readonly opacities = new Map<string, number>()
   private grabs: ReadonlySet<string> = new Set()
   private budget = budget_full(0)
   private listener: ((event: object) => unknown) | null = null
@@ -400,7 +453,10 @@ class Run {
   private readonly errors: Entry[] = []
   private readonly tally = { unlisted: 0, refused: 0, kept: 0, unkept: 0 }
 
-  constructor(private readonly drawing: Drawing) {
+  constructor(
+    private readonly drawing: Drawing,
+    private readonly sketch: Sketch | null = null,
+  ) {
     this.context = vm.createContext(this.globals())
     this.inside = vm.runInContext('JSON.parse', this.context) as (json: string) => unknown
     const clock = '{ const begun = Date.now(); Date.now = () => begun + performance.now() }'
@@ -556,7 +612,10 @@ class Run {
   }
 
   private scene_tell(): void {
-    this.tell({ kind: 'event', name: 'scene', detail: this.drawing.scene(this.hidden) })
+    const detail = this.sketch
+      ? this.drawing.sketch_scene(this.sketch)
+      : this.drawing.scene(this.hidden)
+    this.tell({ kind: 'event', name: 'scene', detail })
   }
 
   // What the program sent. A screen reads it with `script_request_read`, and so does this.
@@ -578,8 +637,10 @@ class Run {
     }
   }
 
-  // Does what a screen does with a request (`BoardScripts.heard`), here.
+  // Does what a screen does with a request (`BoardScripts.heard` or `SketchRun.hear`), here.
   private heard(request: ScriptRequest): void {
+    if (this.sketch !== null && !this.sketch_allow(request)) return
+
     const entry: Record<string, unknown> = { ...request }
 
     if (request.kind === 'failed') {
@@ -589,6 +650,7 @@ class Run {
     }
 
     if (request.kind === 'end') this.ended = 'end'
+    else if (request.kind === 'pose') this.poses_track(request.poses)
     else if (request.kind === 'hide') request.ids.forEach((id) => this.hidden.add(id))
     else if (request.kind === 'show') request.ids.forEach((id) => this.hidden.delete(id))
     else if (request.kind === 'grab') this.grabs = new Set(request.ids)
@@ -603,6 +665,44 @@ class Run {
     }
 
     this.called(entry)
+  }
+
+  private poses_track(poses: readonly { id: string; opacity?: number }[]): void {
+    for (const pose of poses) {
+      if (pose_back(pose)) this.opacities.delete(pose.id)
+      else if (pose.opacity !== undefined) this.opacities.set(pose.id, pose.opacity)
+    }
+  }
+
+  private sketch_allow(request: ScriptRequest): boolean {
+    const sketch = this.sketch!
+    if (['hide', 'show', 'grab', 'look', 'choose'].includes(request.kind)) {
+      this.refuse({ sent: request, why: 'not available in living sketches' })
+      return false
+    }
+    if (request.kind === 'pose' && !request.poses.every((p) => sketch.roles.has(p.id))) {
+      this.refuse({ sent: request, why: 'pose target is not in meta.sketch.roles' })
+      return false
+    }
+    if (request.kind === 'label' && !sketch.roles.has(request.id)) {
+      this.refuse({ sent: request, why: 'label target is not in meta.sketch.roles' })
+      return false
+    }
+    if (request.kind === 'edit' && sketch_moves(sketch, request.edit) === null) {
+      const result = { ok: false, reason: 'Move declined' }
+      this.refuse({ sent: request, why: 'only x, y or rotation updates to writable roles' })
+      this.at(this.now_ms, () => this.tell({ kind: 'answer', call: request.call, result }))
+      return false
+    }
+    return true
+  }
+
+  private effective_opacity(id: string): number {
+    return this.drawing.lineage(id).reduce((acc, member) => {
+      const shape = this.drawing.records.get(member)
+      const base = shape && typeof shape.opacity === 'number' ? shape.opacity : 1
+      return acc * base * (this.opacities.get(member) ?? 1)
+    }, 1)
   }
 
   private called(entry: Record<string, unknown>): void {
@@ -643,16 +743,22 @@ class Run {
   }
 
   // A touch reaches what a finger could reach on the screen: a tap any shape that is shown, and
-  // a drag only what the program grabs, or a shape in it.
+  // a drag only what the program grabs (or a control role in a living sketch).
   private touch(touch: Touch): void {
     const { tap, drag } = touch
-    const id = tap ?? drag?.id ?? ''
+    const raw_id = typeof tap === 'string' ? tap : (tap?.id ?? drag?.id ?? '')
+    const id = this.resolve_target(raw_id)
 
     if (!this.drawing.shown(id, this.hidden)) {
       return this.refuse({ touch, why: 'no shape of that id is shown on the page' })
     }
 
-    if (tap !== undefined) return this.tell({ kind: 'event', name: 'tap', detail: { id: tap } })
+    if (this.sketch !== null) return this.sketch_touch(touch, id)
+
+    if (tap !== undefined) {
+      const detail = typeof tap === 'string' ? { id } : { id, x: tap.x, y: tap.y }
+      return this.tell({ kind: 'event', name: 'tap', detail })
+    }
 
     const held = this.drawing.lineage(id).find((inner) => this.grabs.has(inner))
 
@@ -663,12 +769,42 @@ class Run {
     this.tell({ kind: 'event', name: 'drag', detail: { ...drag, id: held } })
   }
 
+  private resolve_target(target: string): string {
+    if (this.sketch === null || this.drawing.records.has(target)) return target
+    for (const [id, role] of this.sketch.roles) {
+      if (role === target) return id
+    }
+    return target
+  }
+
+  private sketch_touch(touch: Touch, id: string): void {
+    const sketch = this.sketch!
+    const role = sketch.roles.get(id)
+    if (!role || !sketch.controls.has(role)) {
+      return this.refuse({ touch, why: 'not a control role in meta.sketch.controls' })
+    }
+    if (this.effective_opacity(id) <= 0) {
+      return this.refuse({ touch, why: 'shape handle is disabled at opacity 0' })
+    }
+    if (touch.tap !== undefined) {
+      const coords = typeof touch.tap === 'string'
+        ? this.drawing.center_of(id)
+        : { x: touch.tap.x, y: touch.tap.y }
+      return this.tell({ kind: 'event', name: 'tap', detail: { id, role, ...coords } })
+    }
+    if (touch.drag !== undefined) {
+      this.tell({ kind: 'event', name: 'drag', detail: { ...touch.drag, id, role } })
+    }
+  }
+
   async go(source: string, touches: readonly Touch[], end_ms: number): Promise<void> {
     assert(end_ms > 0 && end_ms <= try_seconds_max * 1000, 'a run is bounded in time')
     let program: vm.Script
 
     try {
-      program = new vm.Script(script_program(source), { filename: 'script.js' })
+      program = new vm.Script(script_program(source, this.sketch !== null), {
+        filename: 'script.js',
+      })
     } catch (error) {
       return this.fail(message_of(error))
     }
@@ -726,10 +862,11 @@ export async function script_try(
   source: string,
   touches: readonly Touch[],
   seconds: number,
+  sketch: Sketch | null = null,
 ): Promise<Tried> {
   assert(seconds > 0 && seconds <= try_seconds_max, 'a try is bounded in time')
   assert(touches.length <= touches_max, 'a try has a bounded number of touches')
-  const run = new Run(drawing)
+  const run = new Run(drawing, sketch)
   await run.go(source, touches, seconds * 1000)
   return run.tried()
 }
@@ -803,34 +940,77 @@ async function records_laid(scene: unknown, edit: Json | null): Promise<Read<Map
   return { value: held }
 }
 
+type Program = { readonly source: string; readonly sketch: Sketch | null }
+
 // The program to run: the source the agent wrote, in its edit file or a file of its own. Never
-// a script that is only in the scene.
-function source_read(edit: Json | null, shape: string, file: string | undefined): Read<string> {
+// a script or sketch that is only in the scene.
+function program_read(edit: Json | null, shape: string, file: string | undefined): Read<Program> {
   const written = [...(edit?.adds ?? []), ...(edit?.updates ?? []).map((u: Json) => u?.record)]
   const carried = written.find((record) => is_record(record) && record.id === shape)
-  let source = script_read(carried?.meta)?.source
+  let override: string | undefined
 
   if (file !== undefined) {
     const read = file_read_bounded(file, script_source_bytes_max)
-
     if (read.kind !== 'read') {
       return { problem: `--source is a file of at most ${script_source_bytes_max} bytes.` }
     }
-
-    source = new TextDecoder('utf-8').decode(read.bytes)
+    override = new TextDecoder('utf-8').decode(read.bytes)
   }
 
+  if (sketch_present(carried?.meta)) {
+    const raw = (carried.meta as { sketch?: Record<string, unknown> }).sketch
+    const meta = override !== undefined && raw && typeof raw === 'object'
+      ? { sketch: { ...raw, source: override } }
+      : carried.meta
+    const checked = sketch_check(meta)
+    if (!checked.ok) return { problem: `${shape} ${checked.error}.` }
+    return { value: { source: checked.sketch.source, sketch: checked.sketch } }
+  }
+
+  const source = override ?? script_read(carried?.meta)?.source
   if (source === undefined) {
     const why = "a script in the scene file may be anyone's, and is not run here"
     return { problem: `${shape} carries no script in the edit file. Give it, or --source: ${why}.` }
   }
-
   return script_read({ script: { source } }) === null
     ? { problem: 'The program is empty.' }
-    : { value: source }
+    : { value: { source, sketch: null } }
+}
+
+function sketch_validate(drawing: Drawing, owner: string, sketch: Sketch): string | null {
+  if (sketch.roles.has(owner)) return `${owner} meta.sketch.roles cannot include its own id.`
+  const needs_unlocked = sketch.writable.size > 0
+  for (const id of [owner, ...sketch.roles.keys()]) {
+    const lineage = drawing.lineage(id)
+    if (!lineage.length || Drawing.page_of(drawing.records, id) !== drawing.page) {
+      return `${id} in meta.sketch is missing or on another page.`
+    }
+    for (const member of lineage) {
+      const rec = drawing.records.get(member)
+      if (!rec || shape_is_guest(rec)) return `${id} in meta.sketch is a guest shape.`
+      if (needs_unlocked && rec.isLocked === true) {
+        return `${id} in meta.sketch is locked while writable roles are set.`
+      }
+    }
+  }
+  return null
 }
 
 const phases = ['start', 'move', 'end', 'cancel']
+
+function tap_valid(value: unknown): value is TapTouch {
+  if (typeof value === 'string') return true
+  const obj = value as Json | null
+  const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
+  return (
+    obj !== null &&
+    typeof obj === 'object' &&
+    typeof obj.id === 'string' &&
+    finite(obj.x) &&
+    finite(obj.y) &&
+    Object.keys(obj).length === 3
+  )
+}
 
 function touch_valid(value: unknown, seconds: number): value is Touch {
   const touch = value as Json | null
@@ -841,7 +1021,7 @@ function touch_valid(value: unknown, seconds: number): value is Touch {
 
   if (touch.at < 0 || touch.at > seconds || Object.keys(touch).length !== 2) return false
 
-  if (typeof touch.tap === 'string') return true
+  if (tap_valid(touch.tap)) return true
 
   return (
     drag !== null &&
@@ -851,6 +1031,22 @@ function touch_valid(value: unknown, seconds: number): value is Touch {
     finite(drag.x) &&
     finite(drag.y)
   )
+}
+
+function quick_tap_read(spec: string | undefined, seconds: number): Read<Touch | null> {
+  if (spec === undefined) return { value: null }
+  const at = Math.min(0.1, seconds / 2)
+  const split = spec.lastIndexOf('@')
+  if (split > 0) {
+    const id = spec.slice(0, split)
+    const parts = spec.slice(split + 1).split(',').map(Number)
+    if (parts.length !== 2 || !parts.every(Number.isFinite) || !id) {
+      return { problem: '--tap takes <id-or-role> or <id-or-role>@<x>,<y>.' }
+    }
+    return { value: { at, tap: { id, x: parts[0]!, y: parts[1]! } } }
+  }
+  if (!spec.trim()) return { problem: '--tap takes <id-or-role> or <id-or-role>@<x>,<y>.' }
+  return { value: { at, tap: spec } }
 }
 
 function touches_read(file: string | undefined, seconds: number): Read<Touch[]> {
@@ -869,7 +1065,7 @@ function touches_read(file: string | undefined, seconds: number): Read<Touch[]> 
   const wrong = list.findIndex((touch) => !touch_valid(touch, seconds))
 
   if (wrong >= 0) {
-    const shapes = `{"at": s, "tap": id} or {"at": s, "drag": {id, phase, x, y}}`
+    const shapes = `{"at": s, "tap": id | {id, x, y}} or {"at": s, "drag": {id, phase, x, y}}`
     return { problem: `Touch ${wrong + 1} is not ${shapes}, at 0 to ${seconds} s.` }
   }
 
@@ -882,10 +1078,17 @@ type Asked = {
   shape?: string
   source?: string
   touches?: string
+  tap?: string
   seconds?: string
 }
 
-type Given = { drawing: Drawing; source: string; touches: Touch[]; seconds: number }
+type Given = {
+  drawing: Drawing
+  source: string
+  sketch: Sketch | null
+  touches: Touch[]
+  seconds: number
+}
 
 // The files an agent gave, read and checked, or what is wrong with them.
 async function given_read(asked: Asked): Promise<Read<Given>> {
@@ -908,25 +1111,40 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
 
   const written = edit ? (edit.value as Json | null) : null
   const laid = await records_laid(scene.value, written)
-  const source = source_read(written, asked.shape, asked.source)
+  const program = program_read(written, asked.shape, asked.source)
   const touches = touches_read(asked.touches, seconds)
+  const quick = quick_tap_read(asked.tap, seconds)
 
   if ('problem' in laid) return laid
-
-  if ('problem' in source) return source
-
+  if ('problem' in program) return program
   if ('problem' in touches) return touches
+  if ('problem' in quick) return quick
 
   const page = Drawing.page_of(laid.value, asked.shape)
-
   if (page === null) return { problem: `${asked.shape} is no shape on a page of the drawing.` }
 
-  // The program goes on its shape, so a script's edit of that shape is refused here too.
   const shape = laid.value.get(asked.shape)!
-  const meta = { ...shape.meta, script: { source: source.value } }
+  const meta = program.value.sketch
+    ? shape.meta
+    : { ...shape.meta, script: { source: program.value.source } }
   laid.value.set(asked.shape, { ...shape, meta })
   const drawing = new Drawing(laid.value, page)
-  return { value: { drawing, source: source.value, touches: touches.value, seconds } }
+
+  if (program.value.sketch) {
+    const problem = sketch_validate(drawing, asked.shape, program.value.sketch)
+    if (problem !== null) return { problem }
+  }
+
+  const all_touches = quick.value ? [quick.value, ...touches.value] : touches.value
+  return {
+    value: {
+      drawing,
+      source: program.value.source,
+      sketch: program.value.sketch,
+      touches: all_touches,
+      seconds,
+    },
+  }
 }
 
 const try_help = 'yink script-try --help'
@@ -940,7 +1158,7 @@ export async function script_try_main(args: string[]): Promise<number> {
   const text = { type: 'string' } as const
   const flag = { type: 'boolean' } as const
   const options = {
-    scene: text, edit: text, shape: text, source: text, touches: text, seconds: text,
+    scene: text, edit: text, shape: text, source: text, touches: text, tap: text, seconds: text,
     json: flag, quiet: { ...flag, short: 'q' }, help: { ...flag, short: 'h' },
   } as const
   let asked: Asked
@@ -955,8 +1173,8 @@ export async function script_try_main(args: string[]): Promise<number> {
 
   if ('problem' in given) return outcome_print(usage(given.problem), mode)
 
-  const { drawing, source, touches, seconds } = given.value
-  const tried = await script_try(drawing, source, touches, seconds)
+  const { drawing, source, sketch, touches, seconds } = given.value
+  const tried = await script_try(drawing, source, touches, seconds, sketch)
   return outcome_print(tried_outcome(tried, args), mode)
 }
 

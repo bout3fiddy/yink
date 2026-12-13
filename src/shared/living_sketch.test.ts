@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
-import { sketch_moves, sketch_read, sketch_size_max } from './living_sketch'
+import {
+  sketch_check,
+  sketch_moves,
+  sketch_present,
+  sketch_read,
+  sketch_role_ids,
+  sketch_size_max,
+} from './living_sketch'
 import { script_source_bytes_max } from './board_script'
 
 const id = 'shape:one'
@@ -31,4 +38,26 @@ test('only explicit writable roles can propose moves, one invalid part refuses t
     { update: [{ id }] }, { update: [{ ...move, x: Infinity }] },
     { update: [{ ...move, opacity: 0 }] }, { update: [{ ...move, text: 'other' }] },
   ]) expect(sketch_moves(sketch, bad)).toBeNull()
+})
+
+test('sketch_check names the exact failing field and extracts role ids', () => {
+  expect(sketch_present({})).toBe(false)
+  expect(sketch_present({ sketch: null })).toBe(true)
+  expect(sketch_role_ids({ sketch: rule })).toEqual([id, 'shape:two', 'shape:table'])
+
+  const cases: [unknown, string][] = [
+    [{ sketch: null }, 'meta.sketch must be an object'],
+    [{ sketch: { ...rule, source: '' } }, 'meta.sketch.source'],
+    [{ sketch: { ...rule, action: '  ' } }, 'meta.sketch.action'],
+    [{ sketch: { ...rule, roles: {} } }, 'meta.sketch.roles must name at least one shape'],
+    [{ sketch: { ...rule, roles: { Pad: [] } } }, 'meta.sketch.roles.Pad'],
+    [{ sketch: { ...rule, roles: { Pad: ['page:p'] } } }, 'meta.sketch.roles.Pad'],
+    [{ sketch: { ...rule, controls: ['Missing'] } }, 'meta.sketch.controls'],
+    [{ sketch: { ...rule, writable: ['Missing'] } }, 'meta.sketch.writable'],
+  ]
+  for (const [meta, want] of cases) {
+    const checked = sketch_check(meta)
+    expect(checked.ok).toBe(false)
+    if (!checked.ok) expect(checked.error).toContain(want)
+  }
 })

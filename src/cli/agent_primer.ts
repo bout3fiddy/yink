@@ -14,8 +14,17 @@ import { directives, working_rules } from './whiteboard_directives'
 // The primer's own words are held to a budget, so that what an agent reads before its first
 // stroke does not grow back to the help it replaced. The binding is apart from it: its path is
 // as long as the Mac makes it, and is said once. Each command names it by this word.
-export const primer_chars_max = 9000
+export const primer_chars_max = 10_000
 export const binding_word = '<binding>'
+
+// One copyable, tested one-edit living sketch included in the primer when sketches are on.
+export const sketch_example =
+  '{"adds":[{"id":"shape:new-pad","type":"geo","x":100,"y":120,"props":{"w":240,"h":160}},' +
+  '{"id":"shape:new-cap","type":"text","x":100,"y":40,"props":{"text":"Sketch"},"meta":{"sketch":' +
+  '{"action":"Play","roles":{"Pad":["shape:new-pad"]},"controls":["Pad"],"writable":[],' +
+  '"source":"board.on(\'tap\',({id,x,y})=>{board.label(id,Math.round(x)+\',\'+Math.round(y));' +
+  'board.paths([{points:[{x:x-14,y},{x:x+14,y}],color:\'amber\',width:\'thick\'}]);' +
+  'board.tone({hz:523,for:0.12})})"}}}]}'
 
 // The commands of the work itself, by what they do: joining, listening and acknowledging are
 // the host's.
@@ -60,14 +69,18 @@ export function primer(
   })
   if (feature_is_on('sketches', home)) {
     lines.push(
-      'Living sketches: give an existing caption meta.sketch with source, action (start word),',
-      'roles (names to arrays of existing shape IDs, up to 128 total), controls and writable',
-      '(lists of role names). Keep caption separate. Use real IDs from the prior edit.',
-      'Only bound shapes reach board.on("scene"), with role, transform, paths and links.',
-      'Confirm ambiguous units and missing marks first. Reserve space below the caption.',
-      'Read-only gets a fresh scene on changes. board.paths([[{x,y},…],…]) in page space.',
-      'Controls take tap and drag. Use pose, tone and label locally. board.edit proposes only',
-      'x, y or rotation updates to writable roles. The person confirms. No adds or deletes.',
+      'Living sketches (one edit): put meta.sketch on a caption shape (never in its own roles):',
+      '{action, source, roles:{Name:[shapeIds<=128]}, controls:[names], writable:[names]}.',
+      'roles rewrites shape:new-* from the same edit; whiteboard-edit checks refs & JS syntax.',
+      'Events: scene([{role,id,type,x,y,w,h,rotation,text,paths,links,transform,parent}]),',
+      'tap({id,role,x,y}), drag({id,role,phase,x,y}) (parent/page coords; start|move|end|cancel).',
+      'Verbs: pose([{id,x,y,rotation,scale,opacity}]) ({id} resets; opacity:0 disables handle),',
+      'label(id,text|null) (below shape maxY; leave space under caption for Play/Done),',
+      'paths([{points:[{x,y},…],color,width}]) (page; green|ink|lead|amber|rose|guest|sprout;',
+      'thin|medium|thick), tone({hz,at,for,gain,wave}), hush(), edit({update:[{id,x,y,rotation}]})',
+      '(writable only, person confirms). Use setInterval/setTimeout (no rAF in Safari Workers).',
+      'Local check: yink script-try --scene <f> --edit <f> --shape <id> --tap <role> --json',
+      `Example (add base_sequence): ${sketch_example}`,
     )
   }
   if (feature_is_on('todos', home)) {

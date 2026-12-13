@@ -1010,28 +1010,30 @@ Limits: up to ${ids_max} shape IDs; area up to ${extent_max} units per side. Mis
 unknown_shapes; empty areas fail with area_empty (exit 3). Opens a stage tab automatically unless
 --no-open is set (stage_closed, exit 4).`,
   'script-try': `Usage: yink script-try --scene <scene.json> [--edit <edit.json>]
-    --shape <id> [--source <file>] [--touches <touches.json>] [--seconds <n>] --json
-Try a script on this computer before it goes on the board, or after you change it. The drawing is
-the file whiteboard-scene wrote, with the edit file laid over it as written: its
-shape:new-<key> ids stay as they are, so a drawing and its script are tried before either is
-written, and nothing is written. The script is the file --source names, or else
-meta.script.source of --shape in the edit file. A script that is only in the scene file is
-never run here: it may be anyone's, and here nothing stands between it and this computer.
+    --shape <id> [--source <file>] [--tap <id-or-role>[@x,y]]
+    [--touches <touches.json>] [--seconds <n>] --json
+Try a script or living sketch (meta.sketch) on this computer before it goes on the board, or
+after you change it. The drawing is the file whiteboard-scene wrote, with the edit file laid
+over it as written: its shape:new-<key> ids stay as they are, so a drawing and its sketch are
+tried before either is written, and nothing is written. The program is --source, or else
+meta.sketch.source or meta.script.source of --shape in the edit file. Code that is only in the
+scene file is never run here: it may be anyone's, and here nothing stands between it and this
+computer.
 
 It runs as a device runs it, in the same harness, each call checked by the same rules, on a
 clock of its own: --seconds of it pass in well under one, and the same files give the same
 calls. It runs ${try_seconds_default} s unless told, and at most ${try_seconds_max}. setTimeout,
-setInterval, performance.now() and Date.now() keep that clock. The scene it hears is as the
-device tells it, but w and h come from each shape's props: text is not measured here, and its
-height is a guess from its lines. Every shape is shown that the script does not hide. An edit
-is made here as a device makes it, and the script hears the new scene.
+setInterval, performance.now() and Date.now() keep that clock. For a living sketch, only bound
+roles reach scene, board.paths is enabled, and controls accept tap ({id, role, x, y}) and drag.
 
+--tap runs a single quick tap at 0.1 s (at the shape's center, or @x,y) without a touches file.
 --touches names a JSON list of what the person does, in seconds from the start:
   [{"at": 0.5, "tap": "shape:new-play"},
+   {"at": 0.8, "tap": {"id": "shape:new-pad", "x": 140, "y": 90}},
    {"at": 1, "drag": {"id": "shape:new-knob", "phase": "start", "x": 120, "y": 40}},
    {"at": 1.2, "drag": {"id": "shape:new-knob", "phase": "end", "x": 180, "y": 40}}]
-A tap reaches any shape the script has not hidden, and a drag only what it grabs, with x, y as
-the script hears them. A touch that cannot be made is refused.
+A tap reaches any shape the script has not hidden (or control role with opacity > 0 in a sketch),
+and a drag reaches grabbed shapes or sketch controls. A touch that cannot be made is refused.
 
 JSON reports script_tried, or script_threw with exit 1 when the script throws:
   calls      each call it made, in order, with ms, its time; an edit with its result

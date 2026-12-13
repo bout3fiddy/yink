@@ -7,86 +7,121 @@ import { sketch_read, type Sketch } from '../shared/living_sketch'
 import type { BoardScripts } from './board_scripts'
 import { Button } from './button'
 import { contacts_listen, tap_slop_px } from './contacts'
+import { finger_holds_tool } from './finger'
 import { Tones } from './script_tones'
 import { polyline_path } from './talk_shapes'
 import { SketchRun } from './sketch_run'
+import { pen_through } from './view_switch'
+
+// Large hit surfaces belong only to the active sketch so inactive ones never capture panning.
+const inactive_handle_px_max = 220
 
 type Owner = { id: string; sketch: Sketch }
 type Props = { session: string; store: BoardScripts }
-type Press = { pointer: number; x: number; y: number; target?: SketchRun }
+type Press = { pointer: number; x: number; y: number; el: HTMLButtonElement; target?: SketchRun }
 type Begin = (owner: Owner) => SketchRun | null
-type Control = { owner: Owner; store: BoardScripts; begin: Begin; id: string; name: string }
+type Control = {
+  owner: Owner
+  store: BoardScripts
+  begin: Begin
+  id: string
+  name: string
+  active: boolean
+}
 
-function Handle({ owner, store, begin, id, name }: Control) {
+function handle_at(
+  editor: Editor,
+  store: BoardScripts,
+  id: string,
+  active: boolean,
+  held: boolean,
+) {
+  if (store.poses.opacity(editor, id) <= 0) return null
+  const box = store.poses.box(editor, id)
+  if (!box) return null
+  const z = editor.getZoomLevel()
+  const width = box.w * z
+  const height = box.h * z
+  if (!active && Math.max(width, height) > inactive_handle_px_max) return null
+  if (!held && !editor.getViewportPageBounds().collides(box)) return null
+  const { x, y } = editor.pageToViewport(box.center)
+  return { left: x, top: y, width, height }
+}
+
+function key_tap(editor: Editor, store: BoardScripts, owner: Owner, begin: Begin, id: string) {
+  const box = store.poses.box(editor, id)
+  const point = box ? store.poses.within(editor, id, box.center) : { x: 0, y: 0 }
+  begin(owner)?.input('tap', { id, ...point })
+}
+
+function Handle({ owner, store, begin, id, name, active }: Control) {
   const held = useRef<Press | null>(null)
   const editor = useEditor()
-  const at = useValue('sketch handle', () => {
-    const box = store.poses.box(editor, id)
-    if (!box) return null
-    if (!held.current && !editor.getViewportPageBounds().collides(box)) return null
-    const { x, y } = editor.pageToViewport(box.center)
-    const z = editor.getZoomLevel()
-    return { left: x, top: y, width: box.w * z, height: box.h * z }
-  }, [editor, store, id])
-
-  function drag(run: SketchRun, phase: 'start' | 'move' | 'end' | 'cancel', x: number, y: number) {
-    const point = editor.screenToPage({ x, y })
-    run.input('drag', { id, phase, ...store.poses.within(editor, id, point) })
-  }
-
-  useEffect(() => contacts_listen({
-    began(contact) {
-      if (held.current && contact.id !== held.current.pointer) cancel()
-    },
-    ended({ contact, reason }) {
-      if (held.current?.pointer === contact.id && reason !== 'up') cancel()
-    },
-  }), [editor, store, id])
+  const at = useValue(
+    'sketch handle',
+    () => handle_at(editor, store, id, active, held.current !== null),
+    [editor, store, id, active],
+  )
+  const within = (x: number, y: number) =>
+    store.poses.within(editor, id, editor.screenToPage({ x, y }))
+  const drag = (run: SketchRun, phase: 'start' | 'move' | 'end' | 'cancel', x: number, y: number) =>
+    run.input('drag', { id, phase, ...within(x, y) })
 
   function cancel() {
     const press = held.current
     held.current = null
+    if (press?.el.hasPointerCapture(press.pointer)) press.el.releasePointerCapture(press.pointer)
     if (press?.target) drag(press.target, 'cancel', press.x, press.y)
   }
 
+  useEffect(() => contacts_listen({
+    began(c) { if (held.current && c.id !== held.current.pointer) cancel() },
+    ended({ contact: c, reason }) {
+      if (held.current?.pointer === c.id && reason !== 'up') cancel()
+    },
+  }), [editor, store, id])
+  useEffect(() => { if (!at && held.current) cancel() }, [at])
+
   function pointer(event: PointerEvent<HTMLButtonElement>) {
-    event.stopPropagation()
+    if (event.pointerType === 'pen') {
+      if (event.type === 'pointerdown') pen_through(event, event.currentTarget)
+      return
+    }
     const { clientX: x, clientY: y, pointerId: pointer } = event
     if (event.type === 'pointerdown') {
-      if (!event.isPrimary || event.button !== 0 || held.current) return
+      if (!event.isPrimary) return void (held.current && cancel())
+      if (event.button !== 0 || held.current) return
+      event.stopPropagation()
       event.currentTarget.setPointerCapture(pointer)
-      held.current = { pointer, x, y }
+      held.current = { pointer, x, y, el: event.currentTarget }
       return
     }
     const press = held.current
     if (!press || press.pointer !== pointer) return
+    event.stopPropagation()
     if (!press.target && Math.hypot(x - press.x, y - press.y) > tap_slop_px) {
       const target = begin(owner)
       if (!target) return cancel()
       press.target = target
       drag(target, 'start', press.x, press.y)
     }
-    if (event.type === 'pointermove') {
-      if (press.target) drag(press.target, 'move', x, y)
-      return
-    }
+    if (event.type === 'pointermove') return void (press.target && drag(press.target, 'move', x, y))
     held.current = null
     if (press.target) drag(press.target, 'end', x, y)
-    else begin(owner)?.input('tap', { id })
+    else begin(owner)?.input('tap', { id, ...within(x, y) })
   }
 
   if (!at) return null
   return (
-    <Button kind="icon" className="sketch__handle" aria-label={name}
-      style={at}
+    <Button kind="icon" className="sketch__handle" aria-label={name} style={at}
       onPointerDown={pointer} onPointerMove={pointer} onPointerUp={pointer}
       onLostPointerCapture={cancel} onPointerCancel={cancel}
-      onClick={(event) => { if (!event.detail) begin(owner)?.input('tap', { id }) }}
+      onClick={(e) => { if (!e.detail) key_tap(editor, store, owner, begin, id) }}
     />
   )
 }
 
-function actions(owner: Owner, store: BoardScripts, begin: Begin) {
+function actions(owner: Owner, store: BoardScripts, begin: Begin, active: boolean) {
   const { sketch } = owner
   const entries = [...sketch.roles].filter(([, role]) => sketch.controls.has(role))
   const names = new Map<string, number>()
@@ -94,7 +129,7 @@ function actions(owner: Owner, store: BoardScripts, begin: Begin) {
     const n = (names.get(role) ?? 0) + 1
     names.set(role, n)
     const name = n === 1 ? role : role + ' ' + n
-    return <Handle key={owner.id + ':' + id} {...{ owner, store, begin, id, name }} />
+    return <Handle key={owner.id + ':' + id} {...{ owner, store, begin, id, name, active }} />
   })
 }
 
@@ -109,12 +144,17 @@ function Feedback({ run }: { run: SketchRun }) {
     return <span key={id} className="sketch__label"
       style={{ left: at.x, top: at.y, maxInlineSize }}>{text}</span>
   }), [run])
-  const paths = useValue('sketch paths', () => run.paths.get().map((points) =>
-    polyline_path(points, (p) => run.editor.pageToViewport(p))), [run])
+  const paths = useValue('sketch paths', () => run.paths.get().map((path) => ({
+    d: polyline_path(path.points, (p) => run.editor.pageToViewport(p)),
+    color: path.color,
+    width: path.width,
+  })), [run])
   return (
     <>
       {paths.length > 0 && <svg className="sketch__paths" aria-hidden="true">
-        {paths.map((d, index) => <path key={index} d={d} />)}
+        {paths.map(({ d, color, width }, index) => (
+          <path key={index} d={d} data-color={color} data-width={width} />
+        ))}
       </svg>}
       <div role="status">{labels}</div>
     </>
@@ -210,6 +250,7 @@ export function SketchLayer({ store, session }: Props) {
   const [run, set] = useState<SketchRun | null>(null)
   const current = useRef<SketchRun | null>(null)
   const drawings = useValue('sketches', () => owners(editor), [editor])
+  const drawing = useValue('sketch drawing tool', () => finger_holds_tool(editor), [editor])
   const pending = useValue('reviewing', () => !!run?.pending.get(), [run])
   const notice = useValue('stopped', () => !!run?.notice.get(), [run])
   const visible = useValue('sketch controls', () => drawings.flatMap((owner) => {
@@ -261,8 +302,10 @@ export function SketchLayer({ store, session }: Props) {
         </div>
       ))}
       {run && <Feedback run={run} />}
-      {run && drawings.flatMap((owner) =>
-        notice && run.owner === owner.id ? [] : actions(owner, store, begin))}
+      {run && !drawing && drawings.flatMap((owner) =>
+        notice && run.owner === owner.id
+          ? []
+          : actions(owner, store, begin, run.owner === owner.id))}
     </div>
   )
 }

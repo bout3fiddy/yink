@@ -1050,3 +1050,78 @@ test('seeded human and agent interleavings never change untracked records', asyn
   expect(tally.reverts).toBeGreaterThan(10)
   expect(tally.refusals).toBeGreaterThan(10)
 })
+
+function sketch_caption(
+  id: string,
+  roles: Record<string, string[]>,
+  source: string,
+  writable: string[] = [],
+): SceneRecord {
+  return {
+    ...stroke(id),
+    meta: { sketch: { action: 'Play', source, roles, controls: Object.keys(roles), writable } },
+  }
+}
+
+test('one-edit sketch rewrites role placeholders only and keeps source intact', async () => {
+  const board = new Board(board_seed + 77)
+  try {
+    const pad = stroke('shape:new-pad')
+    const source = '// shape:new-pad stays untouched in source\nboard.on("tap", () => {})'
+    const cap = sketch_caption('shape:new-cap', { Pad: ['shape:new-pad'] }, source)
+    const planned = revision_edit_plan(board.journal, board.view(), 'req-sketch-1', request({
+      adds: [pad, cap],
+    }))
+    expect(planned.kind).toBe('planned')
+    const written = await board.edit(request({ adds: [pad, cap] }))
+    expect(written.kind).toBe('written')
+    if (planned.kind !== 'planned') return
+    const pad_id = planned.plan.minted.find((m) => m.placeholder === 'shape:new-pad')!.id
+    const cap_id = planned.plan.minted.find((m) => m.placeholder === 'shape:new-cap')!.id
+    const stored = board.view().documents.get(cap_id)!.state
+    const sketch = (stored.meta as Record<string, any>).sketch
+    expect(sketch.roles).toEqual({ Pad: [pad_id] })
+    expect(sketch.source).toBe(source)
+  } finally {
+    board.close()
+  }
+})
+
+test('sketch validation refuses missing, locked-writable and cross-page roles', async () => {
+  const board = new Board(board_seed + 78)
+  const source = 'board.on("tap", () => {})'
+  try {
+    const missing = sketch_caption('shape:new-bad', { Pad: ['shape:does-not-exist'] }, source)
+    const planned = revision_edit_plan(board.journal, board.view(), 'req-sketch-bad', request({
+      adds: [missing],
+    }))
+    expect(planned.kind).toBe('refused')
+    if (planned.kind === 'refused') {
+      expect(planned.conflicts[0]).toMatchObject({
+        reason: 'invalid_sketch',
+        related_id: 'shape:does-not-exist',
+      })
+    }
+
+    const locked: SceneRecord = { ...stroke('shape:new-locked'), isLocked: true }
+    const locked_write = sketch_caption('shape:new-wcap', { Pad: ['shape:new-locked'] }, source, [
+      'Pad',
+    ])
+    expect((await board.edit(request({ adds: [locked, locked_write] }))).kind).toBe('refused')
+
+    const other_page: SceneRecord = {
+      id: 'page:new-other',
+      typeName: 'page',
+      name: 'Other',
+      index: 'a2',
+      meta: {},
+    }
+    const other_pad = stroke('shape:new-opad', { parent: 'page:new-other' })
+    const cross = sketch_caption('shape:new-xcap', { Pad: ['shape:new-opad'] }, source)
+    expect((await board.edit(request({ adds: [other_page, other_pad, cross] }))).kind).toBe(
+      'refused',
+    )
+  } finally {
+    board.close()
+  }
+})

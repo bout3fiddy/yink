@@ -61,3 +61,14 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.sketch__paths path[data-color='green'] { stroke: var(--green); }
+.sketch__paths path[data-color='ink'] { stroke: var(--ink); }
+.sketch__paths path[data-color='lead'] { stroke: var(--lead); }
+.sketch__paths path[data-color='amber'] { stroke: var(--amber); }
+.sketch__paths path[data-color='rose'] { stroke: var(--rose); }
+.sketch__paths path[data-color='guest'] { stroke: var(--guest); }
+.sketch__paths path[data-color='sprout'] { stroke: var(--sprout); }
+.sketch__paths path[data-width='thin'] { stroke-width: var(--stroke); }
+.sketch__paths path[data-width='medium'] { stroke-width: 3px; }
+.sketch__paths path[data-width='thick'] { stroke-width: 5px; }

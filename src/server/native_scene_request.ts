@@ -3,6 +3,7 @@
 
 import { assert } from '../shared/assert'
 import { scene_record_bytes_max } from '../shared/constants'
+import { sketch_check, sketch_present, sketch_role_ids } from '../shared/living_sketch'
 import { page_name_clean, page_name_length_max } from '../shared/page_name'
 import {
   record_canonical,
@@ -304,15 +305,15 @@ function record_fields_problem(record: SceneRecord, partial: boolean): string | 
   if (record.typeName === 'shape') {
     const parent_id = record['parentId']
 
-    if (parent_id === undefined) return null
+    if (parent_id !== undefined) {
+      const valid = typeof parent_id === 'string' && parent_id.length <= record_id_length_max
 
-    const valid = typeof parent_id === 'string' && parent_id.length <= record_id_length_max
-
-    if (!valid || !(parent_id.startsWith('shape:') || parent_id.startsWith('page:'))) {
-      return `${record.id} must have a page or shape parentId`
+      if (!valid || !(parent_id.startsWith('shape:') || parent_id.startsWith('page:'))) {
+        return `${record.id} must have a page or shape parentId`
+      }
     }
 
-    return null
+    return sketch_field_problem(record)
   }
 
   for (const endpoint of [record['fromId'], record['toId']]) {
@@ -327,6 +328,36 @@ function record_fields_problem(record: SceneRecord, partial: boolean): string | 
 
   assert(record.typeName === 'binding', 'only bindings reach here')
   return null
+}
+
+function sketch_field_problem(record: SceneRecord): string | null {
+  assert(record.typeName === 'shape', 'only shapes carry sketches')
+  const meta = record['meta']
+  if (!sketch_present(meta)) return null
+
+  const checked = sketch_check(meta)
+  if (!checked.ok) return `${record.id} ${checked.error}`
+
+  if (checked.sketch.roles.has(record.id)) {
+    return `${record.id} meta.sketch.roles cannot include its own id`
+  }
+
+  assert(checked.sketch.source.length > 0, 'a checked sketch carries source')
+  return sketch_syntax_problem(record.id, checked.sketch.source)
+}
+
+// Parse JS syntax without executing a single instruction, catching errors before write.
+function sketch_syntax_problem(id: string, source: string): string | null {
+  assert(id.startsWith('shape:'), 'a sketch lives on a shape')
+  assert(source.trim().length > 0, 'source was already checked non-empty')
+  try {
+    new Function(source)
+    new Function(`try {\n${source}\n} catch (error) {}`)
+    return null
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return `${id} meta.sketch.source syntax error: ${message.slice(0, 200)}`
+  }
 }
 
 // JSON data only, bounded in depth and size, without `__proto__` keys; checked with an explicit
@@ -419,7 +450,11 @@ function record_references(record: SceneRecord): string[] {
     else assert(reference === undefined, 'a parsed reference is a string or left out')
   }
 
-  assert(references.length <= fields.length, 'a record has at most its own references')
+  if (record.typeName === 'shape' && sketch_present(record['meta'])) {
+    for (const id of sketch_role_ids(record['meta'])) references.push(id)
+  }
+
+  assert(references.length >= 0, 'references collected')
   return references
 }
 

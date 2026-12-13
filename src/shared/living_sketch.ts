@@ -1,7 +1,12 @@
 // A sketch names roles on existing shapes. No reparenting, and no global meaning for a role.
 // The controls are the subset that take presses. Only writable roles may propose placements.
 import { assert } from './assert'
-import { script_edit_read, script_read, type ShapeChange } from './board_script'
+import {
+  script_edit_read,
+  script_read,
+  script_source_bytes_max,
+  type ShapeChange,
+} from './board_script'
 
 export const sketch_path = '/api/sketches'
 export const sketch_size_max = 128
@@ -15,35 +20,131 @@ export type Sketch = {
   writable: Set<string>
 }
 
+export type SketchCheck =
+  | { readonly ok: true; readonly sketch: Sketch }
+  | { readonly ok: false; readonly error: string }
+
+const shape_id_pattern = /^shape:[\w.-]{1,128}$/
 const short = (s: unknown): s is string =>
   typeof s === 'string' && s.trim().length > 0 && s.length <= 64
 
-export function sketch_read(meta: unknown): Sketch | null {
-  const given = (meta as { sketch?: Record<string, unknown> } | null)?.sketch
-  const script = script_read({ script: given })
-  if (!script || !given || !short(given.action)) return null
+export function sketch_present(meta: unknown): boolean {
+  assert(sketch_size_max > 0, 'a sketch has a bounded size')
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return false
+  const held = meta as Record<string, unknown>
+  assert(typeof held === 'object', 'meta is an object')
+  return Object.hasOwn(held, 'sketch') && held.sketch !== undefined
+}
 
-  const { action, roles: names, controls = [], writable = [] } = given
-  if (!names || typeof names !== 'object' || Array.isArray(names)) return null
+type RolesCheck =
+  | { readonly ok: true; readonly roles: Map<string, string> }
+  | { readonly ok: false; readonly error: string }
 
+function roles_check(names: unknown): RolesCheck {
+  assert(sketch_size_max >= 1, 'roles have a positive bound')
+  if (!names || typeof names !== 'object' || Array.isArray(names)) {
+    return { ok: false, error: 'meta.sketch.roles must map role names to shape id arrays' }
+  }
   const roles = new Map<string, string>()
   for (const [role, ids] of Object.entries(names)) {
-    if (!short(role) || !Array.isArray(ids) || !ids.length) return null
+    if (!short(role)) {
+      return { ok: false, error: 'meta.sketch.roles keys must be 1 to 64 characters' }
+    }
+    if (!Array.isArray(ids) || !ids.length) {
+      return {
+        ok: false,
+        error: `meta.sketch.roles.${role} must be a non-empty array of shape ids`,
+      }
+    }
     for (const id of ids) {
-      if (typeof id !== 'string' || !/^shape:[\w.-]{1,128}$/.test(id)) return null
-      if (roles.has(id) || roles.size >= sketch_size_max) return null
+      if (typeof id !== 'string' || !shape_id_pattern.test(id)) {
+        return { ok: false, error: `meta.sketch.roles.${role} has invalid shape id` }
+      }
+      if (roles.has(id)) {
+        return { ok: false, error: `meta.sketch.roles.${role} repeats ${id}` }
+      }
+      if (roles.size >= sketch_size_max) {
+        return { ok: false, error: `meta.sketch.roles exceeds ${sketch_size_max} shapes` }
+      }
       roles.set(id, role)
     }
   }
-  if (!roles.size) return null
-  const named = (v: unknown) => short(v) && Object.hasOwn(names, v)
-  if (!Array.isArray(controls) || !Array.isArray(writable)) return null
-  if (!controls.every(named) || !writable.every(named)) return null
-
+  if (!roles.size) return { ok: false, error: 'meta.sketch.roles must name at least one shape' }
   assert(roles.size <= sketch_size_max, 'the sketch has a bounded selection')
-  assert(roles.size > 0, 'there is a drawing')
-  return { action, source: script.source, roles,
-    controls: new Set(controls), writable: new Set(writable) }
+  return { ok: true, roles }
+}
+
+function list_check(
+  field: 'controls' | 'writable',
+  value: unknown,
+  names: object,
+): { ok: true; set: Set<string> } | { ok: false; error: string } {
+  assert(field === 'controls' || field === 'writable', 'list field is known')
+  if (!Array.isArray(value)) {
+    return { ok: false, error: `meta.sketch.${field} must be an array of role names` }
+  }
+  for (const item of value) {
+    if (!short(item) || !Object.hasOwn(names, item)) {
+      const label = typeof item === 'string' ? ` "${item.slice(0, 64)}"` : ''
+      return { ok: false, error: `meta.sketch.${field} names unknown role${label}` }
+    }
+  }
+  const set = new Set(value as string[])
+  assert(set.size <= value.length, 'deduplicated role names are bounded')
+  return { ok: true, set }
+}
+
+export function sketch_check(meta: unknown): SketchCheck {
+  const given = (meta as { sketch?: unknown } | null)?.sketch
+  if (!given || typeof given !== 'object' || Array.isArray(given)) {
+    return { ok: false, error: 'meta.sketch must be an object' }
+  }
+  const record = given as Record<string, unknown>
+  const script = script_read({ script: record })
+  if (!script) {
+    return {
+      ok: false,
+      error: `meta.sketch.source must be a non-empty string up to ${script_source_bytes_max} bytes`,
+    }
+  }
+  if (!short(record.action)) {
+    return { ok: false, error: 'meta.sketch.action must be 1 to 64 characters' }
+  }
+  const roles = roles_check(record.roles)
+  if (!roles.ok) return roles
+  const controls = list_check('controls', record.controls ?? [], record.roles as object)
+  if (!controls.ok) return controls
+  const writable = list_check('writable', record.writable ?? [], record.roles as object)
+  if (!writable.ok) return writable
+
+  assert(roles.roles.size <= sketch_size_max, 'the sketch has a bounded selection')
+  assert(roles.roles.size > 0, 'there is a drawing')
+  return {
+    ok: true,
+    sketch: {
+      action: record.action,
+      source: script.source,
+      roles: roles.roles,
+      controls: controls.set,
+      writable: writable.set,
+    },
+  }
+}
+
+export function sketch_read(meta: unknown): Sketch | null {
+  assert(sketch_size_max > 0, 'sketch read is bounded')
+  const checked = sketch_check(meta)
+  assert(!checked.ok || checked.sketch.roles.size > 0, 'a read sketch has roles')
+  return checked.ok ? checked.sketch : null
+}
+
+// Every shape id named in meta.sketch.roles, for placeholder checking and rewriting.
+export function sketch_role_ids(meta: unknown): string[] {
+  assert(sketch_size_max > 0, 'role extraction is bounded')
+  const checked = sketch_check(meta)
+  const ids = checked.ok ? [...checked.sketch.roles.keys()] : []
+  assert(ids.length <= sketch_size_max, 'extracted role ids are bounded')
+  return ids
 }
 
 // A proposal can move existing objects. No additions, erasures or arbitrary props.
