@@ -7,6 +7,8 @@ import { getPointerInfo, setPointerCapture, type Editor, type TLEventInfo } from
 export function pencil_contact_install(editor: Editor): () => void {
   const container = editor.getContainer()
   const down = (event: PointerEvent) => {
+    if (event.target instanceof HTMLVideoElement) return
+
     if (event.pointerType !== 'pen' || !event.isPrimary || event.button !== 0) return
 
     if (editor.getCurrentToolId() !== 'draw' || editor.wasEventAlreadyHandled(event)) return

@@ -218,6 +218,10 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
   const film_ref = useRef<HTMLVideoElement | null>(null)
   const { blob_url, loading, want_play_ref } = use_video_blob(src, film_ref)
   const effective_src = blob_url ?? src
+  useEffect(() => {
+    const film = film_ref.current
+    if (film !== null) return player_listen(film)
+  }, [effective_src])
 
   // The frame it shows while still is asked for by its time at the end of its address: Safari
   // shows none of a video it has only the length of.
@@ -238,10 +242,11 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
             if (!want_play_ref.current) return
             want_play_ref.current = false
             const film = event.currentTarget
+            film.dataset.played = 'yes'
             try {
               film.currentTime = 0
             } catch {}
-            void film.play().catch(() => {})
+            void film.play().catch(() => player_stop(film))
           }}
           onPlay={() => still_set(false)}
           onPause={() => still_set(true)}
@@ -285,7 +290,51 @@ function video_at(editor: Editor, screen: { x: number; y: number }): HTMLVideoEl
   return film instanceof HTMLVideoElement ? film : null
 }
 
-type Fullscreen = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
+type Fullscreen = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+  webkitExitFullscreen?: () => void
+  webkitDisplayingFullscreen?: boolean
+}
+
+function player_stop(film: HTMLVideoElement) {
+  film.pause()
+  film.controls = false
+}
+
+// Listen for the lifetime of the element, including playback from a fetched blob. WebKit can
+// enter through its own method yet send only the standard event when the person leaves.
+function player_listen(film: Fullscreen) {
+  const events = new AbortController()
+  const options = { signal: events.signal }
+  const stop = () => player_stop(film)
+  const full = () => document.fullscreenElement === film || film.webkitDisplayingFullscreen
+  const left = () => {
+    if (document.fullscreenElement !== film) stop()
+  }
+  const paused = () => {
+    if (!full()) film.controls = false
+  }
+  const ended = () => {
+    if (document.fullscreenElement === film) {
+      void document.exitFullscreen().catch(() => {})
+    } else if (film.webkitDisplayingFullscreen) {
+      film.webkitExitFullscreen?.()
+    } else {
+      stop()
+    }
+  }
+  film.addEventListener('fullscreenchange', left, options)
+  film.addEventListener('webkitendfullscreen', stop, options)
+  film.addEventListener('pause', paused, options)
+  film.addEventListener('ended', ended, options)
+
+  // The canvas captures the pointer and cancels touch defaults if these reach it. Leave
+  // the browser's own controls alone, including Pause, which keeps the player open.
+  const keep = (event: Event) => event.stopPropagation()
+  const names = ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchend', 'click']
+  for (const name of names) film.addEventListener(name, keep, options)
+  return () => events.abort()
+}
 
 // Full screen, as each browser has it: Safari's own player on an iPhone or iPad, the page's
 // full screen elsewhere. A video that is not ready yet plays where it is, with its controls.
@@ -318,28 +367,15 @@ function video_play(film: Fullscreen): void {
   }
 
   film.dataset.played = 'yes'
-  const stopped = () => {
-    film.pause()
-    film.controls = false
-    film.removeEventListener('webkitendfullscreen', stopped)
-    document.removeEventListener('fullscreenchange', left)
-  }
-  const left = () => {
-    if (document.fullscreenElement !== film) stopped()
-  }
-
-  void film.play().catch(() => {})
+  void film.play().catch(() => player_stop(film))
 
   try {
     if (typeof film.webkitEnterFullscreen === 'function') {
-      film.addEventListener('webkitendfullscreen', stopped)
       film.webkitEnterFullscreen()
     } else if (document.fullscreenEnabled) {
-      document.addEventListener('fullscreenchange', left)
-      void film.requestFullscreen().catch(stopped)
+      void film.requestFullscreen().catch(() => player_stop(film))
     }
   } catch {
     // Not ready to go full screen: it plays where it is, and its controls stop it.
-    film.removeEventListener('webkitendfullscreen', stopped)
   }
 }

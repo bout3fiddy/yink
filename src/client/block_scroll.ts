@@ -173,6 +173,8 @@ class BlockScroll {
   }
 
   private down = (event: PointerEvent) => {
+    if (event.target instanceof HTMLVideoElement) return
+
     // Any new contact stops a window that is still gliding, and ends a drag: a second finger
     // makes it the canvas's pinch, and a Pencil makes the first finger a resting hand.
     this.rest()

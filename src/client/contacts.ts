@@ -196,6 +196,9 @@ function window_listen(): () => void {
 
   on('pointerdown', (event) => {
     const { pointerId: id, pointerType: type, isPrimary: primary, button, target } = event
+    // A full-screen player's buttons can lie over the very shape that started the film.
+    if (target instanceof HTMLVideoElement) return
+
     const { clientX: x, clientY: y, timeStamp: at_ms } = event
     feed({ kind: 'down', id, type, primary, button, x, y, at_ms, target })
   })

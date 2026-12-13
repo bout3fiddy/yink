@@ -105,6 +105,8 @@ class FingerBoard {
   }
 
   private down = (event: PointerEvent) => {
+    if (event.target instanceof HTMLVideoElement) return
+
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
 
     // A second finger beside a kept one: the two are the pinch's, and the board stops following.

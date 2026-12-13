@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
 import { canvas_editor } from './canvas_editor'
-import { board_linked, type Cli } from './whiteboard_board'
+import { board_linked, chat_button, sketch_open, type Cli } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -105,6 +105,7 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
 
     if (browserName === 'webkit') {
       await expect.poll(async () => (await film(ipad))[0]?.playing).toBe(true)
+      await player_return(ipad, at)
     }
 
     // The canvas holds a video and its record, and a page may not name another.
@@ -122,6 +123,39 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     expect((held as { type: string }[]).map((shape) => shape.type)).toEqual(['video'])
   })
 })
+
+// WebKit can enter through webkitEnterFullscreen but report leaving only by fullscreenchange.
+// The canvas used to take even the player's own taps and leave the board behind a stuck video.
+async function player_return(ipad: Page, at: { x: number; y: number }) {
+  const video = ipad.locator('video[data-board-video]')
+  const full = () => video.evaluate((v) => document.fullscreenElement === v)
+  const back = async () => {
+    await expect.poll(full).toBe(false)
+    await expect(video).toHaveJSProperty('paused', true)
+    await expect(video).toHaveJSProperty('controls', false)
+    await chat_button(ipad).tap()
+    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
+    await sketch_open(ipad)
+  }
+
+  await expect.poll(full).toBe(true)
+  // A real tap must reach the native controls without the canvas swallowing the click.
+  // Their positions vary by OS, so check the click and drive Pause and Exit by their API.
+  await video.evaluate((v) => {
+    v.addEventListener('click', () => v.setAttribute('data-tapped', 'yes'), { once: true })
+  })
+  await ipad.touchscreen.tap(at.x, at.y)
+  await expect(video).toHaveAttribute('data-tapped', 'yes')
+  await video.evaluate((v: HTMLVideoElement) => v.pause())
+  await ipad.evaluate(() => document.exitFullscreen())
+  await back()
+
+  // Playing to the end returns to the drawing even without an explicit Exit.
+  await ipad.touchscreen.tap(at.x, at.y)
+  await expect.poll(full).toBe(true)
+  await expect(video).toHaveJSProperty('ended', true)
+  await back()
+}
 
 test('a video whose media fetch fails falls back to fetching a blob URL on tap', async ({
   browser,

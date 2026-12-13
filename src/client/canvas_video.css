@@ -14,6 +14,12 @@
   object-fit: contain;
 }
 
+/* The shape normally lets touches through to the drawing. In full screen the browser's
+   player must receive them, including the tap that closes it. */
+.board-video__film:is(:fullscreen, :-webkit-full-screen) {
+  pointer-events: auto;
+}
+
 .board-video__play {
   display: grid;
   position: absolute;
