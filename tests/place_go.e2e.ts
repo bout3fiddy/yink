@@ -7,7 +7,15 @@ import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'
-import { board_linked, chat_button, chat_open, ipad_landscape, ipad_narrow } from './whiteboard_board'
+import {
+  board_linked,
+  chat_button,
+  chat_open,
+  chat_send,
+  ipad_landscape,
+  ipad_narrow,
+  navigation_ms,
+} from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -156,5 +164,42 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     await expect.poll(() => editor.evaluate((editor) => editor.getCurrentPageId())).toBe(first)
     await expect(place(ipad, 'The few lines')).not.toContainText('not on the board now')
     await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
+  })
+})
+
+test('a comment in an answer on Home opens its board at the place', async ({ browser }) => {
+  await board_linked(browser, async ({ root, ipad, bound, origin }) => {
+    const few = path.join(root, 'few.ts')
+    fs.writeFileSync(few, source(4))
+    const far = bound('show', '--file', few, '--x=9000', '--y=7000')
+    expect(far).toMatchObject({ code: 'block_shown' })
+    await chat_send(ipad, 'Where are the few lines?')
+    const [event] = bound('poll').events
+    const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
+    expect(told('--state', 'received')).toBe('success')
+    const answer = `Here.\n\nComments on shapes:\n1. [${far.shape}] The few lines`
+    expect(told('--state', 'updated', '--message', answer)).toBe('success')
+
+    // The canvas was left elsewhere, then the person went Home and opened the answer.
+    const editor = await canvas_editor(ipad)
+    await editor.evaluate((editor) => {
+      editor.setCamera({ x: 0, y: 0, z: 1 }, { immediate: true })
+      editor.createPage({ name: 'Elsewhere' })
+      editor.setCurrentPage(editor.getPages().find((page) => page.name === 'Elsewhere')!.id)
+    })
+    await ipad.goto(`${origin}/draw`)
+    const home = ipad.getByRole('main', { name: 'Home' })
+    const now = home.getByRole('region', { name: 'Now' })
+    await now.getByRole('button', { name: /^Where are the few lines/ }).click({
+      timeout: navigation_ms,
+    })
+    await expect(place(ipad, 'The few lines')).toBeVisible()
+    await ipad.waitForTimeout(700)
+    await ipad.screenshot({ path: test.info().outputPath('pad_sheet.png') })
+    await place(ipad, 'The few lines').click()
+
+    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
+    await ipad.screenshot({ path: test.info().outputPath('pad_from_home.png') })
   })
 })

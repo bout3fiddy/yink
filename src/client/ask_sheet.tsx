@@ -15,6 +15,7 @@ import { BottomSheet } from './bottom_sheet'
 import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
+import { place_carry, PlaceGo, type Go } from './place_go'
 import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
 import { use_features } from './features_data'
@@ -75,6 +76,7 @@ function AskPanel(props: Props) {
 
   const board = list.find((each) => each.id === one.board)
   const at_work = item !== null && item.reply === null && one.state === 'working'
+  const go = board === undefined ? null : go_to_board(props, one.board)
   return (
     <div className="ask-sheet">
       <BottomSheet
@@ -99,25 +101,39 @@ function AskPanel(props: Props) {
           <p className="ask-sheet__question">{item.question.text}</p>
         )}
         {item !== null && at_work && <Work item={item} ask={one} />}
-        {item !== null && at_work && item.draft && (
-          <div className="ask-sheet__answer">
-            <AnswerText text={item.draft} />
-          </div>
-        )}
-        {item?.reply && (
-          <div className="ask-sheet__answer">
-            <WorkDone
-              steps={item.steps ?? no_steps}
-              ended_ms={item.answered_at_ms ?? one.ended_ms ?? one.at_ms}
-              time_of={time_of}
-            />
-            <AnswerText text={item.reply} />
-          </div>
-        )}
+        <PlaceGo.Provider value={go}>
+          {item !== null && at_work && item.draft && (
+            <div className="ask-sheet__answer">
+              <AnswerText text={item.draft} />
+            </div>
+          )}
+          {item?.reply && (
+            <div className="ask-sheet__answer">
+              <WorkDone
+                steps={item.steps ?? no_steps}
+                ended_ms={item.answered_at_ms ?? one.ended_ms ?? one.at_ms}
+                time_of={time_of}
+              />
+              <AnswerText text={item.reply} />
+            </div>
+          )}
+        </PlaceGo.Provider>
         {reply && <Words {...props} ask={one} />}
       </BottomSheet>
     </div>
   )
+}
+
+// A comment in the answer names a place on the board, and there is no canvas here: a press puts
+// the sheet away, opens the board with its chat closed, and the board goes to the place.
+function go_to_board({ onOpen, onChoose }: Props, board: string): Go {
+  return (place) => {
+    onOpen(null)
+    chat_open_keep('draw', false)
+    place_carry(board, place)
+    onChoose(board)
+    return true
+  }
 }
 
 const same = (a: Ask, b: Ask) => a.board === b.board && a.id === b.id

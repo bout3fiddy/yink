@@ -10,7 +10,7 @@ import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
 import { AgentMarksLayer } from './agent_marks_layer'
 import { use_canvas_open } from './canvas_open'
-import { PlaceGo, PlaceWash, use_place_go } from './place_go'
+import { PlaceGo, PlaceWash, use_place_arrive, use_place_go } from './place_go'
 import { use_board_store } from './board_store'
 import { ChatButton, ChatDrawer, chat_drawer_id, use_chat_open } from './chat_drawer'
 import { ChatPane } from './chat_pane'
@@ -69,6 +69,12 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const talk_board = use_talk_board(session, editor, take, chat_open)
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
+  use_place_arrive(
+    session,
+    editor,
+    (arrived) => follow_page_turned(session, arrived),
+    () => notice_show('That is not on the board now'),
+  )
 
   if (board.status === 'loading') return <Notice text="Opening the board" />
   if (board.status === 'error') {
