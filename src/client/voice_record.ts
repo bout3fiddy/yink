@@ -21,6 +21,7 @@ import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
+import { voice_report } from './voice_report'
 
 // Written for the person recording: each says what to do next.
 export class VoiceError extends Error {}
@@ -96,6 +97,7 @@ function microphone_input(
     }
   }
   let disconnect = connect(first)
+  let now = first
   let stopped = false
   const reopen = async () => {
     // Let go first. Otherwise a new track can share the same silent device capture.
@@ -112,6 +114,7 @@ function microphone_input(
       return false
     }
     disconnect = connect(stream)
+    now = stream
     return true
   }
   const stop = () => {
@@ -120,7 +123,7 @@ function microphone_input(
     stream_stop(output.stream)
     void context.close()
   }
-  return { stream: output.stream, reopen, stop }
+  return { stream: output.stream, reopen, stop, now: () => now }
 }
 
 // A track can be live and unmuted yet give only zeroes. Try once per stretch of silence.
@@ -147,6 +150,11 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
   let tried = false
   let opening = false
   let stalled = 0
+  let [reported, reopened] = [false, false]
+  const report = () => {
+    if (!reported) void voice_report(input.now(), context, reopened)
+    reported = true
+  }
   const dead = () => stalled >= limit || (!opening && nought >= limit)
   const timer = window.setInterval(() => {
     if (dead()) press_awaited = true
@@ -157,6 +165,7 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
     if (context.state !== 'running') {
       stalled += 1
       if (stalled === 1) void context.resume()
+      if (stalled === limit) report()
       return
     }
     stalled = 0
@@ -170,12 +179,16 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
     levels.push(Math.sqrt(Math.min(1, peak)))
     nought = peak === 0 ? nought + 1 : 0
     if (peak > 0) tried = false
-    if (nought < limit || tried || document.hidden) return
+    if (nought < limit || reported || document.hidden) return
+
+    // Another microphone gave nothing either, or none opened: the Mac is told what was seen.
+    if (tried) return report()
 
     tried = true
     opening = true
     void input.reopen().then((opened) => {
       opening = false
+      reopened = opened
       if (opened) nought = 0
     })
   }, 1000 / levels_per_second)

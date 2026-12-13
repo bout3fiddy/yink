@@ -112,6 +112,8 @@ import { todos_route } from './http_todos'
 import { path_todos } from '../shared/todos'
 import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
+import { voice_report_route } from './http_voice_report'
+import { voice_report_path } from '../shared/chat_voice'
 import { update_path, update_route } from './http_update'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
@@ -581,6 +583,7 @@ function api_route(
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
+  if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
   if (url.pathname === path_follow) return follow_route(request, url, options.registry)
   if (url.pathname.startsWith(path_multiplayer)) {
     return route_multiplayer(request, url, server, options)

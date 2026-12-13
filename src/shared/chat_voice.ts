@@ -125,3 +125,8 @@ export const voice_ref_valid = (value: unknown, session?: string): value is Voic
     /^[a-f0-9]{64}$/.test(v.sha256)
   )
 }
+
+// Where a page tells the Mac what it saw of a microphone that gave it only silence, and how
+// much it may say (`server/http_voice_report.ts`).
+export const voice_report_path = '/api/voice/report'
+export const voice_report_bytes_max = 4096

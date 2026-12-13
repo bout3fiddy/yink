@@ -128,3 +128,42 @@ test('back on screen, the microphone opens only when pressed', async ({ browser 
     await expect.poll(() => loud.count()).toBeGreaterThan(5)
   })
 })
+
+// A microphone that gives nothing, and another opened in its place that gives nothing either:
+// the page tells the Mac what it saw, and what two other ways of hearing that microphone heard,
+// so a phone that goes silent can say which part went quiet (2026-12-13).
+test('a microphone that stays silent is reported to the Mac', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await ipad.evaluate(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: {
+          enumerateDevices: async () => [],
+          getUserMedia: async () => {
+            const context = new AudioContext()
+            const out = context.createMediaStreamDestination()
+            const tone = context.createOscillator()
+            const gain = context.createGain()
+            gain.gain.value = 0
+            tone.connect(gain).connect(out)
+            tone.start()
+            void context.resume()
+            return out.stream
+          },
+        },
+      })
+    })
+    const sent = ipad.waitForRequest(/\/api\/voice\/report$/, { timeout: 20_000 })
+    await chat_open(ipad)
+    await ipad.getByRole('button', { name: 'Record a voice message' }).click()
+    const request = await sent
+    expect(request.method()).toBe('POST')
+    const report = request.postDataJSON() as Record<string, Record<string, unknown>>
+    expect(report.reopened).toBe(true)
+    expect(report.track).toMatchObject({ state: 'live', muted: false })
+    expect(report.page).toMatchObject({ visible: 'visible', hidden_times: 0 })
+    expect(report.new_context).toMatchObject({ state: 'running', peak: 0 })
+    expect(report.recorder_alone).toBeDefined()
+    expect((await request.response())?.status()).toBe(204)
+    await expect(ipad.getByText(/^The microphone gives no sound/)).toBeVisible()
+  })
+})
