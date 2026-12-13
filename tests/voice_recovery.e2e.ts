@@ -70,3 +70,61 @@ test('a live microphone goes silent and its replacement continues the same messa
     expect(Buffer.from(quiet).indexOf(Buffer.alloc(4000, 1))).toBeGreaterThan(0)
   })
 })
+
+// Back from another app, a phone gives a microphone opened before the person touches the page
+// that is live and silent, and the next ones too until a reload; one opened in a press hears
+// (2026-12-13). Once the page has been hidden the chat keeps none open, and the press opens one.
+test('back on screen, the microphone opens only when pressed', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad }) => {
+    await ipad.evaluate(() => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+      let state: DocumentVisibilityState = 'visible'
+      Object.defineProperty(document, 'visibilityState', { get: () => state })
+      Object.defineProperty(document, 'hidden', { get: () => state === 'hidden' })
+      const opened: MediaStreamTrack[] = []
+      const shown = (to: DocumentVisibilityState) => {
+        state = to
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      Object.assign(window, { opened, shown })
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: {
+          getUserMedia: async () => {
+            const context = new AudioContext()
+            const out = context.createMediaStreamDestination()
+            const tone = context.createOscillator()
+            const gain = context.createGain()
+            gain.gain.value = 0.3
+            tone.connect(gain).connect(out)
+            tone.start()
+            void context.resume()
+            opened.push(out.stream.getAudioTracks()[0]!)
+            return out.stream
+          },
+        },
+      })
+    })
+    type Device = { opened: MediaStreamTrack[]; shown: (to: DocumentVisibilityState) => void }
+    const count = () => ipad.evaluate(() => (window as unknown as Device).opened.length)
+    const show = (to: DocumentVisibilityState) =>
+      ipad.evaluate((to) => (window as unknown as Device).shown(to), to)
+    const record = ipad.getByRole('button', { name: 'Record a voice message' })
+    const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+
+    // A first recording, then the chat keeps a microphone open for the next press.
+    await chat_open(ipad)
+    await record.click()
+    await expect.poll(() => loud.count()).toBeGreaterThan(5)
+    await ipad.getByRole('button', { name: 'Discard recording' }).click()
+    await expect.poll(count).toBe(2)
+
+    // Away and back: nothing is opened until the press, which opens one that hears.
+    await show('hidden')
+    await show('visible')
+    await ipad.waitForTimeout(1000)
+    expect(await count()).toBe(2)
+    await record.click()
+    await expect.poll(count).toBe(3)
+    await expect.poll(() => loud.count()).toBeGreaterThan(5)
+  })
+})

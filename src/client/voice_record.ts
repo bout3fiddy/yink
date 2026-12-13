@@ -147,7 +147,10 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
   let tried = false
   let opening = false
   let stalled = 0
+  const dead = () => stalled >= limit || (!opening && nought >= limit)
   const timer = window.setInterval(() => {
+    if (dead()) press_awaited = true
+
     if (!live()) return
 
     // The recorder now hears this context too. A suspended one cannot measure the mic.
@@ -180,7 +183,6 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
     window.clearInterval(timer)
     input.stop()
   }
-  const dead = () => stalled >= limit || (!opening && nought >= limit)
   return { stream: input.stream, levels, stop, dead }
 }
 
@@ -319,6 +321,23 @@ let primed: { opening: Promise<Held>; timer: number } | null = null
 // is hidden.
 let kept = false
 
+// A phone or tablet back from another app gave a microphone opened before the person pressed
+// that was live and unmuted and silent, and so was every one opened after it until the page
+// was loaded again, when the press that records opened it and it heard (2026-12-13: switching
+// to X and back, each recording was silent, the kept one and its replacement alike). So once
+// the page has been hidden, or a microphone has given no sound, none is opened before a
+// recording asks for its own (`microphone_taken`), in the press that starts it.
+let press_awaited = false
+
+function page_hidden(): void {
+  if (document.visibilityState !== 'hidden') return
+
+  press_awaited = true
+  primed_release()
+}
+
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', page_hidden)
+
 const held_release = ({ stream, session_back }: Held) => {
   stream_stop(stream)
   session_back()
@@ -326,6 +345,8 @@ const held_release = ({ stream, session_back }: Held) => {
 
 export function microphone_prime(): void {
   if (primed !== null || voice_ability() !== 'ready' || !microphone_allowed()) return
+
+  if (press_awaited) return
 
   const opening = microphone_held()
   const mine = { opening, timer: kept ? 0 : window.setTimeout(microphone_unprime, primed_ms_max) }
@@ -349,9 +370,14 @@ function microphone_lifted(): void {
 }
 
 export function microphone_unprime(): void {
+  if (!kept) primed_release()
+}
+
+// Closes the microphone opened for a press that has not taken it, kept for the chat or not.
+function primed_release(): void {
   const let_go = primed
 
-  if (let_go === null || kept) return
+  if (let_go === null) return
 
   primed = null
   window.clearTimeout(let_go.timer)
@@ -380,6 +406,7 @@ const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
 export function microphone_taken(): Promise<Held> {
+  press_awaited = false
   const taken = primed
 
   if (taken === null) return microphone_held()

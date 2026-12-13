@@ -371,7 +371,7 @@ test('discard while a silent microphone is being replaced', async ({ browser }) 
 // as it lands. Where the browser may ask, nothing opens before the first press of each load,
 // though the board has had the microphone on this device: an iPad asks again for a board saved
 // to the Home Screen, and asked as the page opened. Nothing is held while the page is hidden or
-// the chat closed. One the device has muted is let go at the press, and one that never opens
+// the chat closed, nor opened on the page's return before the press. One the device has muted is let go at the press, and one that never opens
 // holds nothing up.
 test('on a touch screen the open chat holds the microphone, so a press records as it lands', async ({
   browser,
@@ -432,24 +432,34 @@ test('on a touch screen the open chat holds the microphone, so a press records a
     await discard()
     await expect.poll(state).toEqual({ live: 1, asked: 5 })
 
-    // Hidden, the page holds nothing; shown again, it asks for one, which never comes. A press
-    // waits for it only so long, asks again, and records.
+    // Hidden, the page holds nothing. Shown again, it opens none before the press: a phone
+    // back from another app gives a silent microphone to a page that asks before a touch
+    // (2026-12-13). The press opens one, and records.
     await shown(false)
     await expect.poll(state).toEqual({ live: 0, asked: 5 })
-    await microphone_slow(ipad, 60_000)
     await shown(true)
-    await expect.poll(state).toEqual({ live: 0, asked: 6 })
+    await ipad.waitForTimeout(300)
+    expect(await state()).toEqual({ live: 0, asked: 5 })
+    await record.click()
+    await expect(row).toHaveAccessibleName('Recording')
+    expect(await state()).toEqual({ live: 1, asked: 6 })
+
+    // The one then held for the next press never comes: the press waits for it only so long,
+    // asks again, and records.
+    await microphone_slow(ipad, 60_000)
+    await discard()
+    await expect.poll(state).toEqual({ live: 0, asked: 7 })
     await microphone_slow(ipad, 1500)
     await record.click()
     await expect(row).toHaveAccessibleName('Starting to record')
     await expect(row).toHaveAccessibleName('Recording', { timeout: 8000 })
-    expect(await state()).toEqual({ live: 1, asked: 7 })
+    expect(await state()).toEqual({ live: 1, asked: 8 })
     await discard()
-    await expect.poll(state).toEqual({ live: 1, asked: 8 })
+    await expect.poll(state).toEqual({ live: 1, asked: 9 })
 
     // Closed, the chat holds none.
     await chat_button(ipad).click()
-    await expect.poll(state).toEqual({ live: 0, asked: 8 })
+    await expect.poll(state).toEqual({ live: 0, asked: 9 })
 
     // After a reload nothing opens before the press, as on the first load.
     await loaded()
