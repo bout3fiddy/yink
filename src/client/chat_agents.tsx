@@ -311,7 +311,7 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
   return (
     <Fold open={open}>
       <div
-        className="chat__sheet"
+        className="chat__sheet chat__start-sheet"
         role="group"
         aria-label={start_title}
         onKeyDown={(event) => {
