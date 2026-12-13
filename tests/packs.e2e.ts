@@ -195,6 +195,8 @@ test('a pack is got, switched on for a board, updated, switched off and removed'
       await shot(ipad, '4-packs-page-phone')
       const row_packs = async () => {
         await page.getByRole('button', { name: 'Home' }).click()
+        const home = ipad.getByRole('main', { name: 'Home' })
+        await home.getByRole('button', { name: 'Boards' }).click()
         const row = ipad.locator('.rail__row').getByRole('link', { name: /Posters/ })
         await row.click({ button: 'right' })
         await ipad.getByRole('menuitem', { name: 'Packs' }).click()

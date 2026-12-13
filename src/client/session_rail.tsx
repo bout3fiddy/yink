@@ -129,9 +129,11 @@ function use_rail_place(screen: Screen, pinned: boolean, open: boolean, empty: b
   return { wide, apart, narrow, docked, mode, shown, over: !stands && !docked }
 }
 
-// A phone with no board yet opens the list over the page, to make the first: nothing else on
-// Home can be done. Closed, it stays so.
-function use_first_board(none: boolean, open_set: (open: boolean) => void) {
+// The list lying over a page is put away when the screen goes elsewhere, as when a sheet it
+// opened leads to Packs. A phone with no board yet opens it over the page, to make the first:
+// nothing else on Home can be done. Closed, it stays so.
+function use_rail_open(screen: Screen, none: boolean, open_set: (open: boolean) => void) {
+  useEffect(() => open_set(false), [screen, open_set])
   useEffect(() => {
     if (none) open_set(true)
   }, [none, open_set])
@@ -147,7 +149,7 @@ export function SessionShell(props: ShellProps) {
   const empty = sessions.list?.length === 0
   const where = use_rail_place(screen, pinned, open, empty)
   const { wide, apart, narrow, docked, mode, shown, over } = where
-  use_first_board(narrow && empty, open_set)
+  use_rail_open(screen, narrow && empty, open_set)
   const strip = use_strip(active, shown, toggle)
   const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold)
   const { close, choose, go, place } = moves
