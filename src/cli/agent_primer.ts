@@ -72,6 +72,8 @@ export function primer(
       'Living sketches (one edit): put meta.sketch on a caption shape (never in its own roles):',
       '{action, source, roles:{Name:[shapeIds<=128]}, controls:[names], writable:[names]}.',
       'roles rewrites shape:new-* from the same edit; whiteboard-edit checks refs & JS syntax.',
+      'gather:{Name:AreaRole}: while it runs, marks drawn inside AreaRole join Name, scene anew',
+      '(drawing extends it live; not with writable).',
       'Events: scene([{role,id,type,x,y,w,h,bounds:{x,y,w,h,cx,cy},rotation,text,paths,links}]),',
       'tap({id,role,x,y}), drag({id,role,phase,x,y}) (parent/page coords; start|move|end|cancel).',
       'Verbs: pose([{id,x,y,rotation,scale,opacity}]) ({id} resets; opacity:0 disables handle),',

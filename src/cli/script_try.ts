@@ -33,9 +33,11 @@ import {
 } from '../shared/board_script'
 import {
   sketch_check,
+  sketch_gathered,
   sketch_moves,
   sketch_present,
   type Sketch,
+  type SketchArea,
 } from '../shared/living_sketch'
 import { shape_is_guest } from '../shared/multiplayer'
 import { native_edit_bytes_max } from '../shared/native_scene'
@@ -235,6 +237,39 @@ export class Drawing {
         transform: { a: 1, b: 0, c: 0, d: 1, e, f }, parent: String(shape.parentId),
       }]
     })
+  }
+
+  // The sketch with the marks it gathers from this drawing, as client/sketch_run.ts gathers
+  // them: finished shapes of the page, outside the sketch, centred inside an area role.
+  sketch_gathered(sketch: Sketch, owner: string): Sketch {
+    if (!sketch.gather.size) return sketch
+    const shapes = [...this.records.values()].filter(
+      (record) => record.typeName === 'shape' && this.shown(record.id, new Set()),
+    )
+    const children = new Map<string, Json[]>()
+    for (const shape of shapes) {
+      children.set(shape.parentId, [...(children.get(shape.parentId) ?? []), shape])
+    }
+    const wanted = new Set(sketch.gather.values())
+    const areas = new Map<string, SketchArea[]>()
+    for (const [id, role] of sketch.roles) {
+      const shape = this.records.get(id)
+      if (!wanted.has(role) || shape?.typeName !== 'shape') continue
+      areas.set(role, [...(areas.get(role) ?? []), this.bounds_of(shape, children)])
+    }
+    const named = (id: string) => id === owner || sketch.roles.has(id)
+    const mark = (shape: Json) =>
+      !['group', 'frame'].includes(String(shape.type)) && shape.isLocked !== true &&
+      shape.props?.isComplete !== false &&
+      !this.lineage(shape.id).some((id) => named(id) || shape_is_guest(this.records.get(id)!))
+    const marks = shapes.filter(mark)
+      .sort((a, b) => String(a.index).localeCompare(String(b.index)))
+      .map((shape) => {
+        const { cx, cy } = this.bounds_of(shape, children)
+        return { id: String(shape.id), cx, cy }
+      })
+    const gathered = sketch_gathered(sketch, areas, marks)
+    return { ...sketch, roles: new Map([...sketch.roles, ...gathered]) }
   }
 
   bounds_of(shape: Json, children: ReadonlyMap<string, Json[]>) {
@@ -1157,7 +1192,7 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
     value: {
       drawing,
       source: program.value.source,
-      sketch: program.value.sketch,
+      sketch: program.value.sketch && drawing.sketch_gathered(program.value.sketch, asked.shape),
       touches: all_touches,
       seconds,
     },

@@ -131,10 +131,13 @@ function Handle(control: Control) {
   )
 }
 
-function actions(owner: Owner, store: BoardScripts, begin: Begin, active: boolean) {
+function actions(
+  owner: Owner, store: BoardScripts, begin: Begin, live: ReadonlyMap<string, string> | null,
+) {
   const { sketch } = owner
+  const active = live !== null
   const controls = active ? sketch.controls : sketch.starts
-  const entries = [...sketch.roles].filter(([, role]) => controls.has(role))
+  const entries = [...(live ?? sketch.roles)].filter(([, role]) => controls.has(role))
   const names = new Map<string, number>()
   return entries.map(([id, role]) => {
     const n = (names.get(role) ?? 0) + 1
@@ -280,6 +283,7 @@ export function SketchLayer({ store, session }: Props) {
   const drawing = useValue('sketch drawing tool', () => finger_holds_tool(editor), [editor])
   const pending = useValue('reviewing', () => !!run?.pending.get(), [run])
   const notice = useValue('stopped', () => !!run?.notice.get(), [run])
+  const live = useValue('sketch roles', () => run?.roles.get() ?? null, [run])
   const decision = useValue(
     'sketch decision',
     () => run && (pending || notice) ? position(editor, run.owner) : null,
@@ -323,7 +327,7 @@ export function SketchLayer({ store, session }: Props) {
       {!drawing && drawings.flatMap((owner) =>
         notice && run?.owner === owner.id
           ? []
-          : actions(owner, store, begin, run?.owner === owner.id))}
+          : actions(owner, store, begin, run?.owner === owner.id ? live : null))}
       {!drawing && drawings.map((owner) => {
         const active = run?.owner === owner.id
         if (active && decision) return null

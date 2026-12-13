@@ -1024,7 +1024,9 @@ It runs as a device runs it, in the same harness, each call checked by the same 
 clock of its own: --seconds of it pass in well under one, and the same files give the same
 calls. It runs ${try_seconds_default} s unless told, and at most ${try_seconds_max}. setTimeout,
 setInterval, performance.now() and Date.now() keep that clock. For a living sketch, only bound
-roles reach scene, board.paths is enabled, and controls accept tap ({id, role, x, y}) and drag.
+roles reach scene, with the marks its gather takes from the drawing as the files leave it (add
+one to the edit file to try a mark drawn mid-run), board.paths is enabled, and controls accept
+tap ({id, role, x, y}) and drag.
 
 --tap runs a single quick tap at 0.1 s (at the shape's center, or @x,y) without a touches file.
 --touches names a JSON list of what the person does, in seconds from the start:

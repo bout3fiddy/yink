@@ -490,3 +490,71 @@ test('first tap reaches a mark with the caption offscreen, empty paper stops', a
     expect(h.read().hashes).toEqual(ready.hashes)
   })
 })
+
+test('a mark drawn inside a gathering area joins the running sketch, takes taps, and leaves', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 1180, height: 820 })
+    const h = host(board)
+    const source = `
+      board.on('scene', (shapes) => {
+        const area = shapes.find((s) => s.role === 'Area')
+        board.label(area.id, shapes.filter((s) => s.role === 'Pegs').length + ' marks')
+      })
+      board.on('tap', ({ id, role }) => { if (role === 'Pegs') board.label(id, 'tapped') })
+    `
+    const made = h.edit(h.read(), {
+      adds: [
+        {
+          id: 'shape:new-area', type: 'geo', x: 100, y: 160,
+          props: { geo: 'rectangle', w: 420, h: 300 }, meta: { fixture: 'area' },
+        },
+        {
+          id: 'shape:new-cap', type: 'text', x: 100, y: 60,
+          props: { text: 'Gather', font: 'sans', size: 'l', autoSize: true },
+          meta: {
+            fixture: 'Script',
+            sketch: {
+              action: 'Play', source, roles: { Area: ['shape:new-area'] },
+              gather: { Pegs: 'Area' }, controls: ['Area', 'Pegs'], starts: ['Area'],
+            },
+          },
+        },
+      ],
+    })
+    expect(made.code, made.message).toBe('edit_written')
+    await fit(ipad, h.read())
+    await flag(board, true)
+    await button(ipad, 'Area').press('Enter')
+    const labels = ipad.locator('.sketch__label')
+    await expect(labels).toHaveText(['0 marks'])
+    await expect(button(ipad, 'Pegs')).toHaveCount(0)
+
+    // Another screen draws one mark inside the area and one beside it, mid-run.
+    const drawn = h.edit(h.read(), {
+      adds: [
+        {
+          id: 'shape:new-peg', type: 'geo', x: 260, y: 280,
+          props: { geo: 'ellipse', w: 60, h: 60 }, meta: { fixture: 'peg' },
+        },
+        {
+          id: 'shape:new-away', type: 'geo', x: 700, y: 280,
+          props: { geo: 'ellipse', w: 60, h: 60 }, meta: { fixture: 'away' },
+        },
+      ],
+    })
+    expect(drawn.code, drawn.message).toBe('edit_written')
+    await expect(labels).toHaveText(['1 marks'])
+    await button(ipad, 'Pegs').press('Enter')
+    await expect(labels).toHaveText(['1 marks', 'tapped'])
+
+    // Erased, the mark leaves the drawing's rules and the sketch keeps running.
+    const scene = h.read()
+    const peg = by_text(scene, 'peg')
+    const erased = h.edit(scene, { deletes: [{ id: peg.id, base_hash: scene.hashes[peg.id] }] })
+    expect(erased.code, erased.message).toBe('edit_written')
+    await expect(labels).toHaveText(['0 marks'])
+    await expect(button(ipad, 'Pegs')).toHaveCount(0)
+    await expect(button(ipad, 'Done')).toHaveCount(1)
+  })
+})

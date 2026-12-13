@@ -388,3 +388,51 @@ test('script-try defaults omitted lists and passes visual bounds for draw stroke
     expect.objectContaining({ kind: 'label', id: 'shape:stroke', text: '260,180,100,100,310,230' }),
   )
 })
+
+test('a gathering sketch sees marks drawn inside its area, as a screen gathers them', async () => {
+  const area = shape('shape:area', 0, {}, { y: 0, props: { geo: 'rectangle', w: 400, h: 300 } })
+  const mark = (id: string, x: number, extra: Json = {}) => ({
+    id, typeName: 'shape', type: 'draw', parentId: 'page:page', index: 'a2', x, y: 150,
+    rotation: 0, isLocked: false, opacity: 1, meta: {},
+    props: {
+      scale: 1, scaleX: 1, scaleY: 1, isComplete: true,
+      segments: [{ type: 'free', points: [{ x: 0, y: 0, z: 0.5 }, { x: 10, y: 0, z: 0.5 }] }],
+    },
+    ...extra,
+  })
+  const scene = file('gather-scene.json', {
+    records: [
+      page, area, mark('shape:inside', 100), mark('shape:outside', 900),
+      mark('shape:unfinished', 120, { props: { ...mark('x', 0).props, isComplete: false } }),
+      mark('shape:held', 140, { isLocked: true }),
+    ],
+  })
+  const cap = {
+    id: 'shape:new-cap', type: 'text', x: 0, y: -80, props: { text: 'Pegs' },
+    meta: {
+      sketch: {
+        action: 'Play', roles: { Frame: ['shape:area'] }, gather: { Pegs: 'Frame' },
+        controls: ['Pegs'],
+        source: `
+          board.on('scene', (shapes) => {
+            for (const s of shapes) if (s.role === 'Pegs') board.label(s.id, 'peg')
+          })
+          board.on('tap', ({ id, role }) => board.pose([{ id, opacity: 0.5 }]))
+        `,
+      },
+    },
+  }
+  // A mark the agent adds in the edit file is a mark drawn while the sketch runs.
+  const drawn = { ...mark('shape:new-drawn', 200), typeName: undefined, index: undefined }
+  const edit = file('gather-edit.json', { base_sequence: 1, adds: [cap, drawn] })
+  const touches = file('gather-touches.json', [{ at: 0.2, tap: 'shape:new-drawn' }])
+  const ran = await cli(
+    '--scene', scene, '--edit', edit, '--shape', 'shape:new-cap', '--touches', touches,
+    '--seconds', '1',
+  )
+  expect(ran.code).toBe(0)
+  const labelled = ran.json.calls.filter((c: Json) => c.kind === 'label').map((c: Json) => c.id)
+  expect(labelled.sort()).toEqual(['shape:inside', 'shape:new-drawn'])
+  expect(ran.json.calls).toContainEqual(expect.objectContaining({ kind: 'pose' }))
+  expect(ran.json.refused ?? []).toEqual([])
+})

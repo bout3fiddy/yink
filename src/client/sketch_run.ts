@@ -10,7 +10,15 @@ import {
   type ShapeChange,
 } from '../shared/board_script'
 import { document_hash } from '../shared/document_hash'
-import { sketch_moves, sketch_path, sketch_reads_max, type Sketch } from '../shared/living_sketch'
+import {
+  sketch_gathered,
+  sketch_moves,
+  sketch_path,
+  sketch_reads_max,
+  type Sketch,
+  type SketchArea,
+  type SketchMark,
+} from '../shared/living_sketch'
 import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardScripts } from './board_scripts'
 import { page_write } from './page_generation'
@@ -24,11 +32,13 @@ const stale = 'The drawing changed. Check it and try again.'
 
 // Keep the full set of records used for the preview. An unrelated stroke changes neither
 // the revision nor the audio clock. A moved parent matters even when its children did not move.
+// Marks drawn inside a gathering area are inputs too, from the moment their stroke is finished.
 export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
   const page = editor.getCurrentPageId()
   const records = new Map<string, TLRecord>()
   const parts: TLShape[] = []
-  for (const id of [owner, ...sketch.roles.keys()]) {
+  const roles = new Map([...sketch.roles, ...gathered(editor, owner, sketch)])
+  for (const id of [owner, ...roles.keys()]) {
     const shape = editor.getShape(id as TLShapeId)
     if (!shape || editor.isShapeHidden(shape) || shape_is_guest(shape)) return null
     if (editor.getAncestorPageId(shape) !== page) return null
@@ -43,10 +53,33 @@ export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
     }
     if (records.size > sketch_reads_max) return null
   }
-  return { parts, revision: document_hash([...records.values()]) }
+  return { parts, roles, revision: document_hash([...records.values()]) }
 }
 
-function scene(editor: Editor, parts: TLShape[], sketch: Sketch) {
+// A mark is a finished shape of the page's own, not a container and not part of the sketch.
+function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, string> {
+  if (!sketch.gather.size) return new Map()
+  const wanted = new Set(sketch.gather.values())
+  const areas = new Map<string, SketchArea[]>()
+  for (const [id, role] of sketch.roles) {
+    const box = wanted.has(role) ? editor.getShapePageBounds(id as TLShapeId) : undefined
+    if (!box) continue
+    areas.set(role, [...(areas.get(role) ?? []), { x: box.x, y: box.y, w: box.w, h: box.h }])
+  }
+  const named = (id: string) => id === owner || sketch.roles.has(id)
+  const marks: SketchMark[] = []
+  for (const shape of editor.getCurrentPageShapesSorted()) {
+    if (named(shape.id) || ['group', 'frame'].includes(shape.type) || shape.isLocked) continue
+    if ('isComplete' in shape.props && shape.props.isComplete === false) continue
+    if (editor.isShapeHidden(shape) || shape_is_guest(shape)) continue
+    if (editor.getShapeAncestors(shape).some((a) => named(a.id) || shape_is_guest(a))) continue
+    const box = editor.getShapePageBounds(shape)
+    if (box) marks.push({ id: shape.id, cx: box.midX, cy: box.midY })
+  }
+  return sketch_gathered(sketch, areas, marks)
+}
+
+function scene(editor: Editor, parts: TLShape[], roles: ReadonlyMap<string, string>) {
   let left = points_max
   return parts.map((shape) => {
     const { id, type, x, y, rotation } = shape
@@ -64,11 +97,11 @@ function scene(editor: Editor, parts: TLShape[], sketch: Sketch) {
       return { points: points.map(({ x, y }) => ({ x, y })), width, closed }
     })
     const links = type === 'arrow' ? editor.getBindingsFromShape(shape, 'arrow')
-      .filter((link) => sketch.roles.has(link.toId))
+      .filter((link) => roles.has(link.toId))
       .map((link) => ({ terminal: link.props.terminal, id: link.toId })) : []
     const text = editor.getShapeUtil(shape).getText(shape)?.slice(0, 2000) ?? ''
     return {
-      role: sketch.roles.get(id), id, type, x, y, w, h, bounds, rotation, text, paths, links,
+      role: roles.get(id), id, type, x, y, w, h, bounds, rotation, text, paths, links,
       transform: { a, b, c, d, e, f }, parent: shape.parentId,
     }
   })
@@ -83,6 +116,8 @@ export class SketchRun {
   readonly notice = atom('sketch notice', '')
   readonly sending = atom('applying sketch', false)
   readonly poses = new Map<string, Pose>()
+  // The named roles and, while it runs, the marks gathered into them.
+  readonly roles = atom<ReadonlyMap<string, string>>('sketch roles', new Map())
   private revision = ''
   private sandbox: Sandbox | null = null
   private timer = 0
@@ -100,9 +135,10 @@ export class SketchRun {
     const inputs = sketch_inputs(this.editor, this.owner, this.sketch)
     if (!inputs) return this.stop('A part is missing. Reconnect the drawing.')
     this.revision = inputs.revision
+    this.roles.set(inputs.roles)
     this.tones.wake()
     try {
-      const detail = scene(this.editor, inputs.parts, this.sketch)
+      const detail = scene(this.editor, inputs.parts, inputs.roles)
       this.sandbox = new Sandbox(this.sketch.source, (request) => this.hear(request), true)
       this.sandbox.tell({ kind: 'event', name: 'scene', detail })
     } catch {
@@ -130,7 +166,8 @@ export class SketchRun {
     if (this.sketch.writable.size) return this.stop(stale)
     try {
       this.revision = inputs.revision
-      const detail = scene(this.editor, inputs.parts, this.sketch)
+      this.roles.set(inputs.roles)
+      const detail = scene(this.editor, inputs.parts, inputs.roles)
       this.sandbox?.tell({ kind: 'event', name: 'scene', detail })
     } catch {
       this.stop('Choose a smaller drawing.')
@@ -160,7 +197,7 @@ export class SketchRun {
     detail: Drag | { id: string; x: number; y: number; initial: boolean },
   ) {
     if (this.pending.get() || this.sending.get()) return
-    const role = this.sketch.roles.get(detail.id)
+    const role = this.roles.get().get(detail.id)
     if (role && this.sketch.controls.has(role)) {
       this.sandbox?.tell({ kind: 'event', name, detail: { ...detail, role } })
     }
@@ -168,7 +205,7 @@ export class SketchRun {
 
   private hear(request: ScriptRequest) {
     if (this.pending.get() || this.sending.get()) return
-    const { roles } = this.sketch
+    const roles = this.roles.get()
     switch (request.kind) {
       case 'paths':
         this.paths.set(request.paths)

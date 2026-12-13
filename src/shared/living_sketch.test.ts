@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import {
   sketch_check,
+  sketch_gathered,
+  sketch_gathers_max,
   sketch_moves,
   sketch_present,
   sketch_read,
@@ -71,4 +73,53 @@ test('sketch_check names the exact failing field and extracts role ids', () => {
     expect(checked.ok).toBe(false)
     if (!checked.ok) expect(checked.error).toContain(want)
   }
+})
+
+test('a gathered role names an area role, may take presses, and never proposes moves', () => {
+  const sketch = read({ gather: { Pegs: 'Table' }, controls: ['Guests', 'Pegs'] })!
+  expect([...sketch.gather]).toEqual([['Pegs', 'Table']])
+  expect(sketch.controls.has('Pegs')).toBe(true)
+  expect(read({ gather: { Guests: 'Table' } })!.gather.get('Guests')).toBe('Table')
+  expect(read({})!.gather.size).toBe(0)
+  const many = Object.fromEntries(
+    Array.from({ length: sketch_gathers_max + 1 }, (_, i) => ['Role' + i, 'Table']),
+  )
+  const cases: [object, string][] = [
+    [{ gather: ['Table'] }, 'meta.sketch.gather must map'],
+    [{ gather: { Pegs: 'Missing' } }, 'meta.sketch.gather.Pegs must name an area role'],
+    [{ gather: { Table: 'Table' } }, 'cannot gather into its own area'],
+    [{ gather: many }, `more than ${sketch_gathers_max}`],
+    [{ gather: { Pegs: 'Table' }, writable: ['Guests'] }, 'cannot be used with writable'],
+    [{ gather: { Pegs: 'Table' }, starts: ['Pegs'], controls: ['Pegs'] }, 'meta.sketch.starts'],
+  ]
+  for (const [extra, want] of cases) {
+    const checked = sketch_check({ sketch: { ...rule, ...extra } })
+    expect(checked.ok).toBe(false)
+    if (!checked.ok) expect(checked.error).toContain(want)
+  }
+})
+
+test('marks centred inside an area join its role in page order, up to the bound', () => {
+  const sketch = read({ gather: { Pegs: 'Table', Crumbs: 'Guests' } })!
+  const areas = new Map([
+    ['Table', [{ x: 0, y: 0, w: 100, h: 100 }]],
+    ['Guests', [{ x: 50, y: 50, w: 100, h: 100 }, { x: 500, y: 500, w: 10, h: 10 }]],
+  ])
+  const marks = [
+    { id: 'shape:in', cx: 10, cy: 90 },
+    { id: 'shape:both', cx: 60, cy: 60 },
+    { id: 'shape:second', cx: 505, cy: 505 },
+    { id: 'shape:out', cx: 200, cy: 200 },
+    { id, cx: 10, cy: 10 },
+    { id: 'shape:in', cx: 10, cy: 90 },
+  ]
+  expect([...sketch_gathered(sketch, areas, marks)]).toEqual([
+    ['shape:in', 'Pegs'], ['shape:both', 'Pegs'], ['shape:second', 'Crumbs'],
+  ])
+  expect(sketch_gathered(read({})!, areas, marks).size).toBe(0)
+  const mark = (i: number) => ({ id: `shape:m${i}`, cx: 1, cy: 1 })
+  const crowd = Array.from({ length: sketch_size_max }, (_, i) => mark(i))
+  const taken = sketch_gathered(sketch, areas, crowd)
+  expect(taken.size).toBe(sketch_size_max - sketch.roles.size)
+  expect(taken.has('shape:m0')).toBe(true)
 })

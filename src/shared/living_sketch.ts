@@ -1,5 +1,7 @@
 // A sketch names roles on existing shapes. No reparenting, and no global meaning for a role.
 // The controls are the subset that take presses. Only writable roles may propose placements.
+// A gathered role also takes, while the sketch runs, every mark whose centre lies inside the
+// shapes of an area role: ink drawn there joins the drawing's rules as it is made.
 import { assert } from './assert'
 import {
   script_edit_read,
@@ -11,6 +13,7 @@ import {
 export const sketch_path = '/api/sketches'
 export const sketch_size_max = 128
 export const sketch_reads_max = 512
+export const sketch_gathers_max = 8
 
 export type Sketch = {
   source: string
@@ -19,6 +22,8 @@ export type Sketch = {
   controls: Set<string>
   starts: Set<string>
   writable: Set<string>
+  // A role name to the area role whose shapes gather marks into it.
+  gather: Map<string, string>
 }
 
 export type SketchCheck =
@@ -95,6 +100,35 @@ function list_check(
   return { ok: true, set }
 }
 
+function gather_check(
+  value: unknown,
+  names: object,
+): { ok: true; gather: Map<string, string> } | { ok: false; error: string } {
+  assert(sketch_gathers_max >= 1, 'a sketch may gather into a few roles')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, error: 'meta.sketch.gather must map role names to area role names' }
+  }
+  const entries = Object.entries(value)
+  if (entries.length > sketch_gathers_max) {
+    return { ok: false, error: `meta.sketch.gather names more than ${sketch_gathers_max} roles` }
+  }
+  const gather = new Map<string, string>()
+  for (const [role, area] of entries) {
+    if (!short(role)) {
+      return { ok: false, error: 'meta.sketch.gather keys must be 1 to 64 characters' }
+    }
+    if (!short(area) || !Object.hasOwn(names, area)) {
+      return { ok: false, error: `meta.sketch.gather.${role} must name an area role in roles` }
+    }
+    if (area === role) {
+      return { ok: false, error: `meta.sketch.gather.${role} cannot gather into its own area` }
+    }
+    gather.set(role, area)
+  }
+  assert(gather.size === entries.length, 'each gathered role is read once')
+  return { ok: true, gather }
+}
+
 export function sketch_check(meta: unknown): SketchCheck {
   const given = (meta as { sketch?: unknown } | null)?.sketch
   if (!given || typeof given !== 'object' || Array.isArray(given)) {
@@ -113,7 +147,11 @@ export function sketch_check(meta: unknown): SketchCheck {
   }
   const roles = roles_check(record.roles)
   if (!roles.ok) return roles
-  const controls = list_check('controls', record.controls ?? [], record.roles as object)
+  const gather = gather_check(record.gather ?? {}, record.roles as object)
+  if (!gather.ok) return gather
+  // A gathered role may take presses: a mark drawn mid-run is a control as the named ones are.
+  const pressable = { ...(record.roles as object), ...Object.fromEntries(gather.gather) }
+  const controls = list_check('controls', record.controls ?? [], pressable)
   if (!controls.ok) return controls
   const starts = record.starts === undefined
     ? controls : list_check('starts', record.starts, record.roles as object)
@@ -125,6 +163,10 @@ export function sketch_check(meta: unknown): SketchCheck {
   }
   const writable = list_check('writable', record.writable ?? [], record.roles as object)
   if (!writable.ok) return writable
+  // Gathered marks change as the person draws; a move must never rest on a stale read.
+  if (gather.gather.size && writable.set.size) {
+    return { ok: false, error: 'meta.sketch.gather cannot be used with writable roles' }
+  }
 
   assert(roles.roles.size <= sketch_size_max, 'the sketch has a bounded selection')
   assert(roles.roles.size > 0, 'there is a drawing')
@@ -137,6 +179,7 @@ export function sketch_check(meta: unknown): SketchCheck {
       controls: controls.set,
       starts: starts.set,
       writable: writable.set,
+      gather: gather.gather,
     },
   }
 }
@@ -155,6 +198,41 @@ export function sketch_role_ids(meta: unknown): string[] {
   const ids = checked.ok ? [...checked.sketch.roles.keys()] : []
   assert(ids.length <= sketch_size_max, 'extracted role ids are bounded')
   return ids
+}
+
+export type SketchMark = { readonly id: string; readonly cx: number; readonly cy: number }
+export type SketchArea = {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+// The marks a running sketch gathers, each to its role: a mark not already in the sketch whose
+// centre lies inside a shape of an area role. Marks come in page order; the first area to hold
+// one takes it, and past the sketch's bound the rest are left out.
+export function sketch_gathered(
+  sketch: Sketch,
+  areas: ReadonlyMap<string, readonly SketchArea[]>,
+  marks: readonly SketchMark[],
+): Map<string, string> {
+  assert(sketch.roles.size <= sketch_size_max, 'the named roles are bounded')
+  const gathered = new Map<string, string>()
+  if (!sketch.gather.size) return gathered
+  const inside = (m: SketchMark, a: SketchArea) =>
+    m.cx >= a.x && m.cx <= a.x + a.w && m.cy >= a.y && m.cy <= a.y + a.h
+  for (const mark of marks) {
+    if (sketch.roles.size + gathered.size >= sketch_size_max) break
+    if (sketch.roles.has(mark.id) || gathered.has(mark.id)) continue
+    for (const [role, area] of sketch.gather) {
+      if ((areas.get(area) ?? []).some((a) => inside(mark, a))) {
+        gathered.set(mark.id, role)
+        break
+      }
+    }
+  }
+  assert(sketch.roles.size + gathered.size <= sketch_size_max, 'gathering keeps the bound')
+  return gathered
 }
 
 // A proposal can move existing objects. No additions, erasures or arbitrary props.
