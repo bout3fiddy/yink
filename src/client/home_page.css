@@ -42,9 +42,15 @@
   white-space: nowrap;
 }
 
+/* On a phone, the button that opens the list of boards stands at the top left, as on a board,
+   a little apart from Home's name. */
+.home__boards {
+  margin-right: 4px;
+}
+
 /* Beside the list of boards, Packs and Settings are rows of the list: the buttons are for a
    narrow screen. */
-.shell:not([data-rail='inline']) .home__settings {
+.shell:not([data-narrow]) .home__settings {
   display: none;
 }
 
@@ -167,14 +173,13 @@
   font: var(--text-label);
 }
 
-/* On a narrow screen Home and the boards are one page: the boards to carry on with pass
-   sideways, and the whole list follows the latest answers. */
-.shell[data-rail='inline'] :is(.home, .settings) {
+/* On a narrow screen the boards to carry on with pass sideways. */
+.shell[data-narrow] :is(.home, .settings) {
   padding-right: calc(env(safe-area-inset-right) + 20px);
   padding-left: calc(env(safe-area-inset-left) + 20px);
 }
 
-.shell[data-rail='inline'] .home__cards {
+.shell[data-narrow] .home__cards {
   grid-auto-columns: 62%;
   grid-auto-flow: column;
   grid-template-columns: none;
@@ -186,34 +191,8 @@
   scrollbar-width: none;
 }
 
-.shell[data-rail='inline'] .home__card {
+.shell[data-narrow] .home__card {
   scroll-snap-align: center;
-}
-
-.shell[data-rail='inline'] .rail {
-  position: static;
-  z-index: auto;
-  width: auto;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  animation: none;
-}
-
-.shell[data-rail='inline'] .rail__header {
-  padding-left: 0;
-}
-
-.shell[data-rail='inline'] .rail__title {
-  font: var(--text-body);
-  font-weight: 600;
-}
-
-.shell[data-rail='inline'] .rail__nav {
-  flex: none;
-  margin: 0 -12px;
-  padding: 0;
-  overflow: visible;
 }
 
 /* Home and Settings, as rows of the list of boards: an icon in the slot, the name on the lane. */

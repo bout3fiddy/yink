@@ -17,7 +17,6 @@ import {
   type RefObject,
 } from 'react'
 import { all_sleeping, BoardAgents, Here } from './agent_presence'
-import { createPortal } from 'react-dom'
 import { assert } from '../shared/assert'
 import {
   board_default_id,
@@ -73,7 +72,7 @@ import {
   path_packs,
   path_settings,
   place_project,
-  RailSlotContext,
+  RailOpenContext,
   type Place as HomePlace,
   type Screen,
 } from './home_place'
@@ -110,34 +109,42 @@ const rail_id = 'board-rail'
 const wide_query = '(min-width: 1200px)'
 
 // Home and Settings are pages of words, not a canvas: the list stands beside them on an iPad
-// held either way, and only a phone has it within the page.
+// held either way. A phone opens it over Home, from a button at Home's top left.
 const roomy_query = '(min-width: 760px)'
+
+// Where the list is: beside the board or page, lying over it, or put away. Home and Settings
+// have no canvas to give way to: the list stands beside them on a wide screen. On a narrow one
+// it lies over Home when Home's button opens it, as over a board.
+function use_rail_place(screen: Screen, pinned: boolean, open: boolean, empty: boolean) {
+  const wide = use_media(wide_query)
+  const roomy = use_media(roomy_query)
+  const apart = screen !== 'board'
+  const narrow = apart && !roomy
+  const docked = apart ? roomy : wide && pinned
+
+  // With no board yet, the list stands open to make the first, but over a page of its own.
+  const stands = empty && !narrow
+  const mode = docked ? 'docked' : open ? 'open' : 'closed'
+  const shown = stands || docked || open
+  return { wide, apart, narrow, docked, mode, shown, over: !stands && !docked }
+}
 
 export function SessionShell(props: ShellProps) {
   const { role, sessions, active, title, project, stand, onStand, screen, children } = props
-  const wide = use_media(wide_query)
-  const roomy = use_media(roomy_query)
   const [pinned, pinned_set] = use_stored_flag(`tldraw-sync.rail.${role}`)
   const [open, open_set] = useState(false)
   const [menu, menu_set] = useState<readonly BoardMenuItem[]>([])
   const [slot, slot_set] = useState<HTMLElement | null>(null)
-  const [within, within_set] = useState<HTMLElement | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-
-  // Home and Settings have no canvas to give way to: the list is part of them. Beside them on
-  // a wide screen, and on a narrow one within Home itself, under what Home says.
-  const apart = screen !== 'board'
-  const docked = apart ? roomy : wide && pinned
-  const inline = apart && !roomy
   const empty = sessions.list?.length === 0
-  const shown = empty || docked || open || inline
+  const where = use_rail_place(screen, pinned, open, empty)
+  const { wide, apart, narrow, docked, mode, shown, over } = where
   const strip = use_strip(active, shown, toggle)
   const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold)
   const { close, choose, go, place } = moves
-  const mode = inline ? 'inline' : docked ? 'docked' : open ? 'open' : 'closed'
   const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
-  const lies_over = !empty && !docked && !inline
+  const opener = narrow ? { toggle, rail: rail_id, open, onOpen: () => open_set(true) } : null
   const rail = presence.mounted && (
     <Rail
       node={presence.ref}
@@ -145,7 +152,7 @@ export function SessionShell(props: ShellProps) {
       {...shared}
       docked={docked}
       wide={wide}
-      inline={inline}
+      over={over}
       menu={menu}
       onMenu={() => {
         if (!docked) open_set(false)
@@ -157,29 +164,29 @@ export function SessionShell(props: ShellProps) {
     />
   )
   return (
-    <div className="shell" data-rail={mode} data-screen={screen}>
+    <div className="shell" data-rail={mode} data-screen={screen} data-narrow={narrow || undefined}>
       <BoardMenuContext.Provider value={menu_set}>
         <TitleSlotContext.Provider value={slot}>
-          <RailSlotContext.Provider value={within_set}>
+          <RailOpenContext.Provider value={opener}>
             <BoardAgents.Provider value={sessions.presence}>
               <Here.Provider value={active ? sessions.presence[active] : undefined}>
                 <div className="shell__board">{children}</div>
               </Here.Provider>
             </BoardAgents.Provider>
-          </RailSlotContext.Provider>
+          </RailOpenContext.Provider>
         </TitleSlotContext.Provider>
       </BoardMenuContext.Provider>
       <HeadRow
-        shown={shown}
+        shown={shown || apart}
         slot={slot_set}
         {...{ role, toggle, title, project, strip }}
         onOpen={() => open_set(true)}
         onPlace={place}
       />
-      {presence.mounted && lies_over && (
+      {presence.mounted && over && (
         <div className="rail-scrim" onPointerDown={close} {...presence.props} />
       )}
-      {inline ? within !== null && rail && createPortal(rail, within) : rail}
+      {rail}
     </div>
   )
 }
@@ -313,9 +320,9 @@ type RailProps = {
   wide: boolean
   screen: Screen
 
-  // Within Home on a narrow screen: a part of the page, with no rows of its own for Home and
-  // Settings, which the page has.
-  inline: boolean
+  // Lying over the board or page, rather than beside it or standing alone: put away by a
+  // press beside it, Escape, or a pull to the left.
+  over: boolean
   menu: readonly BoardMenuItem[]
   onMenu: () => void
   onChoose: (id: string) => void
@@ -326,36 +333,35 @@ type RailProps = {
 
 function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
-  const { screen, inline, onScreen, node: rail } = props
+  const { screen, over, onScreen, node: rail } = props
   const making = use_making(sessions, stand, onChoose)
   const { creating, naming, naming_set, problem, problem_set, create, name_project } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
   const apart = screen !== 'board'
-  use_rail_focus(rail, docked || inline, empty)
-  const away = use_rail_away(rail, !docked && !inline && !empty, props.onClose)
+  use_rail_focus(rail, docked, empty)
+
+  // What the list carries while it leaves, and while it lies over the page to be put away.
+  const carried = { ...props.leaving, ...use_rail_away(rail, over, props.onClose) }
 
   // A board or project held above the list, to go up a level from where it stands.
   const [rising, rising_set] = useState(false)
 
   // The pen has a Home and its Settings; the stage is the Mac's own screen and has neither.
-  const places = role === 'draw' && !inline && !empty
+  const places = role === 'draw' && !empty
 
   return (
-    <aside
-      id={rail_id}
-      ref={rail}
-      className="rail"
-      aria-label="Boards"
-      {...props.leaving}
-      {...away}
-    >
+    <aside id={rail_id} ref={rail} className="rail" aria-label="Boards" {...carried}>
       {empty ? (
-        <RailEmpty creating={creating} onCreate={() => void create(stand)} />
+        <RailEmpty
+          creating={creating}
+          onCreate={() => void create(stand)}
+          onClose={over ? props.onClose : null}
+        />
       ) : (
         <RailHeader
           docked={docked}
           wide={wide && !apart}
-          closes={!apart}
+          closes={!apart || !docked}
           creating={creating}
           projects={sessions.projects}
           stand={stand}
@@ -444,12 +450,24 @@ function PlaceRow({ to, here, waits = false, onGo }: PlaceProps) {
   )
 }
 
-// A list with no board yet: its name, and the press that makes the first.
-function RailEmpty({ creating, onCreate }: { creating: boolean; onCreate: () => void }) {
+type EmptyProps = { creating: boolean; onCreate: () => void; onClose: (() => void) | null }
+
+// A list with no board yet: its name, and the press that makes the first. Opened over a page,
+// it closes as any list over a page does.
+function RailEmpty({ creating, onCreate, onClose }: EmptyProps) {
   return (
     <>
       <header className="rail__header">
         <h2 className="rail__title">Boards</h2>
+        {onClose !== null && (
+          <Button
+            kind="close"
+            className="rail__icon"
+            aria-label="Close the list of boards"
+            title="Close"
+            onClick={onClose}
+          />
+        )}
       </header>
       <Button kind="pill-quiet" className="rail__new" disabled={creating} onClick={onCreate}>
         {icon_plus}

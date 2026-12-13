@@ -2,7 +2,8 @@
 // Home, which shows the boards touched last (what it tracks is home_work.e2e.ts); Settings
 // keeps the person's words to every agent, how each agent asks, and the paired devices; a
 // paired device pairs another from a code it shows, and forgets it again; a board's menu holds
-// the board's own prompt. On a phone Home and the list of boards are one page.
+// the board's own prompt. On a phone Home opens the list of boards from its top left, as a board
+// does: the list once sat at the foot of Home, out of sight, and the person found no way to it.
 //
 // Run: bun run build && npx playwright test tests/home_settings.e2e.ts
 
@@ -183,7 +184,8 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       const link = (await ipad.locator('html').getAttribute('data-copied'))!
       expect(link).toMatch(/\/draw\?device=[0-9a-f]{32}$/)
 
-      // A phone opens the link, is paired, and lands on Home: the boards within the page.
+      // A phone opens the link, is paired, and lands on Home. Its top left opens the list of
+      // boards over Home, as a board's does, and the list closes back to the button.
       const phone_context = await browser.newContext({
         viewport: { width: 393, height: 852 },
         hasTouch: true,
@@ -193,10 +195,23 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await phone.goto(`${origin}${new URL(link).pathname}${new URL(link).search}`)
       const phone_home = phone.getByRole('main', { name: 'Home' })
       await expect(phone_home.getByRole('heading', { name: 'Home' })).toBeVisible()
-      const within = phone_home.getByRole('complementary', { name: 'Boards' })
-      await expect(within.getByRole('link', { name: /Tides/ })).toBeVisible()
-      await expect(within.getByRole('link', { name: 'Settings' })).toHaveCount(0)
+      const boards = phone.getByRole('complementary', { name: 'Boards' })
+      await expect(boards).toHaveCount(0)
+      const open = phone_home.getByRole('button', { name: 'Boards' })
+      const [opens, home_name] = await Promise.all([
+        open.boundingBox(),
+        phone_home.getByRole('heading', { name: 'Home' }).boundingBox(),
+      ])
+      expect(opens!.x + opens!.width).toBeLessThanOrEqual(home_name!.x)
+      expect(opens!.height).toBeGreaterThanOrEqual(44)
       await shot(phone, '5-phone-home')
+      await open.click()
+      await expect(boards.getByRole('link', { name: /Tides/ })).toBeVisible()
+      await expect(boards.getByRole('link', { name: 'Settings' })).toBeVisible()
+      await shot(phone, '5-phone-boards')
+      await boards.getByRole('button', { name: 'Close the list of boards' }).click()
+      await expect(boards).toHaveCount(0)
+      await expect(open).toBeFocused()
       await phone_home.getByRole('button', { name: 'Settings' }).click()
       const phone_settings = phone.getByRole('main', { name: 'Settings' })
       await expect(phone_settings.getByRole('region', { name: 'Devices' })).toContainText('iPhone')
@@ -204,7 +219,9 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
 
       // Pressed on the phone, the Mac updates: the row says what it is doing until the board
       // comes back on the new version.
-      const phone_mac = phone_settings.getByRole('region', { name: 'This computer' })
+      const phone_mac = phone_settings.getByRole('region', {
+        name: 'This computer',
+      })
       await phone_mac.getByRole('button', { name: /^Update to 9\.9\.9/ }).click()
       await expect(phone_mac).toContainText('Updating to 9.9.9')
       await expect(phone_mac).toContainText('Getting it, then restarting the board.')
@@ -239,7 +256,9 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       // The line of those words that says what the board is about is what Home says of it.
       await rail.getByRole('link', { name: 'Home' }).click()
       const about = card.locator('.home__card-about')
-      await expect(about).toHaveText('Tide tables for the coast.', { timeout: navigation_ms })
+      await expect(about).toHaveText('Tide tables for the coast.', {
+        timeout: navigation_ms,
+      })
       await shot(ipad, '8-carry-on')
     })
   } finally {

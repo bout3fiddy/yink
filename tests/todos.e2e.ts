@@ -161,7 +161,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
 
       // Visual + layout check: Home To do at phone size + phone detail sheet.
       await ipad.setViewportSize(phone)
-      await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'inline')
+      await expect(ipad.locator('.shell')).toHaveAttribute('data-narrow')
       await check_shot(ipad, '4-home-todo-phone')
       await ipad.getByRole('button', { name: /Decide on the follow flag/ }).click()
       await expect(detail).toBeVisible()
@@ -179,7 +179,7 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await expect(ipad.getByText('Order birthday cake for Saturday dinner')).toHaveCount(0)
       await check_shot(ipad, '6-project-todo-ipad-wide')
       await ipad.setViewportSize(phone)
-      await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'inline')
+      await expect(ipad.locator('.shell')).toHaveAttribute('data-narrow')
       await check_shot(ipad, '6b-project-todo-phone')
       await ipad.setViewportSize(ipad_landscape)
       await expect(ipad.locator('.shell')).toHaveAttribute('data-rail', 'docked')

@@ -1,8 +1,8 @@
 // Home: where the pen opens, on no board. Now, what is at work and what waits on the person
 // across every board; then the boards touched last, each with what it is about, to carry on
 // with; then each project, its week drawn as squares to scale. Any ask opens to where it stands.
-// Beside the list of boards on a wide screen; on a narrow one the list follows under it, so Home
-// and the boards are one page.
+// Beside the list of boards on a wide screen; on a narrow one the list opens over it from the
+// button at its top left, where a board keeps its own.
 
 import { useContext, useState } from 'react'
 import { assert } from '../shared/assert'
@@ -21,10 +21,10 @@ import {
   use_latest,
   type AgentFinished,
 } from './home_latest'
-import { RailSlotContext, type Place } from './home_place'
+import { RailOpenContext, type Place } from './home_place'
 import { opens } from './home_rows'
 import { NowPart, ProjectsPart } from './home_work'
-import { icon_done, icon_packs, icon_settings } from './icons'
+import { icon_boards, icon_done, icon_packs, icon_settings } from './icons'
 import './home_page.css'
 import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
@@ -100,7 +100,6 @@ function HomeOverview(props: {
 export function HomePage({ sessions, onChoose, onGo }: Props) {
   const latest = use_latest()
   use_follow_reads_tick()
-  const slot = useContext(RailSlotContext)
   const list = sessions.list ?? []
   const boards = latest === null ? [] : carry_on(latest, list)
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list)
@@ -139,7 +138,6 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
             onGo={onGo}
           />
         )}
-        <div className="home__boards" ref={slot} />
       </main>
       <AskSheet
         {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
@@ -163,6 +161,7 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
   const flags = use_features()
   return (
     <header className="home__top">
+      <BoardsOpen />
       <h1 className="home__title">Home</h1>
       {flags?.packs === true && (
         <Button
@@ -186,6 +185,28 @@ function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
         {waits && <span className="update-dot" aria-hidden="true" />}
       </Button>
     </header>
+  )
+}
+
+// The list of boards, on a phone: the button a board has at its top left, at Home's.
+function BoardsOpen() {
+  const opener = useContext(RailOpenContext)
+
+  if (opener === null) return null
+
+  return (
+    <Button
+      kind="disc"
+      ref={opener.toggle}
+      className="home__boards"
+      aria-label="Boards"
+      title="Boards"
+      aria-expanded={opener.open}
+      aria-controls={opener.rail}
+      onClick={opener.onOpen}
+    >
+      {icon_boards}
+    </Button>
   )
 }
 

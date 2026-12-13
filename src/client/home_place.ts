@@ -3,7 +3,7 @@
 // saved icon opens on Home, and the others are told apart by a word in the query, which every
 // way to this Mac carries as it is.
 
-import { createContext } from 'react'
+import { createContext, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 import { project_id_pattern } from '../shared/board_project'
 import { path_draw } from '../shared/constants'
@@ -49,6 +49,12 @@ export function place_path(to: Place, search: string): string {
   return kept === '' ? path_draw : `${path_draw}?${kept}`
 }
 
-// The place within Home where the list of boards goes on a narrow screen: Home gives the
-// element, and the shell puts the list in it.
-export const RailSlotContext = createContext<(element: HTMLElement | null) => void>(() => {})
+// How Home opens the list of boards on a phone, where the list cannot stand beside it: from a
+// button at its top left, where a board has its own. Null where the list stands beside Home.
+export type RailOpener = {
+  toggle: RefObject<HTMLButtonElement>
+  rail: string
+  open: boolean
+  onOpen: () => void
+}
+export const RailOpenContext = createContext<RailOpener | null>(null)
