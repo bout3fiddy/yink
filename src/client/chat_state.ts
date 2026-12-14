@@ -997,10 +997,7 @@ async function composer_aside(
   }
 
   slot_keep(slot, sending)
-  const outcome = await composer_flown(flight, request)
-  const told = aside_told(flight, request, outcome)
-  slot_release(slot)
-  return told
+  return composer_flown(flight, request, (outcome) => aside_told(flight, request, outcome))
 }
 
 function aside_told({ props, slot }: Flight, request: Send, outcome: Outcome): AsideOutcome {
@@ -1024,26 +1021,31 @@ function aside_told({ props, slot }: Flight, request: Send, outcome: Outcome): A
 // One request of a chat in flight at a time. A second tap or key while it flies does nothing.
 // Another chat's message goes on its own.
 async function composer_fly(flight: Flight, request: Send, from_field: boolean) {
-  const outcome = await composer_flown(flight, request)
-  composer_settle(flight, request, outcome, from_field)
-  slot_release(flight.slot)
-  return outcome
+  return composer_flown(flight, request, (outcome) => {
+    composer_settle(flight, request, outcome, from_field)
+    return outcome
+  })
 }
 
-async function composer_flown({ props, slot }: Flight, request: Send): Promise<Outcome> {
+// The chat stays locked until its request has settled. A chat on screen is drawn again as soon
+// as it changes, and the board's own copy of the request, read before its answer came, would
+// otherwise settle it first: on 2026-12-14 that left the sent words in the field.
+async function composer_flown<T>(
+  { props, slot }: Flight,
+  request: Send,
+  settle: (outcome: Outcome) => T,
+): Promise<T> {
   assert(!slot.locked, 'one request of a chat flies at a time')
   slot.locked = true
   slot_set(slot, { busy: true, refusal: null })
-  let outcome: Outcome
 
   try {
-    outcome = await request_fly(props.session, request)
+    return settle(await request_fly(props.session, request))
   } finally {
     slot.locked = false
     slot_set(slot, { busy: false })
+    slot_release(slot)
   }
-
-  return outcome
 }
 
 // `ok: null` means nobody knows whether the Mac has the request: it stays, to be sent again.

@@ -12,7 +12,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
 import { layout_faults } from './layout_faults'
-import { microphone_fake, say } from './microphone_fake'
 import {
   board_linked,
   chat_choose,
@@ -51,8 +50,49 @@ async function answered({ ipad, session, cli, file }: Linked, words: string, bin
   return event.id
 }
 
+// A microphone that hears a steady tone. Its sound is made as the press asks for it: WebKit lets
+// a page's sound play only from a press (as in voice_recovery.e2e.ts).
+async function microphone_tone(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: async () => {
+          const context = new AudioContext()
+          const out = context.createMediaStreamDestination()
+          const tone = context.createOscillator()
+          const gain = context.createGain()
+          gain.gain.value = 0.3
+          tone.connect(gain).connect(out)
+          tone.start()
+          void context.resume()
+          return out.stream
+        },
+      },
+    })
+  })
+}
+
 const to_check = (page: Page) =>
   page.getByRole('region', { name: 'Now' }).locator('.work__column').nth(1)
+
+// The next messages sent go as told: lost on the way, or answered only after the board's chat
+// has given the page its own copy. One route for all of them: a route put in place of a spent
+// one can be dropped, and the message then goes to the computer after all.
+async function sends_steered(page: Page) {
+  const ahead: ('lost' | 'late')[] = []
+  await page.route(/\/api\/whiteboard\/event\/(v2|voice)\?/, async (route) => {
+    const how = ahead.shift()
+
+    if (how === undefined) return route.continue()
+
+    if (how === 'lost') return route.abort('failed')
+
+    const response = await route.fetch()
+    await page.waitForTimeout(1500)
+    return route.fulfill({ response })
+  })
+  return (how: 'lost' | 'late') => void ahead.push(how)
+}
 
 test('a message that never confirms holds no composer with no way out', async ({ browser }) => {
   await board_linked(browser, async (board) => {
@@ -66,9 +106,8 @@ test('a message that never confirms holds no composer with no way out', async ({
     await ipad.reload()
     await chat_open(ipad)
     await chat_choose(ipad, 'Pip')
-    await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), {
-      times: 1,
-    })
+    const next = await sends_steered(ipad)
+    next('lost')
     await field(ipad).fill('For Pip, later')
     await send_button(ipad).click()
     await expect(mine(ipad, 'For Pip, later')).toContainText('Not confirmed')
@@ -76,7 +115,7 @@ test('a message that never confirms holds no composer with no way out', async ({
     // On the phone, the first agent's ask: its composer is free, whatever waits in Pip's.
     await ipad.setViewportSize(phone)
     await ipad.goto(`${origin}/draw`)
-    await microphone_fake(ipad)
+    await microphone_tone(ipad)
     const card = to_check(ipad).getByRole('button', { name: /^Measure the paired board/ })
     await card.click({ timeout: navigation_ms })
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
@@ -90,12 +129,10 @@ test('a message that never confirms holds no composer with no way out', async ({
 
     // A recording sent from the sheet that never confirms stands above the composer, with
     // its ways on, and its cross takes it back.
-    await ipad.route('**/api/whiteboard/event/voice?*', (route) => route.abort('failed'), {
-      times: 1,
-    })
+    next('lost')
     await sheet.getByRole('button', { name: 'Record a voice message' }).click()
-    await say(ipad, true)
-    await ipad.waitForTimeout(800)
+    const heard = sheet.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+    await expect.poll(() => heard.count(), { timeout: navigation_ms }).toBeGreaterThan(5)
     await sheet.getByRole('button', { name: 'Send recording' }).click()
     await expect(waiting).toContainText('Not confirmed', { timeout: navigation_ms })
     await expect(waiting.getByRole('button', { name: 'Send again' })).toBeEnabled()
@@ -112,9 +149,7 @@ test('a message that never confirms holds no composer with no way out', async ({
     await expect(sheet.getByRole('button', { name: 'Record a voice message' })).toBeEnabled()
 
     // Words that never confirm come back to the field when let go.
-    await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), {
-      times: 1,
-    })
+    next('lost')
     await field(ipad).fill('Try the relay')
     await send_button(ipad).click()
     await expect(waiting).toContainText('Try the relay')
@@ -124,9 +159,7 @@ test('a message that never confirms holds no composer with no way out', async ({
     await field_holds(field(ipad), 'Try the relay')
 
     // Sent again, the same message reaches the board once.
-    await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), {
-      times: 1,
-    })
+    next('lost')
     await send_button(ipad).click()
     await expect(waiting).toContainText('Try the relay')
     await waiting.getByRole('button', { name: 'Send again' }).click()
@@ -134,6 +167,16 @@ test('a message that never confirms holds no composer with no way out', async ({
     const sent = () =>
       (bound('poll').events as { text: string }[]).filter((one) => one.text.endsWith('relay'))
     await expect.poll(() => sent().length).toBe(1)
+
+    // An answer that comes after the chat has shown the message: the words leave the field
+    // all the same. On 2026-12-14 the chat's copy settled the message first, and they stayed.
+    next('late')
+    await field(ipad).fill('Thanks, that is all')
+    await send_button(ipad).click()
+    await expect(ipad.getByRole('list', { name: 'Waiting to be sent' })).toContainText('Sending')
+    await field_holds(field(ipad), '')
+    await expect(ipad.getByRole('list', { name: 'Waiting to be sent' })).toHaveCount(0)
+    await expect(ipad.locator('.chat__caption')).toHaveCount(0)
   })
 })
 
