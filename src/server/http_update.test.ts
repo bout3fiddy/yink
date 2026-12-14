@@ -1,9 +1,13 @@
 // What Settings shows of updating, from the record of the last update and the latest release:
 // an update out, one on its way, one done a moment ago, one that failed, or nothing.
 
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { expect, test } from 'bun:test'
 import { version_here } from '../cli/update'
-import { update_answer } from './http_update'
+import { update_answer, update_route } from './http_update'
 
 const now_ms = 1_800_000_000_000
 const minute_ms = 60_000
@@ -47,4 +51,48 @@ test('Settings is told of a newer release, an update under way, done, failed, or
   expect(update_answer(null, '9.9.9', 'Update it with git pull.', now_ms).refused).toBe(
     'Update it with git pull.',
   )
+})
+
+test('GET /api/update?fresh=1 checks right away and keeps last known on error', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-update-'))
+  const file = path.join(dir, 'latest')
+  const before = process.env.TLDRAW_SYNC_RELEASES_URL
+  try {
+    fs.writeFileSync(file, '1.7.0\n')
+    process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(file).href
+
+    const first = (await (
+      await update_route(new Request('http://local/api/update'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(first.latest).toBe('1.7.0')
+
+    // A new release publishes: the cached background check still sees 1.7.0,
+    // while Settings (?fresh=1) sees 1.8.0 right away and updates the cache.
+    fs.writeFileSync(file, '1.8.0\n')
+    const cached = (await (
+      await update_route(new Request('http://local/api/update'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(cached.latest).toBe('1.7.0')
+
+    const fresh = (await (
+      await update_route(new Request('http://local/api/update?fresh=1'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(fresh.latest).toBe('1.8.0')
+
+    const after = (await (
+      await update_route(new Request('http://local/api/update'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(after.latest).toBe('1.8.0')
+
+    // If a fresh check cannot reach GitHub, the last known release is kept.
+    fs.rmSync(file)
+    const offline = (await (
+      await update_route(new Request('http://local/api/update?fresh=1'), true, 'test')
+    ).json()) as { latest: string | null }
+    expect(offline.latest).toBe('1.8.0')
+  } finally {
+    if (before === undefined) delete process.env.TLDRAW_SYNC_RELEASES_URL
+    else process.env.TLDRAW_SYNC_RELEASES_URL = before
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

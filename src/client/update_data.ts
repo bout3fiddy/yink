@@ -33,10 +33,11 @@ function update_parse(value: Partial<Update> | null): Update | null {
   return whole ? ({ from: null, words: null, ...value } as Update) : null
 }
 
-export async function update_read(): Promise<Update | null> {
+export async function update_read(fresh = false): Promise<Update | null> {
   try {
     const signal = AbortSignal.timeout(request_timeout_ms)
-    const response = await fetch(path_update, { cache: 'no-store', signal })
+    const path = fresh ? `${path_update}?fresh=1` : path_update
+    const response = await fetch(path, { cache: 'no-store', signal })
     return response.ok ? update_parse((await response.json()) as Partial<Update>) : null
   } catch {
     return null
@@ -73,7 +74,7 @@ export function use_update() {
 
   useEffect(() => {
     let live = true
-    void update_read().then((read) => {
+    void update_read(true).then((read) => {
       if (live) update_set(read)
     })
     return () => {

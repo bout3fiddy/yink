@@ -19,8 +19,9 @@ import { json_no_store } from './http_sessions'
 
 export const update_path = '/api/update'
 
-// GitHub is asked again a few times a day; a page asks as often as it is opened.
-const latest_fresh_ms = 6 * 60 * 60 * 1000
+// Background checks (Home and the rail) reuse GitHub's answer for half an hour; Settings asks
+// with ?fresh=1 so a new release appears as soon as Settings opens.
+const latest_fresh_ms = 30 * 60 * 1000
 
 // An update the board was told of but never heard end of, ended in no new board.
 const updating_ms_max = 10 * 60 * 1000
@@ -91,7 +92,9 @@ export async function update_route(request: Request, writer: boolean, who: strin
   assert(who.length > 0, 'the asker is named for the log')
 
   if (request.method === 'GET') {
-    if (latest === null) await latest_ask(now_ms)
+    const fresh = new URL(request.url).searchParams.get('fresh') === '1'
+
+    if (fresh || latest === null) await latest_ask(now_ms)
     else if (now_ms - latest.at_ms > latest_fresh_ms) void latest_ask(now_ms)
 
     const answer = update_answer(
