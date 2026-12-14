@@ -286,6 +286,9 @@ function socket_wrap<T>(socket: WebSocket, data: T): ServerSocket<T> {
       socket.send(message, { compress })
       return Buffer.byteLength(message)
     },
+    getBufferedAmount() {
+      return socket.bufferedAmount
+    },
     close(code, reason) {
       if (socket.readyState >= socket.CLOSING) return
 

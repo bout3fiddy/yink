@@ -8,7 +8,10 @@ import { serve_node } from './serve_node'
 export type ServerSocket<T> = {
   readonly data: T
   readonly readyState: number
+  // The bytes sent, 0 when the message was dropped, and on Bun -1 when it waits to go out.
   send(message: string, compress?: boolean): number
+  // The bytes waiting to go out to a peer slow to read them.
+  getBufferedAmount(): number
   close(code?: number, reason?: string): void
 }
 

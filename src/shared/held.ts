@@ -19,23 +19,27 @@ import { whiteboard_path } from './whiteboard'
 
 export const path_held = '/api/held'
 
-// The reads a board may hold, and so the only questions the connection carries. Anything else a
-// page asks goes as any request does.
-export const held_paths: readonly string[] = [
-  path_follow,
-  path_todos,
-  `${whiteboard_path}chat`,
-  `${whiteboard_path}take/now`,
-  `${whiteboard_path}take/view`,
-]
+// The reads a board may hold, and so the only questions the connection carries, each asked in
+// the form that waits for a change: the chat and the takes with `wait=1`, where the person is and
+// the to-dos `since` a version. A read answered at once goes as a plain request: none is asked
+// here only to be answered, again and again, as fast as the board can read.
+const held_waits: ReadonlyMap<string, (query: URLSearchParams) => boolean> = new Map([
+  [path_follow, (query) => (query.get('since') ?? '') !== ''],
+  [path_todos, (query) => (query.get('since') ?? '') !== ''],
+  [`${whiteboard_path}chat`, (query) => query.get('wait') === '1'],
+  [`${whiteboard_path}take/now`, (query) => query.get('wait') === '1'],
+  [`${whiteboard_path}take/view`, (query) => query.get('wait') === '1'],
+])
+export const held_paths: readonly string[] = [...held_waits.keys()]
 
 // Questions one connection holds at once. A page keeps a handful; any over this go as plain
 // requests, and a page that sends more is cut off.
 export const held_asks_max = 16
 export const held_path_chars_max = 2048
 export const held_said_chars_max = held_path_chars_max + 64
-// Above every held read's own bound: a chat is read up to 4 MiB.
-export const held_answer_chars_max = 8 * 1024 * 1024
+// Above every held read's own bound: a chat is read up to 4 MiB. In bytes, as the board reads
+// an answer, and so in characters too.
+export const held_answer_bytes_max = 8 * 1024 * 1024
 export const held_type_chars_max = 256
 
 export type HeldSaid =
@@ -63,7 +67,8 @@ export function held_path_valid(path: string): boolean {
   const at = path.indexOf('?')
   const pathname = at < 0 ? path : path.slice(0, at)
   assert(pathname.length <= held_path_chars_max, 'a path is within its bound')
-  return held_paths.includes(pathname)
+  const waits = held_waits.get(pathname)
+  return waits !== undefined && waits(new URLSearchParams(at < 0 ? '' : path.slice(at + 1)))
 }
 
 // What a page said, or null for anything no page of ours says.
@@ -99,7 +104,7 @@ export function held_heard_read(text: string): HeldHeard | null {
   const body = at < 0 ? '' : text.slice(at + 1)
   assert(line.length + body.length <= text.length, 'the head and body are the message')
 
-  if (line.length > held_said_chars_max) return null
+  if (line.length > held_said_chars_max || body.length > held_answer_bytes_max) return null
 
   const head = json_object(line)
 
@@ -115,18 +120,19 @@ export function held_heard_read(text: string): HeldHeard | null {
   return { head: { answer, status: status as number, type: type as string }, body }
 }
 
+// Checked by its head alone: the body, up to megabytes, is not read again to send it.
 export function held_answer_encode(answer: number, status: number, type: string, body: string) {
+  assert(id_valid(answer) && Number.isInteger(status) && status >= 200 && status <= 599, 'a head')
+  assert(type.length <= held_type_chars_max && body.length <= held_answer_bytes_max, 'in bounds')
   const head = JSON.stringify({ answer, status, type })
-  const text = `${head}\n${body}`
-  assert(held_heard_read(text)?.body === body, 'an answer is read as it was sent')
-  assert(body.length <= held_answer_chars_max, 'an answer fits its bound')
-  return text
+  assert(!head.includes('\n') && head.length <= held_said_chars_max, 'the head is one short line')
+  return `${head}\n${body}`
 }
 
 export const held_pong = '{"pong":true}'
 
 function json_object(text: string): Record<string, unknown> | null {
-  assert(text.length <= held_answer_chars_max, 'only a bounded text is parsed')
+  assert(text.length <= held_said_chars_max, 'only a short line is parsed')
   let value: unknown
 
   try {

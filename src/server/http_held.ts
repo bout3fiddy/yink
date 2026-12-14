@@ -6,7 +6,7 @@
 import type { ServerSocket } from '../runtime/serve'
 import { assert, AssertionError } from '../shared/assert'
 import {
-  held_answer_chars_max,
+  held_answer_bytes_max,
   held_answer_encode,
   held_asks_max,
   held_pong,
@@ -15,7 +15,7 @@ import {
   path_held,
 } from '../shared/held'
 
-type Peer = Pick<ServerSocket<unknown>, 'send' | 'close'>
+type Peer = Pick<ServerSocket<unknown>, 'send' | 'close' | 'getBufferedAmount'>
 
 // The server's answer to a request made here, as it answers one that came by itself.
 export type HeldAnswer = (asked: Request) => Promise<Response>
@@ -32,14 +32,25 @@ const connection_headers = [
   'transfer-encoding',
 ]
 
-// A page that says what no page of ours says is cut off: 1008, against the rules.
+// A page that says what no page of ours says is cut off: 1008, against the rules. One that
+// does not read what it is sent is let go: 1013, try again later, and its page asks again.
 const refused_code = 1008
+const behind_code = 1013
 
 // An answer larger than any held read gives, as a failed request: the page asks again later.
 const unread = { status: 502, type: 'text/plain;charset=utf-8', body: '' } as const
 
-// Answers go deflated from this size, as the board's drawing does (http.ts).
-const compress_from_chars = 16 * 1024
+// Held connections kept at once. A paired device keeps a few, one for each of its windows of the
+// board: one more is let go as it opens, and its page asks as plain requests do. The Mac itself
+// keeps one for each of its many windows and tabs: anything on it may make any request already,
+// so its bound only stops a page gone wrong, and its 32 × 16 questions fit the room they have
+// (http_work.ts) beside the devices'.
+export const held_device_sockets_max = 4
+export const held_local_sockets_max = 32
+
+// The bytes an answer may wait behind to go out: a page that has not read one whole answer's
+// worth is not reading, and is let go before more is put on it.
+export const held_backlog_bytes_max = held_answer_bytes_max
 
 export class HeldPeer {
   private readonly asks = new Map<number, AbortController>()
@@ -47,10 +58,13 @@ export class HeldPeer {
   private readonly base: URL
   private over = false
 
+  // The paired device whose page this is, or null for a page on the Mac itself: forgotten, the
+  // device has this connection closed with its others (http.ts, device_sockets).
   constructor(
     came: Request,
     private readonly answer: HeldAnswer,
     private readonly fatal: (error: AssertionError) => void,
+    readonly device: string | null = null,
   ) {
     this.base = new URL(came.url)
     this.headers = new Headers(came.headers)
@@ -77,14 +91,16 @@ export class HeldPeer {
 
     const said = typeof message === 'string' ? held_said_read(message) : null
 
-    if (said === null) return this.refuse(peer, 'Say only what a page of the board says.')
+    if (said === null) {
+      return this.refuse(peer, refused_code, 'Say only what a page of the board says.')
+    }
 
     if ('ping' in said) return void peer.send(held_pong)
 
     if ('gone' in said) return this.forget(said.gone)
 
     if (this.asks.has(said.ask) || this.asks.size >= held_asks_max) {
-      return this.refuse(peer, 'Ask a question once, and only a few at a time.')
+      return this.refuse(peer, refused_code, 'Ask a question once, and only a few at a time.')
     }
 
     assert(this.asks.size < held_asks_max, 'there is room for this question')
@@ -111,10 +127,11 @@ export class HeldPeer {
     assert(!this.asks.has(id), 'a question given up is not answered')
   }
 
-  private refuse(peer: Peer, reason: string): void {
+  private refuse(peer: Peer, code: number, reason: string): void {
+    assert(code === refused_code || code === behind_code, 'a page is cut off, or let go')
     assert(reason.length > 0 && reason.length <= 123, 'a close reason fits its frame')
     this.close()
-    peer.close(refused_code, reason)
+    peer.close(code, reason)
   }
 
   private async ask(peer: Peer, id: number, path: string): Promise<void> {
@@ -130,7 +147,17 @@ export class HeldPeer {
     if (this.over || this.asks.get(id) !== gone) return
 
     this.asks.delete(id)
-    peer.send(held_answer_encode(id, status, type, body), body.length >= compress_from_chars)
+    const behind = 'The page does not read what it is sent.'
+
+    if (peer.getBufferedAmount() > held_backlog_bytes_max) {
+      return this.refuse(peer, behind_code, behind)
+    }
+
+    // Sent as plain requests' answers are, unpacked: no question costs the board the time to
+    // pack its answer. Dropped, it would never come: the page is let go, and asks again.
+    if (peer.send(held_answer_encode(id, status, type, body)) === 0) {
+      this.refuse(peer, behind_code, behind)
+    }
   }
 }
 
@@ -148,11 +175,37 @@ async function answer_read(answer: HeldAnswer, request: Request) {
 
   const status = response.status
   assert(status >= 200 && status <= 599, 'a held question is answered, never upgraded')
-  const body = await response.text().catch(() => null)
+  const body = await body_read(response)
 
-  if (body === null || body.length > held_answer_chars_max) return unread
+  if (body === null) return unread
 
   // A type longer than any the board gives is left out, and the page reads the body as text.
   const type = response.headers.get('content-type') ?? ''
   return { status, type: type.length <= held_type_chars_max ? type : '', body }
+}
+
+// The answer's body, read no further than its bound: null past it, or unreadable.
+async function body_read(response: Response): Promise<string | null> {
+  assert(!response.bodyUsed, 'an answer is read once')
+  const reader = response.body?.getReader()
+  if (reader === undefined) return ''
+
+  const pieces: Uint8Array[] = []
+  let bytes = 0
+
+  try {
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      bytes += read.value.length
+      if (bytes > held_answer_bytes_max) {
+        void reader.cancel().catch(() => {})
+        return null
+      }
+      pieces.push(read.value)
+    }
+  } catch {
+    return null
+  }
+
+  assert(bytes <= held_answer_bytes_max, 'only an answer within its bound is read whole')
+  return new TextDecoder().decode(Buffer.concat(pieces, bytes))
 }
