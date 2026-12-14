@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://yink.app/media/film/promo.mp4">
-    <img src="site/media/film/loop.webp" width="760" alt="Watch the Yink film: a scribble becomes a theme park with a live track, a friend joins by scanning a code, and a festival stand runs as a live crowd." />
+    <img src="site/media/film/loop.webp" width="760" alt="Watch the Yink film: fireworks over a theme park an agent drew, a cart ride down its track, and ten pretend customers walking through a booking plan." />
   </a>
   <br />
   <sub><a href="https://yink.app/media/film/promo.mp4">▶ Watch the film (with sound)</a></sub>

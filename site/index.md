@@ -29,11 +29,12 @@ Yink is a shared whiteboard, built on the tldraw SDK, between you on a tablet or
 
 ## What the film shows
 
-1. **Sketch Park (living sketch on a tablet):** A scribble of a hill and stick figures becomes a theme park an agent draws on the board. Anything drawn inside its track area joins the ride live: draw a track, tap the cart, and watch it ride into the duck pond.
-2. **Live follow on a phone:** Waiting on the kettle, pick up your phone right where you left off and draw a loop with your thumb.
-3. **Guest multiplayer:** Share a one-time QR code from the board. A friend scans it with no sign-up, knocks at the door, draws a station beside you, and submits an agent ask for fireworks that runs once you approve it.
-4. **Home and to-dos:** Home shows busy agents, completed replies waiting to check, and human follow-ups an agent suggested for you to keep or skip.
-5. **Festival stand (live crowd + lasso):** Turn a floor plan into a live crowd simulation. Drag the visitors slider until the queue spills out the door, circle a corner with the lasso while asking for a second till, and watch the queue clear.
+1. **The pile-up:** Building an app with a handful of agents means five terminals, a dozen tabs and a markdown file for every reply, with one agent's question buried somewhere in there.
+2. **Home and to-dos:** Every project in one place: what each agent is doing, which reply waits for you to check, and follow-ups an agent suggested for you.
+3. **The plan as a drawing (living sketch):** The booking app's screens, drawn in a row. Press Play and ten pretend customers walk through it; half leave at sign-up. Circle sign-up with the pen, ask the agent to move it to the end, and all ten book.
+4. **Guest multiplayer:** Share a one-time QR code from the board. A colleague scans it with no sign-up, knocks, writes "reminder?" beside the plan and asks the agent for a reminder screen, which runs once you approve it.
+5. **Sketch Park (living sketch):** A scribble of a hill becomes a theme park the agent draws. Draw a track and the cart rides it into the duck pond; add a loop and more track; your friend draws a station and asks for fireworks, and the agent ends the ride there.
+6. **How it works:** It runs on your own computer with the agent you already use, with no extra account or subscription; your tablet and phone connect straight to it.
 
 ## More drawings that work
 
