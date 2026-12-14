@@ -14,6 +14,7 @@ import { block_read } from '../shared/board_block'
 import { block_rows_default } from '../shared/block_window'
 import { block_card_box } from './block_reach'
 import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
+import { after_arrival, board_loading } from './board_loading'
 import { camera_fit } from './surface_fit'
 import { in_front, shapes_page } from './page_in_front'
 
@@ -163,16 +164,20 @@ export function use_place_go(
   useLayoutEffect(() => {
     if (waiting === null || chat_open || editor === null) return
 
-    waiting_set(null)
-    place_go(editor, waiting)
+    return after_arrival(editor.store, () => {
+      waiting_set(null)
+      place_go(editor, waiting)
+    })
   }, [waiting, chat_open, editor])
   return useCallback(
     (place) => {
-      if (editor === null || !place_reachable(editor, place)) return false
+      if (editor === null) return false
+      const ready = board_loading(editor.store)?.whole.get() !== false
+      if (ready && !place_reachable(editor, place)) return false
 
       before?.()
 
-      if (!canvas_covered(editor)) return place_go(editor, place)
+      if (!canvas_covered(editor) && ready) return place_go(editor, place)
 
       waiting_set(place)
       chat_close()

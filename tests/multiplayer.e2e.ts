@@ -143,6 +143,10 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
     // landing page's cast to tap.
     const guest_ctx = await browser.newContext({ viewport: phone })
     const guest = await guest_ctx.newPage()
+    // A guest has no page picker. Its editable page is the editor default, not the owner's.
+    const guest_sync = guest.waitForEvent('websocket', (socket) =>
+      new URL(socket.url()).pathname === '/sync',
+    )
     try {
       await guest.goto(guest_url)
       await expect(guest.getByText('Maya invites you to')).toBeVisible()
@@ -175,6 +179,7 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
 
       // Guest lands on the stripped Guest board, a guest by its bar.
       await expect(guest.locator('.mp-guest-bar__badge')).toHaveText('Guest')
+      expect(new URL((await guest_sync).url()).searchParams.has('front')).toBe(false)
       await fits_page(guest)
 
       // Guest says something to the people; no agent hears it.
@@ -230,6 +235,7 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
       await ending.getByRole('button', { name: 'Cancel' }).click()
       await expect(ending).toHaveCount(0)
       await expect(guest.locator('.mp-guest-bar__badge')).toHaveText('Guest')
+      expect(new URL((await guest_sync).url()).searchParams.has('front')).toBe(false)
       await end_room.click()
       await ending.getByRole('button', { name: 'End the room' }).click()
       await expect(guest.getByRole('heading', { name: 'The room has closed' })).toBeVisible()

@@ -117,8 +117,20 @@ function use_assets(session: string): TLAssetStore {
   )
 }
 
+// A guest has no page picker. Only the owner's draw screen restores a saved page.
+function first_address(address: URL, screen: Role | 'guest', session: string) {
+  const first = new URL(address)
+  first.searchParams.set('parts', '1')
+  if (screen === 'draw') {
+    const kept = kept_page(() => window.localStorage, session)
+    first.searchParams.set('front', kept && page_id_pattern.test(kept) ? kept : 'newest')
+  }
+  return first
+}
+
 // One board session's room. The sync library adds its own `sessionId` for this connection.
-export function use_board_store(role: Role, session: string) {
+export function use_board_store(screen: Role | 'guest', session: string) {
+  const role = screen === 'guest' ? 'draw' : screen
   const uri = useMemo(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
     const url = new URL(path_sync, `${protocol}://${window.location.host}`)
@@ -154,10 +166,7 @@ export function use_board_store(role: Role, session: string) {
       }
 
       // Only an empty page asks for the drawing in parts: its first connection.
-      const first = new URL(address)
-      first.searchParams.set('parts', '1')
-      const kept = kept_page(() => window.localStorage, session)
-      first.searchParams.set('front', kept && page_id_pattern.test(kept) ? kept : 'newest')
+      const first = first_address(address, screen, session)
       let asked = false
       const plain = new ClientWebSocketAdapter(async () => {
         const href = asked ? address.href : first.href
@@ -170,7 +179,7 @@ export function use_board_store(role: Role, session: string) {
       loading.finish = () => staged.finish()
       return staged
     }
-  }, [uri, role, loading, session])
+  }, [uri, role, loading, session, screen])
   // The board speaks to a stage over this connection only to ask it to render something.
   const heard = useMemo(
     () => (data: unknown) => (role === 'stage' ? render_heard(session, data) : undefined),

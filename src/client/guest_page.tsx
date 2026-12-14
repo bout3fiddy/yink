@@ -244,7 +244,7 @@ type GuestBoardProps = {
 }
 
 export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProps) {
-  const board = use_board_store('draw', guest.board)
+  const board = use_board_store('guest', guest.board)
   const mp = use_board_multiplayer(guest.board, true)
   const [editor, set_editor] = useState<Editor | null>(null)
   const { features, scripts } = use_guest_sketches(guest.board)

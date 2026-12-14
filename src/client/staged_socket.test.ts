@@ -22,6 +22,7 @@ import {
   type TLShapeId,
   type TLStore,
 } from 'tldraw'
+import { after_arrival, loadings } from './board_loading'
 import { index_key } from '../server/canvas_records'
 import { ClientSocket } from '../simulation/simulated_client'
 import { Prng } from '../simulation/prng'
@@ -542,4 +543,29 @@ for (const pages of [false, true]) {
       expect(world.page_documents()).toEqual(world.documents())
     })
   }
+}
+
+// A page header and its stack ends can arrive before its middle. Every entry to another
+// page (a remote turn, chat target or camera fit) must see a complete store.
+
+for (const leave of [true, false]) {
+  test('opening turn ' + (leave ? 'is cancelled' : 'waits for the store'), async () => {
+    const world = opened(true)
+    const page = world.page
+    loadings.set(page.store, {
+      whole: page.whole,
+      front: () => page.staged.front,
+      finish: () => page.staged.finish(),
+    })
+    const visits: boolean[] = []
+    const cancel = after_arrival(page.store, () => visits.push(page.whole.get()))
+    expect(visits).toEqual([])
+    if (leave) cancel()
+    world.settle()
+    world.finish()
+    await Promise.resolve()
+    expect(visits).toEqual(leave ? [] : [true])
+    cancel()
+    expect(world.page_documents()).toEqual(world.documents())
+  })
 }

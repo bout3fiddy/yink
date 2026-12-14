@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'react'
 import type { Atom, Editor, TLPageId } from 'tldraw'
 import { follow_page_turned } from './follow_bindings'
+import { after_arrival } from './board_loading'
 import { after_paint } from './after_paint'
 import { drawing_fit } from './tool_strip'
 
@@ -19,7 +20,7 @@ export function use_canvas_open(
 
     // On a phone the sheet's resize observer adjusts the camera as the chat closes.
     // Let it finish before turning the page so it cannot interrupt the fit.
-    return after_paint(() => {
+    const show = () => {
       set_pending(null)
       const page = pending.page as TLPageId | undefined
       if (page && editor.getPage(page)) {
@@ -30,7 +31,13 @@ export function use_canvas_open(
         }
       }
       drawing_fit(editor)
-    })
+    }
+    let cancel = () => {}
+    const stop = after_arrival(editor.store, () => (cancel = after_paint(show)))
+    return () => {
+      stop()
+      cancel()
+    }
   }, [pending, chat_open, editor, following, session])
 
   return (page?: string) => {

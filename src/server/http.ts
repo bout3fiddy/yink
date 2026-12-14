@@ -1168,7 +1168,7 @@ function sync_upgrade(
   const parts = role === 'draw' && url.searchParams.get('parts') === '1'
   const gzip = url.searchParams.get(sync_gzip_param) === '1'
   const stamp = guest === null ? null : { id: guest.id, name: guest.name }
-  const front = url.searchParams.get('front')
+  const front = guest === null ? url.searchParams.get('front') : null
   const data: DrawingData = {
     session_id, role, board, parts, gzip, device, guest: stamp,
     ...(parts && front && front.length <= 133 && { front }),

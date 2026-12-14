@@ -7,6 +7,7 @@ import { member_label_valid } from '../shared/board_member'
 import type { Role } from '../shared/constants'
 import { follow_place_name_valid, type FollowPlace } from '../shared/follow_state'
 import { page_id_pattern } from '../shared/take'
+import { after_arrival } from './board_loading'
 import { page_key } from './board_pages'
 import { chat_open_keep, chat_open_stored } from './chat_drawer'
 import {
@@ -158,15 +159,24 @@ export function use_follow_sync(
 export function use_follow_page(session: string, editor: Editor | null): void {
   useEffect(() => {
     if (editor === null) return
+    let cancel = () => {}
     const turn = (place: FollowPlace) => {
+      cancel()
       if (place.board !== session || place.page === null) return
       const target = place.page as TLPageId
-      if (editor.getPage(target) && editor.getCurrentPageId() !== target) {
-        editor.setCurrentPage(target)
-      }
+      if (editor.getCurrentPageId() === target) return
+      cancel = after_arrival(editor.store, () => {
+        if (editor.getPage(target) && editor.getCurrentPageId() !== target) {
+          editor.setCurrentPage(target)
+        }
+      })
     }
     const latest = follow_hub.latest()
     if (follow_hub.active() && latest !== null && latest.place.seq > 0) turn(latest.place)
-    return follow_hub.on_place(turn)
+    const stop = follow_hub.on_place(turn)
+    return () => {
+      cancel()
+      stop()
+    }
   }, [session, editor])
 }
