@@ -27,7 +27,9 @@ const source = (count: number) =>
 
 const place = (page: Page, words: string) =>
   page.getByRole('button', { name: `Show on the canvas: ${words}`, exact: true })
-const windowed = (page: Page) => page.locator('.board-block__window')
+// The block on the canvas, not its copy in a picture tldraw is drawing of the page, as a page's
+// thumbnail is: that copy stays in the page a moment after the picture is taken.
+const windowed = (page: Page) => page.locator('.board-block__window:not(.tldraw-svg-export *)')
 
 // How much of a shape the screen shows, from 0 to 1, and the camera it is seen through.
 async function seen(page: Page, id: string) {

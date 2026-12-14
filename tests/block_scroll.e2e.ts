@@ -21,10 +21,12 @@ async function held(origin: string, session: string): Promise<Held[]> {
   return (await fetch(`${origin}/api/drawing.json?session=${session}`)).json()
 }
 
-const title = (page: Page) => page.locator('.board-block__window').locator('..').locator(
-  '.board-block__title',
-)
-const shown = (page: Page) => page.locator('.board-block__window')
+// The canvas's blocks, not their copies in a picture tldraw is drawing of the page, as the
+// stage's image is: a copy stays in the page while the picture is drawn and a moment after.
+const canvas_only = ':not(.tldraw-svg-export *)'
+const blocks = (page: Page) => page.locator('.board-block' + canvas_only)
+const shown = (page: Page) => page.locator('.board-block__window' + canvas_only)
+const title = (page: Page) => shown(page).locator('..').locator('.board-block__title')
 
 // One finger, or two a hand's width apart, down at `from` and dragged by `by` in steps.
 async function finger_drag(page: Page, from: Point, by: Point, fingers = 1) {
@@ -144,7 +146,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     expect(block).toMatchObject({ code: 'block_shown', first: 1, last: 60, rows: 24 })
 
     for (const page of [ipad, stage]) {
-      await expect(page.locator('.board-block')).toHaveCount(2)
+      await expect(blocks(page)).toHaveCount(2)
       await expect(shown(page)).toHaveCount(1)
       await settled(page)
       await expect(title(page)).toHaveText('long.ts, lines 1–24 of 60')
@@ -169,7 +171,7 @@ test('a long block is seen through a window that a finger and the wheel scroll',
       await expect(page.locator('.board-block__stock')).toHaveCount(1)
 
       // A block that fits is as it always was: all its lines, and the canvas's own beneath.
-      const whole = page.locator('.board-block').filter({ hasText: 'few.ts, lines 1–4' })
+      const whole = blocks(page).filter({ hasText: 'few.ts, lines 1–4' })
       await expect(whole.locator('.board-block__window')).toHaveCount(0)
       await expect(whole.locator('.board-block__paint > p')).toHaveCount(4)
       await expect(whole.locator('.board-block__numbers')).toHaveText('1\n2\n3\n4')
