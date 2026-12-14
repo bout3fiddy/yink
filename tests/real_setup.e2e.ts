@@ -79,16 +79,30 @@ async function visit(phone: Page, desktop: Page[], board: Board) {
   await strip_open(phone)
   await phone.getByRole('button', { name: 'Boards', exact: true }).tap()
   await phone.evaluate(visit_probe, { shape, stage: false, session: board.id })
-  await phone.locator(`.rail__link[href="/s/${board.id}/draw"]`).tap()
   // Move on as soon as the drawing arrives. The previous board's watches would
   // otherwise finish before the next switch, hiding a leak.
-  await Promise.all([
-    phone.waitForFunction(
-      () => window.boardLatency.visit?.ready_ms !== undefined, undefined, { timeout: 10_000 },
-    ),
-    ...desktop.map((page) => expect(page.locator(shape)).toBeInViewport()),
+  await phone.locator(`.rail__link[href="/s/${board.id}/draw"]`).tap()
+  const following = desktop.map(async (page) => {
+    const visible = await page.waitForFunction((selector) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect()
+      if (!box || !box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) return
+      if (box.left < innerWidth && box.right > 0) return performance.timeOrigin + performance.now()
+    }, shape, { timeout: 10_000 })
+    await expect(page.locator(shape)).toBeInViewport()
+    return visible.jsonValue()
+  })
+  const [shown, { sample, tap }] = await Promise.all([
+    Promise.all(following),
+    phone.waitForFunction(() => {
+      const sample = window.boardLatency.visit!
+      if (sample?.ready_ms === undefined) return
+      return { sample, tap: performance.timeOrigin + sample.start }
+    }, undefined, { timeout: 10_000 }).then(async (value) => (await value.jsonValue())!),
   ])
-  const sample = await phone.evaluate(() => window.boardLatency.visit!)
+  const delays = shown.map((time) => Math.round(time! - tap))
+  console.log('Follow', board.name, 'stage and board ms', delays)
+  expect(Math.min(...delays)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(...delays)).toBeLessThan(2000)
   expect(sample.message_ms).toBeDefined()
   expect(sample.live_bytes).toBeGreaterThan(0)
   if (board.name === 'archive') {
