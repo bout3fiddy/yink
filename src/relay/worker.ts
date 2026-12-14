@@ -122,13 +122,18 @@ export class Door {
     })
   }
 
+  // getWebSockets also returns sockets waiting for the peer to acknowledge close().
+  // They cannot send, and a replaced Mac must no longer speak for this connection.
+  private open_sockets(tag?: string): WebSocket[] {
+    return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === WebSocket.OPEN)
+  }
+
   private core_make(origin: string): HandshakeCore {
     if (this.core !== null) return this.core
     const core = new HandshakeCore(origin)
-    const macs = this.ctx.getWebSockets('mac')
+    const macs = this.open_sockets('mac')
     const said = app_said(macs.map((ws) => ws.deserializeAttachment()))
-    const live = this.ctx
-      .getWebSockets()
+    const live = this.open_sockets()
       .filter((ws) => !this.ctx.getTags(ws).includes('mac'))
       .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
       .filter((id): id is number => typeof id === 'number')
@@ -202,7 +207,7 @@ export class Door {
   }
 
   private mac_came(core: HandshakeCore): Response {
-    for (const old of this.ctx.getWebSockets('mac')) old.close(1012, 'Another connection came.')
+    for (const old of this.open_sockets('mac')) old.close(1012, 'Another connection came.')
     const [outside, inside] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(inside!, ['mac'])
     this.act(core.mac_open())
@@ -262,6 +267,7 @@ export class Door {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const core = await this.core_ready()
+    if (ws.readyState !== WebSocket.OPEN) return
     if (core === null) return ws.close(1011, 'The handshake server lost its place.')
 
     if (this.ctx.getTags(ws).includes('mac')) {
@@ -281,7 +287,7 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       // Only the Mac's current connection ending ends its streams; a replaced one says nothing.
-      if (this.ctx.getWebSockets('mac').some((other) => other !== ws)) return
+      if (this.open_sockets('mac').some((other) => other !== ws)) return
       return this.act(core.mac_closed())
     }
 
@@ -306,12 +312,15 @@ export class Door {
   private one(a: HandshakeAction): void {
     const core = this.core!
     switch (a.kind) {
-      case 'mac':
-        for (const ws of this.ctx.getWebSockets('mac')) ws.send(a.bytes)
+      case 'mac': {
+        const [mac] = this.open_sockets('mac')
+        if (mac === undefined) return this.act(core.mac_closed())
+        mac.send(a.bytes)
         return
+      }
       case 'drop_mac':
         console.warn(`handshake: the Mac broke a rule: ${a.reason}`)
-        for (const ws of this.ctx.getWebSockets('mac')) ws.close(1008, a.reason.slice(0, 60))
+        for (const ws of this.open_sockets('mac')) ws.close(1008, a.reason.slice(0, 60))
         return
       case 'app_keep':
         return this.app_keep(a.app)
@@ -361,18 +370,18 @@ export class Door {
         this.opening.get(a.id)?.(a.protocol)
         return
       case 'live':
-        for (const ws of this.ctx.getWebSockets(`v:${a.id}`)) ws.send(a.data)
+        for (const ws of this.open_sockets(`v:${a.id}`)) ws.send(a.data)
         return
       case 'shut':
         this.opening.get(a.id)?.(undefined)
-        for (const ws of this.ctx.getWebSockets(`v:${a.id}`)) close_safely(ws, a.code, a.reason)
+        for (const ws of this.open_sockets(`v:${a.id}`)) close_safely(ws, a.code, a.reason)
         return
     }
   }
 
   // Kept with the Mac's connection, so a handshake server woken from sleep knows the build it runs.
   private app_keep(app: App): void {
-    for (const ws of this.ctx.getWebSockets('mac')) {
+    for (const ws of this.open_sockets('mac')) {
       try {
         ws.serializeAttachment(app)
       } catch {
