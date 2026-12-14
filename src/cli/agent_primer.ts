@@ -29,16 +29,17 @@ export const sketch_example =
 // The commands of the work itself, by what they do: joining, listening and acknowledging are
 // the host's.
 const commands = [
-  ['find where words are (without --find: every page’s regions, as now)', 'map'],
-  ['read one area’s records and hashes, into a file it names', 'scene_area'],
-  ['read the whole scene, into a file it names', 'scene'],
+  ['find words (omit --find for all regions)', 'map'],
+  ['read one area with hashes', 'scene_area'],
+  ['read the whole scene', 'scene'],
   ['apply one edit', 'edit'],
   ['see what you drew (or --area=<x,y,w,h> --page <page:id>)', 'render'],
   ['mark the shapes you are working on', 'working_at'],
   ['save a picture the request carries', 'crop'],
   ['save a recording', 'voice'],
   ['save a video', 'video'],
-  ['show a file on the canvas', 'show'],
+  ['show lines of text', 'show'],
+  ['share PDF, PNG, MP4 or MOV for download (add returned shape via edit)', 'picture'],
   ['say something unasked', 'say'],
   ['ask another agent of the board', 'ask'],
 ] as const
@@ -99,9 +100,7 @@ export function primer(
   const kept = capabilities.filter((capability) => capabilities_kept.includes(capability.name))
   assert(kept.length === capabilities_kept.length, 'every capability named is in the directives')
   const text = [
-    'How to work on the board, from Yink itself: enough to read it, draw, see what you',
-    'drew and answer, so read no help for those. For a script, view controls, a take, or a',
-    'refusal you cannot read, see `yink <command> --help`.',
+    'Yink board commands. Use --help only for scripts, view controls, takes or unclear errors.',
     '',
     `Your binding is ${binding_file}: put it for ${binding_word} in the commands.`,
     'Commands (substitute whole arguments; run them without a shell):',

@@ -243,3 +243,8 @@ export function contacts_listen(listener: ContactsListener): () => void {
     state = contacts_none
   }
 }
+
+// A hold timer must check the latest contact, including any intervening move or pinch.
+export function contact_still(serial: number): boolean {
+  return state.live.some((one) => one.serial === serial && one.alone && !one.moved)
+}

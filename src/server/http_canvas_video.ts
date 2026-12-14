@@ -3,6 +3,7 @@
 // a browser asks for a video it plays. Safari plays nothing it cannot ask for in parts. The
 // name is the hash of the bytes, so a part fetched never changes and may be kept.
 
+import { path_pdf, pdf_hash } from '../shared/artifact'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { canvas_video_asset_id } from '../shared/canvas_video'
@@ -67,7 +68,9 @@ export async function canvas_video_get_route(
     return json_error(400, 'invalid_request', 'Name the board and the video.')
   }
 
-  const video = board.video_shown(hash)
+  const pdf = url.pathname === path_pdf
+  const shown = pdf && board.shapes().some((shape) => pdf_hash(shape) === hash)
+  const video = pdf ? (shown ? board.videos.pdf(hash) : null) : board.video_shown(hash)
   const blob = video === null ? null : await board.videos.blob(video)
 
   if (video === null || blob === null) {
@@ -77,6 +80,7 @@ export async function canvas_video_get_route(
   assert(blob.size === video.bytes, 'the video served is the one kept')
   const part = byte_range(request.headers.get('range'), video.bytes)
   const headers: Record<string, string> = {
+    ...(pdf ? { 'content-disposition': 'attachment' } : {}),
     'content-type': video.type,
     'accept-ranges': 'bytes',
     'cache-control': 'private, max-age=31536000, immutable',

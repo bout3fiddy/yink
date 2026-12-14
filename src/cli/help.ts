@@ -354,7 +354,7 @@ Linked whiteboards (one board per host binding):
   whiteboard-scene       Read the full scene, or a page region, with record hashes
   whiteboard-map         List page regions, or search shapes by text
   whiteboard-edit        Apply one atomic, undoable edit to the board
-  whiteboard-picture     Upload a PNG or video asset to place on the canvas
+  whiteboard-picture     Upload a PNG, PDF or video to place on the canvas
   whiteboard-show        Place a file or line range on the canvas as a code block
   whiteboard-render      Render shapes or an area to a PNG with bounding boxes
   script-try             Test a board script locally before adding it to a board
@@ -945,10 +945,11 @@ dashed curve few points, far apart, with "spline": "cubic" to round it.
 If request_id is omitted the file bytes identify the request. Retrying the same edit does not
 apply it twice. JSON reports edit_written, edit_replayed or edit_unchanged. On conflict read
 the scene again before editing; do not blindly retry stale record hashes.`,
-  'whiteboard-picture': `Usage: yink whiteboard-picture --binding <file> --file <png|mp4>
+  'whiteboard-picture': `Usage: yink whiteboard-picture --binding <file> --file <png|pdf|mp4|mov>
     [--page <page:id>] --json
-Upload a PNG (up to ${picture_megabytes} MiB, ${picture_edge_max} px per side) or MP4/MOV video
-(up to ${video_megabytes} MiB) to display on the canvas.
+Upload a PNG (up to ${picture_megabytes} MiB, ${picture_edge_max} px per side) or PDF or MP4/MOV
+(up to ${video_megabytes} MiB) to display on the canvas. PDF uploads return pdf_kept and a
+ready-to-add file label. Hold the label, picture or video to download the file.
 
 JSON returns picture_kept or video_kept with asset_id, width, height, and a ready-to-add shape
 object targeting --page. Adjust x/y and scale props.w/props.h proportionally before submitting via

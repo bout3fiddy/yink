@@ -5,6 +5,7 @@
 // ahead of a message that never went, or for a shape since deleted. So does anything left half
 // arrived by a crash. A board keeps a bounded amount in all, counting what is still arriving.
 
+import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
 import { canvas_video_asset_proper } from '../shared/canvas_video'
 import {
@@ -75,8 +76,17 @@ export class BoardVideos {
     return { type, bytes: file.bytes, sha256: hash }
   }
 
+  // PDFs share the quota, atomic writes and expiry of videos, never their playback routes.
+  pdf(hash: string) {
+    assert(video_hash_pattern.test(hash), 'a PDF is addressed by hash')
+    const file = this.disk.video_info(hash)
+    if (!file || !pdf_head(file.head)) return null
+    assert(file.name === hash, 'the file answers to its own hash')
+    return { type: pdf_type, bytes: file.bytes, sha256: hash } as const
+  }
+
   // The bytes of a video the board holds whole, to be read as they are sent.
-  async blob(video: VideoKept): Promise<Blob | null> {
+  async blob(video: Pick<VideoKept, 'bytes' | 'sha256'>): Promise<Blob | null> {
     assert(video.bytes > 0, 'a video has bytes')
     const file = this.disk.video_info(video.sha256)
 
@@ -104,14 +114,22 @@ export class BoardVideos {
   }
 }
 
-type Named = { readonly typeName?: unknown; readonly type?: unknown; readonly props?: unknown }
+type Named = {
+  readonly typeName?: unknown
+  readonly type?: unknown
+  readonly props?: unknown
+  readonly meta?: unknown
+}
 
 // The videos that video shapes among these records show, by hash.
 export function videos_shown_named(records: Iterable<Named | null>): Set<string> {
   const named = new Set<string>()
 
   for (const record of records) {
-    if (record === null || record.typeName !== 'shape' || record.type !== 'video') continue
+    if (record === null || record.typeName !== 'shape') continue
+    const pdf = pdf_hash(record)
+    if (pdf) named.add(pdf)
+    if (record.type !== 'video') continue
 
     const id = (record.props as { assetId?: unknown } | undefined)?.assetId
     const hash = typeof id === 'string' && id.startsWith('asset:') ? id.slice(6) : ''

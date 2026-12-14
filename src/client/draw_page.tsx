@@ -28,6 +28,7 @@ import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
 import { icon_invite, icon_offline } from './icons'
 import { use_line_blocked } from './line_notice'
+import { Downloads } from './download_sheet'
 import { finger_board_install } from './finger_board'
 import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
@@ -71,7 +72,6 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
-
   if (board.status === 'loading') return <Notice text="Opening the board" />
   if (board.status === 'error') {
     return <Notice text="The board is not answering. Start it on your computer, then reload." />
@@ -105,6 +105,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
         {editor && (
           <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
         )}
+        {editor && <Downloads key={session} editor={editor} session={session} />}
         {notice && <Notice floating text={notice} />}
         {logging && <UndoLogPanel log={log} />}
         <DrawChat

@@ -218,8 +218,7 @@ export function directives(file = '<private-file>') {
       working_at: working_at(ack),
       answer: argv('whiteboard-ack', ...ack, '<updated-or-failed>', ...reply),
       say: argv(
-        'whiteboard-say',
-        ...binding,
+        'whiteboard-say', ...binding,
         '--message',
         '<text>',
         '--idempotency-key',
@@ -234,6 +233,7 @@ export function directives(file = '<private-file>') {
       scene_area: argv('whiteboard-scene', ...binding, ...area, '--json'),
       map: argv('whiteboard-map', ...binding, '--find', '<words>', '--json'),
       edit: argv('whiteboard-edit', ...binding, '--file', '<edit-file>', '--json'),
+      picture: argv('whiteboard-picture', ...binding, '--file', '<path>', '--json'),
       show: show_argv(binding),
       render: argv('whiteboard-render', ...binding, '--shapes', '<shape-ids>', '--json'),
     },

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
+import { finger_hold } from './finger'
 import { canvas_editor } from './canvas_editor'
 import { board_linked, chat_button, sketch_open, type Cli } from './whiteboard_board'
 
@@ -231,3 +232,59 @@ function play_mark_rendered(bound: Cli, id: string, root: string): boolean {
   const [r, g, b] = [pixels.rgba[at]!, pixels.rgba[at + 1]!, pixels.rgba[at + 2]!]
   return Math.abs(r - 0x2f) < 12 && Math.abs(g - 0x5d) < 12 && Math.abs(b - 0x46) < 12
 }
+
+test('hold a board file to save the complete original on the paired screen', async ({ browser, browserName }) => {
+  await board_linked(browser, async ({ ipad, bound, root, origin, session }) => {
+    const { screen_quarters } = await import('./picture_file')
+    const pdf = path.join(root, 'SurveyResultsNorthernNetherlandsForTheDecemberReview2026.pdf')
+    const png = path.join(root, 'Diagram.png')
+    fs.writeFileSync(png, screen_quarters(240, 160))
+    const bytes = Buffer.alloc((browserName === 'chromium' ? 32 : 10) * 1024 * 1024, 32)
+    bytes.write('%PDF-1.6\n')
+    bytes.write('%%EOF', bytes.length - 5)
+    fs.writeFileSync(pdf, bytes)
+    const files = [pdf, png, film_made(root)]
+    const kept = files.map((name) => bound('picture', '--file', name))
+    expect(kept[0]).toMatchObject({ code: 'pdf_kept' })
+    const url = origin + '/api/pdf?session=' + session + '&hash=' + kept[0]!.hash
+    expect((await fetch(url)).status).toBe(404)
+    const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
+    const edit = path.join(root, 'place.json')
+    const adds = kept.map(({ shape }, i) => ({ ...shape, x: 40, y: 120 + 200 * i }))
+    fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
+    expect(bound('edit', '--file', edit).code).toBe('edit_written')
+    const editor = await canvas_editor(ipad)
+    if (browserName === 'webkit') await editor.evaluate((e) => e.setCurrentTool('select'))
+    const dialog = ipad.getByRole('dialog', { name: 'Download file' })
+    for (const [i, file] of files.entries()) {
+      const shown = ipad.locator('.tl-shape[data-shape-type="' + adds[i].type + '"]').first()
+      await expect(shown).toBeVisible()
+      const box = (await shown.boundingBox())!
+      if (browserName === 'chromium') await finger_hold(ipad, shown, 650)
+      else {
+        await ipad.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await ipad.mouse.down()
+        await expect(dialog).toBeVisible({ timeout: 3000 })
+        await ipad.mouse.up()
+      }
+      await expect(dialog).toBeVisible({ timeout: 3000 })
+      if (i === 0) {
+        for (const [width, height] of [[1180, 820], [390, 844], [820, 1180]] as const) {
+          await ipad.setViewportSize({ width, height })
+          await ipad.screenshot({ path: test.info().outputPath('size-' + width + '.png') })
+        }
+      }
+      expect((await film(ipad))[0]?.playing).toBe(false)
+      await ipad.screenshot({ path: test.info().outputPath('save-' + i + '.png') })
+      const saved = ipad.waitForEvent('download', { timeout: 8000 })
+      await dialog.getByRole('button', { name: 'Download' }).click()
+      await expect.poll(async () => !(await dialog.isVisible()) ||
+        await dialog.getByRole('button', { name: 'Save' }).isVisible()).toBe(true)
+      if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Save' }).click()
+      const result = await saved
+      expect(result.suggestedFilename()).toBe(path.basename(file))
+      expect(fs.readFileSync(await result.path()).equals(fs.readFileSync(file))).toBe(true)
+      await expect(dialog).toHaveCount(0)
+    }
+  })
+})

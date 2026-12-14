@@ -4,6 +4,8 @@
 // carries only what the real one carries (handshake_stand_in.ts), is never asked for the rest.
 
 import { expect, test, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
 
@@ -149,6 +151,15 @@ test('away, the page meets its computer and the handshake server carries nothing
       { id: session, hash: video_hash },
     )
     expect(played).toEqual({ ready: true, w: 160, paused: false })
+
+    // A saved copy comes down the same line. Its bytes match the computer's original.
+    const film = page.locator('.tl-shape[data-shape-type="video"]').first()
+    await film.click({ button: 'right', force: true, timeout: 5000 })
+    await expect(page.getByRole('dialog', { name: 'Download file' })).toBeVisible({ timeout: 3000 })
+    const downloading = page.waitForEvent('download', { timeout: 10_000 })
+    await page.getByRole('button', { name: 'Download', exact: true }).click()
+    const copy = readFileSync(await (await downloading).path())
+    expect(createHash('sha256').update(copy).digest('hex')).toBe(video_hash)
 
     // The handshake server carried the app, the pairing and the meeting, and was asked for nothing else.
     const first = await board.ask('handshake')

@@ -76,6 +76,7 @@ import {
 } from './http_gate'
 import { picture_get_route, picture_put_route } from './http_picture'
 import { path_picture } from '../shared/board_picture'
+import { path_pdf } from '../shared/artifact'
 import { path_canvas_video } from '../shared/canvas_video'
 import { canvas_video_get_route } from './http_canvas_video'
 import { path_render } from '../shared/board_render'
@@ -1054,11 +1055,11 @@ function status_read(
 
 // A page on a board hands it a picture to keep, or fetches a picture it keeps by name, or a
 // video the canvas shows, in parts.
-const kept_paths = [path_picture, path_canvas_video]
+const kept_paths = [path_picture, path_canvas_video, path_pdf]
 
 function picture_page_route(request: Request, url: URL, id: string, options: ServerOptions) {
   const { registry } = options
-  const video = url.pathname === path_canvas_video
+  const video = url.pathname === path_canvas_video || url.pathname === path_pdf
   assert(video || url.pathname === path_picture, 'only pictures and videos are routed here')
   assert(board_id_pattern.test(id), 'a routed board id is well formed')
 
@@ -1241,15 +1242,15 @@ function static_response(static_files: StaticFiles, pathname: string, request: R
 }
 
 // Every plain-text response is an error, and says what to do about it.
-// Only a video may be larger than an image, as every body was bounded by an image before videos
-// came. Checked before anything else, and without waiting, so no route ever sees such a body.
+// Only streamed uploads can be larger than an image.
 function body_oversized(request: Request): boolean {
   const declared = Number(request.headers.get('content-length') ?? 0)
   assert(image_size_bytes_max < video_bytes_max, 'only a video is larger than an image')
 
   if (!(declared > image_size_bytes_max)) return false
 
-  return new URL(request.url).pathname !== `${whiteboard_path}${video_route}`
+  const path = new URL(request.url).pathname
+  return path !== `${whiteboard_path}${video_route}` && path !== `${whiteboard_path}pdf`
 }
 
 // Read to its end first, as the server's own limit is, so the connection is clean for the next

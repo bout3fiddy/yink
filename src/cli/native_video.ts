@@ -4,6 +4,11 @@
 // own size for the edit that places it.
 
 import fs from 'node:fs'
+import path from 'node:path'
+import { file_blob } from '../runtime/runtime'
+import { artifact_name, pdf_type } from '../shared/artifact'
+import { page_id_pattern } from '../shared/take'
+import { video_hash_pattern } from '../shared/chat_video'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { canvas_video_playable, canvas_video_route } from '../shared/canvas_video'
@@ -27,12 +32,15 @@ const picture_help = 'yink whiteboard-picture --help'
 // A video goes to the canvas as a picture does, and plays there when touched.
 export async function native_picture_or_video(port: number, binding: Binding, options: Options) {
   const file = options.file
+  const page = options.page ?? 'page:page'
+  if (!page_id_pattern.test(page)) return usage('Name the page with --page <page:id>.')
+  if (file && /\.pdf$/i.test(file)) return native_pdf(port, binding, file, page)
   const type = file ? video_file_type(file) : null
 
   if (file === null || type === null) return native_picture(port, binding, options)
 
   assert(file.length > 0, 'a video is named by its file')
-  return native_video(port, binding, file, type)
+  return native_video(port, binding, file, type, page)
 }
 
 // The container a file's first bytes name, when it is a video; null for anything else.
@@ -61,6 +69,7 @@ async function native_video(
   binding: Binding,
   file: string,
   type: VideoType,
+  page: string,
 ): Promise<Outcome> {
   assert(file.length > 0, 'a video is named by its file')
   const bytes = fs.statSync(file).size
@@ -95,6 +104,9 @@ async function native_video(
 
   assert(asset_id === `asset:${video.sha256}`, 'a shown video is named by its hash')
   const shape = video_shape(String(asset_id), Number(width), Number(height))
+  shape.parentId = page
+  const extension = type === 'video/mp4' ? 'mp4' : 'mov'
+  shape.meta = { filename: artifact_name(file, video.sha256, extension) }
   const data = { session, hash: sha256, asset_id, width, height, bytes, type, shape }
   const human = `Kept a ${String(width)} by ${String(height)} video as ${String(asset_id)}.`
   return success('video_kept', human, String(asset_id), data)
@@ -105,11 +117,12 @@ async function video_send(
   port: number,
   binding: Binding,
   file: string,
-  type: VideoType,
+  type: VideoType | typeof pdf_type,
   bytes: number,
 ): Promise<ApiAnswer> {
   assert(bytes > 0 && bytes <= video_bytes_max, 'a video sent is bounded')
-  const route = `${whiteboard_path}${video_route}?${board_query(binding.session)}`
+  const action = type === pdf_type ? 'pdf' : video_route
+  const route = `${whiteboard_path}${action}?${board_query(binding.session)}`
   let response: Response
 
   try {
@@ -121,7 +134,7 @@ async function video_send(
         'content-length': String(bytes),
       },
       redirect: 'error',
-      body: Bun.file(file),
+      body: await file_blob(path.resolve(file)),
     })
   } catch {
     return { kind: 'unreachable' }
@@ -172,4 +185,25 @@ function unexpected(): Outcome {
     action: 'ask_human',
     message: 'Update the board and the CLI together.',
   })
+}
+
+async function native_pdf(port: number, binding: Binding, file: string, page: string) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false })
+  if (!stat?.isFile() || !stat.size) return usage('Choose a PDF file.')
+  const bytes = stat.size
+  if (bytes > video_bytes_max) return usage(`Keep the PDF to ${video_bytes_max} bytes.`)
+  const sent = await video_send(port, binding, file, pdf_type, bytes)
+  if (sent.kind !== 'answer' || sent.status !== 200) return refusal(sent, picture_help)
+  const pdf = sent.body.pdf as { sha256?: string; bytes?: number; type?: string } | null
+  const hash = pdf?.sha256
+  if (!hash || !video_hash_pattern.test(hash) || sent.body.session !== binding.session ||
+      pdf?.bytes !== bytes || pdf.type !== pdf_type) return unexpected()
+  const filename = artifact_name(file, hash, 'pdf')
+  const shape = {
+    id: 'shape:new-pdf', type: 'geo', parentId: page, x: 0, y: 0,
+    meta: { pdf: hash, filename, bytes },
+    props: { text: filename, font: 'sans', size: 's', w: 300, h: 140, fill: 'semi' },
+  }
+  const data = { session: binding.session, hash, bytes, type: pdf_type, shape }
+  return success('pdf_kept', 'Kept ' + filename, hash, data)
 }

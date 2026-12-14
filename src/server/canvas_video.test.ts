@@ -111,9 +111,12 @@ async function linked() {
     return answer(await whiteboard_route(asked, registry, session, key, true))
   }
   // The file itself, as the CLI sends it.
-  const send = async (bytes: Uint8Array, type = 'video/mp4') => {
+  const send = async (bytes: Uint8Array, type = 'video/mp4', action = 'video') => {
     const headers = { 'content-type': type, 'content-length': String(bytes.length) }
-    const address = `http://127.0.0.1/api/whiteboard/video?session=${session}`
+    const address = `http://127.0.0.1/api/whiteboard/${action}?session=${session}`
+    if (action === 'pdf') Object.assign(headers, {
+      authorization: 'Bearer ' + binding.token, 'x-board-owner': owner,
+    })
     const body = new Blob([new Uint8Array(bytes)])
     const sent = new Request(address, { method: 'POST', headers, body })
     return answer(await whiteboard_route(sent, registry, session, key, true))
@@ -244,5 +247,28 @@ test('a video sent in the chat and placed on the canvas stays when its request e
 
   expect(board().event_stop(String(sent.body.id))).toMatchObject({ stopped: true })
   expect(board().video_shown(kept.sha256)).not.toBeNull()
+  close()
+})
+
+test('only a placed PDF is downloadable and it survives cleanup and restart', async () => {
+  const { run, send, board, fetched, restart, days, session, close } = await linked()
+  const bytes = Buffer.from('%PDF-1.6\n1 0 obj\nendobj\n%%EOF')
+  const hash = sha(bytes)
+  const url = new URL('http://localhost/api/pdf?session=' + session + '&hash=' + hash)
+  const read = () => canvas_video_get_route(board(), new Request(url), url)
+  expect((await send(mp4(), 'application/pdf', 'pdf')).status).toBe(415)
+  expect((await send(bytes, 'application/pdf', 'pdf')).status).toBe(200)
+  expect((await read()).status).toBe(404)
+  const meta = { pdf: hash, filename: 'Report.pdf', bytes: bytes.length }
+  const shape = { id: 'shape:new-doc', type: 'geo', x: 0, y: 0, meta }
+  const placed = await run('native/edit', edit([shape], 'place_pdf'))
+  expect(placed.status).toBe(200)
+  days(2)
+  restart()
+  const file = await read()
+  expect(file.headers.get('content-type')).toBe('application/pdf')
+  expect(file.headers.get('content-disposition')).toBe('attachment')
+  expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes)
+  expect((await fetched(hash)).status).toBe(404)
   close()
 })

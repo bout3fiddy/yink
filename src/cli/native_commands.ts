@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { artifact_name } from '../shared/artifact'
 import { assert } from '../shared/assert'
 import { picture_bytes_max, picture_hash_of, picture_route } from '../shared/board_picture'
 import { board_query } from '../shared/board_session'
@@ -262,6 +263,7 @@ export async function native_picture(port: number, binding: Binding, options: Op
   }
 
   const shape = picture_shape(String(asset_id), Number(width), Number(height), page ?? 'page:page')
+  shape.meta = { filename: artifact_name(options.file, String(hash), 'png') }
   const data = { session, hash, asset_id, width, height, bytes, shape }
   const human = `Kept ${String(width)} by ${String(height)} as ${String(asset_id)}.`
   return success('picture_kept', human, String(asset_id), data)

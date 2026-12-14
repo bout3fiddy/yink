@@ -10,6 +10,7 @@
 import { getPointerInfo, setPointerCapture, type Editor, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
 import { pencil_quiet_ms } from './block_scroll'
+import { downloadable } from './download'
 import { tap_slop_px } from './contacts'
 
 // Long enough to tell a hold from the start of a drag, short of the iPad's own long press.
@@ -236,6 +237,8 @@ class FingerBoard {
 
   // Held still: from here the press is the select tool's, from where it rests.
   private hand(press: Press) {
+    if (press.down.pointerType !== 'pen' &&
+        downloadable(shape_at_tap(this.editor, this.editor.screenToPage(press.at)))) return
     if (
       this.press !== press ||
       press.panning ||

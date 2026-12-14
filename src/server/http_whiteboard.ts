@@ -334,7 +334,9 @@ const carried_routes = new Map([
 ])
 
 // A picture handed to the board, a video it keeps to be shown, or a picture asked of its stage.
-const posted_routes = new Map([
+const posted_routes = new Map<string, typeof picture_put_route>([
+  ['pdf', (request, registry, session, current) =>
+    video_put_route(request, registry, session, current, true)],
   [picture_route, picture_put_route],
   [canvas_video_route, video_show_route],
   [render_action, render_route],

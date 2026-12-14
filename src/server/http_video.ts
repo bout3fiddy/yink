@@ -4,6 +4,7 @@
 // is kept, under its hash. The page is told that hash, and its message names it.
 
 import { createHash } from 'node:crypto'
+import { pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import {
@@ -21,18 +22,20 @@ import type { VideoUpload } from './storage'
 
 const megabytes = video_bytes_max / (1024 * 1024)
 
-type Received = { kind: 'whole'; video: VideoKept } | { kind: 'not_video' | 'broken' }
+type Pdf = Omit<VideoKept, 'type'> & { type: typeof pdf_type }
+type Received = { kind: 'whole'; video: VideoKept | Pdf } | { kind: 'not_video' | 'broken' }
 
 export async function video_put_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
   current: () => boolean,
+  pdf = false,
 ): Promise<Response> {
   assert(request.method === 'POST', 'a video is sent by a POST')
   assert(board_id_pattern.test(session), 'a video is sent to one board')
   const declared = Number(request.headers.get('content-length') ?? 'NaN')
-  const refusal = video_put_refusal(request, declared)
+  const refusal = video_put_refusal(request, declared, pdf)
 
   if (refusal !== null) {
     await body_discard(request)
@@ -55,7 +58,7 @@ export async function video_put_route(
 
   try {
     const upload = await lookup.board.videos.upload()
-    const arrival = { request, registry, session, current, upload, declared }
+    const arrival = { request, registry, session, current, upload, declared, pdf }
     return await video_arrive(arrival)
   } finally {
     release()
@@ -63,11 +66,14 @@ export async function video_put_route(
 }
 
 // Refused before a byte is read: a body that is not a video's, or not one of a size it may be.
-function video_put_refusal(request: Request, declared: number): Response | null {
+function video_put_refusal(request: Request, declared: number, pdf: boolean): Response | null {
   const type = request.headers.get('content-type') ?? ''
   assert(video_bytes_max > video_head_bytes, 'a video is longer than its first bytes')
 
-  if (!type.startsWith('video/')) return json_error(415, 'not_video', 'Send a video file.')
+  if (pdf ? type !== pdf_type : !type.startsWith('video/')) {
+    return pdf ? json_error(415, 'not_pdf', 'Send a PDF.') :
+      json_error(415, 'not_video', 'Send a video file.')
+  }
 
   if (!Number.isSafeInteger(declared) || declared <= 0) {
     return json_error(411, 'length_required', 'Send Content-Length.')
@@ -86,6 +92,7 @@ type Arrival = {
   session: string
   current: () => boolean
   upload: VideoUpload
+  pdf: boolean
   declared: number
 }
 
@@ -98,8 +105,11 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
   let kept = false
 
   try {
-    const received = await video_receive(request.body, upload, declared)
+    const received = await video_receive(request.body, upload, declared, arrival.pdf)
 
+    if (arrival.pdf && received.kind === 'not_video') {
+      return json_error(415, 'not_pdf', 'Send a PDF file.')
+    }
     if (received.kind !== 'whole') return received.kind === 'not_video' ? not_video() : broken()
 
     if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
@@ -111,6 +121,12 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
 
     await lookup.board.videos.keep(upload, received.video.sha256)
     kept = true
+    if (received.video.type === pdf_type) {
+      assert(arrival.pdf, 'only a PDF upload can store a document')
+      const stored = lookup.board.videos.pdf(received.video.sha256)
+      assert(stored?.bytes === declared, 'a whole PDF is on disk before sharing its hash')
+      return json_no_store({ session, pdf: received.video })
+    }
     assert(lookup.board.videos.kept(received.video), 'the board holds what it says it kept')
     return json_no_store({ status: 'success', code: 'video_kept', session, video: received.video })
   } finally {
@@ -124,12 +140,13 @@ async function video_receive(
   body: ReadableStream<Uint8Array>,
   upload: VideoUpload,
   declared: number,
+  pdf: boolean,
 ): Promise<Received> {
   assert(Number.isSafeInteger(declared) && declared > 0, 'a video arrives with its length')
   const hash = createHash('sha256')
   const reader = body.getReader()
   let head = new Uint8Array(0)
-  let type: VideoType | null = null
+  let type: VideoType | typeof pdf_type | null = null
   let bytes = 0
 
   try {
@@ -147,7 +164,9 @@ async function video_receive(
 
       if (head.length < video_head_bytes) {
         head = new Uint8Array([...head, ...chunk.value.subarray(0, video_head_bytes)])
-        type = head.length < video_head_bytes ? null : video_container(head)
+        if (head.length >= video_head_bytes) {
+          type = pdf ? (pdf_head(head) ? pdf_type : null) : video_container(head)
+        }
       }
 
       if (head.length >= video_head_bytes && type === null) continue
