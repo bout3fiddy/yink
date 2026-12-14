@@ -4,6 +4,7 @@
 import type { Editor } from 'tldraw'
 import type { CDPSession, Page } from '@playwright/test'
 import { performance } from 'node:perf_hooks'
+import { path_sync } from '../src/shared/constants'
 
 export const short_moves = 32
 export const starts_x = 260
@@ -110,6 +111,9 @@ export function wire_probe(page: Page) {
   let recording = false
   let peak = 0
   page.on('websocket', (socket) => {
+    // The drawing's connection, not the one the page's held questions go on.
+    if (new URL(socket.url()).pathname !== path_sync) return
+
     socket.on('framesent', ({ payload }) => {
       if (!recording || typeof payload !== 'string' || !payload.startsWith('{')) return
 

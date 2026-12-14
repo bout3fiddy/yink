@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { path_sync } from '../src/shared/constants'
 import { stage_open_probe } from './fixtures/stage_open_probe'
 import { command, pen_take, start_disposable, stroke } from './whiteboard_board'
 
@@ -38,13 +39,15 @@ test('a dense stage reuses only its own current drawing while reconnecting', asy
   const preview = page.getByRole('img', { name: 'Drawing preview' })
   const connects: number[] = []
   await page.addInitScript(stage_open_probe)
-  page.on('websocket', (ws) =>
+  // The drawing's connection, not the one the page's held questions go on.
+  page.on('websocket', (ws) => {
+    if (new URL(ws.url()).pathname !== path_sync) return
     ws.on('framereceived', ({ payload }) => {
       if (typeof payload === 'string' && JSON.parse(payload).type === 'connect') {
         connects.push(Buffer.byteLength(payload))
       }
-    }),
-  )
+    })
+  })
 
   // Only the final socket: hold its complete response at delivery to the SDK, not at admission.
   const hold_handshake = () =>
