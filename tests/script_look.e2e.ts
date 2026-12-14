@@ -5,7 +5,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { camera_rested, canvas_editor } from './canvas_editor'
+import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'
 import { by_text, seed, stop, tap_shape, type Json } from './script_board'
 import { board_linked } from './whiteboard_board'
 
@@ -86,7 +86,7 @@ test('a script glides the view to a place, and to a line of a block of code', as
     await camera_rested(ipad)
     const zooms = await zooms_watch(ipad)
     await tap_shape(ipad, scene, 'Button')
-    const windowed = ipad.locator('.board-block__window')
+    const windowed = ipad.locator('.board-block__window' + canvas_only)
     await expect(windowed).toHaveAttribute('aria-label', 'long.ts, lines 118–141 of 200')
     await expect.poll(() => whole(ipad, block.shape)).toBe(true)
     await camera_rested(ipad)

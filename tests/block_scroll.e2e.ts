@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { canvas_editor } from './canvas_editor'
+import { canvas_editor, canvas_only } from './canvas_editor'
 import { board_linked, stroke } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
@@ -21,9 +21,6 @@ async function held(origin: string, session: string): Promise<Held[]> {
   return (await fetch(`${origin}/api/drawing.json?session=${session}`)).json()
 }
 
-// The canvas's blocks, not their copies in a picture tldraw is drawing of the page, as the
-// stage's image is: a copy stays in the page while the picture is drawn and a moment after.
-const canvas_only = ':not(.tldraw-svg-export *)'
 const blocks = (page: Page) => page.locator('.board-block' + canvas_only)
 const shown = (page: Page) => page.locator('.board-block__window' + canvas_only)
 const title = (page: Page) => shown(page).locator('..').locator('.board-block__title')
@@ -245,7 +242,8 @@ test('a long block is seen through a window that a finger and the wheel scroll',
     }, block.shape as string)
     await expect(shown(ipad)).toHaveCount(0)
     await expect(ipad.locator('.board-block__stock')).toHaveCount(2)
-    await expect(ipad.locator('.board-block__title').nth(1)).toHaveText('long.ts, lines 1–60')
+    const second = ipad.locator('.board-block__title' + canvas_only).nth(1)
+    await expect(second).toHaveText('long.ts, lines 1–60')
     await pad.evaluate((editor) => {
       editor.setEditingShape(null)
       editor.setCurrentTool('draw')
@@ -425,7 +423,7 @@ test('the longest blocks are shown, scroll smoothly, and more is refused', async
     expect((await held(origin, session)).length).toBe(1)
     const fitted = bound('show', '--file', long, '--lines', `1-${last}`)
     expect(fitted).toMatchObject({ code: 'block_shown', first: 1, last, rows: 24 })
-    const head = ipad.locator('.board-block__title').filter({ hasText: 'wide.ts' })
+    const head = ipad.locator('.board-block__title' + canvas_only).filter({ hasText: 'wide.ts' })
     await expect(head).toHaveText(`wide.ts, lines 1–24 of ${last}`)
     const stored = (await held(origin, session)).find((shape) => shape.id === fitted.shape)!
     expect(JSON.stringify(stored).length).toBeGreaterThan(240 * 1024)
