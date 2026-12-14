@@ -25,7 +25,7 @@ import {
 } from './board_client'
 import {
   browser_open, build, build_stale, data_directory, installed, log_file, log_tail, port_any,
-  port_free, repo_root, server_spawn, static_directory,
+  port_free, repo_root, server_spawn, sources_uncommitted, sources_warning, static_directory,
 } from './board_process'
 import { exit_codes, failure, success, type Outcome } from './output'
 
@@ -396,6 +396,8 @@ export async function serve(options: Options): Promise<Outcome> {
   }
   const prepared = prepare()
   if (prepared !== null) return prepared
+  const warning = sources_warning(sources_uncommitted(), repo_root)
+  if (warning !== null) console.error(warning)
   const port = await port_pick(options.port)
   if (typeof port !== 'number') return port
 

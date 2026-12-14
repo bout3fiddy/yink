@@ -111,6 +111,42 @@ test('a board sends its open asks and those to check, and the rest of its week',
   expect(asks_valid(asks)).toBe(true)
 })
 
+test('an ask carried on by the next waits as that one does, and is done with it', () => {
+  const claim = { id: initial_member.id, label: 'Fern' }
+  const joined = [{ ...initial_member, label: 'Fern' }]
+  const answered = now_ms - 1000
+  const first = { claim, created_at_ms: now_ms - 3000, answered_at_ms: answered }
+  const second = { claim, created_at_ms: now_ms - 2000, answered_at_ms: answered }
+  const carried = ended({ ...first, message: carried_message })
+  const states = (events: BoardEvent[]) =>
+    board_asks(board, events, [], joined, now_ms, 0).map((ask) => [ask.id, ask.state])
+
+  // Nobody looked at the first: it is to check while the answer under the next is.
+  const carrier = ended(second)
+  expect(states([carried, carrier])).toEqual([
+    [carrier.id, 'check'],
+    [carried.id, 'check'],
+  ])
+
+  // A tick on the answer is a look at both.
+  const ticked = { ...carrier, checked_at_ms: now_ms }
+  expect(states([carried, ticked])).toEqual([
+    [carrier.id, 'done'],
+    [carried.id, 'done'],
+  ])
+
+  // Going on from the answer goes on from both.
+  const next = event({ claim, created_at_ms: now_ms - 500 })
+  expect(states([carried, carrier, next]).map(([, state]) => state)).toEqual([
+    'working',
+    'done',
+    'done',
+  ])
+
+  // One whose carrier the board no longer holds is done, as before.
+  expect(states([carried])).toEqual([[carried.id, 'done']])
+})
+
 test('an answered ask carries its answer’s place and chat, for a tick to mark it read', () => {
   const claim = { id: initial_member.id, label: 'Fern' }
   const one = ended({ answer_seq: 3, claim })

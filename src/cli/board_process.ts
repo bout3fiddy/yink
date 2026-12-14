@@ -23,6 +23,41 @@ export function data_directory(): string {
   return path.resolve(process.env.BOARD_DATA_DIR ?? path.join(repo_root, 'data'))
 }
 
+// A board run from a checkout runs its sources as they stand, and so does every agent host and
+// listener it starts, while board agents may be editing them. What is not committed under src/
+// is named here, newest status first; a release, or a folder git cannot read, names nothing.
+export function sources_uncommitted(root = repo_root): string[] {
+  if (built || !fs.existsSync(path.join(root, '.git'))) return []
+
+  const status = run_sync(['git', 'status', '--porcelain', '--', 'src'], {
+    cwd: root,
+    timeout_ms: 5000,
+  })
+
+  if (status.exit_code !== 0) return []
+
+  return status.stdout.split('\n').filter(Boolean).map((line) => line.slice(3))
+}
+
+const sources_named_max = 10
+
+// What the log says of those changes: loud, and a warning only. The board starts regardless.
+export function sources_warning(changed: readonly string[], root: string): string | null {
+  if (changed.length === 0) return null
+
+  const named = changed.slice(0, sources_named_max).map((file) => `    ${file}`)
+  const more = changed.length - named.length
+  const lines = [
+    `WARNING: this board runs ${root} with ${changed.length} uncommitted change` +
+      `${changed.length === 1 ? '' : 's'} under src/.`,
+    'Every agent host and listener it starts runs this tree as it stands, mid-edit too.',
+    ...named,
+    ...(more > 0 ? [`    and ${more} more`] : []),
+    'Commit them, or run the board from a clean worktree.',
+  ]
+  return lines.join('\n')
+}
+
 export function log_file(directory: string): string {
   return path.join(directory, 'server.log')
 }

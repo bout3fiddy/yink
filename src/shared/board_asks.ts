@@ -17,7 +17,7 @@ import { carried_message, event_state_terminal, type BoardEvent } from './whiteb
 
 // Working: an agent has it. Attention: the agent asks the person something on it. Check: it is
 // answered and waits for the person to look. Done: looked at, stopped, or carried on by the
-// next ask.
+// next ask, which a board that still holds both shows as that ask is (`carried_follow`).
 export const ask_states = ['working', 'attention', 'check', 'done'] as const
 export type AskState = (typeof ask_states)[number]
 
@@ -168,7 +168,10 @@ export function board_asks(
   const past = kept
     .filter((one) => !held.has(one.id))
     .map((one) => kept_ask(board, one, tracked_from_ms))
-  const asks = gone_on_from([...live, ...past])
+  const carried = new Set(
+    persons.filter((event) => event.message === carried_message).map((event) => event.id),
+  )
+  const asks = carried_follow(gone_on_from([...live, ...past]), carried)
     .filter((ask) => ask_shown(ask, now_ms))
     .sort((a, b) => b.at_ms - a.at_ms)
   assert(asks.length <= events.length + kept.length, 'every ask is a request')
@@ -197,6 +200,23 @@ function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
   assert(read.length === asks.length, 'every ask stays')
   assert(read.every((ask, i) => ask.state === asks[i]!.state || ask.state === 'done'), 'only done')
   return read
+}
+
+// An ask carried on by the person's next message was answered under that one: it waits to be
+// checked while that answer does, and is done with it. Nobody has looked at it by being carried.
+// The ask that carried it is the agent's next one not itself carried.
+function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): readonly Ask[] {
+  const carrier = (ask: Ask) =>
+    asks
+      .filter((one) => one.who === ask.who && one.at_ms > ask.at_ms && !carried.has(one.id))
+      .reduce<Ask | null>((first, one) => (first && first.at_ms <= one.at_ms ? first : one), null)
+  const followed = asks.map((ask): Ask => {
+    const by = carried.has(ask.id) && ask.ended_ms !== null ? carrier(ask) : null
+    return by && by.ended_ms !== null ? { ...ask, state: by.state } : ask
+  })
+  assert(followed.length === asks.length, 'every ask stays')
+  assert(followed.every(ask_valid), 'a carried ask ended, as the one that carried it did')
+  return followed
 }
 
 // How many asks a board was given on each of the last two weeks' days, oldest first: Home draws
