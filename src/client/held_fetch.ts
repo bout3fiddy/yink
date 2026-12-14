@@ -18,6 +18,7 @@ import {
   type HeldSaid,
 } from '../shared/held'
 import { on_return } from './reconnect_watch'
+import { poll_fetch } from './poll_fetch'
 
 type Fetch = (path: string, init: RequestInit) => Promise<Response>
 
@@ -60,9 +61,8 @@ export const held_open_ms_max = 3000
 export const held_plain_ms = 30_000
 const plain_ms_max = 10 * 60_000
 const lasted_ms_min = 5000
-// Two windows share six HTTP connections. Even while the socket is unavailable,
-// leave a connection per window for a send, a drawing or a status read.
-const plain_held_max = 2
+// Keep the other background slot for quick reads, including the status and the board list.
+const plain_held_max = 1
 const plain_poll_ms = 350
 // Every held question is answered within `chat_wait_ms`: a connection with one waiting that
 // says nothing for longer has died without a word, as one held while an iPad slept can.
@@ -332,7 +332,7 @@ function held_page(): HeldSocket | null {
   held ??= new HeldSocket({
     href,
     connect: (href) => new WebSocket(href),
-    plain: (path, init) => fetch(path, init),
+    plain: poll_fetch,
     now_ms: () => Date.now(),
   })
   return held

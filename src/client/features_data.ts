@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { feature_names, features_now, type FeaturesNow } from '../shared/features'
+import { poll_fetch } from './poll_fetch'
 
 const path_features = '/api/features'
 const request_timeout_ms = 15_000
@@ -34,7 +35,7 @@ async function features_read(): Promise<void> {
 
   try {
     const signal = AbortSignal.timeout(request_timeout_ms)
-    const response = await fetch(path_features, { cache: 'no-store', signal })
+    const response = await poll_fetch(path_features, { cache: 'no-store', signal })
     read = response.ok ? features_parse(await response.json()) : null
   } catch {
     read = null

@@ -1,8 +1,10 @@
 // Client-side data hooks and fetch helpers for board-scoped multiplayer.
 // Polls only while the multiplayer flag is on and the page is visible.
 
-import { useCallback, useEffect, useState } from 'react'
-import { page_write } from './page_generation'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { page_write, reply_unused } from './page_generation'
+import { poll_fetch } from './poll_fetch'
+import { signal_within } from './signal_within'
 import {
   path_multiplayer,
   type GuestDraftView,
@@ -146,15 +148,24 @@ export function use_profile_name(enabled: boolean) {
 
 function use_mp_poll(session: string, enabled: boolean) {
   const [state, set_state] = useState<BoardMultiplayerState>(empty_state)
+  const flying = useRef<AbortController | null>(null)
   const refresh = useCallback(async () => {
     if (!enabled) return
+    flying.current?.abort()
+    const gone = (flying.current = new AbortController())
     try {
-      const res = await fetch(`${path_multiplayer}/chat?session=${session}`, { cache: 'no-store' })
+      const signal = signal_within(5000, gone.signal)
+      const res = await poll_fetch(`${path_multiplayer}/chat?session=${session}`, {
+        cache: 'no-store', signal,
+      })
+      if (!res.ok || gone.signal.aborted) reply_unused(res)
+      if (gone.signal.aborted) return
       if (res.status === 401 || res.status === 403) {
         return set_state((prev) => ({ ...prev, revoked: true }))
       }
       if (!res.ok) return
       const data = (await res.json()) as Partial<BoardMultiplayerState>
+      if (gone.signal.aborted) return
       set_state({
         owner_name: data.owner_name ?? 'Host',
         messages: data.messages ?? [],
@@ -166,6 +177,8 @@ function use_mp_poll(session: string, enabled: boolean) {
       })
     } catch {
       // Quiet retry on next poll tick.
+    } finally {
+      if (flying.current === gone) flying.current = null
     }
   }, [session, enabled])
 
@@ -173,9 +186,12 @@ function use_mp_poll(session: string, enabled: boolean) {
     if (!enabled) return
     void refresh()
     const timer = window.setInterval(() => {
-      if (window.document.visibilityState === 'visible') void refresh()
+      if (!flying.current && window.document.visibilityState === 'visible') void refresh()
     }, 1500)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      flying.current?.abort()
+    }
   }, [enabled, refresh])
 
   return { state, refresh }

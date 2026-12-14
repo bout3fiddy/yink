@@ -67,7 +67,7 @@ test('a restart cannot put three long polls back on HTTP in one window', async (
   const first = [held.fetch(chat), held.fetch(follow), held.fetch(now)]
   wires[0]!.end()
   await settle()
-  expect(plain).toEqual([chat, follow, now.replace('&wait=1', '')])
+  expect(plain).toEqual([chat, '/api/follow', now.replace('&wait=1', '')])
   const stop = new AbortController()
   const next = held.fetch(now, { signal: stop.signal })
   await settle()

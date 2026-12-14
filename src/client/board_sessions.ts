@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { named_read, presence_read, type BoardPresence, type BoardsNamed } from './agent_presence'
 import { page_write } from './page_generation'
+import { poll_fetch } from './poll_fetch'
 import { assert } from '../shared/assert'
 import { news_valid, type BoardNews } from '../shared/board_news'
 import {
@@ -184,7 +185,7 @@ function list_merged(
 
 async function list_get(): Promise<string | null> {
   try {
-    const response = await fetch(path_sessions, {
+    const response = await poll_fetch(path_sessions, {
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(request_timeout_ms),
