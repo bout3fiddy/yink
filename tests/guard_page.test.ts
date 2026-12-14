@@ -99,6 +99,22 @@ test('count paired chunks through an early tap, end at real input and start agai
   expect(mounted.faults).toEqual(['bytes'])
 })
 
+test('a passive follower counts distinct turns but keeps the initial sync and repeated saves', () => {
+  const page = document_open()
+  page.peer.createDataChannel('board').open()
+  const live = page.peer.createDataChannel('live')
+  const keep = (id: string) => page.storage.setItem('tldraw-sync.page.default', id)
+  live.receive(limits.paired_bytes - 1)
+  keep('page:first')
+  live.receive(1)
+  keep('page:second')
+  live.receive(limits.paired_bytes)
+  expect(page.faults).toEqual([])
+  keep('page:second')
+  live.receive(1)
+  expect(page.faults).toEqual(['bytes'])
+})
+
 test('the byte budget counts API bodies and leaves the application bundle out', () => {
   const page = document_open()
   const load = (name: string, encodedBodySize: number) =>

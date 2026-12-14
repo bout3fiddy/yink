@@ -23,6 +23,7 @@ export function guard_page(
   const held = meter(limit, report)
   let board: RTCDataChannel | null = null
   let href = location.href
+  let page = ''
   let total = 0
   let paired = false
   let opening = true
@@ -35,7 +36,10 @@ export function guard_page(
     href = location.href
     direct.visit(new URL(href), now())
     held.visit(new URL(href), now())
-    if (old.pathname !== location.pathname) begin()
+    if (old.pathname !== location.pathname) {
+      page = ''
+      begin()
+    }
     arm()
   }
   function begin() {
@@ -56,7 +60,11 @@ export function guard_page(
   Storage.prototype.setItem = function (key, value) {
     keep.call(this, key, value)
     if (typeof key === 'string' && key.startsWith('tldraw-sync.page.')) {
-      if (!opening) begin()
+      // The first save belongs to the initial sync. A passive follower can turn
+      // several pages without an intervening local tap. Count each separately.
+      const next = key + '/' + value
+      if ((!page && !opening) || (page && page !== next)) begin()
+      page = next
       arm()
     }
   }
