@@ -1,0 +1,35 @@
+# Journey map
+
+Each row names a part of Yink, its models and related files in `tests/` (omit
+`.e2e.ts`). A model covers the promises in the last column. A journey tests
+a particular execution of the app. A file in a row can check much more than
+the model, including layout, timing or platform behavior. A dash means no
+corresponding check at that level. Some paths have several entries.
+
+| Area | Models | Browser files | What the models check and where they stop |
+| --- | --- | --- | --- |
+| Work across devices | Workspace | whiteboard home_work agent_marks stage_camera stage_open render | Home to a paired board, draw, submit, review, edit, answer, mark checked and undo. A delayed preview cannot regress the stage. Two boards, two pages, one job. No rendering or camera math. |
+| Home and projects | Library WorkspaceStore | projects_nested sessions home_work | Two nested projects and one board. Reject cycles and stale moves. Keep contents when unfiling. Recover a pending deletion across independent file replacements. |
+| Tasks | Tasks WorkspaceStore | todos | Same topic on two loose boards. Skip, expire, mute, accept, complete and reopen. Preserve accepted work and reject late changes on deletion. |
+| Following a device | Follow Pages | follow place_go board_pose view_kept pages | Three draft keys, two live entries and five updates. Check sequence, read position and page scope. Two devices can reopen or delete among four pages. No pixel positions. |
+| Device and guest access | Pairing Admission | pairing_long_name pairing_networks link_chat multiplayer guest_sketch | Spend a code, approve a knock, lose the reply, expire a lease, revoke and restart. One redemption at a time. No cryptography or network identity proof. |
+| Getting connected | Roads Opening | direct brief_drop hung_reconnect staged_open board_open one_canvas | Choose a route for one read or write. Retry a read once. Three ordered parts of a snapshot, a flush, loss and store confirmation. No WebRTC implementation or congestion model. |
+| Shared drawing | Canvas Revisions History | native_board native_scene native_tab_ink native_view_edit native_views scenes generation | One target, a disjoint edit, deletion and stale generation. Separately check four append ids with bounded replay and a shared Undo with up to eight queued taps. No arbitrary record graphs. |
+| Touch and Pencil | Contacts | finger_draws finger_hold ink ink_contact eraser_ink_first pencil_selection tools | Contact ownership, pinch, cancellation, focus and remembered Pencil. Stroke parity detects extra marks. No coordinates, palm classifier or event delivery guarantee. |
+| Interactive content | Scripts | board_script living_sketch interactive_authoring | Two source hashes, two shapes and one queued batch. Stop, replace, lock and stage role. Script behavior and sandbox internals are outside this model. |
+| Media lifetime | Media | canvas_video chat_video remove_attachment | One video shared by two requests and a canvas reference. Partial uploads, replay and sweeping. Image transforms, codecs and downloads need real tests. |
+| Typing and sending | Chat Composers Transfers | chat chat_ink chat_newest chat_return chat_track waiting_message tray_steering | Lost receipt, retry, polling, review and unread state for one message. Two chat fields, remote replacement, later words and refusal across reload. Migration preserves both parts on a failed copy. No layout or scrolling. |
+| Voice | Speech Workspace | voice voice_recovery talk | Pieces, partial transcript, final words, stop, listener lease loss and restart. No microphone, codec or word accuracy. |
+| Guest submissions | Drafts Workspace | guest_sketch multiplayer | Six submissions in a live room, two pending and four history slots. Check refusal, rollback, dismissal and size. Room eviction ends this in-memory history. |
+| Answering and handoff | Requests Claims | attach ask_reply agent_drawer multi_member stage_takeover | One journal entry across repeated recovery. Separately check two identities, two requests, one takeover or member removal, uncertain delivery and stale inspection. |
+| Agent communication | Agents Wake | agent_ask agent_host agent_idle agent_presence | Five agents with one outgoing wait each. Check queue cycles. A separate local receiver can lose a reply or race Stop and restart. No process scheduling or idle policy. |
+| Feature switches | Packs | packs | Two pack versions, assignment, withdrawal and notification on a subsequent turn. The switch matrix is checked in code. |
+| Release and installation | Release | — | Three commits and a candidate. Only tag its tested commit and report a completed download with successful exit. CI scheduling and the actual installer run separately. |
+| Appearance and interactions | — | block_scroll board_block canvas_picture card_geo chat_typography crop demo_board field_hint focus_ring home_icon home_settings motion phone phone_agents picture picture_copies script_look toolbar_paste top_bar webkit_board | These browser checks cover additional UI behavior, settings, images and platform details. |
+| Responsiveness | — | board_latency chat_latency drawer_timing ink_cadence ink_pace | Frame, polling, navigation and latency measurements require a running app. |
+| Public site | — | showcase site | Public pages and presentation use browser coverage. |
+
+The manual checker compares this index with the filenames. It detects omissions
+and stale references. It cannot infer whether a journey actually asserts the
+right thing. Review the last column when expanding a feature or changing its
+failure modes.

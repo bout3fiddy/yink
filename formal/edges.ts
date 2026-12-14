@@ -24,12 +24,11 @@ function decode(label: string): State {
   return values
 }
 
-export async function compare(name: string, start: () => Machine) {
+export async function graph(name: string) {
   const dot = await Bun.file(name + '.dot').text()
   const states = new Map<string, State>()
   const outgoing = new Map<string, { action: string; to: string }[]>()
   const paths = new Map<string, string[]>()
-  const seen = new Set<string>()
   for (const line of dot.split('\n')) {
     const node = line.match(/^(-?\d+) \[label=("(?:[^"\\]|\\.)*")/)
     if (!node) continue
@@ -38,7 +37,6 @@ export async function compare(name: string, start: () => Machine) {
     outgoing.set(id, [])
     if (line.includes('style = filled')) paths.set(id, [])
   }
-  assert.equal(paths.size, 1)
   let edges = 0
   for (const line of dot.split('\n')) {
     if (!line.includes(' -> ')) continue
@@ -48,6 +46,13 @@ export async function compare(name: string, start: () => Machine) {
     edges++
   }
   assert(edges >= states.size && states.size > 1)
+  return { paths, states, outgoing, edges }
+}
+
+export async function compare(name: string, start: () => Machine) {
+  const { paths, states, outgoing, edges } = await graph(name)
+  assert.equal(paths.size, 1)
+  const seen = new Set<string>()
   for (const [from, path] of paths) {
     for (const { action, to } of outgoing.get(from)!) {
       const run = start()

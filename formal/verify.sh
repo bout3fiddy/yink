@@ -4,6 +4,7 @@ set -eu
 : "${TLA_JAR:?Set TLA_JAR to an absolute path to tla2tools.jar}"
 cd "$(dirname "$0")"
 source_dir=$PWD
+bun "$source_dir/inventory.ts"
 work=$(mktemp -d "${TMPDIR:-/tmp}/yink-tlc.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp ./*.tla ./*.cfg "$work/"
@@ -17,7 +18,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media)
+      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Workspace|selection|voice)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -62,7 +63,6 @@ check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
-
 
 check WorkspaceStore WorkspaceStore pass
 mutate WorkspaceStore PublishFirst Durable
@@ -125,6 +125,7 @@ for mode in voice selection; do
   sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"
   check Workspace "$mode" pass
 done
+bun "$source_dir/flows.ts"
 bun "$source_dir/clients.ts"
 bun "$source_dir/communication.ts"
 bun "$source_dir/host.ts"
@@ -155,6 +156,8 @@ mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked
 mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
+
+bun "$source_dir/roads.ts"
 
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
@@ -190,7 +193,18 @@ mutate Release StaleTag ExactCommit
 mutate Release EarlyPublish Built
 mutate Release IgnoreFailure Installed
 
+check Transfers Transfers pass
+mutate Transfers ClearOnError Kept
+mutate Transfers IgnoreBusy Quiet
+mutate Transfers LoseOther Kept
+
+check Composers Composers pass
+mutate Composers CrossChat Separate
+mutate Composers RemoteOverwrites Protected
+mutate Composers LoseLater Restored
+
 bun "$source_dir/boards.ts"
+bun "$source_dir/composers.ts"
 
 if [ "${DEEP:-0}" = 1 ]; then
   for config in Claims Members; do
