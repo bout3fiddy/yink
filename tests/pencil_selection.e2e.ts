@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Editor } from 'tldraw'
+import { canvas_editor } from './canvas_editor'
 import { views_close, views_open } from './one_canvas'
 import {
   attach_shapes,
@@ -21,27 +21,15 @@ test.use({ viewport: ipad_portrait, hasTouch: true, deviceScaleFactor: 2 })
 
 // Read the mounted editor, not a test-only selection or a production window global.
 async function state(page: Page) {
-  return page.locator('.surface .tl-canvas').evaluate((canvas) => {
-    type Fiber = { return: Fiber | null; memoizedProps?: { value?: Editor } }
-    const key = Object.keys(canvas).find((key) => key.startsWith('__reactFiber$'))
-    let node = key && (Reflect.get(canvas, key) as Fiber)
-
-    for (let i = 0; node && i < 100; i++, node = node.return) {
-      const editor = node.memoizedProps?.value
-
-      if (typeof editor?.getSelectedShapeIds !== 'function') continue
-
-      const { x, y, z } = editor.getCamera()
-      return {
-        ids: editor.getSelectedShapeIds(),
-        hovered: editor.getHoveredShapeId(),
-        camera: { x, y, z },
-        pinching: editor.inputs.isPinching,
-        shapes: editor.getCurrentPageShapeIds().size,
-      }
+  return (await canvas_editor(page)).evaluate((editor) => {
+    const { x, y, z } = editor.getCamera()
+    return {
+      ids: editor.getSelectedShapeIds(),
+      hovered: editor.getHoveredShapeId(),
+      camera: { x, y, z },
+      pinching: editor.inputs.isPinching,
+      shapes: editor.getCurrentPageShapeIds().size,
     }
-
-    throw Error('Expected a mounted canvas editor.')
   })
 }
 

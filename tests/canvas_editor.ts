@@ -1,9 +1,17 @@
 import { expect, type Page } from '@playwright/test'
 import type { Editor } from 'tldraw'
 
+// The canvas the editor draws. Until the editor exists and the page's fonts are in, tldraw keeps
+// the canvas's place with a bare `.tl-canvas` that has no editor above it (TldrawEditor's
+// loading branch), so a page is open on the canvas only when this one is there. Only the editor's
+// own canvas carries tldraw's test id.
+export function editor_canvas(page: Page) {
+  return page.locator('.surface .tl-canvas[data-testid="canvas"]')
+}
+
 // Read the mounted editor context like React DevTools. Never expose an editor from production.
 export function canvas_editor(page: Page) {
-  return page.locator('.surface .tl-canvas').evaluateHandle((canvas) => {
+  return editor_canvas(page).evaluateHandle((canvas) => {
     type Fiber = { return: Fiber | null; memoizedProps?: { value?: Editor } }
     const key = Object.keys(canvas).find((key) => key.startsWith('__reactFiber$'))
     let node = key && (Reflect.get(canvas, key) as Fiber | null)

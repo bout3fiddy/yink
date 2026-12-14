@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import type { TLDrawShape, TLShape, TLShapeId } from 'tldraw'
-import { force, mounted_editor, position, top } from './ink_contact_probe'
+import { canvas_editor } from './canvas_editor'
+import { force, position, top } from './ink_contact_probe'
 import { light_at, type Pixels } from './screen_pixels'
 
 // Ignore pre-existing grid dots. A missing contact or a displaced corner must fail, not
@@ -73,7 +74,7 @@ export async function check_scene(
 // The native methods on the same mounted editor are the oracle for index allocation, ancestor
 // opacity, binding visibility, erasure and viewport culling. Only run after the timed strokes.
 export async function compare_layout(page: Page) {
-  const handle = await mounted_editor(page)
+  const handle = await canvas_editor(page)
 
   try {
     const results = await handle.evaluate((editor) => {
