@@ -37,6 +37,7 @@ export class PageThumbs {
   private order: readonly string[] = []
   private readonly seen = new Set<string>()
   private lists_open = 0
+  private painting: AbortController | null = null
 
   constructor(
     private readonly editor: Editor,
@@ -65,7 +66,10 @@ export class PageThumbs {
       closed = true
       this.lists_open -= 1
 
-      if (this.lists_open === 0) this.seen.clear()
+      if (this.lists_open === 0) {
+        this.seen.clear()
+        this.painting?.abort()
+      }
     }
   }
 
@@ -77,6 +81,7 @@ export class PageThumbs {
 
   dispose() {
     this.disposed = true
+    this.painting?.abort()
     this.stop()
 
     for (const url of this.shots.get().values()) if (url !== null) URL.revokeObjectURL(url)
@@ -177,14 +182,26 @@ export class PageThumbs {
     const box = Box.Common(boxes)
     const side = Math.max(box.w, box.h) + 2 * shot_padding
     const scale = Math.min(1, shot_px / Math.max(side, 1))
-    const image = await editor.toImage(ids, {
-      format: 'png',
+    // On WebKit an image can wait for fonts while the list closes. Cancel before
+    // the final drawImage, which can monopolise the canvas for seconds on long notes.
+    const painting = (this.painting = new AbortController())
+    const options = {
+      format: 'png' as const,
       scale,
       pixelRatio: 1,
       padding: shot_padding,
       background: false,
-    })
-    return URL.createObjectURL(image.blob)
+      signal: painting.signal,
+    }
+    try {
+      const image = await editor.toImage(ids, options)
+      return URL.createObjectURL(image.blob)
+    } catch (error) {
+      if (!painting.signal.aborted) throw error
+      return
+    } finally {
+      this.painting = null
+    }
   }
 
   // Which pages a change touched. A shape whose page cannot be found any more could have been

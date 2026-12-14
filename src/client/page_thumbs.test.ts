@@ -13,6 +13,7 @@ function editor_fake(
   measure: (id: string) => Box = () => new Box(0, 0, 100, 100),
 ) {
   const drawn: string[] = []
+  const signals: AbortSignal[] = []
   const waiting: (() => void)[] = []
   let held = false
   const editor = {
@@ -21,8 +22,9 @@ function editor_fake(
     getPage: (id: string) => (pages.includes(id) ? { id } : undefined),
     getSortedChildIdsForParent: children,
     getShapeMaskedPageBounds: measure,
-    toImage: (ids: string[]) => {
+    toImage: (ids: string[], options: { signal: AbortSignal }) => {
       drawn.push(ids[0]!.replace('shape:', ''))
+      signals.push(options.signal)
       const image = { blob: new Blob(['png']) }
       if (!held) return Promise.resolve(image)
       return new Promise((resolve) => waiting.push(() => resolve(image)))
@@ -30,7 +32,7 @@ function editor_fake(
   }
   const hold = (holding: boolean) => (held = holding)
   const release = () => waiting.splice(0).forEach((resolve) => resolve())
-  return { editor: editor as unknown as Editor, drawn, hold, release }
+  return { editor: editor as unknown as Editor, drawn, signals, hold, release }
 }
 
 // Each cold shape takes three milliseconds. The editor keeps the bounds once measured.
@@ -108,7 +110,9 @@ test('drawing stops as the list closes, and goes on from there when it opens aga
   const thumbs = new PageThumbs(board.editor)
   board.hold(true)
   const close = thumbs.open(newest_first)
+  expect(board.signals[0]!.aborted).toBe(false)
   close()
+  expect(board.signals[0]!.aborted).toBe(true)
   board.release()
   await turns()
   expect(board.drawn).toEqual(['page:e'])

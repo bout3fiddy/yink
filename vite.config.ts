@@ -114,6 +114,33 @@ const reads_taking_turns = `    const turn = () => new Promise((resolve) => setT
     await styleEmbedder.fetchResources();
     await turn();`
 
+// Keep a thumbnail's cancellation signal all the way to the last draw. In WebKit
+// the image waits before painting. Dismissing Pages during that wait used to
+// leave a two-second layout of a page of long notes on the drawing thread.
+const image_file = '/@tldraw/editor/dist-esm/lib/exports/getSvgAsImage.mjs'
+const editor_file = '/@tldraw/editor/dist-esm/lib/editor/Editor.mjs'
+const image_signal = () =>
+  source_changed('image-signal', editor_file, [
+    'type: withDefaults.format,',
+    'type: withDefaults.format, signal: withDefaults.signal,',
+  ])
+const image_cancel = () =>
+  source_changed('image-cancel', image_file,
+    [
+      'renderSvgToCanvas(svgString, clampedWidth, clampedHeight);',
+      'renderSvgToCanvas(svgString, clampedWidth, clampedHeight, options.signal);',
+    ],
+    [
+      'function renderSvgToCanvas(svgString, width, height) {',
+      'function renderSvgToCanvas(svgString, width, height, signal) {',
+    ],
+    [
+      '      const canvas = getGlobalDocument().createElement("canvas");',
+      `      if (signal?.aborted) return resolve(null);
+      const canvas = getGlobalDocument().createElement("canvas");`,
+    ],
+  )
+
 type Passage = readonly [from: string, to: string]
 
 // Replaces passages of one pinned library file. The build fails if the file is not seen, or
@@ -215,6 +242,8 @@ export default defineConfig({
     react(),
     rich_text_schema_kept(),
     labels_kept(),
+    image_signal(),
+    image_cancel(),
     sync_at_screen_pace(),
     patterns_drawn(),
     styles_read_plain(),
