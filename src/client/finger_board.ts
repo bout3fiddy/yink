@@ -128,6 +128,11 @@ class FingerBoard {
     const options = { capture: true, signal: events.signal }
     const on = (name: string, handle: (event: PointerEvent) => void) =>
       this.canvas.addEventListener(name, handle as EventListener, options)
+    // The second finger can land on a game control beside the canvas. Its pointer stays
+    // there, but the touch reaches the canvas to pinch. Stop panning with the first finger.
+    this.canvas.addEventListener('touchstart', (event) => {
+      if (event.touches.length > 1 && this.press?.down.pointerType === 'touch') this.press_drop()
+    }, { ...options, passive: true })
     on('pointerdown', this.down)
     on('pointermove', this.move)
     on('pointerup', (event) => this.lift(event, true))

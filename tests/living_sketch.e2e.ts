@@ -1,5 +1,6 @@
 // Run the actual examples on disposable boards. Never retain a host credential in a trace.
 import { expect, test, type Page } from '@playwright/test'
+import type { TLShapeId } from 'tldraw'
 import { by_text, fit, host, painted, tap_shape, type Json } from './script_board'
 import { bells, connect, dinner, routes } from './sketch_examples'
 import { finger_drift } from './finger'
@@ -666,27 +667,8 @@ test('on a phone, playing a living sketch game does not select or drag its compo
       await phone.touchscreen.tap(cannon.x + cannon.width / 2, cannon.y + cannon.height / 2)
       await expect(phone.locator('.sketch__label')).toHaveText(['Cannon:1'])
 
-      // A game control can fill the screen. A pinch on it must move the board and let go.
       if (browser.browserType().name() === 'chromium') {
-        const centre = await editor.evaluate((e, id) => {
-          const mark = e.getShapePageBounds(id)!.center
-          const { x, y } = e.getViewportScreenBounds().center
-          const z = 8
-          e.setCamera({ x: x / z - mark.x, y: y / z - mark.y, z }, { force: true })
-          return { x, y }
-        }, by_text(ready, 'cannon').id)
-        await camera_rested(phone)
-        const zoom = await editor.evaluate((e) => e.getZoomLevel())
-        const cdp = await phone.context().newCDPSession(phone)
-        try {
-          await cdp.send('Input.synthesizePinchGesture', {
-            ...centre, scaleFactor: 0.6, gestureSourceType: 'touch',
-          })
-        } finally {
-          await cdp.detach()
-        }
-        await expect.poll(() => editor.evaluate((e) => e.getZoomLevel())).toBeLessThan(zoom)
-        await expect.poll(() => editor.evaluate((e) => e.inputs.getIsPinching())).toBe(false)
+        await pinch_game(phone, by_text(ready, 'cannon').id)
         await expect(phone.locator('.sketch__label')).toHaveText(['Cannon:1'])
       }
 
@@ -699,3 +681,34 @@ test('on a phone, playing a living sketch game does not select or drag its compo
     }
   })
 })
+
+// Pinch on a game control, then with the first finger on paper and the second on the control.
+// A symmetric pinch keeps the paper under its midpoint in place. Neither finger pans alone.
+async function pinch_game(phone: Page, id: TLShapeId) {
+  const editor = await canvas_editor(phone)
+  const cdp = await phone.context().newCDPSession(phone)
+  try {
+    for (const x of [190, 145]) {
+      const centre = { x, y: 330 }
+      const paper = await editor.evaluate((e, { id, centre }) => {
+        const mark = e.getShapePageBounds(id)!.center
+        e.setCamera({ x: 95 - mark.x, y: 165 - mark.y, z: 2 }, { force: true })
+        const { x, y } = e.screenToPage(centre)
+        return { x, y }
+      }, { id, centre })
+      await camera_rested(phone)
+      const points = (d: number) => [{ x: x - d, y: 330, id: 1 }, { x: x + d, y: 330, id: 2 }]
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(75) })
+      for (const d of [60, 45, 30]) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(d) })
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect.poll(() => editor.evaluate((e) => e.getZoomLevel())).toBeLessThan(2)
+      await expect.poll(() => editor.evaluate((e) => e.inputs.getIsPinching())).toBe(false)
+      const after = await editor.evaluate((e, point) => e.pageToScreen(point).x, paper)
+      expect(Math.abs(after - x)).toBeLessThan(2)
+    }
+  } finally {
+    await cdp.detach()
+  }
+}
