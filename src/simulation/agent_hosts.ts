@@ -317,7 +317,7 @@ class Hosts {
     this.apply(agent, agent.core.claude({ type: 'assistant', message: { content: [step] } }))
     const asker = { board, member: agent.member.id }
     const asked = { board, member: to.member.id }
-    const holding: Holding = (place) => this.events.outstanding(place.member)
+    const holding: Holding = (place) => this.events.answering(place.member)
     const waited_on = this.waits(asker, asked, holding)
     const n = this.next()
     const request = { request_id: request_id(n), text: `Question ${n}`, include_sketch: false }
