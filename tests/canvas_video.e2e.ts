@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
-import { finger_hold } from './finger'
+import { finger_draw, finger_hold } from './finger'
 import { canvas_editor } from './canvas_editor'
 import { board_linked, chat_button, sketch_open, type Cli } from './whiteboard_board'
 
@@ -146,7 +146,7 @@ async function player_return(ipad: Page, at: { x: number; y: number }) {
   }
 
   await player.evaluate((v: HTMLVideoElement) => v.pause())
-  await viewer.getByRole('button', { name: 'Close' }).tap()
+  await viewer.getByRole('button', { name: 'Close' }).tap({ position: { x: 6, y: 22 } })
   await back()
 
   // Playing to the end returns to the drawing even without pressing Close.
@@ -212,6 +212,12 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
         .poll(() => video_el.evaluate((el) => (el as HTMLVideoElement).readyState >= 2))
         .toBe(true)
     }
+    const viewer = ipad.getByRole('dialog', { name: 'Video' })
+    await viewer.locator('video').evaluate((v: HTMLVideoElement) => v.pause())
+    await ipad.touchscreen.tap(155, 140)
+    await expect(viewer).toHaveCount(0, { timeout: 2000 })
+    await chat_button(ipad).tap()
+    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
   })
 })
 
@@ -297,12 +303,11 @@ async function phone_open(browser: Parameters<typeof board_linked>[0], url: stri
   return { context, page }
 }
 
-// Reproduces Bug 1a: playing a canvas video on a phone enters native element fullscreen (with no
-// in-app Close button) and pausing or rejecting playback leaves the user trapped with app buttons
-// unreachable; on the iPadOS/iOS PWA blob fallback path, first tap plays inline with unclickable
-// controls (pointer-events: none) and no viewer exit.
+// A tap at the centre hits the SVG cross. The rest of the button and the ground beside the
+// movie are HTML: the canvas used to cancel touchend there, preventing the click that closes it.
 test('a canvas video can be exited cleanly on a phone and leaves app buttons working', async ({
   browser,
+  browserName,
 }) => {
   await board_linked(browser, async ({ ipad, bound, root }) => {
     const file = film_made(root)
@@ -320,8 +325,6 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
       await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 1)).toBe(true)
       const box = (await phone.locator('.tl-shape[data-shape-type="video"]').boundingBox())!
 
-      // 1) Start playback, then pause/stop it: there must be an in-app Close control (not trapped
-      // in browser fullscreen), and closing must return working app buttons (Chat, Menu, Pen).
       await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
       const viewer = phone.getByRole('dialog', { name: 'Video' })
       await expect(viewer).toBeVisible()
@@ -331,13 +334,30 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
 
       const close = viewer.getByRole('button', { name: 'Close' })
       await expect(close).toBeVisible({ timeout: 2000 })
-      await close.tap()
-      await expect(viewer).toHaveCount(0)
+      await close.tap({ position: { x: 6, y: 22 } })
+      await expect(viewer).toHaveCount(0, { timeout: 2000 })
+
+      // The player lies over the video shape. Touching it must not select that shape.
+      const editor = await canvas_editor(phone)
+      await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(viewer).toBeVisible()
+      await player.evaluate((v: HTMLVideoElement) => v.pause())
+      await player.tap({ position: { x: 120, y: 64 } })
+      await phone.touchscreen.tap(155, 140)
+      await expect(viewer).toHaveCount(0, { timeout: 2000 })
+      expect(await editor.evaluate((e) => e.getSelectedShapeIds())).toEqual([])
       await expect(phone.evaluate(() => document.fullscreenElement)).resolves.toBeNull()
 
       await chat_button(phone).tap()
       await expect(chat_button(phone)).toHaveAttribute('aria-expanded', 'true')
       await sketch_open(phone)
+      const pen = phone.getByRole('button', { name: 'Pen', exact: true })
+      await pen.tap()
+      await expect(pen).toHaveAttribute('aria-pressed', 'true')
+      if (browserName === 'chromium') {
+        await finger_draw(phone, { x: 190, y: 490 }, -90)
+        await expect(phone.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(1)
+      }
       await phone.getByRole('button', { name: 'Menu' }).tap()
       await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
     } finally {

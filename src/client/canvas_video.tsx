@@ -310,9 +310,25 @@ function player_seek(player: HTMLVideoElement, seconds: number) {
   } catch {}
 }
 
+// A portal moves the dialog out of the canvas in the DOM. React still passes its events to
+// the canvas. Mark them as the player's so tldraw cannot capture a scrub or cancel the
+// touchend that turns into a click on Close or beside the film.
+function use_player_events() {
+  const handled = useEditor().markEventAsHandled
+  return {
+    onPointerDown: handled,
+    onPointerMove: handled,
+    onPointerUp: handled,
+    onPointerCancel: handled,
+    onTouchStart: handled,
+    onTouchEnd: handled,
+  }
+}
+
 // Plays the board's video inline inside a modal dialog over everything (matching `chat_media.tsx`),
 // avoiding native `webkitEnterFullscreen` traps on iOS/iPadOS PWAs and always offering Close.
 function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerProps) {
+  const events = use_player_events()
   const dialog_ref = useRef<HTMLDialogElement>(null)
   const player_ref = useRef<Fullscreen>(null)
   const closed_ref = useRef(false)
@@ -361,6 +377,7 @@ function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerPr
         event.preventDefault()
         finish()
       }}
+      {...events}
       onClick={beside}
       onKeyDown={keys}
     >
