@@ -21,6 +21,9 @@ export type Shots = ReadonlyMap<string, string | null>
 
 // A page changed again and again while the list is open is drawn again this many times over.
 const draws_per_page_max = 4
+const measure_slice_ms = 6
+
+const next_turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 export class PageThumbs {
   readonly shots = atom<Shots>('page shots', new Map())
@@ -35,7 +38,10 @@ export class PageThumbs {
   private readonly seen = new Set<string>()
   private lists_open = 0
 
-  constructor(private readonly editor: Editor) {
+  constructor(
+    private readonly editor: Editor,
+    private readonly now_ms = () => performance.now(),
+  ) {
     this.stop = editor.store.listen(({ changes }) => this.heard(changes), {
       scope: 'document',
     })
@@ -91,10 +97,17 @@ export class PageThumbs {
 
       this.dirty.delete(id)
       const url = await this.draw(id as TLPageId).catch(() => null)
+
+      // An interrupted measurement leaves the picture due, even if an old one is still shown.
+      if (url === undefined) {
+        this.dirty.add(id)
+        continue
+      }
+
       this.keep(id, url, pages)
 
       // Lets a tap or a scroll in before the next picture.
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await next_turn()
     }
   }
 
@@ -137,10 +150,24 @@ export class PageThumbs {
 
   // tldraw's export draws shapes from any page, not only the one in front, so the board's own
   // canvas draws each page's picture.
-  private async draw(page: TLPageId): Promise<string | null> {
+  private async draw(page: TLPageId): Promise<string | null | undefined> {
     const { editor } = this
 
     if (!editor.getPage(page)) return null
+
+    // On an unseen page each text shape can force a layout. The editor keeps the bounds, so
+    // measure in short turns, then read the current shapes together in case a turn held an edit.
+    let end_ms = this.now_ms() + measure_slice_ms
+
+    for (const id of editor.getSortedChildIdsForParent(page)) {
+      editor.getShapeMaskedPageBounds(id)
+      if (this.now_ms() < end_ms) continue
+
+      await next_turn()
+      if (this.disposed || this.lists_open === 0 || !editor.getPage(page)) return
+
+      end_ms = this.now_ms() + measure_slice_ms
+    }
 
     const ids = editor.getSortedChildIdsForParent(page)
     const boxes = ids.flatMap((id) => editor.getShapeMaskedPageBounds(id) ?? [])
