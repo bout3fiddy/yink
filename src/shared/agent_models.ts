@@ -7,7 +7,7 @@ import { member_label_valid } from './board_member'
 // A model's name as its program takes it, such as "fable" or "gpt-6.2-astra": never an option.
 export const model_pattern = /^[a-z0-9][a-z0-9.-]{0,63}$/u
 
-// The names the two programs accept. Only levels listed for the chosen model are offered.
+// Only levels listed for the chosen model are offered.
 export const efforts = [
   'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent',
 ] as const
@@ -20,6 +20,8 @@ export type Thinker = {
   readonly name: string
   readonly about: string
   readonly efforts?: readonly Effort[]
+  // Each level names a distinct model variant. There is no separate Auto choice.
+  readonly level_required?: true
 }
 
 // For one agent: a few of its program's models, and the one it starts with, which is among them.
@@ -73,6 +75,10 @@ function thinkers_valid(value: unknown): value is Thinkers {
 
 function thinker_valid(value: unknown): value is Thinker {
   if (typeof value !== 'object' || value === null) return false
+
+  if ('level_required' in value && (value.level_required !== true || !('efforts' in value))) {
+    return false
+  }
 
   if ('efforts' in value) {
     const levels = value.efforts

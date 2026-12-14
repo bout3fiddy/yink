@@ -11,6 +11,7 @@ import path from 'node:path'
 import { thinkers_checked, thinker_about_max } from '../shared/agent_models'
 import {
   ModelBook,
+  agy_listed,
   claude_listed,
   codex_listed,
   fresh_ms,
@@ -153,6 +154,47 @@ test("Codex's few are its first, the one its config names ticked, else its defau
   expect(ids(thinkers_offered(listed, 'gpt-reserve'))).toContain('gpt-reserve')
   expect(codex_listed({ data: [] }, undefined)).toBeNull()
   expect(codex_listed(null, undefined)).toBeNull()
+})
+
+test('Neon has one tick and each thinking level launches its listed Gemini variant', async () => {
+  const listed = agy_listed([
+    'gemini-4-neon-high\tGemini 4 Neon (High)',
+    'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)',
+    'gemini-4-neon-medium\tGemini 4 Neon (Medium)',
+    'gemini-4-neon-low\tGemini 4 Neon (Low)',
+    'gemini-4-carbon-high\tGemini 4 Carbon (High)',
+    'gemini-4-carbon-medium\tGemini 4 Carbon (Medium)',
+    'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+  ].join('\n'))!
+  const model = 'gemini-4-neon-xhigh'
+  const agent = { ...claude, start: 'agy', model }
+  let on = true
+  const book = new ModelBook(async () => listed, () => 1, () => '', () => on)
+  const offer = await book.offered(agent)
+  const levels = ['medium', 'high', 'xhigh'] as const
+  const neon = {
+    id: model, name: 'Neon', about: '', efforts: levels, level_required: true,
+  } as const
+  expect(offer).toEqual({ chosen: model, models: [neon] })
+  expect(thinkers_checked({ Antigravity: offer }, 8)).not.toBeNull()
+  for (const effort of levels) {
+    expect(book.resolve_effort(agent, model, effort)).toEqual({
+      model: 'gemini-4-neon-' + effort, effort: undefined,
+    })
+  }
+  expect(book.resolve_effort(agent, model, 'low')).toBeNull()
+  expect(book.resolve_effort(agent, model, 'max')).toBeNull()
+  const carbon = { ...agent, model: 'gemini-4-carbon-medium' }
+  expect((await book.offered(carbon))?.models.map((one) => one.name)).toEqual(['Neon', 'Carbon'])
+  expect(book.resolve_effort(carbon, carbon.model, 'xhigh')).toBeNull()
+  const other = thinkers_offered(listed, 'gemini-pro-orchestrator-neon', true)
+  expect(other.models[1]?.name).toBe('Orchestrator (Neon)')
+  expect(other.models[1]).not.toHaveProperty('efforts')
+  on = false
+  expect(book.resolve_effort(agent, model, 'high')).toBeNull()
+  expect((await book.offered(agent))?.models.map((one) => one.name)).toEqual([
+    'Gemini 4 Neon (High)', 'Gemini 4 Neon (XHigh)', 'Gemini 4 Neon (Medium)',
+  ])
 })
 
 test('levels are read from each program and checked again at the page', () => {

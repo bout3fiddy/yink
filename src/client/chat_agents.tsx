@@ -413,6 +413,11 @@ function level_choice(id: Effort | 'default') {
   return { id, name, about }
 }
 
+function level_choices(levels: readonly Effort[], required?: boolean) {
+  const choices = levels.map(level_choice)
+  return required ? choices : [level_choice('default'), ...choices]
+}
+
 function use_reveal(showing: boolean, show_levels: boolean) {
   const place = useRef<HTMLLIElement>(null)
   // A list opened at the foot of a sheet is brought into sight once it has unfolded.
@@ -479,7 +484,8 @@ function resolve_pick(
 ) {
   const chosen = offered?.models.find((one) => one.id === (ticked?.id ?? offered.chosen))
   const levels = chosen?.efforts
-  const level = picked ?? (levels?.includes('medium') ? 'medium' : 'default')
+  const fallback = chosen?.level_required && levels?.[0] ? levels[0] : 'default'
+  const level = picked ?? (levels?.includes('medium') ? 'medium' : fallback)
   const effort = level === 'default' ? undefined : level
   const unavailable = !!offered && ((!chosen && !!ticked) || (effort && !levels?.includes(effort)))
   const model = effort || chosen?.id !== offered?.chosen ? chosen?.id : undefined
@@ -534,7 +540,7 @@ function AgentRow({ name, verb, description, offered, open, toggle, press }: Row
             name={name}
             thinking={show_levels}
             options={
-              show_levels ? [level_choice('default'), ...levels.map(level_choice)] : offered.models
+              show_levels ? level_choices(levels, chosen?.level_required) : offered.models
             }
             chosen={show_levels ? level : chosen?.id}
             choose={(id) => {

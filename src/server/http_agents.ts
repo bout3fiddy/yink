@@ -186,10 +186,11 @@ export async function agent_start_route(
     return json_error(400, 'unknown_model', 'That model is not one this agent offers.')
   }
 
-  if (
-    effort !== undefined &&
-    (!named || !effort_valid(effort) || !state.models.allows_effort(agent, model, effort))
-  ) {
+  const pick =
+    effort === undefined
+      ? { model, effort }
+      : named && effort_valid(effort) && state.models.resolve_effort(agent, model, effort)
+  if (!pick) {
     return json_error(400, 'unknown_effort', 'Choose a thinking level this model offers.')
   }
 
@@ -218,7 +219,7 @@ export async function agent_start_route(
     console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
   }
 
-  const { ended } = state.launch(session, agent.name, chat, model, effort)
+  const { ended } = state.launch(session, agent.name, chat, pick.model, pick.effort)
   void ended.then(() => {
     if (state?.starting.get(session) === starting) state.starting.delete(session)
   })

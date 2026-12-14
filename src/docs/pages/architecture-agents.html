@@ -60,6 +60,10 @@ and immediately when <code>agents.toml</code> or Claude Code / Codex settings fi
 Thinking is on by default. The picker selects <strong>Medium</strong> when the model offers it.
 The server validates the chosen level before launching and the host passes it to Claude Code via
 <code>--effort</code> or to Codex with each turn. <strong>Auto</strong> sends no override.</p>
+<p>Antigravity lists Gemini variants separately in <code>agy models</code>. The picker groups
+them by family and offers up to three levels. The server resolves the chosen level to a listed
+ID such as <code>gemini-4-neon-xhigh</code> and passes it via <code>--model</code>. Changing
+only the level leaves <code>agents.toml</code> alone.</p>
 <h2 id="drawer">The drawer</h2>
 <p>When <code>drawer</code> is configured in <a href="agents-toml.html">agents.toml</a> (supported
 across Claude Code, Codex, and Antigravity; <code>yink install</code> writes

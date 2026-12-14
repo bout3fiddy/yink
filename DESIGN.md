@@ -300,8 +300,10 @@ its spoken name. A model without levels gets the full line.
 
 The open button turns green and its chevron points up. Only one list unfolds at a time.
 Use model rows with a tick, a label and a small hint. On opening the picker or changing
-model, select Medium when offered, otherwise Auto for the model’s usual level. The send
-arrow starts the agent with both choices.
+model, select Medium when offered, otherwise Auto for the model’s usual level. For Gemini
+show the family name once, such as Neon. Each level selects a specific variant, so omit
+Auto and use the first available level if Medium is missing. The send arrow starts the
+agent with both choices.
 
 ### Smaller parts
 

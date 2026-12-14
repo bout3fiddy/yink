@@ -231,6 +231,30 @@ test('agents are started and carried on from a phone held upright', async ({ bro
   }
 })
 
+// A stand-in for Antigravity. It lists four variants and reports the actual launch arguments.
+function antigravity(root: string) {
+  const file = path.join(root, 'agy')
+  const variants = ['High', 'XHigh', 'Medium', 'Low'].map(
+    (level) => `gemini-4-neon-${level.toLowerCase()}\tGemini 4 Neon (${level})`,
+  )
+  const program = [
+    '#!/bin/sh',
+    'if [ "$1" = models ]; then',
+    "cat <<'EOF'",
+    ...variants,
+    'EOF',
+    'exit 0',
+    'fi',
+    'echo "$@" > launched',
+    'echo \'{"event":"init","conversation_id":"testing"}\'',
+    'while read -r line; do',
+    '  echo \'{"event":"result","result":{"status":"SUCCESS","response":"Fern"}}\'',
+    'done',
+  ]
+  fs.writeFileSync(file, program.join('\n') + '\n', { mode: 0o700 })
+  return ['[Antigravity]', `start = "${file}"`, 'permissions = "ask"', `folder = "${root}"`]
+}
+
 test('thinking is optional, follows the model and reaches the agent', async ({ browser }) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'phone-agents-e2e-')))
   const config = path.join(root, 'config', 'tldraw-sync')
@@ -238,8 +262,8 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
   const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
   const agent = (name: string) =>
     [`[${name}]`, `start = "${fake}"`, 'permissions = "ask"', `folder = "${root}"`, ''].join('\n')
-  const names = ['Claude', 'ChatGPT', 'Antigravity']
-  fs.writeFileSync(path.join(config, 'agents.toml'), names.map(agent).join('\n'))
+  const agents = [agent('Claude'), agent('ChatGPT'), ...antigravity(root)]
+  fs.writeFileSync(path.join(config, 'agents.toml'), agents.join('\n'))
   const config_before = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   const context = await browser.newContext({ viewport: upright, hasTouch: true })
@@ -337,6 +361,7 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     await page.keyboard.press('Escape')
     await expect(offer).toHaveCount(0)
     await full_names(page, offer)
+    await neon_start(page, offer, root)
   } finally {
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host
@@ -359,14 +384,15 @@ async function full_names(page: Page, offer: Locator) {
   const thinkers = {
     Claude: model('sonnet', 'Sonnet 5.5', efforts),
     ChatGPT: model('gpt-6.3-astra', 'GPT-6.3-Astra', efforts),
-    Antigravity: model('gemini-4-neon-xhigh', 'Gemini 4 Neon (XHigh)'),
   }
-  await page.route('**/api/whiteboard/agent/models?*', (route) =>
-    route.fulfill({ json: { status: 'success', code: 'models', thinkers } }),
-  )
+  await page.route('**/api/whiteboard/agent/models?*', async (route) => {
+    const json = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...json, thinkers: { ...json.thinkers, ...thinkers } } })
+  })
   await page.getByRole('button', { name: 'Start an agent' }).tap()
   const gpt = offer.getByRole('button', { name: 'Model: GPT-6.3-Astra' })
   await expect(gpt).toBeVisible()
+  await expect(offer.getByRole('button', { name: 'Model: Neon' })).toBeVisible()
   for (const width of [393, 375, 320]) {
     const viewport = { width, height: 852 }
     await page.setViewportSize(viewport)
@@ -385,11 +411,34 @@ async function full_names(page: Page, offer: Locator) {
   await offer_fits(offer, { width: 320, height: 852 })
   await gpt.tap()
   await chatgpt.getByRole('radio', { name: 'GPT-6.3-Astra' }).tap()
+  const gemini = offer.getByRole('listitem').last()
+  await gemini.getByRole('button', { name: 'Model: Neon' }).tap()
+  await expect(gemini.getByRole('radio')).toHaveText(['Neon'])
+  await gemini.getByRole('radio').tap()
+  await gemini.getByRole('button', { name: 'Thinking: Medium' }).tap()
+  const levels = gemini.getByRole('radio')
+  await expect(levels.locator('.chat__model-name')).toHaveText(['Medium', 'High', 'Extra high'])
+  await expect(levels.first()).toHaveAttribute('aria-checked', 'true')
+  await rested(page)
+  await shot(page, 'neon-levels')
+  await levels.last().tap()
+  await expect(gemini.getByRole('button', { name: 'Thinking: Extra high' })).toBeVisible()
   await page.setViewportSize(ipad_portrait)
   await expect(gpt).toBeVisible()
   await rested(page)
   await shot(page, 'models-ipad')
   await rows_aligned(offer)
+}
+
+async function neon_start(page: Page, offer: Locator, root: string) {
+  const gemini = offer.getByRole('listitem').last()
+  await gemini.getByRole('button', { name: /^Thinking:/ }).tap()
+  await gemini.getByRole('radio', { name: /^Extra high/ }).tap()
+  await gemini.getByRole('button', { name: 'Start Antigravity' }).tap()
+  await expect(pill_name(page)).toHaveText('Fern', { timeout: joined_ms })
+  const argv = fs.readFileSync(path.join(root, 'launched'), 'utf8')
+  expect(argv).toContain('--model gemini-4-neon-xhigh')
+  expect(argv).not.toContain('--effort')
 }
 
 async function rows_aligned(offer: Locator) {

@@ -13,6 +13,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { assert } from '../shared/assert'
 import {
+  efforts as effort_order,
   effort_valid,
   model_pattern,
   offer_max,
@@ -32,7 +33,8 @@ import {
 } from './agents_config'
 
 // A model as its program lists it, and whether the program keeps it apart from those it offers.
-type Listing = Thinker & { readonly apart: boolean }
+type Gemini = { family: string; name: string; level: Effort }
+type Listing = Thinker & { readonly apart: boolean; readonly gemini?: Gemini }
 
 // What a program lists, in its order, and the model it uses unless told otherwise.
 export type Listed = { readonly models: readonly Listing[]; readonly usual: string }
@@ -110,13 +112,22 @@ export function codex_listed(list: unknown, configured: unknown) {
   return said
 }
 
+// Only group Gemini variants when both the id and the printed label name the same level.
+// Other agy models also have parenthesised names, such as Orchestrator (Neon).
+function gemini_variant(one: Thinker): Gemini | undefined {
+  const [, family, level] = /^(gemini-[\d.]+-.+)-([a-z]+)$/u.exec(one.id) ?? []
+  const [, name, suffix] = /^Gemini [\d.]+ (.+) \(([A-Za-z]+)\)$/u.exec(one.name) ?? []
+  if (!name || !family || !effort_valid(level) || suffix?.toLowerCase() !== level) return
+  return { family, name, level }
+}
+
 // Antigravity's models from `agy models`: a line each, the id, a tab, and the name; the first is
 // the one it starts with, and any other line (it says it is fetching) is no model.
 export function agy_listed(text: string): Listed | null {
   const listed = text.split('\n').flatMap((line) => {
     const [id, name] = line.trim().split('\t')
     const one = name === undefined ? null : listing(id, name, '', false)
-    return one === null ? [] : [one]
+    return one === null ? [] : [{ ...one, gemini: gemini_variant(one) }]
   })
   const said = listed_with(listed, listed[0]?.id)
   assert(said === null || said.usual === listed[0]!.id, 'agy starts with its first model')
@@ -142,6 +153,32 @@ function listed_with(models: Listing[], usual: unknown): Listed | null {
   return listed
 }
 
+// Keep the families the picker offered. Use a real model id for the tick and agents.toml.
+// The selected level only changes this launch.
+function picker_models(listed: Listed, shown: Listing[], chosen: string, thinking: boolean) {
+  const models: Thinker[] = []
+  const seen = new Set<string>()
+  for (const { id, name, about, efforts, gemini } of shown) {
+    if (!thinking || !gemini) {
+      models.push({ id, name, about, ...(thinking && efforts && { efforts }) })
+      continue
+    }
+    if (seen.has(gemini.family)) continue
+    seen.add(gemini.family)
+    const same = listed.models.filter((one) => one.gemini?.family === gemini.family)
+    const available = effort_order.filter((e) => same.some((one) => one.gemini?.level === e))
+    // Neon lists Low as a fourth variant. Keep the top three regardless of listing order.
+    const levels = available.slice(-thinkers_max)
+    const own = same.find((one) => one.id === chosen)
+    assert(levels.length > 0, 'a Gemini variant has a level')
+    models.push({
+      id: own?.id ?? id, name: gemini.name, about, efforts: levels, level_required: true,
+    })
+  }
+  assert(models.length <= shown.length, 'grouping adds no models')
+  return models
+}
+
 // What the board offers for an agent: the first few its program offers, and the agent's own
 // model ticked, added after them when it is not among them, as the program names it if listed.
 export function thinkers_offered(
@@ -156,14 +193,11 @@ export function thinkers_offered(
   if (haiku !== undefined && !offered.includes(haiku)) offered.push(haiku)
 
   const found = listed.models.find((model) => model.id === chosen)
-  const its: Thinker = found ?? { id: chosen, name: chosen.slice(0, thinker_name_max), about: '' }
+  const its = found ?? {
+    id: chosen, name: chosen.slice(0, thinker_name_max), about: '', apart: true,
+  }
   const shown = offered.some((model) => model.id === chosen) ? offered : [...offered, its]
-  const models = shown.map(({ id, name, about, efforts }) => ({
-    id,
-    name,
-    about,
-    ...(thinking && efforts !== undefined && { efforts }),
-  }))
+  const models = picker_models(listed, shown, chosen, thinking)
   assert(models.length <= offer_max, 'a few models are offered')
   assert(!haiku || models.some((one) => one.id === 'haiku'), 'current Haiku is offered')
   assert(thinking || models.every((one) => !one.efforts), 'levels are hidden when off')
@@ -307,14 +341,23 @@ export class ModelBook {
   }
 
   // Accept an override only for a model and level in the same live offer.
-  allows_effort(agent: AgentConfig, model: string, effort: Effort): boolean {
+  resolve_effort(agent: AgentConfig, model: string, effort: Effort) {
     assert(model_pattern.test(model), 'a thinking level has a named model')
     assert(effort_valid(effort), 'the level is a known program option')
-    if (!this.thinking()) return false
+    if (!this.thinking()) return null
     const listed = this.asked(agent).listed
-    if (listed === null) return false
+    if (listed === null) return null
     const offer = thinkers_offered(listed, agent.model, true)
-    return offer.models.some((one) => one.id === model && one.efforts?.includes(effort))
+    const selected = offer.models.find((one) => one.id === model)
+    if (!selected?.efforts?.includes(effort)) return null
+    if (!selected.level_required) return { model, effort }
+
+    // agy accepts the exact variant as --model, with no --effort argument.
+    const family = listed.models.find((one) => one.id === model)?.gemini?.family
+    const variant = listed.models.find((one) =>
+      one.gemini?.family === family && one.gemini?.level === effort,
+    )
+    return variant ? { model: variant.id, effort: undefined } : null
   }
 
   // The agent's entry, its program asked again when what is kept is out of date.
