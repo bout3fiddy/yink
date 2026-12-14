@@ -1,8 +1,9 @@
 // The screen's own pixels, for journeys that have to judge what was painted and not only what
-// was laid out: a screenshot at one image pixel to a CSS pixel, decoded to RGBA by the browser's
-// own image decoder, so no image library is needed. The same bytes are kept for attaching.
+// was laid out. Decode in the runner. Shipping RGBA back from a CPU-throttled canvas took
+// a second per screenshot, freezing the surface while we measured its responsiveness.
 
 import { expect, type Page } from '@playwright/test'
+import { png_decode } from '../src/server/png_scale'
 
 export type Box = { left: number; top: number; right: number; bottom: number }
 export type Pixels = { width: number; height: number; data: Buffer; png: Buffer }
@@ -30,25 +31,9 @@ export async function pixels_read(
     timeout: timeout_ms,
     clip,
   })
-  const decoded = await page.evaluate(async (base64) => {
-    const image = new Image()
-    image.src = `data:image/png;base64,${base64}`
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = image.naturalWidth
-    canvas.height = image.naturalHeight
-    const context = canvas.getContext('2d', { willReadFrequently: true })
-    context?.drawImage(image, 0, 0)
-    const data = context?.getImageData(0, 0, canvas.width, canvas.height).data ?? []
-    let binary = ''
-
-    for (let start = 0; start < data.length; start += 0x4000) {
-      binary += String.fromCharCode(...data.slice(start, start + 0x4000))
-    }
-
-    return { width: canvas.width, height: canvas.height, rgba: btoa(binary) }
-  }, png.toString('base64'))
-  const data = Buffer.from(decoded.rgba, 'base64')
+  const decoded = png_decode(new Uint8Array(png))
+  if (!decoded) throw new Error('Unreadable screenshot')
+  const data = Buffer.from(decoded.rgba)
   expect(data.length).toBe(decoded.width * decoded.height * 4)
   const size = clip ?? page.viewportSize()!
   expect(decoded.width).toBe(size.width)
