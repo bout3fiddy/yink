@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { canvas_reads, PictureReads, picture_load } from './picture_reads'
+import { picture_fetch } from './page_shots'
 import { VirtualTime } from '../simulation/virtual_time'
 import { preview_turn } from './after_paint'
 
@@ -88,6 +89,21 @@ test('zoom waits for decoded pixels and cancellation wins over a late decode', a
     expect(await pending).toBe(cancel ? null : 'large')
     expect(clock.run_next(clock.now_ms() + 30_000)).toBe(false)
   }
+})
+
+test('remounting while a thumbnail loads shares bytes and owns distinct addresses', async () => {
+  const queue = new PictureReads(picture_fetch)
+  const src = 'data:image/png;base64,AA=='
+  const first = queue.read(src)
+  const second = queue.read(src)
+  expect(first).toBe(second)
+  const blob = await first
+  expect(blob).toBeInstanceOf(Blob)
+  const old = URL.createObjectURL(blob!)
+  const current = URL.createObjectURL((await second)!)
+  URL.revokeObjectURL(old)
+  expect((await (await fetch(current)).blob()).size).toBe(1)
+  URL.revokeObjectURL(current)
 })
 
 test('a browser read keeps its slot until the SDK can take the image', async () => {

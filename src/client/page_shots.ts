@@ -2,7 +2,7 @@ import { TLDOCUMENT_ID, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { document_hash_pattern } from '../shared/constants'
-import { page_hashes, path_page_shots } from '../shared/page_shots'
+import { page_hashes, page_shot_bytes_max, path_page_shots } from '../shared/page_shots'
 import { page_id_pattern } from '../shared/take'
 import { views_controls_read } from './native_views'
 import { page_write } from './page_generation'
@@ -105,4 +105,18 @@ function offered_read(body: unknown): ReadonlyMap<string, string> | null {
   }
 
   return offered
+}
+
+// A mutable preview is private to the open list. This single read goes through the
+// page's own transport, so an image element cannot retry it on another road.
+export async function picture_fetch(src: string, gone: AbortSignal): Promise<string | null> {
+  const signal = signal_within(offered_wait_ms_max, gone)
+  const response = await fetch(src, { signal, cache: 'no-store' })
+  if (!response.ok || response.headers.get('content-type') !== 'image/png') {
+    await response.body?.cancel()
+    return null
+  }
+  const blob = await response.blob()
+  if (blob.size > page_shot_bytes_max || signal.aborted) return null
+  return URL.createObjectURL(blob)
 }

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { page_hashes, page_shot_bytes_max, path_page_shots } from '../shared/page_shots'
 import { png_blank } from '../shared/png'
+import { preview_put } from './http_body'
 import type { Board } from './board'
 import { page_shots_route } from './http_page_shots'
 import { PageShots } from './page_shots'
@@ -85,7 +86,12 @@ function route() {
       body: data as Uint8Array<ArrayBuffer> | undefined,
       headers: length === undefined ? {} : { 'content-length': String(length) },
     })
-    return page_shots_route(request, link, (run) => run(board), () => owner)
+    return page_shots_route(
+      request,
+      link,
+      (run) => run(board),
+      () => owner,
+    )
   }
   return { call, address, change, hash, revoke: () => (owner = false) }
 }
@@ -122,4 +128,48 @@ test('a device forgotten while its upload is arriving cannot publish it', async 
   revoke()
   expect((await writing).status).toBe(403)
   expect(await (await call('')).json()).toEqual({ pages: {} })
+})
+
+test('pictures depending on screen-local visibility never enter the shared index', () => {
+  for (const meta of [{ script: { source: 'hide()' } }, { sketch: { source: 'paint()' } }]) {
+    const local = { ...shape, meta }
+    expect(page_hashes([paper, local]).size).toBe(0)
+  }
+  const doc = { id: 'document:document', typeName: 'document', meta: { view_controls: [{}] } }
+  expect(page_hashes([doc, paper, shape]).size).toBe(0)
+})
+
+test('slow drawing and page uploads share a bound and release it after any outcome', async () => {
+  const budget = { available: 8 }
+  const run = (length: number, body: BodyInit, owner = true) => {
+    const request = new Request('http://localhost', {
+      method: 'PUT',
+      headers: { 'content-length': String(length) },
+      body,
+    })
+    return preview_put(
+      request,
+      8,
+      () => owner,
+      () => new Response(null),
+      budget,
+    )
+  }
+  let release = () => {}
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      release = () => {
+        controller.enqueue(new Uint8Array(6))
+        controller.close()
+      }
+    },
+  })
+  const held = run(6, stream, false)
+  const refused = await run(3, 'abc')
+  release()
+  expect((await held).status).toBe(403)
+  expect(refused.status).toBe(503)
+  expect((await run(8, 'a')).status).toBe(400)
+  expect((await run(8, 'abcdefgh')).status).toBe(200)
+  expect(budget.available).toBe(8)
 })

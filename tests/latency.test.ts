@@ -1,0 +1,33 @@
+import { expect, test } from 'bun:test'
+import { latency_rows } from './latency'
+
+test('both engines keep the same phase boundaries, repeat and warm visits separate', () => {
+  for (const engine of ['chromium', 'webkit']) {
+    const output = [
+      'unrelated log',
+      'real a cellular line first {"sync_ms":8,"message_ms":50,"ready_ms":120}',
+      'paired {"picker":"kept first","board":"atlas","first_ms":20,"all_ms":80}',
+      'stage {"followed":"ledger","phone_ms":340,"stage_ms":320}',
+      'stage {"followed":"ledger","phone_ms":310,"stage_ms":300}',
+    ]
+    const rows = latency_rows(output.join('\n'), engine, 2)
+    expect(rows).toHaveLength(4)
+    expect(rows[0]).toMatchObject({
+      engine,
+      repeat: 2,
+      values: { to_message_ms: 42, to_paint_ms: 70, ready_ms: 120 },
+    })
+    expect(rows[1]!.scenario).toBe('paired kept first atlas')
+    expect(rows[3]!.values.stage_ms).toBe(300)
+  }
+})
+
+test('incomplete or reversed clocks never count as a fast sample', () => {
+  for (const row of [
+    { ready_ms: 20 },
+    { sync_ms: 30, message_ms: 10, ready_ms: 60 },
+    { sync_ms: 10, message_ms: 80, ready_ms: 60 },
+  ]) {
+    expect(() => latency_rows('paired ' + JSON.stringify(row), 'webkit', 1)).toThrow()
+  }
+})

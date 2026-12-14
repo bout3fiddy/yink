@@ -322,6 +322,8 @@ export function trace_probe() {
   timed(window, 'getComputedStyle', 'getComputedStyle')
   timed(Element.prototype, 'getBoundingClientRect', 'getBoundingClientRect')
   timed(HTMLCanvasElement.prototype, 'toBlob', 'toBlob')
+  timed(CanvasRenderingContext2D.prototype, 'getImageData', 'getImageData')
+  timed(window, 'createImageBitmap', 'bitmap')
   timed(HTMLCanvasElement.prototype, 'getContext', 'getContext')
   timed(Range.prototype, 'getClientRects', 'range.getClientRects')
   let previous = performance.now()

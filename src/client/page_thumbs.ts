@@ -1,6 +1,6 @@
 // A small picture of each page of a board, for the list of pages. A picture is drawn again only
-// once something on its page has changed, here or on another screen, and only while the list is
-// open: a board that is never turned costs nothing. Pages in view are drawn first, then the rest
+// once something on its page has changed, here or on another screen. A list draws what the
+// board lacks. Pages in view are drawn first, then the rest
 // in the list's order, one at a time with the page's turn between them, and drawing stops as
 // the list closes: drawing a page holds the page for a moment, and ten in a row held a phone's
 // list for five seconds while it was in use.
@@ -157,7 +157,7 @@ export class PageThumbs {
     const draws_max = draws_per_page_max * Math.max(1, pages().length)
     if (!this.next(pages())) return
 
-    const offered = this.shared && await this.shared.offered(signal)
+    const offered = this.shared && (await this.shared.offered(signal))
     for (let draws = 0; draws < draws_max && !signal.aborted; draws++) {
       const listed = pages()
       const id = this.next(listed)
@@ -219,6 +219,9 @@ export class PageThumbs {
       this.dirty.add(id)
       return null
     }
+    // Local-only pictures lack a hash. The list cleared the dirty mark before
+    // drawing, so a mark present now belongs to a later edit.
+    if (!hash && (this.dirty.has(id) || this.everything)) return null
     if (hash && this.shared!.hashes(new Set([id])).get(id) !== hash) {
       this.dirty.add(id)
       return null
@@ -279,21 +282,29 @@ export class PageThumbs {
       end_ms = this.now_ms() + measure_slice_ms
     }
 
-    return export_lane(async () => {
-      const ids = editor.getSortedChildIdsForParent(page)
-      const boxes = ids.flatMap((id) => editor.getShapeMaskedPageBounds(id) ?? [])
-      if (boxes.length === 0) return null
+    return export_lane(
+      async () => {
+        const ids = editor.getSortedChildIdsForParent(page)
+        const boxes = ids.flatMap((id) => editor.getShapeMaskedPageBounds(id) ?? [])
+        if (boxes.length === 0) return null
 
-      const box = Box.Common(boxes)
-      const side = Math.max(box.w, box.h) + 2 * shot_padding
-      const scale = Math.min(1, shot_px / Math.max(side, 1))
-      const options = {
-        format: 'png' as const, scale, pixelRatio: 1, padding: shot_padding,
-        background: false, signal,
-      }
-      const image = await editor.toImage(ids, options)
-      return image.blob
-    }, editor, signal)
+        const box = Box.Common(boxes)
+        const side = Math.max(box.w, box.h) + 2 * shot_padding
+        const scale = Math.min(1, shot_px / Math.max(side, 1))
+        const options = {
+          format: 'png' as const,
+          scale,
+          pixelRatio: 1,
+          padding: shot_padding,
+          background: false,
+          signal,
+        }
+        const image = await editor.toImage(ids, options)
+        return image.blob
+      },
+      editor,
+      signal,
+    )
   }
 
   // Which pages a change touched. A shape whose page cannot be found any more could have been

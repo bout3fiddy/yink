@@ -50,12 +50,7 @@ const common = { rotation: 0, opacity: 1, visible_when: [], on_tap: null, parent
 
 // The elements of one part, placed cell by cell from `first`, around the cells kept for
 // pictures. Arrows join the card before them to the card after, both in this part.
-function part(
-  name: string,
-  page: number,
-  cells: readonly number[],
-  seed: number,
-) {
+function part(name: string, page: number, cells: readonly number[], seed: number) {
   const next = random(seed)
   const elements: SceneElement[] = []
   let card: string | null = null
@@ -67,35 +62,90 @@ function part(
     if (roll < 42) {
       const text = Array.from({ length: 1 + next(4) }, () => sentence(next, 6 + next(14))).join(' ')
       elements.push({
-        ...common, type: 'text', id, x, y, w: 260, text,
-        color: 'black', size: 's', font: 'sans', align: 'start',
+        ...common,
+        type: 'text',
+        id,
+        x,
+        y,
+        w: 260,
+        text,
+        color: 'black',
+        size: 's',
+        font: 'sans',
+        align: 'start',
       })
     } else if (roll < 80 || card === null) {
       card = id
       elements.push({
-        ...common, type: 'geo', id, x, y, w: 240, h: 140, geo: 'rectangle',
-        text: sentence(next, 2 + next(5)), color: next(3) ? 'black' : 'blue', label_color: 'black',
-        fill: next(2) ? 'none' : 'semi', dash: 'solid', size: 's', font: 'sans',
-        align: 'middle', vertical_align: 'middle',
+        ...common,
+        type: 'geo',
+        id,
+        x,
+        y,
+        w: 240,
+        h: 140,
+        geo: 'rectangle',
+        text: sentence(next, 2 + next(5)),
+        color: next(3) ? 'black' : 'blue',
+        label_color: 'black',
+        fill: next(2) ? 'none' : 'semi',
+        dash: 'solid',
+        size: 's',
+        font: 'sans',
+        align: 'middle',
+        vertical_align: 'middle',
       })
     } else if (roll < 94) {
-      const points = Array.from({ length: 2 + next(4) }, (_, i) => ({ x: x + i * 60, y: y + next(80) }))
+      const points = Array.from({ length: 2 + next(4) }, (_, i) => ({
+        x: x + i * 60,
+        y: y + next(80),
+      }))
       elements.push({
-        ...common, type: 'path', id, points, curved: next(2) === 0,
-        color: 'grey', dash: 'solid', size: 's',
+        ...common,
+        type: 'path',
+        id,
+        points,
+        curved: next(2) === 0,
+        color: 'grey',
+        dash: 'solid',
+        size: 's',
       })
     } else {
       const to = name + '-' + page + '-' + (n + 1) + '-card'
       elements.push(
         {
-          ...common, type: 'geo', id: to, x: x + 20, y: y + 150, w: 200, h: 50, geo: 'rectangle',
-          text: sentence(next, 2), color: 'black', label_color: 'black', fill: 'none',
-          dash: 'solid', size: 's', font: 'sans', align: 'middle', vertical_align: 'middle',
+          ...common,
+          type: 'geo',
+          id: to,
+          x: x + 20,
+          y: y + 150,
+          w: 200,
+          h: 50,
+          geo: 'rectangle',
+          text: sentence(next, 2),
+          color: 'black',
+          label_color: 'black',
+          fill: 'none',
+          dash: 'solid',
+          size: 's',
+          font: 'sans',
+          align: 'middle',
+          vertical_align: 'middle',
         },
         {
-          ...common, type: 'arrow', id, text: '', color: 'black', label_color: 'black',
-          dash: 'solid', size: 's', font: 'sans', route: 'arc', bend: 0,
-          arrowhead_start: 'none', arrowhead_end: 'arrow',
+          ...common,
+          type: 'arrow',
+          id,
+          text: '',
+          color: 'black',
+          label_color: 'black',
+          dash: 'solid',
+          size: 's',
+          font: 'sans',
+          route: 'arc',
+          bend: 0,
+          arrowhead_start: 'none',
+          arrowhead_end: 'arrow',
           from: { kind: 'element', id: card, anchor: null },
           to: { kind: 'element', id: to, anchor: null },
         },
@@ -111,14 +161,19 @@ function picture_png(seed: number, width: number, height: number): Uint8Array {
   const next = random(seed)
   const rows = Buffer.alloc((width * 3 + 1) * height)
   const panels = Array.from({ length: 6 }, () => ({
-    x: next(width), y: next(height), w: 80 + next(width / 2), h: 40 + next(height / 2),
+    x: next(width),
+    y: next(height),
+    w: 80 + next(width / 2),
+    h: 40 + next(height / 2),
     rgb: [next(256), next(256), next(256)],
   }))
   for (let y = 0; y < height; y++) {
     const row = y * (width * 3 + 1)
     const lettered = y % 18 < 9 && next(5) > 0
     for (let x = 0; x < width; x++) {
-      const panel = panels.findLast((one) => x >= one.x && x < one.x + one.w && y >= one.y && y < one.y + one.h)
+      const panel = panels.findLast(
+        (one) => x >= one.x && x < one.x + one.w && y >= one.y && y < one.y + one.h,
+      )
       const rgb = panel?.rgb ?? [246, 244, 238]
       const photo = panel === panels[0] ? next(48) : 0
       const ink = (lettered && x % 7 < 5 && next(3) === 0 ? 90 : 0) + photo
@@ -189,13 +244,27 @@ export function real_records(
     for (const at of pictured_cells) {
       const asset = assets[pictured++]!
       records.push({
-        typeName: 'shape', type: 'image', id: 'shape:' + spec.name + '-picture-' + pictured,
-        index: index_key(n++), parentId: page_id.id,
-        x: (at % columns) * cell_w + 40, y: Math.floor(at / columns) * cell_h + 40,
-        rotation: 0, isLocked: false, opacity: 1, meta: {},
+        typeName: 'shape',
+        type: 'image',
+        id: 'shape:' + spec.name + '-picture-' + pictured,
+        index: index_key(n++),
+        parentId: page_id.id,
+        x: (at % columns) * cell_w + 40,
+        y: Math.floor(at / columns) * cell_h + 40,
+        rotation: 0,
+        isLocked: false,
+        opacity: 1,
+        meta: {},
         props: {
-          assetId: asset.id, w: 260, h: 195, url: '', altText: '',
-          playing: true, crop: null, flipX: false, flipY: false,
+          assetId: asset.id,
+          w: 260,
+          h: 195,
+          url: '',
+          altText: '',
+          playing: true,
+          crop: null,
+          flipX: false,
+          flipY: false,
         },
       } as unknown as TLRecord)
     }

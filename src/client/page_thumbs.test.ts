@@ -298,3 +298,20 @@ test('a late response for an old picture cannot replace a newer one', async () =
   again()
   thumbs.dispose()
 })
+
+test('a concurrent edit also invalidates a local draw when no hashes are shared', async () => {
+  const { thumbs, io, drawn, edit, hold, release, uploads } = pictures()
+  io.offered = async () => null
+  hold(true)
+  const close = thumbs.open([page])
+  await turns()
+  expect(drawn).toEqual([page])
+  edit()
+  hold(false)
+  release()
+  await turns()
+  close()
+  thumbs.dispose()
+  expect(drawn).toEqual([page, page])
+  expect(uploads).toEqual([])
+})

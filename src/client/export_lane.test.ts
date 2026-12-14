@@ -26,6 +26,10 @@ test('one preview runs at a time even after a failure, and waiting work has a bo
   release()
   await held
   expect((await results).some((one) => one.status === 'rejected')).toBe(true)
-  await expect(export_lane(async () => { throw new Error('left') }, board)).rejects.toThrow()
+  await expect(
+    export_lane(async () => {
+      throw new Error('left')
+    }, board),
+  ).rejects.toThrow()
   expect(await export_lane(async () => true, board)).toBe(true)
 })

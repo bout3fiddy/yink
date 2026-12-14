@@ -52,6 +52,8 @@ import { page_name_clean, page_name_length_max, pages_max } from '../shared/page
 import { board_loading } from './board_loading'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_pages, icon_plus_page, icon_rename_small } from './icons'
+import { PictureReads } from './picture_reads'
+import { picture_fetch } from './page_shots'
 import { page_thumbs_for } from './page_thumbs'
 import { use_second } from './press_hold'
 import { camera_fit } from './surface_fit'
@@ -218,7 +220,7 @@ function PagesOpen({ id, editor, session, title, listed, current, close, onTurn 
   const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
   const first = useRef<HTMLButtonElement>(null)
   const newest_first = [...listed].reverse()
-  const { shots, items, thumbs } = use_shots(editor, session, newest_first)
+  const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first)
 
   const now_ms = useMemo(() => Date.now(), [])
   const { days, days_shown } = days_said(newest_first, now_ms, whole)
@@ -261,6 +263,7 @@ function PagesOpen({ id, editor, session, title, listed, current, close, onTurn 
                   day={days[n]!}
                   day_shown={days_shown[n]!}
                   here={page.id === current}
+                  reads={reads}
                   shot={shots.get(page.id)}
                   missing={(url) => thumbs.missing(page.id, url)}
                   whole={whole}
@@ -418,6 +421,7 @@ type ItemProps = {
   here: boolean
   shot: string | null | undefined
   missing: (url: string) => void
+  reads: PictureReads
   whole: boolean
   press: () => void
 
@@ -428,10 +432,30 @@ type ItemProps = {
   doom: (() => void) | null
 }
 
-function PagePicture({ shot, missing }: Pick<ItemProps, 'shot' | 'missing'>) {
+function PagePicture({ shot, missing, reads }: ItemProps) {
+  const [file, set_file] = useState<{ path: string; url: string } | null>(null)
+  const local = shot?.startsWith('blob:')
+  const shown = local ? shot : file?.path === shot ? file?.url : null
+  useEffect(() => {
+    if (!shot || local) return
+    let gone = false
+    let kept: string | null = null
+    void reads.read(shot).then((url) => {
+      if (gone) {
+        if (url) URL.revokeObjectURL(url)
+      } else if (url) {
+        kept = url
+        set_file({ path: shot, url })
+      } else missing(shot)
+    })
+    return () => {
+      gone = true
+      if (kept) URL.revokeObjectURL(kept)
+    }
+  }, [shot, reads, local])
   return (
     <span className="pages__shot">
-      {shot && <img src={shot} alt="" draggable={false} onError={() => missing(shot)} />}
+      {shown && <img src={shown} alt="" draggable={false} onError={() => missing(shot!)} />}
     </span>
   )
 }
@@ -439,14 +463,14 @@ function PagePicture({ shot, missing }: Pick<ItemProps, 'shot' | 'missing'>) {
 // A page, its picture and what it is called. The page in front has its picture and its name
 // apart: the picture puts the pages away, and the name, pressed, is typed over.
 function PageItem(props: ItemProps) {
-  const { page, day, day_shown, here, shot, whole, press, rename, doom, missing } = props
+  const { page, day, day_shown, here, whole, press, rename, doom } = props
   const [naming, naming_set] = useState(false)
   const words = useRef<HTMLButtonElement>(null)
   const title = page_title(page)
   const held = use_second(`Hold to delete ${title}`, doom ?? undefined)
   const numbered = page.name === null ? null : `page ${page.number}`
   const said = [title, numbered, day, here ? 'you are here' : null].filter(Boolean).join(', ')
-  const picture = <PagePicture shot={shot} missing={missing} />
+  const picture = <PagePicture {...props} />
 
   if (!here || rename === null) {
     return (
@@ -619,6 +643,8 @@ function PageNaming({ page, done, cancel }: NamingProps) {
 // view first, then the rest in the list's order.
 function use_shots(editor: Editor, session: string, listed: readonly PageListed[]) {
   const items = useRef<HTMLUListElement>(null)
+  const reads = useMemo(() => new PictureReads(picture_fetch), [editor])
+  useEffect(() => () => reads.stop(), [reads])
   const thumbs = useMemo(() => page_thumbs_for(editor, session), [editor, session])
   const shots = useValue('page shots', () => thumbs.shots.get(), [thumbs])
   const order = listed.map((page) => page.id)
@@ -644,7 +670,7 @@ function use_shots(editor: Editor, session: string, listed: readonly PageListed[
     // The order is read again only when it changes, not as each render makes a new list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thumbs, order_key])
-  return { shots, items, thumbs }
+  return { shots, items, thumbs, reads }
 }
 
 // What the pill says to a screen reader: the page in front, by its number and its name.

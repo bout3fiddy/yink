@@ -22,6 +22,7 @@ const page_prefix = 'page:'
 const depth_max = 64
 
 type Drawn = DocumentRecord & {
+  readonly meta?: Record<string, unknown>
   readonly parentId?: unknown
   readonly fromId?: unknown
   readonly props?: { readonly assetId?: unknown }
@@ -35,6 +36,14 @@ export function page_hashes(
 ): Map<string, string> {
   const by_id = new Map<string, Drawn>(records.map((record) => [record.id, record]))
   const pages = new Map<string, Drawn[]>()
+  // Views and running scripts can hide shapes on just one screen, without changing
+  // any records. In that case each screen keeps its own pictures.
+  for (const record of by_id.values()) {
+    if (record.typeName === 'document' && record.meta?.view_controls) return new Map()
+    if (record.typeName === 'shape' && (record.meta?.script || record.meta?.sketch)) {
+      return new Map()
+    }
+  }
   const on = (page: string | null, record: Drawn | undefined) => {
     if (page === null || record === undefined || (only && !only.has(page))) return
 
