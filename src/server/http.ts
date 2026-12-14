@@ -622,14 +622,11 @@ function api_route(
 
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
-  if (url.pathname === path_follow) return follow_route(request, url, options.registry)
+  if (url.pathname === path_follow || url.pathname === path_todos) {
+    return workspace_route(request, url, options)
+  }
   if (url.pathname.startsWith(path_multiplayer)) {
     return route_multiplayer(request, url, server, options)
-  }
-
-  if (url.pathname === path_todos) {
-    const deps = { registry: options.registry, machine_key: options.machine_key }
-    return todos_route(request, url, deps)
   }
 
   if (settings_paths.includes(url.pathname)) {
@@ -666,6 +663,18 @@ function api_route(
   if (id === null) return json_error(404, 'no_boards', 'Create a board to get started.')
 
   return board_route(request, url, id, server, options)
+}
+
+async function workspace_route(request: Request, url: URL, options: ServerOptions) {
+  const { registry, machine_key } = options
+  assert(url.pathname === path_follow || url.pathname === path_todos, 'a workspace route')
+  try {
+    if (url.pathname === path_follow) return await follow_route(request, url, registry)
+    return await todos_route(request, url, { registry, machine_key })
+  } catch (error) {
+    if (error instanceof AssertionError) options.on_fatal(error)
+    return json_error(503, 'storage_failure', 'Check workspace storage and retry.')
+  }
 }
 
 // On the Mac itself, its own programs send no page's address, and its stage sends its own. A page

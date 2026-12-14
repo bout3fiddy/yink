@@ -371,7 +371,8 @@ function apply_draft(state: FollowState, patch: FollowDraftPatch): {
   const version = state.version + 1
   const next_draft: FollowDraft = {
     text: patch.text,
-    seq: (prev?.seq ?? 0) + 1,
+    // A device may remember this key after eviction. Order all keys on the same clock.
+    seq: version,
     writer: patch.writer,
   }
   const drafts = drafts_bounded({ ...state.drafts, [key]: next_draft })

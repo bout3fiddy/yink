@@ -1015,8 +1015,6 @@ export class BoardRegistry {
     this.boards.delete(id)
     this.used_ms.delete(id)
     this.summaries.delete(id)
-    this.follow.prune(id)
-    this.todos.prune_board(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()
@@ -1031,6 +1029,9 @@ export class BoardRegistry {
     assert(this.find(this.pending) === null, 'cleanup only touches a retired board')
     assert(!this.owners.has(this.pending), 'cleanup cannot affect a live binding')
     assert(!this.boards.has(this.pending), 'no socket or timer can write during cleanup')
+    // The pending slot covers each file, including a restart between renames.
+    this.follow.prune(this.pending)
+    this.todos.prune_board(this.pending)
     this.environment.disk_remove(this.pending)
     this.commit(this.sessions, this.owners, null)
   }

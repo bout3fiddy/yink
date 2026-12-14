@@ -135,3 +135,14 @@ test('rejects unknown boards and invalid patches cleanly', async () => {
   const malformed = await post(origin, { kind: 'nope', writer: writer_a })
   expect(malformed.status).toBe(400)
 })
+
+test('a failed save returns an error without advancing the shared version', async () => {
+  const { origin, env } = await setup(true)
+  const draft = { kind: 'draft', board: 'default', text: 'Still here', writer: writer_a }
+  env.disk.write_fault_armed = true
+  const refused = await post(origin, draft)
+  expect(refused.status).toBe(503)
+  expect(await refused.json()).toMatchObject({ code: 'storage_failure' })
+  expect(registry!.follow.read().version).toBe(0)
+  expect(await (await post(origin, draft)).json()).toMatchObject({ version: 1, changed: true })
+})

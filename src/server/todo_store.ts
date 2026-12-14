@@ -23,19 +23,15 @@ import {
   type TodoSuggestInput,
   type TodoUpdatePatch,
 } from '../shared/todos'
-import { envelope_decode, envelope_encode, type Disk } from './storage'
+import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 const file_name = 'todos.state'
 export const todos_watchers_max = 64
 
 function state_read(disk: Disk): TodoState {
   assert(typeof disk.read === 'function', 'todos reads through the board disk')
-  let bytes: Uint8Array | null
-  try {
-    bytes = disk.read(file_name)
-  } catch {
-    return todos_empty()
-  }
+  // A transient read failure must never become an empty file on the next edit.
+  const bytes = disk.read(file_name)
   if (bytes === null || bytes.byteLength > todos_state_bytes_max) return todos_empty()
   const decoded = envelope_decode(bytes, 'todos')
   if (!decoded.ok) return todos_empty()
@@ -48,19 +44,6 @@ function state_read(disk: Disk): TodoState {
   }
 }
 
-function state_write(disk: Disk, state: TodoState): boolean {
-  assert(todos_state_valid(state), 'only valid todo state reaches disk')
-  const payload = new TextEncoder().encode(JSON.stringify(state))
-  const bytes = envelope_encode({ kind: 'todos', label: '-', payload })
-  assert(bytes.byteLength <= todos_state_bytes_max, 'todo state fits its file bound')
-  try {
-    disk.write_atomic(file_name, bytes)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export class TodoStore {
   private state: TodoState | null = null
   private readonly watchers = new Set<() => void>()
@@ -70,12 +53,28 @@ export class TodoStore {
     assert(typeof disk.write_atomic === 'function', 'todo store can write atomically')
   }
 
+  private save(state: TodoState): void {
+    assert(todos_state_valid(state), 'only valid todo state reaches disk')
+    const payload = new TextEncoder().encode(JSON.stringify(state))
+    const bytes = envelope_encode({ kind: 'todos', label: '-', payload })
+    if (bytes.byteLength > todos_state_bytes_max) throw new StorageError('The todo file is full.')
+    assert(this.state === null || state.version > this.state.version, 'a save advances the clock')
+    assert(bytes.byteLength > payload.byteLength, 'the saved state includes its envelope')
+    try {
+      this.disk.write_atomic(file_name, bytes)
+    } catch (error) {
+      // A rename might already have succeeded. Consult the file before any further edit.
+      this.state = null
+      throw error
+    }
+    this.state = state
+  }
+
   read(now_ms: number): TodoState {
     if (this.state === null) this.state = state_read(this.disk)
     const pruned = todos_prune_expired(this.state, now_ms)
     if (pruned.changed) {
-      this.state = pruned.state
-      state_write(this.disk, pruned.state)
+      this.save(pruned.state)
     }
     assert(todos_state_valid(this.state), 'todo state in memory is valid')
     assert(this.watchers.size <= todos_watchers_max, 'watchers remain bounded')
@@ -86,8 +85,7 @@ export class TodoStore {
     assert(typeof result.ok === 'boolean', 'mutation reports ok flag')
     if (!result.ok || !result.changed) return result
     assert(todos_state_valid(result.state), 'committed todo state is valid')
-    this.state = result.state
-    state_write(this.disk, result.state)
+    this.save(result.state)
     this.notify()
     return result
   }
@@ -137,19 +135,16 @@ export class TodoStore {
     assert(typeof muted === 'boolean', 'mute is a boolean')
     const next = todos_board_mute(this.read(now_ms), board, muted, now_ms)
     if (!next.changed) return next
-    this.state = next.state
-    state_write(this.disk, next.state)
+    this.save(next.state)
     this.notify()
     return next
   }
 
   prune_board(board: string): void {
     assert(board_id_pattern.test(board), 'pruning names a board id')
-    if (this.state === null) return
-    const next = todos_prune_board(this.state, board)
+    const next = todos_prune_board(this.state ?? state_read(this.disk), board)
     if (!next.changed) return
-    this.state = next.state
-    state_write(this.disk, next.state)
+    this.save(next.state)
     this.notify()
   }
 

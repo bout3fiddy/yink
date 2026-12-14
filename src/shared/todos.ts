@@ -241,6 +241,12 @@ export function todos_state_valid(value: unknown): value is TodoState {
   return true
 }
 
+// A topic belongs to its project, or to the individual board when it is loose.
+function same_scope(one: TodoItem, next: Pick<TodoItem, 'project' | 'board'>): boolean {
+  assert(one.key !== null, 'only a named topic can repeat')
+  return one.project === next.project && (one.project !== null || one.board === next.board)
+}
+
 const skip_scope_key = (project: string | null, board: string | null, key: string): string =>
   `${project ?? board ?? 'global'}:${key}`
 
@@ -303,7 +309,7 @@ function dedupe_open(
     (one) =>
       one.status === 'open' &&
       one.key === params.key &&
-      (one.project === params.project || (params.project === null && one.board === params.board)),
+      same_scope(one, params),
   )
   if (match === undefined) return null
   const updated: TodoItem = {
@@ -419,7 +425,7 @@ function suggest_gate_key(
     (one) =>
       (one.status === 'open' || one.status === 'suggested') &&
       one.key === params.key &&
-      (one.project === params.project || one.board === params.board),
+      same_scope(one, params),
   )
   if (existing === undefined) return null
   const updated: TodoItem = {

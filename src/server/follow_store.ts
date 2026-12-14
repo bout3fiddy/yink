@@ -14,19 +14,15 @@ import {
   type FollowPatch,
   type FollowState,
 } from '../shared/follow_state'
-import { envelope_decode, envelope_encode, type Disk } from './storage'
+import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
 const file_name = 'follow.state'
 export const follow_watchers_max = 64
 
 function state_read(disk: Disk): FollowState {
   assert(typeof disk.read === 'function', 'follow reads through the board disk')
-  let bytes: Uint8Array | null
-  try {
-    bytes = disk.read(file_name)
-  } catch {
-    return follow_empty()
-  }
+  // A transient read failure must never become an empty file on the next edit.
+  const bytes = disk.read(file_name)
   if (bytes === null || bytes.byteLength > follow_state_bytes_max) return follow_empty()
   const decoded = envelope_decode(bytes, 'follow')
   if (!decoded.ok) return follow_empty()
@@ -41,19 +37,6 @@ function state_read(disk: Disk): FollowState {
   }
 }
 
-function state_write(disk: Disk, state: FollowState): boolean {
-  assert(follow_state_valid(state), 'only valid follow state reaches disk')
-  const payload = new TextEncoder().encode(JSON.stringify(state))
-  const bytes = envelope_encode({ kind: 'follow', label: '-', payload })
-  assert(bytes.byteLength <= follow_state_bytes_max, 'follow state fits its file bound')
-  try {
-    disk.write_atomic(file_name, bytes)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export class FollowStore {
   private state: FollowState | null = null
   private readonly watchers = new Set<() => void>()
@@ -61,6 +44,23 @@ export class FollowStore {
   constructor(private readonly disk: Disk) {
     assert(typeof disk.read === 'function', 'follow store has a disk')
     assert(typeof disk.write_atomic === 'function', 'follow store can write atomically')
+  }
+
+  private save(state: FollowState): void {
+    assert(follow_state_valid(state), 'only valid follow state reaches disk')
+    const payload = new TextEncoder().encode(JSON.stringify(state))
+    const bytes = envelope_encode({ kind: 'follow', label: '-', payload })
+    if (bytes.byteLength > follow_state_bytes_max) throw new StorageError('Follow file full.')
+    assert(this.state === null || state.version > this.state.version, 'a save advances the clock')
+    assert(bytes.byteLength > payload.byteLength, 'the saved state includes its envelope')
+    try {
+      this.disk.write_atomic(file_name, bytes)
+    } catch (error) {
+      // A rename might already have succeeded. Consult the file before any further edit.
+      this.state = null
+      throw error
+    }
+    this.state = state
   }
 
   read(): FollowState {
@@ -75,22 +75,19 @@ export class FollowStore {
     const current = this.read()
     const next = follow_apply(current, patch)
     if (!next.changed) return next
-    this.state = next.state
-    state_write(this.disk, next.state)
+    this.save(next.state)
     this.notify()
-    assert(this.state.version > current.version, 'applied follow patch advanced version')
+    assert(this.state === next.state, 'readers see the saved version')
     return next
   }
 
   prune(board: string): void {
     assert(board_id_pattern.test(board), 'pruning names a board id')
-    if (this.state === null) return
-    const next = follow_prune(this.state, board)
+    const next = follow_prune(this.read(), board)
     if (!next.changed) return
-    this.state = next.state
-    state_write(this.disk, next.state)
+    this.save(next.state)
     this.notify()
-    assert(!(board in this.state.reads), 'pruned board has no lingering reads')
+    assert(!(board in next.state.reads), 'pruned board has no lingering reads')
   }
 
   // Subscribe to the next state change. Returns null when the watcher cap is reached so the
