@@ -67,7 +67,11 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await ipad.goto(`${origin}/draw`)
 
       await expect(ipad.getByRole('tablist')).toHaveCount(0)
-      const status_off = await ipad.evaluate(async () => (await fetch('/api/todos')).status)
+      const status_off = await ipad.evaluate(async () => {
+        const answer = await fetch('/api/todos')
+        await answer.body?.cancel()
+        return answer.status
+      })
       expect(status_off).toBe(404)
       expect(cli('todo-list')).toMatchObject({ status: 'failure', code: 'feature_off' })
       expect(

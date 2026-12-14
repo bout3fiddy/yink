@@ -301,6 +301,7 @@ export async function loose_send(page: Page, session: string, words: string) {
           ...(generation && { 'x-board-generation': generation }),
         },
       })
+      await response.body?.cancel()
       return response.status
     },
     { url: `${whiteboard_path}event/v2?session=${session}`, words },

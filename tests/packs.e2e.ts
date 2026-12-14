@@ -256,7 +256,11 @@ test('packs switched off on the computer are nowhere, and switched on are back',
       const looked = () =>
         ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
       const answered = (pathname: string) =>
-        ipad.evaluate(async (address) => (await fetch(address)).status, pathname)
+        ipad.evaluate(async (address) => {
+          const answer = await fetch(address)
+          await answer.body?.cancel()
+          return answer.status
+        }, pathname)
       await expect(row).toBeVisible()
       expect(await answered('/api/packs')).toBe(200)
 
