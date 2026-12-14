@@ -152,6 +152,14 @@ function without_deleted<T>(records: ReadonlyMap<string, T>, deleted: string | n
   return next
 }
 
+// What the agents asleep (agents_asleep.ts) hear of: a listener gone, requests ready, a member
+// removed.
+export type AgentsWatch = {
+  readonly left?: (session: string, member: string) => void
+  readonly ready?: (session: string) => void
+  readonly removed?: (session: string, member: string) => void
+}
+
 export class BoardRegistry {
 
   // Open boards, least recently used first: a lookup moves its board to the end.
@@ -171,6 +179,37 @@ export class BoardRegistry {
     sleeping: boolean
   }>()
 
+  // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
+  private readonly asleep = new Set<string>()
+  private agents: AgentsWatch = {}
+
+  agents_watch(watch: AgentsWatch): void {
+    assert(Object.keys(this.agents).length === 0, 'one watch on the agents')
+    this.agents = watch
+    assert(this.asleep.size === 0, 'the sleeping are known only once watched')
+  }
+
+  asleep_set(session: string, member: string, asleep: boolean): void {
+    const id = `${session}:${member}`
+    assert(!asleep || this.members(session).some((m) => m.id === member), 'only members sleep')
+
+    if (this.asleep.has(id) === asleep) return
+
+    if (asleep) this.asleep.add(id)
+    else this.asleep.delete(id)
+
+    assert(this.asleep.size <= board_sessions_count_max, 'the sleeping fit the service budget')
+    this.listeners_told(session)
+  }
+
+  // On the board for the person: listening, or asleep with nothing running until asked.
+  present(session: string, member: string): boolean {
+    const asleep = this.asleep.has(`${session}:${member}`)
+    assert(!asleep || this.members(session).some((m) => m.id === member), 'the asleep are members')
+    assert(this.asleep.size <= board_sessions_count_max, 'the sleeping fit the service budget')
+    return asleep || this.listening(session, member)
+  }
+
   subscribe(session: string, notify: (detached: boolean) => void, member = 'initial') {
     assert(
       this.members(session).some((m) => m.id === member),
@@ -184,6 +223,7 @@ export class BoardRegistry {
 
     const listener = { notify, since_ms: this.now_ms(), sleeping: false }
     this.listeners.set(id, listener)
+    this.asleep.delete(id)
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     assert(this.listening(session, member), 'a subscriber is listening')
     this.listeners_told(session)
@@ -193,6 +233,8 @@ export class BoardRegistry {
       this.listeners.delete(id)
       assert(!this.listening(session, member), 'one that left is not listening')
       this.listeners_told(session)
+      // A host that went to sleep left its record before it closed.
+      this.agents.left?.(session, member)
     }
   }
 
@@ -212,6 +254,17 @@ export class BoardRegistry {
     for (const [lane, { notify }] of this.listeners) {
       if (lane.startsWith(prefix)) notify(false)
     }
+
+    // What no one listening took may be for an agent asleep.
+    this.agents.ready?.(session)
+  }
+
+  // A member ended or its board removed: one asleep has no host to take its record away.
+  private gone(session: string, member: string): void {
+    assert(!this.listening(session, member), 'one gone listens no more')
+    this.asleep.delete(`${session}:${member}`)
+    this.agents.removed?.(session, member)
+    assert(!this.present(session, member), 'one gone is not on the board')
   }
 
   private detach(session: string, member = 'initial'): void {
@@ -372,7 +425,8 @@ export class BoardRegistry {
   }
 
   sleeping(session: string, member: string): boolean {
-    return this.listeners.get(`${session}:${member}`)?.sleeping ?? false
+    const id = `${session}:${member}`
+    return this.listeners.get(id)?.sleeping ?? this.asleep.has(id)
   }
 
   listener_sleep(session: string, member: string, sleeping: boolean): void {
@@ -496,6 +550,7 @@ export class BoardRegistry {
     if (remove) {
       this.reconcile_needed.add(id)
       this.detach(id, remove)
+      this.gone(id, remove)
       this.reconcile(room.board)
     }
 
@@ -1008,7 +1063,10 @@ export class BoardRegistry {
     )
     const board = this.boards.get(id)
 
-    for (const member of removed) this.detach(id, member.id)
+    for (const member of removed) {
+      this.detach(id, member.id)
+      this.gone(id, member.id)
+    }
 
     this.reconcile_needed.delete(id)
     this.listener_activity.delete(id)

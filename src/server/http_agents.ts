@@ -5,6 +5,7 @@
 // paired with it (devices.ts).
 
 import { spawn } from 'node:child_process'
+import path from 'node:path'
 import fs from 'node:fs'
 import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
@@ -29,6 +30,7 @@ export type Launch = (
   chat?: string,
   model?: string,
   effort?: Effort,
+  asleep?: string,
 ) => { ended: Promise<void> }
 
 // How the models an agent may work with are found, and how the one chosen is kept for its next
@@ -403,6 +405,14 @@ export const unpaired = () => {
   return json_error(403, 'unpaired', words)
 }
 
+// An agent asleep (agents_asleep.ts) is woken by a host started on its record, which carries
+// its model, thinking level and session.
+export function agent_wake(session: string, agent: string, file: string) {
+  assert(state !== null, 'agents are woken by a board serving them')
+  assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'one is woken from its whole record')
+  state.launch(session, agent, undefined, undefined, undefined, file)
+}
+
 // The host runs on its own, apart from the board: a board restarted leaves its agents running.
 function host_launch(
   session: string,
@@ -410,6 +420,7 @@ function host_launch(
   chat?: string,
   model?: string,
   effort?: Effort,
+  asleep?: string,
 ) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
@@ -420,9 +431,14 @@ function host_launch(
   const carried = chat === undefined ? [] : ['--chat', chat]
   const thinking = model === undefined ? [] : ['--model', model]
   if (effort !== undefined) thinking.push('--effort', effort)
+  assert(asleep === undefined || (chat === undefined && model === undefined), 'a record says all')
+  const woken = asleep === undefined ? [] : ['--adopt', asleep]
   const child = spawn(
     process.execPath,
-    [cli_entry, 'agent-host', '--session', session, '--agent', agent, ...carried, ...thinking],
+    [
+      ...[cli_entry, 'agent-host', '--session', session, '--agent', agent],
+      ...[...carried, ...thinking, ...woken],
+    ],
     {
       cwd: repo_root,
       detached: true,

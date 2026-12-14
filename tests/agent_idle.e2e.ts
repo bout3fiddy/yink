@@ -1,8 +1,8 @@
 // Idle-agent lifecycle end-to-end: helpers start lazily and shed when idle; an idle
 // agent stays awake while its board is open or while it owns a background child job; once quiet
-// and closed it hibernates its model process and wakes transparently with --resume on the next
-// message; a long-dormant agent outside the keep floor retires cleanly; and a host whose daemon
-// stops exits cleanly instead of lingering forever.
+// and closed it sleeps with no process at all, and the board starts it again with --resume on
+// the next message; a long-dormant agent outside the keep floor retires cleanly; and a host
+// whose daemon stops exits cleanly instead of lingering forever.
 //
 // Run: bun run build && bunx playwright test tests/agent_idle.e2e.ts
 
@@ -40,6 +40,13 @@ async function wake(page: Page) {
   await expect(badge).toHaveAttribute('data-agent-status', 'awake')
   await expect(bubble).not.toHaveAttribute('data-sleeping')
 }
+
+// The hosts for a board, by pid.
+const hosts = (session: string) =>
+  spawnSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
+    .stdout.split('\n')
+    .filter((line) => line.includes(' agent-host ') && line.includes(session))
+    .map((line) => line.trim().split(/\s+/)[0])
 
 function count_procs(pattern: string): number {
   const out = spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' }).stdout
@@ -136,11 +143,12 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await page.waitForTimeout(2800)
     expect(fake_procs()).toBe(1)
 
-    // 3. Close the board tab -> thinker hibernates to 0 fake_claude procs while staying on board.
+    // 3. Close the board tab -> it sleeps with no process, thinker or host, and stays on board.
     const project = command(root, 'project-create', '--name', 'Coast').project.id
     command(root, 'session-move', '--session', session, '--project', project)
     await page.goto(`http://127.0.0.1:${port}/draw`)
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
+    await expect.poll(() => hosts(session).length, { timeout: joined_ms }).toBe(0)
     const discs = page.locator('.home__disc[data-agent-status="sleeping"]')
     await expect(discs.first()).toHaveAccessibleName('Pip, sleeping')
     await page.getByRole('button', { name: 'Fold Coast' }).click()
@@ -150,7 +158,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await expect(row.locator(discs)).toBeVisible()
     await expect(row).toHaveAccessibleName(/Pip, sleeping/)
 
-    // 4. Reopen board: sleeping but connected. Sending wakes it with --resume.
+    // 4. Reopen board: sleeping, and on it. Sending starts a host, which wakes it with --resume.
     await page.goto(board_url)
     await chat_open(page)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
@@ -159,6 +167,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
       answers(page, `Resumed: ${session_id} (session ${session_id}).`),
     ).toBeVisible({ timeout: joined_ms })
     expect(fake_procs()).toBeGreaterThanOrEqual(1)
+    expect(hosts(session)).toHaveLength(1)
 
     // 5. Live child-job guard: a background job vetoes hibernation even after closing the board.
     await field(page).fill('bg: run watcher')
@@ -261,10 +270,10 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
   }
 })
 
-test('a sleeping agent on older code hands its place to a host on the new, and keeps its session', async ({
+test('a sleeping agent has no process, and wakes on a new host with its name and session', async ({
   browser,
 }) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-handover-e2e-')))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-asleep-e2e-')))
   const config = path.join(root, 'config', 'tldraw-sync')
   fs.mkdirSync(config, { recursive: true })
   const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
@@ -277,17 +286,8 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
   ].join('\n')
   fs.writeFileSync(path.join(config, 'agents.toml'), agents)
 
-  // The checkout the hosts take as theirs: main moves on when this one gains a commit.
-  const code = path.join(root, 'code')
-  fs.mkdirSync(code)
-  const git = (...args: string[]) =>
-    spawnSync('git', ['-C', code, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
-  git('init', '-q')
-  git('commit', '-q', '--allow-empty', '-m', 'one')
-
   const env_keys = [
     'XDG_CONFIG_HOME',
-    'TLDRAW_SYNC_CODE_DIR',
     'TLDRAW_SYNC_WARM_AGENTS',
     'TLDRAW_SYNC_KEPT_AGENTS',
     'TLDRAW_SYNC_IDLE_HIBERNATE_MS',
@@ -299,7 +299,6 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
   const saved = Object.fromEntries(env_keys.map((k) => [k, process.env[k]]))
 
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
-  process.env.TLDRAW_SYNC_CODE_DIR = code
   process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
   process.env.TLDRAW_SYNC_KEPT_AGENTS = '1'
   process.env.TLDRAW_SYNC_IDLE_HIBERNATE_MS = '900'
@@ -312,19 +311,13 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
   const page = await context.newPage()
   let session = ''
   const fake_procs = () =>
-    spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' })
-      .stdout.split('\n')
-      .filter((line) => line.includes('fake_claude.ts') && line.includes(root)).length
-  // The hosts for this journey's board, by pid.
-  const hosts = (session: string) =>
     spawnSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
       .stdout.split('\n')
-      .filter((line) => line.includes(' agent-host ') && line.includes(session))
-      .map((line) => line.trim().split(/\s+/)[0])
+      .filter((line) => line.includes('fake_claude.ts') && line.includes(root)).length
 
   try {
     await start_disposable(root)
-    const created = command(root, 'session-create', '--name', 'Handover')
+    const created = command(root, 'session-create', '--name', 'Asleep')
     session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
     const board_url = `http://127.0.0.1:${port}/s/${session}/draw`
@@ -334,6 +327,8 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
     const named = (await chat_pill(page).textContent()) ?? ''
+    const first = hosts(session)
+    expect(first).toHaveLength(1)
 
     await field(page).fill('resume?')
     await send_button(page).click()
@@ -341,25 +336,18 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
     await expect(fresh).toBeVisible({ timeout: joined_ms })
     const session_id = /fake-session-[a-f0-9]+/.exec((await fresh.textContent()) ?? '')![0]
 
-    // Quiet and closed: the thinker sleeps. On the same code, the host stays.
+    // Quiet and closed: it sleeps, and nothing of it runs, neither thinker nor host. Its record
+    // is beside its binding, and it is still a member of the board.
     await page.goto('about:blank')
-    await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
-    const first = hosts(session)
-    expect(first).toHaveLength(1)
-    await page.waitForTimeout(1500)
-    expect(hosts(session)).toEqual(first)
-
-    // Main moves on: a host on the new code takes the place, and the old one goes.
-    git('commit', '-q', '--allow-empty', '-m', 'two')
-    const one_new = () => {
-      const now = hosts(session)
-      return now.length === 1 && now[0] !== first[0]
-    }
-    await expect.poll(one_new, { timeout: joined_ms }).toBe(true)
+    await expect.poll(() => hosts(session).length, { timeout: joined_ms }).toBe(0)
+    expect(fake_procs()).toBe(0)
+    const asleep = fs.readdirSync(path.join(root, 'agents')).filter((n) => n.endsWith('.sleep'))
+    expect(asleep).toHaveLength(1)
     const members = command(root, 'whiteboard-members', '--session', session).members as unknown[]
     expect(members).toHaveLength(1)
 
-    // The agent is still there by its name, and the next message wakes the same session.
+    // The agent is still there by its name, asleep; the next message starts a host on the newest
+    // code, which takes the record and wakes the same session.
     await page.goto(board_url)
     await chat_open(page)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
@@ -368,6 +356,12 @@ test('a sleeping agent on older code hands its place to a host on the new, and k
     await expect(
       answers(page, `Resumed: ${session_id} (session ${session_id}).`),
     ).toBeVisible({ timeout: joined_ms })
+    const woken = hosts(session)
+    expect(woken).toHaveLength(1)
+    expect(woken[0]).not.toBe(first[0])
+    expect(fs.readdirSync(path.join(root, 'agents')).filter((n) => n.endsWith('.sleep'))).toEqual(
+      [],
+    )
   } finally {
     await context.close()
     spawnSync('pkill', ['-f', root])

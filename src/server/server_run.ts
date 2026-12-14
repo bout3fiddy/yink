@@ -19,7 +19,8 @@ import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { server_start, static_files_load, type ServerOptions } from './http'
 import { pairing_create, pairing_host, type Pairing } from './pairing'
 import { Devices } from './devices'
-import { agents_serve } from './http_agents'
+import { agent_wake, agents_serve } from './http_agents'
+import { AgentsAsleep } from './agents_asleep'
 import { settings_serve } from './http_settings'
 import { models_ask, settings_stamp } from './agent_models'
 import { agents_model_save } from './agents_config'
@@ -105,6 +106,8 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     const wake = new BoardWake({ registry, disk, key, time: time_real, on_fatal })
     disk.write_atomic('takeover.key', Buffer.from(takeover_key(key, registry.generation)))
     wake.recover()
+    // Agents asleep have no process: the board keeps them on and starts one when it is asked.
+    new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
     return { registry, key, devices, wake }
   } catch (error) {
     if (!(error instanceof StorageError)) throw error

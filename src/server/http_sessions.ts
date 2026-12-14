@@ -123,11 +123,12 @@ export function listener_names(
   session: string,
   members: readonly BoardMember[] = registry.members(session).slice(0, agents_shown_max),
 ) {
-  const here = members.filter((m) => registry.listening(session, m.id))
+  // One asleep with no process is on the board too, and listed as sleeping.
+  const here = members.filter((m) => registry.present(session, m.id))
   const listening = here.map((m) => m.label)
   const sleeping = here.filter((m) => registry.sleeping(session, m.id)).map((m) => m.label)
   assert(listening.length <= members.length, 'only a board’s own agents listen to it')
-  assert(sleeping.length <= listening.length, 'only connected agents can sleep')
+  assert(sleeping.length <= listening.length, 'only agents on the board can sleep')
   return { listening, ...(sleeping.length > 0 && { sleeping }) }
 }
 

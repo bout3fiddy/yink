@@ -48,7 +48,7 @@ export type AgentConfig = {
 }
 
 export const agents_max = 8
-const agent_name_pattern = /^[A-Za-z][A-Za-z0-9 ]{0,23}$/
+export const agent_name_pattern = /^[A-Za-z][A-Za-z0-9 ]{0,23}$/
 
 export function agents_config_path(): string {
   const base = process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config')

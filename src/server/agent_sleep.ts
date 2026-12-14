@@ -1,0 +1,174 @@
+// An agent asleep has no process. Its host writes this record beside its binding and exits; the
+// board starts a host on it again (agent-host --adopt <record>) when a request comes for it, so
+// a sleeping agent costs nothing and every wake runs the code of now.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { assert, AssertionError } from '../shared/assert'
+import {
+  helper_idle_ms_default,
+  hibernate_idle_ms_default,
+  idle_policy_default,
+  idle_tick_ms_default,
+  retire_idle_ms_default,
+  type IdlePolicy,
+} from '../shared/agent_idle'
+import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
+import { member_id_valid } from '../shared/board_member'
+import { agent_name_pattern } from './agents_config'
+
+export type SleepRecord = {
+  readonly session: string
+  readonly member: string
+  readonly agent: string
+  readonly model?: string
+  readonly effort?: Effort
+  readonly resume: string
+  readonly last_active_ms: number
+}
+
+// The session its program resumes, as the host's --resume takes it.
+export const resume_pattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
+const record_bytes_max = 4096
+const asleep_max = 512
+
+export const sleep_file = (binding_file: string) => {
+  assert(path.isAbsolute(binding_file), 'a binding is named whole')
+  assert(binding_file.endsWith('.binding'), 'a record sleeps beside a binding')
+  return `${binding_file.slice(0, -'.binding'.length)}.sleep`
+}
+
+export const binding_file_of = (sleep: string) => {
+  assert(path.isAbsolute(sleep), 'a record is named whole')
+  assert(sleep.endsWith('.sleep'), 'a binding wakes from a record')
+  return `${sleep.slice(0, -'.sleep'.length)}.binding`
+}
+
+export function sleep_record_valid(value: unknown): value is SleepRecord {
+  if (typeof value !== 'object' || value === null) return false
+
+  const record = value as Record<string, unknown>
+  const { session, member, agent, model, effort, resume, last_active_ms } = record
+  return (
+    typeof session === 'string' &&
+    /^[0-9a-f]{16}$/.test(session) &&
+    member_id_valid(member) &&
+    typeof agent === 'string' &&
+    agent_name_pattern.test(agent) &&
+    (model === undefined || (typeof model === 'string' && model_pattern.test(model))) &&
+    (effort === undefined || effort_valid(effort)) &&
+    typeof resume === 'string' &&
+    resume_pattern.test(resume) &&
+    Number.isSafeInteger(last_active_ms) &&
+    (last_active_ms as number) >= 0
+  )
+}
+
+// Written whole or not at all, readable by this user alone.
+export function sleep_write(binding_file: string, record: SleepRecord) {
+  assert(sleep_record_valid(record), 'a host sleeps with a whole record')
+  const file = sleep_file(binding_file)
+  const fresh = `${file}.${process.pid}.tmp`
+  const text = JSON.stringify(record)
+  assert(text.length <= record_bytes_max, 'a record is small enough to be read back')
+  fs.writeFileSync(fresh, text, { mode: 0o600 })
+  fs.renameSync(fresh, file)
+}
+
+export function sleep_read(file: string): SleepRecord | null {
+  assert(path.isAbsolute(file) && file.endsWith('.sleep'), 'a record is read by its whole name')
+
+  try {
+    const text = fs.readFileSync(file, 'utf8')
+
+    if (text.length > record_bytes_max) return null
+
+    const value: unknown = JSON.parse(text)
+    return sleep_record_valid(value) ? value : null
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    return null
+  }
+}
+
+// One host takes the record: of two woken on it, the one whose unlink fails goes again. Null when
+// the record is gone, taken by another, or not one.
+export function sleep_claim(file: string): SleepRecord | null {
+  const record = sleep_read(file)
+  assert(record === null || file.includes(`${record.session}-`), 'a record is its board’s')
+
+  try {
+    fs.unlinkSync(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+
+    throw error
+  }
+
+  assert(!fs.existsSync(file) || record === null, 'a record taken is gone')
+  return record
+}
+
+// Every record in the agents' folder, or a board's, by its file. A folder not made yet holds none.
+export function sleepers(directory: string, session?: string): Map<string, SleepRecord> {
+  assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+  const found = new Map<string, SleepRecord>()
+  let names: string[]
+
+  try {
+    names = fs.readdirSync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return found
+
+    throw error
+  }
+
+  for (const name of names) {
+    if (!/^[0-9a-f]{16}-[0-9a-f-]{36}\.sleep$/.test(name) || found.size >= asleep_max) continue
+
+    if (session !== undefined && !name.startsWith(`${session}-`)) continue
+
+    const file = path.join(directory, name)
+    const record = sleep_read(file)
+
+    if (record !== null && name.startsWith(`${record.session}-`)) found.set(file, record)
+  }
+
+  assert(found.size <= asleep_max, 'the sleeping are bounded')
+  return found
+}
+
+// A record and its binding go together, when the agent is ended or retired asleep.
+export function sleep_drop(file: string) {
+  const binding = binding_file_of(file)
+  fs.rmSync(file, { force: true })
+  fs.rmSync(binding, { force: true })
+  assert(!fs.existsSync(file) && !fs.existsSync(binding), 'an agent dropped leaves nothing')
+}
+
+// When an agent sleeps and retires, and how often that is looked at: the same for a host awake
+// and for the board, which retires one asleep. Journeys shorten them.
+export function idle_policy_from_env(): IdlePolicy {
+  const policy = {
+    ...idle_policy_default,
+    helper_idle_ms: env_ms('TLDRAW_SYNC_IDLE_HELPER_MS', helper_idle_ms_default, 50),
+    hibernate_idle_ms: env_ms('TLDRAW_SYNC_IDLE_HIBERNATE_MS', hibernate_idle_ms_default, 50),
+    retire_idle_ms: env_ms('TLDRAW_SYNC_IDLE_RETIRE_MS', retire_idle_ms_default, 100),
+  }
+  assert(policy.helper_idle_ms >= 50 && policy.hibernate_idle_ms >= 50, 'waits are not instant')
+  assert(policy.retire_idle_ms >= 100, 'a retirement waits')
+  return policy
+}
+
+export const idle_tick_from_env = () => env_ms('TLDRAW_SYNC_IDLE_TICK_MS', idle_tick_ms_default, 50)
+
+function env_ms(name: string, fallback: number, min: number): number {
+  assert(/^TLDRAW_SYNC_[A-Z_]+_MS$/.test(name), 'a wait is set in milliseconds by its own name')
+  assert(Number.isSafeInteger(fallback) && fallback >= min, 'the default is a wait allowed')
+  const raw = process.env[name]
+  if (raw === undefined || !/^\d{1,12}$/.test(raw)) return fallback
+
+  const value = Number(raw)
+  return value >= min ? value : fallback
+}

@@ -1,0 +1,207 @@
+// The board's side of agents asleep with no process (agent_sleep.ts). It knows them by their
+// records, keeps them on the board as sleeping, starts the host of one when a request comes that
+// it would take, and retires one long asleep, as its host would have done awake.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { addressed_to } from '../shared/addressed'
+import { idle_decide } from '../shared/agent_idle'
+import { assert } from '../shared/assert'
+import { member_id_valid, type BoardMember } from '../shared/board_member'
+import { board_sessions_count_max } from '../shared/constants'
+import type { BoardEvent } from '../shared/whiteboard'
+import {
+  idle_policy_from_env,
+  idle_tick_from_env,
+  sleep_drop,
+  sleepers,
+  type SleepRecord,
+} from './agent_sleep'
+import type { BoardRegistry } from './board_registry'
+import { idle_verdict } from './http_idle'
+
+// A host takes some seconds to start and take its record; one not there by then is woken again.
+export const wake_wait_ms = 60_000
+
+export type Wake = (session: string, agent: string, file: string) => void
+
+type Asleep = { file: string; record: SleepRecord }
+
+export class AgentsAsleep {
+  // By `${session}:${member}`, with when each was last woken.
+  private readonly asleep = new Map<string, Asleep>()
+  private readonly woken = new Map<string, number>()
+  private timer: ReturnType<typeof setInterval> | null = null
+  private readonly asleep_max = board_sessions_count_max
+
+  constructor(
+    private readonly directory: string,
+    private readonly registry: BoardRegistry,
+    private readonly key: string,
+    private readonly wake: Wake,
+    private readonly now_ms: () => number = Date.now,
+  ) {
+    assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
+    assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
+  }
+
+  // At start: each record whose member is still on its board sleeps there; any other goes.
+  open(): void {
+    this.registry.agents_watch({
+      left: (session, member) => this.left(session, member),
+      ready: (session) => this.ready(session),
+      removed: (session, member) => this.removed(session, member),
+    })
+
+    for (const [file, record] of sleepers(this.directory)) {
+      if (this.member(record.session, record.member) === null) sleep_drop(file)
+      else this.keep(file, record)
+    }
+
+    assert(this.asleep.size <= this.asleep_max, 'the sleeping fit the service budget')
+    assert(this.timer === null, 'opened once')
+    this.timer = setInterval(() => this.retire(), idle_tick_from_env())
+    this.timer.unref()
+  }
+
+  private member(session: string, member: string): BoardMember | null {
+    assert(/^[0-9a-f]{16}$/.test(session), 'an agent sleeps on a listed board')
+    assert(member_id_valid(member), 'an agent sleeps as a member')
+    return this.registry.members(session).find((m) => m.id === member) ?? null
+  }
+
+  private keep(file: string, record: SleepRecord): void {
+    assert(path.dirname(file) === this.directory, 'a record is in the agents’ folder')
+    assert(this.member(record.session, record.member) !== null, 'one asleep is on its board')
+    this.asleep.set(`${record.session}:${record.member}`, { file, record })
+    this.woken.delete(`${record.session}:${record.member}`)
+    this.registry.asleep_set(record.session, record.member, true)
+  }
+
+  // A listener gone: its host, going to sleep, left its record before it closed.
+  private left(session: string, member: string): void {
+    assert(!this.registry.listening(session, member), 'one that left is not listening')
+    const records = sleepers(this.directory, session)
+    assert(
+      [...records.values()].every((r) => r.session === session),
+      'its board’s records',
+    )
+
+    for (const [file, record] of records) {
+      if (record.member === member && this.member(session, member) !== null) this.keep(file, record)
+    }
+  }
+
+  private removed(session: string, member: string): void {
+    const id = `${session}:${member}`
+    const asleep = this.asleep.get(id)
+    assert(asleep === undefined || asleep.record.member === member, 'a record is its member’s')
+
+    if (asleep !== undefined) sleep_drop(asleep.file)
+
+    this.asleep.delete(id)
+    this.woken.delete(id)
+    assert(!this.asleep.has(id) && !this.woken.has(id), 'one removed is not woken')
+  }
+
+  // Requests no listener took: wake each one asleep that a request names or was asked of, and
+  // for the rest, when no agent listening is free for them, the one asleep last at work.
+  private ready(session: string): void {
+    const board = this.registry.board_open(session)
+    const here = [...this.asleep.values()].filter(({ record }) => record.session === session)
+
+    if (board === null || here.length === 0) return
+
+    const members = this.registry.members(session)
+    const labels = members.map((m) => m.label)
+    const waiting = board.events.outstanding().filter((e) => e.unpolled)
+    assert(board.session === session, 'a board wakes its own')
+    assert(here.length <= members.length, 'only a board’s members sleep on it')
+    const free = members.some(
+      (m) => this.registry.listening(session, m.id) && board.events.outstanding(m.id).length === 0,
+    )
+    let anyone: Asleep | null = null
+
+    for (const asleep of here) {
+      const { member } = asleep.record
+      const label = this.member(session, member)?.label
+
+      if (label === undefined) continue
+
+      const named = waiting.some((e) => named_to(e, member, label, labels))
+      const open = waiting.some((e) => !e.asked && addressed_to(e.text, labels) === null)
+
+      const later = (anyone?.record.last_active_ms ?? -1) < asleep.record.last_active_ms
+
+      if (named) this.wake_one(asleep)
+      else if (open && !free && later) anyone = asleep
+    }
+
+    if (anyone !== null) this.wake_one(anyone)
+  }
+
+  private wake_one({ file, record }: Asleep): void {
+    const id = `${record.session}:${record.member}`
+    const now = this.now_ms()
+    const at = this.woken.get(id)
+    assert(this.asleep.has(id), 'only one asleep is woken')
+    assert(at === undefined || at <= now, 'a wake is in the past')
+
+    // One awake again keeps its place on the board by listening; its record went with its host.
+    // One taken by a host that did not stay has nothing left to wake it by.
+    const awake = this.registry.listening(record.session, record.member)
+
+    if (!awake && at !== undefined && now - at < wake_wait_ms) return
+
+    if (awake || !fs.existsSync(file)) {
+      this.asleep.delete(id)
+      this.woken.delete(id)
+      this.registry.asleep_set(record.session, record.member, false)
+      return
+    }
+
+    this.woken.set(id, now)
+    this.wake(record.session, record.agent, file)
+  }
+
+  // As a host awake retires itself when long idle and not among the kept: so for one asleep.
+  retire(): void {
+    const now = this.now_ms()
+
+    for (const { file, record } of [...this.asleep.values()]) {
+      const { session, member } = record
+
+      if (this.registry.listening(session, member)) continue
+
+      const verdict = idle_verdict(this.registry, session, member)
+      assert(verdict === null || verdict.total >= 1, 'one asleep is counted among the agents')
+      const decision = idle_decide(
+        {
+          now_ms: now,
+          idle_ms: Math.max(0, now - record.last_active_ms),
+          local_busy: false,
+          live_jobs: false,
+          has_thinker: false,
+          can_resume: true,
+          verdict,
+        },
+        idle_policy_from_env(),
+      )
+
+      if (decision !== 'retire') continue
+
+      // Its record and binding go with the member (removed, above).
+      const revision = this.registry.membership_revision(this.key, session)
+      const result = this.registry.change_members(this.key, session, null, member, revision)
+      assert(typeof result === 'string' || !fs.existsSync(file), 'one retired leaves no record')
+    }
+  }
+}
+
+function named_to(event: BoardEvent, member: string, label: string, labels: string[]): boolean {
+  assert(labels.includes(label), 'a member is named among its board’s')
+
+  if (event.asked) return event.asked.to.id === member
+
+  return addressed_to(event.text, labels) === label
+}

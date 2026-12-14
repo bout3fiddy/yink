@@ -12,13 +12,8 @@ import http from 'node:http'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import {
-  helper_idle_ms_default,
-  hibernate_idle_ms_default,
   idle_decide,
-  idle_policy_default,
-  idle_tick_ms_default,
   idle_verdict_valid,
-  retire_idle_ms_default,
   type IdlePolicy,
   type IdleVerdict,
 } from '../shared/agent_idle'
@@ -84,7 +79,7 @@ import {
   type NoteRun,
 } from './page_notes'
 import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
-import { effort_valid, model_pattern } from '../shared/agent_models'
+import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
@@ -111,7 +106,16 @@ import {
 } from './drawer_port'
 import { request_takes, selection_bundle_format, take_bundle_fetch } from './request_bundle'
 import { api_request, board_find } from './board_client'
-import { cli_entry, data_directory, repo_root } from './board_process'
+import { data_directory, repo_root } from './board_process'
+import {
+  binding_file_of,
+  idle_policy_from_env,
+  idle_tick_from_env,
+  resume_pattern,
+  sleep_claim,
+  sleep_read,
+  sleep_write,
+} from '../server/agent_sleep'
 import type { Options } from './commands'
 import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
@@ -122,7 +126,6 @@ import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 const naming_wait_ms = 45_000
 
 const ack_tries = 3
-const hand_over_wait_ms = 60_000
 
 // The longest line a thinker or drawer may print that the host reads. A picture the
 // agent looks at comes back to it whole, base64 in one line of 2 MB and more: kept whole, such
@@ -131,7 +134,6 @@ const hand_over_wait_ms = 60_000
 const engine_line_chars_max = 256 * 1024
 
 // A resumed session's id, as each engine names it, handed to a host taking over.
-const resume_pattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
@@ -256,7 +258,7 @@ function host_args(args: string[]): Partial<Record<keyof typeof host_options, st
 
 export async function agent_host_main(args: string[]): Promise<number> {
   const values = host_args(args)
-  const { session, effort, model } = values
+  const { session } = values
 
   if (session === undefined || !/^[0-9a-f]{16}$/.test(session)) {
     const usage =
@@ -274,30 +276,18 @@ export async function agent_host_main(args: string[]): Promise<number> {
     return refused('usage_error: name the model as its program does, such as fable')
   }
 
-  // A host taking over from one on older code: the board place it holds, and the session to
-  // resume on the next request. Both, or neither.
+  // A host taking over the board place an agent holds, and the session it resumes on the next
+  // request: from a host on older code, its binding and --resume; or the agent's record asleep.
   const adopt = adopt_valid(session, values.adopt, values.resume)
 
   if (adopt === 'invalid') {
-    return refused('usage_error: --adopt <binding> and --resume <id> go together, for this board')
+    return refused('usage_error: --adopt <binding> --resume <id>, or --adopt <record>, here')
   }
 
-  const agents = agents_read()
+  const model = values.model ?? adopt?.model
+  const agent = agent_chosen(values.agent, model, values.effort ?? adopt?.effort, adopt !== null)
 
-  if (!Array.isArray(agents)) return refused(`agents_config: ${agents.error}`)
-
-  const named = agents.find((a) => values.agent === undefined || a.name === values.agent)
-
-  if (named === undefined) return refused(`no_agent: name one in ${agents_config_path()}`)
-
-  if (effort !== undefined && (!effort_valid(effort) || model === undefined)) {
-    return refused('usage_error: choose a thinking level with a model')
-  }
-  if (effort !== undefined && !adopt) {
-    const home = context_home(data_directory(), path.join(repo_root, 'data'))
-    if (!feature_is_on('thinking', home)) return refused('thinking is switched off')
-  }
-  const agent = { ...named, model: model ?? named.model, effort }
+  if (typeof agent === 'string') return refused(agent)
 
   const found = await board_find(data_directory())
 
@@ -309,6 +299,10 @@ export async function agent_host_main(args: string[]): Promise<number> {
 
   const directory = path.join(data_directory(), 'agents')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+
+  // Of two hosts woken on one record, one takes it, and the other has nothing to do.
+  if (adopt?.record !== undefined && sleep_claim(adopt.record) === null) return 0
+
   const host = new AgentHost({
     server: { pid, port },
     generation,
@@ -316,30 +310,70 @@ export async function agent_host_main(args: string[]): Promise<number> {
     agent,
     directory,
     chat: values.chat,
-    model: values.model,
+    model,
     adopt: adopt ?? undefined,
   })
   return host.run()
 }
 
-// A binding of this board's, in the agents' folder, with a session id to resume; null for none.
-function adopt_valid(
-  session: string,
-  binding_file: string | undefined,
-  resume: string | undefined,
-): Adopt | null | 'invalid' {
-  if (binding_file === undefined && resume === undefined) return null
+// The agent set up in agents.toml by its name, with the model and thinking level chosen for this
+// start, or why there is none.
+function agent_chosen(
+  name: string | undefined,
+  model: string | undefined,
+  effort: string | undefined,
+  adopted: boolean,
+): AgentConfig | string {
+  const agents = agents_read()
 
-  if (binding_file === undefined || resume === undefined || !resume_pattern.test(resume)) {
-    return 'invalid'
+  if (!Array.isArray(agents)) return `agents_config: ${agents.error}`
+
+  const named = agents.find((a) => name === undefined || a.name === name)
+
+  if (named === undefined) return `no_agent: name one in ${agents_config_path()}`
+
+  if (effort !== undefined && (!effort_valid(effort) || model === undefined)) {
+    return 'usage_error: choose a thinking level with a model'
   }
 
+  if (effort !== undefined && !adopted) {
+    const home = context_home(data_directory(), path.join(repo_root, 'data'))
+    if (!feature_is_on('thinking', home)) return 'thinking is switched off'
+  }
+
+  return { ...named, model: model ?? named.model, effort }
+}
+
+// A binding of this board's, in the agents' folder, with a session id to resume; or a record of
+// one asleep there, which names its binding, session, model and level. Null for none.
+function adopt_valid(
+  session: string,
+  named_file: string | undefined,
+  resume: string | undefined,
+): Adopt | null | 'invalid' {
+  if (named_file === undefined && resume === undefined) return null
+
+  if (named_file === undefined) return 'invalid'
+
   const directory = path.join(data_directory(), 'agents')
-  const file = path.resolve(binding_file)
+  const file = path.resolve(named_file)
   const named = path.basename(file)
   const ours = path.dirname(file) === directory && named.startsWith(`${session}-`)
 
-  if (!ours || !named.endsWith('.binding') || !fs.existsSync(file)) return 'invalid'
+  if (!ours || !fs.existsSync(file)) return 'invalid'
+
+  if (named.endsWith('.sleep')) {
+    const record = resume === undefined ? sleep_read(file) : null
+
+    if (record === null || record.session !== session) return 'invalid'
+
+    const { model, effort, resume: id } = record
+    return { binding_file: binding_file_of(file), resume: id, model, effort, record: file }
+  }
+
+  if (!named.endsWith('.binding') || resume === undefined || !resume_pattern.test(resume)) {
+    return 'invalid'
+  }
 
   return { binding_file: file, resume }
 }
@@ -367,7 +401,14 @@ type Place = {
   adopt: Adopt | undefined
 }
 
-type Adopt = { binding_file: string; resume: string }
+type Adopt = {
+  binding_file: string
+  resume: string
+  model?: string
+  effort?: Effort
+  // The record it was woken from, which the host takes before it starts.
+  record?: string
+}
 
 // Hosts outlive a board restart. The listener rediscovers the board on each dial, so the
 // host must follow it too, even for an answer already in flight. Check a replacement server
@@ -446,7 +487,7 @@ class AgentHost {
 
   // Idle lifecycle: helper shedding, thinker hibernation, and safe retirement.
   private readonly idle_policy: IdlePolicy = idle_policy_from_env()
-  private readonly idle_tick_ms = env_ms('TLDRAW_SYNC_IDLE_TICK_MS', idle_tick_ms_default, 50)
+  private readonly idle_tick_ms = idle_tick_from_env()
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
   private last_activity_ms = Date.now()
   private drawer_used_ms = 0
@@ -454,12 +495,6 @@ class AgentHost {
   private hibernated = false
   private idle_checking = false
   private idle_timer: ReturnType<typeof setInterval> | null = null
-
-  // The code this host runs, as main's commit when it started: a quiet host on older code hands
-  // its place to one on the new.
-  private readonly code_at_start = code_stamp()
-  private handing_over = false
-  private hand_over_failed: string | null = null
 
   constructor(private readonly place: Place) {
     const { directory, session } = place
@@ -955,7 +990,7 @@ class AgentHost {
   }
 
   private listener_gone(gone: ListenerGone) {
-    if (this.ending || this.handing_over) return
+    if (this.ending) return
 
     const after_ms = relisten_after(gone, this.relisten_waited_ms)
     const why = `listener exited ${gone.code} ${gone.reason}`.trim()
@@ -1354,25 +1389,37 @@ class AgentHost {
     return idle_verdict_valid(answer.body) ? answer.body : null
   }
 
-  private thinker_hibernate() {
-    const stale = this.claude
-    if (stale === null || this.resume_id === null || this.local_busy()) return
+  // Asleep, an agent has no process: the host leaves its record for the board (agent_sleep.ts),
+  // which starts a host on it again when it is asked, and goes, keeping its place on the board.
+  private sleep_now() {
+    const id = this.claude?.resume_id() ?? this.resume_id
+    const binding = this.binding
+    if (id === null || binding === null || this.local_busy()) return
 
-    this.drawer_shed()
-    this.claude = null
-    this.hibernated = true
+    const { agent, model, session } = this.place
     this.listener?.sleeping(true)
-    this.log(`hibernating ${this.place.agent.name} (${this.resume_id})`)
-    kill_group(stale.process.pid)
+    sleep_write(this.binding_file, {
+      session,
+      member: binding.owner,
+      agent: agent.name,
+      ...(model !== undefined && { model }),
+      ...(agent.effort !== undefined && { effort: agent.effort }),
+      resume: id,
+      last_active_ms: this.last_activity_ms,
+    })
+    this.end(0, `asleep (${id})`, 'kept')
   }
 
   private async idle_tick() {
-    if (this.ending || this.idle_checking || this.handing_over || this.binding === null) return
+    if (this.ending || this.idle_checking || this.binding === null) return
 
     if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
 
-    if (this.hibernated && this.claude === null && !this.local_busy() && this.code_changed()) {
-      return void this.hand_over()
+    // Woken by a request another agent took, or taken over from a host of older code, and quiet
+    // since: asleep again.
+    const quiet_ms = Date.now() - this.last_activity_ms
+    if (this.hibernated && this.claude === null && quiet_ms >= this.idle_tick_ms) {
+      return this.sleep_now()
     }
 
     const now = Date.now()
@@ -1406,67 +1453,11 @@ class AgentHost {
         },
         this.idle_policy,
       )
-      if (decision === 'hibernate') this.thinker_hibernate()
+      if (decision === 'hibernate') this.sleep_now()
       else if (decision === 'retire') await this.leave_and_end(0, 'idle retired')
     } finally {
       this.idle_checking = false
     }
-  }
-
-  // Whether main has moved on since this host started, to a commit not already tried: the host
-  // runs the code it began with.
-  private code_changed(): boolean {
-    const now = code_stamp()
-    const moved = this.code_at_start !== null && now !== null && now !== this.code_at_start
-    return moved && now !== this.hand_over_failed
-  }
-
-  // A sleeping host on older code starts one on the new in its place, on the same binding and
-  // session, and goes without leaving the board once that one has taken over: the agent keeps
-  // its name, its chat and what it knew, and wakes on the next request as it would have. A
-  // successor that does not take over in time is ended, and this host listens again.
-  private async hand_over() {
-    const id = this.resume_id
-    const asleep = this.hibernated && this.claude === null
-    assert(id !== null && asleep, 'only a sleeping host hands over')
-
-    const { session, agent, model, directory } = this.place
-    const commit = code_stamp()
-    this.handing_over = true
-    this.log(`handing over to new code ${commit} (${id})`)
-    this.listener?.stop()
-    this.listener = null
-
-    const chosen = model === undefined ? [] : ['--model', model]
-    if (agent.effort !== undefined) chosen.push('--effort', agent.effort)
-    const successor = spawn(
-      process.execPath,
-      [
-        ...[cli_entry, 'agent-host', '--session', session, '--agent', agent.name, ...chosen],
-        ...['--adopt', this.binding_file, '--resume', id],
-      ],
-      { cwd: repo_root, detached: true, stdio: 'ignore', env: process.env },
-    )
-    successor.unref()
-    let exited = false
-    successor.on('exit', () => (exited = true))
-    successor.on('error', () => (exited = true))
-    const log = path.join(directory, `${session}-${successor.pid}.log`)
-
-    for (let waited_ms = 0; waited_ms < hand_over_wait_ms && !exited; waited_ms += 500) {
-      await sleep(500)
-
-      if (text_read(log, 64 * 1024)?.includes(' took over as ') === true) {
-        return this.end(0, `handed over to ${successor.pid}`, 'kept')
-      }
-    }
-
-    if (!exited && successor.pid !== undefined) kill_group(successor.pid)
-
-    this.log(`hand over failed: ${exited ? 'it ended' : 'no word in time'}; listening again`)
-    this.hand_over_failed = commit
-    this.handing_over = false
-    if (!this.ending) this.listen()
   }
 
   private async leave_and_end(code: number, why: string) {
@@ -1589,15 +1580,6 @@ async function chat_watch(
       await sleep(1000)
     }
   }
-}
-
-// Main's commit in the checkout hosts run from, or null when git cannot say. A journey names a
-// checkout of its own, to move it on.
-function code_stamp(): string | null {
-  const checkout = process.env.TLDRAW_SYNC_CODE_DIR ?? repo_root
-  const head = run_sync(['git', '-C', checkout, 'rev-parse', 'HEAD'], { timeout_ms: 5_000 })
-  const commit = head.stdout.trim()
-  return head.exit_code === 0 && /^[0-9a-f]{40}$/.test(commit) ? commit : null
 }
 
 async function members(place: Place) {
@@ -1984,11 +1966,4 @@ function env_ms(name: string, fallback: number, min: number): number {
   return value >= min ? value : fallback
 }
 
-function idle_policy_from_env(): IdlePolicy {
-  return {
-    ...idle_policy_default,
-    helper_idle_ms: env_ms('TLDRAW_SYNC_IDLE_HELPER_MS', helper_idle_ms_default, 50),
-    hibernate_idle_ms: env_ms('TLDRAW_SYNC_IDLE_HIBERNATE_MS', hibernate_idle_ms_default, 50),
-    retire_idle_ms: env_ms('TLDRAW_SYNC_IDLE_RETIRE_MS', retire_idle_ms_default, 100),
-  }
-}
+
