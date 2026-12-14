@@ -15,6 +15,42 @@ function generateHTML(doc, extensions) {
 \tlet schema = schemas_kept.get(extensions);
 \tif (schema === void 0) schemas_kept.set(extensions, schema = getSchema(extensions));`
 
+// The pinned editor rewrites one hidden element before every measurement. On a sheet of
+// repeated labels this makes the browser lay out the same words hundreds of times in a row.
+// Keep a few short labels in place for one synchronous batch. Still read each rectangle and
+// scroll width from the page, so a change of font or layout always reaches the drawing.
+const label_rewritten = `  measureHtml(html, opts) {
+    const { elm } = this;
+    const restoreStyles = this.setElementStyles(elm, this.getMeasureStyles(opts));
+    try {
+      elm.innerHTML = html;`
+const label_kept = `  measurementLabels = new Map();
+  prepareLabel(html, styles) {
+    const labels = this.measurementLabels;
+    const key = JSON.stringify([html, styles]);
+    if (labels.has(key)) return labels.get(key);
+    if (labels.size >= 8) return;
+    const label = this.createMeasurementEl();
+    this.setElementStyles(label, styles);
+    label.innerHTML = html;
+    this.editor.getContainer().appendChild(label);
+    if (!labels.size) {
+      queueMicrotask(() => {
+        for (const label of labels.values()) label.remove();
+        labels.clear();
+      });
+    }
+    labels.set(key, label);
+    return label;
+  }
+  measureHtml(html, opts) {
+    const styles = this.getMeasureStyles(opts);
+    const kept = html.length <= 256 && !opts.otherStyles && this.prepareLabel(html, styles);
+    const elm = kept || this.elm;
+    const restoreStyles = kept ? () => {} : this.setElementStyles(elm, styles);
+    try {
+      if (!kept) elm.innerHTML = html;`
+
 // The pinned sync client sends a page's changes, and takes in the board's, once a second
 // while no other page shows a cursor in the room, and thirty times a second otherwise. Nobody
 // shows a cursor on this board, and a pen stroke is watched on the Mac as it is drawn, so
@@ -107,12 +143,15 @@ function source_changed(name: string, file: string, ...passages: Passage[]): Plu
 }
 
 const tiptap_file = '/@tiptap/core/dist/index.js'
+const text_file = '/@tldraw/editor/dist-esm/lib/editor/managers/TextManager/TextManager.mjs'
 const sync_file = '/@tldraw/sync-core/dist-esm/lib/TLSyncClient.mjs'
 const patterns_file = '/tldraw/dist-esm/lib/shapes/shared/defaultStyleDefs.mjs'
 const embedder_file = '/@tldraw/editor/dist-esm/lib/exports/StyleEmbedder.mjs'
 const export_file = '/@tldraw/editor/dist-esm/lib/exports/exportToSvg.mjs'
 const rich_text_schema_kept = () =>
   source_changed('rich-text-schema-kept', tiptap_file, [schema_built_each_time, schema_kept])
+const labels_kept = () =>
+  source_changed('labels-kept', text_file, [label_rewritten, label_kept])
 const sync_at_screen_pace = () =>
   source_changed('sync-at-screen-pace', sync_file, [sync_paced, sync_prompt])
 const patterns_drawn = () =>
@@ -175,6 +214,7 @@ export default defineConfig({
   plugins: [
     react(),
     rich_text_schema_kept(),
+    labels_kept(),
     sync_at_screen_pace(),
     patterns_drawn(),
     styles_read_plain(),

@@ -14,14 +14,21 @@ test.use({ trace: 'off', viewport: ipad_landscape, hasTouch: true })
 // Counts the layouts of shown and of hidden words, and notes both on the first frame that has
 // a shape in the page.
 function measure_probe() {
-  const seen = { shown: 0, hidden: 0, shown_at_first_shape: -1, hidden_at_first_shape: -1 }
+  const seen = { shown: 0, hidden: 0, built: 0, shown_at_first_shape: -1, hidden_at_first_shape: -1 }
+  const measured = new WeakSet<Node>()
   Object.assign(window, { boardOpenSample: seen })
   const rect = Element.prototype.getBoundingClientRect
   Element.prototype.getBoundingClientRect = function () {
-    const words = this.closest('.tl-text-measure')?.textContent
+    const label = this.closest('.tl-text-measure')
+    const words = label?.textContent
 
-    if (words === 'Crane') seen.hidden += 1
-    else if (words) seen.shown += 1
+    if (words === 'Crane') {
+      seen.hidden += 1
+      if (label?.firstChild && !measured.has(label.firstChild)) {
+        measured.add(label.firstChild)
+        seen.built += 1
+      }
+    } else if (words) seen.shown += 1
 
     return rect.call(this)
   }
@@ -54,6 +61,11 @@ test('a dense board opens without laying out the texts its view hides', async ({
 
     // The hidden ones are laid out afterwards, so that choosing their view does not wait for it.
     await expect.poll(async () => (await sample()).hidden).toBeGreaterThanOrEqual(cranes)
+    // Measure every shape. Within a batch, repeated words should reuse the markup
+    // already laid out. Rebuilding it 342 times stalled the first interaction.
+    const { built, hidden } = await sample()
+    expect(built).toBeGreaterThan(0)
+    expect(built).toBeLessThan(hidden! / 2)
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
 
