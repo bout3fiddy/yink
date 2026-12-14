@@ -110,8 +110,10 @@ export function network_events(limit: typeof limits, report: Report) {
       if (!event) return
       active.delete(key)
       if (timing && timing.startTime > 0) {
-        event.at = timing.startTime
-        if (timing.responseEnd >= 0) at = event.at + timing.responseEnd
+        // Chromium starts its network clock after interception, but responseEnd
+        // includes time held by a route. Neither event can be later than receipt.
+        event.at = Math.min(event.at, timing.startTime)
+        if (timing.responseEnd >= 0) at = Math.min(at, event.at + timing.responseEnd)
       }
       events.push({ at: Math.max(at, event.at), apply: (now) => meter.finish(event, now) })
     },

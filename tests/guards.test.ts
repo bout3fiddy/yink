@@ -30,6 +30,19 @@ test('a busy runner cannot fabricate a stall or hide three genuinely concurrent 
   }
 })
 
+test('a route held before dispatch counts once and cannot finish after its own callback', () => {
+  for (const late of [false, true]) {
+    const faults = new Set<Check>()
+    const screen = network_events(limits, (check) => faults.add(check))
+    screen.visit(url('/draw'), 1)
+    screen.start(1, url(polls[1]!), 'GET', 10)
+    screen.visit(url('/s/default/draw'), late ? 500 : 1200)
+    screen.finish(1, 1030, { startTime: 1010, responseEnd: 1018 })
+    screen.sample(2000)
+    expect([...faults]).toEqual(late ? ['lifetime'] : [])
+  }
+})
+
 test('a stalled request without a final timing is still charged at teardown', () => {
   const faults = new Set<Check>()
   const screen = network_events(limits, (check) => faults.add(check))
