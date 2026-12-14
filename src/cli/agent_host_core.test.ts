@@ -194,22 +194,33 @@ test('the person waits on an agent’s question only for its turn, says why, and
   expect(last.message.content[0].text).toContain('Ready?')
 })
 
-test('while the person waits, no agent carries on the turn they wait on', () => {
+test('no agent carries on a turn: each request waits for its own, after the person’s', () => {
   const { core, written } = host()
   const birch = { asked_by: 'Birch' }
   const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Which?', ...birch }))
   core.claude(replay(asked.uuid))
-  core.request({ id: id(2), state: 'queued', text: 'Hello?' })
 
-  // Birch asks again: alone it would carry the turn on, but the person waits, so it waits too.
-  expect(core.request({ id: id(3), state: 'queued', text: 'And?', ...birch })).toEqual([
+  // Birch asks again before the person does: written into the turn, a question Claude had not
+  // taken by its end would run a turn of its own ahead of the person's. It waits instead.
+  expect(core.request({ id: id(2), state: 'queued', text: 'And?', ...birch })).toEqual([
+    { kind: 'ack', id: id(2), state: 'received' },
+  ])
+  expect(core.request({ id: id(3), state: 'queued', text: 'More?', ...birch })).toEqual([
     { kind: 'ack', id: id(3), state: 'received' },
   ])
-  const [next] = written(core.claude(result('That one.')))
-  expect(next.message.content[0].text).toContain('Hello?')
-  core.claude(replay(next.uuid))
-  const [then] = written(core.claude(result('Hi.')))
-  expect(then.message.content[0].text).toContain('And?')
+  core.request({ id: id(4), state: 'queued', text: 'Hello?' })
+
+  // The person's comes next; then Birch's, one turn each.
+  const [person] = written(core.claude(result('That one.')))
+  expect(person.message.content[0].text).toContain('Hello?')
+  core.claude(replay(person.uuid))
+  const handed = written(core.claude(result('Hi.')))
+  expect(handed.map((line) => line.message.content[0].text)).toEqual([
+    expect.stringContaining('And?'),
+  ])
+  core.claude(replay(handed[0].uuid))
+  const [last] = written(core.claude(result('Yes.')))
+  expect(last.message.content[0].text).toContain('More?')
 })
 
 test('a drawing given back is the person’s work, in a turn of its own, its answer said', () => {

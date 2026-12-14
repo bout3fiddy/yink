@@ -283,13 +283,13 @@ export class HostCore {
 
     const [first] = this.hand()
 
-    // Another sender's request waits for the turn. So does any agent's while the person's
-    // message waits, even one that would carry on the turn: it would keep the person waiting
-    // through a turn more.
-    const sender = sender_of(request)
-    const person_waits = sender !== '' && this.held.some((one) => sender_of(one) === '')
+    // Only the person's message carries on the person's turn. Any other request waits for the
+    // turn to end, an agent's even when its own question is in hand: once written, a request
+    // cannot be called back, and one Claude had not taken by the turn's end would run a turn of
+    // its own while the person's next message waited through it.
+    const steers = sender_of(request) === '' && this.from.get(first ?? '') === ''
 
-    if (first !== undefined && (this.from.get(first) !== sender || person_waits)) {
+    if (first !== undefined && !steers) {
       this.held.push(request)
       const agent = this.asked_by.get(first)
 
@@ -531,18 +531,19 @@ export class HostCore {
     ]
   }
 
-  // Once Claude has nothing in hand, the next sender's held requests are handed to it together:
-  // the person's first, however long another agent has waited, then the agents' in turn.
+  // Once Claude has nothing in hand, what was held is handed to it: the person's messages first
+  // and together, however long another agent has waited; else the oldest agent's request alone,
+  // so that none is left over to run a turn of its own while the person's next one waits.
   private released(): HostAction[] {
     if (this.busy() || this.held.length === 0) return []
 
-    const person = this.held.find((request) => sender_of(request) === '')
-    const next = sender_of(person ?? this.held[0]!)
-    const theirs = this.held.filter((request) => sender_of(request) === next)
-    const rest = this.held.filter((request) => sender_of(request) !== next)
+    const person = this.held.filter((request) => sender_of(request) === '')
+    const handing = person.length > 0 ? person : [this.held[0]!]
+    const rest = this.held.filter((request) => !handing.includes(request))
     this.held.splice(0, this.held.length, ...rest)
-    assert(theirs.length > 0, 'a held request is released')
-    return theirs.map((request) => this.handed(request))
+    assert(handing.length > 0, 'a held request is released')
+    assert(new Set(handing.map(sender_of)).size === 1, 'what is handed over is from one sender')
+    return handing.map((request) => this.handed(request))
   }
 
   private asked(message: Record<string, unknown>): HostAction[] {
