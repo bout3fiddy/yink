@@ -13,13 +13,14 @@ import { drawing_uploader_create } from './drawing_uploader'
 
 const render_ms = 50
 
-function setup(options: { upload_succeeds: boolean }) {
+function setup(options: { upload_succeeds: boolean; quiet?: () => Promise<void> }) {
   const time = new VirtualTime()
   const records: DocumentRecord[] = []
   const uploads: string[] = []
   let renders_count = 0
   const uploader = drawing_uploader_create({
     time,
+    quiet: options.quiet,
     records: () => records,
     render: () => {
       renders_count += 1
@@ -109,4 +110,45 @@ test('a stopped uploader does nothing more', async () => {
   board.uploader.change_notify()
   await board.run_for(10_000)
   expect(board.renders_count()).toBe(0)
+})
+
+// The stage holds its render until the page is quiet. A stroke heard meanwhile is in that render
+// rather than another one after it, and a stage left meanwhile renders nothing.
+function quiet_held() {
+  const waits: (() => void)[] = []
+  const quiet = () => new Promise<void>((resolve) => waits.push(resolve))
+  return { quiet, release: () => waits.splice(0).forEach((resolve) => resolve()), waits }
+}
+
+test('a render waits for quiet, and takes in what was drawn meanwhile', async () => {
+  const held = quiet_held()
+  const board = setup({ upload_succeeds: true, quiet: held.quiet })
+  board.draw()
+  await board.run_for(render_delay_ms + 1)
+  expect(held.waits).toHaveLength(1)
+
+  board.draw()
+  board.draw()
+  await board.run_for(10_000)
+  expect(board.renders_count()).toBe(0)
+
+  held.release()
+  await microtasks_drain()
+  await board.run_for(10_000)
+  expect(board.renders_count()).toBe(1)
+  expect(board.uploads).toEqual([document_hash(board.records)])
+  expect(held.waits).toHaveLength(0)
+})
+
+test('a stage left while waiting for quiet renders nothing', async () => {
+  const held = quiet_held()
+  const board = setup({ upload_succeeds: true, quiet: held.quiet })
+  board.draw()
+  await board.run_for(render_delay_ms + 1)
+  board.uploader.stop()
+  held.release()
+  await microtasks_drain()
+  await board.run_for(10_000)
+  expect(board.renders_count()).toBe(0)
+  expect(board.uploads).toEqual([])
 })

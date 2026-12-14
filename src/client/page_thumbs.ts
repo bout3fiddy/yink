@@ -1,11 +1,15 @@
 // A small picture of each page of a board, for the list of pages. A picture is drawn again only
 // once something on its page has changed, here or on another screen, and only while the list is
-// open: a board that is never turned costs nothing.
+// open: a board that is never turned costs nothing. Pages in view are drawn first, then the rest
+// in the list's order, one at a time with the page's turn between them, and drawing stops as
+// the list closes: drawing a page holds the page for a moment, and ten in a row held a phone's
+// list for five seconds while it was in use.
 //
 // Pictures are fetched no wider than they are drawn, so a page of screenshots is drawn from
 // small copies, not from the files themselves.
 
 import { atom, Box, type Editor, type TLPageId, type TLRecord } from 'tldraw'
+import { assert } from '../shared/assert'
 
 // The picture's longest side, in device pixels: a tile is about 224 points across, twice that
 // on a sharp screen.
@@ -15,6 +19,9 @@ const shot_padding = 24
 // Each page's picture as an address the list can show, or none for a blank page.
 export type Shots = ReadonlyMap<string, string | null>
 
+// A page changed again and again while the list is open is drawn again this many times over.
+const draws_per_page_max = 4
+
 export class PageThumbs {
   readonly shots = atom<Shots>('page shots', new Map())
   private readonly dirty = new Set<string>()
@@ -23,20 +30,43 @@ export class PageThumbs {
   private disposed = false
   private readonly stop: () => void
 
+  // The pages in the list's order, those of them in view, and how many lists are open.
+  private order: readonly string[] = []
+  private readonly seen = new Set<string>()
+  private lists_open = 0
+
   constructor(private readonly editor: Editor) {
     this.stop = editor.store.listen(({ changes }) => this.heard(changes), {
       scope: 'document',
     })
   }
 
-  // Draw every page whose picture is missing or out of date, one after another.
-  refresh(): Promise<void> {
-    if (this.disposed) return Promise.resolve()
+  // A list showing the pages in `order` has opened. Draws every page whose picture is missing or
+  // out of date until the list closes, by calling what this returns.
+  open(order: readonly string[]): () => void {
+    this.lists_open += 1
+    this.order = order
 
-    this.running ??= this.drain().finally(() => {
-      this.running = null
-    })
-    return this.running
+    if (!this.disposed) {
+      this.running ??= this.drain().finally(() => {
+        this.running = null
+      })
+    }
+
+    let closed = false
+    return () => {
+      assert(!closed && this.lists_open > 0, 'a list closes once, after it opened')
+      closed = true
+      this.lists_open -= 1
+
+      if (this.lists_open === 0) this.seen.clear()
+    }
+  }
+
+  // Whether a page's picture is in view in the open list.
+  view(page: string, shown: boolean) {
+    if (shown) this.seen.add(page)
+    else this.seen.delete(page)
   }
 
   dispose() {
@@ -49,22 +79,35 @@ export class PageThumbs {
   }
 
   private async drain() {
-    for (let round = 0; round < 4 && !this.disposed; round++) {
+    const draws_max = draws_per_page_max * Math.max(1, this.editor.getPages().length)
+
+    for (let draws = 0; draws < draws_max; draws++) {
+      if (this.disposed || this.lists_open === 0) return
+
       const pages = this.editor.getPages().map((page) => page.id)
-      const held = this.shots.get()
-      const due = pages.filter((id) => this.everything || this.dirty.has(id) || !held.has(id))
-      this.everything = false
+      const id = this.next(pages)
 
-      if (due.length === 0) break
+      if (id === null) return
 
-      for (const id of due) {
-        if (this.disposed) return
+      this.dirty.delete(id)
+      const url = await this.draw(id as TLPageId).catch(() => null)
+      this.keep(id, url, pages)
 
-        this.dirty.delete(id)
-        const url = await this.draw(id as TLPageId).catch(() => null)
-        this.keep(id, url, pages)
-      }
+      // Lets a tap or a scroll in before the next picture.
+      await new Promise((resolve) => setTimeout(resolve, 0))
     }
+  }
+
+  // The next page to draw: the first out of date in view, else the first in the list's order.
+  private next(pages: readonly string[]): string | null {
+    if (this.everything) for (const id of pages) this.dirty.add(id)
+
+    this.everything = false
+    const held = this.shots.get()
+    const listed = this.order.filter((id) => pages.includes(id))
+    const ordered = [...listed, ...pages.filter((id) => !listed.includes(id))]
+    const due = ordered.filter((id) => this.dirty.has(id) || !held.has(id))
+    return due.find((id) => this.seen.has(id)) ?? due[0] ?? null
   }
 
   private keep(id: string, url: string | null, pages: readonly string[]) {

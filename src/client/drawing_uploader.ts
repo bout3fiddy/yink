@@ -20,6 +20,10 @@ export type UploaderIO = {
   records(): readonly DocumentRecord[]
   render(): Promise<Uint8Array | null>
   upload(hash: string, bytes: Uint8Array): Promise<boolean>
+
+  // Resolves when rendering would cost the person nothing they would see. The drawing is
+  // read only after it, so what changes meanwhile is in this render, not the next.
+  quiet?(): Promise<void>
 }
 
 export type DrawingUploader = { change_notify(): void; stop(): void }
@@ -49,6 +53,9 @@ export function drawing_uploader_create(
   async function cycle(): Promise<void> {
     assert(!rendering, 'one render at a time')
     rendering = true
+    if (io.quiet) await io.quiet()
+    if (stopped) return
+
     changed = false
     const outcome = await attempt(io, initial_image_hash, () => stopped)
     initial_image_hash = undefined

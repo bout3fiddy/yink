@@ -25,6 +25,7 @@
 //     library's ping.
 
 import { assert } from '../shared/assert'
+import { blob_worker_start } from './canvas_blob_worker'
 import { hidden_frame_interval_ms, hidden_frames_count_max } from '../shared/constants'
 
 type Frame = {
@@ -256,12 +257,22 @@ function timers_start(
 
 // A canvas makes its picture file when the page is next idle, and a hidden page that has been
 // redrawing is not given an idle moment: Chrome then waits a second before it makes the file
-// anyway. While hidden, the file is made at once, where it is asked for.
+// anyway. While hidden, the file is made at once, where it is asked for. While shown, a worker
+// makes it where one can, off the page's main thread (`canvas_blob_worker.ts`).
 function canvas_blobs_install(): void {
   const blob_real = HTMLCanvasElement.prototype.toBlob
+  const worker = blob_worker_start()
 
   HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
-    if (!document.hidden) return blob_real.call(this, callback, type, quality)
+    if (!document.hidden) {
+      const real = () => blob_real.call(this, callback, type, quality)
+
+      // As the browser's own: a canvas that may not be read throws here, before any callback.
+      if (worker === null || !canvas_readable(this)) return real()
+
+      worker.blob(this, type, quality).then((made) => (made ? callback(made) : real()), real)
+      return
+    }
 
     // As the browser's own: a canvas that may not be read throws here, before any callback.
     const url = this.toDataURL(type, quality)
@@ -273,5 +284,20 @@ function canvas_blobs_install(): void {
 
     // A canvas with no room in it has no picture, and its address holds none.
     queueMicrotask(() => callback(bytes ? new Blob([bytes], { type: mime }) : null))
+  }
+}
+
+// Whether the page may read what a canvas shows, for one drawn in two dimensions. Any other is
+// left to the browser.
+function canvas_readable(canvas: HTMLCanvasElement): boolean {
+  const context = canvas.getContext('2d')
+
+  if (context === null) return false
+
+  try {
+    context.getImageData(0, 0, 1, 1)
+    return true
+  } catch {
+    return false
   }
 }
