@@ -136,3 +136,71 @@ test('a message that never confirms holds no composer with no way out', async ({
     await expect.poll(() => sent().length).toBe(1)
   })
 })
+
+// WebKit gives a tap's click to what is under the finger when it lifts. The column is drawn
+// again between the press and the click, without the card above: the card pressed opens.
+test('a tap opens the card pressed, though the column moved under it', async ({ browser }) => {
+  await board_linked(browser, async (board) => {
+    const { ipad, origin, session, root, cli } = board
+    const ids = new Map<string, string>()
+
+    // Only an agent's last answer waits to be checked: each of three agents has one.
+    const asked = ['Paired board latency', 'Video and game freezes', 'Artifacts and UX']
+    const bindings = [board.file]
+
+    for (const label of ['Pip', 'Hazel']) {
+      const out = path.join(root, `${label}.json`)
+      const joined = cli('whiteboard-join', '--session', session, '--label', label, '--out', out)
+      expect(joined.code).toBe('joined')
+      bindings.push(out)
+    }
+
+    for (const [at, words] of asked.entries()) {
+      ids.set(words, await answered(board, words, bindings[at]))
+    }
+
+    await ipad.setViewportSize(phone)
+    await ipad.goto(`${origin}/draw`)
+    const cards = to_check(ipad).locator('.work__open .work__title')
+    await expect(cards).toHaveCount(3, { timeout: navigation_ms })
+    const titles = await cards.allTextContents()
+    const [above, pressed, below] = titles as [string, string, string]
+    const box = (await cards.nth(1).boundingBox())!
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+
+    // The press comes down on the second card.
+    await ipad.evaluate(({ x, y }) => {
+      const down = { bubbles: true, clientX: x, clientY: y, pointerType: 'touch', isPrimary: true }
+      document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', down))
+    }, at)
+
+    // The card above it is ticked checked elsewhere, and Home draws the column again.
+    const status = await ipad.evaluate(
+      async ({ url, id }) => {
+        const generation = document.documentElement.dataset.boardGeneration
+        const headers = {
+          'content-type': 'application/json',
+          ...(generation && { 'x-board-generation': generation }),
+        }
+        const body = JSON.stringify({ id, checked: true })
+        return (await fetch(url, { method: 'POST', body, headers })).status
+      },
+      { url: `/api/whiteboard/event/check?session=${session}`, id: ids.get(above)! },
+    )
+    expect(status).toBe(200)
+    await expect(cards).toHaveText([pressed, below], { timeout: navigation_ms })
+    const under = () =>
+      ipad.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent ?? '', at)
+    expect(await under()).toContain(below)
+
+    // The finger lifts where it came down, and the click goes to what is there now.
+    await ipad.evaluate(({ x, y }) => {
+      const up = { bubbles: true, clientX: x, clientY: y, pointerType: 'touch', isPrimary: true }
+      const there = document.elementFromPoint(x, y)!
+      there.dispatchEvent(new PointerEvent('pointerup', up))
+      there.dispatchEvent(new MouseEvent('click', { ...up, detail: 1 }))
+    }, at)
+    await expect(ipad.getByRole('group', { name: pressed })).toBeVisible()
+    await expect(ipad.getByRole('group', { name: below })).toHaveCount(0)
+  })
+})

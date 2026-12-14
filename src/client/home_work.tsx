@@ -3,7 +3,7 @@
 // has come is seen at a glance. Its pieces are those of a project's page and of an ask opened
 // too: a card, a square, the agents' discs.
 
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type MouseEvent, type ReactElement } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask, AskState } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -77,11 +77,43 @@ type CardProps = {
   onTick: ((ask: Ask) => void) | null
 }
 
+// The card a press came down on. A tap opens that card, even where the cards moved under the
+// finger before it lifted: on 2026-12-14 a phone, stalled, drew the column again without a card
+// above between the press and its click, and WebKit gave the click to what had moved under the
+// finger, the next card down, which opened another board's ask. A click from the keyboard has
+// no press, and opens its own card.
+let pressed: (() => void) | null = null
+
+function press_opens(open: () => void) {
+  return {
+    onPointerDown: () => {
+      pressed = open
+    },
+    onClick: (event: MouseEvent) => {
+      const opened = event.detail === 0 ? open : (pressed ?? open)
+      pressed = null
+      opened()
+    },
+  }
+}
+
+// Every press begins by forgetting the card of the last, so one that came down anywhere else
+// never opens a card pressed before it.
+function use_press_forgotten() {
+  useEffect(() => {
+    const forget = () => {
+      pressed = null
+    }
+    document.addEventListener('pointerdown', forget, true)
+    return () => document.removeEventListener('pointerdown', forget, true)
+  }, [])
+}
+
 // One ask, as a card: what it is and where. One to check has a round to tick it checked.
 export function AskCard({ ask, board, onOpen, onTick }: CardProps) {
   return (
     <li className="work__card" data-state={ask.state}>
-      <button type="button" className="work__open" onClick={() => onOpen(ask)}>
+      <button type="button" className="work__open" {...press_opens(() => onOpen(ask))}>
         <span className="work__title">{ask.title}</span>
         {board !== null && (
           <span className="work__where">
@@ -145,7 +177,7 @@ export function AgentCard({ agent, board, onOpen }: AgentProps) {
   const doing = <StepWords text={agent.text === '' ? 'Starting' : agent.text} />
   return (
     <li className="work__card" data-state="working">
-      <button type="button" className="work__open" onClick={() => onOpen(agent)}>
+      <button type="button" className="work__open" {...press_opens(() => onOpen(agent))}>
         <span className="work__title work__agent">
           <Disc who={agent.name} board={agent.board} small />
           <span>{agent.name}</span>
@@ -187,6 +219,7 @@ export function AgentCards({ agents, list, none, onOpen }: AgentsProps) {
 // A few cards, and the rest folded into one line that opens them.
 function Folded({ cards }: { cards: readonly ReactElement[] }) {
   const [open, open_set] = useState(false)
+  use_press_forgotten()
   const more = cards.length - now_shown_max
   const shown = (some: readonly ReactElement[]) => <ul className="work__cards">{some}</ul>
   return (
