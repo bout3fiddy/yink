@@ -52,7 +52,7 @@ import { page_name_clean, page_name_length_max, pages_max } from '../shared/page
 import { board_loading } from './board_loading'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_pages, icon_plus_page, icon_rename_small } from './icons'
-import { PageThumbs } from './page_thumbs'
+import { page_thumbs_for } from './page_thumbs'
 import { use_second } from './press_hold'
 import { camera_fit } from './surface_fit'
 import { TitleSlotContext } from './title_slot'
@@ -133,6 +133,7 @@ function page_beside_install(editor: Editor): () => void {
 
 type Props = {
   editor: Editor
+  session: string
   title: string
   started_ms: number | null
 
@@ -140,7 +141,7 @@ type Props = {
   onTurn?: () => void
 }
 
-export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
+export function BoardPages({ editor, session, title, started_ms, onTurn }: Props) {
   const slot = useContext(TitleSlotContext)
   const [open, open_set] = useState(false)
   const loading = board_loading(editor.store)
@@ -189,6 +190,7 @@ export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
         <PagesOpen
           id={dialog}
           editor={editor}
+          session={session}
           title={title}
           listed={listed}
           current={current}
@@ -203,6 +205,7 @@ export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
 type OpenProps = {
   id: string
   editor: Editor
+  session: string
   title: string
   listed: readonly PageListed[]
   current: string
@@ -210,30 +213,25 @@ type OpenProps = {
   onTurn?: () => void
 }
 
-function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenProps) {
+function PagesOpen({ id, editor, session, title, listed, current, close, onTurn }: OpenProps) {
   const whole = use_media(narrow_query)
   const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
   const first = useRef<HTMLButtonElement>(null)
-  const now_ms = useMemo(() => Date.now(), [])
   const newest_first = [...listed].reverse()
-  const { shots, items } = use_shots(editor, newest_first)
+  const { shots, items, thumbs } = use_shots(editor, session, newest_first)
 
+  const now_ms = useMemo(() => Date.now(), [])
   const { days, days_shown } = days_said(newest_first, now_ms, whole)
   const full = listed.length >= pages_max
   const [doomed, doomed_set] = useState<PageListed | null>(null)
-
   useEffect(() => {
     first.current?.focus({ preventScroll: true })
   }, [])
 
-  const go = (page: string) => {
-    page_front(editor, page as TLPageId)
-    onTurn?.()
-    close()
-  }
-  const turn = () => {
-    if (full || !editable) return
-    page_new(editor, listed)
+  const go = (page?: string) => {
+    if (page) page_front(editor, page as TLPageId)
+    else if (!full && editable) page_new(editor, listed)
+    else return
     onTurn?.()
     close()
   }
@@ -253,7 +251,7 @@ function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenPr
           <ul ref={items} className="pages__items" role="list">
             {editable && (
               <li>
-                <PageNew full={full} turn={turn} />
+                <PageNew full={full} turn={() => go()} />
               </li>
             )}
             {newest_first.map((page, n) => (
@@ -264,6 +262,7 @@ function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenPr
                   day_shown={days_shown[n]!}
                   here={page.id === current}
                   shot={shots.get(page.id)}
+                  missing={(url) => thumbs.missing(page.id, url)}
                   whole={whole}
                   press={() => (page.id === current ? close() : go(page.id))}
                   rename={editable ? (name) => page_rename(editor, page, name) : null}
@@ -418,6 +417,7 @@ type ItemProps = {
   day_shown: boolean
   here: boolean
   shot: string | null | undefined
+  missing: (url: string) => void
   whole: boolean
   press: () => void
 
@@ -428,18 +428,25 @@ type ItemProps = {
   doom: (() => void) | null
 }
 
+function PagePicture({ shot, missing }: Pick<ItemProps, 'shot' | 'missing'>) {
+  return (
+    <span className="pages__shot">
+      {shot && <img src={shot} alt="" draggable={false} onError={() => missing(shot)} />}
+    </span>
+  )
+}
+
 // A page, its picture and what it is called. The page in front has its picture and its name
 // apart: the picture puts the pages away, and the name, pressed, is typed over.
-function PageItem({ page, day, day_shown, here, shot, whole, press, rename, doom }: ItemProps) {
+function PageItem(props: ItemProps) {
+  const { page, day, day_shown, here, shot, whole, press, rename, doom, missing } = props
   const [naming, naming_set] = useState(false)
   const words = useRef<HTMLButtonElement>(null)
   const title = page_title(page)
   const held = use_second(`Hold to delete ${title}`, doom ?? undefined)
   const numbered = page.name === null ? null : `page ${page.number}`
   const said = [title, numbered, day, here ? 'you are here' : null].filter(Boolean).join(', ')
-  const picture = (
-    <span className="pages__shot">{shot && <img src={shot} alt="" draggable={false} />}</span>
-  )
+  const picture = <PagePicture shot={shot} missing={missing} />
 
   if (!here || rename === null) {
     return (
@@ -610,9 +617,9 @@ function PageNaming({ page, done, cancel }: NamingProps) {
 
 // The pictures of the pages, drawn while the list is open and kept while the board is: those in
 // view first, then the rest in the list's order.
-function use_shots(editor: Editor, listed: readonly PageListed[]) {
+function use_shots(editor: Editor, session: string, listed: readonly PageListed[]) {
   const items = useRef<HTMLUListElement>(null)
-  const thumbs = useMemo(() => thumbs_for(editor), [editor])
+  const thumbs = useMemo(() => page_thumbs_for(editor, session), [editor, session])
   const shots = useValue('page shots', () => thumbs.shots.get(), [thumbs])
   const order = listed.map((page) => page.id)
   const order_key = order.join(' ')
@@ -637,21 +644,7 @@ function use_shots(editor: Editor, listed: readonly PageListed[]) {
     // The order is read again only when it changes, not as each render makes a new list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thumbs, order_key])
-  return { shots, items }
-}
-
-// One drawer of pictures per canvas, for as long as the canvas lasts.
-const drawers = new WeakMap<Editor, PageThumbs>()
-
-function thumbs_for(editor: Editor): PageThumbs {
-  const held = drawers.get(editor)
-
-  if (held) return held
-
-  const made = new PageThumbs(editor)
-  drawers.set(editor, made)
-  editor.on('dispose', () => made.dispose())
-  return made
+  return { shots, items, thumbs }
 }
 
 // What the pill says to a screen reader: the page in front, by its number and its name.

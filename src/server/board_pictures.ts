@@ -33,11 +33,14 @@ const png_depths: Record<number, readonly number[]> = {
 
 // The size of a PNG whose every chunk is whole and checks out, or null. The pixels are not
 // decoded here: a browser does that, in an image element, where a bad stream shows nothing.
-export function png_measure(bytes: Uint8Array): { width: number; height: number } | null {
+export function png_measure(
+  bytes: Uint8Array,
+  bytes_max = picture_bytes_max,
+): { width: number; height: number } | null {
   assert(bytes instanceof Uint8Array, 'a picture is offered as bytes')
   const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 
-  if (data.length < 57 || data.length > picture_bytes_max) return null
+  if (data.length < 57 || data.length > bytes_max) return null
 
   if (data.readBigUInt64BE() !== png_signature || data.readUInt32BE(8) !== 13) return null
 

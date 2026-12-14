@@ -18,18 +18,21 @@ import { machine_key } from '../../src/server/whiteboard_keys'
 import { time_real } from '../../src/shared/time'
 import { port_free } from '../board_child'
 import { handshake_stand_in } from '../handshake_stand_in'
+import { real_boards, real_records } from './latency_real'
+
+function page_record(p: number) {
+  return PageRecordType.create({
+    id: PageRecordType.createId(p === 0 ? 'page' : String(p)),
+    name: 'Page ' + (p + 1),
+    index: index_key(p) as TLPage['index'],
+  })
+}
 
 function snapshot(name: string, pages: number, labels: number) {
-  const records: TLRecord[] = [DocumentRecordType.create({ id: TLDOCUMENT_ID })]
+  const records: TLRecord[] = []
   for (let p = 0; p < pages; p++) {
-    const id = PageRecordType.createId(p === 0 ? 'page' : String(p))
-    records.push(
-      PageRecordType.create({
-        id,
-        name: 'Page ' + (p + 1),
-        index: index_key(p) as TLPage['index'],
-      }),
-    )
+    const { id } = page_record(p)
+    records.push(page_record(p))
     // Keep the visible page identical to 'book'. Only the other nine carry long notes.
     const extra =
       name === 'archive' && p < pages - 1
@@ -56,10 +59,17 @@ function snapshot(name: string, pages: number, labels: number) {
     )
     for (const shape of shapes) records.push({ ...shape, parentId: id } as TLRecord)
   }
+  return envelope(records)
+}
+
+function envelope(records: TLRecord[]) {
   const payload = JSON.stringify({
     clock: 1,
     schema: createTLSchema().serialize(),
-    documents: records.map((state) => ({ state, lastChangedClock: 1 })),
+    documents: [DocumentRecordType.create({ id: TLDOCUMENT_ID }), ...records].map((state) => ({
+      state,
+      lastChangedClock: 1,
+    })),
   })
   return envelope_encode({ kind: 'board', label: '-', payload: Buffer.from(payload) })
 }
@@ -101,6 +111,21 @@ for (const [name, pages, labels] of [
     }
   }
   boards.push({ name, id, pages, labels })
+}
+
+// Boards shaped like a person's own, only for the cases that ask for them: making their
+// pictures takes a few seconds.
+if (process.argv[3] === 'real') {
+  for (const spec of real_boards) {
+    const made = registry.create(spec.name, 'latency-' + spec.name)
+    if (made.kind !== 'created') throw new Error(made.kind)
+    const id = made.session.id
+    const disk_board = env.disk_board(id)
+    const bytes = envelope(real_records(id, disk_board, spec, page_record))
+    disk_board.write_atomic('board.snapshot', bytes)
+    const pages = spec.pages.length
+    boards.push({ name: spec.name, id, pages, labels: spec.pages.at(-1)!, bytes: bytes.length })
+  }
 }
 const devices = Devices.open(disk)
 agents_serve(devices)

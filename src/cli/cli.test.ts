@@ -15,7 +15,7 @@ import { port_free as disposable_port } from '../../tests/board_child'
 
 const entry = path.join(import.meta.dir, 'main.ts')
 const directories: string[] = []
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7])
+const png = png_blank().slice()
 const protocol = String(whiteboard_protocol)
 type Json = Record<string, any>
 

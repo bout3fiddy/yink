@@ -78,6 +78,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   }
   view_render_expect(board.store, views)
 
+  const pages = { session, title, started_ms }
   const turn_page = editor === null ? undefined : () => follow_page_turned(session, editor)
   const paste = async () => {
     if (editor) await picture_paste(editor, session, notice_show)
@@ -102,9 +103,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           scripts={scripts}
           views={views}
         />
-        {editor && (
-          <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turn_page} />
-        )}
+        {editor && <BoardPages {...pages} editor={editor} onTurn={turn_page} />}
         {editor && <Downloads key={session} editor={editor} session={session} />}
         {notice && <Notice floating text={notice} />}
         {logging && <UndoLogPanel log={log} />}

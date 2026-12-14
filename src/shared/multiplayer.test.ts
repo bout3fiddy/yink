@@ -97,6 +97,8 @@ describe('guest_route_allowed deny-by-default allowlist', () => {
   })
 
   test('blocks owner, agent, stage, other-board, and management routes', () => {
+    expect(allow('GET', `/api/page-shots?session=${board_a}`)).toBe(false)
+    expect(allow('PUT', `/api/page-shots?session=${board_a}`)).toBe(false)
     expect(allow('GET', '/api/sessions')).toBe(false)
     expect(allow('POST', '/api/sessions')).toBe(false)
     expect(allow('GET', '/api/settings')).toBe(false)

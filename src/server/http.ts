@@ -47,10 +47,13 @@ import {
 } from '../shared/constants'
 import { generation_header, generation_valid } from '../shared/generation'
 import { owner_pattern } from '../shared/whiteboard'
-import { png_signed, png_size } from '../shared/png'
+import { png_measure } from './board_pictures'
+import { png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, json_error, lookup_error } from './http_body'
+import { body_discard, json_error, lookup_error, preview_put } from './http_body'
+import { page_shots_route } from './http_page_shots'
+import { path_page_shots } from '../shared/page_shots'
 import { authorized } from './whiteboard_keys'
 import { device_paths, devices_settings_route } from './http_devices'
 import {
@@ -802,14 +805,11 @@ function board_route(
 
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
-  if (pathname === path_drawing_png) {
-    if (method === 'GET') return board_with(registry, id, (board) => image_get(board))
-
-    if (method === 'PUT') return image_put(request, url, registry, id)
-
-    return text(405, 'Use GET to fetch the drawing.')
+  const owner = () => caller_is_owner(request, options.relay_origin ?? null, local)
+  if (pathname === path_drawing_png) return drawing_route(request, url, registry, id, owner)
+  if (pathname === path_page_shots) {
+    return page_shots_route(request, url, (run) => board_with(registry, id, run), owner)
   }
-
   if (kept_paths.includes(pathname)) return picture_page_route(request, url, id, options)
 
   if (pathname === path_render) return render_answer_route(request, url, registry, id)
@@ -1298,40 +1298,31 @@ function image_response(result: ImageResult): Response {
   return text(503, 'The drawing is still being rendered. Fetch again in a moment.')
 }
 
-async function image_put(
+function drawing_route(
   request: Request,
   url: URL,
   registry: BoardRegistry,
   id: string,
-): Promise<Response> {
-  const hash = url.searchParams.get('document_hash') ?? ''
+  owner: () => boolean,
+): Response | Promise<Response> {
+  if (request.method === 'GET') return board_with(registry, id, (board) => image_get(board))
+  if (request.method !== 'PUT') return text(405, 'Use GET to fetch the drawing.')
 
+  const hash = url.searchParams.get('document_hash') ?? ''
   if (!document_hash_pattern.test(hash)) return text(400, 'Malformed document hash.')
 
-  const size_declared = Number(request.headers.get('content-length') ?? 'NaN')
-
-  if (!Number.isInteger(size_declared)) return text(411, 'Content-Length is required.')
-
-  if (size_declared > image_size_bytes_max) return text(413, 'Image is too large.')
-
-  const bytes = new Uint8Array(await request.arrayBuffer())
-
-  if (bytes.byteLength > image_size_bytes_max) return text(413, 'Image is too large.')
-
-  if (!png_signed(bytes)) return text(415, 'Image is not a PNG.')
-
   const bounds = bounds_parse(url.searchParams.get('bounds'))
-
   if (bounds === 'malformed') return text(400, 'Malformed bounds.')
 
-  assert(bytes.byteLength >= 8, 'a PNG is at least its signature')
-  assert(bytes.byteLength <= image_size_bytes_max, 'image is bounded')
-
-  // Looked up after the body has arrived: the board may have been set aside meanwhile.
-  return board_with(registry, id, (board) => {
-    return board.image_put(hash, bytes, bounds)
-      ? new Response(null, { status: 204 })
-      : text(409, 'A newer drawing image is already available.')
+  return preview_put(request, image_size_bytes_max, owner, (bytes) => {
+    if (!png_measure(bytes, image_size_bytes_max)) return text(415, 'Image is not a PNG.')
+    assert(bytes.byteLength > 0, 'a PNG has pixels')
+    assert(bytes.byteLength <= image_size_bytes_max, 'image is bounded')
+    return board_with(registry, id, (board) => {
+      return board.image_put(hash, bytes, bounds)
+        ? new Response(null, { status: 204 })
+        : text(409, 'A newer drawing image is already available.')
+    })
   })
 }
 

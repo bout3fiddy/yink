@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { board_default_id } from '../shared/board_session'
+import { png_blank } from '../shared/png'
 import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { test_pen_draw } from '../simulation/test_pen'
@@ -14,7 +15,7 @@ import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
 import { pairing_create } from './pairing'
 
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+const png = png_blank().slice()
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-sessions-static-'))
 let registry: BoardRegistry
 let server: Awaited<ReturnType<typeof server_start>>

@@ -150,7 +150,15 @@ function StagePages({ session, editor, title, started_ms, following }: PagesProp
     following.set(false)
     follow_page_turned(session, editor)
   }
-  return <BoardPages editor={editor} title={title} started_ms={started_ms} onTurn={turned} />
+  return (
+    <BoardPages
+      editor={editor}
+      session={session}
+      title={title}
+      started_ms={started_ms}
+      onTurn={turned}
+    />
+  )
 }
 
 function StageFit({ following, editor }: { following: Atom<boolean>; editor: Editor | null }) {

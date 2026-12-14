@@ -5,6 +5,7 @@
 import { expect, test } from 'bun:test'
 import { Box, type Editor } from 'tldraw'
 import { PageThumbs } from './page_thumbs'
+import type { PageShotsIO } from './page_shots'
 
 // A stand-in for the editor: one shape per page by default, pictures drawn when released.
 function editor_fake(
@@ -16,8 +17,16 @@ function editor_fake(
   const signals: AbortSignal[] = []
   const waiting: (() => void)[] = []
   let held = false
+  let change = (_changes: object) => {}
   const editor = {
-    store: { listen: () => () => {}, get: () => undefined },
+    store: {
+      listen(listener: (entry: object) => void) {
+        change = listener
+        return () => (change = () => {})
+      },
+      get: () => undefined,
+    },
+    getCurrentPageId: () => pages.at(-1),
     getPages: () => pages.map((id) => ({ id })),
     getPage: (id: string) => (pages.includes(id) ? { id } : undefined),
     getSortedChildIdsForParent: children,
@@ -32,7 +41,11 @@ function editor_fake(
   }
   const hold = (holding: boolean) => (held = holding)
   const release = () => waiting.splice(0).forEach((resolve) => resolve())
-  return { editor: editor as unknown as Editor, drawn, signals, hold, release }
+  const edit = (typeName = 'shape') => {
+    const record = { typeName, parentId: pages[0] }
+    change({ changes: { added: { item: record }, updated: {}, removed: {} } })
+  }
+  return { editor: editor as unknown as Editor, drawn, signals, hold, release, edit }
 }
 
 // Each cold shape takes three milliseconds. The editor keeps the bounds once measured.
@@ -54,7 +67,7 @@ const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 // Lets every picture in hand finish and each turn between pictures pass.
 async function turns() {
-  for (let n = 0; n < 50; n++) await turn()
+  for (let n = 0; n < 10; n++) await turn()
 }
 
 const oldest_first = ['page:a', 'page:b', 'page:c', 'page:d', 'page:e']
@@ -128,5 +141,160 @@ test('drawing stops as the list closes, and goes on from there when it opens aga
   await turns()
   expect(board.drawn).toEqual(newest_first)
   close_last()
+  thumbs.dispose()
+})
+
+const page = 'page:a'
+const hash_a = 'a'.repeat(16)
+const hash_b = 'b'.repeat(16)
+const address = (page: string, hash: string) => '/api/page-shots?' + page + hash
+
+function pictures(pages = [page]) {
+  const board = editor_fake(pages)
+  const current = new Map(pages.map((id) => [id, hash_a]))
+  const offered = new Map<string, string>()
+  const uploads: string[] = []
+  const io: PageShotsIO = {
+    hashes: () => current,
+    address,
+    offered: async () => offered,
+    give: async (id, hash) => {
+      uploads.push(id + hash)
+      offered.set(id, hash)
+      return true
+    },
+  }
+  const thumbs = new PageThumbs(board.editor, undefined, io)
+  return { ...board, thumbs, io, current, offered, uploads }
+}
+
+test('a current picture needs no export and a missing file is drawn here once', async () => {
+  const { thumbs, offered, drawn } = pictures()
+  offered.set(page, hash_a)
+  const close = thumbs.open([page])
+  await turns()
+  expect(drawn).toEqual([])
+  expect(thumbs.shots.get().get(page)).toBe(address(page, hash_a))
+  thumbs.missing(page, address(page, hash_a))
+  await turns()
+  expect(drawn).toEqual([page])
+  expect(thumbs.shots.get().get(page)).toStartWith('blob:')
+  close()
+  thumbs.dispose()
+})
+
+test('old hosts, guests and unavailable offers draw locally and never try to upload', async () => {
+  const { thumbs, io, drawn, uploads } = pictures()
+  io.offered = async () => null
+  const close = thumbs.open([page])
+  await turns()
+  close()
+  thumbs.dispose()
+  expect(drawn).toEqual([page])
+  expect(uploads).toEqual([])
+})
+
+for (const mode of ['list', 'keeper']) {
+  for (const wait of ['offer', 'draw', 'upload']) {
+    test(mode + ' aborts at departure during ' + wait, async () => {
+      const { thumbs, io, hold, release, uploads, drawn } = pictures()
+      let signal: AbortSignal | undefined
+      if (wait === 'offer') {
+        io.offered = async (gone) => {
+          signal = gone
+          return null
+        }
+      }
+      if (wait === 'draw') hold(true)
+      if (wait === 'upload') {
+        io.give = async (_, hash, __, gone) => {
+          signal = gone
+          uploads.push(hash)
+          return false
+        }
+      }
+      const close = mode === 'list' ? thumbs.open([page]) : thumbs.board_keep(async () => {})
+      await turns()
+      close()
+      thumbs.dispose()
+      release()
+      await turns()
+      if (wait !== 'draw') expect(signal?.aborted).toBe(true)
+      if (wait === 'draw') expect(drawn).toEqual([page])
+      expect(uploads.length).toBe(wait === 'upload' ? 1 : 0)
+      expect(thumbs.shots.get().size).toBe(0)
+    })
+  }
+}
+
+for (const wait of ['draw', 'upload']) {
+  test('an edit during ' + wait + ' leaves the new revision due', async () => {
+    const { thumbs, io, hold, release, uploads, current, edit } = pictures()
+    let finish = () => {}
+    if (wait === 'draw') hold(true)
+    io.give = async (_, hash) => {
+      uploads.push(hash)
+      if (hash === hash_a) await new Promise<void>((done) => (finish = done))
+      return false
+    }
+    const stop = thumbs.board_keep(async () => {})
+    await turns()
+    current.set(page, hash_b)
+    edit()
+    hold(false)
+    release()
+    finish()
+    await turns()
+    stop()
+    thumbs.dispose()
+    expect(uploads).toEqual(wait === 'draw' ? [hash_b] : [hash_a, hash_b])
+  })
+}
+
+test('the keeper starts at the front and never repeats a refused revision', async () => {
+  const { thumbs, io, drawn, edit } = pictures(oldest_first)
+  io.give = async () => false
+  const stop = thumbs.board_keep(async () => {})
+  await turns()
+  edit()
+  await turns()
+  stop()
+  thumbs.dispose()
+  expect(drawn).toEqual(['page:e', ...oldest_first.slice(0, -1)])
+})
+
+for (const kind of ['shape', 'asset', 'binding', 'document']) {
+  test(kind + ' changes invalidate even a previously shown picture', async () => {
+    const { thumbs, offered, current, edit, uploads } = pictures()
+    offered.set(page, hash_a)
+    const close = thumbs.open([page])
+    await turns()
+    close()
+    current.set(page, hash_b)
+    edit(kind)
+    const again = thumbs.open([page])
+    await turns()
+    again()
+    thumbs.dispose()
+    expect(uploads).toEqual([page + hash_b])
+  })
+}
+
+test('a late response for an old picture cannot replace a newer one', async () => {
+  const { thumbs, offered, current, edit, drawn } = pictures()
+  offered.set(page, hash_a)
+  const close = thumbs.open([page])
+  await turns()
+  close()
+  current.set(page, hash_b)
+  offered.set(page, hash_b)
+  edit()
+  const again = thumbs.open([page])
+  await turns()
+  thumbs.missing(page, address(page, hash_a))
+  await turns()
+  expect(thumbs.shots.get().get(page)).toBe(address(page, hash_b))
+  expect(drawn).toEqual([])
+  again()
   thumbs.dispose()
 })

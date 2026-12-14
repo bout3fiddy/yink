@@ -79,6 +79,7 @@ import {
 } from './board_pictures'
 import { BoardVideos, video_asset_stays, videos_shown_named } from './board_videos'
 import { BoardRenders, type RenderResult } from './board_renders'
+import { PageShots } from './page_shots'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
@@ -115,6 +116,12 @@ export class Board {
   readonly session: string
   readonly native: NativeScene
   readonly multiplayer = new BoardMultiplayer()
+
+  // The pictures of the pages, for the list of pages on every screen (`page_shots.ts`).
+  readonly page_shots = new PageShots({
+    clock: () => this.room.getCurrentDocumentClock(),
+    records: () => this.document_records(),
+  })
 
   // Talk while sketching: what was said beside what was drawn (`board_takes.ts`).
   readonly takes: BoardTakes

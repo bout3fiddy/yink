@@ -11,9 +11,11 @@ import { held_path_valid } from '../src/shared/held'
 import { child_stop } from './board_child'
 import {
   frame_gap_probe,
+  home_probe,
   landing_probe,
   picker_probe,
   sync_probe,
+  trace_probe,
   visit_probe,
 } from './fixtures/latency_probe'
 import { held_watch, type Held } from './held_watch'
@@ -23,6 +25,11 @@ import { strip_open } from './top_strip'
 // stalls the candidate fixes, so its timings are observations for the comparison.
 const benchmark = process.env.BOARD_LATENCY === '1'
 const baseline = benchmark && process.env.BOARD_LATENCY_BASELINE === '1'
+// The CI comparison selects its own cases for both revisions. Keep real boards on demand.
+const real_benchmark = benchmark && process.env.BOARD_LATENCY_BASELINE === undefined
+// BOARD_PROFILE=1 also takes a CPU profile of each real board's sample in Chromium, and says
+// where its time went. Build with `bunx vite build --minify false` to read the names.
+const profiling = process.env.BOARD_PROFILE === '1'
 // The loopback handshake uses a test certificate, including for its worker.
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
 
@@ -37,9 +44,13 @@ type Board = { id: string; name: string; pages: number; labels: number }
 type Host = { boards: Board[]; local: string; handshake: string; code: string }
 type Screen = 'paired' | 'local' | 'stage'
 
-async function with_host(run: (host: Host) => Promise<void>) {
+// The boards shaped like a person's own (fixtures/latency_real.ts) are made only when asked for.
+const real_names = ['atlas', 'ledger']
+
+async function with_host(run: (host: Host) => Promise<void>, real = false) {
   const root = mkdtempSync(join(tmpdir(), 'board-latency-'))
-  const child = spawn('bun', ['tests/fixtures/latency_board.ts', join(root, 'boards')], {
+  const args = ['tests/fixtures/latency_board.ts', join(root, 'boards'), real ? 'real' : '']
+  const child = spawn('bun', args, {
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   try {
@@ -60,23 +71,31 @@ function target(board: Board) {
   )
 }
 
-async function pages(page: Page, count: number) {
+async function pages(page: Page, count: number, bounded = true) {
   await strip_open(page)
   await page.evaluate(picker_probe, count)
   await page.locator('.pages-pill__button').tap()
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
   const sample = await page.evaluate(() => window.boardLatency.picker!)
   await page.getByRole('button', { name: 'Close pages' }).tap()
-  if (!baseline) expect(sample.gap_ms, JSON.stringify(sample)).toBeLessThan(picker_gap_ms_max)
+  if (bounded && !baseline) expect(sample.gap_ms, JSON.stringify(sample)).toBeLessThan(picker_gap_ms_max)
   return sample
 }
 
-async function visit(page: Page, screen: Screen, board: Board) {
+// Real boards are observed, not bounded, and watched for longer after the drawing.
+type Way = { after_ms?: number; from_home?: boolean; bounded?: boolean }
+
+async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
+  const { after_ms, from_home = false, bounded = true } = way
   const stage = screen === 'stage'
-  await strip_open(page)
-  await page.getByRole('button', { name: 'Boards', exact: true }).click()
-  const link = page.locator('.rail__link[href="/s/' + board.id + (stage ? '' : '/draw') + '"]')
-  await page.evaluate(visit_probe, { shape: target(board), stage, session: board.id })
+  const href = '/s/' + board.id + (stage ? '' : '/draw')
+  let link = page.locator('.home__card-link[href="' + href + '"]')
+  if (!from_home) {
+    await strip_open(page)
+    await page.getByRole('button', { name: 'Boards', exact: true }).click()
+    link = page.locator('.rail__link[href="' + href + '"]')
+  }
+  await page.evaluate(visit_probe, { shape: target(board), stage, session: board.id, after_ms })
   if (stage) await link.click()
   else await link.tap()
   await page.waitForFunction(() => window.boardLatency.visit?.done, undefined, { timeout: 15_000 })
@@ -86,11 +105,12 @@ async function visit(page: Page, screen: Screen, board: Board) {
   })
   expect(sample.message_ms).toBeDefined()
   if (screen === 'paired') expect(sample.live_bytes).toBeGreaterThan(0)
-  if (stage && !baseline) expect(sample.after_gap_ms).toBeLessThan(stage_gap_ms_max)
+  if (stage && bounded && !baseline) expect(sample.after_gap_ms).toBeLessThan(stage_gap_ms_max)
   return sample
 }
 
-async function measure(browser: Browser, host: Host, screen: Screen) {
+// A screen of its own, opened at its role's home, with the probes in place.
+async function screen_open(browser: Browser, host: Host, screen: Screen) {
   const stage = screen === 'stage'
   const context = await browser.newContext({
     viewport: stage ? { width: 1440, height: 900 } : { width: 390, height: 844 },
@@ -99,27 +119,40 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
     ignoreHTTPSErrors: true,
   })
   const samples: object[] = []
-  function record(sample: object) {
+  const record = (sample: object) => {
     samples.push(sample)
     console.log(screen, JSON.stringify(sample))
   }
-  try {
-    const page = await context.newPage()
-    await page.addInitScript(landing_probe)
-    const url =
-      screen === 'paired'
-        ? host.handshake + '/draw?device=' + host.code
-        : host.local + (stage ? '/s/default' : '/draw')
-    await page.goto(url)
-    await page.waitForFunction(() => window.boardLatency.shell_ms !== undefined, undefined, {
-      timeout: 15_000,
+  const page = await context.newPage()
+  await page.addInitScript(landing_probe)
+  const url =
+    screen === 'paired'
+      ? host.handshake + '/draw?device=' + host.code
+      : host.local + (stage ? '/s/default' : '/draw')
+  await page.goto(url)
+  await page.waitForFunction(() => window.boardLatency.shell_ms !== undefined, undefined, {
+    timeout: 15_000,
+  })
+  if (screen === 'paired')
+    await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open')
+  const { visit: _, home: __, ...landed } = await page.evaluate(() => window.boardLatency)
+  record(landed)
+  await page.evaluate(sync_probe)
+  const close = async () => {
+    await context.close()
+    await test.info().attach(screen + '.json', {
+      body: JSON.stringify(samples, null, 2),
+      contentType: 'application/json',
     })
-    if (screen === 'paired')
-      await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open')
-    record(await page.evaluate(() => window.boardLatency))
-    await page.evaluate(sync_probe)
+  }
+  return { page, record, close }
+}
+
+async function measure(browser: Browser, host: Host, screen: Screen) {
+  const { page, record, close } = await screen_open(browser, host, screen)
+  try {
     for (const pass of ['first', 'return']) {
-      for (const board of host.boards) {
+      for (const board of host.boards.filter((one) => !real_names.includes(one.name))) {
         const sample = await visit(page, screen, board)
         record({ pass, board: board.name, pages: board.pages, labels: board.labels, ...sample })
         if (screen === 'paired' && board.name === 'book' && pass === 'first') {
@@ -130,11 +163,131 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
       }
     }
   } finally {
-    await context.close()
-    await test.info().attach(screen + '.json', {
-      body: JSON.stringify(samples, null, 2),
-      contentType: 'application/json',
+    await close()
+  }
+}
+
+// The functions that took longest themselves, in milliseconds, while `run` ran.
+async function profiled<T>(page: Page, label: string, run: () => Promise<T>): Promise<T> {
+  if (!profiling) return run()
+  if (page.context().browser()?.browserType().name() !== 'chromium') {
+    // WebKit has no profiler to ask: the calls inside each stall are timed instead.
+    await page.evaluate(() => {
+      const trace = (window as unknown as { boardTrace?: unknown }).boardTrace
+      if (trace === undefined) return false
+      ;(window as unknown as { boardTraceFrom: number }).boardTraceFrom = performance.now()
+      return true
+    }).then((ready) => (ready ? undefined : page.evaluate(trace_probe)))
+    await page.evaluate(() => {
+      ;(window as unknown as { boardTraceFrom: number }).boardTraceFrom = performance.now()
     })
+    const result = await run()
+    const stalls = await page.evaluate(() => {
+      const own = window as unknown as {
+        boardTrace: { read(from: number): object[] }
+        boardTraceFrom: number
+      }
+      return own.boardTrace.read(own.boardTraceFrom)
+    })
+    console.log('trace', label, JSON.stringify(stalls))
+    return result
+  }
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Profiler.enable')
+  await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+  await cdp.send('Profiler.start')
+  const result = await run()
+  const { profile } = await cdp.send('Profiler.stop')
+  await cdp.detach()
+  const self = new Map<string, number>()
+  const ms_each = (profile.endTime - profile.startTime) / 1000 / Math.max(1, profile.samples!.length)
+  const hits = new Map<number, number>()
+  for (const id of profile.samples ?? []) hits.set(id, (hits.get(id) ?? 0) + 1)
+  for (const node of profile.nodes) {
+    const { functionName, url, lineNumber } = node.callFrame
+    if (['(idle)', '(program)', '(root)'].includes(functionName)) continue
+    const where = (functionName || '(anonymous)') + ' ' + url.split('/').at(-1) + ':' + lineNumber
+    self.set(where, (self.get(where) ?? 0) + (hits.get(node.id) ?? 0) * ms_each)
+  }
+  const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 25)
+  console.log('profile', label, top.map(([where, ms]) => Math.round(ms) + ' ' + where).join('\n  '))
+  await test.info().attach(label + '.cpuprofile', { body: JSON.stringify(profile) })
+  return result
+}
+
+// Home, from a board, to its first card.
+async function home(page: Page) {
+  await strip_open(page)
+  await page.getByRole('button', { name: 'Boards', exact: true }).click()
+  await page.evaluate(home_probe)
+  await page.locator('.rail__place', { hasText: 'Home' }).tap()
+  await page.waitForFunction(() => window.boardLatency.home, undefined, { timeout: 15_000 })
+  return page.evaluate(() => window.boardLatency.home!)
+}
+
+// Boards shaped like a person's own: switching between two in the list, Home and back from it,
+// and the list of pages. Each sample stays a while past the drawing for what follows it.
+async function measure_real(browser: Browser, host: Host, screen: Screen) {
+  const [atlas, ledger] = real_names.map((name) => host.boards.find((one) => one.name === name)!)
+  const { page, record, close } = await screen_open(browser, host, screen)
+  const way = { after_ms: 1500, bounded: false }
+  try {
+    for (const [step, board] of [['first', atlas], ['first', ledger], ['return', atlas]] as const) {
+      const sample = await profiled(page, step + '-' + board!.name, () =>
+        visit(page, screen, board!, way),
+      )
+      record({ step, board: board!.name, ...sample })
+    }
+    if (screen === 'stage') return
+    record({ step: 'home', ...(await profiled(page, 'home', () => home(page))) })
+    const back = await profiled(page, 'from-home', () =>
+      visit(page, screen, ledger!, { ...way, from_home: true }),
+    )
+    record({ step: 'from home', board: ledger!.name, ...back })
+    await visit(page, screen, atlas!, way)
+    for (const picker of ['first', 'return']) {
+      const sample = await profiled(page, 'pages-' + picker, () => pages(page, atlas!.pages, false))
+      record({ picker, board: atlas!.name, ...sample })
+    }
+    // Another board and back: a new canvas, whose list finds the pictures this one drew.
+    await visit(page, screen, ledger!, way)
+    await visit(page, screen, atlas!, way)
+    const sample = await profiled(page, 'pages-again', () => pages(page, atlas!.pages, false))
+    record({ picker: 'after another board', board: atlas!.name, ...sample })
+  } finally {
+    await close()
+  }
+}
+
+// The board keeps the pictures of the pages that the Mac draws while nobody is at it, so a
+// phone's list draws none of its own.
+async function measure_kept(browser: Browser, host: Host, screen: Screen) {
+  const atlas = host.boards.find((one) => one.name === 'atlas')!
+  const mac = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  try {
+    const stage = await mac.newPage()
+    const started_ms = Date.now()
+    await stage.goto(host.local + '/s/' + atlas.id)
+    await expect(stage.locator(target(atlas))).toBeVisible()
+    const kept = async () => {
+      const url = host.local + '/api/page-shots?session=' + atlas.id
+      const body = await stage.evaluate((url) => fetch(url).then((one) => one.json()), url)
+      return Object.keys(body.pages).length
+    }
+    await expect.poll(kept, { timeout: 60_000 }).toBe(atlas.pages)
+    console.log(screen, JSON.stringify({ kept_by_mac_ms: Date.now() - started_ms }))
+    const { page, record, close } = await screen_open(browser, host, screen)
+    try {
+      await visit(page, screen, atlas, { after_ms: 1500, bounded: false })
+      for (const picker of ['kept first', 'kept return']) {
+        const sample = await profiled(page, picker, () => pages(page, atlas.pages, false))
+        record({ picker, board: atlas.name, ...sample })
+      }
+    } finally {
+      await close()
+    }
+  } finally {
+    await mac.close()
   }
 }
 
@@ -306,5 +459,55 @@ if (benchmark) {
       expect(timing.status).toBe(200)
       expect(timing.total_ms).toBeLessThan(two_windows_status_ms_max)
     })
+  })
+}
+
+if (real_benchmark) {
+  for (const screen of ['paired', 'local'] as const) {
+    test('real pages kept by the Mac on ' + screen, async ({ browser }) => {
+      await with_host((host) => measure_kept(browser, host, screen), true)
+    })
+  }
+
+  for (const screen of ['paired', 'local', 'stage'] as const) {
+    test('real boards on ' + screen, async ({ browser }) => {
+      await with_host((host) => measure_real(browser, host, screen), true)
+    })
+  }
+
+  // Leave while the previous stage is making its preview. Time the visible drawing on both
+  // screens and follow the old export through the switch, including the return to a warm board.
+  test('a desktop follows a phone between real boards', async ({ browser }) => {
+    await with_host(async (host) => {
+      const stage = await screen_open(browser, host, 'stage')
+      const phone = await screen_open(browser, host, 'paired')
+      try {
+        await stage.page.evaluate(frame_gap_probe)
+        for (const name of ['atlas', 'ledger', 'atlas']) {
+          const board = host.boards.find((one) => one.name === name)!
+          await stage.page.evaluate(() => (window.boardLatency.frame_gap_ms = 0))
+          const [seen, sample] = await Promise.all([
+            stage.page.waitForFunction((selector) => {
+              const box = document.querySelector(selector)?.getBoundingClientRect()
+              if (box?.width && box.height && !document.querySelector('.stage-preview')) {
+                return performance.timeOrigin + performance.now()
+              }
+              return null
+            }, target(board)),
+            visit(phone.page, 'paired', board, { after_ms: 1500, bounded: false }),
+          ])
+          const tap = await phone.page.evaluate(
+            () => performance.timeOrigin + window.boardLatency.visit!.start,
+          )
+          const stage_ms = Math.round((await seen.jsonValue())! - tap)
+          const gap_ms = await stage.page.evaluate(() => window.boardLatency.frame_gap_ms)
+          stage.record({ followed: name, phone_ms: sample.ready_ms, stage_ms, gap_ms })
+          await seen.dispose()
+        }
+      } finally {
+        await phone.close()
+        await stage.close()
+      }
+    }, true)
   })
 }

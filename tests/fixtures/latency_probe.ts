@@ -13,6 +13,11 @@ type Visit = {
   upload_ms?: number
   live_bytes: number
   board_bytes: number
+  // Chromium only: the main thread's tasks over 50 ms, in all and the longest.
+  long_ms?: number
+  long_max_ms?: number
+  // Every picture in view has loaded.
+  pictures_ms?: number
   done?: boolean
 }
 type Picker = {
@@ -24,6 +29,7 @@ type Picker = {
   loaded_before_gap?: number
   long_max_ms?: number
 }
+type Home = { main_ms?: number; cards_ms?: number; gap_ms: number; long_ms?: number }
 
 declare global {
   interface Window {
@@ -32,6 +38,9 @@ declare global {
       line_ms?: number
       visit?: Visit
       picker?: Picker
+      home?: Home
+      long_tasks?: (heard: (ms: number) => void) => () => void
+      pictures_in?: () => boolean
       frame_gap_ms?: number
     }
   }
@@ -40,6 +49,30 @@ declare global {
 export function landing_probe() {
   const state: Window['boardLatency'] = {}
   window.boardLatency = state
+
+  // Tasks over 50 ms, where the browser reports them: WebKit does not. Probes evaluated later
+  // are sent alone, so what they share is kept here.
+  state.long_tasks = (heard) => {
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) heard(Math.round(entry.duration))
+    })
+    if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+      observer.observe({ type: 'longtask' })
+    }
+    return () => observer.disconnect()
+  }
+
+  // Whether every picture on the canvas that is in view has loaded.
+  // A picture's shape is drawn empty until its file has loaded.
+  state.pictures_in = () => {
+    const shapes = Array.from(document.querySelectorAll('[data-shape-type="image"]'))
+    return shapes.every((shape) => {
+      const box = shape.getBoundingClientRect()
+      const seen = box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth
+      const image = shape.querySelector('img')
+      return !seen || (image !== null && image.complete && image.naturalWidth > 0)
+    })
+  }
   window.addEventListener('board-line', () => {
     if (document.documentElement.dataset.boardLine === 'open')
       state.line_ms ??= Math.round(performance.now())
@@ -97,10 +130,12 @@ export function visit_probe({
   shape,
   stage,
   session,
+  after_ms = stage ? 1500 : 500,
 }: {
   shape: string
   stage: boolean
   session: string
+  after_ms?: number
 }) {
   const state = window.boardLatency
   delete state.visit
@@ -132,6 +167,10 @@ export function visit_probe({
         }
       })
       if (stage) uploads.observe({ type: 'resource' })
+      const tasks_stop = state.long_tasks!((ms) => {
+        row.long_ms = (row.long_ms ?? 0) + ms
+        row.long_max_ms = Math.max(row.long_max_ms ?? 0, ms)
+      })
       let previous = row.start
       function frame() {
         const now = performance.now()
@@ -155,14 +194,46 @@ export function visit_probe({
           )
             row.ready_ms = elapsed
         }
+        if (row.ready_ms !== undefined && row.pictures_ms === undefined && state.pictures_in!())
+          row.pictures_ms = elapsed
         // A stage draws its image once the page is quiet. The first frame alone hides that
         // stall, so a stage is watched until the image is sent, or long enough to see that
         // none is due: a board whose image is current sends none.
-        const after_ms = row.ready_ms === undefined ? 0 : elapsed - row.ready_ms
-        const sent = row.upload_ms !== undefined || after_ms >= 4000
-        if (row.ready_ms !== undefined && after_ms >= (stage ? 1500 : 500) && (!stage || sent)) {
+        const since_ms = row.ready_ms === undefined ? 0 : elapsed - row.ready_ms
+        const sent = row.upload_ms !== undefined || since_ms >= 4000
+        if (row.ready_ms !== undefined && since_ms >= after_ms && (!stage || sent)) {
           row.done = true
           uploads.disconnect()
+          tasks_stop()
+        } else requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    },
+    { capture: true, once: true },
+  )
+}
+
+// From a tap on Home's way in to its first card, for as long again after it.
+export function home_probe() {
+  delete window.boardLatency.home
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      const start = performance.now()
+      const sample: Home = { gap_ms: 0 }
+      const state = window.boardLatency
+      const tasks_stop = state.long_tasks!((ms) => (sample.long_ms = (sample.long_ms ?? 0) + ms))
+      let previous = start
+      function frame() {
+        const now = performance.now()
+        sample.gap_ms = Math.max(sample.gap_ms, Math.round(now - previous))
+        previous = now
+        const elapsed = Math.round(now - start)
+        if (document.querySelector('main.home')) sample.main_ms ??= elapsed
+        if (document.querySelector('.home__cards li')) sample.cards_ms ??= elapsed
+        if (sample.cards_ms !== undefined && elapsed >= 2 * sample.cards_ms + 300) {
+          tasks_stop()
+          state.home = sample
         } else requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
@@ -227,4 +298,53 @@ export function frame_gap_probe() {
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
+}
+
+// Where a stall's time goes, in a browser with no profiler to ask: WebKit. Times the calls an
+// export or a render spends long in, and the gaps between frames, on the page's one clock.
+export function trace_probe() {
+  type Entry = { name: string; at: number; ms: number }
+  const calls: Entry[] = []
+  const gaps: Entry[] = []
+  const timed = (owner: object, name: string, label: string) => {
+    const target = owner as Record<string, (...args: unknown[]) => unknown>
+    const original = target[name]!
+    target[name] = function (this: unknown, ...args: unknown[]) {
+      const at = performance.now()
+      const result = original.apply(this, args)
+      const ms = performance.now() - at
+      if (ms >= 2) calls.push({ name: label, at, ms })
+      return result
+    }
+  }
+  timed(CanvasRenderingContext2D.prototype, 'drawImage', 'drawImage')
+  timed(XMLSerializer.prototype, 'serializeToString', 'serialize')
+  timed(window, 'getComputedStyle', 'getComputedStyle')
+  timed(Element.prototype, 'getBoundingClientRect', 'getBoundingClientRect')
+  timed(HTMLCanvasElement.prototype, 'toBlob', 'toBlob')
+  timed(HTMLCanvasElement.prototype, 'getContext', 'getContext')
+  timed(Range.prototype, 'getClientRects', 'range.getClientRects')
+  let previous = performance.now()
+  const frame = () => {
+    const now = performance.now()
+    if (now - previous >= 50) gaps.push({ name: 'gap', at: previous, ms: now - previous })
+    previous = now
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+  ;(window as unknown as { boardTrace: unknown }).boardTrace = {
+    // The gaps since `from`, each with the calls inside it summed by name.
+    read(from: number) {
+      return gaps
+        .filter((gap) => gap.at >= from)
+        .map((gap) => {
+          const inside: Record<string, number> = {}
+          for (const call of calls) {
+            if (call.at < gap.at || call.at > gap.at + gap.ms) continue
+            inside[call.name] = Math.round((inside[call.name] ?? 0) + call.ms)
+          }
+          return { at: Math.round(gap.at - from), ms: Math.round(gap.ms), inside }
+        })
+    },
+  }
 }

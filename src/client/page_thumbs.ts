@@ -5,11 +5,19 @@
 // the list closes: drawing a page holds the page for a moment, and ten in a row held a phone's
 // list for five seconds while it was in use.
 //
+// The board keeps the pictures too (src/shared/page_shots.ts). A list asks the board first, and
+// shows each picture it has of a page as this screen holds it, without drawing it; a picture it
+// had to draw it gives to the board. The Mac keeps the board's pictures current while nobody is
+// at it (`keep`), so a phone's list mostly draws nothing. A board with views draws its own: its
+// screens may each show another view.
+//
 // Pictures are fetched no wider than they are drawn, so a page of screenshots is drawn from
 // small copies, not from the files themselves.
 
 import { atom, Box, type Editor, type TLPageId, type TLRecord } from 'tldraw'
 import { assert } from '../shared/assert'
+import { export_lane } from './export_lane'
+import { page_shots_io, type PageShotsIO } from './page_shots'
 
 // The picture's longest side, in device pixels: a tile is about 224 points across, twice that
 // on a sharp screen.
@@ -22,26 +30,30 @@ export type Shots = ReadonlyMap<string, string | null>
 // A page changed again and again while the list is open is drawn again this many times over.
 const draws_per_page_max = 4
 const measure_slice_ms = 6
-
-const next_turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+const next_turn = () => new Promise<void>((done) => setTimeout(done, 0))
 
 export class PageThumbs {
   readonly shots = atom<Shots>('page shots', new Map())
   private readonly dirty = new Set<string>()
   private everything = true
-  private running: Promise<void> | null = null
+  private running = false
+  private list = new AbortController()
+  private keeper: AbortController | null = null
+  private readonly failed = new Map<string, string>()
+  private uploading = 0
   private disposed = false
   private readonly stop: () => void
+  private readonly changed = new Set<() => void>()
 
   // The pages in the list's order, those of them in view, and how many lists are open.
   private order: readonly string[] = []
   private readonly seen = new Set<string>()
   private lists_open = 0
-  private painting: AbortController | null = null
 
   constructor(
     private readonly editor: Editor,
     private readonly now_ms = () => performance.now(),
+    private readonly shared: PageShotsIO | null = null,
   ) {
     this.stop = editor.store.listen(({ changes }) => this.heard(changes), {
       scope: 'document',
@@ -54,11 +66,8 @@ export class PageThumbs {
     this.lists_open += 1
     this.order = order
 
-    if (!this.disposed) {
-      this.running ??= this.drain().finally(() => {
-        this.running = null
-      })
-    }
+    if (this.list.signal.aborted) this.list = new AbortController()
+    this.start()
 
     let closed = false
     return () => {
@@ -68,7 +77,7 @@ export class PageThumbs {
 
       if (this.lists_open === 0) {
         this.seen.clear()
-        this.painting?.abort()
+        this.list.abort()
       }
     }
   }
@@ -79,39 +88,96 @@ export class PageThumbs {
     else this.seen.delete(page)
   }
 
+  // The board may have evicted a picture between listing and fetching it. A late error for
+  // a previous address never invalidates its replacement.
+  missing(id: string, url: string) {
+    if (this.disposed || url.startsWith('blob:') || this.shots.get().get(id) !== url) return
+    this.failed.set(id, url)
+    this.dirty.add(id)
+    this.start()
+  }
+
+  private start() {
+    if (this.running || this.disposed || !this.lists_open) return
+    const { signal } = this.list
+    this.running = true
+    void this.drain(signal).finally(() => {
+      this.running = false
+      if (signal.aborted) this.start()
+    })
+  }
+
+  // The stage quietly fills missing pictures, front page first. A refusal applies only
+  // to the revision attempted. An edit during an export or upload stays due.
+  board_keep(quiet: () => Promise<void>): () => void {
+    assert(!this.keeper, 'only one keeper per editor')
+    const controller = new AbortController()
+    this.keeper = controller
+    const { signal } = controller
+    const run = async () => {
+      const refused = new Map<string, string>()
+      while (!signal.aborted && this.shared) {
+        await quiet()
+        if (signal.aborted) return
+        const offered = await this.shared.offered(signal)
+        if (signal.aborted) return
+        const due = offered && this.unkept(offered, refused)
+        if (!due) {
+          await this.change()
+          continue
+        }
+        const { id, hash } = due
+        const blob = await this.render(id, hash, signal)
+        if (signal.aborted) return
+        if (!blob || !(await this.shared.give(id, hash, blob, signal))) refused.set(id, hash)
+      }
+    }
+    void run()
+    return () => {
+      controller.abort()
+      this.keeper = null
+      this.settle()
+    }
+  }
+
   dispose() {
     this.disposed = true
-    this.painting?.abort()
+    this.list.abort()
+    this.keeper?.abort()
     this.stop()
+    this.settle()
 
-    for (const url of this.shots.get().values()) if (url !== null) URL.revokeObjectURL(url)
+    for (const url of this.shots.get().values()) url_let_go(url)
 
     this.shots.set(new Map())
   }
 
-  private async drain() {
-    const draws_max = draws_per_page_max * Math.max(1, this.editor.getPages().length)
+  private async drain(signal: AbortSignal) {
+    const pages = () => this.editor.getPages().map((page) => page.id)
+    const draws_max = draws_per_page_max * Math.max(1, pages().length)
+    if (!this.next(pages())) return
 
-    for (let draws = 0; draws < draws_max; draws++) {
-      if (this.disposed || this.lists_open === 0) return
-
-      const pages = this.editor.getPages().map((page) => page.id)
-      const id = this.next(pages)
-
-      if (id === null) return
+    const offered = this.shared && await this.shared.offered(signal)
+    for (let draws = 0; draws < draws_max && !signal.aborted; draws++) {
+      const listed = pages()
+      const id = this.next(listed)
+      if (!id) return
 
       this.dirty.delete(id)
-      const url = await this.draw(id as TLPageId).catch(() => null)
+      const hash = offered && this.shared?.hashes(new Set([id])).get(id)
+      const url = hash && offered?.get(id) === hash ? this.shared!.address(id, hash) : null
 
-      // An interrupted measurement leaves the picture due, even if an old one is still shown.
-      if (url === undefined) {
-        this.dirty.add(id)
-        continue
+      if (url && this.failed.get(id) !== url) {
+        this.shot_set(id, url, listed)
+      } else {
+        const png = await this.render(id, hash ?? null, signal)
+        // Do not wait on a phone's uplink to show the next picture. A busy link can
+        // leave pictures to the stage's keeper.
+        if (png && hash && !signal.aborted && this.uploading < 2) {
+          this.uploading++
+          void this.shared!.give(id, hash, png, signal).finally(() => this.uploading--)
+        }
       }
-
-      this.keep(id, url, pages)
-
-      // Lets a tap or a scroll in before the next picture.
       await next_turn()
     }
   }
@@ -128,25 +194,69 @@ export class PageThumbs {
     return due.find((id) => this.seen.has(id)) ?? due[0] ?? null
   }
 
-  private keep(id: string, url: string | null, pages: readonly string[]) {
+  // The first page, the one in front first, whose picture the board lacks as it is and has
+  // not refused. Null when there is none.
+  private unkept(offered: ReadonlyMap<string, string>, refused: Map<string, string>) {
+    assert(this.shared !== null, 'only a shared board keeps pictures')
+    const hashes = this.shared.hashes()
+    const front = this.editor.getCurrentPageId()
+    const pages = this.editor.getPages().map((page) => page.id)
+    for (const id of refused.keys()) if (hashes.get(id) !== refused.get(id)) refused.delete(id)
+    for (const id of [front, ...pages.filter((id) => id !== front)]) {
+      const hash = hashes.get(id)
+      if (hash && offered.get(id) !== hash && refused.get(id) !== hash) return { id, hash }
+    }
+    return null
+  }
+
+  // The list and the idle keeper follow the same commit rule. An awaited draw never
+  // consumes a newer edit, replaces a newer picture or publishes for a departed editor.
+  private async render(id: string, hash: string | null, signal: AbortSignal) {
+    const page = id as TLPageId
+    const blob = await this.draw(page, signal).catch(() => null)
+    if (this.disposed || !this.editor.getPage(page)) return null
+    if (signal.aborted && !blob) {
+      this.dirty.add(id)
+      return null
+    }
+    if (hash && this.shared!.hashes(new Set([id])).get(id) !== hash) {
+      this.dirty.add(id)
+      return null
+    }
+    this.dirty.delete(id)
+    const pages = this.editor.getPages().map((one) => one.id)
+    this.shot_set(id, blob ? URL.createObjectURL(blob) : null, pages)
+    return blob
+  }
+
+  // Resolves at the next change to the drawing, or as this stops.
+  private change(): Promise<void> {
+    return new Promise((resolve) => this.changed.add(resolve))
+  }
+
+  private settle() {
+    for (const resolve of this.changed) resolve()
+
+    this.changed.clear()
+  }
+
+  private shot_set(id: string, url: string | null, pages: readonly string[]) {
     if (this.disposed) {
-      if (url !== null) URL.revokeObjectURL(url)
+      url_let_go(url)
       return
     }
 
     const next = new Map(this.shots.get())
-    const before = next.get(id)
-
-    if (before) URL.revokeObjectURL(before)
-
+    url_let_go(next.get(id) ?? null)
     next.set(id, url)
 
     // A page that has gone takes its picture with it.
     for (const [gone, shot] of next) {
       if (pages.includes(gone)) continue
 
-      if (shot) URL.revokeObjectURL(shot)
-
+      url_let_go(shot)
+      this.failed.delete(gone)
+      this.dirty.delete(gone)
       next.delete(gone)
     }
 
@@ -155,53 +265,35 @@ export class PageThumbs {
 
   // tldraw's export draws shapes from any page, not only the one in front, so the board's own
   // canvas draws each page's picture.
-  private async draw(page: TLPageId): Promise<string | null | undefined> {
+  private async draw(page: TLPageId, signal: AbortSignal): Promise<Blob | null> {
     const { editor } = this
-
     if (!editor.getPage(page)) return null
-
-    // On an unseen page each text shape can force a layout. The editor keeps the bounds, so
-    // measure in short turns, then read the current shapes together in case a turn held an edit.
     let end_ms = this.now_ms() + measure_slice_ms
 
+    // Cold text bounds may each force layout. Let input through, then reread the ids.
     for (const id of editor.getSortedChildIdsForParent(page)) {
       editor.getShapeMaskedPageBounds(id)
       if (this.now_ms() < end_ms) continue
-
       await next_turn()
-      if (this.disposed || this.lists_open === 0 || !editor.getPage(page)) return
-
+      if (signal.aborted || !editor.getPage(page)) return null
       end_ms = this.now_ms() + measure_slice_ms
     }
 
-    const ids = editor.getSortedChildIdsForParent(page)
-    const boxes = ids.flatMap((id) => editor.getShapeMaskedPageBounds(id) ?? [])
+    return export_lane(async () => {
+      const ids = editor.getSortedChildIdsForParent(page)
+      const boxes = ids.flatMap((id) => editor.getShapeMaskedPageBounds(id) ?? [])
+      if (boxes.length === 0) return null
 
-    if (boxes.length === 0) return null
-
-    const box = Box.Common(boxes)
-    const side = Math.max(box.w, box.h) + 2 * shot_padding
-    const scale = Math.min(1, shot_px / Math.max(side, 1))
-    // On WebKit an image can wait for fonts while the list closes. Cancel before
-    // the final drawImage, which can monopolise the canvas for seconds on long notes.
-    const painting = (this.painting = new AbortController())
-    const options = {
-      format: 'png' as const,
-      scale,
-      pixelRatio: 1,
-      padding: shot_padding,
-      background: false,
-      signal: painting.signal,
-    }
-    try {
+      const box = Box.Common(boxes)
+      const side = Math.max(box.w, box.h) + 2 * shot_padding
+      const scale = Math.min(1, shot_px / Math.max(side, 1))
+      const options = {
+        format: 'png' as const, scale, pixelRatio: 1, padding: shot_padding,
+        background: false, signal,
+      }
       const image = await editor.toImage(ids, options)
-      return URL.createObjectURL(image.blob)
-    } catch (error) {
-      if (!painting.signal.aborted) throw error
-      return
-    } finally {
-      this.painting = null
-    }
+      return image.blob
+    }, editor, signal)
   }
 
   // Which pages a change touched. A shape whose page cannot be found any more could have been
@@ -223,13 +315,20 @@ export class PageThumbs {
         continue
       }
 
-      if (record.typeName !== 'shape') continue
+      if (record.typeName !== 'shape') {
+        // A shared asset, binding or change of views may affect several pages.
+        this.everything = true
+        continue
+      }
 
       const page = this.page_of(record.parentId)
 
       if (page === null) this.everything = true
       else this.dirty.add(page)
     }
+
+    this.settle()
+    this.start()
   }
 
   private page_of(parent: string): string | null {
@@ -247,4 +346,24 @@ export class PageThumbs {
 
     return null
   }
+}
+
+// A picture drawn here is let go of once replaced; one the board keeps is only an address.
+function url_let_go(url: string | null) {
+  if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+}
+
+// One drawer of pictures per canvas, for as long as the canvas lasts, shared by its list of
+// pages and, on the Mac, by what keeps the board's pictures.
+const drawers = new WeakMap<Editor, PageThumbs>()
+
+export function page_thumbs_for(editor: Editor, session: string): PageThumbs {
+  const held = drawers.get(editor)
+
+  if (held) return held
+
+  const made = new PageThumbs(editor, undefined, page_shots_io(editor, session))
+  drawers.set(editor, made)
+  editor.on('dispose', () => made.dispose())
+  return made
 }

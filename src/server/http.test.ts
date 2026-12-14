@@ -18,7 +18,7 @@ import zlib from 'node:zlib'
 import { server_start, static_files_load } from './http'
 import { pairing_create } from './pairing'
 
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+const png = png_blank().slice()
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-static-'))
 let registry: BoardRegistry
 let board: Board
@@ -162,6 +162,28 @@ test('a late export cannot evict the reusable current preview', async () => {
   expect(preview.headers.get('cache-control')).toBe('no-store')
   const old_page = await fetch(url, { headers: { [generation_header]: 'old' } })
   expect(old_page.status).toBe(412)
+})
+
+test('a truncated PNG cannot replace either kind of preview', async () => {
+  if (!board.shapes().length) {
+    await test_pen_draw(server.port as number, 'shape:preview', () => board.shapes().length > 0)
+  }
+  const hash = board.document_state().hash
+  const page = [...board.page_shots.hashes().keys()][0]!
+  const version = board.page_shots.hashes().get(page)!
+  const path = '/api/page-shots?page=' + page + '&hash=' + version
+  for (const address of [image_url(hash), origin + path]) {
+    const upload = (body: Uint8Array) =>
+      fetch(address, { method: 'PUT', body: body as Uint8Array<ArrayBuffer> })
+    const good = png_blank()
+    expect((await upload(good)).status).toBe(204)
+    for (const broken of [good.slice(0, 24), good.slice(0, -1)]) {
+      expect((await upload(broken)).status).toBe(415)
+    }
+    const result = await fetch(address)
+    expect(result.headers.get('cache-control')).toContain('no-store')
+    expect([...new Uint8Array(await result.arrayBuffer())]).toEqual([...good])
+  }
 })
 
 test('malformed uploads are refused', async () => {

@@ -26,6 +26,8 @@ import {
   type Box,
 } from './stage_follow'
 import { page_quiet_start } from './page_quiet'
+import { export_lane } from './export_lane'
+import { page_thumbs_for } from './page_thumbs'
 import { preview_cache } from './stage_preview_cache'
 import { render_start } from './stage_render'
 import type { NativeViewChoice } from './native_view_choice'
@@ -75,6 +77,7 @@ export function stage_mount(
   const navigation_stop = navigation_start(editor, following)
   const fit_stop = fit_start(editor, following)
   const upload_stop = upload_start(editor, session, views, image_hash)
+  const shots_stop = shots_start(editor, session)
 
   // A host may ask to see some shapes or one area: rendered here, as the image is.
   const render_stop = render_start(editor, session, views)
@@ -84,6 +87,7 @@ export function stage_mount(
     navigation_stop()
     fit_stop()
     upload_stop()
+    shots_stop()
     render_stop()
   }
 }
@@ -311,6 +315,7 @@ function upload_start(
   image_hash?: string,
 ): () => void {
   const quiet = page_quiet_start(image_quiet_ms, image_quiet_wait_ms_max)
+  const gone = new AbortController()
   const uploader = drawing_uploader_create(
     {
       time: time_real,
@@ -319,7 +324,7 @@ function upload_start(
         const types = editor.store.scopedTypes.document
         return editor.store.allRecords().filter((record) => types.has(record.typeName))
       },
-      render: () => views.at_rest(() => canvas_image(editor)),
+      render: () => views.at_rest(() => canvas_image(editor, gone.signal)),
 
       // Called straight after the uploader has checked that the records still hash to `hash`,
       // so these bounds are the bounds of the drawing in the image.
@@ -335,6 +340,7 @@ function upload_start(
         const response = await page_write(`${path_drawing_png}?${query}`, {
           method: 'PUT',
           headers: { 'content-type': 'image/png' },
+          signal: gone.signal,
           body: png,
         })
         return response.ok
@@ -360,7 +366,27 @@ function upload_start(
   return () => {
     cancelAnimationFrame(frame)
     listen_stop()
+    gone.abort()
     uploader.stop()
+    quiet.stop()
+  }
+}
+
+// The pictures of the pages wait for a longer quiet than the image of the drawing, which agents
+// wait on, and come after it. Someone who never leaves the Mac alone holds them back no longer
+// than this.
+const shots_quiet_ms = 2500
+const shots_quiet_wait_ms_max = 30_000
+
+// The board keeps a picture of each page for every screen's list of pages, so a phone shows
+// them without drawing each: the Mac draws those it lacks while nobody is at it.
+function shots_start(editor: Editor, session: string): () => void {
+  const quiet = page_quiet_start(shots_quiet_ms, shots_quiet_wait_ms_max)
+  const listen_stop = editor.store.listen(() => quiet.touch(), { scope: 'document' })
+  const keep_stop = page_thumbs_for(editor, session).board_keep(quiet.wait)
+  return () => {
+    keep_stop()
+    listen_stop()
     quiet.stop()
   }
 }
@@ -371,7 +397,10 @@ function rounded(value: number): number {
 }
 
 // Everything on the canvas as one PNG, or null when there is nothing on it.
-export async function canvas_image(editor: Editor): Promise<Uint8Array | null> {
+export async function canvas_image(
+  editor: Editor,
+  signal?: AbortSignal,
+): Promise<Uint8Array | null> {
   const ids = [...editor.getCurrentPageShapeIds()]
   const reach = blocks_reach(editor)
   const bounds = reach ?? editor.getCurrentPageBounds()
@@ -381,12 +410,14 @@ export async function canvas_image(editor: Editor): Promise<Uint8Array | null> {
   // Sharp for a drawing of ordinary size, and capped so a sprawling one stays a sane file.
   const edge_px = Math.max(bounds.w, bounds.h) + image_padding_px * 2
   const pixel_ratio = Math.min(image_scale_max, image_edge_pixels_max / edge_px)
-  const image = await editor.toImage(ids, {
-    format: 'png',
+  const options = {
+    format: 'png' as const,
+    signal,
     background: true,
     padding: image_padding_px,
     pixelRatio: pixel_ratio,
     ...(reach && { bounds: reach }),
-  })
+  }
+  const image = await export_lane(() => editor.toImage(ids, options), editor, signal)
   return new Uint8Array(await image.blob.arrayBuffer())
 }

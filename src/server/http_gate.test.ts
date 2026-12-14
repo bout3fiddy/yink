@@ -97,6 +97,7 @@ test('a stranger on the home network sees only how to pair', async () => {
       `/api/pairing?session=${board.id}`,
       `/api/drawing.json?session=${board.id}`,
       `/api/drawing.png?session=${board.id}`,
+      `/api/page-shots?session=${board.id}`,
       '/api/sessions',
       '/api/projects',
       '/api/status?server=1',
@@ -452,6 +453,27 @@ test('a request with no path of its own is refused, and the board goes on', asyn
     })
     expect(answer).toContain('400')
     expect((await board.call(`/api/pairing?session=${board.id}`)).status).toBe(200)
+  } finally {
+    board.close()
+  }
+})
+
+test('the page pictures reject foreign writes and a device the owner forgot', async () => {
+  const board = await listener(handshake)
+  const token = paired()
+  const headers = { origin: handshake, cookie: `__Host-tldraw-sync-device=${token}` }
+  const routes = ['page-shots', 'drawing.png'].map((name) => `/api/${name}?session=${board.id}`)
+  try {
+    expect(await (await board.call(routes[0]!, { headers })).json()).toEqual({ pages: {} })
+    const foreign = { ...headers, origin: 'https://other.invalid' }
+    for (const route of routes) {
+      await refused(await board.call(route, { method: 'PUT', headers: foreign }), 'foreign_origin')
+    }
+    expect(devices.forget_one(devices.id_of(token))).toBe(true)
+    for (const route of routes) {
+      await refused(await board.call(route, { headers }))
+      await refused(await board.call(route, { method: 'PUT', headers }))
+    }
   } finally {
     board.close()
   }

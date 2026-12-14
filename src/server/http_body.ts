@@ -99,3 +99,41 @@ export async function body_discard(
     // The sender went away mid-body. There is nobody left to hear the refusal.
   }
 }
+
+// A mutable preview has two gates. Check its declared size before reading and check
+// ownership again after the last byte, synchronously with the write. A paired device
+// may have been forgotten or a board put aside while its upload was in flight.
+export async function preview_put(
+  request: Request,
+  bytes_max: number,
+  owner: () => boolean,
+  commit: (bytes: Uint8Array) => Response | Promise<Response>,
+): Promise<Response> {
+  assert(request.method === 'PUT', 'a preview is sent by PUT')
+  assert(bytes_max > 0 && bytes_max <= image_size_bytes_max, 'bounded preview')
+  const declared = Number(request.headers.get('content-length') ?? 'NaN')
+  if (!Number.isSafeInteger(declared) || declared < 0) {
+    return json_error(411, 'length_required', 'Send Content-Length.')
+  }
+  if (declared > bytes_max) return too_large_error(bytes_max)
+
+  const bytes = new Uint8Array(declared)
+  let used = 0
+  const reader = request.body?.getReader()
+  while (reader) {
+    const part = await reader.read()
+    if (part.done) break
+    if (used + part.value.byteLength > declared) {
+      await reader.cancel().catch(() => undefined)
+      return json_error(400, 'wrong_length', 'Send the picture at its declared size.')
+    }
+    bytes.set(part.value, used)
+    used += part.value.byteLength
+  }
+  if (used !== declared) {
+    return json_error(400, 'wrong_length', 'Send the picture at its declared size.')
+  }
+  if (!owner()) return json_error(403, 'unpaired', 'Pair this device again.')
+  assert(bytes.byteLength <= bytes_max, 'the board receives a bounded picture')
+  return commit(bytes)
+}
