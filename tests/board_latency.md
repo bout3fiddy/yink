@@ -1,0 +1,115 @@
+# Board latency
+
+```sh
+bun test src/client/talk_watch.test.ts
+bun run build
+BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts
+```
+
+Add `--project=chromium -g 'two windows' --repeat-each=3` to repeat just one case.
+Each test owns a temporary host. Use one worker and the production build. The tests
+check the requested content and connection. Timings are observations, with no speed
+threshold in CI.
+
+## What the numbers cover
+
+- The two 390 × 844 touch screens open the same synthetic boards, once over local HTTP
+  and once over WebRTC through a local stand-in for the handshake service. The desktop
+  presents at 1440 × 900. Each starts in a fresh browser context. First and return
+  mean separate visits in that context. The return still has to sync.
+- `line_ms` and `shell_ms` run from navigation to the paired connection opening and
+  the first Home list or presentation controls. Then the clock starts at pointer down
+  on a board link. `sync_ms` measures until socket creation and `message_ms` until
+  its first incoming message. `ready_ms` ends on the first frame with the expected
+  page's text in view, a mounted editor control and the preview gone.
+- `before_gap_ms` and `after_gap_ms` are the longest gaps between animation frames.
+  The probe stays for 1.5 s after presentation opens and 0.5 s on the phone.
+  `live_bytes` and `board_bytes` count incoming data channel payloads during that
+  interval, including background traffic and excluding transport overhead.
+- The Follow case opens both screens at once. It uses their shared machine clock
+  to time the phone tap to the drawing on each screen. The desktop can show
+  the page before the paired phone finishes receiving it.
+- The Pages test times the list, the first loaded thumbnail and all ten loaded
+  thumbnails from the tap. The last number includes work while the menu is usable.
+- The presentation tests send one uncached status request after the watches settle.
+  `queued_ms` covers the time before the browser sends it, including connection setup.
+  `first_byte_ms` runs from sending it until the response starts. A delayed status
+  read demonstrates contention for other HTTP requests. It does not time the canvas.
+
+## Findings on 9e02d83
+
+One Apple silicon Mac, Bun 1.3.5, Playwright 1.57.0. Times are in milliseconds.
+These samples exclude a physical phone, Wi-Fi and the deployed handshake service.
+
+### Desktop HTTP requests
+
+| Chromium, two visible presentation windows | One window | Both | Back to one |
+| --- | ---: | ---: | ---: |
+| 7a4a6c6, parent of the Follow change | 3 | 2 | 3 |
+| 2384fd2, Follow enabled by default | 3 | 5463 | 2 |
+| 9e02d83 | 4 | 5480 | 3 |
+
+Each window keeps Chat, Follow and the current recording open as long polls for up
+to eight seconds. Together they occupy six HTTP/1.1 connections. Chromium spent
+5479 ms waiting to send and 1 ms waiting for the first byte. WebKit reproduced it
+at 5443 ms total. Switching Follow off only on a temporary host reduced the
+two-window time to 3.4 ms.
+
+Four quick switches in one window also left **five** recording requests pending.
+The status read took 4888 ms in Chromium and 4722 ms in WebKit.
+`TakeWatch.start` in `src/client/talk_watch.tsx` stops the loop on departure but
+leaves the current fetch alive. Cancelling that fetch on departure in a trial
+build cut a 5912 ms read to 3.5 and 3.2 ms across two runs. Fix that lifetime first.
+Two active windows will still need fewer concurrent polls, for example by sharing
+the Follow subscription across windows. The unit test in `talk_watch.test.ts`
+marks this missing cancellation as an expected failure. It checks the signals of
+both watches synchronously. An ordinary assertion failed on this build and passed
+with the trial cancellation applied.
+
+### Desktop frame stalls
+
+On 720 text shapes, Chromium showed the drawing in 232 ms and then missed frames
+for 1021 ms. The return gap was 37 ms. WebKit recorded a 1267 ms first gap.
+I also reproduced the pause on v1.4.0.
+`stage_mount.ts` schedules the drawing export after two frames and 300 ms of rest.
+A CPU profile placed most of the pause in tldraw's SVG export reading computed
+styles for text. Bypassing `upload_start` in a trial build reduced the gap to 32 ms.
+Keep the preview and its hash checks when moving that work off the interaction path.
+
+### Following a phone tap
+
+In the two-screen test, the fifth board is the short ten-page board. From the
+same tap, the phone took 166 ms in Chromium and 242 ms in WebKit. The following
+desktop took over a second. I repeated this sequence twice per experimental build.
+
+| Desktop time from tap | Chromium | WebKit |
+| --- | ---: | ---: |
+| Unmodified | 1309 | 1301 |
+| Cancel the old recording request | 208, 198 | 1327, 1279 |
+| Also bypass automatic preview generation | 197, 212 | 245, 248 |
+
+Run this sequence with `-g 'paired phone with following stage' --repeat-each=2`.
+The cost varies with the previous page and the timing of the switch. Treat these
+as observations for this sequence. Removing previews would break other workflows.
+
+### Paired board opens
+
+| Chromium, 120 visible labels | Incoming live bytes | Paired first | Paired return | Local first |
+| --- | ---: | ---: | ---: | ---: |
+| One page | 51,439 | 88 | 90 | 87 |
+| Ten pages | 501,482 | 160 | 162 | 106 |
+| Same ten pages with long notes on the other nine | 2,323,389 | 446 | 391 | 137 |
+
+Phone-sized WebKit took 218 ms for the short ten-page board and 455 ms for
+the longer one. The first sync includes the other pages. In Chromium, extra text
+outside the visible page delayed the first message from 120 to 382 ms. A temporary gzip experiment on the
+short ten-page fixture reduced the live payload to about 27 KB and the first open
+from 200 to 118 ms in a separate run. The data is unusually repetitive. A real
+change needs ordered delivery, compatible peers and bounds on decoded size.
+
+`PageThumbs.drain` in `src/client/page_thumbs.ts` exports every page in sequence.
+On phone-sized WebKit the list appeared in 29 ms, the first image in 628 ms and
+all ten in 5498 ms. Reopening with cached images took 5 ms. Prioritize visible
+thumbnails and stop unnecessary exports when the list closes.
+
+The trial changes isolate costs. Only the tests and measurements are included here.

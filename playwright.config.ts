@@ -25,6 +25,7 @@ const webkit_journeys = [
   '**/webkit_board.e2e.ts',
   '**/board_script.e2e.ts',
   '**/board_pose.e2e.ts',
+  '**/board_latency.e2e.ts',
   '**/living_sketch.e2e.ts',
   '**/hung_reconnect.e2e.ts',
   '**/agent_presence.e2e.ts',
