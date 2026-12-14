@@ -98,10 +98,17 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     const sent = mine(ipad, 'What is wrong on this screen?')
     const shown = sent.getByRole('button', { name: 'Open picture' })
     await expect(shown).toBeVisible()
-    const tile = await shown.boundingBox()
-    const slip = await sent.locator('.chat__slip').boundingBox()
-    expect(tile!.width).toBeGreaterThan(200)
-    expect(tile!.y + tile!.height).toBeLessThanOrEqual(slip!.y)
+    // The local echo can be replaced between two boundingBox calls. Measure the
+    // confirmed message and its own picture in a single layout.
+    await expect(sent).toHaveAttribute('data-local', 'false')
+    await expect(sent.locator('.chat__slip')).toBeVisible()
+    const layout = await shown.evaluate((button) => {
+      const tile = button.getBoundingClientRect()
+      const words = button.closest('.chat__mine')!.querySelector('.chat__slip')!
+      return { width: tile.width, bottom: tile.bottom, top: words.getBoundingClientRect().top }
+    })
+    expect(layout.width).toBeGreaterThan(200)
+    expect(layout.bottom).toBeLessThanOrEqual(layout.top)
     await ipad.screenshot({ path: test.info().outputPath('sent.png') })
     await shown.click()
     const viewer = ipad.getByRole('dialog', { name: 'Pictures' })
