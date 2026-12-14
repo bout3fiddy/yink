@@ -23,6 +23,7 @@ import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
 import { picture_among, pictures_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
+import { Waiting } from './chat_mine'
 import type { ChatProps } from './chat_pane'
 import { composer_ready } from './chat_state'
 import { film_length, video_among, type Arriving } from './chat_film'
@@ -88,6 +89,7 @@ export function ChatComposer(props: ChatProps) {
           </p>
         )}
         {matches.length > 0 && <Agents {...named} matches={matches} marked={names.marked} />}
+        <Waiting {...props} />
         <TalkDraft talk={talk} />
         <div
           className="chat__composer"
@@ -269,8 +271,8 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
         kind="close"
         className="chat__take-remove"
         aria-label="Remove picture"
-        disabled={composer.busy || !!composer.pending}
-        onClick={() => composer.picture_remove(index)}
+        disabled={composer.busy}
+        onClick={() => composer.without(() => composer.picture_remove(index))}
       />
     </div>
   )
@@ -317,8 +319,8 @@ function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
         kind="close"
         className="chat__take-remove"
         aria-label="Remove video"
-        disabled={composer.busy || !!composer.pending}
-        onClick={remove}
+        disabled={composer.busy}
+        onClick={() => composer.without(remove)}
       />
     </div>
   )

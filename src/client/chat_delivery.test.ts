@@ -9,8 +9,8 @@ import {
   draft_filmed,
   draft_key,
   draft_load,
-  draft_parked_load,
-  draft_parked_save,
+  draft_chat_load,
+  draft_chat_save,
   draft_save,
   send_prepare,
   SendError,
@@ -219,29 +219,34 @@ test('a request names the page it was sent from only as a page id', () => {
   ).toThrow()
 })
 
-test('each chat of a board keeps its own message, put by while another is on screen', () => {
+test('each chat of a board keeps its own message and its own request', () => {
   const chat = 'm-0123456789abcdef-1'
   const other = 'm-0123456789abcdef-2'
   const video = { session, type: 'video/webm' as const, bytes: 3, sha256: 'a'.repeat(64) }
-  expect(draft_parked_load(session, stores, chat)).toEqual({ ...draft_empty, chat })
+  expect(draft_chat_load(session, stores, chat)).toEqual({ ...draft_empty, chat })
 
-  // Put by with its words and its video, it is taken up as it was, for its chat alone.
+  // Kept with its words and its video, it is read again as it was, for its chat alone.
   const message = { ...draft_empty, text: 'For the first', video, chat }
-  draft_parked_save(session, stores, message)
-  expect(draft_parked_load(session, stores, chat)).toEqual(message)
-  expect(draft_parked_load(session, stores, other)).toEqual({ ...draft_empty, chat: other })
+  draft_chat_save(session, stores, message)
+  expect(draft_chat_load(session, stores, chat)).toEqual(message)
+  expect(draft_chat_load(session, stores, other)).toEqual({ ...draft_empty, chat: other })
   expect(draft_load(session, stores)).toEqual(draft_empty)
 
-  // The request in flight is the board's: it is never put by with a chat's message.
+  // A request waiting in one chat is that chat's: the others and the board's own are free.
   const pending = send_prepare('@Second on its way')
-  draft_parked_save(session, stores, { ...message, pending, aside: true })
-  expect(draft_parked_load(session, stores, chat)).toEqual(message)
+  draft_chat_save(session, stores, { ...message, pending, aside: true })
+  expect(draft_chat_load(session, stores, chat)).toEqual({ ...message, pending, aside: true })
+  expect(draft_chat_load(session, stores, other).pending).toBeNull()
+  expect(draft_load(session, stores).pending).toBeNull()
 
-  // Nothing written leaves nothing behind.
-  draft_parked_save(session, stores, { ...draft_empty, chat })
+  // A request alone is kept; nothing written and nothing waiting leaves nothing behind.
+  draft_chat_save(session, stores, { ...draft_empty, chat, pending })
+  expect(draft_chat_load(session, stores, chat)).toEqual({ ...draft_empty, chat, pending })
+  draft_chat_save(session, stores, { ...draft_empty, chat })
   expect([...local.keys()]).toEqual([])
 
-  // The board's draft says which chat its message is written in.
+  // The board's own draft may say which chat its message was written in, as an earlier page
+  // kept it.
   draft_save(session, stores, { ...message, pending })
   expect(draft_load(session, stores)).toEqual({ ...message, pending })
   local.set(draft_key(session), JSON.stringify({ ...message, chat: '' }))

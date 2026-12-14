@@ -268,7 +268,7 @@ function flight_drop(key: string) {
 }
 
 // The key a flight is held by now: a message written before its board had several chats is
-// given to the first chat shown (`carried`).
+// given to the first chat shown (`film_carried`).
 function flight_key_of(flight: Flight): string | null {
   for (const [key, one] of flights) if (one === flight) return key
 
@@ -331,7 +331,7 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
 
 // The message written before the board had several chats is the first chat's now, and so is
 // its video on the way.
-function flight_carried(session: string, to: string) {
+export function film_carried(session: string, to: string) {
   const flight = flights.get(flight_key(session, undefined))
 
   if (flight === undefined) return
@@ -371,10 +371,9 @@ export function use_film(
     drop()
     video_set(undefined)
   }
-  const carried = (to: string) => flight_carried(session, to)
   const frame_of = (sha256: string) => frames.get(sha256)
   const film_of = (sha256: string) => films.get(sha256) ?? null
-  return { arriving, choose, retry, remove, drop, carried, frame_of, film_of }
+  return { arriving, choose, retry, remove, drop, frame_of, film_of }
 }
 
 export type Film = ReturnType<typeof use_film>

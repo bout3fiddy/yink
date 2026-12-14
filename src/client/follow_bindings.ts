@@ -11,12 +11,12 @@ import { page_key } from './board_pages'
 import { chat_open_keep, chat_open_stored } from './chat_drawer'
 import {
   chat_lane_keep,
-  draft_remote_apply,
   lane_stored,
   reads_ahead,
   reads_merge_remote,
   reads_stored,
 } from './chat_state'
+import { draft_remote_apply } from './composer_slots'
 import { follow_hub, follow_reads_changed } from './follow_client'
 import type { Place } from './home_place'
 

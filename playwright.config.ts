@@ -49,6 +49,7 @@ const webkit_journeys = [
   '**/home_work.e2e.ts',
   '**/pairing_long_name.e2e.ts',
   '**/multiplayer.e2e.ts',
+  '**/waiting_message.e2e.ts',
 ]
 
 export default defineConfig({

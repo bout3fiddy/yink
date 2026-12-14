@@ -10,8 +10,7 @@
 // A question the agent asks stays in the thread, where it was asked. A line also stands under
 // a recording while it is being heard.
 
-import { MediaSent } from './chat_media'
-import { Wave } from './chat_voice'
+import { MineMessage, time_of } from './chat_mine'
 import { agent_tint } from './agent_color'
 import { Here } from './agent_presence'
 import { AgentDisc } from './agent_disc'
@@ -22,7 +21,6 @@ import {
   chat_named,
   chat_rooms,
   lane_entries,
-  lane_words,
   room_open,
   type Joined,
   type Reads,
@@ -30,17 +28,9 @@ import {
 } from './chat_lanes'
 import type { Chat } from './chat_state'
 import { composer_ready, type Composer } from './chat_state'
-import {
-  receipt_ended,
-  receipt_label,
-  receipt_trouble,
-  thread_entries,
-  type Answer,
-  type Entry,
-  type Mine,
-} from './chat_thread'
+import { thread_entries, type Answer, type Entry } from './chat_thread'
 import { ChatComposer } from './chat_composer'
-import { AnswerText, SlipText } from './chat_message'
+import { AnswerText } from './chat_message'
 import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
@@ -56,9 +46,8 @@ import {
 } from './chat_rooms'
 import type { AgentActions } from './chat_state'
 import { AskedLine } from './chat_asked'
-import { icon_boards, icon_newest, icon_retry } from './icons'
+import { icon_newest } from './icons'
 import { keyboard_covered_px } from './screen_keyboard'
-import { take_named } from '../shared/take'
 import { Button } from './button'
 
 export type ChatProps = {
@@ -90,17 +79,20 @@ export type ChatProps = {
   // What stands after the messages in an agent's chat: a guest's words waiting to be sent on.
   extra?: import('react').ReactNode
 
+  // The thread above the composer shows the message that waits, with its ways on. Where none
+  // does, as in an ask's sheet, the composer shows it itself.
+  waiting_shown?: boolean
+
   // The people's chat, on a board with guests: a chat of the list, which no agent hears.
   people?: PeopleRoom
 }
 
-const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 const day_format = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long',
   day: 'numeric',
   month: 'long',
 })
-export const time_of = (ms: number) => time_format.format(ms)
+export { time_of }
 const day_of = (ms: number) => day_format.format(ms)
 
 export function ChatPane(props: ChatProps) {
@@ -121,6 +113,8 @@ function Conversation(props: ChatProps) {
   const room = room_open(rooms, lane)
   const shown = lane_entries(all, lane, props.reads)
   const { entries, tray } = work_split(shown, named, props.stop, time_of)
+  const waiting = composer.pending?.request_id
+  const waiting_shown = entries.some((entry) => entry.type === 'mine' && entry.key === waiting)
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
@@ -169,7 +163,7 @@ function Conversation(props: ChatProps) {
       </div>
       {!in_people && follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
       {!in_people && <Grow stands>{tray}</Grow>}
-      <ChatFoot props={props} carry={carry} />
+      <ChatFoot props={{ ...props, waiting_shown }} carry={carry} />
     </div>
   )
 }
@@ -555,7 +549,11 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
         </li>
       )}
       {entry.type === 'mine' ? (
-        <MineMessage mine={entry} {...props} />
+        <MineMessage
+          mine={entry}
+          {...props}
+          in_lane={props.lane === null || props.room === null ? [] : props.room.names}
+        />
       ) : entry.type === 'asked' ? (
         <AskedLine asked={entry} agents={props.named} time_of={time_of} />
       ) : (
@@ -568,87 +566,6 @@ function ChatEntry({ entry, before, ...props }: EntryProps) {
         />
       )}
     </>
-  )
-}
-
-type MineProps = ViewProps & { mine: Mine }
-
-function MineMessage({ mine, composer, composer_props, named, room, lane }: MineProps) {
-  // In a lane the agent's name is not repeated before every message sent to it.
-  const in_lane = lane === null || room === null ? [] : room.names
-  const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
-  const retry_possible =
-    mine.state === 'unconfirmed' && !composer.busy && composer_props.online && composer_props.linked
-  const media = mine.cropped === true || mine.filmed === true
-  const sketched = mine.include_sketch || mine.selected_count !== undefined
-  // A take's words are shown with its strokes, in its card: only a recording's are shown here.
-  const recorded = mine.heard !== undefined && take_named(mine.text) === null
-  const heard = recorded || mine.hearing === true
-  const said = words !== null && words !== ''
-  return (
-    <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
-      {media && <MediaSent mine={mine} thumbs={composer.thumbs} session={composer_props.session} />}
-      {(mine.voiced !== undefined || heard || sketched || said) && (
-        <div className="chat__slip">
-          {mine.voiced !== undefined && (
-            <span className="chat__sketch chat__said">
-              {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
-              <span className={mine.voiced_peaks ? 'visually-hidden' : 'chat__length'}>Voice</span>
-            </span>
-          )}
-          {heard && (
-            <p
-              className="chat__heard"
-              data-hearing={mine.hearing === true}
-              aria-busy={mine.hearing}
-            >
-              {mine.heard ?? <span className="visually-hidden">Listening to the recording</span>}
-            </p>
-          )}
-          {sketched && <SketchSent mine={mine} />}
-          {said && <SlipText text={words} />}
-        </div>
-      )}
-      <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
-        <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
-        <span>{receipt_words(mine)}</span>
-        {mine.state === 'unconfirmed' && (
-          <Button
-            kind="pill-quiet"
-            className="chat__again"
-            disabled={!retry_possible}
-            onClick={composer.retry}
-          >
-            {icon_retry}
-            Send again
-          </Button>
-        )}
-      </div>
-      {mine.detail !== null && <p className="chat__detail">{mine.detail}</p>}
-    </li>
-  )
-}
-
-// A request in an agent's hands says so in the place of its answer, under it: its receipt is
-// then only the time. Before that, and when something is wrong, the receipt says where it is.
-function receipt_words(mine: Mine): string {
-  const time = time_of(mine.at_ms)
-  const held = mine.state === 'received' || mine.state === 'working' || mine.state === 'updated'
-  assert(time !== '', 'a receipt has its time')
-  return held ? time : `${receipt_label(mine.state)}, ${time}`
-}
-
-function SketchSent({ mine }: { mine: Mine }) {
-  const shapes = mine.selected_count ?? mine.shapes_count
-  const count = shapes === null ? '' : `, ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}`
-  const name = mine.selected_count ? 'Selection' : 'Sketch'
-  const label = `${name}${count}`
-  const snapshot = mine.sketch_hash ? `, ${mine.sketch_hash}` : ''
-
-  return (
-    <span className="chat__sketch" role="img" aria-label={label} title={label + snapshot}>
-      {icon_boards} {mine.selected_count ? label : name}
-    </span>
   )
 }
 

@@ -1,0 +1,308 @@
+// The message being written in each chat of a board, as this device holds it, and what is being
+// done with it: its words and what is attached, its one request not yet confirmed, whether that
+// is on its way, and what the board said of it. Each chat has its own, so a message that waits
+// in one chat never holds up another's. A composer holds none of it: it shows the chat it is
+// given, and a request answered after the person has turned to another chat, or put the sheet
+// away, settles in its own chat.
+
+import { useCallback, useSyncExternalStore } from 'react'
+import { assert, AssertionError } from '../shared/assert'
+import { member_chat, member_label_valid } from '../shared/board_member'
+import { chat_of, type Joined } from '../shared/board_news'
+import {
+  draft_chat_load,
+  draft_chat_save,
+  draft_empty,
+  draft_length_max,
+  draft_load,
+  draft_save,
+  draft_written,
+  type Draft,
+  type DraftStores,
+  type Receipt,
+  type Send,
+} from './chat_delivery'
+import { film_carried } from './chat_film'
+
+export type SlotView = {
+  readonly draft: Draft
+
+  // Whether the chat's saved draft could be read. One that could not is never written over.
+  readonly readable: boolean
+
+  // Whether the last change could be saved on this device.
+  readonly stored: boolean
+  readonly busy: boolean
+  readonly refusal: string | null
+
+  // Why this device cannot tell whether the board has the request that waits.
+  readonly doubt: string
+
+  // The last request the board confirmed, until the chat shows it itself.
+  readonly sent: { readonly send: Send; readonly receipt: Receipt } | null
+
+  // A request made beside the field that the board refused: its maker takes it back.
+  readonly returned: { readonly send: Send; readonly message: string } | null
+}
+
+export type Slot = {
+  readonly session: string
+
+  // The chat by its id; none for a board's one chat.
+  readonly chat: string | undefined
+  view: SlotView
+
+  // A request of this chat is on its way: one at a time in a chat.
+  locked: boolean
+
+  // The field's words as they were when it last sent, before any agent's name was put first.
+  field_sent: string | null
+  readonly watchers: Set<() => void>
+}
+
+export const stores: DraftStores = {
+  get local() {
+    return window.localStorage
+  },
+  get tab() {
+    return window.sessionStorage
+  },
+}
+
+// The chats a page holds: those on screen, and those with a request on its way. More than any
+// page shows at once; the rest are read again from the device when next shown.
+const slots = new Map<string, Slot>()
+const slots_max = 64
+
+const slot_key = (session: string, chat: string | undefined) => `${session}\n${chat ?? ''}`
+
+const view_initial = {
+  stored: true,
+  busy: false,
+  refusal: null,
+  doubt: '',
+  sent: null,
+  returned: null,
+} as const
+
+export function slot_get(session: string, chat: string | undefined): Slot {
+  const key = slot_key(session, chat)
+  const held = slots.get(key)
+
+  if (held !== undefined) return held
+
+  if (slots.size >= slots_max) slots_idle_drop()
+
+  assert(slots.size < slots_max, 'a page holds a few chats at once')
+  const { draft, readable } = draft_initial(session, chat)
+  const view = { ...view_initial, draft, readable }
+  const slot: Slot = { session, chat, view, locked: false, field_sent: null, watchers: new Set() }
+  slots.set(key, slot)
+  return slot
+}
+
+function slots_idle_drop(): void {
+  for (const slot of [...slots.values()]) slot_release(slot)
+}
+
+// A chat nobody shows and nothing is sent for is let go: its draft is on the device.
+export function slot_release(slot: Slot): void {
+  const key = slot_key(slot.session, slot.chat)
+
+  if (slot.watchers.size === 0 && !slot.locked && slots.get(key) === slot) slots.delete(key)
+}
+
+export function slot_set(slot: Slot, change: Partial<SlotView>): void {
+  slot.view = { ...slot.view, ...change }
+
+  for (const watch of slot.watchers) watch()
+}
+
+// Strict: throws where the device cannot keep it.
+export function slot_store(slot: Slot, draft: Draft): void {
+  if (slot.chat === undefined) return draft_save(slot.session, stores, draft)
+
+  draft_chat_save(slot.session, stores, { ...draft, chat: slot.chat })
+}
+
+// Lenient: a change is kept for this visit even when the device cannot save it. What else it
+// changes on screen changes with it.
+export function slot_keep(slot: Slot, draft: Draft, also: Partial<SlotView> = {}): void {
+  const kept = slot.chat === undefined ? draft : { ...draft, chat: slot.chat }
+  let stored = true
+
+  try {
+    slot_store(slot, kept)
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    stored = false
+  }
+
+  slot_set(slot, { ...also, draft: kept, stored })
+}
+
+// The chat's message as a composer shows it, and kept as it changes.
+export function use_slot(session: string, chat: string | undefined): Slot {
+  const watch = useCallback(
+    (changed: () => void) => {
+      const slot = slot_get(session, chat)
+      slot.watchers.add(changed)
+      return () => {
+        slot.watchers.delete(changed)
+        slot_release(slot)
+      }
+    },
+    [session, chat],
+  )
+  useSyncExternalStore(watch, () => slot_get(session, chat).view)
+  return slot_get(session, chat)
+}
+
+// A change to a chat's message made from elsewhere: a video that arrives, words typed on another
+// device. Null changes nothing. The chat's draft is read for it when no composer shows it.
+export function slot_update(
+  session: string,
+  chat: string | undefined,
+  change: (draft: Draft) => Draft | null,
+): void {
+  const slot = slot_get(session, chat)
+  const next = slot.view.readable ? change(slot.view.draft) : null
+
+  if (next !== null) slot_keep(slot, next)
+
+  slot_release(slot)
+}
+
+// The draft as loaded. Words still in the field that are also the unconfirmed request were
+// mid-send when the page went away: the request holds them now. A draft that cannot be read is
+// left as it is on the device, and the chat starts empty.
+function draft_initial(session: string, chat: string | undefined) {
+  const empty = chat === undefined ? draft_empty : { ...draft_empty, chat }
+
+  try {
+    const draft =
+      chat === undefined ? draft_load(session, stores) : draft_chat_load(session, stores, chat)
+    const sent = draft.pending?.text ?? ''
+
+    // Sent from a chat of several, the words went with the agent's name before them.
+    const named = sent.startsWith('@') && draft.text !== '' && sent.endsWith(` ${draft.text}`)
+    const moved = draft.pending !== null && !draft.aside && (sent === draft.text || named)
+    return { draft: moved ? { ...empty, pending: draft.pending } : draft, readable: true }
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+
+    return { draft: empty, readable: false }
+  }
+}
+
+// Words typed in a chat on another device, for the same chat here. A chat whose request waits
+// keeps its own words. On first reading, an empty draft from afar never clears one here: a
+// reload may have come before this device's last words went.
+export function draft_remote_apply(
+  session: string,
+  chat: string | null,
+  text: string,
+  initial = false,
+): void {
+  if (initial && text === '') return
+
+  if (text.length > draft_length_max || (chat !== null && !member_label_valid(chat))) return
+
+  slot_update(session, chat ?? undefined, (draft) =>
+    draft.pending !== null || draft.text === text ? null : { ...draft, text },
+  )
+}
+
+// Where each part of the board's one draft belongs, as a page kept it before each chat kept its
+// own, now that the board has several chats: the message in the chat it was written in, and the
+// request in the chat its words name, else in the message's. Written before the board had
+// several chats, both are its first chat's. Null for a part that is not there.
+export function draft_homes(board: Draft, joined: Joined, opening: string) {
+  assert(member_label_valid(opening), 'a chat is named by its id')
+  const first = joined[0] === undefined ? opening : member_chat(joined[0])
+  const written_in = board.chat ?? first
+  const named = board.pending === null ? null : chat_of(joined, undefined, board.pending.text)
+  const home = (chat: string) => (member_label_valid(chat) ? chat : opening)
+  return {
+    message: draft_written(board) ? home(written_in) : null,
+    request: board.pending === null ? null : home(named ?? written_in),
+  }
+}
+
+// The board's one draft from an earlier page, given out to the chats it belongs to once the
+// board has several. A part whose chat cannot take it stays where it is, to be shown when the
+// board has one chat again. A draft that cannot be read, or whose request flies, is left alone.
+export function board_draft_split(session: string, joined: Joined, opening: string): void {
+  const board = slot_get(session, undefined)
+  const draft = board.view.draft
+  const quiet = board.view.readable && !board.locked
+  const held = draft_written(draft) || draft.pending !== null
+
+  if (!quiet || !held) return slot_release(board)
+
+  const homes = draft_homes(draft, joined, opening)
+  let left = draft
+
+  if (homes.message !== null && message_moved(session, homes.message, draft)) {
+    left = { ...draft_empty, pending: draft.pending, ...(draft.aside && { aside: true }) }
+    film_carried(session, homes.message)
+  }
+
+  if (homes.request !== null && request_moved(session, homes.request, draft)) {
+    left = { ...left, pending: null, aside: undefined }
+  }
+
+  slot_keep(board, left)
+  slot_release(board)
+}
+
+function message_moved(session: string, chat: string, draft: Draft): boolean {
+  const home = slot_get(session, chat)
+  const joined = home.view.readable ? message_joined(home.view.draft, draft) : null
+
+  if (joined !== null) slot_keep(home, joined)
+
+  slot_release(home)
+  return joined !== null
+}
+
+function request_moved(session: string, chat: string, draft: Draft): boolean {
+  const home = slot_get(session, chat)
+  const free = home.view.readable && !home.locked && home.view.draft.pending === null
+
+  if (free) {
+    const aside = draft.aside ? { aside: true as const } : {}
+    slot_keep(home, { ...home.view.draft, pending: draft.pending, ...aside })
+  }
+
+  slot_release(home)
+  return free
+}
+
+// A message moved into a chat, after what the chat holds: its words after the chat's, and what
+// it has attached where the chat has nothing attached. Null when the words would not fit.
+export function message_joined(home: Draft, moved: Draft): Draft | null {
+  const between = home.text === '' || moved.text === '' ? '' : '\n\n'
+  const text = `${home.text}${between}${moved.text}`
+
+  if (text.length > draft_length_max) return null
+
+  const attached = draft_written({ ...home, text: '' }) ? home : moved
+  const { selection, preview, crop, crops, voice, video } = attached
+  return { ...home, text, selection, preview, crop, crops, voice, video }
+}
+
+// The field once a request is handed back to it, discarded or refused: the request's words
+// before the field's, and what the request carried, unless the field holds something of its
+// own (a request made beside it leaves the field's alone).
+export function request_returned(field: Draft, request: Send, words: string): Draft {
+  const own = draft_written({ ...field, text: '' })
+  const carried = own ? field : { ...request, preview: request.selection && field.preview }
+  const { selection, preview, crop, crops, voice, video } = carried
+  const chat = field.chat === undefined ? {} : { chat: field.chat }
+  const between = words === '' || field.text === '' ? '' : '\n\n'
+  const text = `${words}${between}${field.text}`
+  assert(text.length <= draft_length_max, 'handed-back words fit the draft')
+  return { ...draft_empty, ...chat, text, selection, preview, crop, crops, voice, video }
+}

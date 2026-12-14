@@ -1,0 +1,136 @@
+// Each chat of a board keeps its own message and its own request, so a message that waits in one
+// chat never holds up another's composer. A board's one draft, as an earlier page kept it, is
+// given out to the chats it belongs to; a request that waits can be let go, and what it held
+// comes back to the field.
+
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { draft_empty, draft_key, send_prepare, type Draft } from './chat_delivery'
+import {
+  board_draft_split,
+  draft_homes,
+  draft_remote_apply,
+  message_joined,
+  request_returned,
+  slot_get,
+  slot_keep,
+  slot_release,
+} from './composer_slots'
+
+const session = 'abcdabcdabcdabcd'
+const moss = { id: 'm-1fd877e005778aba-1', label: 'Moss' }
+const pip = { id: 'm-1fd877e005778aba-2', label: 'Pip' }
+const joined = [moss, pip]
+const local = new Map<string, string>()
+const storage = {
+  getItem: (name: string) => local.get(name) ?? null,
+  setItem: (name: string, value: string) => void local.set(name, value),
+  removeItem: (name: string) => void local.delete(name),
+  get length() {
+    return local.size
+  },
+  key: (index: number) => [...local.keys()][index] ?? null,
+}
+const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+
+beforeEach(() => {
+  const page = { localStorage: storage, sessionStorage: storage }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: page })
+})
+
+afterEach(() => {
+  for (const chat of [undefined, moss.id, pip.id]) slot_release(slot_get(session, chat))
+  local.clear()
+
+  if (before) Object.defineProperty(globalThis, 'window', before)
+  else Reflect.deleteProperty(globalThis, 'window')
+})
+
+const stored = (chat?: string): Partial<Draft> | null => {
+  const key = chat === undefined ? draft_key(session) : `${draft_key(session)}.to.${chat}`
+  const raw = local.get(key)
+  return raw === undefined ? null : JSON.parse(raw)
+}
+
+test('a message waiting in one chat leaves every other chat of the board free', () => {
+  const waiting = send_prepare('@Pip the video freezes')
+  slot_keep(slot_get(session, pip.id), { ...draft_empty, pending: waiting })
+  slot_release(slot_get(session, pip.id))
+
+  // Read again from the device, Pip's chat still holds its request; Moss's and the board's
+  // own hold none, and take words as ever.
+  expect(slot_get(session, pip.id).view.draft.pending).toEqual(waiting)
+  const other = slot_get(session, moss.id)
+  expect(other.view.draft.pending).toBeNull()
+  expect(other.view.readable).toBe(true)
+  slot_keep(other, { ...other.view.draft, text: 'Latency on the paired board' })
+  expect(stored(moss.id)).toMatchObject({ text: 'Latency on the paired board', pending: null })
+  expect(slot_get(session, undefined).view.draft.pending).toBeNull()
+
+  // Words from another device reach Moss's chat while Pip's request waits, and never the
+  // words of the chat whose request waits.
+  draft_remote_apply(session, moss.id, 'From the iPad')
+  expect(slot_get(session, moss.id).view.draft.text).toBe('From the iPad')
+  draft_remote_apply(session, pip.id, 'Not over a waiting request')
+  expect(slot_get(session, pip.id).view.draft.text).toBe('')
+})
+
+test('the board’s one draft from an earlier page goes to the chats it was for', () => {
+  const to_pip = send_prepare('@Pip the video freezes')
+  const board = { ...draft_empty, text: 'Half a thought', chat: moss.id, pending: to_pip }
+  local.set(draft_key(session), JSON.stringify(board))
+
+  // Its words go to the chat they were written in, its request to the chat its words name.
+  expect(draft_homes(board, joined, moss.id)).toEqual({ message: moss.id, request: pip.id })
+  board_draft_split(session, joined, moss.id)
+  expect(slot_get(session, moss.id).view.draft).toMatchObject({
+    text: 'Half a thought',
+    pending: null,
+  })
+  expect(slot_get(session, pip.id).view.draft).toMatchObject({ text: '', pending: to_pip })
+  expect(stored()).toEqual({ text: '', include_sketch: false, pending: null })
+
+  // Written before the board had several chats, both are its first chat's; a request that
+  // names nobody goes with its words.
+  const unnamed = { ...draft_empty, text: 'Hello', pending: send_prepare('Sent alone') }
+  expect(draft_homes(unnamed, joined, pip.id)).toEqual({ message: moss.id, request: moss.id })
+  expect(draft_homes(draft_empty, joined, pip.id)).toEqual({ message: null, request: null })
+})
+
+test('a request is never moved over one that already waits, and nothing is lost', () => {
+  const first = send_prepare('@Pip first')
+  const second = send_prepare('@Pip second')
+  slot_keep(slot_get(session, pip.id), { ...draft_empty, pending: first })
+  local.set(draft_key(session), JSON.stringify({ ...draft_empty, chat: pip.id, pending: second }))
+  board_draft_split(session, joined, moss.id)
+  expect(slot_get(session, pip.id).view.draft.pending).toEqual(first)
+  expect(stored()?.pending).toEqual(second)
+
+  // An unreadable draft of the board is left as it is and holds up no chat.
+  local.set(draft_key(session), '{ not json')
+  slot_release(slot_get(session, undefined))
+  board_draft_split(session, joined, moss.id)
+  expect(local.get(draft_key(session))).toBe('{ not json')
+  expect(slot_get(session, moss.id).view).toMatchObject({ readable: true })
+})
+
+test('a message moved into a chat comes after what the chat holds', () => {
+  const crop = { session, png: 'AA', width: 1, height: 1 }
+  const home = { ...draft_empty, text: 'Mine', chat: moss.id }
+  const moved = { ...draft_empty, text: 'Moved', crop }
+  expect(message_joined(home, moved)).toMatchObject({ text: 'Mine\n\nMoved', crop })
+  expect(message_joined({ ...home, text: 'x'.repeat(24576) }, moved)).toBeNull()
+})
+
+test('a request let go hands back its words, without its chat’s name, and what it carried', () => {
+  const voice = { session, type: 'audio/mp4' as const, seconds: 3, audio: 'AA', peaks: [1, 2] }
+  const waiting = { ...send_prepare('@Moss reply by voice'), voice }
+  const field = { ...draft_empty, text: 'typed since', chat: moss.id, pending: waiting }
+  const back = request_returned(field, waiting, 'reply by voice')
+  expect(back).toMatchObject({ text: 'reply by voice\n\ntyped since', chat: moss.id, voice })
+  expect(back.pending).toBeNull()
+
+  // A request made beside the field leaves the field's own attachment where it is.
+  const crop = { session, png: 'AA', width: 1, height: 1 }
+  const aside = request_returned({ ...field, crop, aside: true }, waiting, 'reply')
+  expect(aside).toMatchObject({ crop, voice: undefined })
+})

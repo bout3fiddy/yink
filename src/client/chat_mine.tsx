@@ -1,0 +1,148 @@
+// A message the person sent, as the chat shows it: what went with it, the words, and a receipt
+// of what became of it. One this device could not confirm offers Send again, and Discard,
+// which brings what it held back to the field; it stands in the chat's thread, and above the
+// composer wherever no thread shows it, as in an ask's sheet.
+
+import { assert } from '../shared/assert'
+import { take_named } from '../shared/take'
+import { Button } from './button'
+import { MediaSent } from './chat_media'
+import { SlipText } from './chat_message'
+import type { ChatProps } from './chat_pane'
+import { lane_words } from './chat_lanes'
+import {
+  receipt_ended,
+  receipt_label,
+  receipt_trouble,
+  thread_entries,
+  type Mine,
+} from './chat_thread'
+import { Wave } from './chat_voice'
+import { icon_boards, icon_retry } from './icons'
+
+const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+export const time_of = (ms: number) => time_format.format(ms)
+
+type MineProps = Pick<ChatProps, 'composer' | 'composer_props'> & {
+  mine: Mine
+
+  // The agents' names, and those of the chat on screen, which are not repeated before every
+  // message sent to it.
+  named: readonly string[]
+  in_lane: readonly string[]
+}
+
+export function MineMessage({ mine, composer, composer_props, named, in_lane }: MineProps) {
+  const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
+  const media = mine.cropped === true || mine.filmed === true
+  const sketched = mine.include_sketch || mine.selected_count !== undefined
+  // A take's words are shown with its strokes, in its card: only a recording's are shown here.
+  const recorded = mine.heard !== undefined && take_named(mine.text) === null
+  const heard = recorded || mine.hearing === true
+  const said = words !== null && words !== ''
+  return (
+    <li className="chat__mine" data-state={mine.state} data-local={mine.local}>
+      {media && <MediaSent mine={mine} thumbs={composer.thumbs} session={composer_props.session} />}
+      {(mine.voiced !== undefined || heard || sketched || said) && (
+        <div className="chat__slip">
+          {mine.voiced !== undefined && (
+            <span className="chat__sketch chat__said">
+              {mine.voiced_peaks && <Wave peaks={mine.voiced_peaks} />}
+              <span className={mine.voiced_peaks ? 'visually-hidden' : 'chat__length'}>Voice</span>
+            </span>
+          )}
+          {heard && (
+            <p
+              className="chat__heard"
+              data-hearing={mine.hearing === true}
+              aria-busy={mine.hearing}
+            >
+              {mine.heard ?? <span className="visually-hidden">Listening to the recording</span>}
+            </p>
+          )}
+          {sketched && <SketchSent mine={mine} />}
+          {said && <SlipText text={words} />}
+        </div>
+      )}
+      <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
+        <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
+        <span>{receipt_words(mine)}</span>
+        {mine.state === 'unconfirmed' && (
+          <Unconfirmed composer={composer} composer_props={composer_props} />
+        )}
+      </div>
+      {mine.detail !== null && <p className="chat__detail">{mine.detail}</p>}
+    </li>
+  )
+}
+
+// The two ways on from a message nobody can vouch for: the same request again, or let go,
+// which brings it back to the field to change or send anew.
+function Unconfirmed({ composer, composer_props }: Pick<ChatProps, 'composer' | 'composer_props'>) {
+  const sendable = !composer.busy && composer_props.online && composer_props.linked
+  return (
+    <>
+      <Button
+        kind="quiet"
+        className="chat__discard"
+        disabled={composer.busy}
+        onClick={composer.discard}
+      >
+        Discard
+      </Button>
+      <Button
+        kind="pill-quiet"
+        className="chat__again"
+        disabled={!sendable}
+        onClick={composer.retry}
+      >
+        {icon_retry}
+        Send again
+      </Button>
+    </>
+  )
+}
+
+// The message of this chat that waits, where no thread above the composer shows it: as the
+// chat shows it, with its ways on, so it never holds the composer with no way out.
+export function Waiting(props: ChatProps) {
+  const { composer, chat, lane } = props
+  const pending = composer.pending
+
+  if (pending === null || props.waiting_shown === true) return null
+
+  const local = composer.locals.filter((one) => one.send.request_id === pending.request_id)
+  const [mine] = thread_entries([], local, null)
+
+  if (mine === undefined || mine.type !== 'mine') return null
+
+  const in_lane = lane === null ? [] : [lane]
+  return (
+    <ol className="chat__log chat__waiting" aria-label="Waiting to be sent">
+      <MineMessage {...props} mine={mine} named={chat.agents} in_lane={in_lane} />
+    </ol>
+  )
+}
+
+// A request in an agent's hands says so in the place of its answer, under it: its receipt is
+// then only the time. Before that, and when something is wrong, the receipt says where it is.
+function receipt_words(mine: Mine): string {
+  const time = time_of(mine.at_ms)
+  const held = mine.state === 'received' || mine.state === 'working' || mine.state === 'updated'
+  assert(time !== '', 'a receipt has its time')
+  return held ? time : `${receipt_label(mine.state)}, ${time}`
+}
+
+function SketchSent({ mine }: { mine: Mine }) {
+  const shapes = mine.selected_count ?? mine.shapes_count
+  const count = shapes === null ? '' : `, ${shapes} ${shapes === 1 ? 'shape' : 'shapes'}`
+  const name = mine.selected_count ? 'Selection' : 'Sketch'
+  const label = `${name}${count}`
+  const snapshot = mine.sketch_hash ? `, ${mine.sketch_hash}` : ''
+
+  return (
+    <span className="chat__sketch" role="img" aria-label={label} title={label + snapshot}>
+      {icon_boards} {mine.selected_count ? label : name}
+    </span>
+  )
+}

@@ -127,8 +127,11 @@ export function use_voice(props: ChatProps) {
     primed: primes ? prime_events : {},
     blocked,
     held: attached,
-    sending: composer.busy || !!composer.pending,
-    remove: () => composer.voice_set(undefined),
+    sending: composer.busy,
+
+    // A recording of the message that waits goes with that message, which comes back to the
+    // field without it.
+    remove: () => composer.without(() => composer.voice_set(undefined)),
     levels: () => recording.current?.levels ?? no_levels,
     pauses: () => recording.current?.pauses ?? no_levels,
     caption: recorder.said,

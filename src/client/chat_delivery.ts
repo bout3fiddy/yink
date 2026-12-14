@@ -1,7 +1,7 @@
 // What a pad sends to its board's chat and reads back from it. A draft and the one request not
-// yet confirmed are kept for each board on this device, so a reload, a lost Mac or a closed tab
-// loses no words and a retry is the same request, never a second one. Words alone never read
-// shape content. Only an explicit Attach reads the records to pin the selection hash.
+// yet confirmed are kept for each chat of a board on this device, so a reload, a lost Mac or a
+// closed tab loses no words and a retry is the same request, never a second one. Words alone
+// never read shape content. Only an explicit Attach reads the records to pin the selection hash.
 
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
@@ -92,8 +92,8 @@ export type Draft = {
   // The pending request was made beside the field, which keeps its own words and attachment.
   aside?: true
 
-  // The chat the message is written in, by its id, on a board with several: each chat has its
-  // own (`draft_parked_load`). The request in flight is the board's, whichever chat is on screen.
+  // The chat the message is written in, by its id, on a board with several: each chat keeps its
+  // own message and its own request (`draft_chat_load`). None for a board's one chat.
   chat?: string
 }
 
@@ -210,34 +210,31 @@ function draft_stored(stores: DraftStores, key: string, json: string): void {
   }
 }
 
-// On a board with several chats, the field holds the message of the chat on screen, and the
-// message written in each other chat is put by under that chat, to be taken up again when the
-// person turns back to it. Only a message is put by: the request in flight is the board's.
-const draft_parked_key = (session: string, chat: string) => `${draft_key(session)}.to.${chat}`
+// On a board with several chats, each chat keeps its own message and its own request, under a
+// key of its own, so a message that waits in one chat never holds up another. The board's own
+// key is its one chat's while it has no more (`draft_load`).
+const draft_chat_key = (session: string, chat: string) => `${draft_key(session)}.to.${chat}`
 
-export function draft_parked_load(session: string, stores: DraftStores, chat: string): Draft {
+export function draft_chat_load(session: string, stores: DraftStores, chat: string): Draft {
   assert(member_label_valid(chat), 'a chat is named by its id')
-  const raw = stores.local.getItem(draft_parked_key(session, chat))
+  const raw = stores.local.getItem(draft_chat_key(session, chat))
 
   if (raw === null) return { ...draft_empty, chat }
 
-  const draft = draft_parse(raw, false, session)
-
-  if (draft.pending !== null) throw Error('Cannot read this chat’s draft.')
-
-  return { ...draft, chat }
+  return { ...draft_parse(raw, false, session), chat }
 }
 
-// A chat with nothing written in it keeps nothing.
-export function draft_parked_save(session: string, stores: DraftStores, draft: Draft): void {
-  const { chat, pending: _, aside: __, ...message } = draft
-  assert(chat !== undefined && member_label_valid(chat), 'a message is put by for its chat')
-  assert(message.text.length <= draft_length_max, 'a draft is bounded')
-  const key = draft_parked_key(session, chat)
+// A chat with nothing written in it and nothing waiting keeps nothing.
+export function draft_chat_save(session: string, stores: DraftStores, draft: Draft): void {
+  const { chat } = draft
+  assert(chat !== undefined && member_label_valid(chat), 'a message is kept for its chat')
+  assert(draft.text.length <= draft_length_max, 'a draft is bounded')
+  assert(draft.pending === null || send_valid(draft.pending), 'a pending request is replayable')
+  const key = draft_chat_key(session, chat)
 
-  if (!draft_written(draft)) return stores.local.removeItem(key)
+  if (!draft_written(draft) && draft.pending === null) return stores.local.removeItem(key)
 
-  draft_stored(stores, key, JSON.stringify({ ...message, chat, pending: null }))
+  draft_stored(stores, key, JSON.stringify(draft))
 }
 
 // Whether a message has anything in it: words, shapes, pictures, a recording or a video.
