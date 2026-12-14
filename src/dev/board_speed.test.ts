@@ -7,10 +7,12 @@ const sample = `Running 7 tests using 1 worker
 paired {"shell_ms":120}
 paired {"pass":"first","board":"book","ready_ms":160}
 paired {"picker":"first","first_ms":600,"all_ms":1722}
+paired {"picker":"return","first_ms":22,"all_ms":72}
 paired {"pass":"first","board":"archive","ready_ms":500,"live_bytes":200000}
 paired {"pass":"return","board":"archive","ready_ms":400,"live_bytes":180000}
 local {"pass":"first","board":"dense","ready_ms":120}
 stage {"pass":"first","board":"dense","ready_ms":230,"after_gap_ms":30}
+stage {"pass":"return","board":"dense","ready_ms":181,"after_gap_ms":40}
 followed {"board":"book","stage_ms":225,"phone_ms":160}
 followed {"board":"dense","stage_ms":231,"stage_gap_ms":155}
 two windows single {"queued_ms":1}
@@ -67,6 +69,18 @@ test('fail on ambiguous, absent or invalid measurements', () => {
   expect(() => compare(() => sample + '\n' + sample)).toThrow('Duplicate')
   expect(() => compare(() => '7 skipped')).toThrow('Missing')
   expect(() => compare(() => sample.replace('225', 'null'))).toThrow('invalid')
+})
+
+test('a fast first visit cannot hide a slow return or repeated thumbnail export', () => {
+  const results = compare((revision) => {
+    if (revision === 'main') return sample
+    return sample.replace(':400,', ':1500,').replace(':72}', ':1722}').replace(':181,', ':988,')
+  })
+  expect(results.filter((row) => row.failed).map((row) => row.name)).toEqual([
+    'paired return archive ready_ms',
+    'paired picker return all_ms',
+    'stage return dense ready_ms',
+  ])
 })
 
 test('compare every thumbnail, the following stage and the third window too', () => {
