@@ -1,5 +1,5 @@
-// Two agents never wait on each other's questions: an agent that holds a question, ask by ask,
-// from a busy agent cannot ask that agent back. Method: the pure walk over what each holds.
+// Two agents never wait on each other's questions: an agent that is to answer a question, ask by
+// ask, from another cannot ask that agent back. Method: the pure walk over what each holds.
 
 import { expect, test } from 'bun:test'
 import type { BoardMember } from '../shared/board_member'
@@ -22,7 +22,7 @@ function holding(held: [AgentPlace, { asked?: Asked }[]][]) {
     held.find(([one]) => one.board === place.board && one.member === place.member)?.[1] ?? []
 }
 
-test('an agent asked by a busy one cannot ask it back, and can once it is free', () => {
+test('an agent asked by another cannot ask it back until it has answered', () => {
   // A works on the person's request and asked B, which holds the question.
   const busy = holding([
     [at(one, a), [person]],
@@ -30,9 +30,10 @@ test('an agent asked by a busy one cannot ask it back, and can once it is free',
   ])
   expect(ask_waits_on_asker(at(one, b), at(one, a), busy)).toBe(true)
 
-  // A asked and ended its turn: it is free, and hears B's question at once.
-  const free = holding([[at(one, b), [from(a, b)]]])
-  expect(ask_waits_on_asker(at(one, b), at(one, a), free)).toBe(false)
+  // A holds nothing on the board: its turn may be for its host's own message, waiting all the
+  // same, so B answers first here too.
+  const unseen = holding([[at(one, b), [from(a, b)]]])
+  expect(ask_waits_on_asker(at(one, b), at(one, a), unseen)).toBe(true)
 
   // A holds nothing of B's: B may ask A, busy or not; and A may always ask B.
   const unrelated = holding([

@@ -1354,16 +1354,15 @@ type Asking = { board: string; to: BoardMember; from?: { board: string; held: nu
 
 // The agent named, on the board named; asked from another board, how far the requests the
 // asker holds on its own board have come. Or why nobody can be asked.
-// Whether the agent asked waits on the asker, from what each agent holds on its own board.
+// Whether the agent asked waits on the asker, from what each agent is to answer on its board.
 function waits_on_asker(registry: BoardRegistry, asker: AgentPlace, asked: AgentPlace) {
   assert(asker.board !== asked.board || asker.member !== asked.member, 'an agent asks another')
   const holding = (place: AgentPlace) => {
     const there = registry.board(place.board)
-    return there.kind === 'board' ? there.board.events.outstanding(place.member) : []
+    return there.kind === 'board' ? there.board.events.answering(place.member) : []
   }
-  const waits = ask_waits_on_asker(asker, asked, holding)
-  assert(!waits || holding(asked).length > 0, 'only an agent with work in hand waits')
-  return waits
+  assert(registry.board(asker.board).kind === 'board', 'the asker is of an open board')
+  return ask_waits_on_asker(asker, asked, holding)
 }
 
 // Why an agent's request was not queued, as the asker is told.

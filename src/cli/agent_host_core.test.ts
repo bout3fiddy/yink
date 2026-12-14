@@ -194,6 +194,24 @@ test('the person waits on an agent’s question only for its turn, says why, and
   expect(last.message.content[0].text).toContain('Ready?')
 })
 
+test('while the person waits, no agent carries on the turn they wait on', () => {
+  const { core, written } = host()
+  const birch = { asked_by: 'Birch' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Which?', ...birch }))
+  core.claude(replay(asked.uuid))
+  core.request({ id: id(2), state: 'queued', text: 'Hello?' })
+
+  // Birch asks again: alone it would carry the turn on, but the person waits, so it waits too.
+  expect(core.request({ id: id(3), state: 'queued', text: 'And?', ...birch })).toEqual([
+    { kind: 'ack', id: id(3), state: 'received' },
+  ])
+  const [next] = written(core.claude(result('That one.')))
+  expect(next.message.content[0].text).toContain('Hello?')
+  core.claude(replay(next.uuid))
+  const [then] = written(core.claude(result('Hi.')))
+  expect(then.message.content[0].text).toContain('And?')
+})
+
 test('a drawing given back is the person’s work, in a turn of its own, its answer said', () => {
   const { core, written } = host()
   const back = 'Your drawer gave back the drawing. Draw it yourself now.'

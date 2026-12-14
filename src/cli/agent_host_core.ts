@@ -283,7 +283,13 @@ export class HostCore {
 
     const [first] = this.hand()
 
-    if (first !== undefined && this.from.get(first) !== sender_of(request)) {
+    // Another sender's request waits for the turn. So does any agent's while the person's
+    // message waits, even one that would carry on the turn: it would keep the person waiting
+    // through a turn more.
+    const sender = sender_of(request)
+    const person_waits = sender !== '' && this.held.some((one) => sender_of(one) === '')
+
+    if (first !== undefined && (this.from.get(first) !== sender || person_waits)) {
       this.held.push(request)
       const agent = this.asked_by.get(first)
 

@@ -494,6 +494,19 @@ export class BoardEvents {
     return pending
   }
 
+  // What a member is to answer: what it holds, and the questions agents asked of it that its
+  // listener has not yet taken. Those are its own as soon as asked, so an agent asking it back
+  // in that moment waits on it as surely (ask_waits.ts).
+  answering(member: string): BoardEvent[] {
+    const named = this.events.filter(
+      (e) => e.unpolled === true && !terminal(e.state) && e.asked?.to.id === member,
+    )
+    const answering = [...this.outstanding(member), ...named]
+    assert(named.every((event) => lane(event) === null), 'an untaken question is in no lane')
+    assert(answering.length <= events_count_max, 'what a member answers fits the journal bound')
+    return answering
+  }
+
   // What a member holds, then what it may newly take. A request that names it is its own at
   // once, however much it holds. One that names nobody goes to a member with nothing in hand;
   // a busy member takes it only while it listens and no other member is listening with

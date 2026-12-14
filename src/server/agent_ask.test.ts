@@ -197,7 +197,7 @@ test('at the routes: asked, answered, read back by the asker, and not in the cha
   registry.close()
 })
 
-test('at the routes: an agent asked by a busy one answers it before asking it back', async () => {
+test('at the routes: an agent asked by another answers it before asking it back', async () => {
   const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
   const protocol = whiteboard_protocol
   const linked = request('link', key, { owner: 'first', protocol })
@@ -227,10 +227,13 @@ test('at the routes: an agent asked by a busy one answers it before asking it ba
   const sent = await first(`ask?session=${session}`, question)
   expect(sent.status).toBe(200)
   const event = sent.body.event as string
-  expect((await other(`poll?protocol=${protocol}`)).body.events).toMatchObject([{ id: event }])
 
-  // Second cannot ask it back while it waits: each would hold the other's question.
+  // Second cannot ask it back while it waits, before its listener has taken the question too:
+  // each would hold the other's question.
   const back = { key: request_id(2), to: 'Agent', message: 'Which launch?' }
+  const early = await other(`ask?session=${session}`, back)
+  expect(early).toMatchObject({ status: 409, body: { code: 'waiting_on_you' } })
+  expect((await other(`poll?protocol=${protocol}`)).body.events).toMatchObject([{ id: event }])
   const refused = await other(`ask?session=${session}`, back)
   expect(refused).toMatchObject({ status: 409, body: { code: 'waiting_on_you' } })
   expect(refused.body.message).toContain('Agent is waiting on your answer')
