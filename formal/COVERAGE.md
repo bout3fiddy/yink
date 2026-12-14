@@ -26,7 +26,7 @@ corresponding check at that level. Some paths have several entries.
 | Agent communication | Agents Wake | agent_ask agent_host agent_idle agent_presence | Five agents with one outgoing wait each. Check queue cycles. A separate local receiver can lose a reply or race Stop and restart. No process scheduling or idle policy. |
 | Feature switches | Packs | packs | Two pack versions, assignment, withdrawal and notification on a subsequent turn. The switch matrix is checked in code. |
 | Release and installation | Release | — | Three commits and a candidate. Only tag its tested commit and report a completed download with successful exit. CI scheduling and the actual installer run separately. |
-| Appearance and interactions | — | block_scroll board_block canvas_picture card_geo chat_typography crop demo_board field_hint focus_ring home_icon home_settings motion phone phone_agents picture picture_copies script_look toolbar_paste top_bar webkit_board | These browser checks cover additional UI behavior, settings, images and platform details. |
+| Appearance and interactions | — | block_scroll board_block canvas_editor canvas_picture card_geo chat_typography crop demo_board field_hint focus_ring home_icon home_settings motion phone phone_agents picture picture_copies script_look toolbar_paste top_bar webkit_board | These browser checks cover additional UI behavior, settings, images and platform details. |
 | Responsiveness | — | board_latency chat_latency drawer_timing ink_cadence ink_pace | Frame, polling, navigation and latency measurements require a running app. |
 | Public site | — | showcase site | Public pages and presentation use browser coverage. |
 
