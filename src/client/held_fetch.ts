@@ -60,6 +60,10 @@ export const held_open_ms_max = 3000
 export const held_plain_ms = 30_000
 const plain_ms_max = 10 * 60_000
 const lasted_ms_min = 5000
+// Two windows share six HTTP connections. Even while the socket is unavailable,
+// leave a connection per window for a send, a drawing or a status read.
+const plain_held_max = 2
+const plain_poll_ms = 350
 // Every held question is answered within `chat_wait_ms`: a connection with one waiting that
 // says nothing for longer has died without a word, as one held while an iPad slept can.
 export const held_silent_ms_max = chat_wait_ms + 5000
@@ -69,6 +73,8 @@ export const held_alive_ms = 3000
 const given_up = () => new DOMException('The question was given up.', 'AbortError')
 
 export class HeldSocket {
+  private plain_held = 0
+  private readonly next_poll = new Map<string, number>()
   private socket: HeldWire | null = null
   private opening: Promise<HeldWire | null> | null = null
   private opened_ms = 0
@@ -101,10 +107,33 @@ export class HeldSocket {
 
     // No connection to be had, or it went meanwhile, or it holds as many as it may.
     if (socket === null || socket !== this.socket || this.asked.size >= held_asks_max) {
-      return this.deps.plain(path, init)
+      return this.fallback(path, init)
     }
 
     return this.ask(socket, path, init)
+  }
+
+  // The socket may have closed because the computer restarted. Holding every
+  // question over HTTP until the next attempt would fill the pool again. Ask
+  // any others for an immediate snapshot, paced so they cannot form a tight loop.
+  private async fallback(path: string, init: RequestInit): Promise<Response> {
+    if (this.plain_held < plain_held_max) {
+      this.plain_held++
+      try {
+        return await this.deps.plain(path, init)
+      } finally {
+        this.plain_held--
+      }
+    }
+    const url = new URL(path, this.deps.href)
+    if (url.searchParams.has('wait')) url.searchParams.delete('wait')
+    else url.searchParams.delete('since')
+    const query = url.pathname + url.search
+    assert(!held_path_valid(query), 'the additional read answers without waiting')
+    const delay = (this.next_poll.get(url.pathname) ?? 0) - this.deps.now_ms()
+    if (delay > 0) await poll_after(Math.min(delay, plain_poll_ms), init.signal)
+    this.next_poll.set(url.pathname, this.deps.now_ms() + plain_poll_ms)
+    return this.deps.plain(query, init)
   }
 
   private ask(socket: HeldWire, path: string, init: RequestInit): Promise<Response> {
@@ -268,6 +297,20 @@ export class HeldSocket {
     if (this.silence !== null) clearTimeout(this.silence)
     this.silence = setTimeout(() => this.drop(socket), held_alive_ms)
   }
+}
+
+function poll_after(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer)
+      reject(given_up())
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', abort, { once: true })
+  })
 }
 
 let held: HeldSocket | null = null

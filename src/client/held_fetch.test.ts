@@ -31,7 +31,7 @@ class Wire implements HeldWire {
   }
 }
 
-function page() {
+function page(answer = () => Promise.resolve(Response.json({ plain: true }))) {
   const wires: Wire[] = []
   const plain: string[] = []
   const clock = { now_ms: 1_000_000 }
@@ -44,7 +44,7 @@ function page() {
     },
     plain: async (path) => {
       plain.push(path)
-      return Response.json({ plain: true })
+      return answer()
     },
     now_ms: () => clock.now_ms,
     returns: () => () => undefined,
@@ -55,6 +55,30 @@ function page() {
 const settle = () => new Promise((done) => setTimeout(done, 0))
 const chat = '/api/whiteboard/chat?session=default&since=3&wait=1'
 const follow = '/api/follow?since=8'
+
+test('a restart cannot put three long polls back on HTTP in one window', async () => {
+  let release!: () => void
+  const pending = new Promise<void>((done) => { release = done })
+  const { held, wires, plain } = page(async () => {
+    await pending
+    return Response.json({ plain: true })
+  })
+  const now = '/api/whiteboard/take/now?session=default&rev=1&wait=1'
+  const first = [held.fetch(chat), held.fetch(follow), held.fetch(now)]
+  wires[0]!.end()
+  await settle()
+  expect(plain).toEqual([chat, follow, now.replace('&wait=1', '')])
+  const stop = new AbortController()
+  const next = held.fetch(now, { signal: stop.signal })
+  await settle()
+  stop.abort()
+  await expect(next).rejects.toHaveProperty('name', 'AbortError')
+  expect(plain).toHaveLength(3)
+  release()
+  await Promise.all(first)
+  await held.fetch(now)
+  expect(plain.at(-1)).toBe(now)
+})
 
 test('a page’s held questions share one connection, each answered as by fetch', async () => {
   const { held, wires } = page()
