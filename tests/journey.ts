@@ -9,7 +9,7 @@ export * from '@playwright/test'
 
 const prefix = '[Yink guard] '
 const script = {
-  content: '(' + guard_page + ')(' + requests + ',' + JSON.stringify(limits) + ',' +
+  content: '(' + guard_page + ')(' + requests + ',' + held_questions + ',' + JSON.stringify(limits) + ',' +
     JSON.stringify(frame) + ',' + JSON.stringify(prefix) + ')',
 }
 
@@ -33,7 +33,9 @@ function observe(page: Page, report: Report) {
       sockets.clear()
       document = ''
     }
-    meter.visit(new URL(frame.url()), now)
+    // The runner counts socket questions and HTTP together for peak concurrency.
+    // Time socket cancellations in the page, before Playwright queues frames for delivery.
+    meter.visit(new URL(frame.url()), now, 'http')
   })
   page.on('request', (request) => {
     meter.start(request, new URL(request.url()), request.method(), performance.now())

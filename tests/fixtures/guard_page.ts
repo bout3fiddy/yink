@@ -1,10 +1,11 @@
-import type { Check, limits, requests } from '../guards'
+import type { Check, held_questions, limits, requests } from '../guards'
 import type { frame } from '../../src/shared/relay_frames'
 
 // Serialized into each document. Keep only the first crossing of each limit, even on a
 // long journey. Reporting only crossings also keeps them across a reload or page.close().
 export function guard_page(
   meter: typeof requests,
+  questions: typeof held_questions,
   limit: typeof limits,
   wire: typeof frame,
   prefix: string,
@@ -19,18 +20,21 @@ export function guard_page(
   const now = performance.now.bind(performance)
   const raf = requestAnimationFrame.bind(window)
   const direct = meter(limit, report, true)
+  const held = meter(limit, report)
   let board: RTCDataChannel | null = null
   let href = location.href
   let total = 0
   let paired = false
   let opening = true
   direct.visit(new URL(href), now())
+  held.visit(new URL(href), now())
 
   function visit() {
     if (href === location.href) return
     const old = new URL(href)
     href = location.href
     direct.visit(new URL(href), now())
+    held.visit(new URL(href), now())
     if (old.pathname !== location.pathname) begin()
     arm()
   }
@@ -91,6 +95,7 @@ export function guard_page(
   function tick() {
     const at = now()
     if (paired) direct.sample(at)
+    else held.sample(at)
     if (previous >= 0) freeze(at - previous, 'frame gap')
     previous = at
     pending = at < active_to || down.size > 0
@@ -123,6 +128,16 @@ export function guard_page(
     construct(target, args, derived) {
       const socket: WebSocket = Reflect.construct(target, args, derived)
       const path = new URL(socket.url).pathname
+      if (path === '/api/held') {
+        const reads = questions(held)
+        const send = socket.send.bind(socket)
+        socket.send = (data) => {
+          send(data)
+          reads.sent(String(data), now())
+        }
+        socket.addEventListener('message', ({ data }) => reads.heard(String(data), now()))
+        socket.addEventListener('close', () => reads.close(now()))
+      }
       if (path === '/sync' || path === '/api/held') {
         visit()
         arm()
@@ -145,7 +160,10 @@ export function guard_page(
     }
   }
   addEventListener('popstate', visit)
-  addEventListener('pagehide', () => direct.sample(now()))
+  addEventListener('pagehide', () => {
+    direct.sample(now())
+    held.sample(now())
+  })
   // Home has no drawing socket. A paired page opens its first one on the direct
   // line, outside the browser's WebSocket API. Watch both from the first paint.
   arm()

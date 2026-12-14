@@ -51,10 +51,12 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
   }
 
   return {
-    visit(url: URL, now: number) {
+    visit(url: URL, now: number, clock: 'http' | 'all' = 'all') {
       const next = url.pathname + '?' + (url.searchParams.get('at') ?? '')
       if (place !== '' && place !== next) {
-        for (const item of open.values()) if (item.owned) item.left ??= now
+        for (const item of open.values()) {
+          if (item.owned && (item.http || clock === 'all')) item.left ??= now
+        }
       }
       place = next
     },

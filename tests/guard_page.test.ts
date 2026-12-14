@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { frame, frame_encode } from '../src/shared/relay_frames'
 import { parts_cut } from '../src/shared/line_parts'
 import { guard_page } from './fixtures/guard_page'
-import { limits, requests } from './guards'
+import { held_questions, limits, requests } from './guards'
 
 function document_open() {
   let now = 0
@@ -35,7 +35,10 @@ function document_open() {
     pointerId = 1
     constructor(readonly type: string) {}
   }
-  const window = { WebSocket: class {} }
+  const window = { WebSocket: class extends EventTarget {
+    constructor(readonly url: string) { super() }
+    send(_text: string) {}
+  } }
   const context = {
     window, top: window, location, URL, Storage, PointerEvent, RTCPeerConnection: Peer,
     history: { replaceState() {}, pushState() {} },
@@ -55,8 +58,10 @@ function document_open() {
       observe({ type }: { type: string }) { entries.set(type, this.emit) }
     },
   }
-  runInNewContext(`(${guard_page})(${requests},${JSON.stringify(limits)},${JSON.stringify(frame)},'')`, context)
+  const config = [requests, held_questions, JSON.stringify(limits), JSON.stringify(frame), "''"]
+  runInNewContext(`(${guard_page})(${config.join(',')})`, context)
   return {
+    socket: () => new window.WebSocket('ws://localhost/api/held'),
     faults, peer: new Peer(), storage: new Storage() as unknown as globalThis.Storage,
     input: (type: string) => inputs.get(type)!(new PointerEvent(type)),
     ready: () => { ready = true },
@@ -138,6 +143,19 @@ test('paired chat must close with its board, using the real request and abort fr
     if (cancel) channel.send(parts_cut(frame_encode({ type: frame.abort, id: 11 }))[0]!)
     page.step(limits.cleanup_ms + 1)
     expect(page.faults).toEqual(cancel ? [] : ['lifetime'])
+  }
+})
+
+test('time held cancellations at send even when delivery to the runner is late', () => {
+  for (const late of [0, 1]) {
+    const page = document_open()
+    const socket = page.socket()
+    socket.send('{"ask":1,"path":"/api/whiteboard/chat?session=default"}')
+    page.visit()
+    page.step(limits.cleanup_ms + late)
+    socket.send('{"gone":1}')
+    page.step(500)
+    expect(page.faults).toEqual(late ? ['lifetime'] : [])
   }
 })
 
