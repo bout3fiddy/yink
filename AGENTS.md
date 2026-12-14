@@ -1,6 +1,7 @@
 # Working on Yink
 
 - [Tiger Style](TIGER_STYLE.md) is the house style. Use judgment; it is not a checklist.
+- For new features, model the transitions in [TLA+](formal/README.md) and check them with TLC first.
 - When a bug escapes, add a regression test at the boundary that missed it. For visual bugs, look at
   the rendered board.
 - Keep the interface text-minimal; icon-only controls get accessible names.
