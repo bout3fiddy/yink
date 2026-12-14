@@ -26,6 +26,7 @@ const webkit_journeys = [
   '**/board_script.e2e.ts',
   '**/board_pose.e2e.ts',
   '**/board_latency.e2e.ts',
+  '**/real_setup.e2e.ts',
   '**/living_sketch.e2e.ts',
   '**/hung_reconnect.e2e.ts',
   '**/agent_presence.e2e.ts',
@@ -56,6 +57,8 @@ const webkit_journeys = [
 
 export default defineConfig({
   testDir: 'tests',
+  // The separate comparison job runs the sampler twice on one machine.
+  testIgnore: process.env.BOARD_LATENCY === '1' ? [] : ['**/board_latency.e2e.ts'],
   testMatch: '**/*.e2e.ts',
   // One run at a time on a shared computer: see tests/browser_queue.ts.
   globalSetup: './tests/browser_queue.ts',

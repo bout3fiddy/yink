@@ -41,6 +41,10 @@ export function handshake_stand_in(
       }
 
       carried.push(said)
+      // Only a test's own disposable host opts in. WebKit has no CDP network shaping.
+      if (process.env.YINK_TEST_HANDSHAKE === 'wifi' && url.pathname.startsWith('/api/')) {
+        await Bun.sleep(35)
+      }
       const sends = request.method !== 'GET' && request.method !== 'HEAD'
       const answer = await fetch(`http://127.0.0.1:${relay_port}${url.pathname}${url.search}`, {
         method: request.method,
