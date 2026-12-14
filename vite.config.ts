@@ -25,11 +25,14 @@ const label_rewritten = `  measureHtml(html, opts) {
     try {
       elm.innerHTML = html;`
 const label_kept = `  measurementLabels = new Map();
-  prepareLabel(html, styles) {
+  prepareText(html, opts) {
+    if (html.length <= 256) this.prepareLabel(html, this.getMeasureStyles(opts), 768);
+  }
+  prepareLabel(html, styles, limit = 8) {
     const labels = this.measurementLabels;
     const key = JSON.stringify([html, styles]);
     if (labels.has(key)) return labels.get(key);
-    if (labels.size >= 8) return;
+    if (labels.size >= limit) return;
     const label = this.createMeasurementEl();
     this.setElementStyles(label, styles);
     label.innerHTML = html;

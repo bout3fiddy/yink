@@ -14,9 +14,11 @@ import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from '
 import {
   DefaultFontFaces,
   getDisplayValues,
+  renderHtmlFromRichTextForMeasurement,
   Rectangle2d,
   resolveLineHeightPx,
   TextShapeUtil,
+  unsafe__withoutCapture,
   useColorMode,
   useValue,
   type SvgExportContext,
@@ -59,6 +61,55 @@ type FaceProps = {
 }
 
 export class SurfaceText extends TextShapeUtil {
+  private readonly prepared = new Set<string>()
+
+  // Lay out a dense page's short labels together. The stock measurement still
+  // reads every rectangle and tracks its own fonts. The pinned TextManager
+  // reuses the markup only for identical HTML and styles in this turn.
+  override getMinDimensions(shape: TLTextShape) {
+    const page = shape.parentId
+    if (page.startsWith('page:') && !this.prepared.has(page)) {
+      unsafe__withoutCapture(() => {
+        if (page !== this.editor.getCurrentPageId()) return
+        this.prepared.add(page)
+        this.prepare_labels(shape)
+      })
+    }
+    return super.getMinDimensions(shape)
+  }
+
+  private prepare_labels(first: TLTextShape) {
+    const editor = this.editor
+    type Options = Parameters<typeof editor.textMeasure.measureHtml>[1]
+    const measure = editor.textMeasure as typeof editor.textMeasure & {
+      prepareText?: (html: string, opts: Options) => void
+    }
+    if (!measure.prepareText) return
+    const ids = editor.getSortedChildIdsForParent(first.parentId)
+    if (ids.length < 200) return
+
+    for (const id of ids.slice(0, 768)) {
+      const shape = editor.getShape<TLTextShape>(id)
+      if (shape?.type !== 'text' || editor.isShapeHidden(shape)) continue
+      const { richText, w, autoSize } = shape.props
+      const paragraph = richText.content[0] as { content?: { text?: unknown }[] } | null
+      if (richText.content.length !== 1 || paragraph?.content?.length !== 1) continue
+      const text = paragraph.content[0]?.text
+      if (typeof text !== 'string' || text.length > 128) continue
+      const dv = getDisplayValues(this, shape)
+      const html = renderHtmlFromRichTextForMeasurement(editor, richText)
+      measure.prepareText(html, {
+        lineHeight: dv.lineHeight,
+        fontWeight: dv.fontWeight,
+        fontStyle: dv.fontStyle,
+        padding: '0px',
+        fontFamily: dv.fontFamily,
+        fontSize: dv.fontSize,
+        maxWidth: autoSize ? null : Math.max(16, Math.floor(w)),
+      })
+    }
+  }
+
   // A block's card lies outside the text the canvas measures, so it is never taken off the
   // screen by that measure alone.
   override canCull(shape: TLTextShape) {
