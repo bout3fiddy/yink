@@ -1,7 +1,7 @@
 // Client-side data hooks and fetch helpers for board-scoped multiplayer.
 // Polls only while the multiplayer flag is on and the page is visible.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
@@ -148,11 +148,15 @@ export function use_profile_name(enabled: boolean) {
 
 function use_mp_poll(session: string, enabled: boolean) {
   const [state, set_state] = useState<BoardMultiplayerState>(empty_state)
-  const flying = useRef<AbortController | null>(null)
+  // An action may finish after the person has left. Its refresh belongs to this
+  // visit only, even when the same board is opened again.
+  const visit = useMemo(() => ({
+    active: false, flying: null as AbortController | null,
+  }), [session, enabled])
   const refresh = useCallback(async () => {
-    if (!enabled) return
-    flying.current?.abort()
-    const gone = (flying.current = new AbortController())
+    if (!visit.active) return
+    visit.flying?.abort()
+    const gone = (visit.flying = new AbortController())
     try {
       const signal = signal_within(5000, gone.signal)
       const res = await poll_fetch(`${path_multiplayer}/chat?session=${session}`, {
@@ -178,21 +182,23 @@ function use_mp_poll(session: string, enabled: boolean) {
     } catch {
       // Quiet retry on next poll tick.
     } finally {
-      if (flying.current === gone) flying.current = null
+      if (visit.flying === gone) visit.flying = null
     }
-  }, [session, enabled])
+  }, [session, visit])
 
   useEffect(() => {
     if (!enabled) return
+    visit.active = true
     void refresh()
     const timer = window.setInterval(() => {
-      if (!flying.current && window.document.visibilityState === 'visible') void refresh()
+      if (!visit.flying && window.document.visibilityState === 'visible') void refresh()
     }, 1500)
     return () => {
+      visit.active = false
       window.clearInterval(timer)
-      flying.current?.abort()
+      visit.flying?.abort()
     }
-  }, [enabled, refresh])
+  }, [enabled, refresh, visit])
 
   return { state, refresh }
 }
