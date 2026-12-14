@@ -18,6 +18,7 @@ import { use_sessions, type SessionsState } from './board_sessions'
 import { DrawPage } from './draw_page'
 import { feature_of_place } from '../shared/features'
 import { use_features } from './features_data'
+import { held_turn } from './held_fetch'
 import { follow_board_chosen, follow_place_chosen, use_follow_sync } from './follow_bindings'
 import { HomePage } from './home_page'
 import { place_named, place_path, place_project, type Place, type Screen } from './home_place'
@@ -139,7 +140,11 @@ function use_place_open(place: Place, leave: () => void): boolean {
 // Where the page is: on a board, or on none, at Home, in Settings or on a project's page. The
 // address says it, and back and forward move between them as they do between pages.
 function use_address(role: Role, initial: string | null) {
-  const [board, board_set] = useState(initial)
+  const [board, set] = useState(initial)
+  const board_set = useCallback((next: string | null) => {
+    held_turn(next)
+    set(next)
+  }, [])
   const [place, place_set] = useState(() => place_named(window.location.search))
 
   // Back and forward move between boards and places as they do between pages.

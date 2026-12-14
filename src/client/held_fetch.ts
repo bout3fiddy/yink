@@ -94,6 +94,21 @@ export class HeldSocket {
     return this.asked.size
   }
 
+  // React can spend a full frame or more unloading a dense drawing. Stop the
+  // reads belonging to the old board as soon as the address changes. Follow
+  // and the to-do list subscribe across boards.
+  turn(next: string | null): void {
+    for (const [id, one] of this.asked) {
+      const session = new URL(one.path, this.deps.href).searchParams.get('session')
+      if (session === null || session === next) continue
+      this.asked.delete(id)
+      one.unlisten()
+      this.say(one.on, { gone: id })
+      one.reject(given_up())
+    }
+    this.watch(false)
+  }
+
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {
     assert(held_path_valid(path), 'only a held read goes on the held connection')
     const reads = (init.method ?? 'GET') === 'GET' && init.body == null && init.headers == null
@@ -314,6 +329,10 @@ function poll_after(ms: number, signal?: AbortSignal | null): Promise<void> {
 }
 
 let held: HeldSocket | null = null
+
+export function held_turn(next: string | null): void {
+  held?.turn(next)
+}
 
 // A held read, asked as `fetch` asks it, and answered as `fetch` would answer it.
 export function held_fetch(path: string, init: RequestInit = {}): Promise<Response> {

@@ -56,6 +56,22 @@ const settle = () => new Promise((done) => setTimeout(done, 0))
 const chat = '/api/whiteboard/chat?session=default&since=3&wait=1'
 const follow = '/api/follow?since=8'
 
+test('a board switch releases chat before rendering, while Follow stays subscribed', async () => {
+  const { held, wires } = page()
+  const read = held.fetch(chat)
+  const watch = held.fetch(follow)
+  wires[0]!.open()
+  await settle()
+  held.turn('default')
+  expect(held.waiting).toBe(2)
+  held.turn('other')
+  expect(wires[0]!.said.at(-1)).toEqual({ gone: 1 })
+  expect(held.waiting).toBe(1)
+  await expect(read).rejects.toHaveProperty('name', 'AbortError')
+  wires[0]!.answer(2, 200, '{}')
+  expect((await watch).status).toBe(200)
+})
+
 test('a restart cannot put three long polls back on HTTP in one window', async () => {
   let release!: () => void
   const pending = new Promise<void>((done) => { release = done })

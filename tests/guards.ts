@@ -40,7 +40,8 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
       if (item.http && now - item.start >= limit.held_ms) held++
       if (item.left !== undefined && now - item.left > limit.cleanup_ms) {
         const delay = Math.round(now - item.left)
-        report('lifetime', item.path + ' still open ' + delay + ' ms after leaving')
+        const road = item.http ? 'HTTP ' : direct ? 'paired ' : 'socket '
+        report('lifetime', road + item.path + ' still open ' + delay + ' ms after leaving')
       }
     }
     if (open.size > limit.burst || held > limit.held) {
