@@ -238,3 +238,20 @@ test('Unicode code points are bounded; journals reject bad text and orphaned req
     expect(() => BoardEvents.open(disk)).toThrow(StorageError)
   }
 })
+
+test('retiring a saved request removes fields that only make sense while open', () => {
+  const disk = new SimulatedDisk()
+  const common = { kind: 'interpret_request', sketch_hash: hash, created_at_ms: 10 } as const
+  const question = { key: id(3), text: 'Which?', choices: ['Left', 'Right'] }
+  const events: BoardEvent[] = [
+    { ...common, id: id(1), state: 'queued', unpolled: true },
+    { ...common, id: id(2), state: 'working', draft: 'Partial', question },
+  ]
+  journal_write(disk, { events, retired_through_ms: -1 })
+  expect(BoardEvents.read(disk).outstanding()).toEqual(events)
+  const expected = [1, 2].map((n): BoardEvent => ({
+    ...common, id: id(n), state: 'failed', message: retired_message,
+  }))
+  expect(BoardEvents.open(disk).chat().events).toEqual(expected)
+  expect(BoardEvents.open(disk).chat().events).toEqual(expected)
+})

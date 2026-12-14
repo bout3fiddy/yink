@@ -181,6 +181,32 @@ function state_moves(from: EventState, to: EventState): boolean {
   return !(from === 'working' && !terminal(to) && to !== 'working')
 }
 
+// These endings share a transition. None earns an answer number or keeps a status line,
+// draft or question. Preserve the request, its claim and the history of the work.
+type Ending =
+  | { kind: 'interrupted' }
+  | { kind: 'stopped'; now_ms: number }
+  | { kind: 'retired' }
+  | { kind: 'left' }
+
+function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
+  assert(!terminal(event.state), 'only an open request can end')
+  const { message: _, unpolled, draft: _draft, question: _question, ...history } = event
+  const failed = { ...history, state: 'failed' } as const
+  switch (end.kind) {
+    case 'interrupted':
+      assert(!unpolled, 'only exposed work is interrupted')
+      return { ...failed, interrupted: true }
+    case 'stopped':
+      return { ...failed, stopped: true, message: stopped_message, answered_at_ms: end.now_ms }
+    case 'retired':
+      return { ...failed, message: retired_message }
+    case 'left':
+      assert(!!unpolled && !!event.asked, 'only an unclaimed ask awaits a departed agent')
+      return { ...failed, message: `${event.asked.to.label} left the board.` }
+  }
+}
+
 // What is said while working is kept as an answer's words are, without its title.
 function said_kept(prior: readonly WorkStep[] | undefined, said: string, now_ms: number) {
   assert(said !== '' && now_ms > 0, 'what is said has words and a time')
@@ -371,7 +397,7 @@ export class BoardEvents {
     if (!this.events.some(waiting)) return
 
     const next = this.events.map((event) =>
-      waiting(event) ? { ...event, state: 'failed' as const, message: retired_message } : event,
+      waiting(event) ? end_without_answer(event, { kind: 'retired' }) : event,
     )
     assert(next.length === this.events.length, 'retiring removes no request')
     assert(next.every(event_valid), 'retired requests are replayable')
@@ -395,14 +421,12 @@ export class BoardEvents {
 
     const next = this.events.map((event): BoardEvent => {
       if (unanswerable(event)) {
-        const { unpolled: _, ...rest } = event
-        return { ...rest, state: 'failed', message: `${event.asked!.to.label} left the board.` }
+        return end_without_answer(event, { kind: 'left' })
       }
 
       if (!orphan(event)) return event
 
-      const { message: _, ...rest } = event
-      return { ...rest, state: 'failed', interrupted: true }
+      return end_without_answer(event, { kind: 'interrupted' })
     })
     assert(next.every(event_valid), 'revocation retains replayable receipts')
     assert(
@@ -583,8 +607,7 @@ export class BoardEvents {
     const next = this.events.map((event): BoardEvent => {
       if (terminal(event.state) || event.unpolled) return event
 
-      const { message: _, ...rest } = event
-      return { ...rest, state: 'failed', interrupted: true }
+      return end_without_answer(event, { kind: 'interrupted' })
     })
     assert(
       next.some((event, i) => event !== this.events[i]),
@@ -1008,14 +1031,7 @@ export class BoardEvents {
 
     if (terminal(prior.state)) return 'ended'
 
-    const { message: _, unpolled: _unpolled, draft: _draft, question: _question, ...rest } = prior
-    const stopped: BoardEvent = {
-      ...rest,
-      state: 'failed',
-      stopped: true,
-      message: stopped_message,
-      answered_at_ms: now_ms,
-    }
+    const stopped = end_without_answer(prior, { kind: 'stopped', now_ms })
     assert(event_valid(stopped), 'a stopped request is replayable')
     const next = this.events.map((item) => (item === prior ? stopped : item))
     assert(next.length === this.events.length, 'stopping never removes a request')
