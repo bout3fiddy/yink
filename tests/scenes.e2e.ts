@@ -1,5 +1,6 @@
 // The shipped pages must use only the shared scene, even for a linked board with agent edits.
 import { expect, test } from '@playwright/test'
+import { canvas_only } from './canvas_editor'
 import { marker_write } from './native_marker'
 import { board_linked, draw } from './whiteboard_board'
 
@@ -31,8 +32,7 @@ test('both roles reopen one shared scene without print or ownership UI', async (
 
       await expect(page.getByRole('dialog', { name: 'Agent shape' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: /Take into|Replace my sketch/ })).toHaveCount(0)
-      // The canvas's own, not the copy in a picture of the page being drawn.
-      await expect(page.locator('.tl-container:not(.tldraw-svg-export *)')).toHaveCount(1)
+      await expect(page.locator('.tl-container' + canvas_only)).toHaveCount(1)
     }
 
     expect(legacy).toEqual([])

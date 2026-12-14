@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { canvas_editor } from './canvas_editor'
+import { canvas_editor, canvas_only } from './canvas_editor'
 import { board_linked } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -190,13 +190,13 @@ test('an agent shows a range of a file as a coloured block of real text', async 
       editor.setCurrentTool('select')
       editor.setEditingShape(id as Parameters<typeof editor.setEditingShape>[0])
     }, shown.shape as string)
-    await expect(ipad.locator('.board-block__paint')).toHaveCount(0)
-    await expect(ipad.locator('.board-block__title')).toBeVisible()
+    await expect(ipad.locator('.board-block__paint' + canvas_only)).toHaveCount(0)
+    await expect(ipad.locator('.board-block__title' + canvas_only)).toBeVisible()
     await pad.evaluate((editor) => {
       editor.setEditingShape(null)
       editor.setCurrentTool('draw')
     })
-    await expect(ipad.locator('.board-block__paint')).toHaveCount(1)
+    await expect(ipad.locator('.board-block__paint' + canvas_only)).toHaveCount(1)
 
     // The board keeps a plain text shape: paragraphs of words, and what it is a range of.
     const shapes = await held(origin, session)

@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { canvas_editor } from './canvas_editor'
+import { canvas_editor, canvas_only } from './canvas_editor'
 import { held_watch } from './held_watch'
 import { board_linked, chat_open, ipad_portrait } from './whiteboard_board'
 
@@ -149,10 +149,10 @@ test('a connection that opens and is never answered is made again, with what was
 
       // This is what a person cannot tell from a working board: it says nothing is wrong.
       await expect(notice).toHaveCount(0)
-      await expect(pad.locator('.board-block')).toHaveCount(0)
+      await expect(pad.locator('.board-block' + canvas_only)).toHaveCount(0)
 
       // The page lets that connection go by itself: both are on both sides, once.
-      await expect(pad.locator('.board-block')).toHaveCount(1, { timeout: 20_000 })
+      await expect(pad.locator('.board-block' + canvas_only)).toHaveCount(1, { timeout: 20_000 })
       const held = async () => {
         const drawing = await (await fetch(`${origin}/api/drawing.json?session=${session}`)).text()
         return drawing.split('while dead').length - 1
@@ -188,7 +188,7 @@ test('a connection that died while the page was out of sight is made again on re
 
       // Back in sight, the page finds out at once, not at the library's next slow look.
       await sight_set(pad, true)
-      await expect(pad.locator('.board-block')).toHaveCount(1, { timeout: 8_000 })
+      await expect(pad.locator('.board-block' + canvas_only)).toHaveCount(1, { timeout: 8_000 })
       expect(loads).toBe(1)
     } finally {
       await profile.close()

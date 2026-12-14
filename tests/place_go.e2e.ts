@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
-import { camera_rested, canvas_editor } from './canvas_editor'
+import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'
 import {
   board_linked,
   chat_button,
@@ -27,9 +27,7 @@ const source = (count: number) =>
 
 const place = (page: Page, words: string) =>
   page.getByRole('button', { name: `Show on the canvas: ${words}`, exact: true })
-// The block on the canvas, not its copy in a picture tldraw is drawing of the page, as a page's
-// thumbnail is: that copy stays in the page a moment after the picture is taken.
-const windowed = (page: Page) => page.locator('.board-block__window:not(.tldraw-svg-export *)')
+const windowed = (page: Page) => page.locator('.board-block__window' + canvas_only)
 
 // How much of a shape the screen shows, from 0 to 1, and the camera it is seen through.
 async function seen(page: Page, id: string) {
@@ -72,7 +70,7 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     const held = await (await fetch(`${origin}/api/drawing.json?session=${session}`)).text()
 
     for (const page of [stage, ipad]) {
-      await expect(page.locator('.board-block')).toHaveCount(2)
+      await expect(page.locator('.board-block' + canvas_only)).toHaveCount(2)
       await chat_open(page)
       await expect(windowed(page)).toHaveAttribute('aria-label', 'long.ts, lines 1–24 of 200')
 
