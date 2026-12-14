@@ -157,7 +157,11 @@ export class BoardMultiplayer {
       shapes: frozen_shapes,
     }
     this.drafts.push(draft)
-    if (this.drafts.length > guest_drafts_max * 2) this.drafts.shift()
+    if (this.drafts.length > guest_drafts_max * 2) {
+      const oldest = this.drafts.findIndex((entry) => entry.state !== 'pending')
+      assert(oldest >= 0, 'pending drafts fill at most half the history')
+      this.drafts.splice(oldest, 1)
+    }
     this.changes_count += 1
     assert(draft.shapes.length === draft.shape_count, 'frozen shape count matches')
     return draft
