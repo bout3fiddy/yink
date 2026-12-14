@@ -14,7 +14,7 @@ import jsQR from 'jsqr'
 import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
 import { port_free } from './board_child'
-import { pencil_owned } from './finger'
+import { finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
 
 // The protocol a host names when it links and polls, as the command line takes it.
@@ -354,6 +354,34 @@ export async function sketch_open(page: Page) {
 
   await expect(chat_button(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByRole('complementary', { name: 'Chat' })).toHaveCount(0)
+}
+
+// A phone without a Pencil. Desktop WebKit can tap even when it reports no touch hardware.
+export async function phone_open(browser: Browser, url: string) {
+  const context = await browser.newContext({ viewport: { width: 393, height: 659 }, hasTouch: true })
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    if (!navigator.maxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+  })
+  await page.goto(url)
+  await expect(page.locator('.tl-canvas')).toBeVisible()
+  return { context, page }
+}
+
+// A dismissed player or game must leave the next touch free for the chat, tools and paper.
+export async function phone_after_play(phone: Page) {
+  await chat_button(phone).tap()
+  await expect(chat_button(phone)).toHaveAttribute('aria-expanded', 'true')
+  await sketch_open(phone)
+  const pen = phone.getByRole('button', { name: 'Pen', exact: true })
+  await pen.tap()
+  await expect(pen).toHaveAttribute('aria-pressed', 'true')
+  if (phone.context().browser()?.browserType().name() === 'chromium') {
+    await finger_draw(phone, { x: 190, y: 490 }, -90)
+    await expect(phone.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(1)
+  }
+  await phone.getByRole('button', { name: 'Menu' }).tap()
+  await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
 }
 
 // Writes `words` in the chat and sends them, the sketch with them if asked, and waits until the

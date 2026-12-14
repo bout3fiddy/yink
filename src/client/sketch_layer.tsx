@@ -279,6 +279,42 @@ function use_empty_tap(editor: Editor, run: SketchRun | null, pending: boolean, 
   }, [editor, run, pending])
 }
 
+// The handles sit beside .tl-canvas. Keep their taps and drags here, but let the canvas's
+// own pinch recognizer see both fingers, even when one starts on paper and one on a handle.
+// WebKit in desktop mode sends gesture events instead. Only the canvas needs the copy.
+function use_sketch_pinch(editor: Editor, visible: boolean) {
+  const layer = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const root = layer.current
+    const canvas = editor.getContainer().querySelector('.tl-canvas')
+    if (!root || !canvas) return
+
+    const events = new AbortController()
+    const options = { signal: events.signal, passive: false }
+    const touch = (event: TouchEvent) => {
+      if (!(event.target instanceof Element && event.target.closest('.sketch__handle'))) return
+      const { touches, type } = event
+      if (touches.length < 2 && (type === 'touchstart' || type === 'touchmove')) return
+      canvas.dispatchEvent(Object.assign(new Event(type), { touches }))
+    }
+    const gesture = (event: Event) => {
+      if (!(event.target instanceof Element && event.target.closest('.sketch__handle'))) return
+      const { clientX, clientY, scale } = event as MouseEvent & { scale: number }
+      const copy = new Event(event.type, { cancelable: true })
+      Object.assign(copy, { clientX, clientY, scale })
+      if (!canvas.dispatchEvent(copy)) event.preventDefault()
+    }
+    for (const name of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
+      root.addEventListener(name, touch, options)
+    }
+    for (const name of ['gesturestart', 'gesturechange', 'gestureend']) {
+      root.addEventListener(name, gesture, options)
+    }
+    return () => events.abort()
+  }, [editor, visible])
+  return layer
+}
+
 // One focused instrument. Turning the page, disabling the flag or losing its caption
 // releases both worker and local preview, even while the worker is awaiting a reply.
 export function SketchLayer({ store, session, guest = false }: Props) {
@@ -296,6 +332,7 @@ export function SketchLayer({ store, session, guest = false }: Props) {
     () => run && (pending || notice) ? position(editor, run.owner) : null,
     [editor, run, pending, notice],
   )
+  const layer = use_sketch_pinch(editor, drawings.length > 0)
   use_empty_tap(editor, run, pending, done)
   useEffect(() => {
     if (run && !drawings.some((d) => d.id === run.owner)) done()
@@ -308,8 +345,7 @@ export function SketchLayer({ store, session, guest = false }: Props) {
     set(null)
   }
 
-  // Stop before starting so old poses cannot clear the new preview. The first
-  // gesture goes straight to the new worker, even before React has rendered it.
+  // Stop before starting so old poses cannot clear the new preview.
   function begin({ id, sketch }: Owner) {
     const previous = current.current
     if (previous?.pending.get() || previous?.sending.get()) return null
@@ -329,7 +365,7 @@ export function SketchLayer({ store, session, guest = false }: Props) {
 
   if (!drawings.length) return null
   return (
-    <div className="sketch" data-running={run !== null || undefined}>
+    <div ref={layer} className="sketch" data-running={run !== null || undefined}>
       {run && <Feedback run={run} />}
       {!drawing && drawings.flatMap((owner) =>
         notice && run?.owner === owner.id

@@ -4,7 +4,7 @@ import { by_text, fit, host, painted, tap_shape, type Json } from './script_boar
 import { bells, connect, dinner, routes } from './sketch_examples'
 import { finger_drift } from './finger'
 import { camera_rested, canvas_editor } from './canvas_editor'
-import { board_linked, type Linked } from './whiteboard_board'
+import { board_linked, phone_after_play, phone_open, type Linked } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -567,14 +567,7 @@ test('on a phone, playing a living sketch game does not select or drag its compo
   browser,
 }) => {
   await board_linked(browser, async (board) => {
-    const context = await browser.newContext({ viewport: { width: 393, height: 659 }, hasTouch: true })
-    const phone = await context.newPage()
-    await phone.addInitScript(() => {
-      if (!navigator.maxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
-    })
-    await phone.goto(board.ipad.url())
-    await expect(phone.locator('.tl-canvas')).toBeVisible()
-
+    const { context, page: phone } = await phone_open(browser, board.ipad.url())
     try {
       const h = host(board)
       const source = `
@@ -672,6 +665,35 @@ test('on a phone, playing a living sketch game does not select or drag its compo
       const cannon = (await painted(phone, ready, 'cannon').boundingBox())!
       await phone.touchscreen.tap(cannon.x + cannon.width / 2, cannon.y + cannon.height / 2)
       await expect(phone.locator('.sketch__label')).toHaveText(['Cannon:1'])
+
+      // A game control can fill the screen. A pinch on it must move the board and let go.
+      if (browser.browserType().name() === 'chromium') {
+        const centre = await editor.evaluate((e, id) => {
+          const mark = e.getShapePageBounds(id)!.center
+          const { x, y } = e.getViewportScreenBounds().center
+          const z = 8
+          e.setCamera({ x: x / z - mark.x, y: y / z - mark.y, z }, { force: true })
+          return { x, y }
+        }, by_text(ready, 'cannon').id)
+        await camera_rested(phone)
+        const zoom = await editor.evaluate((e) => e.getZoomLevel())
+        const cdp = await phone.context().newCDPSession(phone)
+        try {
+          await cdp.send('Input.synthesizePinchGesture', {
+            ...centre, scaleFactor: 0.6, gestureSourceType: 'touch',
+          })
+        } finally {
+          await cdp.detach()
+        }
+        await expect.poll(() => editor.evaluate((e) => e.getZoomLevel())).toBeLessThan(zoom)
+        await expect.poll(() => editor.evaluate((e) => e.inputs.getIsPinching())).toBe(false)
+        await expect(phone.locator('.sketch__label')).toHaveText(['Cannon:1'])
+      }
+
+      await fit(phone, ready)
+      await button(phone, 'Done').tap()
+      await expect(phone.locator('.sketch[data-running]')).toHaveCount(0)
+      await phone_after_play(phone)
     } finally {
       await context.close()
     }

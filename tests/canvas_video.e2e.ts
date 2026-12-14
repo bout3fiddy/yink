@@ -7,9 +7,11 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
-import { finger_draw, finger_hold } from './finger'
+import { finger_hold } from './finger'
 import { canvas_editor } from './canvas_editor'
-import { board_linked, chat_button, sketch_open, type Cli } from './whiteboard_board'
+import {
+  board_linked, chat_button, phone_after_play, phone_open, sketch_open, type Cli,
+} from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -292,22 +294,10 @@ test('hold a board file to save the complete original on the paired screen', asy
   })
 })
 
-async function phone_open(browser: Parameters<typeof board_linked>[0], url: string) {
-  const context = await browser.newContext({ viewport: { width: 393, height: 659 }, hasTouch: true })
-  const page = await context.newPage()
-  await page.addInitScript(() => {
-    if (!navigator.maxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
-  })
-  await page.goto(url)
-  await expect(page.locator('.tl-canvas')).toBeVisible()
-  return { context, page }
-}
-
 // A tap at the centre hits the SVG cross. The rest of the button and the ground beside the
 // movie are HTML: the canvas used to cancel touchend there, preventing the click that closes it.
 test('a canvas video can be exited cleanly on a phone and leaves app buttons working', async ({
   browser,
-  browserName,
 }) => {
   await board_linked(browser, async ({ ipad, bound, root }) => {
     const file = film_made(root)
@@ -348,18 +338,7 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
       expect(await editor.evaluate((e) => e.getSelectedShapeIds())).toEqual([])
       await expect(phone.evaluate(() => document.fullscreenElement)).resolves.toBeNull()
 
-      await chat_button(phone).tap()
-      await expect(chat_button(phone)).toHaveAttribute('aria-expanded', 'true')
-      await sketch_open(phone)
-      const pen = phone.getByRole('button', { name: 'Pen', exact: true })
-      await pen.tap()
-      await expect(pen).toHaveAttribute('aria-pressed', 'true')
-      if (browserName === 'chromium') {
-        await finger_draw(phone, { x: 190, y: 490 }, -90)
-        await expect(phone.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(1)
-      }
-      await phone.getByRole('button', { name: 'Menu' }).tap()
-      await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
+      await phone_after_play(phone)
     } finally {
       await context.close()
     }
@@ -433,9 +412,19 @@ test('canvas touch recovers after a press is interrupted by blur or visibility c
             clientY: 320,
           }),
         )
+        // The pinch recognizer uses touch events on phones and gesture events on desktop Safari.
+        const first = { clientX: 180, clientY: 320 }
+        const touches = [first, { clientX: 260, clientY: 320 }]
+        canvas.dispatchEvent(Object.assign(new Event('touchstart'), { touches }))
+        canvas.dispatchEvent(Object.assign(new Event('gesturestart'), first, { scale: 1 }))
+      })
+      const pinching = () => editor.evaluate((e) => e.inputs.getIsPinching())
+      await expect.poll(pinching).toBe(true)
+      await phone.evaluate(() => {
         window.dispatchEvent(new Event('blur'))
         document.dispatchEvent(new Event('visibilitychange'))
       })
+      await expect.poll(pinching).toBe(false)
 
       const before = await editor.evaluate((e) => ({ x: e.getCamera().x, y: e.getCamera().y }))
       // A subsequent normal finger pan on the canvas must move the camera, not be swallowed.

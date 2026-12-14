@@ -145,7 +145,22 @@ class FingerBoard {
     }
   }
 
+  // The canvas waits for touchend before taking a new stroke. Leaving the app can remove
+  // the touched game control, or lose the lift altogether. Finish the gesture as the SDK
+  // would, so that it releases its saved selection as well as the two fingers.
+  private pinch_end() {
+    const { editor } = this
+    if (!editor.inputs.getIsPinching()) return
+
+    editor.dispatch({
+      type: 'pinch', name: 'pinch_end',
+      point: editor.inputs.getCurrentScreenPoint(), delta: { x: 0, y: 0 },
+      shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, accelKey: false,
+    })
+  }
+
   private reset() {
+    this.pinch_end()
     this.press_drop()
     this.kept.clear()
     this.handed = null
@@ -161,6 +176,7 @@ class FingerBoard {
     if (event.target instanceof HTMLVideoElement) return
 
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
+    if (event.pointerType === 'touch' && event.isPrimary) this.pinch_end()
 
     // A second finger beside a kept one: the two are the pinch's, and the board stops following.
     // A new primary touch proves an earlier lift was lost, so start fresh instead of swallowing it.
