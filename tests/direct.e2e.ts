@@ -200,6 +200,9 @@ test('away, the page meets its computer and the handshake server carries nothing
     for (const each of [page, ...others]) {
       await expect(each.locator('html')).toHaveAttribute('data-board-line', 'open')
       expect(await status_read(each, session)).toEqual({ status: 200, session })
+      // Still drawn past the five seconds the canvas library gives an https address it holds no
+      // key for: this one counts as the machine's own (direct_board.ts), as a board's keyed does.
+      await expect(each.locator('.tl-canvas')).toBeVisible()
     }
   } finally {
     await context.close()

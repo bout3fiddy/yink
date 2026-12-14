@@ -50,7 +50,10 @@ async function port_free(): Promise<number> {
 }
 
 const handshake_port = await port_free()
-const handshake = `https://handshake.localhost:${handshake_port}`
+// On a loopback address: the canvas library hides itself five seconds after it starts on any
+// other https address without a key, and ours is for yink.app alone. A board's own address
+// carries that key, so the canvas stays; here a loopback address stands in for it.
+const handshake = `https://127.0.0.1:${handshake_port}`
 const devices = Devices.open(new SimulatedDisk())
 agents_serve(devices)
 // The two ends are on this machine: no one else's server is asked where it is.
@@ -138,7 +141,7 @@ const relay = await server_start({
     throw error
   },
 })
-const stand_in = handshake_stand_in(handshake_port, 'handshake.localhost', test_pair('board.localhost'), relay.port)
+const stand_in = handshake_stand_in(handshake_port, '127.0.0.1', test_pair('board.localhost'), relay.port)
 const ready = { handshake, session, code: devices.code(Date.now()), video_hash: kept.video.sha256 }
 console.log(JSON.stringify(ready))
 
