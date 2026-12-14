@@ -2,32 +2,16 @@
 // question until the chat changes, so an agent's answer is on the screen as it is given, not
 // at the next poll a second and a half away.
 
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+import { held_watch } from './held_watch'
 import { answers, board_linked, chat_open, chat_send, mine } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
 
-// The question a page keeps with its board (chat?…&wait=1): when each was asked, and what
-// each was answered with.
-type Held = { asked_ms: number; text: string | null }
-
-function held_watch(page: Page): Held[] {
-  const held = new Map<Request, Held>()
-  const seen: Held[] = []
-  page.on('request', (request) => {
-    if (!request.url().includes('wait=1') || !request.url().includes('/chat?')) return
-    const entry = { asked_ms: Date.now(), text: null }
-    held.set(request, entry)
-    seen.push(entry)
-  })
-  page.on('response', (response) => {
-    const entry = held.get(response.request())
-    if (entry) void response.text().then((text) => (entry.text = text), () => {})
-  })
-  return seen
-}
+// The question a page keeps with its board (chat?…&wait=1), on its held connection or plainly.
+const held_chat = (path: string) => path.includes('wait=1') && path.includes('/chat?')
 
 // An answer is on the screen as it is given when the question that brought it was already
 // with the board: asked before the answer was given, and held until it came. A plain poll
@@ -36,8 +20,10 @@ function held_watch(page: Page): Held[] {
 // as a count of milliseconds did: a busy Mac of GitHub's once took 663 of an allowed 600.
 test('an agent’s receipt and answer reach both chats as they are given', async ({ browser }) => {
   await board_linked(browser, async ({ ipad, stage, bound }) => {
+    const watched = [ipad, stage].map((page) => ({ page, held: held_watch(page, held_chat) }))
+    // A page makes its held connection as it opens: each is opened again, watched from the start.
+    await Promise.all([ipad.reload(), stage.reload()])
     await chat_open(stage)
-    const watched = [ipad, stage].map((page) => ({ page, held: held_watch(page) }))
     const waits: number[] = []
 
     for (const round of [1, 2, 3]) {

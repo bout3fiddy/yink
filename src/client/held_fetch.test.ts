@@ -1,0 +1,149 @@
+import { expect, test } from 'bun:test'
+import { held_answer_encode, held_said_read, type HeldSaid } from '../shared/held'
+import { HeldSocket, held_plain_ms, type HeldWire } from './held_fetch'
+
+// The browser's end of a held connection, as a test holds it.
+class Wire implements HeldWire {
+  readyState = 0
+  onopen: HeldWire['onopen'] = null
+  onclose: HeldWire['onclose'] = null
+  onerror: HeldWire['onerror'] = null
+  onmessage: HeldWire['onmessage'] = null
+  readonly said: HeldSaid[] = []
+
+  send(text: string) {
+    this.said.push(held_said_read(text)!)
+  }
+  close() {
+    this.readyState = 3
+  }
+  open() {
+    this.readyState = 1
+    this.onopen?.(new Event('open'))
+  }
+  answer(id: number, status: number, body: string) {
+    const data = held_answer_encode(id, status, 'application/json', body)
+    this.onmessage?.(new MessageEvent('message', { data }))
+  }
+  end() {
+    this.readyState = 3
+    this.onclose?.(new CloseEvent('close'))
+  }
+}
+
+function page() {
+  const wires: Wire[] = []
+  const plain: string[] = []
+  const clock = { now_ms: 1_000_000 }
+  const held = new HeldSocket({
+    href: 'ws://127.0.0.1:7357/api/held',
+    connect: () => {
+      const wire = new Wire()
+      wires.push(wire)
+      return wire
+    },
+    plain: async (path) => {
+      plain.push(path)
+      return Response.json({ plain: true })
+    },
+    now_ms: () => clock.now_ms,
+    returns: () => () => undefined,
+  })
+  return { held, wires, plain, clock }
+}
+
+const settle = () => new Promise((done) => setTimeout(done, 0))
+const chat = '/api/whiteboard/chat?session=default&since=3&wait=1'
+const follow = '/api/follow?since=8'
+
+test('a page’s held questions share one connection, each answered as by fetch', async () => {
+  const { held, wires } = page()
+  const first = held.fetch(chat, { cache: 'no-store' })
+  const second = held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(1)
+  wires[0]!.open()
+  await settle()
+  expect(wires[0]!.said).toEqual([
+    { ask: 1, path: chat },
+    { ask: 2, path: follow },
+  ])
+
+  wires[0]!.answer(2, 200, '{"version":9}')
+  wires[0]!.answer(1, 403, '{"code":"unlinked"}')
+  const [chat_answer, follow_answer] = await Promise.all([first, second])
+  expect([chat_answer.status, await chat_answer.json()]).toEqual([403, { code: 'unlinked' }])
+  expect(follow_answer.headers.get('content-type')).toBe('application/json')
+  expect(await follow_answer.json()).toEqual({ version: 9 })
+  expect(held.waiting).toBe(0)
+})
+
+test('a question given up tells the board at once, and is never answered', async () => {
+  const { held, wires } = page()
+  const opened = held.fetch(follow)
+  await settle()
+  wires[0]!.open()
+  await settle()
+  wires[0]!.answer(1, 200, '{}')
+  expect((await opened).status).toBe(200)
+
+  const gone = new AbortController()
+  const asked = held.fetch(chat, { signal: gone.signal })
+  await settle()
+  gone.abort()
+  expect(wires[0]!.said.at(-1)).toEqual({ gone: 2 })
+  await expect(asked).rejects.toThrow(/given up/)
+  wires[0]!.answer(2, 200, '{}')
+  expect(held.waiting).toBe(0)
+})
+
+test('a board with no held connection is asked plainly, and tried again less often', async () => {
+  const { held, wires, plain, clock } = page()
+  const asked = held.fetch(chat)
+  await settle()
+  wires[0]!.onerror?.(new Event('error'))
+  expect(await (await asked).json()).toEqual({ plain: true })
+  expect(await (await held.fetch(follow)).json()).toEqual({ plain: true })
+  expect([wires.length, plain]).toEqual([1, [chat, follow]])
+
+  clock.now_ms += held_plain_ms
+  void held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(2)
+
+  // Refused again, it is tried again after twice as long.
+  wires[1]!.onerror?.(new Event('error'))
+  await settle()
+  clock.now_ms += held_plain_ms
+  void held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(2)
+  clock.now_ms += held_plain_ms
+  void held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(3)
+})
+
+test('the questions of a connection that closes are asked again on the next', async () => {
+  const { held, wires, plain, clock } = page()
+  const asked = held.fetch(chat)
+  await settle()
+  wires[0]!.open()
+  await settle()
+  clock.now_ms += 60_000
+  wires[0]!.end()
+  await settle()
+  expect(wires).toHaveLength(2)
+  wires[1]!.open()
+  await settle()
+  expect(wires[1]!.said).toEqual([{ ask: 2, path: chat }])
+  wires[1]!.answer(2, 200, '{"items":null}')
+  expect(await (await asked).json()).toEqual({ items: null })
+
+  // One that hardly lasted is no way to ask: its questions, and the next, go plainly.
+  const again = held.fetch(follow)
+  await settle()
+  wires[1]!.end()
+  expect(await (await again).json()).toEqual({ plain: true })
+  expect(plain).toEqual([follow])
+})

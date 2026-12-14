@@ -10,7 +10,8 @@ Add `--project=chromium -g 'two windows' --repeat-each=3` to repeat just one cas
 Each test owns a temporary host. Use one worker and the production build. The tests
 check the requested content and connection. Timings are observations, except for
 generous ceilings on the three stalls fixed below, so that none comes back unseen.
-The suite runs on demand, not in CI.
+Those run on demand. One check runs with every journey: with two presentation windows
+open, a plain status read must answer within 2 s (5.5 s before the fix below).
 
 ## What the numbers cover
 
@@ -41,6 +42,32 @@ The suite runs on demand, not in CI.
   `first_byte_ms` runs from sending it until the response starts. A delayed status
   read demonstrates contention for other HTTP requests. It does not time the canvas.
 
+## Held questions on one connection
+
+Fixed on `perf/requests`. Each page now asks its held questions (Chat, Follow, todos,
+the recording and its view) over one WebSocket, `/api/held` (`src/client/held_fetch.ts`,
+`src/server/http_held.ts`). WebSockets do not count against the six HTTP/1.1 connections,
+so any number of windows hold six sockets' worth of questions on one each. The board makes
+each question into the request it would have been, with the page's cookie and address,
+and answers it through the same gate and routes. Departure gives each question up: the
+recording watch, take views, Home's latest and linked boards now abort their fetch.
+
+A page whose requests go over the paired line asks plainly: the line's streams are not
+held to six. A board from before this change, or a guest, refuses the socket and the page
+asks plainly too, trying again after 30 s, then longer.
+
+| Status read, ms | Chromium | WebKit |
+| --- | ---: | ---: |
+| Two windows, before | 5485, 5500 | 5438, 5443 |
+| Two windows, after | 2, 1 | 2, 1 |
+| Three windows, after | 2, 1 | 3, 1 |
+| Four quick switches, before | 5298, 4780 | 4738, 4741 |
+| Four quick switches, after | 1, 1 | 2, 3 |
+
+The following desktop, from a phone tap on the short ten-page board, two runs each:
+Chromium 1905 and 102 before, 118 and 135 after; WebKit 197 and 187 before, 193 and 184
+after. The 1.9 s was the recording request left behind by the previous board.
+
 ## Findings on 9e02d83
 
 One Apple silicon Mac, Bun 1.3.5, Playwright 1.57.0. Times are in milliseconds.
@@ -67,9 +94,8 @@ leaves the current fetch alive. Cancelling that fetch on departure in a trial
 build cut a 5912 ms read to 3.5 and 3.2 ms across two runs. Fix that lifetime first.
 Two active windows will still need fewer concurrent polls, for example by sharing
 the Follow subscription across windows. The unit test in `talk_watch.test.ts`
-marks this missing cancellation as an expected failure. It checks the signals of
-both watches synchronously. An ordinary assertion failed on this build and passed
-with the trial cancellation applied.
+checks the signals of both watches synchronously. It failed on this build and
+passes with the fix above.
 
 ### Desktop frame stalls
 

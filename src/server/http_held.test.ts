@@ -1,0 +1,210 @@
+// A page's held questions on its one live connection (http_held.ts): answered as the requests
+// would be, held as they would be, given up with the page, and judged one by one. Method: a real
+// listener on loopback, and for a visitor from elsewhere, a proxy's header, as Tailscale's front
+// sends one: the board then takes the connection as from elsewhere.
+
+import { afterEach, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import { path_follow } from '../shared/follow_state'
+import { held_asks_max, path_held } from '../shared/held'
+import { time_real } from '../shared/time'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { BoardRegistry } from './board_registry'
+import { Devices } from './devices'
+import { server_start } from './http'
+import { agents_serve } from './http_agents'
+import { HeldPeer } from './http_held'
+import { pairing_create } from './pairing'
+
+type Listener = { origin: string; devices: Devices; session: string; close: () => void }
+let open: Listener | null = null
+
+afterEach(() => {
+  open?.close()
+  open = null
+})
+
+async function listener(): Promise<Listener> {
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  const linked = registry.link('test-owner')
+  if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
+  const page = new Uint8Array(fs.readFileSync(`${import.meta.dir}/../../index.html`))
+  const server = await server_start({
+    registry,
+    hostname: '127.0.0.1',
+    port: 0,
+    pairing: pairing_create('mac.local', 50041),
+    machine_key: '01'.repeat(32),
+    static_files: new Map([['/index.html', { bytes: page, type: 'text/html' }]]),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  const origin = `http://127.0.0.1:${server.port}`
+  const close = () => {
+    server.stop(true)
+    registry.destroy()
+  }
+  open = { origin, devices, session: linked.session.id, close }
+  return open
+}
+
+type Heard = { head: Record<string, unknown>; body: string }
+
+// The page's end of the connection, as a test holds it: what the board says, in order.
+async function connect(origin: string, headers: Record<string, string> = { origin }) {
+  const href = `${origin.replace('http', 'ws')}${path_held}`
+  type Options = { headers: Record<string, string> }
+  const Socket = WebSocket as unknown as new (href: string, options: Options) => WebSocket
+  const socket = new Socket(href, { headers })
+  const heard: Heard[] = []
+  const waiting: (() => void)[] = []
+  socket.onmessage = ({ data }) => {
+    const text = String(data)
+    const at = text.indexOf('\n')
+    const head = JSON.parse(at < 0 ? text : text.slice(0, at))
+    heard.push({ head, body: at < 0 ? '' : text.slice(at + 1) })
+    waiting.splice(0).forEach((wake) => wake())
+  }
+  const closed = new Promise<number>((done) => (socket.onclose = ({ code }) => done(code)))
+  const opened = await Promise.race([
+    new Promise<boolean>((done) => (socket.onopen = () => done(true))),
+    closed.then(() => false),
+  ])
+  const next = async (ms = 2000): Promise<Heard | null> => {
+    if (heard.length === 0) {
+      await Promise.race([
+        new Promise<void>((done) => waiting.push(done)),
+        new Promise<void>((done) => setTimeout(done, ms)),
+      ])
+    }
+    return heard.shift() ?? null
+  }
+  const say = (said: object) => socket.send(JSON.stringify(said))
+  return { socket, opened, closed, next, say }
+}
+
+const place = (origin: string, board: string) =>
+  fetch(`${origin}${path_follow}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify({ kind: 'place', board, place: null, writer: 'tab_11111111aaaaaaaa' }),
+  })
+
+test('a held question is answered as its request, held until it changes, or given up', async () => {
+  const { origin, session } = await listener()
+  const page = await connect(origin)
+  expect(page.opened).toBe(true)
+
+  // Answered as the request is answered by itself.
+  const now = `/api/whiteboard/take/now?session=${session}&rev=-1&wait=1`
+  page.say({ ask: 1, path: now })
+  const first = (await page.next())!
+  expect(first.head).toEqual({ answer: 1, status: 200, type: expect.stringContaining('json') })
+  expect(JSON.parse(first.body)).toEqual(await (await fetch(origin + now)).json())
+
+  // Held while nothing changes, and answered the moment something does.
+  page.say({ ask: 2, path: path_follow })
+  const version = JSON.parse((await page.next())!.body).version as number
+  page.say({ ask: 3, path: `${path_follow}?since=${version}` })
+  expect(await page.next(150)).toBeNull()
+  expect((await place(origin, session)).ok).toBe(true)
+  const changed = (await page.next())!
+  expect(changed.head.answer).toBe(3)
+  expect(JSON.parse(changed.body).version).toBeGreaterThan(version)
+
+  // Given up: never answered, and the connection goes on.
+  const later = JSON.parse(changed.body).version as number
+  page.say({ ask: 4, path: `${path_follow}?since=${later}` })
+  page.say({ gone: 4 })
+  expect((await place(origin, session)).ok).toBe(true)
+  expect(await page.next(300)).toBeNull()
+  page.say({ ping: true })
+  expect((await page.next())!.head).toEqual({ pong: true })
+  page.socket.close()
+})
+
+test('only a page of the board, or a device paired with it, keeps a held connection', async () => {
+  const { origin, devices, session } = await listener()
+  const elsewhere = { 'x-forwarded-for': '192.168.1.30', origin }
+
+  // Another site's page in the Mac's browser, and a stranger on the network.
+  expect((await connect(origin, { origin: 'https://example.com' })).opened).toBe(false)
+  expect((await connect(origin, elsewhere)).opened).toBe(false)
+
+  // A paired device opens one; each question is judged again as it comes. Forgotten, the
+  // device is refused what it asks, as its requests would be.
+  const token = devices.pair(devices.code(Date.now()), Date.now())!
+  const cookie = `tldraw-sync-device=${token}`
+  const device = await connect(origin, { ...elsewhere, cookie })
+  expect(device.opened).toBe(true)
+  const chat = `/api/whiteboard/chat?session=${session}`
+  device.say({ ask: 1, path: chat })
+  expect((await device.next())!.head.status).toBe(200)
+  expect(devices.forget_one(devices.id_of(token))).toBe(true)
+  device.say({ ask: 2, path: chat })
+  expect((await device.next())!.head.status).toBe(403)
+  device.socket.close()
+})
+
+test('a page that says what no page of ours says is cut off', async () => {
+  const { origin, session } = await listener()
+  const path = `/api/whiteboard/take/now?session=${session}&rev=-1`
+  const { version } = await (await fetch(origin + path_follow)).json()
+  const held = `${path_follow}?since=${version}`
+  const said: object[][] = [
+    [{ ask: 1, path: '/api/status?server=1' }],
+    [{ ask: 1, path: `//example.com${path_follow}` }],
+    [{ ask: 0, path }],
+    [
+      { ask: 1, path: held },
+      { ask: 1, path: held },
+    ],
+  ]
+
+  for (const words of said) {
+    const page = await connect(origin)
+    words.forEach((one) => page.say(one))
+    expect(await page.closed).toBe(1008)
+  }
+})
+
+test('a closed connection, or a question given up, ends what the board held for it', () => {
+  const signals: AbortSignal[] = []
+  const held = new Promise<Response>(() => undefined)
+  const peer = new HeldPeer(
+    new Request('http://127.0.0.1:1/api/held', { headers: { upgrade: 'websocket' } }),
+    async (asked) => {
+      signals.push(asked.signal)
+      return held
+    },
+    (error) => {
+      throw error
+    },
+  )
+  const closes: number[] = []
+  const socket = { send: () => 0, close: (code?: number) => void closes.push(code ?? 0) }
+  const ask = (id: number) => JSON.stringify({ ask: id, path: `${path_follow}?since=1` })
+
+  peer.next(socket, ask(1))
+  peer.next(socket, ask(2))
+  peer.next(socket, JSON.stringify({ gone: 1 }))
+  expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+  peer.close()
+  expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
+  expect(peer.asked).toBe(0)
+
+  // A page holds a few at a time: one more than the bound is no page of ours.
+  const many = new HeldPeer(
+    new Request('http://127.0.0.1:1/api/held'),
+    () => held,
+    () => undefined,
+  )
+  for (let id = 1; id <= held_asks_max; id += 1) many.next(socket, ask(id))
+  expect(closes).toEqual([])
+  many.next(socket, ask(held_asks_max + 1))
+  expect(closes).toEqual([1008])
+})

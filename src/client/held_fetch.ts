@@ -1,0 +1,297 @@
+// A page's held questions (shared/held.ts) on one live connection to its board, not an http
+// connection each. A browser keeps six connections to one address over http, and a board holds
+// a read until it changes: two windows of the board on one computer held all six, and every
+// other request waited seconds behind them. A live connection is not one of the six. Each
+// question asked here is answered as `fetch` would answer it, by the same route: only the way
+// there is shared. Where the connection cannot be had (a board from before it, a guest, a page
+// whose requests go down its direct line), the question is asked as any request is.
+
+import { assert } from '../shared/assert'
+import { chat_wait_ms } from '../shared/constants'
+import {
+  held_asks_max,
+  held_heard_read,
+  held_path_valid,
+  held_said_encode,
+  path_held,
+  type HeldSaid,
+} from '../shared/held'
+import { on_return } from './reconnect_watch'
+import { road_carries } from './roads'
+
+type Fetch = (path: string, init: RequestInit) => Promise<Response>
+
+// As much of a WebSocket as is used here: a test may hold the other end.
+export type HeldWire = {
+  readonly readyState: number
+  onopen: ((event: Event) => void) | null
+  onclose: ((event: CloseEvent) => void) | null
+  onerror: ((event: Event) => void) | null
+  onmessage: ((event: MessageEvent) => void) | null
+  send(text: string): void
+  close(): void
+}
+
+export type HeldDeps = {
+  readonly href: string
+  readonly connect: (href: string) => HeldWire
+  // A question asked as any request is.
+  readonly plain: Fetch
+  readonly now_ms: () => number
+  // Calls `run` whenever the page is back in sight; returns how to stop.
+  readonly returns?: (run: () => void) => () => void
+}
+
+type Asked = {
+  readonly path: string
+  readonly init: RequestInit
+  readonly on: HeldWire
+  readonly resolve: (answer: Response | Promise<Response>) => void
+  readonly reject: (error: Error) => void
+  readonly unlisten: () => void
+}
+
+const open_state = 1
+// How long a question waits for the connection to open before it is asked plainly.
+export const held_open_ms_max = 3000
+// After a connection that could not be had, or hardly lasted, questions are asked plainly for a
+// while, longer each time: a board from before held connections refuses one, as it does a
+// guest, and is not asked again and again.
+export const held_plain_ms = 30_000
+const plain_ms_max = 10 * 60_000
+const lasted_ms_min = 5000
+// Every held question is answered within `chat_wait_ms`: a connection with one waiting that
+// says nothing for longer has died without a word, as one held while an iPad slept can.
+export const held_silent_ms_max = chat_wait_ms + 5000
+// Back in sight, the board is given this long to say the connection still stands.
+export const held_alive_ms = 3000
+
+const given_up = () => new DOMException('The question was given up.', 'AbortError')
+
+export class HeldSocket {
+  private socket: HeldWire | null = null
+  private opening: Promise<HeldWire | null> | null = null
+  private opened_ms = 0
+  private plain_until_ms = 0
+  private plain_ms = held_plain_ms
+  private asked_count = 0
+  private readonly asked = new Map<number, Asked>()
+  private silence: ReturnType<typeof setTimeout> | null = null
+
+  constructor(private readonly deps: HeldDeps) {
+    assert(/^wss?:\/\/[^/]+\/api\/held$/.test(deps.href), 'a held connection is a live one')
+    ;(deps.returns ?? on_return)(() => this.look())
+  }
+
+  // The questions waiting on the connection now.
+  get waiting(): number {
+    return this.asked.size
+  }
+
+  async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    assert(held_path_valid(path), 'only a held read goes on the held connection')
+    const reads = (init.method ?? 'GET') === 'GET' && init.body == null && init.headers == null
+    assert(reads, 'a held question is a plain read')
+
+    if (init.signal?.aborted) throw given_up()
+
+    const socket = this.asked.size < held_asks_max ? await this.ready() : null
+
+    if (init.signal?.aborted) throw given_up()
+
+    // No connection to be had, or it went meanwhile, or it holds as many as it may.
+    if (socket === null || socket !== this.socket || this.asked.size >= held_asks_max) {
+      return this.deps.plain(path, init)
+    }
+
+    return this.ask(socket, path, init)
+  }
+
+  private ask(socket: HeldWire, path: string, init: RequestInit): Promise<Response> {
+    this.asked_count += 1
+    const id = this.asked_count
+    const signal = init.signal ?? null
+    return new Promise<Response>((resolve, reject) => {
+      const gone = () => {
+        if (this.asked.get(id)?.on !== socket) return
+        this.asked.delete(id)
+        this.say(socket, { gone: id })
+        reject(given_up())
+        this.watch(false)
+      }
+      signal?.addEventListener('abort', gone, { once: true })
+      const unlisten = () => signal?.removeEventListener('abort', gone)
+      this.asked.set(id, { path, init, on: socket, resolve, reject, unlisten })
+      this.say(socket, { ask: id, path })
+      this.watch(false)
+    })
+  }
+
+  private ready(): Promise<HeldWire | null> {
+    const socket = this.socket
+
+    if (socket !== null && socket.readyState === open_state) return Promise.resolve(socket)
+
+    // Closing, and not yet closed: what it held is asked again on the next.
+    if (socket !== null) this.drop(socket)
+
+    if (this.opening !== null) return this.opening
+
+    if (this.deps.now_ms() < this.plain_until_ms) return Promise.resolve(null)
+
+    const opening = this.open().finally(() => {
+      if (this.opening === opening) this.opening = null
+    })
+    this.opening = opening
+    return opening
+  }
+
+  private open(): Promise<HeldWire | null> {
+    let socket: HeldWire
+
+    try {
+      socket = this.deps.connect(this.deps.href)
+    } catch {
+      this.plainly()
+      return Promise.resolve(null)
+    }
+
+    return new Promise((done) => {
+      const failed = () => {
+        clearTimeout(timer)
+        socket.onopen = socket.onclose = socket.onerror = null
+        this.plainly()
+        socket.close()
+        done(null)
+      }
+      const timer = setTimeout(failed, held_open_ms_max)
+      socket.onerror = socket.onclose = failed
+      socket.onopen = () => {
+        clearTimeout(timer)
+        assert(this.socket === null, 'one held connection at a time')
+        this.socket = socket
+        this.opened_ms = this.deps.now_ms()
+        this.plain_ms = held_plain_ms
+        socket.onerror = null
+        socket.onclose = () => this.closed(socket)
+        socket.onmessage = (event) => this.heard(socket, event.data)
+        done(socket)
+      }
+    })
+  }
+
+  private heard(socket: HeldWire, data: unknown): void {
+    if (socket !== this.socket) return
+
+    const heard = typeof data === 'string' ? held_heard_read(data) : null
+
+    // Not what a board says: the connection is let go, and what it held asked again.
+    if (heard === null) return this.drop(socket)
+
+    if ('pong' in heard.head) return this.watch(true)
+
+    const { answer, status, type } = heard.head
+    const one = this.asked.get(answer)
+
+    // Given up meanwhile.
+    if (one === undefined || one.on !== socket) return this.watch(true)
+
+    this.asked.delete(answer)
+    one.unlisten()
+    this.watch(true)
+    const empty = status === 204 || status === 205 || status === 304
+    const headers: Record<string, string> = type === '' ? {} : { 'content-type': type }
+    one.resolve(new Response(empty ? null : heard.body, { status, headers }))
+  }
+
+  // However the connection ended, each question it held is asked again: a read asked twice
+  // reads the same.
+  private closed(socket: HeldWire): void {
+    socket.onopen = socket.onclose = socket.onerror = socket.onmessage = null
+
+    if (this.socket === socket) {
+      this.socket = null
+      this.watch(true)
+      if (this.deps.now_ms() - this.opened_ms < lasted_ms_min) this.plainly()
+    }
+
+    for (const [id, one] of [...this.asked]) {
+      if (one.on !== socket) continue
+      this.asked.delete(id)
+      one.unlisten()
+      one.resolve(this.fetch(one.path, one.init))
+    }
+
+    assert(![...this.asked.values()].some((one) => one.on === socket), 'nothing waits on it')
+  }
+
+  private plainly(): void {
+    this.plain_until_ms = this.deps.now_ms() + this.plain_ms
+    this.plain_ms = Math.min(plain_ms_max, this.plain_ms * 2)
+  }
+
+  // Lets go of a connection now: one that has died closes only when the browser gives up on it.
+  private drop(socket: HeldWire): void {
+    socket.close()
+    this.closed(socket)
+  }
+
+  private say(socket: HeldWire, said: HeldSaid): void {
+    if (socket.readyState === open_state) socket.send(held_said_encode(said))
+  }
+
+  // A connection with a question on it is watched for silence: anything the board says begins
+  // the wait again, and with nothing waiting there is none.
+  private watch(heard: boolean): void {
+    const socket = this.socket
+    const waiting = socket !== null && [...this.asked.values()].some((one) => one.on === socket)
+
+    if (this.silence !== null && (heard || !waiting)) {
+      clearTimeout(this.silence)
+      this.silence = null
+    }
+
+    if (!waiting || this.silence !== null) return
+
+    this.silence = setTimeout(() => this.drop(socket), held_silent_ms_max)
+  }
+
+  // Back in sight: a connection held while the page was away may be dead, and is asked.
+  private look(): void {
+    const socket = this.socket
+
+    if (socket === null || socket.readyState !== open_state) return
+
+    this.say(socket, { ping: true })
+    if (this.silence !== null) clearTimeout(this.silence)
+    this.silence = setTimeout(() => this.drop(socket), held_alive_ms)
+  }
+}
+
+let held: HeldSocket | null = null
+
+// A held read, asked as `fetch` asks it, and answered as `fetch` would answer it.
+export function held_fetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const socket = held_page()
+  return socket === null ? fetch(path, init) : socket.fetch(path, init)
+}
+
+// The page's held connection: where its requests go by the browser's own connections. Those of
+// a page whose requests go down its direct line (roads.ts) are not six, and are asked there.
+function held_page(): HeldSocket | null {
+  if (typeof window === 'undefined' || typeof WebSocket !== 'function') return null
+
+  if (road_carries()) return null
+
+  const { protocol, host } = window.location
+
+  if (protocol !== 'http:' && protocol !== 'https:') return null
+
+  held ??= new HeldSocket({
+    href: `${protocol === 'https:' ? 'wss:' : 'ws:'}//${host}${path_held}`,
+    connect: (href) => new WebSocket(href),
+    plain: (path, init) => fetch(path, init),
+    now_ms: () => Date.now(),
+  })
+  return held
+}

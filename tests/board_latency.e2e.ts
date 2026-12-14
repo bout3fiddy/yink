@@ -16,9 +16,12 @@ import {
   sync_probe,
   visit_probe,
 } from './fixtures/latency_probe'
+import { held_watch, type Held } from './held_watch'
 import { strip_open } from './top_strip'
 
-test.skip(process.env.BOARD_LATENCY !== '1', 'Run the latency benchmark on demand')
+// The timings run on demand. The one check below them runs with every journey.
+const benchmark = process.env.BOARD_LATENCY === '1'
+const on_demand = 'Run the latency benchmark on demand'
 // The loopback handshake uses a test certificate, including for its worker.
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
 
@@ -137,6 +140,7 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
 
 for (const screen of ['paired', 'local', 'stage'] as const) {
   test('board latency on ' + screen, async ({ browser }) => {
+    test.skip(!benchmark, on_demand)
     await with_host((host) => measure(browser, host, screen))
   })
 }
@@ -158,8 +162,9 @@ async function status_probe() {
   }
 }
 
-for (const scenario of ['two windows', 'quick switches']) {
+for (const scenario of ['two windows', 'three windows', 'quick switches']) {
   test('presentation requests with ' + scenario, async ({ context }) => {
+    test.skip(!benchmark, on_demand)
     await with_host(async ({ boards, local }) => {
       const first = boards[0]!
       const open = async () => {
@@ -182,11 +187,12 @@ for (const scenario of ['two windows', 'quick switches']) {
       context.on('requestfailed', (request) => requests.delete(request))
       const page = await open()
       await sample(page, 'single')
-      if (scenario === 'two windows') {
-        const second = await open()
-        await sample(second, 'both')
+      if (scenario.endsWith('windows')) {
+        const others = [await open()]
+        if (scenario === 'three windows') others.push(await open())
+        await sample(others.at(-1)!, others.length === 1 ? 'both' : 'all three')
         await page.close()
-        await sample(second, 'single again')
+        await sample(others[0]!, others.length === 1 ? 'single again' : 'two again')
       } else {
         for (const name of ['page', 'history', 'book', first.name]) {
           const board = boards.find((candidate) => candidate.name === name)!
@@ -205,6 +211,7 @@ for (const scenario of ['two windows', 'quick switches']) {
 // Both contexts run on this machine. Add each document's time origin before comparing
 // the phone's pointer down to the first drawing frame on the following desktop.
 test('paired phone with following stage', async ({ browser, page }) => {
+  test.skip(!benchmark, on_demand)
   await with_host(async ({ boards, local, handshake, code }) => {
     const phone = await browser.newPage({
       viewport: { width: 390, height: 844 },
@@ -254,5 +261,36 @@ test('paired phone with following stage', async ({ browser, page }) => {
     } finally {
       await phone.close()
     }
+  })
+})
+
+// Two presentation windows of one board, as a person keeps one on each screen. Each keeps its
+// chat, where the person is, and the take being recorded as questions the board holds for up to
+// eight seconds. Held over http, they took all six of the browser's connections to the board,
+// and a plain request waited 5.5 s for one. Generous: the request takes milliseconds.
+const two_windows_status_ms_max = 2000
+
+test('two presentation windows leave other requests a connection', async ({ context }) => {
+  await with_host(async ({ boards, local }) => {
+    const first = boards[0]!
+    const held = (path: string) => /wait=1|\/api\/(follow|todos)\?since=/.test(path)
+    const windows: { page: Page; asked: Held[] }[] = []
+
+    while (windows.length < 2) {
+      const page = await context.newPage()
+      windows.push({ page, asked: held_watch(page, held) })
+      await page.goto(local + '/s/' + first.id)
+      await expect(page.locator(target(first))).toBeVisible()
+    }
+
+    // Each window's chat, follow and recording questions are with the board, waiting.
+    for (const { asked } of windows) {
+      const waiting = () => asked.filter((one) => one.text === null).length
+      await expect.poll(waiting).toBeGreaterThanOrEqual(3)
+    }
+
+    const timing = await windows[1]!.page.evaluate(status_probe)
+    expect(timing.status).toBe(200)
+    expect(timing.total_ms).toBeLessThan(two_windows_status_ms_max)
   })
 })

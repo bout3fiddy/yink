@@ -5,6 +5,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { path_todos, todos_state_valid, type TodoItem, type TodoState } from '../shared/todos'
 import { page_write } from './page_generation'
+import { held_fetch } from './held_fetch'
+import { signal_within } from './signal_within'
 
 export type TodosSnapshot = {
   readonly state: TodoState | null
@@ -38,8 +40,11 @@ async function poll_loop(token: number): Promise<void> {
     const since =
       snapshot.state !== null && !snapshot.offline ? `?since=${snapshot.state.version}` : ''
     try {
-      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(request_timeout_ms)])
-      const response = await fetch(`${path_todos}${since}`, { cache: 'no-store', signal })
+      // One controller, not `AbortSignal.any`: WebKit never ends a fetch by a joined signal, and
+      // a loop let go would leave its question held (signal_within.ts).
+      const signal = signal_within(request_timeout_ms, abort.signal)
+      const ask = since === '' ? fetch : held_fetch
+      const response = await ask(`${path_todos}${since}`, { cache: 'no-store', signal })
       if (token !== loop_token) return
       if (response.status === 404) {
         publish({ state: null, loaded: true, offline: false, closed: true })

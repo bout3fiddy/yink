@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { board_query } from '../shared/board_session'
 import { chat_poll_interval_ms, path_status } from '../shared/constants'
+import { signal_within } from './signal_within'
 
 const request_timeout_ms = 5000
 
@@ -10,13 +11,14 @@ export function use_linked(session: string): boolean {
   useEffect(() => {
     let stopped = false
     let timer = 0
+    const gone = new AbortController()
     const poll = async () => {
       try {
         if (!document.hidden) {
           const response = await fetch(`${path_status}?${board_query(session)}`, {
             redirect: 'error',
             cache: 'no-store',
-            signal: AbortSignal.timeout(request_timeout_ms),
+            signal: signal_within(request_timeout_ms, gone.signal),
           })
           const status = response.ok ? await response.json() : null
 
@@ -31,9 +33,11 @@ export function use_linked(session: string): boolean {
       if (!stopped) timer = window.setTimeout(() => void poll(), chat_poll_interval_ms)
     }
     void poll()
+    // A board left gives up its question with it.
     return () => {
       stopped = true
       window.clearTimeout(timer)
+      gone.abort()
     }
   }, [session])
   return linked
