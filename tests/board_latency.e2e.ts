@@ -1,6 +1,7 @@
 // bun run build && BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts
-// Keep timings out of the pass criteria. Only a real connection, the requested drawing
-// on screen and fully loaded page thumbnails count as a sample.
+// Only a real connection, the requested drawing on screen and fully loaded page thumbnails
+// count as a sample. Timings are observations, but for generous ceilings on the stalls fixed
+// after 9e02d83, so that none comes back unseen (tests/board_latency.md).
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -8,12 +9,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { child_stop } from './board_child'
-import { landing_probe, picker_probe, sync_probe, visit_probe } from './fixtures/latency_probe'
+import {
+  frame_gap_probe,
+  landing_probe,
+  picker_probe,
+  sync_probe,
+  visit_probe,
+} from './fixtures/latency_probe'
 import { strip_open } from './top_strip'
 
 test.skip(process.env.BOARD_LATENCY !== '1', 'Run the latency benchmark on demand')
 // The loopback handshake uses a test certificate, including for its worker.
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
+
+// A dense stage missed frames for 1.0 to 1.4 s while it drew its image, as it opened or
+// followed a phone to it, and the list of pages held a phone's frames for 0.2 to 0.25 s while
+// it drew the pictures. Each is now under 0.2 s. The time a following desktop takes to turn is
+// also held up by its open requests (talk_watch.tsx), so it is observed, not bounded, here.
+const stage_gap_ms_max = 600
+const picker_gap_ms_max = 150
+const follow_window_ms = 3_000
 
 type Board = { id: string; name: string; pages: number; labels: number }
 type Host = { boards: Board[]; local: string; handshake: string; code: string }
@@ -49,6 +64,7 @@ async function pages(page: Page, count: number) {
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
   const sample = await page.evaluate(() => window.boardLatency.picker!)
   await page.getByRole('button', { name: 'Close pages' }).tap()
+  expect(sample.gap_ms).toBeLessThan(picker_gap_ms_max)
   return sample
 }
 
@@ -67,6 +83,7 @@ async function visit(page: Page, screen: Screen, board: Board) {
   })
   expect(sample.message_ms).toBeDefined()
   if (screen === 'paired') expect(sample.live_bytes).toBeGreaterThan(0)
+  if (stage) expect(sample.after_gap_ms).toBeLessThan(stage_gap_ms_max)
   return sample
 }
 
@@ -196,13 +213,16 @@ test('paired phone with following stage', async ({ browser, page }) => {
       ignoreHTTPSErrors: true,
     })
     try {
+      await page.addInitScript(landing_probe)
       await page.goto(local + '/s/default')
       await expect(page.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible()
+      await page.evaluate(frame_gap_probe)
       await phone.addInitScript(landing_probe)
       await phone.goto(handshake + '/draw?device=' + code)
       await expect(phone.locator('html')).toHaveAttribute('data-board-line', 'open')
       await phone.evaluate(sync_probe)
       for (const board of boards) {
+        await page.evaluate(() => (window.boardLatency.frame_gap_ms = 0))
         const [seen, sample] = await Promise.all([
           page.waitForFunction(
             (selector) => {
@@ -221,11 +241,15 @@ test('paired phone with following stage', async ({ browser, page }) => {
           () => performance.timeOrigin + window.boardLatency.visit!.start,
         )
         const stage_ms = Math.round((await seen.jsonValue())! - tap)
+        // The desktop draws its image of the board a little after it turns to it.
+        await page.evaluate((ms) => new Promise((done) => setTimeout(done, ms)), follow_window_ms)
+        const stage_gap_ms = await page.evaluate(() => window.boardLatency.frame_gap_ms!)
         console.log(
           'followed',
-          JSON.stringify({ board: board.name, phone_ms: sample.ready_ms, stage_ms }),
+          JSON.stringify({ board: board.name, phone_ms: sample.ready_ms, stage_ms, stage_gap_ms }),
         )
         await seen.dispose()
+        expect(stage_gap_ms).toBeLessThan(stage_gap_ms_max)
       }
     } finally {
       await phone.close()

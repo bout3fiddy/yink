@@ -10,6 +10,7 @@ type Visit = {
   ready_ms?: number
   before_gap_ms: number
   after_gap_ms: number
+  upload_ms?: number
   live_bytes: number
   board_bytes: number
   done?: boolean
@@ -23,6 +24,7 @@ declare global {
       line_ms?: number
       visit?: Visit
       picker?: Picker
+      frame_gap_ms?: number
     }
   }
 }
@@ -114,6 +116,14 @@ export function visit_probe({
         },
         { capture: true, once: true },
       )
+      // The stage's image of the drawing, sent once it has been drawn.
+      const uploads = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as PerformanceResourceTiming[]) {
+          if (!entry.name.includes('/api/drawing.png') || !entry.name.includes(session)) continue
+          row.upload_ms ??= Math.round(entry.responseEnd - row.start)
+        }
+      })
+      if (stage) uploads.observe({ type: 'resource' })
       let previous = row.start
       function frame() {
         const now = performance.now()
@@ -137,10 +147,15 @@ export function visit_probe({
           )
             row.ready_ms = elapsed
         }
-        // A stage exports its drawing after idle. The first frame alone hides that stall.
-        if (row.ready_ms !== undefined && elapsed - row.ready_ms >= (stage ? 1500 : 500))
+        // A stage draws its image once the page is quiet. The first frame alone hides that
+        // stall, so a stage is watched until the image is sent, or long enough to see that
+        // none is due: a board whose image is current sends none.
+        const after_ms = row.ready_ms === undefined ? 0 : elapsed - row.ready_ms
+        const sent = row.upload_ms !== undefined || after_ms >= 4000
+        if (row.ready_ms !== undefined && after_ms >= (stage ? 1500 : 500) && (!stage || sent)) {
           row.done = true
-        else requestAnimationFrame(frame)
+          uploads.disconnect()
+        } else requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
     },
@@ -174,4 +189,19 @@ export function picker_probe(count: number) {
     },
     { capture: true, once: true },
   )
+}
+
+// The longest gap between frames since it was last set to zero, for a screen that follows
+// another: a stall there holds the board it is turning to.
+export function frame_gap_probe() {
+  const state = window.boardLatency
+  state.frame_gap_ms = 0
+  let previous = performance.now()
+  function frame() {
+    const now = performance.now()
+    state.frame_gap_ms = Math.max(state.frame_gap_ms ?? 0, Math.round(now - previous))
+    previous = now
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
 }

@@ -8,8 +8,9 @@ BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts
 
 Add `--project=chromium -g 'two windows' --repeat-each=3` to repeat just one case.
 Each test owns a temporary host. Use one worker and the production build. The tests
-check the requested content and connection. Timings are observations, with no speed
-threshold in CI.
+check the requested content and connection. Timings are observations, except for
+generous ceilings on the three stalls fixed below, so that none comes back unseen.
+The suite runs on demand, not in CI.
 
 ## What the numbers cover
 
@@ -23,12 +24,16 @@ threshold in CI.
   its first incoming message. `ready_ms` ends on the first frame with the expected
   page's text in view, a mounted editor control and the preview gone.
 - `before_gap_ms` and `after_gap_ms` are the longest gaps between animation frames.
-  The probe stays for 1.5 s after presentation opens and 0.5 s on the phone.
-  `live_bytes` and `board_bytes` count incoming data channel payloads during that
-  interval, including background traffic and excluding transport overhead.
+  The probe stays for 0.5 s on the phone. On the desktop it stays for 1.5 s and until
+  the presentation has sent its image of the drawing (`upload_ms`, from the tap), or
+  4 s when none is due, so an image drawn later still counts. `live_bytes` and
+  `board_bytes` count incoming data channel payloads during that interval, including
+  background traffic and excluding transport overhead.
 - The Follow case opens both screens at once. It uses their shared machine clock
   to time the phone tap to the drawing on each screen. The desktop can show
-  the page before the paired phone finishes receiving it.
+  the page before the paired phone finishes receiving it. `stage_gap_ms` is the
+  desktop's longest gap between frames from the tap until 3 s after it shows the
+  board, which takes in the image it draws of that board.
 - The Pages test times the list, the first loaded thumbnail and all ten loaded
   thumbnails from the tap. The last number includes work while the menu is usable.
 - The presentation tests send one uncached status request after the watches settle.
@@ -113,3 +118,69 @@ all ten in 5498 ms. Reopening with cached images took 5 ms. Prioritize visible
 thumbnails and stop unnecessary exports when the list closes.
 
 The trial changes isolate costs. Only the tests and measurements are included here.
+
+## Rendering fixes on perf/render
+
+The same Mac, before (3895661, whose app is 9e02d83's) and after, on the production
+build, with the probes above. Times are in milliseconds; two runs are given where
+they were repeated.
+
+What changed:
+
+- The stage draws its image of the drawing once nobody has touched the Mac, no
+  stroke has arrived and the board has been open for 1 s (`src/client/page_quiet.ts`),
+  and at most 1.5 s after the drawing rests, so a fetch waiting up to 3 s still finds
+  it. The uploader reads the drawing only after that wait, so strokes heard during it
+  are in the same image and its hash.
+- The build has tldraw read computed styles as plain strings rather than through the
+  typed object model (`vite.config.ts`). Style reads took a quarter of the time in
+  Chromium and half in WebKit. The image was identical to the pixel in Chromium and
+  within run-to-run noise in WebKit, on a page with rich text, lists, task lists, geo
+  shapes, notes, a frame, a line and a labelled arrow.
+- The export reads those styles in turns of about 8 ms, with turns of its own around
+  fetching the resources they name.
+- On a shown stage a worker makes the PNG (`src/client/canvas_blob_worker.ts`).
+  WebKit made it on the main thread, 0.4 s for the dense image.
+- The list of pages draws the thumbnails in view first, then the rest in the list's
+  order, one at a time with a turn between, and stops when the list closes.
+
+| Desktop, first visit, `after_gap_ms` | Chromium before | after | WebKit before | after |
+| --- | ---: | ---: | ---: | ---: |
+| 720 labels | 1073, 1061 | 104 | 1313, 1344 | 182 |
+| 120 labels, four boards | 186 to 192 | 26 to 28 | 218 to 240 | 31 to 36 |
+| A few shapes | 29 | 25 | 45 | 26 |
+
+The dense image now arrives 2.0 s after the tap in Chromium (1.8 before) and 2.6 s
+in WebKit (2.5). On the small board WebKit's arrives at 1.4 s rather than 0.7 s.
+
+| Following a phone, desktop `stage_gap_ms` | Chromium before | after | WebKit before | after |
+| --- | ---: | ---: | ---: | ---: |
+| 720 labels | 1203, 1069 | 154, 155 | 1361, 1388 | 180, 198 |
+| The other five boards | 27 to 217 | 26 to 63 | 39 to 334 | 19 to 95 |
+
+The desktop shows the board in about the same time as before (dense: 198 to 207
+before, 210 to 216 after in Chromium; 409 to 419 and 380 to 414 in WebKit). A
+second or more to show the fifth board still comes and goes between runs: once in
+three after the change in Chromium, at 1602. The open requests above hold it up too.
+
+| Pages, ten on the phone, first open | Chromium before | after | WebKit before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Longest frame gap | 200 | 52 | 251 | 41 |
+| First thumbnail | 291 | 206 | 610 | 544 |
+| All ten | 2629 | 1722 | 5531 | 4595 |
+
+The test now fails a desktop gap of 600 or more, on a first visit or following a
+phone, and a gap of 150 or more while the list of pages opens.
+
+Still on the main thread, none of them yet worth a change:
+
+- The export's last step, font faces, embedded styles and the SVG text, is one task:
+  100 to 170 ms on the dense board, the rest of its gap above.
+- A dense board's first canvas render, about 165 ms for 720 labels, in tldraw's
+  layout and text measurement.
+- The phone's longest task opening the ten-page board in Chromium was 88 ms, the same
+  render.
+  Merging the first sync was 13 ms.
+- Building tldraw's schema, about 60 ms once at start.
+- The 120-label one-page board's image reaches the server 3.2 s after the tap, before
+  and after. Not looked into.

@@ -3,11 +3,14 @@
 
 import { react, type Atom, type Editor, type TLEventInfo, type TLPageId } from 'tldraw'
 import {
+  fetch_wait_ms_max,
   image_edge_pixels_max,
   image_padding_px,
   image_scale_max,
   path_drawing_png,
+  render_delay_ms,
 } from '../shared/constants'
+import { assert } from '../shared/assert'
 import { blocks_reach } from './block_reach'
 import { page_write } from './page_generation'
 import { board_query } from '../shared/board_session'
@@ -22,6 +25,7 @@ import {
   zoom_fitting,
   type Box,
 } from './stage_follow'
+import { page_quiet_start } from './page_quiet'
 import { preview_cache } from './stage_preview_cache'
 import { render_start } from './stage_render'
 import type { NativeViewChoice } from './native_view_choice'
@@ -36,6 +40,19 @@ const fit_zoom_max = 2
 // twentieth, which would crop such a board, so the stage's own floor is ten times lower.
 const fit_zoom_min = 0.005
 const zoom_steps = [fit_zoom_min, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8]
+
+// The image is drawn once nobody has been at the Mac, nor drawn on the board, and the board has
+// been open, this long: drawing a full board holds the page for frames at a time, which would be
+// seen as a board opens or follows a phone to another, as someone pans, or as strokes come in.
+const image_quiet_ms = 1000
+
+// Someone who keeps panning holds it back no longer than this, so a fetch waiting on the image
+// (`fetch_wait_ms_max`) still finds it. The drawing then takes turns with the page.
+const image_quiet_wait_ms_max = 1500
+assert(
+  render_delay_ms + image_quiet_wait_ms_max < fetch_wait_ms_max,
+  'an image held back for quiet is still drawn while a fetch waits for it',
+)
 
 export function stage_mount(
   editor: Editor,
@@ -293,9 +310,11 @@ function upload_start(
   views: NativeViewChoice,
   image_hash?: string,
 ): () => void {
+  const quiet = page_quiet_start(image_quiet_ms, image_quiet_wait_ms_max)
   const uploader = drawing_uploader_create(
     {
       time: time_real,
+      quiet: quiet.wait,
       records: () => {
         const types = editor.store.scopedTypes.document
         return editor.store.allRecords().filter((record) => types.has(record.typeName))
@@ -324,7 +343,14 @@ function upload_start(
     image_hash,
   )
 
-  const listen_stop = editor.store.listen(() => uploader.change_notify(), { scope: 'document' })
+  // A stroke from another screen is drawn here as it comes, so it counts as a touch.
+  const listen_stop = editor.store.listen(
+    () => {
+      quiet.touch()
+      uploader.change_notify()
+    },
+    { scope: 'document' },
+  )
 
   // Let the fitted canvas paint before starting the first export's rest interval. On a dense
   // page layout can otherwise consume the entire interval before the first user input.
@@ -335,6 +361,7 @@ function upload_start(
     cancelAnimationFrame(frame)
     listen_stop()
     uploader.stop()
+    quiet.stop()
   }
 }
 

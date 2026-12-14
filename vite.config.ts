@@ -32,9 +32,57 @@ const COLLABORATIVE_MODE_FPS = 60;`
 const patterns_by_range = 'return last(steps) / steps[0];'
 const patterns_by_zoom_in = 'return last(steps);'
 
-// Replaces one passage of one pinned library file. The build fails if the file is not seen,
-// or no longer reads as expected.
-function source_changed(name: string, file: string, from: string, to: string): Plugin {
+// The pinned export copies the computed style of every element of each label into its picture.
+// It reads them through the typed object model, which makes an object for each of several
+// hundred properties: a page of 720 labels held the stage's main thread for a second, most of
+// it there. The plain strings the same library reads where that model is missing come in a
+// quarter of the time in Chromium and half in WebKit, and the picture is the same to the
+// pixel. Defaults are read the same way, as each value is compared with its default.
+const styles_typed = `function styleFromElement(element, { defaultStyles, parentStyles }) {
+  if (element.computedStyleMap) {
+    return styleFromComputedStyleMap(element.computedStyleMap(), { defaultStyles, parentStyles });
+  }
+  return styleFromComputedStyle(getComputedStyle(element), { defaultStyles, parentStyles });`
+const styles_plain = `function styleFromElement(element, { defaultStyles, parentStyles }) {
+  return styleFromComputedStyle(getComputedStyle(element), { defaultStyles, parentStyles });`
+const defaults_typed =
+  'existing = element.computedStyleMap ? ' +
+  'styleFromComputedStyleMap(element.computedStyleMap(), defaultStyleReadOptions) : ' +
+  'styleFromComputedStyle(getComputedStyle(element), defaultStyleReadOptions);'
+const defaults_plain =
+  'existing = styleFromComputedStyle(getComputedStyle(element), defaultStyleReadOptions);'
+
+// Every key of a style object is also every method and spelling of each property. Its list
+// holds just the properties.
+const style_keys = `  for (const property in style) {`
+const style_listed = `  for (let index = 0; index < style.length; index++) {
+    const property = style.item(index);`
+
+// It also reads every label in one task, and goes straight on to fetch what their styles name,
+// with no turn for the page between. Reading now gives the page its turn about every 8 ms, and
+// fetching has a turn of its own, so a picture drawn while the board is in use holds a frame, a
+// stroke or a tap only briefly.
+const reads_at_once = `    for (const el of foreignObjectChildren) {
+      styleEmbedder.readRootElementStyles(el);
+    }
+    await styleEmbedder.fetchResources();`
+const reads_taking_turns = `    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    let turned_ms = performance.now();
+    for (const el of foreignObjectChildren) {
+      styleEmbedder.readRootElementStyles(el);
+      if (performance.now() - turned_ms < 8) continue;
+      await turn();
+      turned_ms = performance.now();
+    }
+    await turn();
+    await styleEmbedder.fetchResources();
+    await turn();`
+
+type Passage = readonly [from: string, to: string]
+
+// Replaces passages of one pinned library file. The build fails if the file is not seen, or
+// no longer reads as expected.
+function source_changed(name: string, file: string, ...passages: Passage[]): Plugin {
   let applied = false
   return {
     name,
@@ -42,10 +90,15 @@ function source_changed(name: string, file: string, from: string, to: string): P
     transform(code, id) {
       if (!id.includes(file)) return null
 
-      if (code.split(from).length !== 2) this.error(`${name}: ${file} no longer reads as expected.`)
+      for (const [from, to] of passages) {
+        if (code.split(from).length !== 2)
+          this.error(`${name}: ${file} no longer reads as expected.`)
+
+        code = code.replace(from, () => to)
+      }
 
       applied = true
-      return { code: code.replace(from, to), map: null }
+      return { code, map: null }
     },
     buildEnd() {
       if (!applied) this.error(`${name}: ${file} was not seen.`)
@@ -56,12 +109,24 @@ function source_changed(name: string, file: string, from: string, to: string): P
 const tiptap_file = '/@tiptap/core/dist/index.js'
 const sync_file = '/@tldraw/sync-core/dist-esm/lib/TLSyncClient.mjs'
 const patterns_file = '/tldraw/dist-esm/lib/shapes/shared/defaultStyleDefs.mjs'
+const embedder_file = '/@tldraw/editor/dist-esm/lib/exports/StyleEmbedder.mjs'
+const export_file = '/@tldraw/editor/dist-esm/lib/exports/exportToSvg.mjs'
 const rich_text_schema_kept = () =>
-  source_changed('rich-text-schema-kept', tiptap_file, schema_built_each_time, schema_kept)
+  source_changed('rich-text-schema-kept', tiptap_file, [schema_built_each_time, schema_kept])
 const sync_at_screen_pace = () =>
-  source_changed('sync-at-screen-pace', sync_file, sync_paced, sync_prompt)
+  source_changed('sync-at-screen-pace', sync_file, [sync_paced, sync_prompt])
 const patterns_drawn = () =>
-  source_changed('patterns-drawn', patterns_file, patterns_by_range, patterns_by_zoom_in)
+  source_changed('patterns-drawn', patterns_file, [patterns_by_range, patterns_by_zoom_in])
+const styles_read_plain = () =>
+  source_changed(
+    'styles-read-plain',
+    embedder_file,
+    [styles_typed, styles_plain],
+    [defaults_typed, defaults_plain],
+    [style_keys, style_listed],
+  )
+const styles_read_in_turns = () =>
+  source_changed('styles-read-in-turns', export_file, [reads_at_once, reads_taking_turns])
 
 // Text is most of the app, and the iPad fetches it over the tailnet the first time it opens a
 // build. Each script, stylesheet and page is written again beside itself, compressed as small
@@ -112,6 +177,8 @@ export default defineConfig({
     rich_text_schema_kept(),
     sync_at_screen_pace(),
     patterns_drawn(),
+    styles_read_plain(),
+    styles_read_in_turns(),
     precompressed(),
   ],
   build: {

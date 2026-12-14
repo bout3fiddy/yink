@@ -42,7 +42,7 @@ import {
 import { page_name_clean, page_name_length_max, pages_max } from '../shared/page_name'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_pages, icon_plus_page, icon_rename_small } from './icons'
-import { PageThumbs, type Shots } from './page_thumbs'
+import { PageThumbs } from './page_thumbs'
 import { use_second } from './press_hold'
 import { camera_fit } from './surface_fit'
 import { TitleSlotContext } from './title_slot'
@@ -199,10 +199,10 @@ type OpenProps = {
 function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenProps) {
   const whole = use_media(narrow_query)
   const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
-  const shots = use_shots(editor, listed.length)
   const first = useRef<HTMLButtonElement>(null)
   const now_ms = useMemo(() => Date.now(), [])
   const newest_first = [...listed].reverse()
+  const { shots, items } = use_shots(editor, newest_first)
 
   const { days, days_shown } = days_said(newest_first, now_ms, whole)
   const full = listed.length >= pages_max
@@ -237,14 +237,14 @@ function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenPr
       <div className="pages__box" id={id} role="dialog" aria-modal="true" aria-label="Pages">
         <PagesHead whole={whole} title={title} count={count} first={first} close={close} />
         <div className="pages__scroll">
-          <ul className="pages__items" role="list">
+          <ul ref={items} className="pages__items" role="list">
             {editable && (
               <li>
                 <PageNew full={full} turn={turn} />
               </li>
             )}
             {newest_first.map((page, n) => (
-              <li key={page.id}>
+              <li key={page.id} data-page={page.id}>
                 <PageItem
                   page={page}
                   day={days[n]!}
@@ -530,14 +530,36 @@ function PageNaming({ page, done, cancel }: NamingProps) {
   )
 }
 
-// The pictures of the pages, drawn while the list is open and kept while the board is.
-function use_shots(editor: Editor, count: number): Shots {
+// The pictures of the pages, drawn while the list is open and kept while the board is: those in
+// view first, then the rest in the list's order.
+function use_shots(editor: Editor, listed: readonly PageListed[]) {
+  const items = useRef<HTMLUListElement>(null)
   const thumbs = useMemo(() => thumbs_for(editor), [editor])
   const shots = useValue('page shots', () => thumbs.shots.get(), [thumbs])
+  const order = listed.map((page) => page.id)
+  const order_key = order.join(' ')
   useEffect(() => {
-    void thumbs.refresh()
-  }, [thumbs, count])
-  return shots
+    const close = thumbs.open(order)
+    const seen = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const page = (target as HTMLElement).dataset.page
+
+        if (page !== undefined) thumbs.view(page, isIntersecting)
+      }
+    })
+
+    for (const item of items.current?.querySelectorAll<HTMLElement>('[data-page]') ?? []) {
+      seen.observe(item)
+    }
+
+    return () => {
+      seen.disconnect()
+      close()
+    }
+    // The order is read again only when it changes, not as each render makes a new list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thumbs, order_key])
+  return { shots, items }
 }
 
 // One drawer of pictures per canvas, for as long as the canvas lasts.
