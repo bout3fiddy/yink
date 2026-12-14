@@ -16,6 +16,8 @@ import {
   reply_size_bytes_max,
 } from '../shared/whiteboard'
 
+type Ack = Extract<HostAction, { kind: 'ack' }>
+
 export type HostAction =
   | { kind: 'write'; line: string }
   | {
@@ -27,6 +29,14 @@ export type HostAction =
     }
   | { kind: 'named'; name: string }
   | { kind: 'ask'; key: string; tool: string; input: Record<string, unknown> }
+
+  // Words of the agent's own to be said on the board: the answer to a message of the host's,
+  // which has no request there to be answered under.
+  | { kind: 'say'; text: string }
+
+  // The agent's program never echoed the message that named it: it does not speak as the host
+  // expects, so no request could be told apart from another, and none would ever be answered.
+  | { kind: 'unechoed' }
 
 // A request as the listener prints it: only what the host reads of it.
 export type HostRequest = {
@@ -180,12 +190,20 @@ export class HostCore {
   // Who sent each request in hand. One from someone else waits in held, in order, until the
   // turn ends: it is not the sender's next message, and its answer is not theirs.
   private readonly from = new Map<string, string>()
+
+  // The name of the agent that asked each request in hand that another agent asked.
+  private readonly asked_by = new Map<string, string>()
   private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
   private readonly said = new Map<string, string>()
 
   private naming = false
+  private naming_echoed = false
   private interrupting = false
+
+  // The host's own messages in hand, by the id the host gave each: none is a request of the
+  // board's, so the board is told nothing of them but their answers.
+  private readonly owned = new Set<string>()
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
 
   // What the agent is told of the board with a request, after its words: the board's brief with
@@ -243,35 +261,55 @@ export class HostCore {
     return name
   }
 
+  // A message of the host's own, such as a drawing the drawer gave back: it goes on with the
+  // person's work, so it is the person's, and a message of theirs steers it as any other. It is
+  // not on the board, so the board is told only its answer, said in the agent's name.
+  own(text: string): HostAction[] {
+    assert(text.trim() !== '', 'the host says something')
+    const id = `host-${this.uuid()}`
+    this.owned.add(id)
+    return this.request({ id, state: 'own', text })
+  }
+
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
-    const known = this.holding().includes(request.id)
+    const known = this.held_all().includes(request.id)
 
     if (known || this.stopped.has(request.id)) return []
 
-    const actions: HostAction[] = []
+    const actions: Ack[] = []
 
     if (request.state === 'queued') actions.push({ kind: 'ack', id: request.id, state: 'received' })
 
-    const [first] = this.in_hand()
+    const [first] = this.hand()
 
     if (first !== undefined && this.from.get(first) !== sender_of(request)) {
       this.held.push(request)
-      return actions
+      const agent = this.asked_by.get(first)
+
+      // The person's message held while the agent answers another agent says so, so a chat
+      // that seems still has its reason.
+      if (agent === undefined || request.asked_by !== undefined) return actions
+
+      return actions.map((action) => ({ ...action, message: `Answering ${agent} first.` }))
     }
 
-    return [...actions, this.handed(request)]
+    return this.outward([...actions, this.handed(request)])
   }
 
   private handed(request: HostRequest): HostAction {
     const sender = sender_of(request)
     assert(
-      this.in_hand().every((id) => this.from.get(id) === sender),
+      this.hand().every((id) => this.from.get(id) === sender),
       'the requests in hand are from one sender',
     )
     const uuid = this.uuid()
     this.sent.set(uuid, request.id)
     this.from.set(request.id, sender)
+    if (request.asked_by !== undefined) this.asked_by.set(request.id, request.asked_by)
+
+    if (this.owned.has(request.id)) return { kind: 'write', line: user_line(uuid, request.text!) }
+
     const told = this.context(request)
     const words = request_words(request, this.person())
     const text = told === null ? words : `${words}\n\n${told}`
@@ -283,15 +321,16 @@ export class HostCore {
     const type = message.type
 
     if (type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
-      return this.taken(message.uuid)
+      if (this.naming && message.uuid === naming_uuid) this.naming_echoed = true
+
+      return this.outward(this.taken(message.uuid))
     }
 
-    if (type === 'assistant') return this.stepped(message)
+    if (type === 'assistant') return this.outward(this.stepped(message))
 
-    if (type === 'said') return this.spoke(message)
+    if (type === 'said') return this.outward(this.spoke(message))
 
-
-    if (type === 'result') return this.ended(message)
+    if (type === 'result') return this.outward(this.ended(message))
 
     if (type === 'control_request') return this.asked(message)
 
@@ -309,7 +348,7 @@ export class HostCore {
 
     const waiting = [...this.sent.values()].includes(id)
 
-    if (!waiting && !this.turn.includes(id)) return []
+    if (this.owned.has(id) || (!waiting && !this.turn.includes(id))) return []
 
     this.stopped.add(id)
 
@@ -336,14 +375,37 @@ export class HostCore {
     return [{ kind: 'write', line }]
   }
 
-  // Every request the host holds: those handed to Claude, then those waiting their turn.
+  // Every request of the board's the host holds: those handed to Claude, then those waiting.
   holding(): readonly string[] {
-    return [...this.in_hand(), ...this.held.map((request) => request.id)]
+    return this.held_all().filter((id) => !this.owned.has(id))
   }
 
-  // The requests handed to Claude: those not yet taken, then the turn's; the last is in front.
+  // The requests of the board's handed to Claude: those not yet taken, then the turn's; the
+  // last is in front.
   in_hand(): readonly string[] {
+    return this.hand().filter((id) => !this.owned.has(id))
+  }
+
+  private held_all(): readonly string[] {
+    return [...this.hand(), ...this.held.map((request) => request.id)]
+  }
+
+  private hand(): readonly string[] {
     return [...this.sent.values(), ...this.turn]
+  }
+
+  // What the board is told of the host's own messages: nothing but an answer, which is said.
+  private outward(actions: HostAction[]): HostAction[] {
+    return actions.flatMap((action): HostAction[] => {
+      if (action.kind !== 'ack' || !this.owned.has(action.id)) return [action]
+
+      if (action.state !== 'updated' && action.state !== 'failed') return []
+
+      this.owned.delete(action.id)
+      const said = action.message
+      const passed = [carried_message, stopped_along_message]
+      return said === undefined || passed.includes(said) ? [] : [{ kind: 'say', text: said }]
+    })
   }
 
   // Whether Claude has work in hand, so a new message would wait for a step to end.
@@ -412,7 +474,8 @@ export class HostCore {
 
     if (this.naming) {
       this.naming = false
-      return [{ kind: 'named', name: name_from(words) ?? '' }]
+      const named: HostAction = { kind: 'named', name: name_from(words) ?? '' }
+      return this.naming_echoed ? [named] : [{ kind: 'unechoed' }, named]
     }
 
     const turn = this.turn
@@ -425,6 +488,7 @@ export class HostCore {
       this.said.delete(id)
       this.stopped.delete(id)
       this.from.delete(id)
+      this.asked_by.delete(id)
     }
 
     return [...this.answered(open, interrupted, message, words), ...this.released()]
@@ -449,20 +513,25 @@ export class HostCore {
 
     const failed = message.is_error === true || message.subtype !== 'success'
     const answer = answer_text(words, failed)
-    const last = open.at(-1)!
+
+    // The answer goes under the newest request of the board's, and is said only when the turn
+    // was the host's alone.
+    const last = open.filter((id) => !this.owned.has(id)).at(-1) ?? open.at(-1)!
     return [
       ...open
-        .slice(0, -1)
+        .filter((id) => id !== last)
         .map((id): HostAction => ({ kind: 'ack', id, state: 'updated', message: carried_message })),
       { kind: 'ack', id: last, state: failed ? 'failed' : 'updated', message: answer },
     ]
   }
 
-  // Once Claude has nothing in hand, the next sender's held requests are handed to it together.
+  // Once Claude has nothing in hand, the next sender's held requests are handed to it together:
+  // the person's first, however long another agent has waited, then the agents' in turn.
   private released(): HostAction[] {
     if (this.busy() || this.held.length === 0) return []
 
-    const next = sender_of(this.held[0]!)
+    const person = this.held.find((request) => sender_of(request) === '')
+    const next = sender_of(person ?? this.held[0]!)
     const theirs = this.held.filter((request) => sender_of(request) === next)
     const rest = this.held.filter((request) => sender_of(request) !== next)
     this.held.splice(0, this.held.length, ...rest)

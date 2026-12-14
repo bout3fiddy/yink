@@ -80,6 +80,7 @@ test('the agent names itself before it joins, and a name that cannot be shown is
   const said = JSON.parse((write as { line: string }).line).message.content[0].text
   expect(said).toContain('"Mechanics"')
   expect(said).toContain('Already on it: Pip, Moss.')
+  core.claude(replay(JSON.parse((write as { line: string }).line).uuid))
   expect(core.claude(result('**Fennel**'))).toEqual([{ kind: 'named', name: 'Fennel' }])
   expect(name_from('wren.')).toBe('Wren')
   expect(name_from('Claude')).toBeNull()
@@ -168,6 +169,81 @@ test('another agent asking mid-turn waits for its own turn; the person keeps the
   expect(core.stop(id(5))).toEqual([])
   expect(written(core.claude(result('Done A.')))).toEqual([])
   expect(core.busy()).toBe(false)
+})
+
+test('the person waits on an agent’s question only for its turn, says why, and goes first', () => {
+  const { core, written } = host()
+  const thistle = { asked_by: 'Thistle', asked_from: 'f53bef65e9000013' }
+  const [asked] = written(core.request({ id: id(1), state: 'queued', text: 'Split?', ...thistle }))
+  core.claude(replay(asked.uuid))
+
+  // Another agent's question waits for the turn saying nothing; the person's says whose.
+  const sorrel = { asked_by: 'Sorrel' }
+  expect(core.request({ id: id(2), state: 'queued', text: 'Ready?', ...sorrel })).toEqual([
+    { kind: 'ack', id: id(2), state: 'received' },
+  ])
+  expect(core.request({ id: id(3), state: 'queued', text: 'Hello?' })).toEqual([
+    { kind: 'ack', id: id(3), state: 'received', message: 'Answering Thistle first.' },
+  ])
+
+  // At the turn's end the person's message is handed over before Sorrel's, which came first.
+  const [next] = written(core.claude(result('Yes, split it.')))
+  expect(next.message.content[0].text).toContain('Hello?')
+  expect(core.claude(replay(next.uuid))).toEqual([{ kind: 'ack', id: id(3), state: 'working' }])
+  const [last] = written(core.claude(result('Hi.')))
+  expect(last.message.content[0].text).toContain('Ready?')
+})
+
+test('a drawing given back is the person’s work, in a turn of its own, its answer said', () => {
+  const { core, written } = host()
+  const back = 'Your drawer gave back the drawing. Draw it yourself now.'
+  const [own] = written(core.own(back))
+  expect(own.message.content[0].text).toBe(back)
+  expect(core.busy()).toBe(true)
+  expect(core.holding()).toEqual([])
+  expect(core.in_hand()).toEqual([])
+
+  // Taken, worked in steps and answered: nothing goes to the board but the words, said.
+  expect(core.claude(replay(own.uuid))).toEqual([])
+  const step = tool('Bash', { command: 'yink whiteboard-edit', description: 'Draw' })
+  expect(core.claude(step)).toEqual([])
+  expect(core.claude(result('Drawn myself, beside the plan.'))).toEqual([
+    { kind: 'say', text: 'Drawn myself, beside the plan.' },
+  ])
+  expect(core.busy()).toBe(false)
+
+  // The person's message steers it, and the answer goes under theirs alone.
+  const [again] = written(core.own(back))
+  core.claude(replay(again.uuid))
+  const [steer] = written(core.request({ id: id(1), state: 'queued', text: 'Make it blue' }))
+  core.claude(replay(steer.uuid))
+  expect(core.claude(result('Drawn, in blue.'))).toEqual([
+    { kind: 'ack', id: id(1), state: 'updated', message: 'Drawn, in blue.' },
+  ])
+
+  // While another agent's question is in hand it waits, and goes before another agent's.
+  const thistle = { asked_by: 'Thistle' }
+  const [asked] = written(core.request({ id: id(2), state: 'queued', text: 'Split?', ...thistle }))
+  core.claude(replay(asked.uuid))
+  expect(core.own(back)).toEqual([])
+  core.request({ id: id(3), state: 'queued', text: 'And?', asked_by: 'Sorrel' })
+  const [next] = written(core.claude(result('Yes.')))
+  expect(next.message.content[0].text).toBe(back)
+})
+
+test('a program that never echoes the message that names it is found before any request', () => {
+  const echoing = new HostCore(() => id(1))
+  const [named] = echoing.begin([], 'Mechanics')
+  const line = JSON.parse((named as { line: string }).line)
+  echoing.claude(replay(line.uuid))
+  expect(echoing.claude(result('Fennel'))).toEqual([{ kind: 'named', name: 'Fennel' }])
+
+  const deaf = new HostCore(() => id(1))
+  deaf.begin([], 'Mechanics')
+  expect(deaf.claude(result('Fennel'))).toEqual([
+    { kind: 'unechoed' },
+    { kind: 'named', name: 'Fennel' },
+  ])
 })
 
 test('Stop interrupts the turn once; the stopped request is not answered, the rest say why', () => {

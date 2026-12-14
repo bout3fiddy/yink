@@ -865,6 +865,7 @@ export class BoardEvents {
     id: string,
     request: EventRequest,
     held: number = this.held_hops(asked.by.id),
+    waited_on = false,
   ) {
     assert(asked.board !== undefined || asked.by.id !== asked.to.id, 'an agent asks another')
     assert(request.include_sketch === false && !!request.text, 'an agent asks in words alone')
@@ -884,6 +885,9 @@ export class BoardEvents {
     const hops = 1 + held
 
     if (hops > asked_hops_max) return 'too_deep'
+
+    // The agent asked waits on this one (ask_waits.ts): checked after a retry, which stands.
+    if (waited_on) return 'waiting_on_you'
 
     const event = this.queue('sketch_notify', hash, now_ms, id, request, null, { ...asked, hops })
     assert(typeof event === 'string' || event.asked?.hops === hops, 'the request keeps its hops')

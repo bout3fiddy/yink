@@ -1,0 +1,66 @@
+// Two agents never wait on each other's questions: an agent that holds a question, ask by ask,
+// from a busy agent cannot ask that agent back. Method: the pure walk over what each holds.
+
+import { expect, test } from 'bun:test'
+import type { BoardMember } from '../shared/board_member'
+import type { Asked } from '../shared/whiteboard'
+import { ask_waits_on_asker, type AgentPlace } from './ask_waits'
+
+const one = '0000000000000001'
+const two = '0000000000000002'
+const member = (id: string): BoardMember => ({ id: `m-${id.repeat(16)}-1`, label: id })
+const [a, b, c] = [member('a'), member('b'), member('c')]
+const at = (board: string, who: BoardMember): AgentPlace => ({ board, member: who.id })
+const person = {}
+const from = (by: BoardMember, to: BoardMember, board?: string): { asked: Asked } => ({
+  asked: { by, to, hops: 1, ...(board !== undefined && { board }) },
+})
+
+// What each agent holds, by board and member.
+function holding(held: [AgentPlace, { asked?: Asked }[]][]) {
+  return (place: AgentPlace) =>
+    held.find(([one]) => one.board === place.board && one.member === place.member)?.[1] ?? []
+}
+
+test('an agent asked by a busy one cannot ask it back, and can once it is free', () => {
+  // A works on the person's request and asked B, which holds the question.
+  const busy = holding([
+    [at(one, a), [person]],
+    [at(one, b), [from(a, b)]],
+  ])
+  expect(ask_waits_on_asker(at(one, b), at(one, a), busy)).toBe(true)
+
+  // A asked and ended its turn: it is free, and hears B's question at once.
+  const free = holding([[at(one, b), [from(a, b)]]])
+  expect(ask_waits_on_asker(at(one, b), at(one, a), free)).toBe(false)
+
+  // A holds nothing of B's: B may ask A, busy or not; and A may always ask B.
+  const unrelated = holding([
+    [at(one, a), [person]],
+    [at(one, b), [person]],
+  ])
+  expect(ask_waits_on_asker(at(one, b), at(one, a), unrelated)).toBe(false)
+  expect(ask_waits_on_asker(at(one, a), at(one, b), busy)).toBe(false)
+})
+
+test('a longer ring and one across boards are found too', () => {
+  // A asked B, B asked C: C cannot ask A, nor B; A may ask C, which waits on nobody it holds.
+  const ring = holding([
+    [at(one, a), [person]],
+    [at(one, b), [from(a, b)]],
+    [at(one, c), [from(b, c)]],
+  ])
+  expect(ask_waits_on_asker(at(one, c), at(one, a), ring)).toBe(true)
+  expect(ask_waits_on_asker(at(one, c), at(one, b), ring)).toBe(true)
+  expect(ask_waits_on_asker(at(one, a), at(one, c), ring)).toBe(false)
+
+  // A of board one asked B of board two: the request on two names one as the asker's board.
+  const across = holding([
+    [at(one, a), [person]],
+    [at(two, b), [from(a, b, one)]],
+  ])
+  expect(ask_waits_on_asker(at(two, b), at(one, a), across)).toBe(true)
+
+  // The same member id on another board is another agent.
+  expect(ask_waits_on_asker(at(two, b), at(two, a), across)).toBe(false)
+})

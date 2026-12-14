@@ -96,7 +96,6 @@ import {
   type HostRequest,
   type ListenerGone,
   relisten_after,
-  user_line,
 } from './agent_host_core'
 import { DrawerCore, lane_pick, type DrawerAction } from './drawer_core'
 import {
@@ -427,6 +426,9 @@ class AgentHost {
   private named: (name: string) => void = () => {}
   private ending = false
 
+  // The program never echoed the naming message: it would answer no request (HostCore).
+  private unechoed = false
+
   // The board's folder, and what the agent has been told from it.
   private board: BoardPlace | null = null
   private pages: PageSeen[] = []
@@ -501,6 +503,12 @@ class AgentHost {
 
     this.log(`${adopt === undefined ? 'joined' : 'took over'} as ${joined}`)
     this.name = joined
+
+    if (this.unechoed) {
+      await this.say(unechoed_said(this.place.agent))
+      await this.leave_and_end(1, 'its program did not echo the message that named it')
+      return 1
+    }
     this.last_activity_ms = Date.now()
     if (this.draws()) this.port_open()
     await this.brief_write()
@@ -869,9 +877,18 @@ class AgentHost {
     this.log(`drawer gave back ${action.id}: ${why}`)
     const text = [
       `Your drawer gave back the drawing you handed it (job ${action.id}) without drawing it:`,
-      `${why} Draw it yourself now, and say so on the board with whiteboard-say when it is done.`,
+      `${why} Draw it yourself now. Your answer to this message is said on the board.`,
     ].join(' ')
-    this.write(user_line(crypto.randomUUID(), text))
+    this.act(this.core.own(text))
+  }
+
+  // The answer to a message of the host's own, said on the board in the agent's name.
+  private async said_own(text: string) {
+    const status = await this.say(text)
+
+    if (status !== 200) this.log(`its answer was not said: ${String(status)}`)
+
+    await this.brief_write()
   }
 
   // The port the agent's own drawings come in by: whiteboard-draw finds it beside the binding.
@@ -997,6 +1014,8 @@ class AgentHost {
       if (action.kind === 'write') this.write(action.line)
       else if (action.kind === 'named') this.named(action.name)
       else if (action.kind === 'ack') this.ack_queue(action)
+      else if (action.kind === 'say') void this.said_own(action.text)
+      else if (action.kind === 'unechoed') this.unechoed = true
       else void this.question_ask(action)
     }
   }
@@ -1489,6 +1508,15 @@ class AgentHost {
     if (binding === 'removed') fs.rmSync(this.binding_file, { force: true })
     setTimeout(() => process.exit(code), 300).unref()
   }
+}
+
+// Said on the board by an agent whose program does not speak to the host as it expects.
+export function unechoed_said(agent: AgentConfig): string {
+  const program = path.basename(agent.start.split(/\s+/u)[0]!)
+  return [
+    `I can't work here: this version of ${program} talks to Yink in a way Yink doesn't know,`,
+    'so none of your messages would be answered. Update Yink, then start me again.',
+  ].join(' ')
 }
 
 // What a step of the drawer's came back with when it failed, cut short: each failed step is

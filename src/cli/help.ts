@@ -828,7 +828,8 @@ asked_from set to your board ID. Boards outside the project cannot be queried. P
 JSON returns the event ID. With --wait (up to 600s), blocks until a reply arrives or times out:
 asked_answered includes the reply, and asked_waiting reports in-progress status if still running
 (both return status success; check later with --event <id>).
-Nested agent-to-agent asks are capped at depth 3 (too_deep). An agent cannot ask itself.
+Nested agent-to-agent asks are capped at depth 3 (too_deep). An agent cannot ask itself, nor one
+waiting on its answer to a question it holds (waiting_on_you): answer that question first.
 Generate one UUIDv7 key and reuse it on retries to avoid duplicate requests.`,
   'whiteboard-draw': `Usage: yink whiteboard-draw --binding <file>
     (--message <what to draw> | --message-file <path>) [--wait <seconds>] --json

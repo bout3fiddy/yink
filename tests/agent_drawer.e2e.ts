@@ -93,6 +93,12 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
       code: 'handed_up',
       answer: 'it needs thought.',
     })
+    // Not waited on and given back, the agent is told so in a turn of the host's own, and its
+    // answer is said on the board: the host once dropped it, as no request on the board was in
+    // that turn.
+    const back = ['--binding', file, '--message', 'handup: the route']
+    expect(command(root, 'whiteboard-draw', ...back)).toMatchObject({ code: 'handed' })
+    await expect(messages(page).getByText('Drew it myself.')).toBeVisible({ timeout: joined_ms })
     // The drawer's one step: an edit of adds alone, written on the command's input.
     const scene = command(root, 'whiteboard-scene', '--binding', file)
     const card = { id: 'shape:new-a', type: 'geo', x: 0, y: 0, props: { w: 200, h: 80 } }

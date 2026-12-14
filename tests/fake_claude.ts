@@ -8,6 +8,7 @@
 //   "Which model?"   -> answers with the model it was started with, or "default"
 //   "What were you told?" -> whether it was told the board and given the primer
 //   "Which packs?"   -> what this message told it of the board's packs
+//   "Your drawer gave back" -> the host's own message: draws it and answers "Drew it myself."
 //   anything else    -> reads a file, then answers with the words
 //
 //   "busy:"          -> accepts steering before the turn ends
@@ -107,6 +108,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text.includes('Choose a name')) {
     const read = text.includes('a chat there that Pip began') && text.includes('Person: hello')
     result(read ? 'Ash' : 'Pip')
+  } else if (text.startsWith('Your drawer gave back')) {
+    tool('Bash', { command: 'yink whiteboard-edit', description: 'Draw it myself' })
+    await Bun.sleep(300)
+    result('Drew it myself.')
   } else if (words.includes('What were you told?')) {
     const primed = system.includes('whiteboard-edit --binding')
     result(`Told the board: ${told_board ? 'yes' : 'no'}. Primed: ${primed ? 'yes' : 'no'}.`)

@@ -197,6 +197,54 @@ test('at the routes: asked, answered, read back by the asker, and not in the cha
   registry.close()
 })
 
+test('at the routes: an agent asked by a busy one answers it before asking it back', async () => {
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const protocol = whiteboard_protocol
+  const linked = request('link', key, { owner: 'first', protocol })
+  const binding = await (await whiteboard_route(linked, registry, 'default', key, true)).json()
+  const session = binding.session as string
+  const joined = registry.change_members(key, session, 'Second')
+
+  if (typeof joined === 'string' || !joined.member) throw Error('the second agent did not join')
+
+  const member = joined.member
+  const as = (owner: string, token: string) => async (action: string, data?: object) => {
+    const sent = request(action, token, data, { 'x-board-owner': owner })
+    const answer = await whiteboard_route(sent, registry, session, key, true)
+    return { status: answer.status, body: (await answer.json()) as any }
+  }
+  const first = as('first', binding.token)
+  const other = as(member.id, registry.credential(key, session, member.id))
+  const lookup = registry.board(session)
+
+  if (lookup.kind !== 'board') throw Error('the board is not open')
+
+  // The first agent works on the person's request and asks Second, which takes the question.
+  const person = { request_id: request_id(9), text: 'Plan the launch' }
+  lookup.board.events.queue('sketch_notify', hash, 1, id(9), person)
+  expect((await first(`poll?protocol=${protocol}`)).body.events).toMatchObject([{ id: id(9) }])
+  const question = { key: request_id(1), to: 'Second', message: 'Which day?' }
+  const sent = await first(`ask?session=${session}`, question)
+  expect(sent.status).toBe(200)
+  const event = sent.body.event as string
+  expect((await other(`poll?protocol=${protocol}`)).body.events).toMatchObject([{ id: event }])
+
+  // Second cannot ask it back while it waits: each would hold the other's question.
+  const back = { key: request_id(2), to: 'Agent', message: 'Which launch?' }
+  const refused = await other(`ask?session=${session}`, back)
+  expect(refused).toMatchObject({ status: 409, body: { code: 'waiting_on_you' } })
+  expect(refused.body.message).toContain('Agent is waiting on your answer')
+
+  // The first agent's retry still finds its question.
+  expect((await first(`ask?session=${session}`, question)).body.event).toBe(event)
+
+  // Answered, Second may ask.
+  await other(`ack?session=${session}`, { event, state: 'received' })
+  await other(`ack?session=${session}`, { event, state: 'updated', message: 'Tuesday.' })
+  expect((await other(`ask?session=${session}`, back)).status).toBe(200)
+  registry.close()
+})
+
 // A board filed in a project, or in none, with one agent of its own that asks and reads as itself.
 function board_with_agent(
   registry: BoardRegistry,

@@ -52,6 +52,7 @@ import {
   question_valid,
   type BoardEvent,
 } from '../shared/whiteboard'
+import { ask_waits_on_asker, type AgentPlace } from './ask_waits'
 import { wake_route } from './http_wake'
 import type { BoardWake } from './board_wake'
 import type { Board } from './board'
@@ -1335,21 +1336,11 @@ async function ask_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(lookup.board.session === board, 'the request waits on the board of the agent asked')
-  const asked = lookup.board.ask(member, to, value.key, value.message, from)
+  const asker = { board: session, member: member.id }
+  const waited_on = waits_on_asker(registry, asker, { board, member: to.id })
+  const asked = lookup.board.ask(member, to, value.key, value.message, from, waited_on)
 
-  if (asked === 'too_deep') {
-    return json_error(409, asked, 'Too many agents asked in a row. Answer from what you have.')
-  }
-
-  if (asked === 'clock') return json_error(400, 'check_clock', 'Check the date on the computer.')
-
-  if (asked === 'expired') return json_error(409, asked, 'Expired key. Ask again with a new key.')
-
-  if (asked === 'conflict') return json_error(409, asked, 'Key already used for another request.')
-
-  if (asked === 'full') return json_error(409, 'events_full', 'The agent queue is full.')
-
-  assert(typeof asked !== 'string', `an agent's request is refused only as above: ${asked}`)
+  if (typeof asked === 'string') return ask_refused(asked, to)
 
   if (asked.unpolled) registry.requests_ready(board)
 
@@ -1363,6 +1354,41 @@ type Asking = { board: string; to: BoardMember; from?: { board: string; held: nu
 
 // The agent named, on the board named; asked from another board, how far the requests the
 // asker holds on its own board have come. Or why nobody can be asked.
+// Whether the agent asked waits on the asker, from what each agent holds on its own board.
+function waits_on_asker(registry: BoardRegistry, asker: AgentPlace, asked: AgentPlace) {
+  assert(asker.board !== asked.board || asker.member !== asked.member, 'an agent asks another')
+  const holding = (place: AgentPlace) => {
+    const there = registry.board(place.board)
+    return there.kind === 'board' ? there.board.events.outstanding(place.member) : []
+  }
+  const waits = ask_waits_on_asker(asker, asked, holding)
+  assert(!waits || holding(asked).length > 0, 'only an agent with work in hand waits')
+  return waits
+}
+
+// Why an agent's request was not queued, as the asker is told.
+function ask_refused(why: string, to: BoardMember): Response {
+  assert(to.label !== '', 'the agent asked has a name')
+
+  if (why === 'too_deep') {
+    return json_error(409, why, 'Too many agents asked in a row. Answer from what you have.')
+  }
+
+  if (why === 'waiting_on_you') {
+    const waiting = `${to.label} is waiting on your answer to its question.`
+    return json_error(409, why, `${waiting} Answer it from what you have.`)
+  }
+
+  if (why === 'clock') return json_error(400, 'check_clock', 'Check the date on the computer.')
+
+  if (why === 'expired') return json_error(409, why, 'Expired key. Ask again with a new key.')
+
+  if (why === 'conflict') return json_error(409, why, 'Key already used for another request.')
+
+  assert(why === 'full', `an agent's request is refused only as above: ${why}`)
+  return json_error(409, 'events_full', 'The agent queue is full.')
+}
+
 function agent_asked(
   registry: BoardRegistry,
   session: string,

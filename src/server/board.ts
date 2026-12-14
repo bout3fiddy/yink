@@ -756,13 +756,14 @@ export class Board {
 
   // One agent asks another, in words alone: the request waits for that agent, as the person's do.
   // An agent of another board of the project comes with that board, and how far the requests
-  // it holds there have come.
+  // it holds there have come. `waited_on` says the agent asked is waiting on the asker.
   ask(
     by: BoardMember,
     to: BoardMember,
     request_id: string,
     text: string,
     from?: { board: string; held: number },
+    waited_on = false,
   ) {
     assert(!this.closed, 'an evicted board cannot queue chat')
     assert(from === undefined ? by.id !== to.id : from.board !== this.session, 'asks another')
@@ -772,8 +773,16 @@ export class Board {
     const id = crypto.randomUUID()
     const result =
       from === undefined
-        ? this.events.ask({ by, to }, hash, now, id, request)
-        : this.events.ask({ by, to, board: from.board }, hash, now, id, request, from.held)
+        ? this.events.ask({ by, to }, hash, now, id, request, undefined, waited_on)
+        : this.events.ask(
+            { by, to, board: from.board },
+            hash,
+            now,
+            id,
+            request,
+            from.held,
+            waited_on,
+          )
     assert(typeof result === 'string' || result.asked?.to.id === to.id, 'asked of the one named')
     return result
   }
