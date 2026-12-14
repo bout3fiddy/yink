@@ -28,7 +28,7 @@ import {
 } from './chat_lanes'
 import type { Chat } from './chat_state'
 import { composer_ready, type Composer } from './chat_state'
-import { thread_entries, type Answer, type Entry } from './chat_thread'
+import { row_key, thread_entries, type Answer, type Entry } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText } from './chat_message'
 import { WorkDone } from './chat_work'
@@ -153,7 +153,12 @@ function Conversation(props: ChatProps) {
             <div className="chat__lane" ref={turned}>
               <ol className="chat__log" role="log" aria-label="Messages">
                 {entries.map((entry, index) => (
-                  <ChatEntry key={entry.key} entry={entry} before={entries[index - 1]} {...view} />
+                  <ChatEntry
+                    key={row_key(entry)}
+                    entry={entry}
+                    before={entries[index - 1]}
+                    {...view}
+                  />
                 ))}
               </ol>
             </div>

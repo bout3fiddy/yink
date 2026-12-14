@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { thread_entries, type Local } from '../src/client/chat_thread'
+import { row_key, thread_entries, type Local } from '../src/client/chat_thread'
 import { BoardEvents } from '../src/server/board_events'
 import { BoardTakes } from '../src/server/board_takes'
 import { ask_state } from '../src/shared/board_asks'
@@ -31,11 +31,14 @@ function chat(): Machine {
       const locals: Local[] = local === 'none' ? [] : [{ send, state, detail: '', at_ms: 1 }]
       const rows = thread_entries(items, locals, Number(read))
       const visible = rows.filter((entry) => entry.type === 'mine').length
+      const mine = rows.find((entry) => entry.type === 'mine')
+      const rowKey = mine && row_key(mine)
       const replies = rows.filter((entry) => entry.type === 'answer')
       const row = items[0]
       const snapshot = row?.checked ? 'reviewed' : row?.state === 'updated' ? 'answered' : row?.state
       return {
         host, home, count: events.length, checked: first?.checked_at_ms !== undefined,
+        row: !mine ? 'none' : rowKey === request_id ? 'request' : 'event',
         items: snapshot ?? 'empty', local, field, read, visible, replies: replies.length,
         unread: replies.some((entry) => entry.unread),
       }

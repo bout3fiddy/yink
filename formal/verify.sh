@@ -94,6 +94,7 @@ mutate Admission KeepAccess Access
 mutate Admission WrongBoard Scoped
 
 check Chat Chat pass
+mutate Chat Remount SameRow
 mutate Chat Rekey Once
 mutate Chat WipeField LaterWords
 mutate Chat EchoBoth Once

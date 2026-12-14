@@ -211,3 +211,40 @@ async function film_opened(page: Page, play: Locator, bytes: number) {
   const size = await page.evaluate(async (url) => (await (await fetch(url)).blob()).size, src!)
   expect(size).toBe(bytes)
 }
+
+test('a video opened while sending stays open when the board confirms the message', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ root, file, ipad, cli }) => {
+    const film = film_made(root)
+    const words = 'Watch while the board catches up'
+    await chat_open(ipad)
+    await ipad.locator('input.attachment__file').setInputFiles(film)
+    await expect(ipad.getByRole('group', { name: 'Video' })).toHaveAttribute('data-state', 'kept')
+    await field(ipad).fill(words)
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    await ipad.route('**/api/whiteboard/event/v2?*', async (route) => {
+      await hold
+      await route.continue()
+    }, { times: 1 })
+    const sent = mine(ipad, words)
+    try {
+      await send_ready(ipad).click()
+      await expect(sent).toHaveAttribute('data-state', 'sending')
+      const play = sent.getByRole('button', { name: /^Play video/ })
+      await film_opened(ipad, play, fs.statSync(film).size)
+    } finally {
+      release()
+    }
+    const event = await read_event(root, file)
+    expect(event.text).toBe(words)
+    const bound = ['--binding', file, '--event', event.id]
+    expect(cli('whiteboard-ack', ...bound, '--state', 'received').code).toBe('acknowledged')
+    await expect(sent).toHaveAttribute('data-state', 'received')
+    const filmView = ipad.getByRole('dialog', { name: 'Video' })
+    await expect(filmView.locator('video')).toBeVisible()
+    await filmView.getByRole('button', { name: 'Close' }).click()
+    await expect(filmView).toHaveCount(0)
+  })
+})

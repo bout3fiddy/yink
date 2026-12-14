@@ -2,13 +2,15 @@
 EXTENDS Naturals
 \* The initial Send already saved its pending payload locally. A request
 \* either misses the host, commits but loses its reply, or returns a receipt.
-CONSTANTS Rekey, WipeField, EchoBoth, ReadOnPoll
-VARIABLES local, host, items, count, field, read, checked, visible, replies, unread, home
-vars == <<local, host, items, count, field, read, checked, visible, replies, unread, home>>
+CONSTANTS Rekey, WipeField, EchoBoth, ReadOnPoll, Remount
+VARIABLES local, host, items, count, field, read, checked, visible, row, replies, unread, home
+vars == <<local, host, items, count, field, read, checked, visible, row, replies, unread, home>>
 Visible(l,i) == IF l = "none" THEN IF i = "empty" THEN 0 ELSE 1
                 ELSE IF EchoBoth /\ i # "empty" THEN 2 ELSE 1
 Display ==
     /\ visible' = Visible(local',items')
+    /\ row' = IF visible' = 0 THEN "none"
+              ELSE IF Remount /\ items' # "empty" THEN "event" ELSE "request"
     /\ replies' = IF items' \in {"answered","reviewed"} THEN 1 ELSE 0
     /\ unread' = (items' = "answered" /\ ~read')
     /\ home' = CASE host' = "empty" -> "none"
@@ -16,7 +18,7 @@ Display ==
                   [] OTHER -> IF checked' THEN "done" ELSE "check"
 Init == /\ local = "flight" /\ host = "empty" /\ items = "empty" /\ count = 0
         /\ field = "" /\ read = FALSE /\ checked = FALSE
-        /\ visible = 1 /\ replies = 0 /\ unread = FALSE /\ home = "none"
+        /\ visible = 1 /\ row = "request" /\ replies = 0 /\ unread = FALSE /\ home = "none"
 Commit ==
     /\ local = "flight" /\ local' = "saved"
     /\ host' = IF host = "empty" THEN "queued" ELSE host
@@ -55,5 +57,6 @@ Recoverable == host # "empty" \/ local # "none" \/ field \in {"one","both"}
 Tracked == (home = "done") = checked /\ (unread => replies = 1)
 LaterWords == [][field = "two" => field' \in {"two","both"}]_vars
 ReadRequiresView == [][(~read /\ read') => replies = 1]_vars
+SameRow == [][(visible = 1 /\ visible' = 1) => row' = row]_vars
 Reappears == (host = "answered") ~> (replies = 1)
 =============================================================================

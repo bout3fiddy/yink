@@ -123,6 +123,13 @@ export type Asked = {
 
 export type Entry = Mine | Answer | Asked;
 
+// A request keeps its row while the board gives it an event id. Replacing
+// the row also closes a picture or video opened while it was on its way.
+// Agent actions and the tray still address the event by its own key.
+export function row_key(entry: Entry): string {
+  return entry.type === "mine" ? entry.request_id ?? entry.key : entry.key;
+}
+
 const receipt_labels: Record<ReceiptState, string> = {
   sending: "Sending",
   unconfirmed: "Not confirmed",
