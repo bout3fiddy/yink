@@ -12,6 +12,7 @@ import {
   type GuestDraftView,
   type PeopleMessage,
 } from '../shared/multiplayer'
+import { BoardScripts } from './board_scripts'
 import { use_board_store } from './board_store'
 import { Button } from './button'
 import { Cast } from './cast'
@@ -24,9 +25,11 @@ import {
 } from './multiplayer_data'
 import { PersonDisc } from './multiplayer_owner'
 import { ChatButton, ChatDrawer } from './chat_drawer'
+import { use_features } from './features_data'
 import { Notice } from './notice'
 import { pencil_tools } from './pencil_selection'
 import { PeopleComposer, PeopleThread, type PeopleLine } from './people_chat'
+import { SketchLayer } from './sketch_layer'
 import { Surface } from './surface'
 import { ToolStrip } from './tool_strip'
 import './multiplayer.css'
@@ -244,7 +247,7 @@ export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProp
   const board = use_board_store('draw', guest.board)
   const mp = use_board_multiplayer(guest.board, true)
   const [editor, set_editor] = useState<Editor | null>(null)
-  const visibility = useMemo(() => () => 'inherit' as const, [])
+  const { features, scripts } = use_guest_sketches(guest.board)
   const [chat_open, chat_open_set] = useState(true)
   const unread = use_unread(mp.state.messages, guest.id, chat_open)
 
@@ -274,10 +277,11 @@ export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProp
             guest_pen(ed, guest)
             set_editor(ed)
           }}
-          visibility={visibility}
+          visibility={scripts.visibility}
           tools={pencil_tools}
         >
           {editor && <ToolStrip />}
+          {features?.sketches && <SketchLayer store={scripts} session={guest.board} />}
         </Surface>
         <div className="mp-guest-bar">
           <PersonDisc name={guest.name} />
@@ -306,6 +310,20 @@ export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProp
       </main>
     </div>
   )
+}
+
+// A guest sees every shape, as before; a sketch cannot switch views on their screen.
+const guest_views = {
+  choose: () => false,
+  visibility: () => 'inherit' as const,
+}
+
+// A guest plays the board's living sketches on their own screen, as the owner's devices do.
+// A sketch that would save a move for everyone is refused them at the server.
+function use_guest_sketches(board: string) {
+  const features = use_features()
+  const scripts = useMemo(() => new BoardScripts(board, 'draw', guest_views), [board])
+  return { features, scripts }
 }
 
 // What others said since the guest last had the chat open.

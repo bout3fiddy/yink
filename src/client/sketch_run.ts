@@ -37,14 +37,19 @@ export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
   const page = editor.getCurrentPageId()
   const records = new Map<string, TLRecord>()
   const parts: TLShape[] = []
-  const roles = new Map([...sketch.roles, ...gathered(editor, owner, sketch)])
+  const marks = gathered(editor, owner, sketch)
+  const roles = new Map([...sketch.roles, ...marks])
   for (const id of [owner, ...roles.keys()]) {
     const shape = editor.getShape(id as TLShapeId)
-    if (!shape || editor.isShapeHidden(shape) || shape_is_guest(shape)) return null
+    // A guest plays with what they draw: a gathered mark may be theirs. The sketch and the
+    // roles its author named never are, and gathering never feeds a sketch that edits.
+    const authored = !marks.has(id)
+    if (!shape || editor.isShapeHidden(shape) || (authored && shape_is_guest(shape))) return null
     if (editor.getAncestorPageId(shape) !== page) return null
     const family = [shape, ...editor.getShapeAncestors(shape)]
     for (const member of family) {
-      if (shape_is_guest(member) || (sketch.writable.size && member.isLocked)) return null
+      if (authored && shape_is_guest(member)) return null
+      if (sketch.writable.size && member.isLocked) return null
       records.set(member.id, member)
     }
     if (id !== owner) parts.push(shape)
@@ -56,7 +61,7 @@ export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
   return { parts, roles, revision: document_hash([...records.values()]) }
 }
 
-// A mark is a finished shape of the page's own, not a container and not part of the sketch.
+// A mark is a finished shape of the page, a guest's too: not a container, not of the sketch.
 function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, string> {
   if (!sketch.gather.size) return new Map()
   const wanted = new Set(sketch.gather.values())
@@ -71,8 +76,8 @@ function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, st
   for (const shape of editor.getCurrentPageShapesSorted()) {
     if (named(shape.id) || ['group', 'frame'].includes(shape.type) || shape.isLocked) continue
     if ('isComplete' in shape.props && shape.props.isComplete === false) continue
-    if (editor.isShapeHidden(shape) || shape_is_guest(shape)) continue
-    if (editor.getShapeAncestors(shape).some((a) => named(a.id) || shape_is_guest(a))) continue
+    if (editor.isShapeHidden(shape)) continue
+    if (editor.getShapeAncestors(shape).some((a) => named(a.id))) continue
     const box = editor.getShapePageBounds(shape)
     if (box) marks.push({ id: shape.id, cx: box.midX, cy: box.midY })
   }
