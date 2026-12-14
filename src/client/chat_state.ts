@@ -3,7 +3,7 @@
 // board's link reads and sends. Each belongs to one board: another board's page starts with its
 // own.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
 import { all_sleeping } from './agent_presence'
@@ -108,8 +108,9 @@ export function use_chat(session: string, linked: boolean, viewing: boolean): Ch
   const wake = useRef<() => void>(() => undefined)
   const readable = linked || viewing
 
-  useEffect(() => {
-
+  // Give up the old read during unmount, before the next board lays out its
+  // drawing. A passive cleanup left it running through that whole first paint.
+  useLayoutEffect(() => {
     // An unstaffed board has no live traffic, but its conversation can still be opened.
     if (!readable) return
 
