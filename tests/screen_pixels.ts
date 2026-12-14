@@ -108,3 +108,23 @@ export function inset(box: Box, px: number): Box {
     bottom: box.bottom - px,
   }
 }
+
+// How far a screen that does not change is painted differently from one screenshot to the next:
+// the most any pixel's light moved across `count` of them. Rounding moves a pixel by a level.
+export async function paint_drift(page: Page, count: number, timeout_ms: number): Promise<number> {
+  expect(count).toBeGreaterThan(1)
+  const first = await pixels_read(page, timeout_ms)
+  let drift = 0
+
+  for (let shot = 1; shot < count; shot += 1) {
+    const next = await pixels_read(page, timeout_ms)
+
+    for (let y = 0; y < first.height; y += 1) {
+      for (let x = 0; x < first.width; x += 1) {
+        drift = Math.max(drift, Math.abs(light_at(next, x, y) - light_at(first, x, y)))
+      }
+    }
+  }
+
+  return drift
+}

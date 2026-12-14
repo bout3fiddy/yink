@@ -19,18 +19,25 @@ export function dot_gap_px(zoom: number): number {
   return gap
 }
 
+type Tile = { size: number; minor: string; major: string }
+
 // One tile of the squared paper, `grid_major_every` squares a side: the path of its faint
-// lines and the path of its firm ones, which lie on the tile's top and left edges.
-export function grid_tile(gap: number): { size: number; minor: string; major: string } {
+// lines and the path of its firm ones, which lie along the tile's top and left edges. Each line,
+// `line` wide, lies wholly inside its square and the tile, so a line a pixel wide covers one
+// whole pixel. Drawn across a square's edge it covered two halves, and the tile cut the firm
+// ones in half, which WebKit painted one way or the other from one paint to the next.
+export function grid_tile(gap: number, line: number): Tile {
   assert(gap > 0 && Number.isFinite(gap), 'a square has a size')
+  assert(line > 0 && line < gap, 'a line is narrower than its square')
   const size = gap * grid_major_every
+  const half = line / 2
   let minor = ''
 
-  for (let line = 1; line < grid_major_every; line += 1) {
-    const at = line * gap
+  for (let square = 1; square < grid_major_every; square += 1) {
+    const at = square * gap + half
     minor += `M${at} 0V${size}M0 ${at}H${size}`
   }
 
   assert(minor !== '', 'a tile has faint lines between its firm ones')
-  return { size, minor, major: `M0 0V${size}M0 0H${size}` }
+  return { size, minor, major: `M${half} 0V${size}M0 ${half}H${size}` }
 }

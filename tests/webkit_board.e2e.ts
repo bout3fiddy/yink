@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ink_in, pixels_read, type Box } from './screen_pixels'
+import { ink_in, paint_drift, pixels_read, type Box } from './screen_pixels'
 import {
   board_linked,
   chat_open,
@@ -43,6 +43,11 @@ test('ink is painted and repainted, and a crop of it reaches the agent', async (
 }) => {
   await board_linked(browser, async ({ ipad, bound, root }) => {
     expect(await inked(ipad)).toBe(0)
+
+    // The same board is painted the same each time, so ink can be counted to the pixel. The
+    // paper's lines once lay across two pixels, which WebKit painted one way or the other, and
+    // an edge pixel of the ink over one went with them (`grid_tile` in dot_grid.ts).
+    expect(await paint_drift(ipad, 6, 5000)).toBeLessThanOrEqual(1)
 
     // Chromium's emulated iPad draws only with a Pencil, which only Chromium can press.
     if (browserName === 'chromium') await stroke(ipad, from, { x: 30, y: 27 })

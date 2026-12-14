@@ -88,7 +88,8 @@ let dot_grids_count = 0
 
 function DotGrid({ x, y, z }: TLGridProps) {
   const id = useMemo(() => `surface-dots-${(dot_grids_count += 1)}`, [])
-  const { size, minor, major } = grid_tile(dot_gap_px(z))
+  // Lines a pixel wide (styles.css), on the screen's pixels.
+  const { size, minor, major } = grid_tile(dot_gap_px(z), 1)
   const offset = (value: number) => (((value * z) % size) + size) % size
   return (
     <svg className="tl-grid surface__dots" aria-hidden="true">

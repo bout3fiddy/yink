@@ -18,7 +18,7 @@ export async function region_png(
   if (!result) throw Error('The area is no longer available. Choose it again.')
 
   const svg = result.svg
-  const { size, minor, major } = grid_tile(dot_gap_px(scale) / scale)
+  const { size, minor, major } = grid_tile(dot_gap_px(scale) / scale, 1 / scale)
   const line = `fill="none" stroke="#26231e" stroke-width="${1 / scale}"`
   const faded = Math.min(1, scale)
   const attrs = `x="${bounds.x}" y="${bounds.y}" width="${bounds.w}" height="${bounds.h}"`
