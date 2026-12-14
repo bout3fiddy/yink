@@ -1,0 +1,169 @@
+import { strict as assert } from 'node:assert'
+import {
+  flow_answered, flow_ask, flow_create, flow_dequeue, flow_edited, flow_marker, flow_tap,
+  flow_timed_out, type Local, type Result,
+} from '../src/client/native_history_flow'
+import { Guests, type KnockStarted } from '../src/server/guests'
+import { guest_ttl_ms, invite_ttl_ms } from '../src/shared/multiplayer'
+import { TodoStore } from '../src/server/todo_store'
+import { todo_skip_mute_ms } from '../src/shared/todos'
+import { SimulatedDisk } from '../src/simulation/simulated_disk'
+import { compare, type Machine } from './edges'
+
+const board = 'default'
+const other = '1'.repeat(16)
+
+function history(): Machine {
+  const local: Local = {
+    counts: () => ({ undos: 0, redos: 0 }), depth: () => 0, open_ink: () => null,
+  }
+  let flow = flow_marker(flow_create(0), { sequence: 1, reverts: null }, () => null, local).flow
+  let timer = false
+  let request = false
+  let settled = false
+  let started = false
+  function apply(result: Result) {
+    flow = result.flow
+    for (const effect of result.effects) {
+      if (effect.kind === 'timer') {
+        assert.notEqual(timer, effect.on)
+        timer = effect.on
+      }
+      if (effect.kind === 'request') {
+        assert(!request && effect.sequence === 1 && effect.seen === 1)
+        request = true
+      }
+      if (effect.kind === 'trace' && effect.event === 'settled') {
+        assert(!settled)
+        settled = true
+      }
+    }
+  }
+  const reply = (ok: boolean) => {
+    assert(request)
+    request = false
+    apply(flow_answered(flow, ok ? { kind: 'reverted', sequence: 2 }
+      : { kind: 'failed', message: 'lost' }, local))
+  }
+  const marker = (reverts: number | null) => {
+    const sequence = flow.timeline.seen + 1
+    apply(flow_marker(flow, { sequence, reverts }, () => null, local))
+  }
+  return {
+    read() {
+      const p = flow.phase
+      const phase = !started ? 'ready' : p.kind === 'asking' && p.taken ? 'taken' : p.kind
+      const edited = 'flight' in p && p.flight.edited
+      return { phase, taps: flow.queued.length, timer, request, edited, settled }
+    },
+    actions: {
+      Ask() { started = true; apply(flow_ask(flow, 'undo', local)) },
+      Tap() {
+        const tap = flow_tap(flow, 'redo', local)
+        assert(!tap.admitted)
+        apply(tap.result)
+      },
+      Draw: () => apply(flow_edited(flow, false, local)),
+      Drain: () => apply(flow_dequeue(flow, local)!.result),
+      Marker: () => marker(1),
+      Foreign: () => marker(null),
+      Reply: () => reply(true),
+      Fail: () => reply(false),
+      Timeout: () => apply(flow_timed_out(flow, local)),
+    },
+  }
+}
+
+function admission(): Machine {
+  let guests = new Guests()
+  let now = 0
+  let ticket: KnockStarted | undefined
+  let token: string | null = null
+  let id = ''
+  let revoked = false
+  let delivered = 0
+  const { code } = guests.invite_create(board, now)
+  guests.on_revoke((who) => { assert.equal(who, id); revoked = true })
+  function poll() {
+    return ticket ? guests.knock_poll(ticket.id, ticket.secret, now) : null
+  }
+  return {
+    read() {
+      const active = guests.list(board, now).length === 1
+      const invite = guests.invite_board(code, now) === board
+      const usable = guests.authenticate(token, now)?.board === board
+      // Never consume an unclaimed token while observing the state.
+      const knock = active && !token && now < invite_ttl_ms ? 'approved' : poll()?.state ?? 'none'
+      return { active, invite, usable, knock, revoked, delivered }
+    },
+    actions: {
+      Knock() {
+        const found = guests.knock(code, 'Sam', [], null, now)
+        assert(typeof found === 'object')
+        ticket = found
+        assert.equal(guests.knock(code, 'Lee', [], null, now), 'invalid_code')
+      },
+      Admit() {
+        const granted = guests.admit(board, ticket!.id, now)
+        assert(typeof granted === 'object')
+        id = granted.id
+      },
+      Deny: () => assert(guests.deny(board, ticket!.id)),
+      Poll() {
+        const answer = poll()
+        if (answer?.state === 'admitted') {
+          token = answer.token
+          delivered++
+        }
+      },
+      Kick: () => assert(guests.kick(board, id)),
+      Elsewhere() {
+        assert.equal(guests.admit(other, ticket?.id, now), 'missing')
+        assert(!guests.kick(other, id))
+        assert.equal(guests.end_board(other), 0)
+      },
+      Age() { now = Math.max(now, invite_ttl_ms); guests.sweep(now) },
+      Expire() { now += guest_ttl_ms; guests.sweep(now) },
+      End: () => guests.end_board(board),
+      Restart() {
+        revoked ||= guests.list(board, now).length > 0
+        guests = new Guests()
+      },
+    },
+  }
+}
+
+function tasks(): Machine {
+  const store = new TodoStore(new SimulatedDisk())
+  let now = 1
+  let count = 0
+  const item = () => store.read(now).items.find((entry) => entry.board === board)!
+  function suggest(target: string) {
+    const id = '00000000-0000-0000-0000-' + String(++count).padStart(12, '0')
+    const result = store.suggest({ id, title: 'work', board: target, who: 'Sage', key: 'one' }, now)
+    assert(result.ok && !result.deduped)
+  }
+  return {
+    read() {
+      const state = store.read(now)
+      const status = (id: string) => state.items.find((one) => one.board === id)?.status ?? 'none'
+      const skipped = Object.keys(state.skipped_keys).length > 0
+      return { a: status(board), b: status(other), muted: state.muted_boards.includes(board), skipped }
+    },
+    actions: {
+      SuggestA: () => suggest(board),
+      SuggestB: () => suggest(other),
+      Skip: () => assert(store.skip(item().id, now).ok),
+      Keep: () => assert(store.keep(item().id, now).ok),
+      Done: () => assert(store.update({ id: item().id, status: 'done' }, now).ok),
+      Reopen: () => assert(store.update({ id: item().id, status: 'open' }, now).ok),
+      Mute: () => store.mute_board(board, !store.read(now).muted_boards.includes(board), now),
+      DeleteBoard: () => store.prune_board(board),
+      Expire() { now += todo_skip_mute_ms + 1 },
+    },
+  }
+}
+
+await compare('History', history)
+await compare('Admission', admission)
+await compare('Tasks', tasks)

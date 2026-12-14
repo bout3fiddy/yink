@@ -15,7 +15,12 @@ check() {
   echo "$model: $config"
   status=0
   set --
-  if [ "$config" = Requests ]; then set -- -dump dot,actionlabels graph; fi
+  if [ "$expected" = pass ]; then
+    case "$config" in
+      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing)
+        set -- -dump dot,actionlabels "$config" ;;
+    esac
+  fi
   "${JAVA:-java}" -XX:+UseParallelGC -Xmx512m -cp "$TLA_JAR" tlc2.TLC -workers 1 \
     -noGenerateSpecTE "$@" -config "$config.cfg" "$model.tla" > "$config.log" 2>&1 || status=$?
   if [ "$expected" = pass ]; then
@@ -37,7 +42,7 @@ mutate() {
 }
 
 check Requests Requests pass
-bun "$source_dir/compare.ts" graph.dot
+bun "$source_dir/compare.ts" Requests.dot
 mutate Requests KeepDraft DraftSafe
 mutate Requests KeepQuestion QuestionSafe
 
@@ -57,6 +62,68 @@ check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
+
+
+check WorkspaceStore WorkspaceStore pass
+mutate WorkspaceStore PublishFirst Durable
+mutate WorkspaceStore SkipCold Clean
+mutate WorkspaceStore ForgetPending Clean
+
+check Follow Follow pass
+mutate Follow ReuseSeq Visible
+mutate Follow CarryPage Scoped
+mutate Follow LowerRead Monotone
+
+check Tasks Tasks pass
+mutate Tasks CrossBoard Independent
+mutate Tasks DropKept Preserved
+mutate Tasks BypassMute Silence
+
+check History History pass
+mutate History EarlyDrain Both
+mutate History LeakTimer Effects
+mutate History ForgetForeign Cancel
+
+check Admission Admission pass
+mutate Admission Reissue Once
+mutate Admission KeepAccess Access
+mutate Admission WrongBoard Scoped
+
+check Chat Chat pass
+mutate Chat Rekey Once
+mutate Chat WipeField LaterWords
+mutate Chat EchoBoth Once
+mutate Chat ReadOnPoll ReadRequiresView
+
+check Speech Speech pass
+mutate Speech PartialFinal Words
+mutate Speech KeepInterim Clears
+mutate Speech LeakAudio Privacy
+
+check Workspace Workspace pass
+mutate Workspace Reroute Scoped
+mutate Workspace OldPaint NoRegression
+mutate Workspace SkipReview Review
+mutate Workspace LateWrite NoClobber
+mutate Workspace EarlyCheck Finished
+
+check Library Library pass
+mutate Library AllowCycle Tree
+mutate Library DeleteContents Survives
+mutate Library IgnoreOrigin StaleRefused
+
+check Pairing Pairing pass
+mutate Pairing LeaveCode Revoke
+mutate Pairing Volatile Persist
+mutate Pairing ExtraUse Spent
+
+for mode in voice selection; do
+  sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"
+  check Workspace "$mode" pass
+done
+bun "$source_dir/clients.ts"
+bun "$source_dir/communication.ts"
+bun "$source_dir/host.ts"
 
 if [ "${DEEP:-0}" = 1 ]; then
   for config in Claims Members; do
