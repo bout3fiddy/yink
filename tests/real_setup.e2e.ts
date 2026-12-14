@@ -74,7 +74,8 @@ async function pair(phone: Page, host: Host, chromium: boolean) {
 }
 
 async function visit(phone: Page, desktop: Page[], board: Board) {
-  const shape = `[data-shape-id="shape:scene-${board.name}-${board.pages - 1}-0"] .tl-rich-text`
+  const id = `shape:scene-${board.name}-${board.pages - 1}-0`
+  const shape = `.surface .tl-shape[data-shape-id="${id}"] .tl-rich-text`
   await strip_open(phone)
   await phone.getByRole('button', { name: 'Boards', exact: true }).tap()
   await phone.evaluate(visit_probe, { shape, stage: false, session: board.id })
@@ -100,13 +101,14 @@ async function pages(phone: Page) {
   const editor = await canvas_editor(phone)
   const current = '.pages__item[data-here="true"] .pages__shot img'
   const work = await editor.evaluateHandle((editor, current) => {
-    const count = { started: 0, closed: 0 }
+    const count = { started: 0, closed: 0, active: 0 }
     const render = editor.toImage.bind(editor)
     editor.toImage = (...args) => {
       const image = document.querySelector<HTMLImageElement>(current)
       if (!image?.complete || !image.naturalWidth) count.started++
       if (!document.querySelector('.pages__items')) count.closed++
-      return render(...args)
+      count.active++
+      return render(...args).finally(() => { count.active-- })
     }
     return count
   }, current)
@@ -163,7 +165,15 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
     await Promise.all([phone, ...desktop].map((screen) =>
       expect(screen.locator('.surface .tl-shape[data-shape-type="draw"]')).toBeInViewport(),
     ))
-    expect((await work.jsonValue()).closed, 'exports started after Pages closed').toBe(0)
+    // Let an export already running at dismissal finish and yield to the list.
+    // Otherwise an export slower than the stroke can conceal an unwanted next one.
+    await phone.waitForFunction(
+      (work) => work.closed > 0 || !work.active, work, { timeout: 10_000 },
+    )
+    const closed = await work.evaluate((work) =>
+      new Promise<number>((resolve) => requestAnimationFrame(() => resolve(work.closed))),
+    )
+    expect(closed, 'exports started after Pages closed').toBe(0)
   } finally {
     await phone.close()
   }

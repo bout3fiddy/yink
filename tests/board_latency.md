@@ -33,11 +33,12 @@ open, a plain status read must answer within 2 s (5.5 s before the fix below).
 - The Follow case opens both screens at once. It uses their shared machine clock
   to time the phone tap to the drawing on each screen. The desktop can show
   the page before the paired phone finishes receiving it. `stage_gap_ms` is the
-  desktop's longest gap between frames from the tap until 3 s after it shows the
-  board, which takes in the image it draws of that board.
+  desktop's longest gap between frames from the tap through the upload of
+  that board's preview.
 - The Pages test times the list, the first loaded thumbnail and all ten loaded
   thumbnails from the tap. The last number includes work while the menu is usable.
-- The presentation tests send one uncached status request after the watches settle.
+- The presentation tests send one uncached status request once Follow, chat and
+  recording have subscribed. Leaving a board must cancel the old subscriptions.
   `queued_ms` covers the time before the browser sends it, including connection setup.
   `first_byte_ms` runs from sending it until the response starts. A delayed status
   read demonstrates contention for other HTTP requests. It does not time the canvas.

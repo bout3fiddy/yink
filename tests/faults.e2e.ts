@@ -1,6 +1,7 @@
 // One temporary host per worker. Only the phone's requests are intercepted. The server,
 // the recorded voice and the two agents' separate inboxes are real.
 import type { Ask } from '../src/shared/board_asks'
+import { held_pong, held_said_read } from '../src/shared/held'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -99,22 +100,22 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   await card(page).tap()
   const panel = sheet(page)
   const voice = /\/api\/whiteboard\/event\/voice\?/
-  await page.route(voice, (route) => route.abort('failed'))
+  const pending = await hold(page, voice)
   await panel.getByRole('button', { name: 'Record a voice message' }).tap()
   const loud = panel.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
   await expect(loud.nth(5)).toBeVisible()
-  const [send] = await Promise.all([
-    page.waitForRequest(voice),
-    panel.getByRole('button', { name: 'Send recording' }).tap(),
-  ])
-  expect(send.postDataJSON().voice).toBeTruthy()
+  await panel.getByRole('button', { name: 'Send recording' }).tap()
+  const send = await pending()
+  expect(send.request().postDataJSON().voice).toBeTruthy()
 
   // Closing alone used to hide a stuck send. Come back to a real way out on this sheet.
   const remove = panel.getByRole('button', { name: 'Remove voice message' })
-  await expect(remove).toBeEnabled({ timeout: action_ms })
   await close(page).tap()
   await expect(panel).toBeHidden()
   await card(page).tap()
+  await expect(panel).toBeVisible()
+  await send.abort('failed')
+  await expect(remove).toBeEnabled({ timeout: action_ms })
   await remove.tap()
   await expect(remove).toHaveCount(0)
   await field(page).fill('Use the north pier')
@@ -176,9 +177,10 @@ async function tap_during_update(page: Page, button: Locator, list: Route, data:
       page.waitForResponse(list.request().url()), list.fulfill({ json: data }),
     ])
     await paint.finished()
-    await page.evaluate(() => new Promise<void>((done) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => done())),
-    ))
+    await page.waitForFunction(({ point, older }) => {
+      const under = document.elementFromPoint(point.x, point.y)?.closest('.work__open')
+      return under?.querySelector('.work__title')?.textContent === older
+    }, { point, older }, { timeout: action_ms })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   } finally {
     await cdp.detach()
@@ -190,6 +192,19 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
 }) => {
   const follow = await hold(page, /\/api\/follow$/)
   const chat = /\/api\/whiteboard\/chat\?/
+  // Hold later watches on the shared socket as well as the first HTTP reads.
+  // The socket stays responsive. Closing only the sheet must release its watches.
+  const watches = new Map<number, string>()
+  const watching = (path: RegExp) => [...watches.values()].some((value) => path.test(value))
+  await page.routeWebSocket(/\/api\/held$/, (socket) => {
+    socket.onMessage((message) => {
+      const said = held_said_read(String(message))
+      if (!said) throw new Error('Invalid watch')
+      if ('ping' in said) socket.send(held_pong)
+      else if ('gone' in said) watches.delete(said.gone)
+      else watches.set(said.ask, said.path)
+    })
+  })
   // The sheet and its composer both read chat. Keep both waiting until the sheet is gone.
   const stalled = new Set<Request>()
   page.on('requestfailed', (request) => stalled.delete(request))
@@ -225,7 +240,11 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const opened = page.locator('.ask-sheet [role="group"]').first()
   await expect(opened).toHaveAccessibleName(tapped, { timeout: action_ms })
   await expect(sheet(page)).toContainText('Done with ' + tapped, { timeout: action_ms })
+  const followed = /\/api\/follow\?since=/
+  await expect.poll(() => watching(chat) && watching(followed)).toBe(true)
   await close(page).tap()
   await expect(sheet(page)).toBeHidden()
+  await expect.poll(() => watching(chat), { timeout: action_ms }).toBe(false)
+  expect(watching(followed)).toBe(true)
   await expect(titles).toHaveText([tapped, older])
 })
