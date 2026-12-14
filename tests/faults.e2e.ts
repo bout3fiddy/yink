@@ -1,6 +1,7 @@
 // One temporary host per worker. Only the phone's requests are intercepted. The server,
 // the recorded voice and the two agents' separate inboxes are real.
 import type { Ask } from '../src/shared/board_asks'
+import { path_sync } from '../src/shared/constants'
 import { held_pong, held_said_read } from '../src/shared/held'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -163,8 +164,20 @@ test('a restart during send leaves a working retry and delivers once', async ({ 
   await pending.abort('connectionreset')
   const go = mine(page, words).getByRole('button', { name: 'Send again' })
   await expect(go).toBeVisible()
+  await expect(mine(page, words).getByRole('button', { name: 'Discard' })).toBeEnabled()
+  // The page smooths over short disconnects. An enabled button can still belong
+  // to the old connection. Observe the new board answering this same page.
+  let reconnected = false
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== path_sync) return
+    socket.on('framereceived', ({ payload }) => {
+      if (typeof payload === 'string' && payload.startsWith('{"type":"connect"')) reconnected = true
+    })
+  })
   const port = new URL(origin).port
   expect(cli('start', '--port', port, '--no-open').status).toBe('success')
+  await expect.poll(() => reconnected, { timeout: action_ms }).toBe(true)
+  await expect(go).toBeEnabled()
   const [replay] = await Promise.all([page.waitForRequest(event), go.tap()])
   expect(replay.postDataJSON()).toEqual(request)
   await expect(go).toHaveCount(0)
