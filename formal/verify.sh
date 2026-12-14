@@ -18,7 +18,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Workspace|selection|voice)
+      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -158,6 +158,13 @@ mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
 
 bun "$source_dir/roads.ts"
+
+check Held Held pass
+mutate Held ByNumber NoLate
+mutate Held KeepReading Released
+mutate Held ForgetCancel Owned
+mutate Held DrainEarly Complete
+bun "$source_dir/held.ts"
 
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
