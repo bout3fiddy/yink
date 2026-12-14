@@ -1,0 +1,221 @@
+// One temporary host per worker. Only the phone's requests are intercepted. The server,
+// the recorded voice and the two agents' separate inboxes are real.
+import type { Locator, Page, Route } from '@playwright/test'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test as journey, expect } from './journey'
+import {
+  action_ms,
+  chat_choose,
+  chat_open,
+  chat_send,
+  command,
+  field,
+  mine,
+  navigation_ms,
+  protocol,
+  send_button,
+  soon,
+  start_disposable,
+} from './whiteboard_board'
+
+type Host = {
+  origin: string
+  session: string
+  cli: (...args: string[]) => ReturnType<typeof command>
+  poll: (which?: 'Agent' | 'Second') => { id: string; text: string; request_id: string }[]
+}
+
+const older = 'Check the south pier'
+const tapped = 'Check the north pier'
+const newer = 'Check the harbour mouth'
+const generation = 'n1-' + '7'.repeat(32)
+
+// Keep a real answer in the sheet, including its link to the original agent.
+async function answered(host: Host, binding: string) {
+  const { origin, session, cli, poll } = host
+  const headers = { 'content-type': 'application/json', 'x-board-generation': generation }
+  const request_id = '018f1f2e-7b3c-7a11-8a22-0123456789a1'
+  const body = JSON.stringify({ kind: 'sketch_notify', text: tapped, request_id, include_sketch: false })
+  const sent = await fetch(origin + '/api/whiteboard/event/v2?session=' + session, {
+    method: 'POST', headers, body, signal: AbortSignal.timeout(action_ms),
+  })
+  expect(sent.status).toBe(200)
+  await sent.body?.cancel()
+  const events = poll()
+  expect(events.map((one) => one.request_id)).toEqual([request_id])
+  const args = ['whiteboard-ack', '--binding', binding, '--event', events[0]!.id, '--state']
+  expect(cli(...args, 'received').status).toBe('success')
+  expect(cli(...args, 'updated', '--message', 'Done with ' + tapped).status).toBe('success')
+}
+
+const test = journey.extend<{}, { host: Host }>({
+  host: [async ({}, use) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'yink-faults-')))
+    const cli = (...args: string[]) => command(root, ...args)
+    const opener = join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
+    const binding = (name: string) => join(root, name + '.json')
+    try {
+      writeFileSync(opener, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+      writeFileSync(join(root, 'native.generation'), generation)
+      await start_disposable(root)
+      const args = ['--protocol', protocol, '--owner', 'faults', '--out', binding('Agent')]
+      const link = cli('whiteboard-link', ...args)
+      expect(link.status).toBe('success')
+      const session = String(link.session)
+      const origin = new URL(link.stage_url).origin
+      const poll: Host['poll'] = (name = 'Agent') =>
+        cli('whiteboard-poll', '--binding', binding(name), '--protocol', protocol).events
+      const host = { origin, session, cli, poll }
+      const second = ['--label', 'Second', '--out', binding('Second')]
+      expect(cli('whiteboard-join', '--session', session, ...second).code).toBe('joined')
+      await answered(host, binding('Agent'))
+      await use(host)
+    } finally {
+      expect(cli('stop').status).toBe('success')
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, { scope: 'worker' }],
+})
+
+// A private binding never belongs in a trace. Chromium supplies the make-believe microphone.
+test.use({
+  viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  trace: 'off', permissions: ['microphone'], actionTimeout: action_ms, navigationTimeout: navigation_ms,
+})
+
+const card = (page: Page) => page.getByRole('button', { name: new RegExp('^' + tapped) })
+const sheet = (page: Page) => page.getByRole('group', { name: tapped, exact: true })
+const close = (page: Page) => sheet(page).getByRole('button', { name: 'Close', exact: true })
+
+test('an unconfirmed voice reply can be removed on Home and the next chat can send', async ({
+  host, page,
+}) => {
+  await page.goto(host.origin + '/draw')
+  await card(page).tap()
+  const panel = sheet(page)
+  const voice = /\/api\/whiteboard\/event\/voice\?/
+  await page.route(voice, (route) => route.abort('failed'))
+  await panel.getByRole('button', { name: 'Record a voice message' }).tap()
+  const loud = panel.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+  await expect(loud.nth(5)).toBeVisible()
+  const [send] = await Promise.all([
+    page.waitForRequest(voice),
+    panel.getByRole('button', { name: 'Send recording' }).tap(),
+  ])
+  expect(send.postDataJSON().voice).toBeTruthy()
+
+  // Closing alone used to hide a stuck send. Come back to a real way out on this sheet.
+  const remove = panel.getByRole('button', { name: 'Remove voice message' })
+  await expect(remove).toBeEnabled({ timeout: action_ms })
+  await close(page).tap()
+  await expect(panel).toBeHidden()
+  await card(page).tap()
+  await remove.tap()
+  await expect(remove).toHaveCount(0)
+  await field(page).fill('Use the north pier')
+  await expect(send_button(page)).toBeEnabled()
+  await field(page).fill('')
+  await panel.getByRole('button', { name: 'Open in chat' }).tap()
+  await chat_choose(page, 'Second')
+  await chat_send(page, 'Measure the sea wall')
+  const delivered = host.poll('Second').filter((one) => one.text === '@Second Measure the sea wall')
+  expect(delivered).toHaveLength(1)
+})
+
+// Return the first matching request, still unanswered. The caller decides when it ends.
+async function hold(page: Page, path: RegExp) {
+  let accept!: (route: Route) => void
+  const held = new Promise<Route>((resolve) => { accept = resolve })
+  await page.route(path, accept, { times: 1 })
+  return () => soon(held, navigation_ms)
+}
+
+test('a restart during send leaves a working retry and delivers once', async ({ host, page }) => {
+  const { origin, session, cli } = host
+  await page.goto(origin + '/s/' + session + '/draw')
+  await chat_open(page)
+  // Keep the first agent's answers waiting for the Home journey in any test order.
+  await chat_choose(page, 'Second')
+  const event = /\/api\/whiteboard\/event\/v2\?/
+  const posted = await hold(page, event)
+  const words = 'Mark the deepest channel'
+  await field(page).fill(words)
+  await send_button(page).tap()
+  const pending = await posted()
+  const request = pending.request().postDataJSON()
+  expect(cli('stop').status).toBe('success')
+  await pending.abort('connectionreset')
+  const go = mine(page, words).getByRole('button', { name: 'Send again' })
+  await expect(go).toBeVisible()
+  const port = new URL(origin).port
+  expect(cli('start', '--port', port, '--no-open').status).toBe('success')
+  const [replay] = await Promise.all([page.waitForRequest(event), go.tap()])
+  expect(replay.postDataJSON()).toEqual(request)
+  await expect(go).toHaveCount(0)
+  await expect(mine(page, words)).toHaveAttribute('data-local', 'false')
+  const delivered = host.poll('Second').filter((one) => one.request_id === request.request_id)
+  expect(delivered).toHaveLength(1)
+  await field(page).fill('Continue')
+  await expect(send_button(page)).toBeEnabled()
+})
+
+// Hold the touch where it landed while the delayed list paints. A locator.tap() here would
+// move with the target and conceal the very fault this journey is for.
+async function tap_during_update(page: Page, button: Locator, list: Route, data: object) {
+  const box = (await button.boundingBox())!
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    const [paint] = await Promise.all([
+      page.waitForResponse(list.request().url()), list.fulfill({ json: data }),
+    ])
+    await paint.finished()
+    await page.evaluate(() => new Promise<void>((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+    ))
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await cdp.detach()
+  }
+}
+
+test('stalled reads leave Close usable and a late Home list opens the card tapped', async ({
+  host, page,
+}) => {
+  const follow = await hold(page, /\/api\/follow$/)
+  const chat = /\/api\/whiteboard\/chat\?/
+  // The sheet and its composer both read chat. Keep both waiting until the sheet is gone.
+  await page.route(chat, () => {})
+  // Simulate two neighbouring cards. Only the newest disappears during the touch.
+  const path = /\/api\/latest$/
+  const news = await (await page.request.get(host.origin + '/api/latest')).json()
+  const ask = news.asks.find((item: { title: string }) => item.title === tapped)
+  expect(ask.state).toBe('check')
+  const before = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a2', title: newer }
+  const after = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a0', title: older }
+  news.asks = [before, ask, after]
+  await page.route(path, (route) => route.fulfill({ json: news }))
+  await page.goto(host.origin + '/draw')
+  await expect(card(page)).toBeVisible()
+  const latest = await hold(page, path)
+  const waiting = await follow()
+  expect(waiting.request().method()).toBe('GET')
+  await Promise.all([page.waitForRequest(chat), card(page).tap()])
+  await close(page).tap()
+  await expect(sheet(page)).toBeHidden()
+  await page.unroute(chat)
+  await waiting.continue()
+
+  const list = await latest()
+  const titles = page.locator('.work__card[data-state="check"] .work__title')
+  await expect(titles).toHaveText([newer, tapped, older])
+  news.asks = [ask, after]
+  await tap_during_update(page, card(page), list, news)
+  await expect(sheet(page)).toContainText('Done with ' + tapped)
+  await close(page).tap()
+  await expect(sheet(page)).toBeHidden()
+  await expect(titles).toHaveText([tapped, older])
+})
