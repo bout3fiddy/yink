@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
 import { stage_lent_idle_ms, stage_lent_url } from '../src/shared/board_render'
+import { path_sync } from '../src/shared/constants'
 import { command, protocol, start_disposable } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -258,7 +259,9 @@ function hidden_tab() {
 test('a stage in a hidden tab, its timers held, still renders in time', async ({ page }) => {
   await board_drawn(async ({ parent, stage_url, rectangle, bound }) => {
     let connections = 0
-    page.on('websocket', () => (connections += 1))
+    page.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname === path_sync) connections += 1
+    })
     await page.addInitScript(hidden_tab)
     await page.goto(stage_url)
     await expect(page.locator('.surface .tl-shape')).toHaveCount(1)
