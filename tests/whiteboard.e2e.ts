@@ -15,7 +15,7 @@ import {
   selection_button,
   select_stroke,
   answers,
-  board_linked,
+  board_from_qr,
   chat_button,
   chat_open,
   draw,
@@ -354,7 +354,7 @@ test('the stage check passes the one canvas and names the old footer', () => {
 test('Sends from the board link reach the agent; both screens show the drawing', async ({
   browser,
 }, info) => {
-  await board_linked(browser, async (board) => {
+  await board_from_qr(browser, async (board) => {
     const { root, file, cli, bound, stage, ipad, session, linked } = board
     const status = () => cli('status', '--session', session)
     await step('one pen stroke reaches the Mac', async () => {

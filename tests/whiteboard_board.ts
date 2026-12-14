@@ -1,5 +1,5 @@
 // What the linked-board journeys share: a disposable board started through the real command
-// line, a Mac stage and an iPad page opened from the stage QR's plain link, and the handles a
+// line, a Mac stage and an iPad page opened at its draw address, and the handles a
 // person has on a board's chat: the Chat button, the field, Attach selection and Send. Nothing here
 // touches a live board. Opening ends on the canvas, so every journey starts ready to draw.
 
@@ -630,12 +630,13 @@ export async function stroke(
 // board's ordinary draw address, exactly as the command line prints it: no fragment, nothing
 // to enroll. A fresh profile that never paired can write and send at once, and a reload keeps
 // the words. Opening ends with the chat closed, on the canvas, with the pen taken up.
-export async function open_link(
+async function open_link(
   root: string,
   file: string,
   stage: Page,
   ipad: Page,
-  flags: readonly string[] = [],
+  flags: readonly string[],
+  pairing: boolean,
 ) {
   const link = () =>
     command(
@@ -650,17 +651,31 @@ export async function open_link(
       ...flags,
     )
   const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
-  fs.writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
   await start_disposable(root)
-  expect(link().code).toBe('stage_closed')
-  fs.writeFileSync(opener, '#!/bin/sh\nprintf "%s" "$1" > "$BOARD_DATA_DIR/opened"\n')
+  if (pairing) {
+    fs.writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    expect(link().code).toBe('stage_closed')
+  }
+  const record = '#!/bin/sh\nprintf "%s" "$1" > "$BOARD_DATA_DIR/opened"\n'
+  fs.writeFileSync(opener, record, { mode: 0o700 })
   const linked = link()
   expect(linked.status).toBe('success')
-  expect(link().session).toBe(linked.session)
   expect(fs.readFileSync(path.join(root, 'opened'), 'utf8')).toBe(linked.stage_url)
+  const printed = new URL(String(linked.draw_url))
+  expect(printed.pathname).toBe(`/s/${linked.session}/draw`)
+  const draw = new URL(linked.stage_url).origin + printed.pathname
+  if (!pairing) {
+    await Promise.all([stage.goto(linked.stage_url), ipad.goto(draw)])
+    await Promise.all([
+      expect(stage.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible(),
+      pen_take(ipad),
+    ])
+    await expect(standing_trouble(ipad)).toHaveCount(0)
+    return linked
+  }
+  expect(link().session).toBe(linked.session)
   await stage.goto(linked.stage_url)
   const scanned = await scan(stage)
-  const printed = new URL(String(linked.draw_url))
 
   // The host may be the tailnet address the stage prefers; the address is otherwise the same, and
   // carries the code that pairs the device that scans it: only loopback is let in unpaired.
@@ -668,9 +683,8 @@ export async function open_link(
   // The QR leads to the pen's Home, on no board; the journey opens the board itself.
   expect(scanned.href).toBe(`${scanned.origin}/draw${scanned.search}`)
   expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
-  expect(printed.pathname).toBe(`/s/${linked.session}/draw`)
   expect(scanned.hash + scanned.username).toBe('')
-  await ipad.goto(new URL(linked.stage_url).origin + printed.pathname)
+  await ipad.goto(draw)
   await chat_open(ipad)
 
   // Nothing stands in the way, and no agent is connected yet: a host that polls is not.
@@ -697,12 +711,20 @@ export async function open_link(
   return linked
 }
 
+// The end-to-end board journeys exercise pairing and draft recovery in both engines.
+// Other journeys still start a fresh CLI host and both real windows, with no inherited
+// cookies or edits. They need neither a QR screenshot nor a reload to begin drawing.
+export function board_from_qr(browser: Browser, journey: (board: Linked) => Promise<void>) {
+  return board_linked(browser, journey, [], true)
+}
+
 // Runs one journey on its own disposable linked board, and always stops that board after.
 // `flags` go to the link, such as `--native` for a board with one shared scene.
 export async function board_linked(
   browser: Browser,
   journey: (board: Linked) => Promise<void>,
   flags: readonly string[] = [],
+  pairing = flags.length > 0,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
   const file = path.join(root, 'binding.json')
@@ -732,8 +754,8 @@ export async function board_linked(
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
     fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
 
-    const linked = await step('link a disposable board and open it from the stage QR', () =>
-      open_link(root, file, stage, ipad, flags),
+    const linked = await step('link and open a disposable board', () =>
+      open_link(root, file, stage, ipad, flags, pairing),
     )
     const origin = new URL(linked.stage_url).origin
     const session = String(linked.session)

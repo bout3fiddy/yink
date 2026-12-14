@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ink_in, paint_drift, pixels_read, type Box } from './screen_pixels'
 import {
-  board_linked,
+  board_from_qr,
   chat_open,
   field,
   field_holds,
@@ -41,7 +41,7 @@ test('ink is painted and repainted, and a crop of it reaches the agent', async (
   browser,
   browserName,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root }) => {
+  await board_from_qr(browser, async ({ ipad, bound, root }) => {
     expect(await inked(ipad)).toBe(0)
 
     // The same board is painted the same each time, so ink can be counted to the pixel. The
