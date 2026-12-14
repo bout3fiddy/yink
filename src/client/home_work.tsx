@@ -11,7 +11,6 @@ import {
   asks_now,
   asks_squares,
   asks_who,
-  done_count,
   now_shown_max,
   quiet_words,
   state_words,
@@ -346,17 +345,29 @@ export function DayBars({ days }: { days: readonly number[] }) {
 
 const legend: readonly AskState[] = ['done', 'check', 'attention', 'working']
 
-// What the squares' colours say.
-export function SquaresKey() {
+const count_words: Readonly<Record<AskState, string>> = {
+  done: 'done',
+  check: 'to check',
+  attention: 'needs attention',
+  working: 'working',
+}
+
+// Inline counts beside each project's squares, naming only the states this project actually has.
+function AskCounts({ asks }: { asks: readonly Ask[] }) {
+  const counts = legend
+    .map((state) => [state, asks.filter((ask) => ask.state === state).length] as const)
+    .filter(([, count]) => count > 0)
   return (
-    <p className="work__key" aria-hidden="true">
-      {legend.map((state) => (
-        <span key={state}>
-          <span className="work__square" data-state={state} />
-          {state_words[state]}
+    <span className="work__counts">
+      {counts.map(([state, count]) => (
+        <span key={state} className="work__count" data-state={state}>
+          <span className="work__square work__square--key" data-state={state} aria-hidden="true" />
+          <span>
+            <b>{count}</b> {count_words[state]}
+          </span>
         </span>
       ))}
-    </p>
+    </span>
   )
 }
 
@@ -367,32 +378,32 @@ type ProjectsProps = {
   onGo: (to: Place) => void
 }
 
-// A row for each project: who works there, a square for each ask of the week, and how many are
-// done. A project opens its own page.
+// A row for each project: who works there, a square for each ask of the week, and its active
+// counts inline beside them. A project opens its own page.
 export function ProjectsPart({ rows, touched, now_ms, onGo }: ProjectsProps) {
   if (rows.length === 0) return null
 
   return (
     <section className="home__part" aria-label="Projects">
-      <h2 className="home__head">Projects</h2>
+      <div className="work__projects-head">
+        <h2 className="home__head">Projects</h2>
+        <span className="work__projects-span">This week</span>
+      </div>
       <ul className="work__projects">
         {rows.map((row) => {
           const last = row.boards.map((one) => touched.get(one.id) ?? one.created_at_ms)
           const touched_ms = last.length === 0 ? null : Math.max(...last)
+          const quiet = row.asks.length === 0
           const inner = (
             <>
               <span className="work__project-name">{row.project?.name ?? 'In no project'}</span>
-              <Discs names={asks_who(row.asks)} />
-              <AskSquares asks={row.asks} max={project_squares_max} />
-              <span className="work__week">
-                {row.asks.length > 0 ? (
-                  <>
-                    <b>{done_count(row.asks)}</b> done this week
-                  </>
-                ) : (
-                  quiet_words(touched_ms, now_ms)
-                )}
-              </span>
+              {!quiet && <Discs names={asks_who(row.asks)} />}
+              {!quiet && <AskSquares asks={row.asks} max={project_squares_max} />}
+              {quiet ? (
+                <span className="work__week">{quiet_words(touched_ms, now_ms)}</span>
+              ) : (
+                <AskCounts asks={row.asks} />
+              )}
               <span className="work__chevron" aria-hidden="true">
                 {row.project !== null && icon_row_opens}
               </span>
@@ -401,9 +412,15 @@ export function ProjectsPart({ rows, touched, now_ms, onGo }: ProjectsProps) {
           return (
             <li key={row.project?.id ?? 'loose'}>
               {row.project === null ? (
-                <div className="work__project">{inner}</div>
+                <div className="work__project" data-quiet={quiet || undefined}>
+                  {inner}
+                </div>
               ) : (
-                <a className="work__project" {...goes(`project-${row.project.id}`, onGo)}>
+                <a
+                  className="work__project"
+                  data-quiet={quiet || undefined}
+                  {...goes(`project-${row.project.id}`, onGo)}
+                >
                   {inner}
                 </a>
               )}
@@ -411,7 +428,6 @@ export function ProjectsPart({ rows, touched, now_ms, onGo }: ProjectsProps) {
           )
         })}
       </ul>
-      <SquaresKey />
     </section>
   )
 }
