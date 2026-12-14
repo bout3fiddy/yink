@@ -39,12 +39,27 @@ function git_lines(args: string[]): string[] | null {
 }
 
 // What the branch changed since it left main. When git cannot say, everything is asked for.
-function scope_of_checkout(): GateScope {
-  if (process.env.GATE_FULL === 'true') return 'full'
-  const base = git_lines(['merge-base', 'origin/main', 'HEAD'])
-  if (base === null || base.length !== 1) return 'full'
-  const paths = git_lines(['diff', '--name-only', '--no-renames', `${base[0]}..HEAD`])
-  return paths === null ? 'full' : gate_scope(paths)
+// A test-only branch still runs the journeys. Compare builds when the client or
+// server can differ, including their common code, shipped assets and dependencies.
+// Main, a requested full run and an unknown diff always compare both builds.
+export function board_speed_needed(paths: string[]): boolean {
+  if (paths.length === 0) return true
+  return paths.some((path) => {
+    if (/\.md$|\.(test|spec)\.[jt]sx?$/.test(path)) return false
+    return /^(src\/(client|server|shared|relay|runtime|names)|public)\//.test(path) ||
+      /^(package\.json|bun\.lock|vite\.config\.ts|index\.html)$/.test(path)
+  })
 }
 
-if (import.meta.main) console.log(`scope=${scope_of_checkout()}`)
+function changed_paths(): string[] {
+  if (process.env.GATE_FULL === 'true') return []
+  const base = git_lines(['merge-base', 'origin/main', 'HEAD'])
+  if (base === null || base.length !== 1) return []
+  return git_lines(['diff', '--name-only', '--no-renames', `${base[0]}..HEAD`]) ?? []
+}
+
+if (import.meta.main) {
+  const paths = changed_paths()
+  console.log(`scope=${gate_scope(paths)}`)
+  console.log(`board_speed=${board_speed_needed(paths)}`)
+}

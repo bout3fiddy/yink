@@ -19,6 +19,7 @@ export function guard_page(
   const now = performance.now.bind(performance)
   const raf = requestAnimationFrame.bind(window)
   const direct = meter(limit, report, true)
+  let board: RTCDataChannel | null = null
   let href = location.href
   let total = 0
   let paired = false
@@ -121,7 +122,8 @@ export function guard_page(
   window.WebSocket = new Proxy(window.WebSocket, {
     construct(target, args, derived) {
       const socket: WebSocket = Reflect.construct(target, args, derived)
-      if (new URL(socket.url).pathname === '/sync') {
+      const path = new URL(socket.url).pathname
+      if (path === '/sync' || path === '/api/held') {
         visit()
         arm()
         const encoder = new TextEncoder()
@@ -144,22 +146,40 @@ export function guard_page(
   }
   addEventListener('popstate', visit)
   addEventListener('pagehide', () => direct.sample(now()))
+  // Home has no drawing socket. A paired page opens its first one on the direct
+  // line, outside the browser's WebSocket API. Watch both from the first paint.
+  arm()
 
   if (typeof RTCPeerConnection === 'undefined') return
   const create = RTCPeerConnection.prototype.createDataChannel
   RTCPeerConnection.prototype.createDataChannel = function (label, options) {
     const channel = create.call(this, label, options)
     if (label !== 'live' && label !== 'board') return channel
-    paired = true
-    if (label === 'board') channel.addEventListener('close', () => direct.clear())
+    if (label === 'board') {
+      channel.addEventListener('open', () => {
+        direct.sample(now())
+        direct.clear()
+        continued.sent = continued.heard = false
+        board = channel
+        paired = true
+        arm()
+      })
+      channel.addEventListener('close', () => {
+        if (board !== channel) return
+        direct.sample(now())
+        direct.clear()
+        board = null
+        paired = false
+      })
+    }
     channel.addEventListener('message', ({ data }) => {
       received(data.byteLength)
-      if (label === 'board') observe(new Uint8Array(data), false)
+      if (channel === board) observe(new Uint8Array(data), false)
     })
     if (label === 'board') {
       const send = channel.send.bind(channel)
       channel.send = ((data: Uint8Array<ArrayBuffer>) => {
-        observe(data, true)
+        if (channel === board) observe(data, true)
         send(data)
       }) as typeof channel.send
     }

@@ -24,6 +24,8 @@ function document_open() {
     }
   }
   class Channel extends EventTarget {
+    open() { this.dispatchEvent(new Event('open')) }
+    close() { this.dispatchEvent(new Event('close')) }
     send(_part: Uint8Array) {}
     receive(size: number) {
       this.dispatchEvent(new MessageEvent('message', { data: { byteLength: size } }))
@@ -72,6 +74,7 @@ function document_open() {
 
 test('count paired chunks through an early tap, end at real input and start again on page turn', () => {
   const page = document_open()
+  page.peer.createDataChannel('board').open()
   const live = page.peer.createDataChannel('live')
   live.receive(limits.paired_bytes)
   page.input('pointerdown')
@@ -80,6 +83,7 @@ test('count paired chunks through an early tap, end at real input and start agai
   expect(page.faults).toEqual(['bytes'])
 
   const mounted = document_open()
+  mounted.peer.createDataChannel('board').open()
   const channel = mounted.peer.createDataChannel('live')
   mounted.ready()
   mounted.input('pointerdown')
@@ -102,6 +106,9 @@ test('the byte budget counts API bodies and leaves the application bundle out', 
 })
 
 test('one frame loop catches a stall late in a drag, and long tasks work independently', () => {
+  const cold = document_open()
+  cold.step(limits.freeze_ms + 1)
+  expect(cold.faults).toEqual(['freeze'])
   const page = document_open()
   page.input('pointerdown')
   for (let i = 0; i < 4; i++) page.step(limits.freeze_ms)
@@ -118,7 +125,12 @@ test('one frame loop catches a stall late in a drag, and long tasks work indepen
 test('paired chat must close with its board, using the real request and abort frames', () => {
   for (const cancel of [true, false]) {
     const page = document_open()
+    const old = page.peer.createDataChannel('board')
+    old.open()
+    old.send(new Uint8Array([1, frame.body]))
     const channel = page.peer.createDataChannel('board')
+    channel.open()
+    old.close()
     const path = '/api/whiteboard/chat?session=default'
     const request = frame_encode({ type: frame.request, id: 11, method: 'GET', path, headers: [] })
     for (const part of parts_cut(request)) channel.send(part)
@@ -126,5 +138,17 @@ test('paired chat must close with its board, using the real request and abort fr
     if (cancel) channel.send(parts_cut(frame_encode({ type: frame.abort, id: 11 }))[0]!)
     page.step(limits.cleanup_ms + 1)
     expect(page.faults).toEqual(cancel ? [] : ['lifetime'])
+  }
+})
+
+test('a failed or dropped direct line cannot hide a large HTTP fallback', () => {
+  for (const connected of [false, true]) {
+    const page = document_open()
+    const channel = page.peer.createDataChannel('board')
+    if (connected) channel.open()
+    channel.close()
+    const name = 'https://localhost/api/picture'
+    page.tell('resource', { name, encodedBodySize: limits.local_bytes + 1 })
+    expect(page.faults).toEqual(['bytes'])
   }
 })

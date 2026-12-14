@@ -12,11 +12,15 @@ const probes = [
   ['board latency on paired', 'paired first archive', 'ready_ms'],
   ['board latency on paired', 'paired first archive', 'live_bytes'],
   ['board latency on paired', 'paired picker first', 'first_ms'],
+  ['board latency on paired', 'paired picker first', 'all_ms'],
   ['board latency on local', 'local first dense', 'ready_ms'],
   ['board latency on stage', 'stage first dense', 'ready_ms'],
   ['board latency on stage', 'stage first dense', 'after_gap_ms'],
   ['paired phone with following stage', 'followed book', 'stage_ms'],
+  ['paired phone with following stage', 'followed dense', 'stage_ms'],
+  ['paired phone with following stage', 'followed dense', 'stage_gap_ms'],
   ['presentation requests with two windows', 'two windows both', 'queued_ms'],
+  ['presentation requests with three windows', 'three windows all three', 'queued_ms'],
   ['presentation requests with quick switches', 'quick switches after four switches', 'queued_ms'],
 ] as const
 
@@ -26,7 +30,7 @@ type Measure = (revision: 'main' | 'candidate', repeat: string[]) => string
 // Ignore Playwright's progress lines, require exactly one finite sample per probe.
 function samples(log: string, selected: readonly Probe[]) {
   const rows = new Map<string, Record<string, unknown>>()
-  const record = /^(paired|local|stage|followed|two windows .+|quick switches .+) (\{.*\})$/
+  const record = /^(paired|local|stage|followed|\w+ windows .+|quick switches .+) (\{.*\})$/
   for (const line of log.split('\n')) {
     const match = record.exec(line)
     if (!match) continue
@@ -85,7 +89,11 @@ function run(main: string) {
       cwd: revision === 'main' ? main : process.cwd(),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit'],
-      env: { ...process.env, BOARD_LATENCY: '1' },
+      env: {
+        ...process.env,
+        BOARD_LATENCY: '1',
+        BOARD_LATENCY_BASELINE: revision === 'main' ? '1' : '0',
+      },
     })
     if (done.error) throw done.error
     console.log(done.stdout)

@@ -58,8 +58,6 @@ const webkit_journeys = [
 
 export default defineConfig({
   testDir: 'tests',
-  // The separate comparison job runs the sampler twice on one machine.
-  testIgnore: process.env.BOARD_LATENCY === '1' ? [] : ['**/board_latency.e2e.ts'],
   testMatch: '**/*.e2e.ts',
   // One run at a time on a shared computer: see tests/browser_queue.ts.
   globalSetup: './tests/browser_queue.ts',

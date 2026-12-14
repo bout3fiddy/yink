@@ -87,8 +87,6 @@ test('a journey needs its own reason, and new journeys must import the guarded t
   const files = [...new Bun.Glob('**/*.e2e.ts').scanSync(import.meta.dir)]
   expect(files.length).toBeGreaterThan(80)
   for (const file of files) {
-    // The standalone sampler also measures old main builds that predate these budgets.
-    if (file === 'board_latency.e2e.ts') continue
     const code = readFileSync(import.meta.dir + '/' + file, 'utf8')
     expect(code, file).toMatch(/import \{[^}]*\btest\b[^}]*\} from ['"]\.\/journey['"]/)
   }

@@ -57,7 +57,8 @@ exercise the full pairing, QR decoding and draft reload path in both engines.
 
 ## Comparing revisions
 
-The full gate runs the [latency sampler](board_latency.md) in its own Linux job. It uses
+Main and full gates changing client or server inputs run the
+[latency sampler](board_latency.md) in its own Linux job. It uses
 the same browser and probes for both builds. A branch compares with main. A push to main
 compares with the previous tip. A possible slowdown repeats just the affected cases in
 reverse order. The faster candidate sample must still exceed the slower baseline by

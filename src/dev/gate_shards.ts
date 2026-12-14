@@ -55,7 +55,7 @@ export function gate_match(engine: Engine, patterns: string[]) {
     throw new Error('Invalid journey shard ' + group)
   }
   const files = readdirSync('tests', { recursive: true, encoding: 'utf8' }).filter((file) =>
-    file.endsWith('.e2e.ts') && file !== 'board_latency.e2e.ts' &&
+    file.endsWith('.e2e.ts') &&
     (engine === 'chromium' || patterns.includes('**/' + file)),
   )
   const shard = shard_plan(files, engine, count)[index - 1]

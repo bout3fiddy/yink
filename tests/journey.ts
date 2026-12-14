@@ -15,8 +15,25 @@ const script = {
 
 function observe(page: Page, report: Report) {
   const meter = requests(limits, report)
+  // Playwright forgets every old WebSocket when a new main document commits.
+  // It need not emit a close event for them. A same-document change, including
+  // back/forward and a followed board, must still cancel its own questions.
+  const sockets = new Set<ReturnType<typeof held_questions>>()
+  let document = ''
+  page.on('response', (response) => {
+    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+      document = response.url().split('#')[0]!
+    }
+  })
   page.on('framenavigated', (frame) => {
-    if (frame === page.mainFrame()) meter.visit(new URL(frame.url()), performance.now())
+    if (frame !== page.mainFrame()) return
+    const now = performance.now()
+    if (document && frame.url().split('#')[0] === document) {
+      for (const socket of sockets) socket.close(now)
+      sockets.clear()
+      document = ''
+    }
+    meter.visit(new URL(frame.url()), now)
   })
   page.on('request', (request) => {
     meter.start(request, new URL(request.url()), request.method(), performance.now())
@@ -26,9 +43,13 @@ function observe(page: Page, report: Report) {
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== '/api/held') return
     const held = held_questions(meter)
+    sockets.add(held)
     socket.on('framesent', ({ payload }) => held.sent(String(payload), performance.now()))
     socket.on('framereceived', ({ payload }) => held.heard(String(payload), performance.now()))
-    socket.on('close', () => held.close(performance.now()))
+    socket.on('close', () => {
+      sockets.delete(held)
+      held.close(performance.now())
+    })
   })
   page.on('console', (message) => {
     if (message.type() !== 'debug' || !message.text().startsWith(prefix)) return
@@ -71,6 +92,14 @@ export const test = base.extend<Fixtures>({
       browser.newContext = original
       for (const sample of samples) sample()
     }
-    expect([...errors.entries()], 'Journey budgets exceeded').toEqual([])
+    // Measure the previous revision with the very same instrumentation. An existing
+    // fault there must not stop us measuring whether the candidate has fixed it.
+    const baseline = info.file.endsWith('/board_latency.e2e.ts') &&
+      process.env.BOARD_LATENCY === '1' && process.env.BOARD_LATENCY_BASELINE === '1'
+    if (baseline) {
+      for (const [check, detail] of errors) console.log('Baseline', check, detail)
+    } else {
+      expect([...errors.entries()], 'Journey budgets exceeded').toEqual([])
+    }
   }, { auto: true }],
 })

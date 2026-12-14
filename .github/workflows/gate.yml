@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
+      board_speed: ${{ steps.scope.outputs.board_speed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,6 +64,7 @@ jobs:
         with:
           bun-version: 1.3.5
       - id: scope
+        shell: bash
         env:
           GATE_FULL: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' }}
         run: bun src/dev/gate_scope.ts | tee -a "$GITHUB_OUTPUT"
@@ -136,7 +138,7 @@ jobs:
   benchmark:
     name: board speed, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope == 'full'
+    if: needs.scope.outputs.scope == 'full' && needs.scope.outputs.board_speed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:

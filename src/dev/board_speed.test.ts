@@ -3,17 +3,19 @@ import { compare } from './board_speed'
 
 // Keep first and return, status reads and both screens distinct. A missing row must fail
 // the gate even if Playwright reported success (e.g. the benchmark wasn't enabled).
-const sample = `Running 6 tests using 1 worker
+const sample = `Running 7 tests using 1 worker
 paired {"shell_ms":120}
 paired {"pass":"first","board":"book","ready_ms":160}
-paired {"picker":"first","first_ms":600}
+paired {"picker":"first","first_ms":600,"all_ms":1722}
 paired {"pass":"first","board":"archive","ready_ms":500,"live_bytes":200000}
 paired {"pass":"return","board":"archive","ready_ms":400,"live_bytes":180000}
 local {"pass":"first","board":"dense","ready_ms":120}
 stage {"pass":"first","board":"dense","ready_ms":230,"after_gap_ms":30}
 followed {"board":"book","stage_ms":225,"phone_ms":160}
+followed {"board":"dense","stage_ms":231,"stage_gap_ms":155}
 two windows single {"queued_ms":1}
 two windows both {"pending":["/api/chat"],"queued_ms":3}
+three windows all three {"pending":[],"queued_ms":5}
 quick switches after four switches {"queued_ms":4}`
 
 test('one pass each within the larger of the absolute and relative allowances', () => {
@@ -63,6 +65,20 @@ test('a repeated increase in bytes, frame gap or connection wait fails the gate'
 
 test('fail on ambiguous, absent or invalid measurements', () => {
   expect(() => compare(() => sample + '\n' + sample)).toThrow('Duplicate')
-  expect(() => compare(() => '6 skipped')).toThrow('Missing')
+  expect(() => compare(() => '7 skipped')).toThrow('Missing')
   expect(() => compare(() => sample.replace('225', 'null'))).toThrow('invalid')
+})
+
+test('compare every thumbnail, the following stage and the third window too', () => {
+  const results = compare((revision) => {
+    if (revision === 'main') return sample
+    return sample.replace('1722', '5500').replace('231', '1300')
+      .replace('155', '450').replace(':5}', ':4000}')
+  })
+  expect(results.filter((row) => row.failed).map((row) => row.name)).toEqual([
+    'paired picker first all_ms',
+    'followed dense stage_ms',
+    'followed dense stage_gap_ms',
+    'three windows all three queued_ms',
+  ])
 })
