@@ -2634,7 +2634,7 @@ button {
 }
 
 .chat__status::after,
-.chat__steps[data-live='true'] li:last-child span::after,
+.chat__steps[data-live='true'] li:last-child > span::after,
 .chat__heard[data-hearing='true']::after,
 .chat__answer[data-writing='true'] .chat-text > :last-child::after {
   content: '';
@@ -2659,7 +2659,7 @@ button {
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__status::after,
-  .chat__steps[data-live='true'] li:last-child span::after,
+  .chat__steps[data-live='true'] li:last-child > span::after,
   .chat__heard[data-hearing='true']::after,
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
   .chat__answer[data-work='working'] .chat__disc,

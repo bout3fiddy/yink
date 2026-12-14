@@ -52,3 +52,9 @@ test('a crew says what it did last, that it waits on the person, or nothing yet'
   expect(crew_doing(quiet)).toBeUndefined()
   expect(crew_line(quiet)).toBe('Agent')
 })
+
+// The row's line is typed out, so a step's marks would be typed with it.
+test("a crew's line says a step's code and names as words, without their marks", () => {
+  const told = taken('a', 'Lichen', { status: 'Editing `worker.ts` and **saving**' })
+  expect(crew_doing(work_crews([told])[0]!)).toBe('Editing worker.ts and saving')
+})

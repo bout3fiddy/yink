@@ -18,8 +18,9 @@ import type { WorkStep } from '../shared/whiteboard'
 import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { lane_words } from './chat_lanes'
+import { inline_words } from './chat_markup'
 import type { Answer, Entry, Mine } from './chat_thread'
-import { counted, StopButton, Typed, use_now, work_silence } from './chat_work'
+import { counted, StepsList, StopButton, Typed, use_now, work_silence } from './chat_work'
 import { icon_fold } from './icons'
 import { Fold, glide_from } from './motion'
 import { use_scroll_ends } from './scroll_ends'
@@ -164,7 +165,8 @@ export function crew_doing(crew: Crew): string | undefined {
 
   if (told.length === 0) return undefined
 
-  return told.reduce((a, b) => (moved_ms(b) >= moved_ms(a) ? b : a)).status
+  const latest = told.reduce((a, b) => (moved_ms(b) >= moved_ms(a) ? b : a))
+  return inline_words(latest.status!)
 }
 
 // Under it: the agent, how many messages it has in hand where there is more than one, and how
@@ -397,14 +399,7 @@ function TaskSteps({ steps, time_of, close }: StepsProps) {
   assert(steps.length > 0, 'opened steps have some')
   return (
     <div className="chat__steps chat__task-steps" data-live="true" onClick={close}>
-      <ol>
-        {steps.map((step, index) => (
-          <li key={`${step.at_ms}:${index}`}>
-            <time>{time_of(step.at_ms)}</time>
-            <span>{step.text}</span>
-          </li>
-        ))}
-      </ol>
+      <StepsList steps={steps} time_of={time_of} />
     </div>
   )
 }

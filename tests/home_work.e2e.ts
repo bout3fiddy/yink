@@ -105,7 +105,7 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
     const tray = sheet.getByRole('region', { name: 'At work' })
-    await expect(tray.getByRole('status')).toHaveAccessibleName(/bun tides\.ts/)
+    await expect(tray.getByRole('status')).toHaveAccessibleName('Running bun tides.ts')
     await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
     // The agent wears the chat's disc on Home too: its card's disc is the creature and colour
     // the chat's tray draws for it, not a letter on a colour of Home's own.
@@ -128,6 +128,8 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await ipad.setViewportSize({ width: ipad_landscape.width, height: 460 })
     await tray.getByRole('button', { name: 'Show 2 steps' }).click()
     await expect(tray).toContainText('Reading the tides')
+    await expect(tray.locator('.chat__task-steps code')).toHaveText('bun tides.ts')
+    await expect(tray).not.toContainText('`')
     await expect(tray.locator('.chat__task-steps li').last()).toBeInViewport({ ratio: 1 })
     await shot(ipad, '2-steps-short')
     await ipad.setViewportSize(ipad_landscape)

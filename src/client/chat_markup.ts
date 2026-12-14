@@ -290,6 +290,15 @@ function inline_length(content: readonly Inline[]): number {
   return length
 }
 
+// A line's words without its marks, for a line that is typed out plainly: a step's code and
+// names read as words there, and as code once the steps are opened.
+export function inline_words(text: string): string {
+  return inline_parse(text)
+    .flatMap((one) => ('children' in one ? one.children : [one]))
+    .map((leaf) => leaf.text)
+    .join('')
+}
+
 // The words of a paragraph: strong and emphasised runs, and within and around them, code,
 // links and references. Emphasis never nests, so no parse recurses.
 export function inline_parse(text: string): Inline[] {
