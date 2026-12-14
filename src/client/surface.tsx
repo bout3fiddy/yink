@@ -1,10 +1,22 @@
 // Both screens show the same native scene; only visibility and camera are local.
-import { cloneElement, useCallback, useMemo, type MouseEvent, type ReactNode } from 'react'
+import {
+  cloneElement,
+  forwardRef,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import {
   defaultShapeUtils,
+  DefaultShapeWrapper,
   DrawShapeUtil,
+  react,
   ShapeUtil,
   Tldraw,
+  useEditor,
   useValue,
   type Editor,
   type TLComponents,
@@ -12,6 +24,8 @@ import {
   type TLAnyShapeUtilConstructor,
   type TLDrawShape,
   type TLShape,
+  type TLShapeId,
+  type TLShapeWrapperProps,
   type TLStore,
 } from 'tldraw'
 import { SurfaceText } from './board_block'
@@ -157,12 +171,70 @@ const stock_shapes = defaultShapeUtils.filter(
 )
 const surface_shapes = [...stock_shapes, ...surface_own].map(unmeasured_while_hidden)
 
+// The canvas mounts the contents of every shape, even one whose wrapper it immediately
+// hides off screen. On a dense sheet most of that first paint is for words nobody can see.
+// Keep the wrapper, geometry, fonts and stacking as they are. Draw its contents the first
+// time the canvas would show them, and keep them mounted from then on.
+type Waiting = { pending: Map<() => void, TLShapeId>; stop: () => void }
+const waiting = new WeakMap<Editor, Waiting>()
+
+// One watch per editor, only while shapes still await their first paint. The canvas already
+// exempts editing, selection, blocks and shapes moved into view by a script from culling.
+function wait_for_view(editor: Editor, id: TLShapeId, show: () => void) {
+  if (!editor.getCulledShapes().has(id)) return show()
+
+  let watch = waiting.get(editor)
+  if (!watch) {
+    const pending = new Map<() => void, TLShapeId>()
+    const stop = react('first paint', () => {
+      const outside = editor.getCulledShapes()
+      for (const [paint, shape] of pending) {
+        if (outside.has(shape)) continue
+        pending.delete(paint)
+        paint()
+      }
+    })
+    watch = { pending, stop }
+    waiting.set(editor, watch)
+  }
+  watch.pending.set(show, id)
+  return () => {
+    watch.pending.delete(show)
+    if (watch.pending.size === 0 && waiting.get(editor) === watch) {
+      waiting.delete(editor)
+      watch.stop()
+    }
+  }
+}
+
+function FirstPaint({ id, children }: { id: TLShapeId; children: ReactNode }) {
+  const editor = useEditor()
+  const [shown, show] = useState(() => !editor.getCulledShapes().has(id))
+  useLayoutEffect(() => {
+    if (!shown) return wait_for_view(editor, id, () => show(true))
+  }, [editor, id, shown])
+  return shown ? children : null
+}
+
+const SurfaceShape = forwardRef<HTMLDivElement, TLShapeWrapperProps>(function SurfaceShape(
+  { children, ...props }, ref,
+) {
+  const { type, id } = props.shape
+  const defer = type === 'text' || type === 'geo' || type === 'arrow'
+  return (
+    <DefaultShapeWrapper {...props} ref={ref}>
+      {defer ? <FirstPaint id={id}>{children}</FirstPaint> : children}
+    </DefaultShapeWrapper>
+  )
+})
+
 // tldraw wraps its canvas in a context menu even with its interface hidden, and a touch held
 // still opens it: a resting or lingering finger put a menu over the drawing. The board has no
 // use for one, so the canvas is mounted bare, and the browser's own menu is refused there too.
 const surface_components: TLComponents = {
   ...components_quiet,
   Grid: DotGrid,
+  ShapeWrapper: SurfaceShape,
   ContextMenu: null,
 }
 

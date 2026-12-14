@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { command, ipad_landscape, start_disposable } from './whiteboard_board'
+import { fit_drawing } from './one_canvas'
 
 const cranes = 342
 
@@ -66,6 +67,14 @@ test('a dense board opens without laying out the texts its view hides', async ({
     const { built, hidden } = await sample()
     expect(built).toBeGreaterThan(0)
     expect(built).toBeLessThan(hidden! / 2)
+
+    // The last label starts well outside the viewport. It must gain its contents
+    // when it comes into view, without waiting for another edit to redraw it.
+    const last = page.locator('.surface [data-shape-id="shape:scene-caption-341"] .tl-rich-text')
+    await expect(last).toHaveCount(0)
+    await fit_drawing(page)
+    await expect(last).toHaveText('Home')
+    await expect(last).toBeInViewport()
   } finally {
     if (fs.existsSync(path.join(root, 'server.json'))) command(root, 'stop')
 
