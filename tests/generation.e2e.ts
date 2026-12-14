@@ -1,7 +1,7 @@
 // Keep a real pen page and a valid host edit from before the offline fence. Run with
 // PRIOR_BOARD_CHECKOUT pointing to a built 1ba6da1 checkout to use that exact browser and CLI;
 // the normal gate uses a test-only unmarked pen speaking the same sync protocol.
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

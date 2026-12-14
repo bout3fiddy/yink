@@ -5,7 +5,7 @@
 // Run: bun run build && npx playwright test tests/link_chat.e2e.ts
 
 import path from 'node:path'
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from './journey'
 import {
   board_linked,
   chat_open,

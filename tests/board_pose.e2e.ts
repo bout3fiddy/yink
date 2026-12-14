@@ -4,7 +4,7 @@
 // it stops, fails, ends or is changed. A touch on any part of a drawing starts its script, and a
 // tap on the paper stops it.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { canvas_editor } from './canvas_editor'
 import {
   by_text,

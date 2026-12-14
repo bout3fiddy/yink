@@ -3,7 +3,7 @@
 // answer, and a finger can pull the chat and the list of boards away. Where the reader asks
 // for stillness, nothing moves and nothing waits on motion.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { answers, board_linked, chat_button, chat_open, chat_send } from './whiteboard_board'
 import { strip_open } from './top_strip'
 

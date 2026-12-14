@@ -9,7 +9,7 @@
 //
 // Run: bun run build && npx playwright test tests/tools.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { at_rest, fit_drawing } from './one_canvas'
 import { marker_write } from './native_marker'
 import {

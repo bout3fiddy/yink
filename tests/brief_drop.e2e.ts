@@ -2,7 +2,7 @@
 // again, is not announced: a notice shown for it only flashes, unread. A Mac that stays lost
 // is announced, and the notice goes as soon as it is back.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { board_linked, chat_open } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.

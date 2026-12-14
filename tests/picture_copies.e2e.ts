@@ -2,7 +2,7 @@
 // screenshots cost an iPad hundreds of megabytes of graphics memory, and its canvas went blank,
 // the instruments with it, until a reload. Run in the iPad's own engine as well as Chromium.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'

@@ -2,7 +2,7 @@
 // network, answering taps, labelling and hiding on that screen only, and changing the shared
 // drawing in steps Undo takes back. The Mac's screen runs a script and makes no edit.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import {
   box_of,
   by_text,

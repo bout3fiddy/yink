@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import path from 'node:path'

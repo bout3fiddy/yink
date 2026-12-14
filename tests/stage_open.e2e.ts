@@ -1,5 +1,5 @@
 // Two native boards, one production Mac stage. The second is deliberately empty.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

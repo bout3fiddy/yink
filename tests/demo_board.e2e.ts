@@ -3,7 +3,7 @@
 // sandbox as a frame apart, and moves the focus out of the framed board at the next mouse move;
 // a framed board once took that blur for the end of the press, and the drag went unheard.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import fs from 'node:fs'
 import http from 'node:http'

@@ -3,7 +3,7 @@
 // no editor, as gate run 49385082721 did on a slow Mac. Here the board's lettering is held back,
 // so that stand-in stays for as long as the journey needs.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

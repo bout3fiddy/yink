@@ -2,7 +2,7 @@
 // without a drawer (DRAWER=1), timed by the board's own clock from the person's Send to the
 // answer under it. Run by hand: DRAWER=1 OUT=<file> npx playwright test tests/drawer_timing.e2e.ts
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

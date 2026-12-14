@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { answers, board_linked, chat_send, mine, protocol, read_event } from './whiteboard_board'
 
 // Private binding material must not enter a Playwright trace.

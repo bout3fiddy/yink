@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import jsQR from 'jsqr'
 import { pairing_board, pairing_create } from '../src/server/pairing'
 import { pixels_read } from './screen_pixels'

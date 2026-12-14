@@ -4,7 +4,7 @@
 // it is dragged across; a tap on the empty board lets go. The first Pencil makes it the pen, and
 // the device keeps that: after a reload a finger beside the pen draws nothing.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

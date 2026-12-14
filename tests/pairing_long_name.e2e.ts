@@ -6,7 +6,7 @@
 //
 // Run: bun run build && npx playwright test tests/pairing_long_name.e2e.ts
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { pairing_device, pairing_option } from '../src/server/pairing'
 import { board_linked, scan } from './whiteboard_board'
 

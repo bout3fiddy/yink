@@ -1,5 +1,5 @@
 // An unsupported root must not open a socket, claim a pairing or upload a partial PNG.
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

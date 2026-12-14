@@ -3,7 +3,7 @@
 // make-believe microphone; nothing here transcribes. A recording may be paused and gone on
 // with, and a picture attached while speaking goes with it as one message.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'

@@ -6,7 +6,7 @@
 //
 // Run: bun run build && bunx playwright test tests/multiplayer.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import os from 'node:os'
 import { board_linked, chat_open, ipad_landscape, scan } from './whiteboard_board'
 

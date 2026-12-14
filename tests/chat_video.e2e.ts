@@ -3,7 +3,7 @@
 // text. The board never plays it. The video is made here with ffmpeg, as a WebM in a codec
 // these browsers play, so the tile can show a frame of it and its length.
 
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from './journey'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'

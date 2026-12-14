@@ -1,6 +1,6 @@
 // A board with views opens at the cost of what it shows. The dense sheet holds 342 cranes that
 // its view at rest hides, each named in words; a text is measured by laying it out in the page.
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

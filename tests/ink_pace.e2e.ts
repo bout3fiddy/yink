@@ -5,7 +5,7 @@
 //
 // Run: bun run build && npx playwright test tests/ink_pace.e2e.ts
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

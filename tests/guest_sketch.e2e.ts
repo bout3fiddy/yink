@@ -4,7 +4,7 @@
 //
 // Run: bun run build && bunx playwright test tests/guest_sketch.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import os from 'node:os'
 import { generation_header } from '../src/shared/generation'
 import { segments_free } from '../src/shared/ink_points'

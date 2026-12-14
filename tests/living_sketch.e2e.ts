@@ -1,5 +1,5 @@
 // Run the actual examples on disposable boards. Never retain a host credential in a trace.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import type { TLShapeId } from 'tldraw'
 import { by_text, fit, host, painted, tap_shape, type Json } from './script_board'
 import { bells, connect, dinner, routes } from './sketch_examples'

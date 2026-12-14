@@ -2,7 +2,7 @@
 // works, and the comments its answer pins are markers on their shapes, read and resolved
 // there, on the iPad and on the Mac.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import {
   answers,
   board_linked,

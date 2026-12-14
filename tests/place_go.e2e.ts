@@ -3,7 +3,7 @@
 // off brought into view. Each screen goes by itself and nothing is written to the board. On
 // a narrow screen the chat gives way to the canvas; on the Mac the frame stops following.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'

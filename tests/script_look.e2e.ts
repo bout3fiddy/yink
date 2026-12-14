@@ -2,7 +2,7 @@
 // there, pulling back to travel, and a line of a block of code is scrolled into sight and washed
 // along. A whole place a script walks to fills the screen, as a slide would, and is not washed.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor, canvas_only } from './canvas_editor'

@@ -7,7 +7,7 @@
 // the chat lies beside the drawing as on the iPad. The iPad itself keeps its column of tools and
 // its pills.
 
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

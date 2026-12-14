@@ -4,7 +4,7 @@
 // the Mac scrolls it, and at its end the canvas again. Where a window is belongs to each
 // screen: the board keeps every line and never hears of a scroll.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor, canvas_only } from './canvas_editor'

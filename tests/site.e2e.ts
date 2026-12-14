@@ -4,7 +4,7 @@
 // page; it now breaks after its hyphen. The opening's board plays a short loop of the film,
 // silent; Play shows the whole film, with sound.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'

@@ -2,7 +2,7 @@
 // control above the field that takes them to the bottom, and it says when an answer has come
 // in below. At the newest message there is no such control.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { answers, board_linked, chat_send } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 

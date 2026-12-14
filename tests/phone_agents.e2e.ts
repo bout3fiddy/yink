@@ -11,7 +11,7 @@
 //
 // Run: bun run build && npx playwright test tests/phone_agents.e2e.ts
 
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

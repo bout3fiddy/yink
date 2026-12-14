@@ -6,7 +6,7 @@
 //
 // Run: bun run build && bunx playwright test tests/todos.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import os from 'node:os'
 import path from 'node:path'
 import { layout_faults } from './layout_faults'

@@ -3,7 +3,7 @@
 //
 // Run: bun run build && npx playwright test tests/agent_drawer.e2e.ts
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

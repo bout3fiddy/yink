@@ -2,7 +2,7 @@
 // show the frame it names, and a touch on it on the iPad plays it from its start with its sound. The board serves
 // it in parts, as Safari asks for a video it plays, and only while the canvas shows it.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

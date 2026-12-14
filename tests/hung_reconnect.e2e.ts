@@ -4,7 +4,7 @@
 // drawing's and the chat's alike.
 // Method: the pad reaches the board through a relay that can fail in each of these ways.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'

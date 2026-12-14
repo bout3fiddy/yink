@@ -2,7 +2,7 @@
 // The board keeps the file and the canvas names it, so both screens show it, the drawing an
 // agent fetches shows it, and nothing from anywhere else can be put beside it.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'

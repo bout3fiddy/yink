@@ -7,7 +7,7 @@
 //
 // Run: bun run build && npx playwright test tests/home_settings.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

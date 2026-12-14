@@ -4,7 +4,7 @@
 // speech model. Where ffmpeg is installed the stand-in also decodes every file, so a phrase
 // heard before it is whole is proven to be a recording a transcriber can read.
 
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'

@@ -2,7 +2,7 @@
 // browser bar on any other. The person's phone showed one: the page had no manifest, so its icon
 // held only the board it was saved from. Each board's address must stay inside the icon's
 // scope, and the icon must open the very page it was saved from, a pairing code with it.
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

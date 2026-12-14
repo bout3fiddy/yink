@@ -2,7 +2,7 @@
 // out and they stay, never marked to go, so never faded, while the rub crosses them: not even
 // before it reaches the ink. A rub that catches no ink takes what it touched, at the lift.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Editor } from 'tldraw'

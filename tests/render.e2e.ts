@@ -2,7 +2,7 @@
 // the canvas itself, and tells the box each shape is drawn in. Words that wrap make a text
 // shape as tall as its lines, and that is the height the box gives.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'

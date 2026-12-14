@@ -1,0 +1,128 @@
+import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { VirtualTime, microtasks_drain } from '../src/simulation/virtual_time'
+import { chat_reader } from '../src/client/chat_state'
+import { exception_check, limits, requests, type Check } from './guards'
+
+const url = (path: string) => new URL(path, 'http://localhost')
+const polls = ['/api/follow?since=0', '/api/whiteboard/chat?session=default&wait=1',
+  '/api/whiteboard/take/now?session=default&wait=1']
+
+function window_open(direct = false) {
+  const faults = new Set<Check>()
+  const counter = requests(limits, (check) => faults.add(check), direct)
+  counter.visit(url('/s/default'), 0)
+  return { ...counter, faults }
+}
+
+test('two windows can hold four connections, a third poll in either starves the pair', () => {
+  const windows = [window_open(), window_open()]
+  for (const screen of windows) {
+    polls.forEach((path, i) => screen.start(i, url(path), 'GET', 0))
+    screen.sample(limits.held_ms - 1)
+    expect(screen.faults.size).toBe(0)
+  }
+  windows[0]!.finish(2, limits.held_ms - 1)
+  for (const screen of windows) screen.finish(0, 8000)
+  expect(windows[0]!.faults.size).toBe(0)
+  expect([...windows[1]!.faults]).toEqual(['requests'])
+})
+
+test('the burst limit applies to both transports, down to one request', () => {
+  for (const screen of [window_open(), window_open(true)]) {
+    for (let i = 0; i < limits.burst; i++) screen.start(i, url('/api/status'), 'GET', i)
+    expect(screen.faults.size).toBe(0)
+    screen.start('extra', url('/api/status'), 'GET', limits.burst)
+    expect([...screen.faults]).toEqual(['requests'])
+  }
+})
+
+test('rapid returns do not forget a recording leak, but Follow survives navigation', () => {
+  for (const late of [0, 1]) {
+    const screen = window_open()
+    screen.start(0, url(polls[0]!), 'GET', 0)
+    screen.start(1, url(polls[2]!), 'GET', 5)
+    screen.visit(url('/draw'), 10)
+    screen.visit(url('/s/default'), 20)
+    screen.finish(1, 10 + limits.cleanup_ms + late)
+    screen.finish(0, 8000)
+    expect([...screen.faults]).toEqual(late ? ['lifetime'] : [])
+  }
+})
+
+test('changing Home screens retires a stalled list, not a pending write', () => {
+  const screen = window_open()
+  screen.visit(url('/draw'), 0)
+  screen.start(0, url('/api/latest'), 'GET', 0)
+  screen.start(1, url('/api/whiteboard/event/v2?session=default'), 'POST', 0)
+  screen.visit(url('/draw?device=private'), 10)
+  screen.sample(1000)
+  expect(screen.faults.size).toBe(0)
+  screen.visit(url('/draw?at=settings'), 1010)
+  screen.sample(1300)
+  expect([...screen.faults]).toEqual(['lifetime'])
+})
+
+test('a journey needs its own reason, and new journeys must import the guarded test', () => {
+  expect(() => exception_check({ check: 'freeze', reason: '  ' })).toThrow()
+  const files = [...new Bun.Glob('**/*.e2e.ts').scanSync(import.meta.dir)]
+  expect(files.length).toBeGreaterThan(80)
+  for (const file of files) {
+    // The standalone sampler also measures old main builds that predate these budgets.
+    if (file === 'board_latency.e2e.ts') continue
+    const code = readFileSync(import.meta.dir + '/' + file, 'utf8')
+    expect(code, file).toMatch(/import \{[^}]*\btest\b[^}]*\} from ['"]\.\/journey['"]/)
+  }
+})
+
+// Drive the real chat reader, with only the browser clock and its HTTP transport replaced.
+// Advance through a late reply even when the network ignored an abort. A stale response
+// must never update the next board or restart a loop after its last subscriber left.
+test('a refresh and a board switch during a stalled chat leave no work behind', async () => {
+  const time = new VirtualTime()
+  const screen = window_open()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const browser = {
+    document: { hidden: false },
+    setTimeout: (callback: () => void, ms: number) => time.timer_add(callback, ms, null),
+    clearTimeout: (id: number) => time.timer_remove(id),
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: browser })
+  let started = 0
+  let shown = 0
+  let aborted = 0
+  const ask: NonNullable<Parameters<typeof chat_reader>[3]> = (session, _, signal) => {
+    const request = ++started
+    screen.start(request, url('/api/whiteboard/chat?session=' + session), 'GET', time.now_ms())
+    return new Promise((resolve) => {
+      signal.addEventListener('abort', () => {
+        aborted++
+        screen.finish(request, time.now_ms())
+        if (request === 1) resolve(null)
+      })
+      time.timeout_set(() => {
+        screen.finish(request, time.now_ms())
+        resolve({ denied: true, startable: [], starting: null })
+      }, 8000)
+    })
+  }
+  try {
+    const reader = chat_reader('default', true, () => shown++, ask)
+    const advance = async (ms: number) => {
+      const end = time.now_ms() + ms
+      await microtasks_drain()
+      while (time.run_next(end)) await microtasks_drain()
+    }
+    reader.run()
+    reader.run()
+    await advance(100)
+    expect([started, aborted]).toEqual([2, 1])
+    screen.visit(url('/draw'), time.now_ms())
+    reader.stop()
+    await advance(16_000)
+    expect([started, aborted, shown, screen.faults.size]).toEqual([2, 2, 0, 0])
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})

@@ -6,7 +6,7 @@
 //
 // Run: bun run build && npx playwright test tests/home_work.e2e.ts
 
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {

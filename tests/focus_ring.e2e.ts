@@ -2,7 +2,7 @@
 // ringed, not even one the page focuses itself after a text field had the keyboard, and no
 // floating stone or field has a line drawn round it.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import {
   attach_shapes,
   board_linked,

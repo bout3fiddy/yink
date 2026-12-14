@@ -2,7 +2,7 @@
 // question until the chat changes, so an agent's answer is on the screen as it is given, not
 // at the next poll a second and a half away.
 
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator } from './journey'
 import { held_watch } from './held_watch'
 import { answers, board_linked, chat_open, chat_send, mine } from './whiteboard_board'
 import { shot_checked } from './layout_faults'

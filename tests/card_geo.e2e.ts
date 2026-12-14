@@ -1,7 +1,7 @@
 // A card on the board: an agent asks for one by name, and both screens and the drawing an agent
 // fetches draw it with the board's round corners and its words inside.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { board_linked } from './whiteboard_board'

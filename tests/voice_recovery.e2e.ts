@@ -1,6 +1,6 @@
 // A phone can give the page a microphone whose sound the page cannot hear. Check the recording
 // the agent actually gets: a moving wave alone cannot tell us whether the words survived.
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

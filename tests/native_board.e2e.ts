@@ -10,7 +10,7 @@
 // Run: bun run build && npx playwright test tests/native_board.e2e.ts
 
 import { record_plain, segment_points, segments_free } from '../src/shared/ink_points'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'

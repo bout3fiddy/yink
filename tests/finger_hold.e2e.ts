@@ -4,7 +4,7 @@
 // Paste of its own there, or ask for the clipboard: the iPad answered each way of doing so with
 // a second Paste of its own to tap, and the person asked for none of it on the board.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

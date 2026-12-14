@@ -2,7 +2,7 @@
 // chat and delivered to the agent as the one bounded PNG a crop of the canvas already is.
 // From the iPad's menu, by paste, and from the Mac's chat, which has nothing else to attach.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -3,7 +3,7 @@
 // ink appears, Undo and Redo repaint it, and a crop encoded by this engine's canvas is accepted
 // by the board and reaches the agent. It also runs in Chromium, which must agree.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'

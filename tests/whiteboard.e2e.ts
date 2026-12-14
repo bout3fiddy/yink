@@ -4,7 +4,7 @@
 //
 // Run: bun run build && npx playwright test tests/whiteboard.e2e.ts
 
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Page, type TestInfo } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { marker_write } from './native_marker'

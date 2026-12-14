@@ -1,6 +1,6 @@
 // New Pencil ink belongs to the view where the pen touched down. Exercise the real room and
 // two independently chosen views; neither a sync push nor a redo is a new pen stroke.
-import { devices, expect, test, type Locator, type Page } from '@playwright/test'
+import { devices, expect, test, type Locator, type Page } from './journey'
 import { record_plain } from '../src/shared/ink_points'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'

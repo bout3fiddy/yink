@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import path from 'node:path'
 import { board_linked, chat_choose, chat_open } from './whiteboard_board'
 

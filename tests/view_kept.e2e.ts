@@ -1,7 +1,7 @@
 // A reload opens the board where the person was on it, and a board first opened on a device
 // shows its drawing, however far from the paper's corner that was made.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { canvas_editor } from './canvas_editor'
 import { board_linked } from './whiteboard_board'
 

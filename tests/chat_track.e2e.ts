@@ -3,7 +3,7 @@
 // while the agent still works, the line ends at what it is doing now, with Stop. The answer is
 // the last stop. Read at iPad and phone sizes, nothing touching or running past anything.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { board_linked, chat_send } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 

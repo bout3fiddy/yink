@@ -1,5 +1,5 @@
 // Author a synthetic study board through the real bound CLI. No imported or live board data.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { marker_write } from './native_marker'

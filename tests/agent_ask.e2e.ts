@@ -3,7 +3,7 @@
 // question and the answer. The asked agent's conversation shows none of it. An agent of another
 // board of the project is asked on its own board, where its conversation shows the question.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import {

@@ -7,7 +7,7 @@
 //
 // Run: bun run build && npx playwright test tests/chat.e2e.ts
 
-import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Request } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'

@@ -4,7 +4,7 @@
 // copied are said to be no picture. The clipboard is asked for in the tap itself, which is what
 // lets the iPad offer its own Paste for it.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

@@ -3,7 +3,7 @@
 // connection go down the line; a line dropped is met for again; and the handshake server, which here
 // carries only what the real one carries (handshake_stand_in.ts), is never asked for the rest.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'

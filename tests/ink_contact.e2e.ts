@@ -1,7 +1,7 @@
 // Default gate: the dense board with a watching stage. INK_MATRIX=1 adds the two matched plain
 // boards, blank selected sheets, and independent hidden record/point sweeps. INK_PROFILE=1
 // saves the draw thread's CPU profile. No board content or production telemetry is required.
-import { expect, test, type CDPSession, type Page } from '@playwright/test'
+import { expect, test, type CDPSession, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

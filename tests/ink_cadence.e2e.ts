@@ -1,7 +1,7 @@
 // Run: bun run build && npx playwright test tests/ink_cadence.e2e.ts --repeat-each=3
 // Production renderer, no stage/export process, same camera, DPR, trusted pressure trace and
 // one browser worker. A fixed CPU slowdown makes main-thread spikes visible on fast hosts.
-import { expect, test, type CDPSession, type Page } from '@playwright/test'
+import { expect, test, type CDPSession, type Page } from './journey'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

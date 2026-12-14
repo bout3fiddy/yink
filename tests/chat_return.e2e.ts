@@ -4,7 +4,7 @@
 // part of the page in sight: the iPhone moves that part up the page, over its keyboard. A
 // keyboard of the device's own still sends with Return.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { board_linked, chat_open, field, field_holds, mine, send_ready } from './whiteboard_board'
 
 test.use({ trace: 'off' })

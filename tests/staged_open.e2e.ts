@@ -3,7 +3,7 @@
 // writes nothing to the board, the other views are all there the moment one is chosen, and a
 // stroke drawn while they are still arriving lies above every one of them.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

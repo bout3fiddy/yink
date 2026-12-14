@@ -5,7 +5,7 @@
 //
 // Run: bun run build && bunx playwright test tests/follow.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import path from 'node:path'
 import { strip_open } from './top_strip'
 import {

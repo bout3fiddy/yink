@@ -1,6 +1,6 @@
 // Use real pen input, a disposable linked room and its read-only stage. An SVG existing in
 // the room isn't enough: it must paint inside the exposed part of the matching stage view.
-import { devices, expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Page } from './journey'
 import { record_plain } from '../src/shared/ink_points'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'

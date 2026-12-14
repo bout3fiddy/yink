@@ -3,7 +3,7 @@
 // language, each painted line lying on the line the canvas measured. What the board keeps is
 // a plain text shape, and a file named as a secret is never put there.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor, canvas_only } from './canvas_editor'

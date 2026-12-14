@@ -5,7 +5,7 @@
 //
 // Run: bun run build && npx playwright test tests/agent_presence.e2e.ts
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import path from 'node:path'

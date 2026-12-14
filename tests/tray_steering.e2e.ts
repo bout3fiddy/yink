@@ -7,7 +7,7 @@
 //
 // Run: bun run build && bunx playwright test tests/tray_steering.e2e.ts
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

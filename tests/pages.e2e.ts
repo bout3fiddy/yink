@@ -2,7 +2,7 @@
 // its own page, and a request names the page it was sent from so the agent draws there. A page
 // may be named, by the person or by the agent that made it, and every screen sees the name.
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'

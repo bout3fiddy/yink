@@ -1,5 +1,5 @@
 // Camera ownership on the real read-only route. Only the fixture iPad writes ink.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './journey'
 import { marker_write } from './native_marker'
 import { expect_framed } from './one_canvas'
 import {
