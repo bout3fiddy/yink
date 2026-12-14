@@ -1,6 +1,41 @@
 import { expect, test } from 'bun:test'
 import { held_answer_bytes_max } from '../shared/held'
+import { follow_read } from './follow_client'
+import { multiplayer_me } from './multiplayer_data'
 import { Polls } from './poll_fetch'
+import { todos_read } from './todos_data'
+
+// Home asks all three before it has versions for the held connection. On a
+// stalled HTTP network the third used to take the last free slot in each window.
+test('Home shares two slots for the first Follow, identity and to-do reads', async () => {
+  const before = globalThis.fetch
+  const address = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const calls: string[] = []
+  const stalled = async (input: RequestInfo | URL) => {
+    calls.push(String(input))
+    return new Response(new ReadableStream<Uint8Array>())
+  }
+  const leave = new AbortController()
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true, value: new URL('http://localhost/draw'),
+  })
+  globalThis.fetch = Object.assign(stalled, { preconnect: before.preconnect })
+  try {
+    const done = Promise.allSettled([
+      follow_read(null, leave.signal),
+      multiplayer_me(leave.signal),
+      todos_read(null, leave.signal),
+    ])
+    leave.abort()
+    const results = await done
+    expect(calls).toEqual(['/api/follow', '/api/multiplayer/me'])
+    expect(results.map((entry) => entry.status)).toEqual(['rejected', 'rejected', 'rejected'])
+  } finally {
+    globalThis.fetch = before
+    if (address) Object.defineProperty(globalThis, 'location', address)
+    else Reflect.deleteProperty(globalThis, 'location')
+  }
+})
 
 test('a silent network keeps two polls and drops a cancelled board before it reads', async () => {
   const polls = new Polls()

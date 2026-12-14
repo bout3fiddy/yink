@@ -18,6 +18,7 @@ import {
 } from '../shared/follow_state'
 import { page_write } from './page_generation'
 import { held_fetch } from './held_fetch'
+import { poll_fetch } from './poll_fetch'
 import { on_return } from './reconnect_watch'
 import { signal_within } from './signal_within'
 
@@ -37,6 +38,16 @@ const poll_retry_ms = 1500
 const poll_pause_ms = 50
 const draft_debounce_ms = 200
 const queue_max = 32
+
+// Until the first version arrives this is a regular background read. Only
+// questions about a known version go on the shared held connection.
+export function follow_read(since: number | null, gone: AbortSignal) {
+  const query = since === null ? '' : `?since=${since}`
+  const timeout = since === null ? request_timeout_ms : poll_timeout_ms
+  const signal = signal_within(timeout, gone)
+  const ask = since === null ? poll_fetch : held_fetch
+  return ask(path_follow + query, { cache: 'no-store', signal })
+}
 
 function writer_create(): string {
   const bytes = new Uint8Array(8)
@@ -233,16 +244,8 @@ class FollowHub {
 
   private async fetch_once(gone: AbortSignal): Promise<boolean> {
     if (window.document.hidden && this.since !== null) return false
-    const query = this.since === null ? '' : `?since=${this.since}`
-    const timeout = this.since === null ? request_timeout_ms : poll_timeout_ms
-    const signal = signal_within(timeout, gone)
-    // A held question goes with the page's others, on its one held connection.
-    const ask = this.since === null ? fetch : held_fetch
     try {
-      const response = await ask(`${path_follow}${query}`, {
-        cache: 'no-store',
-        signal,
-      })
+      const response = await follow_read(this.since, gone)
       if (!response.ok || !this.enabled) return false
       const payload: unknown = await response.json()
       if (!this.enabled) return false

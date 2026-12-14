@@ -71,6 +71,13 @@ async function json_post<T>(path: string, body: unknown): Promise<PostResult<T>>
   }
 }
 
+export function multiplayer_me(gone: AbortSignal) {
+  // A paired page may still be opening its direct line. Only a plain HTTP page
+  // needs to give this background slot back to other readers on a deadline.
+  const signal = location.protocol === 'http:' ? signal_within(15_000, gone) : gone
+  return poll_fetch(`${path_multiplayer}/me`, { cache: 'no-store', signal })
+}
+
 export function use_multiplayer_me(enabled: boolean): MeState {
   const [state, set_state] = useState<MeState>({ kind: 'loading' })
   const [ready, set_ready] = useState(false)
@@ -81,15 +88,15 @@ export function use_multiplayer_me(enabled: boolean): MeState {
       set_state({ kind: 'none' })
       return
     }
-    let alive = true
+    const gone = new AbortController()
     const finish = (next: MeState) => {
-      if (!alive) return
+      if (gone.signal.aborted) return
       set_state(next)
       set_ready(true)
     }
     const load = async () => {
       try {
-        const res = await fetch(`${path_multiplayer}/me`, { cache: 'no-store' })
+        const res = await multiplayer_me(gone.signal)
         if (res.status === 401) return finish({ kind: 'revoked' })
         if (!res.ok) return finish({ kind: 'none' })
         const data = (await res.json()) as Record<string, unknown>
@@ -107,9 +114,7 @@ export function use_multiplayer_me(enabled: boolean): MeState {
       }
     }
     void load()
-    return () => {
-      alive = false
-    }
+    return () => gone.abort()
   }, [enabled])
 
   return enabled && !ready ? { kind: 'loading' } : state
