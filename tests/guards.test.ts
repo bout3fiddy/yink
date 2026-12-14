@@ -69,6 +69,16 @@ test('rapid returns do not forget a recording leak, but Follow survives navigati
   }
 })
 
+test('a late refresh cannot start a lasting read for the previous board', () => {
+  for (const address of ['/s/other/draw', '/draw', '/s/default']) {
+    const screen = window_open()
+    screen.visit(url(address), 1)
+    screen.start(1, url('/api/multiplayer/chat?session=default'), 'GET', 2)
+    screen.finish(1, 3 + limits.cleanup_ms)
+    expect([...screen.faults]).toEqual(address === '/s/other/draw' ? ['lifetime'] : [])
+  }
+})
+
 test('changing Home screens retires a stalled list, not a pending write', () => {
   const screen = window_open()
   screen.visit(url('/draw'), 0)

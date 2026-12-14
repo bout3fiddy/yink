@@ -32,6 +32,8 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
   type Open = { path: string; start: number; owned: boolean; http: boolean; left?: number }
   const open = new Map<unknown, Open>()
   let place = ''
+  let board: string | undefined
+  let clock: 'http' | 'all' = 'all'
   const shared = new Set(['/api/follow', '/api/sessions', '/api/features', '/api/multiplayer/me'])
 
   function sample(now: number) {
@@ -51,7 +53,9 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
   }
 
   return {
-    visit(url: URL, now: number, clock: 'http' | 'all' = 'all') {
+    visit(url: URL, now: number, source: 'http' | 'all' = 'all') {
+      clock = source
+      board = /^\/s\/([^/]+)/.exec(url.pathname)?.[1]
       const next = url.pathname + '?' + (url.searchParams.get('at') ?? '')
       if (place !== '' && place !== next) {
         for (const item of open.values()) {
@@ -65,7 +69,11 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
       if (!path.startsWith('/api/')) return
       // Writes have to finish. Follow, device identity and the rail live across screens.
       const owned = (method === 'GET' || method === 'HEAD') && !shared.has(path)
-      open.set(key, { path, start: now, owned, http })
+      // An old callback may start a read after the turn. Home has no single
+      // session and legitimately opens another board's chat in a sheet.
+      const session = board && owned ? url.searchParams.get('session') : null
+      const stale = session && session !== board && (http || clock === 'all')
+      open.set(key, { path, start: now, owned, http, left: stale ? now : undefined })
       sample(now)
     },
     finish(key: unknown, now: number) {
