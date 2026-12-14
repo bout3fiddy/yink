@@ -52,6 +52,7 @@ import {
 } from '../server/agents_config'
 import { feature_is_on } from './features_kept'
 import { profile_name_read } from '../server/profile'
+import { server_state_read, type ServerState } from '../server/server_state'
 import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
 import {
@@ -303,14 +304,14 @@ export async function agent_host_main(args: string[]): Promise<number> {
 
   if (found.kind !== 'running') return refused('not_running: start the board first')
 
-  const { port, generation, protocol } = found.status
+  const { pid, port, generation, protocol } = found.status
 
   if (protocol !== whiteboard_protocol) return refused('daemon_upgrade: restart the board')
 
   const directory = path.join(data_directory(), 'agents')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   const host = new AgentHost({
-    port,
+    server: { pid, port },
     generation,
     session,
     agent,
@@ -350,7 +351,7 @@ function refused(line: string): number {
 }
 
 type Place = {
-  port: number
+  server: ServerState
   generation: string | undefined
   session: string
   agent: AgentConfig
@@ -368,6 +369,26 @@ type Place = {
 }
 
 type Adopt = { binding_file: string; resume: string }
+
+// Hosts outlive a board restart. The listener rediscovers the board on each dial, so the
+// host must follow it too, even for an answer already in flight. Check a replacement server
+// before sending it any private headers. While it is still starting, let the caller retry.
+async function host_port(place: Place): Promise<number | null> {
+  const directory = data_directory()
+  const state = server_state_read(directory)
+  if (state === null) return null
+
+  if (state.pid === place.server.pid && state.port === place.server.port) return state.port
+
+  const found = await board_find(directory)
+  if (found.kind !== 'running') return null
+
+  const { pid, port, protocol, generation } = found.status
+  if (protocol !== whiteboard_protocol || generation !== place.generation) return null
+
+  place.server = { pid, port }
+  return port
+}
 
 // The name the person gave in Settings, read each time so a new one is used from their next
 // message on. None until they give one.
@@ -453,7 +474,8 @@ class AgentHost {
   async run(): Promise<number> {
     const roster = await members(this.place)
     const taken = roster?.members.map((member) => member.label) ?? []
-    const listing = await sessions_read(this.place.port)
+    const port = await host_port(this.place)
+    const listing = port === null ? null : await sessions_read(port)
     const title = listing?.names.get(this.place.session) ?? null
     const elsewhere = await names_elsewhere(this.place, listing)
     const earlier = await earlier_read(this.place, roster?.members ?? [])
@@ -961,10 +983,11 @@ class AgentHost {
 
   private async hydrate_and_dispatch(request: HostRequest, pending: { stopped: boolean }) {
     try {
+      const port = await host_port(this.place)
       const hydrated =
-        this.binding === null
+        this.binding === null || port === null
           ? null
-          : await take_bundle_fetch(request, this.place.port, this.binding)
+          : await take_bundle_fetch(request, port, this.binding)
 
       if (this.ending || pending.stopped) return
 
@@ -1074,11 +1097,12 @@ class AgentHost {
   private async say(message: string): Promise<number | null> {
     const binding = this.binding
 
-    if (binding === null) return null
+    const port = await host_port(this.place)
+    if (binding === null || port === null) return null
 
     const route = `${whiteboard_path}say?${board_query(this.place.session)}`
     const body = JSON.stringify({ key: uuid_v7(), message })
-    const answer = await api_request(this.place.port, route, body, binding_headers(binding))
+    const answer = await api_request(port, route, body, binding_headers(binding))
     return answer.kind === 'answer' ? answer.status : null
   }
 
@@ -1086,16 +1110,12 @@ class AgentHost {
   private async host_post(action: string, body: object): Promise<number | null> {
     const binding = this.binding
 
-    if (binding === null) return null
+    const port = await host_port(this.place)
+    if (binding === null || port === null) return null
 
     const query = `?protocol=${whiteboard_protocol}&${board_query(this.place.session)}`
     const route = `${whiteboard_path}${action}${query}`
-    const answer = await api_request(
-      this.place.port,
-      route,
-      JSON.stringify(body),
-      binding_headers(binding),
-    )
+    const answer = await api_request(port, route, JSON.stringify(body), binding_headers(binding))
     return answer.kind === 'answer' ? answer.status : null
   }
 
@@ -1310,10 +1330,11 @@ class AgentHost {
   }
 
   private async idle_verdict(): Promise<IdleVerdict | null> {
-    if (this.binding === null) return null
+    const port = await host_port(this.place)
+    if (this.binding === null || port === null) return null
 
     const route = `${whiteboard_path}idle?${board_query(this.place.session)}`
-    const answer = await api_request(this.place.port, route, null, binding_headers(this.binding))
+    const answer = await api_request(port, route, null, binding_headers(this.binding))
     if (answer.kind !== 'answer' || answer.status !== 200) return null
 
     return idle_verdict_valid(answer.body) ? answer.body : null
@@ -1523,8 +1544,15 @@ async function chat_watch(
   let since: number | null = null
 
   while (!ended()) {
+    const port = await host_port(place)
+    if (port === null) {
+      since = null
+      await sleep(1000)
+      continue
+    }
+
     const after = since === null ? '' : `&since=${since}&wait=1`
-    const url = `http://127.0.0.1:${place.port}${whiteboard_path}chat?${board_query(place.session)}`
+    const url = `http://127.0.0.1:${port}${whiteboard_path}chat?${board_query(place.session)}`
 
     try {
       const response = await fetch(url + after, { signal: AbortSignal.timeout(60_000) })
@@ -1534,6 +1562,7 @@ async function chat_watch(
 
       if (Array.isArray(body.items)) seen(body.items)
     } catch {
+      since = null
       await sleep(1000)
     }
   }
@@ -1549,8 +1578,11 @@ function code_stamp(): string | null {
 }
 
 async function members(place: Place) {
+  const port = await host_port(place)
+  if (port === null) return null
+
   const answer = await api_request(
-    place.port,
+    port,
     `${whiteboard_path}members?session=${place.session}`,
     JSON.stringify({ action: 'list' }),
     { ...machine_headers(), ...generation_headers(place.generation) },
@@ -1577,7 +1609,10 @@ async function earlier_read(
 
   if (chat === undefined) return undefined
 
-  const url = `http://127.0.0.1:${place.port}${whiteboard_path}chat?${board_query(place.session)}`
+  const port = await host_port(place)
+  if (port === null) return undefined
+
+  const url = `http://127.0.0.1:${port}${whiteboard_path}chat?${board_query(place.session)}`
 
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
@@ -1640,8 +1675,11 @@ type Scene = { records: SceneRecord[]; hashes: Record<string, string>; base_sequ
 
 // Every record of the board's scene with its hash, or null when it cannot be read.
 async function scene_read(place: Place, binding: Binding): Promise<Scene | null> {
+  const port = await host_port(place)
+  if (port === null) return null
+
   const route = `${whiteboard_path}${native_route_scene}?${board_query(place.session)}`
-  const answer = await api_request(place.port, route, null, binding_headers(binding))
+  const answer = await api_request(port, route, null, binding_headers(binding))
 
   if (answer.kind !== 'answer' || answer.status !== 200) return null
 
@@ -1654,7 +1692,10 @@ async function scene_read(place: Place, binding: Binding): Promise<Scene | null>
 }
 
 async function chat_read(place: Place) {
-  const url = `http://127.0.0.1:${place.port}${whiteboard_path}chat?${board_query(place.session)}`
+  const port = await host_port(place)
+  if (port === null) return []
+
+  const url = `http://127.0.0.1:${port}${whiteboard_path}chat?${board_query(place.session)}`
 
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })

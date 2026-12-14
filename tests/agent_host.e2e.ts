@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { port_free } from './board_child'
 import {
   action_ms,
   answers,
@@ -437,6 +438,65 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = config_before
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a running agent still replies when the board restarts on a new port', async ({ browser }) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-restart-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const fake = path.resolve('tests/fake_claude.ts')
+  const agents = [
+    '[Claude]',
+    `start = "${process.env.BUN ?? 'bun'} ${fake}"`,
+    'permissions = "ask"',
+    `folder = "${root}"`,
+    '',
+  ].join('\n')
+  fs.writeFileSync(path.join(config, 'agents.toml'), agents)
+  const before = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  const page = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  const send = async (words: string) => {
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    await field(page).fill(words)
+    await send_button(page).click()
+    await expect(answers(page, 'You said: ' + words)).toBeVisible({ timeout: joined_ms })
+  }
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Restart')
+    const session = String(created.session.id)
+    const open = async (port: number) => {
+      await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+      await chat_open(page)
+    }
+    const original = Number(new URL(String(created.stage_url)).port)
+    await open(original)
+    await page.getByRole('button', { name: 'Start Claude' }).click()
+    await send('before restart')
+    // Choose the next port while the first is still occupied. The listener used to follow
+    // this move and show the agent as present while the host kept replying to the old port.
+    const port = await port_free()
+    await page.goto('about:blank')
+    command(root, 'stop')
+    expect(command(root, 'start', '--no-open', '--port', String(port)).status).toBe('success')
+    await open(port)
+    await send('new port')
+
+    // The host reads decisions over a separate connection. It must follow the same restart.
+    await field(page).fill('ask: after restart')
+    await send_button(page).click()
+    const question = page.getByRole('group', { name: 'Pip wants to run' })
+    await question.getByRole('button', { name: 'Allow' }).click()
+    await expect(answers(page, /Allowed, and the lane tests pass/)).toBeVisible()
+  } finally {
+    await page.close()
+    command(root, 'stop')
+    spawnSync('pkill', ['-f', root])
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = before
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
