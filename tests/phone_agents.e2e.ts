@@ -58,11 +58,11 @@ async function rested(page: Page) {
 
 // The offer lies along the foot of the screen, as wide as it, and every row and its words fit
 // inside it: the name and what it is on a line each, none cut short.
-async function offer_fits(offer: Locator) {
+async function offer_fits(offer: Locator, viewport = upright) {
   const sheet = await box(offer)
   expect(sheet.x).toBe(0)
-  expect(sheet.width).toBe(upright.width)
-  expect(Math.abs(sheet.y + sheet.height - upright.height)).toBeLessThan(1)
+  expect(sheet.width).toBe(viewport.width)
+  expect(Math.abs(sheet.y + sheet.height - viewport.height)).toBeLessThan(1)
   const rows = await offer.getByRole('listitem').all()
   expect(rows.length).toBeGreaterThan(0)
 
@@ -238,7 +238,8 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
   const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
   const agent = (name: string) =>
     [`[${name}]`, `start = "${fake}"`, 'permissions = "ask"', `folder = "${root}"`, ''].join('\n')
-  fs.writeFileSync(path.join(config, 'agents.toml'), [agent('Claude'), agent('Codex')].join('\n'))
+  const names = ['Claude', 'ChatGPT', 'Antigravity']
+  fs.writeFileSync(path.join(config, 'agents.toml'), names.map(agent).join('\n'))
   const config_before = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   const context = await browser.newContext({ viewport: upright, hasTouch: true })
@@ -332,6 +333,10 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     await claude.getByRole('button', { name: 'Model: Haiku' }).tap()
     await claude.getByRole('radio', { name: /^Opus/ }).tap()
     await expect(claude.getByRole('button', { name: 'Thinking: Medium' })).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(offer).toHaveCount(0)
+    await full_names(page, offer)
   } finally {
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host
@@ -343,3 +348,69 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+// A real model name pushed Thinking below it, making only the ChatGPT row taller.
+async function full_names(page: Page, offer: Locator) {
+  const efforts = ['low', 'medium', 'xhigh', 'persistent']
+  const model = (id: string, name: string, levels?: string[]) => ({
+    chosen: id,
+    models: [{ id, name, about: '', efforts: levels }],
+  })
+  const thinkers = {
+    Claude: model('sonnet', 'Sonnet 5.5', efforts),
+    ChatGPT: model('gpt-6.3-astra', 'GPT-6.3-Astra', efforts),
+    Antigravity: model('gemini-4-neon-xhigh', 'Gemini 4 Neon (XHigh)'),
+  }
+  await page.route('**/api/whiteboard/agent/models?*', (route) =>
+    route.fulfill({ json: { status: 'success', code: 'models', thinkers } }),
+  )
+  await page.getByRole('button', { name: 'Start an agent' }).tap()
+  const gpt = offer.getByRole('button', { name: 'Model: GPT-6.3-Astra' })
+  await expect(gpt).toBeVisible()
+  for (const width of [393, 375, 320]) {
+    const viewport = { width, height: 852 }
+    await page.setViewportSize(viewport)
+    await rested(page)
+    await shot(page, 'models-' + width)
+    await rows_aligned(offer)
+    await offer_fits(offer, viewport)
+  }
+  const chatgpt = offer.getByRole('listitem').filter({ has: page.getByText('ChatGPT') })
+  const thinking = chatgpt.getByRole('button', { name: /^Thinking:/ })
+  await thinking.tap()
+  await chatgpt.getByRole('radio', { name: /^Persistent/ }).tap()
+  await expect(thinking).toHaveAccessibleName('Thinking: Persistent')
+  await rested(page)
+  await rows_aligned(offer)
+  await offer_fits(offer, { width: 320, height: 852 })
+  await gpt.tap()
+  await chatgpt.getByRole('radio', { name: 'GPT-6.3-Astra' }).tap()
+  await page.setViewportSize(ipad_portrait)
+  await expect(gpt).toBeVisible()
+  await rested(page)
+  await shot(page, 'models-ipad')
+  await rows_aligned(offer)
+}
+
+async function rows_aligned(offer: Locator) {
+  const rows = offer.locator('.chat__start-row')
+  await expect(rows).toHaveCount(3)
+  const height = (await box(rows.first())).height
+  for (const row of await rows.all()) {
+    expect((await box(row)).height).toBe(height)
+    const model = await box(row.getByRole('button', { name: /^Model:/ }))
+    const start = await box(row.getByRole('button', { name: /^Start / }))
+    let right = model.x + model.width
+    for (const level of await row.getByRole('button', { name: /^Thinking:/ }).all()) {
+      const target = await box(level)
+      expect(target.y).toBe(model.y)
+      expect(target.x).toBeGreaterThanOrEqual(right)
+      right = target.x + target.width
+    }
+    expect(right).toBeLessThanOrEqual(start.x)
+    for (const button of await row.getByRole('button').all()) {
+      const target = await box(button)
+      expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44)
+    }
+  }
+}

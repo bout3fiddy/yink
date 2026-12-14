@@ -218,6 +218,7 @@
    lie under the row, the mark's lane holding each one's tick, its name over what it is for. */
 .chat__start-places {
   display: grid;
+  container: agents / inline-size;
   grid-template-columns: minmax(0, 1fr);
   margin: 6px 0 0;
   padding: 0;
@@ -249,7 +250,7 @@
 
 .chat__start-what {
   display: grid;
-  flex-grow: 1;
+  flex: 1;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   justify-items: start;
@@ -276,23 +277,41 @@
   font: var(--text-small);
 }
 
-/* Each choice has a 44-point target. Wrap the second below a long model name. */
+/* Keep the level and its chevron intact. A model on its own has the full line. */
 .chat__start-picks {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 24px;
-  max-width: 100%;
+  display: grid;
+  grid-template-columns: minmax(var(--control), 1fr) max-content;
+  column-gap: 12px;
+  width: 100%;
   margin-block: -12px;
+}
+
+.chat__start-model:only-child {
+  grid-column: 1 / -1;
+}
+
+.chat__start-model {
+  justify-self: start;
+  gap: 6px;
+  max-width: 100%;
 }
 
 .chat__start-thinking {
   font-weight: 400;
 }
 
-.chat__start-model {
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
+/* The phone sheet and the iPad popover both have narrow rows. Give the repeated
+   agent mark's space to the choices before shortening the thinking label. */
+@container agents (width < 25rem) {
+  .chat__start-mark {
+    display: none;
+  }
+}
+
+@container agents (width < 21rem) {
+  .chat__start-thinking {
+    display: none;
+  }
 }
 
 .chat__start-model > span {
