@@ -150,6 +150,9 @@ async function cancel_and_rotate(page: Page) {
   await page.setViewportSize({ width: 2300, height: 1000 })
   await expect(page.locator('.crop')).toHaveCSS('width', '1980px')
   await drag(page, 20, 180, 1600, 100, 8)
+  // The action bar is centred on the changing dimensions. The last raw
+  // pointer sample must be on screen before the browser targets Attach.
+  await expect(page.locator('.crop output')).toHaveText('1600 × 100')
   await page.getByRole('button', { name: 'Attach', exact: true }).tap()
   await expect(page.locator('.crop output')).toContainText('smaller area')
   await page.getByRole('button', { name: 'Cancel', exact: true }).tap()
