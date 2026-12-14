@@ -14,6 +14,7 @@ import jsQR from 'jsqr'
 import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
 import { port_free } from './board_child'
+import { editor_canvas } from './canvas_editor'
 import { finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
 
@@ -364,7 +365,7 @@ export async function phone_open(browser: Browser, url: string) {
     if (!navigator.maxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
   })
   await page.goto(url)
-  await expect(page.locator('.tl-canvas')).toBeVisible()
+  await expect(editor_canvas(page)).toBeVisible()
   return { context, page }
 }
 

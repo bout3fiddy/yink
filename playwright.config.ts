@@ -39,6 +39,7 @@ const webkit_journeys = [
   '**/voice_recovery.e2e.ts',
   '**/chat_return.e2e.ts',
   '**/canvas_video.e2e.ts',
+  '**/canvas_editor.e2e.ts',
   '**/motion.e2e.ts',
   '**/render.e2e.ts',
   '**/phone.e2e.ts',

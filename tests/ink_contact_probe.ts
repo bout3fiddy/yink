@@ -1,10 +1,10 @@
 // At each paint opportunity read the changed ink outline, not merely the dispatched input.
 // The scripted hairpin reverses y; x always advances, so its furthest painted x is an
 // unambiguous longitudinal gate. Spatial error at the turn is measured separately in pixels.
-import type { Editor } from 'tldraw'
 import type { CDPSession, Page } from '@playwright/test'
 import { performance } from 'node:perf_hooks'
 import { path_sync } from '../src/shared/constants'
+import { canvas_editor } from './canvas_editor'
 
 export const short_moves = 32
 export const starts_x = 260
@@ -53,26 +53,9 @@ export async function stream(cdp: CDPSession, strokes: number, sustained: number
   await Promise.all(pending)
 }
 
-// Read the mounted provider like the tab undo journey, without exposing a production editor.
-export function mounted_editor(page: Page) {
-  return page.locator('.tl-canvas').evaluateHandle((canvas) => {
-    type Fiber = { return: Fiber | null; memoizedProps?: { value?: Editor } }
-    const key = Object.keys(canvas).find((k) => k.startsWith('__reactFiber$'))!
-    let fiber = Reflect.get(canvas, key) as Fiber | null
-
-    for (let i = 0; fiber && i < 100; i++, fiber = fiber.return) {
-      const editor = fiber.memoizedProps?.value
-
-      if (typeof editor?.getShape === 'function') return editor
-    }
-
-    throw Error('Missing mounted editor')
-  })
-}
-
 // Instrument only warmup, never measured ink.
 export async function count_geometry(page: Page) {
-  const handle = await mounted_editor(page)
+  const handle = await canvas_editor(page)
 
   try {
     await handle.evaluate((editor) => {

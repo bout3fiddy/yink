@@ -18,18 +18,13 @@ test('the pad opens a board on its drawing, then where the person last was', asy
     ).evaluate((editor, far) => {
       editor.createShape({ type: 'geo', x: far.x, y: far.y, props: { w: far.w, h: far.h } })
     }, far)
-    // The page is asked again while it is still mounting its canvas after a reload.
     const camera = async () => {
-      try {
-        const editor = await canvas_editor(ipad)
-        return await editor.evaluate((editor) => {
-          const { x, y, z } = editor.getCamera()
-          const view = editor.getViewportPageBounds()
-          return { x, y, z, view: { x: view.x, y: view.y, maxX: view.maxX, maxY: view.maxY } }
-        })
-      } catch {
-        return { x: 0, y: 0, z: 0, view: { x: 0, y: 0, maxX: 0, maxY: 0 } }
-      }
+      const editor = await canvas_editor(ipad)
+      return editor.evaluate((editor) => {
+        const { x, y, z } = editor.getCamera()
+        const view = editor.getViewportPageBounds()
+        return { x, y, z, view: { x: view.x, y: view.y, maxX: view.maxX, maxY: view.maxY } }
+      })
     }
     const sees = (view: { x: number; y: number; maxX: number; maxY: number }) =>
       view.x <= far.x && view.y <= far.y && view.maxX >= far.x + far.w && view.maxY >= far.y + far.h
