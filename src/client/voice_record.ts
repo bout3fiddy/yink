@@ -22,7 +22,15 @@ import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_write } from './page_generation'
 import { bytes_base64 } from './picture_attach'
-import { heard_floor, recorder_levels, recorder_samples, samples_peak } from './voice_heard'
+import {
+  heard_floor,
+  hearing_checked,
+  hearing_none,
+  hearing_tick,
+  recorder_levels,
+  recorder_samples,
+  samples_peak,
+} from './voice_heard'
 import { voice_report } from './voice_report'
 
 // Written for the person recording: each says what to do next.
@@ -76,8 +84,8 @@ export { levels_per_second }
 // phone's own report, `voice_report.ts`). So the recording takes the microphone's own track,
 // and the context only measures it. Where the context has heard nothing for a while, the
 // recorder alone is asked (`voice_heard.ts`): if it hears, the levels come from it, a moment
-// late; if not, the microphone gives no sound, and the person is told.
-const dead_seconds = 2
+// late; if not, the microphone gives no sound, and the person is told, and it is asked again
+// every two seconds until it hears, or the context does.
 export const dead_text = 'The microphone gives no sound. Start again, or reload if it stays silent.'
 
 function audio_context(): typeof AudioContext | undefined {
@@ -122,22 +130,21 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
   if (Context === undefined) return { stream, levels, stop: let_go, dead: () => false }
 
   const { context, peak } = context_listening(stream, Context)
-  const limit = dead_seconds * levels_per_second
-  let [unheard, asked, silent] = [0, false, false]
+  let hearing = hearing_none
   let heard_by_recorder: (() => number) | null = null
 
-  // The context heard nothing for a while: the recorder alone says whether there is sound.
-  const ask = () => {
-    asked = true
+  // The context heard nothing for a while: the recorder alone says whether there is sound. Its
+  // answer counts only while the recording goes on. Silent the first time, the Mac is told.
+  const check = () => {
     void recorder_samples(stream, 1000).then((heard) => {
       if (over) return
 
-      if (heard !== null && samples_peak(heard.samples) > heard_floor) {
-        heard_by_recorder = recorder_levels(stream, live, () => over)
-        return
-      }
-      silent = true
-      void voice_report(stream, context)
+      const hears = heard !== null && samples_peak(heard.samples) > heard_floor
+      const was_silent = hearing.silent
+      hearing = hearing_checked(hearing, hears)
+
+      if (hears) heard_by_recorder = recorder_levels(stream, live, () => over)
+      else if (hearing.silent && !was_silent) void voice_report(stream, context)
     })
   }
   const timer = window.setInterval(() => {
@@ -147,23 +154,22 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
 
     const loudest = peak()
 
-    // A context that does not run says nothing, and is asked to run once.
-    if (loudest === null) {
-      unheard += 1
-      if (unheard === 1) void context.resume()
-    } else {
-      levels.push(Math.sqrt(Math.min(1, loudest)))
-      unheard = loudest === 0 ? unheard + 1 : 0
-    }
-    if (unheard === 0) [asked, silent] = [false, false]
-    if (unheard >= limit && !asked && !document.hidden) ask()
+    // A context that does not run says nothing, and is asked to run as each wait begins.
+    if (loudest === null && hearing.unheard === 0) void context.resume()
+
+    if (loudest !== null) levels.push(Math.sqrt(Math.min(1, loudest)))
+
+    const next = hearing_tick(hearing, loudest, document.hidden)
+    hearing = next.hearing
+
+    if (next.check) check()
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
     let_go()
     void context.close()
   }
-  return { stream, levels, stop, dead: () => silent }
+  return { stream, levels, stop, dead: () => hearing.silent }
 }
 
 // An iPad gives no microphone to a page that has said it only plays sound, as a script's tone

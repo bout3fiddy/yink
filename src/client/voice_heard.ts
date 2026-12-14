@@ -4,12 +4,58 @@
 // until the page was loaded again (2026-12-13: the phone's report, `voice_report.ts`, had the
 // recorder hear a voice at half of full scale while the context heard nought).
 
+import { assert } from '../shared/assert'
 import { levels_per_second } from '../shared/chat_voice'
 
 const formats = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
 
 // Below this, the recorder heard nothing: an open microphone hears the room well above it.
 export const heard_floor = 1e-4
+
+// The meter's ticks the page's sound context may hear nothing before the recorder alone is
+// asked, and again after each check began, for as long as nothing is heard: two seconds.
+export const unheard_ticks_max = 2 * levels_per_second
+
+// Whether the meter hears the microphone: the ticks in a row its sound context heard nothing
+// (since the last check began), whether the recorder alone is being asked, and whether the last
+// check heard nothing either, which the person is told.
+export type Hearing = {
+  readonly unheard: number
+  readonly checking: boolean
+  readonly silent: boolean
+}
+
+export const hearing_none: Hearing = { unheard: 0, checking: false, silent: false }
+
+// A tick of the meter, with the loudest sample its context heard, or null where the context does
+// not run. Says whether to ask the recorder alone now: one check at a time, two seconds after the
+// last began. Asked once, an iPad's sound context gone deaf (2026-12-13) and a first check made
+// as its microphone was still waking told the person, over a recording that was working, that
+// their microphone gave no sound. Heard by the context, nothing is silent.
+export function hearing_tick(
+  was: Hearing,
+  loudest: number | null,
+  hidden: boolean,
+): { hearing: Hearing; check: boolean } {
+  assert(loudest === null || loudest >= 0, 'a sound is no quieter than none')
+  assert(Number.isSafeInteger(was.unheard) && was.unheard >= 0, 'ticks are counted')
+
+  if (loudest !== null && loudest > 0) {
+    return { hearing: { ...hearing_none, checking: was.checking }, check: false }
+  }
+
+  const unheard = was.unheard + 1
+  const check = !was.checking && !hidden && unheard >= unheard_ticks_max
+  const checking = was.checking || check
+  return { hearing: { unheard: check ? 0 : unheard, checking, silent: was.silent }, check }
+}
+
+// What a check of the recorder alone heard. Nothing, while the context heard nothing either, is
+// silent; sound, or a context that has heard since, is not.
+export function hearing_checked(was: Hearing, heard: boolean): Hearing {
+  assert(was.checking, 'only a check that was asked comes back')
+  return { ...was, checking: false, silent: !heard && was.unheard > 0 }
+}
 
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
 

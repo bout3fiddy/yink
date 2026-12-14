@@ -317,7 +317,8 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await expect(told).toHaveCount(0)
     await microphone_dead(ipad, true)
     await expect(told).toHaveText(/^The microphone gives no sound/)
-    // The recorder alone heard nothing either. Nothing else is opened, and nothing asks in a loop.
+    // The recorder alone heard nothing either. It is asked again while nothing is heard, of the
+    // same microphone: no other is opened.
     await ipad.waitForTimeout(1500)
     expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
     await shot_checked(ipad, 'dead.png')
