@@ -86,10 +86,50 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
   }
 }
 
+// Synchronous CLI calls in a journey can delay the runner's event handlers by
+// seconds. Reconstruct the overlap from browser timestamps before checking it.
+// Keep only the route and timings, never a request, response, body or header.
+export function network_events(limit: typeof limits, report: Report) {
+  type Timing = { startTime: number; responseEnd: number }
+  type Event = { at: number; apply: (at: number) => void }
+  const events: Event[] = []
+  const active = new Map<unknown, Event>()
+  const meter = requests(limit, report)
+  return {
+    visit(url: URL, at: number) {
+      events.push({ at, apply: (now) => meter.visit(url, now, 'http') })
+    },
+    start(key: unknown, url: URL, method: string, at: number, http = true) {
+      if (!url.pathname.startsWith('/api/')) return
+      const event: Event = { at, apply: (now) => meter.start(event, url, method, now, http) }
+      events.push(event)
+      active.set(key, event)
+    },
+    finish(key: unknown, at: number, timing?: Timing) {
+      const event = active.get(key)
+      if (!event) return
+      active.delete(key)
+      if (timing && timing.startTime > 0) {
+        event.at = timing.startTime
+        if (timing.responseEnd >= 0) at = event.at + timing.responseEnd
+      }
+      events.push({ at: Math.max(at, event.at), apply: (now) => meter.finish(event, now) })
+    },
+    sample(at: number) {
+      events.sort((a, b) => a.at - b.at)
+      for (const event of events) event.apply(event.at)
+      meter.sample(at)
+      events.length = 0
+      active.clear()
+      meter.clear()
+    },
+  }
+}
+
 // Each held socket has its own ids. Only parse the short head of the reply, never
 // the chat or recording that follows it. A question ends on cancellation, reply
 // or loss of the socket. It occupies no HTTP connection, but still belongs to a screen.
-export function held_questions(meter: ReturnType<typeof requests>) {
+export function held_questions(meter: Pick<ReturnType<typeof requests>, 'start' | 'finish'>) {
   const keys = new Map<number, object>()
   function finish(id: number, at: number) {
     const key = keys.get(id)

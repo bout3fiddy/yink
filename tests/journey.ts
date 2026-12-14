@@ -2,7 +2,8 @@ import { test as base, expect, type Page } from '@playwright/test'
 import { frame } from '../src/shared/relay_frames'
 import { guard_page } from './fixtures/guard_page'
 import {
-  exception_check, held_questions, limits, requests, type Check, type Exception, type Report,
+  exception_check, held_questions, limits, network_events, requests,
+  type Check, type Exception, type Report,
 } from './guards'
 
 export * from '@playwright/test'
@@ -14,7 +15,8 @@ const script = {
 }
 
 function observe(page: Page, report: Report) {
-  const meter = requests(limits, report)
+  const meter = network_events(limits, report)
+  const time = () => performance.timeOrigin + performance.now()
   // Playwright forgets every old WebSocket when a new main document commits.
   // It need not emit a close event for them. A same-document change, including
   // back/forward and a followed board, must still cancel its own questions.
@@ -27,7 +29,7 @@ function observe(page: Page, report: Report) {
   })
   page.on('framenavigated', (frame) => {
     if (frame !== page.mainFrame()) return
-    const now = performance.now()
+    const now = time()
     if (document && frame.url().split('#')[0] === document) {
       for (const socket of sockets) socket.close(now)
       sockets.clear()
@@ -35,22 +37,22 @@ function observe(page: Page, report: Report) {
     }
     // The runner counts socket questions and HTTP together for peak concurrency.
     // Time socket cancellations in the page, before Playwright queues frames for delivery.
-    meter.visit(new URL(frame.url()), now, 'http')
+    meter.visit(new URL(frame.url()), now)
   })
   page.on('request', (request) => {
-    meter.start(request, new URL(request.url()), request.method(), performance.now())
+    meter.start(request, new URL(request.url()), request.method(), time())
   })
-  page.on('requestfailed', (request) => meter.finish(request, performance.now()))
-  page.on('requestfinished', (request) => meter.finish(request, performance.now()))
+  page.on('requestfailed', (request) => meter.finish(request, time(), request.timing()))
+  page.on('requestfinished', (request) => meter.finish(request, time(), request.timing()))
   page.on('websocket', (socket) => {
     if (new URL(socket.url()).pathname !== '/api/held') return
     const held = held_questions(meter)
     sockets.add(held)
-    socket.on('framesent', ({ payload }) => held.sent(String(payload), performance.now()))
-    socket.on('framereceived', ({ payload }) => held.heard(String(payload), performance.now()))
+    socket.on('framesent', ({ payload }) => held.sent(String(payload), time()))
+    socket.on('framereceived', ({ payload }) => held.heard(String(payload), time()))
     socket.on('close', () => {
       sockets.delete(held)
-      held.close(performance.now())
+      held.close(time())
     })
   })
   page.on('console', (message) => {
@@ -58,7 +60,7 @@ function observe(page: Page, report: Report) {
     const [check, ...words] = message.text().slice(prefix.length).split(' ')
     report(check as Check, words.join(' '))
   })
-  const sample = () => meter.sample(performance.now())
+  const sample = () => meter.sample(time())
   page.once('close', sample)
   return sample
 }

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { VirtualTime, microtasks_drain } from '../src/simulation/virtual_time'
 import { chat_reader } from '../src/client/chat_state'
-import { exception_check, held_questions, limits, requests, type Check } from './guards'
+import { exception_check, held_questions, limits, network_events, requests, type Check } from './guards'
 
 const url = (path: string) => new URL(path, 'http://localhost')
 const polls = ['/api/follow?since=0', '/api/whiteboard/chat?session=default&wait=1',
@@ -14,6 +14,31 @@ function window_open(direct = false) {
   counter.visit(url('/s/default'), 0)
   return { ...counter, faults }
 }
+
+test('a busy runner cannot fabricate a stall or hide three genuinely concurrent held reads', () => {
+  for (const slow of [false, true]) {
+    const faults = new Set<Check>()
+    const screen = network_events(limits, (check) => faults.add(check))
+    screen.visit(url('/s/default'), 1)
+    polls.forEach((path, i) => screen.start(i, url(path), 'GET', 100 + i))
+    screen.visit(url('/draw'), 150)
+    polls.forEach((_, i) => screen.finish(i, 2500, {
+      startTime: 50 + i, responseEnd: slow ? 1100 : 19,
+    }))
+    screen.sample(3000)
+    expect([...faults].sort()).toEqual(slow ? ['lifetime', 'requests'] : [])
+  }
+})
+
+test('a stalled request without a final timing is still charged at teardown', () => {
+  const faults = new Set<Check>()
+  const screen = network_events(limits, (check) => faults.add(check))
+  screen.visit(url('/s/default'), 1)
+  polls.forEach((path, i) => screen.start(i, url(path), 'GET', 100 + i))
+  screen.visit(url('/draw'), 150)
+  screen.sample(3000)
+  expect([...faults].sort()).toEqual(['lifetime', 'requests'])
+})
 
 test('two windows can hold four connections, a third poll in either starves the pair', () => {
   const windows = [window_open(), window_open()]
