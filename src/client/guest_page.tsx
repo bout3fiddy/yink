@@ -5,7 +5,7 @@
 // rounded (12 Dec)".
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DefaultColorStyle, DefaultSizeStyle, type Editor } from 'tldraw'
+import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tldraw'
 import {
   person_name_length_max,
   shape_guest_stamp,
@@ -281,7 +281,7 @@ export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProp
           tools={pencil_tools}
         >
           {editor && <ToolStrip />}
-          {features?.sketches && <SketchLayer store={scripts} session={guest.board} />}
+          {features?.sketches && <GuestSketches scripts={scripts} board={guest.board} />}
         </Surface>
         <div className="mp-guest-bar">
           <PersonDisc name={guest.name} />
@@ -318,12 +318,21 @@ const guest_views = {
   visibility: () => 'inherit' as const,
 }
 
+const nothing_heard = () => () => {}
+
 // A guest plays the board's living sketches on their own screen, as the owner's devices do.
-// A sketch that would save a move for everyone is refused them at the server.
+// They keep no scripts allowed to run, so no other script of the board runs for them.
 function use_guest_sketches(board: string) {
   const features = use_features()
-  const scripts = useMemo(() => new BoardScripts(board, 'draw', guest_views), [board])
+  const scripts = useMemo(() => new BoardScripts(board, 'draw', guest_views, () => null), [board])
   return { features, scripts }
+}
+
+// The store moves what a sketch poses; a guest's taps go to the sketch's own buttons alone.
+function GuestSketches({ scripts, board }: { scripts: BoardScripts; board: string }) {
+  const editor = useEditor()
+  useEffect(() => scripts.attach(editor, nothing_heard, nothing_heard), [editor, scripts])
+  return <SketchLayer store={scripts} session={board} guest />
 }
 
 // What others said since the guest last had the chat open.

@@ -37,29 +37,47 @@ export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
   const page = editor.getCurrentPageId()
   const records = new Map<string, TLRecord>()
   const parts: TLShape[] = []
-  const marks = gathered(editor, owner, sketch)
-  const roles = new Map([...sketch.roles, ...marks])
-  for (const id of [owner, ...roles.keys()]) {
+  const roles = new Map(sketch.roles)
+  for (const id of [owner, ...sketch.roles.keys()]) {
     const shape = editor.getShape(id as TLShapeId)
-    // A guest plays with what they draw: a gathered mark may be theirs. The sketch and the
-    // roles its author named never are, and gathering never feeds a sketch that edits.
-    const authored = !marks.has(id)
-    if (!shape || editor.isShapeHidden(shape) || (authored && shape_is_guest(shape))) return null
+    if (!shape || editor.isShapeHidden(shape)) return null
     if (editor.getAncestorPageId(shape) !== page) return null
-    const family = [shape, ...editor.getShapeAncestors(shape)]
-    for (const member of family) {
-      if (authored && shape_is_guest(member)) return null
-      if (sketch.writable.size && member.isLocked) return null
-      records.set(member.id, member)
-    }
+    const family = family_of(editor, sketch, shape, id === owner ? 'sketch' : 'role')
+    if (!family) return null
+    for (const record of family) records.set(record.id, record)
     if (id !== owner) parts.push(shape)
-    if (id !== owner && shape.type === 'arrow') {
-      for (const link of editor.getBindingsFromShape(shape, 'arrow')) records.set(link.id, link)
-    }
     if (records.size > sketch_reads_max) return null
+  }
+  // A mark past what the named roles leave is left out: no stroke of anyone's stops the sketch.
+  for (const [id, role] of gathered(editor, owner, sketch)) {
+    const shape = editor.getShape(id as TLShapeId)
+    const family = shape && family_of(editor, sketch, shape, 'mark')
+    if (!shape || !family) continue
+    const fresh = family.filter((record) => !records.has(record.id))
+    if (records.size + fresh.length > sketch_reads_max) continue
+    for (const record of fresh) records.set(record.id, record)
+    parts.push(shape)
+    roles.set(id, role)
   }
   return { parts, roles, revision: document_hash([...records.values()]) }
 }
+
+// What a part brings: itself, what holds it and an arrow's links. A guest plays with what they
+// draw, so a gathered mark may be theirs; the sketch and the roles its author named never are.
+function family_of(editor: Editor, sketch: Sketch, shape: TLShape, kind: Kind) {
+  const family: TLRecord[] = []
+  for (const member of [shape, ...editor.getShapeAncestors(shape)]) {
+    if (kind !== 'mark' && shape_is_guest(member)) return null
+    if (sketch.writable.size && member.isLocked) return null
+    family.push(member)
+  }
+  if (kind !== 'sketch' && shape.type === 'arrow') {
+    family.push(...editor.getBindingsFromShape(shape, 'arrow'))
+  }
+  return family
+}
+
+type Kind = 'sketch' | 'role' | 'mark'
 
 // A mark is a finished shape of the page, a guest's too: not a container, not of the sketch.
 function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, string> {
@@ -84,9 +102,10 @@ function gathered(editor: Editor, owner: string, sketch: Sketch): Map<string, st
   return sketch_gathered(sketch, areas, marks)
 }
 
-function scene(editor: Editor, parts: TLShape[], roles: ReadonlyMap<string, string>) {
+// The named roles must fit; a gathered mark gets only what they leave, and past it is left out.
+function scene(editor: Editor, sketch: Sketch, parts: TLShape[], roles: Map<string, string>) {
   let left = points_max
-  return parts.map((shape) => {
+  return parts.flatMap((shape) => {
     const { id, type, x, y, rotation } = shape
     const { w, h } = editor.getShapeGeometry(shape).bounds
     const { a, b, c, d, e, f } = editor.getShapePageTransform(shape)
@@ -96,9 +115,11 @@ function scene(editor: Editor, parts: TLShape[], roles: ReadonlyMap<string, stri
       : { x: e, y: f, w, h, cx: e + w / 2, cy: f + h / 2 }
     const outlines = ['draw', 'line', 'highlight', 'geo'].includes(type)
       ? outlines_of(editor, [id]) : []
+    const used = outlines.reduce((sum, { points }) => sum + points.length, 0)
+    if (used > left && !sketch.roles.has(id)) return []
+    left -= used
+    if (left < 0) throw new Error('Choose a smaller drawing.')
     const paths = outlines.map(({ points, width, closed }) => {
-      left -= points.length
-      if (left < 0) throw new Error('Choose a smaller drawing.')
       return { points: points.map(({ x, y }) => ({ x, y })), width, closed }
     })
     const links = type === 'arrow' ? editor.getBindingsFromShape(shape, 'arrow')
@@ -146,7 +167,7 @@ export class SketchRun {
     this.roles.set(inputs.roles)
     this.tones.wake()
     try {
-      const detail = scene(this.editor, inputs.parts, inputs.roles)
+      const detail = scene(this.editor, this.sketch, inputs.parts, inputs.roles)
       this.sandbox = new Sandbox(this.sketch.source, (request) => this.hear(request), true)
       this.sandbox.tell({ kind: 'event', name: 'scene', detail })
     } catch {
@@ -175,7 +196,7 @@ export class SketchRun {
     try {
       this.revision = inputs.revision
       this.roles.set(inputs.roles)
-      const detail = scene(this.editor, inputs.parts, inputs.roles)
+      const detail = scene(this.editor, this.sketch, inputs.parts, inputs.roles)
       this.sandbox?.tell({ kind: 'event', name: 'scene', detail })
     } catch {
       this.stop('Choose a smaller drawing.')

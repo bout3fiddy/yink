@@ -4,6 +4,7 @@ import './sketch_layer.css'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
 import { sketch_read, type Sketch } from '../shared/living_sketch'
+import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardScripts } from './board_scripts'
 import { pencil_quiet_ms } from './block_scroll'
 import { Button } from './button'
@@ -19,7 +20,7 @@ import { pen_through } from './view_switch'
 const inactive_handle_px_max = 220
 
 type Owner = { id: string; sketch: Sketch }
-type Props = { session: string; store: BoardScripts }
+type Props = { session: string; store: BoardScripts; guest?: boolean }
 type Press = { pointer: number; x: number; y: number; el: HTMLButtonElement; target?: SketchRun }
 type Begin = (owner: Owner) => SketchRun | null
 type Control = {
@@ -131,12 +132,15 @@ function Handle(control: Control) {
   )
 }
 
+// A guest starts a sketch with its own button only: a part of the drawing is no start for them,
+// so a board cannot hide starts under their fingers.
 function actions(
   owner: Owner, store: BoardScripts, begin: Begin, live: ReadonlyMap<string, string> | null,
+  guest: boolean,
 ) {
   const { sketch } = owner
   const active = live !== null
-  const controls = active ? sketch.controls : sketch.starts
+  const controls = active ? sketch.controls : guest ? new Set<string>() : sketch.starts
   const entries = [...(live ?? sketch.roles)].filter(([, role]) => controls.has(role))
   const names = new Map<string, number>()
   return entries.map(([id, role]) => {
@@ -204,12 +208,15 @@ function Decision({ run, session, done }: {
   )
 }
 
-function owners(editor: Editor): Owner[] {
+// A guest cannot save a move for everyone, so a sketch that edits is not one they play; and a
+// sketch is the board's, never a guest's.
+function owners(editor: Editor, guest: boolean): Owner[] {
   const found: Owner[] = []
   for (const shape of editor.getCurrentPageShapes()) {
-    if (!shape.meta.sketch || editor.isShapeHidden(shape)) continue
+    if (!shape.meta.sketch || editor.isShapeHidden(shape) || shape_is_guest(shape)) continue
     const sketch = sketch_read(shape.meta)
-    if (sketch && !sketch.roles.has(shape.id)) found.push({ id: shape.id, sketch })
+    if (!sketch || sketch.roles.has(shape.id) || (guest && sketch.writable.size)) continue
+    found.push({ id: shape.id, sketch })
   }
   return found
 }
@@ -274,12 +281,12 @@ function use_empty_tap(editor: Editor, run: SketchRun | null, pending: boolean, 
 
 // One focused instrument. Turning the page, disabling the flag or losing its caption
 // releases both worker and local preview, even while the worker is awaiting a reply.
-export function SketchLayer({ store, session }: Props) {
+export function SketchLayer({ store, session, guest = false }: Props) {
   const editor = useEditor()
   const [tones] = useState(() => new Tones())
   const [run, set] = useState<SketchRun | null>(null)
   const current = useRef<SketchRun | null>(null)
-  const drawings = useValue('sketches', () => owners(editor), [editor])
+  const drawings = useValue('sketches', () => owners(editor, guest), [editor, guest])
   const drawing = useValue('sketch drawing tool', () => finger_holds_tool(editor), [editor])
   const pending = useValue('reviewing', () => !!run?.pending.get(), [run])
   const notice = useValue('stopped', () => !!run?.notice.get(), [run])
@@ -327,7 +334,7 @@ export function SketchLayer({ store, session }: Props) {
       {!drawing && drawings.flatMap((owner) =>
         notice && run?.owner === owner.id
           ? []
-          : actions(owner, store, begin, run?.owner === owner.id ? live : null))}
+          : actions(owner, store, begin, run?.owner === owner.id ? live : null, guest))}
       {!drawing && drawings.map((owner) => {
         const active = run?.owner === owner.id
         if (active && decision) return null
