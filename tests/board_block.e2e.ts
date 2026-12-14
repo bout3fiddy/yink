@@ -145,15 +145,18 @@ test('an agent shows a range of a file as a coloured block of real text', async 
         editor.resetZoom()
       })
       await expect(block(page)).toHaveCount(1)
-      await expect(page.locator('.board-block__title')).toHaveText('tally.ts, lines 3–10')
-      await expect(page.locator('.board-block__title')).toBeVisible()
-      await expect(page.locator('.board-block__numbers')).toHaveText(/^3\n4\n5\n6\n7\n8\n9\n10$/)
-      await expect(page.locator('.board-block__numbers')).toBeVisible()
-      await expect(page.locator('.board-block__paint > p')).toHaveCount(8)
-      await expect(page.locator('.board-block__paint > p').nth(1)).toHaveText(
+      // Within the canvas's shape: the stage's picture of the page holds a copy while drawn.
+      await expect(block(page).locator('.board-block__title')).toHaveText('tally.ts, lines 3–10')
+      await expect(block(page).locator('.board-block__title')).toBeVisible()
+      await expect(block(page).locator('.board-block__numbers')).toHaveText(
+        /^3\n4\n5\n6\n7\n8\n9\n10$/,
+      )
+      await expect(block(page).locator('.board-block__numbers')).toBeVisible()
+      await expect(block(page).locator('.board-block__paint > p')).toHaveCount(8)
+      await expect(block(page).locator('.board-block__paint > p').nth(1)).toHaveText(
         'export function tally(names: string[]) {',
       )
-      await expect(page.locator('.board-block__paint > p').nth(6)).toHaveText(
+      await expect(block(page).locator('.board-block__paint > p').nth(6)).toHaveText(
         '  return seen.size > 0 ? `${seen.size} people` : null',
       )
 
