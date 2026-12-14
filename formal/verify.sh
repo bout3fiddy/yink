@@ -23,9 +23,9 @@ check() {
       grep 'distinct states found, 0 states left' "$config.log" | tail -1
       return
     fi
-  elif [ "$status" -ne 0 ] && grep -Fq "Invariant $expected is violated" "$config.log"; then
+  elif [ "$status" -ne 0 ] && grep -Eq "(Invariant|Action property) $expected is violated" "$config.log"; then
     echo "  Caught $expected as expected"
-    if [ "${TRACES:-0}" = 1 ]; then sed -n '/^Error: Invariant/,$p' "$config.log"; fi
+    if [ "${TRACES:-0}" = 1 ]; then sed -n '/^Error:/,$p' "$config.log"; fi
     return
   fi
   cat "$config.log"
@@ -44,6 +44,7 @@ mutate Requests KeepQuestion QuestionSafe
 check Drafts Drafts pass
 mutate Drafts EvictFirst Retained
 mutate Drafts ForgetRollback Retained
+mutate Drafts ClipText CompleteText
 
 check Claims Claims pass
 sed 's/Managed = FALSE/Managed = TRUE/' Claims.cfg > Members.cfg

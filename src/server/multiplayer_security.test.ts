@@ -14,6 +14,7 @@ import { feature_switch } from '../cli/features_kept'
 import { sleep } from '../runtime/runtime'
 import { board_default_id } from '../shared/board_session'
 import { script_key } from '../shared/board_script'
+import { selection_count_max } from '../shared/chat_selection'
 import { guest_header, shape_guest_stamp, shape_is_guest } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
 import { ClientSocket } from '../simulation/simulated_client'
@@ -31,6 +32,7 @@ const statics = path.join(directory, 'static')
 const machine_key = '07'.repeat(32)
 const mac = { authorization: `Bearer ${machine_key}` }
 let home = ''
+let env: ReturnType<typeof registry_environment_simulated>
 let registry: BoardRegistry
 let server: Awaited<ReturnType<typeof server_start>>
 let origin = ''
@@ -42,7 +44,8 @@ beforeEach(async () => {
   home = path.join(fs.mkdtempSync(path.join(directory, 'run-')), 'home')
   settings_serve(home)
   guests_reset()
-  registry = BoardRegistry.open(registry_environment_simulated(time_real))
+  env = registry_environment_simulated(time_real)
+  registry = BoardRegistry.open(env)
   server = await server_start({
     registry,
     port: 0,
@@ -391,4 +394,67 @@ test('Draft & Approve freezes shapes, verifies hash, and queues only on accept',
   expect(replay.status).toBe(409)
   expect(await json_of(replay)).toMatchObject({ code: 'settled' })
   conn.close()
+})
+
+async function pending_draft(text: string, agent: string | null = null) {
+  feature_switch(home, 'multiplayer', true)
+  const { id, board } = open_new_board('Draft retry')
+  registry.change_members(machine_key, id, 'Birch')
+  const { headers } = await admit_guest(id, 'Sam')
+  const path = '/api/multiplayer/draft'
+  const sent = await post(`${path}?session=${id}`, { text, agent }, headers)
+  expect(sent.status).toBe(200)
+  const draft = board.multiplayer.list_drafts()[0]!
+  const decision = { draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept' }
+  const accept = (edited_text?: string) =>
+    post(`${path}/decide?session=${id}`, { ...decision, edited_text }, mac)
+  return { id, board, accept }
+}
+
+test('a guest approval can retry a failed journal write exactly once', async () => {
+  const { id, board, accept } = await pending_draft('One request')
+  env.disks.get(id)!.write_fault_armed = true
+  const refused = await accept()
+  expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+  expect(refused.status).toBe(503)
+  expect(board.events.chat().events).toHaveLength(0)
+  expect((await accept()).status).toBe(200)
+  expect((await accept()).status).toBe(409)
+  expect(board.events.chat().events).toHaveLength(1)
+})
+
+test('approval keeps complete Unicode text, including beyond 4000 UTF-16 units', async () => {
+  const text = '🌳'.repeat(2100)
+  const { board, accept } = await pending_draft(text)
+  expect((await accept()).status).toBe(200)
+  expect(board.events.latest()?.text === text).toBe(true)
+})
+
+test('an address cannot silently cut the end off an approved guest draft', async () => {
+  const text = 'a'.repeat(4000)
+  const { board, accept } = await pending_draft(text, 'Birch')
+  expect((await accept()).status).toBe(400)
+  expect(board.events.chat().events).toHaveLength(0)
+  expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+  expect((await accept('Shorter')).status).toBe(200)
+  expect(board.events.latest()?.text).toBe('@Birch Shorter')
+})
+
+test('an oversized guest selection stays pending without a partial send', async () => {
+  feature_switch(home, 'multiplayer', true)
+  const { id, board } = open_new_board('Draft selection')
+  registry.change_members(machine_key, id, 'Birch')
+  const guest = { id: 'a'.repeat(16), name: 'Sam' }
+  const shapes = Array.from({ length: selection_count_max + 1 }, (_, n) => ({
+    id: 'shape:guest' + n, typeName: 'shape', meta: { guest },
+  }))
+  const draft = board.multiplayer.draft_create({
+    guest_name: guest.name, guest_id: guest.id, agent: null, text: 'All', shapes, now_ms: 10,
+  })
+  if (typeof draft === 'string') throw Error(draft)
+  const body = { draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept' }
+  const refused = await post(`/api/multiplayer/draft/decide?session=${id}`, body, mac)
+  expect(refused.status).toBe(409)
+  expect(board.events.chat().events).toHaveLength(0)
+  expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
 })

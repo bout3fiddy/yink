@@ -838,6 +838,9 @@ export class BoardEvents {
 
     if (request.request_id && request_ms(request.request_id) > now_ms + 300_000) return 'clock'
 
+    const event = event_create({ kind, hash, now_ms, id, request, context, asked })
+    if (event.guest_name !== undefined && !delivery_fits(event)) return 'selection_too_large'
+
     const events = this.events.slice()
     let watermark = this.counts.retired_through_ms
 
@@ -852,8 +855,6 @@ export class BoardEvents {
 
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
     }
-
-    const event = event_create({ kind, hash, now_ms, id, request, context, asked })
 
     // Shared chat orders every answer globally. Preserve legacy grouping on unmanaged boards.
     // What one agent asks another is placed among the answers too.
@@ -1449,6 +1450,18 @@ const heard_valid = (e: BoardEvent) =>
     request_text_valid(e.heard) &&
     e.heard.length > 0)
 
+// A guest approval combines frozen shapes and edited words for the first time.
+// It must fit the same limits as any request the journal can reopen.
+function delivery_fits(e: BoardEvent): boolean {
+  if (!selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch)) return false
+  if (e.request_id === undefined) return true
+
+  const { kind, selection, request_id, text, include_sketch } = e
+  const sketch_hash = include_sketch === false ? undefined : e.sketch_hash
+  const meta = { kind, sketch_hash, selection, request_id, text, include_sketch }
+  return Buffer.byteLength(JSON.stringify(meta)) <= request_size_bytes_max
+}
+
 function event_valid(value: unknown): value is BoardEvent {
   const e = value as BoardEvent | null
   return (
@@ -1495,18 +1508,7 @@ function event_valid(value: unknown): value is BoardEvent {
     (!e.video ||
       (e.kind === 'sketch_notify' &&
         (e.voice !== undefined || e.sketch_hash === e.video.sha256.slice(0, 16)))) &&
-    selection_delivery_valid(e.selection, e.selected_shapes, e.include_sketch) &&
-    (e.request_id === undefined ||
-      Buffer.byteLength(
-        JSON.stringify({
-          kind: e.kind,
-          sketch_hash: e.include_sketch === false ? undefined : e.sketch_hash,
-          selection: e.selection,
-          request_id: e.request_id,
-          text: e.text,
-          include_sketch: e.include_sketch,
-        }),
-      ) <= request_size_bytes_max) &&
+    delivery_fits(e) &&
     message_stored_valid(e.message) &&
     count_valid(e.shapes_count, 0) &&
     count_valid(e.revision_sent, 0) &&

@@ -18,7 +18,7 @@ TLA_JAR=/absolute/path/to/tla2tools.jar sh formal/verify.sh
 The script uses one worker with a 512 MiB Java heap and a temporary directory.
 It runs outside the build, unit tests and CI. It checks the full reachable
 graph for each finite configuration, including temporal properties. It then
-changes one rule at a time and requires the named invariant to fail. Set
+changes one rule at a time and requires the named property to fail. Set
 `TRACES=1` to see these counterexamples. A syntax error, resource failure or
 different violation fails the run. Tested with TLC revision faafd17.
 
@@ -28,7 +28,7 @@ different violation fails the run. Tested with TLC revision faafd17.
 | --- | --- | --- |
 | [Requests](Requests.tla) | One durable request, one registry change | A draft belongs to work in progress. A question belongs to an active request. Only an agent answer increments the count. Reopening respects an interruption, including before the next journal write. |
 | [Claims](Claims.tla) | Two requests and two identities, run separately for takeover and removal | A possible receiver keeps the claim. A stale inspection cannot authorize a takeover. Recovery changes only the affected work. Ended siblings stay ended. |
-| [Drafts](Drafts.tla) | Six guest submissions, two pending slots, four history slots | Every unresolved submission stays reviewable. A refused enqueue restores the pending entry. Queued and dismissed submissions stay disjoint. |
+| [Drafts](Drafts.tla) | Six guest submissions, two pending slots, four history slots | Every unresolved submission stays reviewable. A refused enqueue restores the pending entry. Oversized requests cannot be clipped and sent. Queued and dismissed submissions stay disjoint. |
 | [Revisions](Revisions.tla) | Four request ids, two retained revisions, one writer at a time | An acknowledged edit survives a crash. Replays keep their sequence. An expired request cannot execute. Recovery settles an intent against the durable room. |
 
 All models allow repeated transitions, including crashes where modeled. Weak
@@ -55,7 +55,8 @@ operations, rejected requests and retries with no observable effect can stutter.
   does not model routing preferences and covers one ownership change per run.
 - [Guest retention](../src/server/draft_retention.test.ts) checks the real
   capacity. [Multiplayer](../src/server/multiplayer_security.test.ts) exercises
-  approval and frozen content. Drafts abstracts text and hashes and assumes
+  approval, complete Unicode text, selection bounds, a failed journal write
+  and a retry. Drafts abstracts whether the composed request fits and assumes
   synchronous enqueue success or refusal in a live room. Room eviction and
   process death lose this in-memory history.
 - [Native edits](../src/server/native_scene.test.ts) and the existing

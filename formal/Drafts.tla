@@ -2,10 +2,10 @@
 EXTENDS Naturals, Sequences, FiniteSets
 \* One live room. Ids are minted in order. Payloads and approval hashes are
 \* opaque. Cancellation and dismissal have the same retention semantics.
-CONSTANTS Limit, Count, EvictFirst, ForgetRollback
+CONSTANTS Limit, Count, EvictFirst, ForgetRollback, ClipText
 ASSUME /\ Limit >= 2 /\ Count >= 2 * Limit + 1
-VARIABLES history, nextId, reviewing, pending, queued, dismissed
-vars == <<history, nextId, reviewing, pending, queued, dismissed>>
+VARIABLES history, nextId, reviewing, fits, pending, queued, dismissed
+vars == <<history, nextId, reviewing, fits, pending, queued, dismissed>>
 Ids == 1..Count
 Issued == 1..(nextId - 1)
 Kept == {history[i].id : i \in DOMAIN history}
@@ -14,7 +14,7 @@ Position(id) == CHOOSE i \in DOMAIN history : history[i].id = id
 SetState(id, s) == [history EXCEPT ![Position(id)].state = s]
 \* Only history and reviewing are implementation state. The sets are
 \* independent accounting of the promises made to guests and the owner.
-Init == /\ history = <<>> /\ nextId = 1 /\ reviewing = 0
+Init == /\ history = <<>> /\ nextId = 1 /\ reviewing = 0 /\ fits = TRUE
         /\ pending = {} /\ queued = {} /\ dismissed = {}
 
 Trim(h) ==
@@ -27,18 +27,21 @@ Trim(h) ==
 Create == /\ nextId \in Ids /\ Cardinality(With("pending")) < Limit
           /\ history' = Trim(Append(history, [id |-> nextId, state |-> "pending"]))
           /\ nextId' = nextId + 1 /\ pending' = pending \cup {nextId}
-          /\ UNCHANGED <<reviewing, queued, dismissed>>
+          /\ UNCHANGED <<reviewing, fits, queued, dismissed>>
 Dismiss(id) == /\ history' = SetState(id, "dismissed")
                /\ dismissed' = dismissed \cup {id} /\ pending' = pending \ {id}
-               /\ UNCHANGED <<nextId, reviewing, queued>>
-Accept(id) == /\ history' = SetState(id, "accepted") /\ reviewing' = id
+               /\ UNCHANGED <<nextId, reviewing, fits, queued>>
+\* Only the composed request reveals the final encoded size. A later
+\* approval can supply different edited words to fit the same draft.
+Accept(id) == /\ fits' \in BOOLEAN
+              /\ history' = SetState(id, "accepted") /\ reviewing' = id
               /\ UNCHANGED <<nextId, pending, queued, dismissed>>
 \* Decision and enqueue happen synchronously. A refused enqueue returns
 \* the draft to the same position. No other request runs between these steps.
-Enqueue == /\ reviewing # 0 /\ reviewing' = 0
+Enqueue == /\ reviewing # 0 /\ (fits \/ ClipText) /\ reviewing' = 0 /\ fits' = TRUE
            /\ queued' = queued \cup {reviewing} /\ pending' = pending \ {reviewing}
            /\ UNCHANGED <<history, nextId, dismissed>>
-Refuse == /\ reviewing # 0 /\ reviewing' = 0
+Refuse == /\ reviewing # 0 /\ reviewing' = 0 /\ fits' = TRUE
           /\ history' = IF ForgetRollback THEN history ELSE SetState(reviewing, "pending")
           /\ UNCHANGED <<nextId, pending, queued, dismissed>>
 Next == \/ /\ reviewing = 0
@@ -56,5 +59,8 @@ Exact == /\ With("accepted") = (queued \cap Kept) \cup Live
 Bounds == /\ Len(history) <= 2 * Limit /\ Cardinality(pending) <= Limit
           /\ Cardinality(Kept) = Len(history) /\ Kept \subseteq Issued
           /\ \A i, j \in DOMAIN history : i < j => history[i].id < history[j].id
+\* A refusal includes validation failure or a failed write before rename.
+\* A lost reply after commit is an enqueue, never a new pending draft.
+CompleteText == [][~fits => queued' = queued]_vars
 Returns == (reviewing # 0) ~> (reviewing = 0)
 =============================================================================

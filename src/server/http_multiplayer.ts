@@ -3,7 +3,8 @@
 // so when the flag is off none of these execute. Every body is untrusted and bounded.
 
 import { randomBytes } from 'node:crypto'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
+import { request_text_valid } from '../shared/whiteboard'
 import {
   board_draw_path,
   board_id_pattern,
@@ -517,19 +518,34 @@ function queue_accepted_draft(
 ): Response {
   assert(approved_text.length > 0, 'accepted prompt has text')
   const prefix = draft.agent ? `@${draft.agent} ` : ''
-  const composed = `${prefix}${approved_text}`.slice(0, 4000)
+  const composed = `${prefix}${approved_text}`
+  if (!request_text_valid(composed)) {
+    board.multiplayer.draft_revert_pending(draft.id)
+    return json_error(400, 'invalid_text', 'Shorten the message to fit the agent’s name.')
+  }
   const request_id = request_id_v7(now_ms)
   const shared = registry.managed(board.session)
-  const event = board.queue_accepted_guest_draft(
-    {
-      request_id,
-      text: composed,
-      guest_name: draft.guest_name,
-      bundle_hash: draft.bundle_hash,
-      shapes: draft.shapes,
-    },
-    shared,
-  )
+  let event
+  try {
+    event = board.queue_accepted_guest_draft(
+      {
+        request_id,
+        text: composed,
+        guest_name: draft.guest_name,
+        bundle_hash: draft.bundle_hash,
+        shapes: draft.shapes,
+      },
+      shared,
+    )
+  } catch (error) {
+    // An ambiguous rename is fatal. A watcher can throw after commit. In neither
+    // case may a second approval mint another request for the same draft.
+    if (error instanceof AssertionError) throw error
+    if (board.events.chat().events.some((e) => e.request_id === request_id)) throw error
+
+    board.multiplayer.draft_revert_pending(draft.id)
+    return json_error(503, 'storage_failure', 'Could not save this request. Check storage.')
+  }
   if (typeof event === 'string') {
     board.multiplayer.draft_revert_pending(draft.id)
     return json_error(409, event, 'Could not enqueue the approved draft right now.')
