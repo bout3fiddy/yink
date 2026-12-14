@@ -91,6 +91,10 @@ async function visit(phone: Page, desktop: Page[], board: Board) {
   const sample = await phone.evaluate(() => window.boardLatency.visit!)
   expect(sample.message_ms).toBeDefined()
   expect(sample.live_bytes).toBeGreaterThan(0)
+  if (board.name === 'archive') {
+    const bytes = sample.live_bytes + sample.board_bytes
+    console.log('Illustrated board to first drawing frame', bytes, 'bytes in', sample.ready_ms, 'ms')
+  }
 }
 
 // Opening the list used to start ten SVG exports, oldest first, continuing even

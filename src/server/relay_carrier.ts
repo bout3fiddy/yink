@@ -4,10 +4,14 @@
 // handshake (relay_client.ts), or a device's own channel straight to this computer (direct.ts): the
 // listener treats both as from elsewhere, and checks the device again.
 
+import { gzipSync } from 'node:zlib'
 import { assert, AssertionError } from '../shared/assert'
+import { path_sync } from '../shared/constants'
+import { sync_encoding_header } from '../shared/line_parts'
 import {
   cookie_read,
   device_cookie,
+  live_message_bytes_max,
   piece_bytes_max,
   relay_length_header,
   streams_max,
@@ -255,7 +259,10 @@ export class RelayCarrier {
     const stamped = this.head(headers)
     const asked = stamped.find(([name]) => name === 'sec-websocket-protocol')?.[1]
     const protocols = asked?.split(',').map((one) => one.trim()).filter(Boolean) ?? []
-    const named = stamped.filter(([name]) => name !== 'sec-websocket-protocol')
+    const packed = path.split('?')[0] === path_sync &&
+      stamped.some(([key, value]) => key === sync_encoding_header && value === 'gzip')
+    const named = stamped.filter(([key]) =>
+      key !== 'sec-websocket-protocol' && key !== sync_encoding_header)
     const rest = Object.fromEntries(headers_local(named, null))
     let live: WebSocket
 
@@ -275,7 +282,8 @@ export class RelayCarrier {
     live.onopen = () => this.act(this.core.ws_opened(id, live.protocol || null))
     live.onmessage = (event) => {
       const data = event.data
-      this.act(this.core.ws_message(id, typeof data === 'string' ? data : new Uint8Array(data)))
+      const sent = typeof data === 'string' ? sync_message(data, packed) : new Uint8Array(data)
+      this.act(this.core.ws_message(id, sent))
     }
     live.onclose = (event) => {
       if (this.lives.get(id) === live) this.lives.delete(id)
@@ -289,6 +297,19 @@ export class RelayCarrier {
     assert(stamped.every(([name]) => !name.startsWith('x-relay-')), 'none of this side own names')
     return stamped
   }
+}
+
+// WebSocket compression ends at the loopback listener. On the way to a paired page
+// compress large drawing messages before cutting them into parts. Keep the same
+// size limit before and after compression and never make a stroke wait its turn.
+export function sync_message(data: string, packed: boolean): string | Uint8Array {
+  assert(typeof data === 'string', 'only text may be sent compressed')
+  if (!packed || data.length < 16 * 1024 || data.length > live_message_bytes_max) return data
+  const plain = Buffer.from(data)
+  if (plain.length > live_message_bytes_max) return data
+  const bytes = gzipSync(plain, { level: 3 })
+  assert(bytes.length > 0 && plain.length <= live_message_bytes_max, 'a bounded message')
+  return bytes.length < plain.length ? bytes : data
 }
 
 // The length a visitor's body said it has: the board reads no body without one.

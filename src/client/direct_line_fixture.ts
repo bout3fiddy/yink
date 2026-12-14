@@ -157,8 +157,8 @@ export class LineFixture {
     return this.sending.get(id)?.sent ?? null
   }
 
-  say = (id: number, text: string): void => {
-    this.act(this.computer.ws_message(id, text))
+  say = (id: number, data: string | Uint8Array): void => {
+    this.act(this.computer.ws_message(id, data))
   }
 
   close_live = (id: number, code: number): void => {

@@ -7,6 +7,7 @@
 // that arrives, so a test may hold both ends.
 
 import { assert } from '../shared/assert'
+import { path_sync } from '../shared/constants'
 import {
   PartsJoiner,
   line_ping,
@@ -14,10 +15,12 @@ import {
   line_silent_ms_max,
   line_word,
   parts_cut,
+  sync_encoding_header,
 } from '../shared/line_parts'
 import { Lanes, type Lane } from '../shared/line_lanes'
 import { headers_crossing, piece_bytes_max, type Header } from '../shared/relay_frames'
 import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
+import { SyncInbox } from './sync_inbox'
 
 export type PageLineDeps = {
   // One message for the computer, and the channel it goes by (shared/line_lanes.ts). Called
@@ -234,8 +237,11 @@ export class PageLine {
     const url = new URL(href)
     const list = typeof protocols === 'string' ? [protocols] : protocols
     const headers: Header[] = list.length > 0 ? [['sec-websocket-protocol', list.join(', ')]] : []
+    const packed = url.pathname === path_sync && typeof DecompressionStream === 'function'
+    if (packed) headers.push([sync_encoding_header, 'gzip'])
     const opened = this.over ? null : this.core.live(url.pathname + url.search, headers)
     const socket = new DirectSocket(href, {
+      packed,
       say: (data) => opened !== null && this.act(this.core.say(opened.id, data)),
       close: (code, reason) => {
         if (opened === null || !this.sockets.delete(opened.id)) return false
@@ -430,6 +436,7 @@ function failure(signal: AbortSignal): Error {
 }
 
 type SocketDeps = {
+  readonly packed?: boolean
   readonly say: (data: string | Uint8Array) => void
   // False when the connection was already over.
   readonly close: (code: number, reason: string) => boolean
@@ -440,6 +447,7 @@ type Listener = ((event: Event) => void) | null
 // A live connection on the line, as a page knows a WebSocket: the same states, the same events,
 // in the same order.
 export class DirectSocket extends EventTarget {
+  private readonly inbox?: SyncInbox
   static readonly CONNECTING = 0
   static readonly OPEN = 1
   static readonly CLOSING = 2
@@ -464,6 +472,12 @@ export class DirectSocket extends EventTarget {
   ) {
     super()
     assert(url.length > 0, 'a connection has an address')
+    if (deps.packed) {
+      this.inbox = new SyncInbox((text) => this.message(text), () => {
+        this.deps.close(1007, 'Invalid drawing message')
+        this.shut(1006, '')
+      })
+    }
   }
 
   send(data: string | ArrayBufferLike | ArrayBufferView | Blob): void {
@@ -489,6 +503,7 @@ export class DirectSocket extends EventTarget {
     if (this.readyState >= 2) return
     const was_open = this.readyState === 1
     this.readyState = 2
+    this.inbox?.stop()
     this.deps.close(code, reason)
     // The far side is told; this side is closed once the page has gone on.
     queueMicrotask(() => this.shut(was_open ? code : 1006, was_open ? reason : ''))
@@ -504,6 +519,11 @@ export class DirectSocket extends EventTarget {
   }
 
   told(data: string | Uint8Array): void {
+    if (this.inbox) return this.inbox.receive(data)
+    this.message(data)
+  }
+
+  private message(data: string | Uint8Array): void {
     if (this.readyState !== 1) return
     const whole = typeof data === 'string' ? data : (data.slice().buffer as ArrayBuffer)
     const blob = typeof whole !== 'string' && this.binaryType === 'blob'
@@ -512,6 +532,11 @@ export class DirectSocket extends EventTarget {
   }
 
   shut(code: number, reason: string): void {
+    if (this.inbox) return this.inbox.close(() => this.closed(code, reason))
+    this.closed(code, reason)
+  }
+
+  private closed(code: number, reason: string): void {
     if (this.readyState === 3) return
     const clean = this.readyState !== 0 && code !== 1006
     this.readyState = 3

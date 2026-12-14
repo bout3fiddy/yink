@@ -9,6 +9,9 @@ import { assert } from './assert'
 import { head_bytes_max, piece_bytes_max } from './relay_frames'
 
 export const part_bytes_max = 16 * 1024
+// Only a page that can inflate a binary /sync message asks for one. Older
+// computers ignore the header and keep sending the usual text.
+export const sync_encoding_header = 'x-board-sync-encoding'
 // The largest frame there is: five bytes of head, then a piece or a head.
 export const whole_bytes_max = 5 + Math.max(piece_bytes_max, head_bytes_max)
 
