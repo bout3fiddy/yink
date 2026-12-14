@@ -4,7 +4,7 @@
 // handshake (relay_client.ts), or a device's own channel straight to this computer (direct.ts): the
 // listener treats both as from elsewhere, and checks the device again.
 
-import { gzipSync } from 'node:zlib'
+import { sync_gzip } from './sync_gzip'
 import { assert, AssertionError } from '../shared/assert'
 import { path_sync } from '../shared/constants'
 import { sync_encoding_header } from '../shared/line_parts'
@@ -305,11 +305,10 @@ export class RelayCarrier {
 export function sync_message(data: string, packed: boolean): string | Uint8Array {
   assert(typeof data === 'string', 'only text may be sent compressed')
   if (!packed || data.length < 16 * 1024 || data.length > live_message_bytes_max) return data
-  const plain = Buffer.from(data)
-  if (plain.length > live_message_bytes_max) return data
-  const bytes = gzipSync(plain, { level: 3 })
-  assert(bytes.length > 0 && plain.length <= live_message_bytes_max, 'a bounded message')
-  return bytes.length < plain.length ? bytes : data
+  const bytes = Buffer.byteLength(data)
+  if (bytes > live_message_bytes_max) return data
+  assert(bytes >= data.length, 'the wire limit is in bytes')
+  return sync_gzip(data) ?? data
 }
 
 // The length a visitor's body said it has: the board reads no body without one.

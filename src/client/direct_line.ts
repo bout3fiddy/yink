@@ -8,6 +8,7 @@
 
 import { assert } from '../shared/assert'
 import { path_sync } from '../shared/constants'
+import { sync_gzip_param } from '../shared/sync_gzip_bounds'
 import {
   PartsJoiner,
   line_ping,
@@ -237,7 +238,10 @@ export class PageLine {
     const url = new URL(href)
     const list = typeof protocols === 'string' ? [protocols] : protocols
     const headers: Header[] = list.length > 0 ? [['sec-websocket-protocol', list.join(', ')]] : []
-    const packed = url.pathname === path_sync && typeof DecompressionStream === 'function'
+    // An end-to-end request is decoded at the sync adapter on every road. The older
+    // header negotiates compression only over this leg, for callers without the query.
+    const packed = url.pathname === path_sync &&
+      url.searchParams.get(sync_gzip_param) !== '1' && typeof DecompressionStream === 'function'
     if (packed) headers.push([sync_encoding_header, 'gzip'])
     const opened = this.over ? null : this.core.live(url.pathname + url.search, headers)
     const socket = new DirectSocket(href, {

@@ -1,0 +1,112 @@
+// A board on loopback for tests/paired_open.e2e.ts, with a small board and one shaped like the
+// person's large ones (real_board.ts). Its relay listener stands behind a handshake stand-in, so
+// a phone pairs, meets this process and opens boards over its real WebRTC channels, as away.
+// Prints one line of JSON once listening: the boards, the home address, the handshake address
+// and a pairing code.
+import { randomBytes } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
+import type { TLPage, TLRecord } from '@tldraw/tlschema'
+import { BoardRegistry } from '../../src/server/board_registry'
+import { index_key } from '../../src/server/canvas_records'
+import { Devices } from '../../src/server/devices'
+import { server_start, static_files_load } from '../../src/server/http'
+import { agents_serve } from '../../src/server/http_agents'
+import { direct_peers } from '../../src/server/http_direct'
+import { test_pair } from '../../src/server/own_https_fixture'
+import { pairing_create } from '../../src/server/pairing'
+import { scene_records } from '../../src/server/scene_records'
+import { disk_open, envelope_encode, session_storage } from '../../src/server/storage'
+import { machine_key } from '../../src/server/whiteboard_keys'
+import { time_real } from '../../src/shared/time'
+import { port_free } from '../board_child'
+import { handshake_stand_in } from '../handshake_stand_in'
+import { real_board_payload, real_pages } from './real_board'
+
+// A board of one page and a line of text, `small-0-0`, to tap away to.
+function small_payload(): string {
+  const page = PageRecordType.createId('page')
+  const records: TLRecord[] = [
+    DocumentRecordType.create({ id: TLDOCUMENT_ID }),
+    PageRecordType.create({ id: page, name: 'Page 1', index: index_key(0) as TLPage['index'] }),
+  ]
+  const [text] = scene_records([
+    {
+      type: 'text',
+      id: 'small-0-0',
+      parent: null,
+      rotation: 0,
+      opacity: 1,
+      visible_when: [],
+      on_tap: null,
+      x: 40,
+      y: 40,
+      w: 215,
+      text: 'Field notes 0',
+      color: 'black',
+      size: 'm',
+      font: 'sans',
+      align: 'start',
+    },
+  ])
+  records.push({ ...text!, parentId: page } as TLRecord)
+  return JSON.stringify({
+    clock: 1,
+    schema: createTLSchema().serialize(),
+    documents: records.map((state) => ({ state, lastChangedClock: 1 })),
+  })
+}
+
+const root = process.argv[2]!
+mkdirSync(root, { mode: 0o700 })
+const disk = disk_open(root)
+const env = {
+  disk,
+  ...session_storage(root),
+  time: time_real,
+  id_create: () => randomBytes(8).toString('hex'),
+}
+const registry = BoardRegistry.open(env)
+const boards = []
+for (const [name, pages, payload] of [
+  ['small', 1, small_payload()],
+  ['real', real_pages, real_board_payload('real')],
+] as const) {
+  const made = registry.create(name, 'paired-' + name)
+  if (made.kind !== 'created') throw new Error(made.kind)
+  const file = envelope_encode({ kind: 'board', label: '-', payload: Buffer.from(payload) })
+  env.disk_board(made.session.id).write_atomic('board.snapshot', file)
+  boards.push({ name, id: made.session.id, pages, bytes: payload.length })
+}
+const devices = Devices.open(disk)
+agents_serve(devices)
+direct_peers({ stun: [] })
+const common = {
+  registry,
+  machine_key: machine_key(disk),
+  hostname: '127.0.0.1',
+  port: 0,
+  pairing: pairing_create('mac.local', 50041),
+  tailnet_address: async () => null,
+  static_files: static_files_load(process.cwd() + '/dist'),
+  on_fatal: (e: Error) => {
+    throw e
+  },
+}
+const local = await server_start(common)
+const port = await port_free()
+const handshake = 'https://127.0.0.1:' + port
+const relay = await server_start({
+  ...common,
+  handshake_origin: () => handshake,
+  relay_origin: handshake,
+})
+handshake_stand_in(port, '127.0.0.1', test_pair('localhost'), relay.port!)
+console.log(
+  JSON.stringify({
+    boards,
+    local: 'http://127.0.0.1:' + local.port,
+    handshake,
+    code: devices.code(Date.now()),
+  }),
+)

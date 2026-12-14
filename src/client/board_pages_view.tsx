@@ -39,6 +39,7 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import {
+  kept_page,
   page_beside,
   page_day,
   page_key,
@@ -48,6 +49,7 @@ import {
   type PageListed,
 } from './board_pages'
 import { page_name_clean, page_name_length_max, pages_max } from '../shared/page_name'
+import { board_loading } from './board_loading'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_pages, icon_plus_page, icon_rename_small } from './icons'
 import { PageThumbs } from './page_thumbs'
@@ -65,14 +67,6 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 const narrow_query = '(max-width: 720px)'
 
-function kept_page(storage: () => Store | null, session: string): string | null {
-  try {
-    return storage()?.getItem(page_key(session)) ?? null
-  } catch {
-    return null
-  }
-}
-
 // A board opens on the page this device was last on, or on its newest page. Installed before
 // the kept camera, which belongs to that page.
 export function page_opening_install(
@@ -82,7 +76,8 @@ export function page_opening_install(
   storage: () => Store | null = () => window.localStorage,
 ): () => void {
   const listed = pages_listed(editor.getPages(), started_ms)
-  const opening = page_opening(listed, kept_page(storage, session)) as TLPageId
+  const front = board_loading(editor.store)?.front() ?? kept_page(storage, session)
+  const opening = page_opening(listed, front) as TLPageId
 
   if (opening !== editor.getCurrentPageId()) editor.setCurrentPage(opening)
 
@@ -148,6 +143,13 @@ type Props = {
 export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
   const slot = useContext(TitleSlotContext)
   const [open, open_set] = useState(false)
+  const loading = board_loading(editor.store)
+  // Page turns, deletion and thumbnails all need the complete page, including its groups.
+  const ready = useValue('pages ready', () => loading?.whole.get() ?? true, [loading])
+  const show = () => {
+    loading?.finish()
+    open_set(true)
+  }
   const pill = useRef<HTMLButtonElement>(null)
   const pages = useValue('board pages', () => editor.getPages(), [editor])
   const current = useValue('page in front', () => editor.getCurrentPageId(), [editor])
@@ -172,7 +174,7 @@ export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
         aria-expanded={open}
         aria-controls={open ? dialog : undefined}
         title="Pages"
-        onClick={() => (open ? close() : open_set(true))}
+        onClick={() => (open ? close() : show())}
       >
         {icon_pages}
         {many && <span className="pages-pill__number">{here.number}</span>}
@@ -183,7 +185,7 @@ export function BoardPages({ editor, title, started_ms, onTurn }: Props) {
   return (
     <>
       {slot !== null && createPortal(stone, slot)}
-      {open && (
+      {open && ready && (
         <PagesOpen
           id={dialog}
           editor={editor}

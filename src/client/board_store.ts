@@ -10,19 +10,22 @@ import {
   CollaboratorScribbleOverlayUtil,
   CollaboratorShapeIndicatorOverlayUtil,
   tlenv,
-  type Atom,
   type TLAssetStore,
   type TLComponents,
   type TLRecord,
   type TLUser,
 } from 'tldraw'
-import type { TLStore } from 'tldraw'
+import { loadings, type BoardLoading } from './board_loading'
+export { board_loading } from './board_loading'
 import * as sync_core from '@tldraw/sync-core'
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
 import { after_paint } from './after_paint'
 import { reconnect_watch } from './reconnect_watch'
 import { render_heard } from './stage_render'
 import { StagedSocket } from './staged_socket'
+import { gzip_adapter, gzip_asked, gzip_wanted } from './gzip_socket'
+import { page_id_pattern } from '../shared/take'
+import { kept_page } from './board_pages'
 import { page_generation } from './page_generation'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
@@ -33,10 +36,14 @@ import { video_src_own } from './canvas_video'
 import { road_socket, road_turned } from './roads'
 
 // The sync library's own connection. It is exported, though left out of the published types.
-type Adapter = new (uri: () => Promise<string>) => TLPersistentClientSocket<object, object>
-const { ClientWebSocketAdapter } = sync_core as unknown as {
-  ClientWebSocketAdapter: Adapter
-}
+// Each socket it opens is read through a GzipSocket, which inflates what the board gzipped.
+type Socket = TLPersistentClientSocket<object, object> & { _setNewSocket(ws: WebSocket): void }
+type Adapter = new (uri: () => Promise<string>) => Socket
+const gzip = gzip_wanted()
+const ClientWebSocketAdapter = gzip_adapter(
+  (sync_core as unknown as { ClientWebSocketAdapter: Adapter }).ClientWebSocketAdapter,
+  gzip,
+)
 
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()
@@ -117,7 +124,7 @@ export function use_board_store(role: Role, session: string) {
     const url = new URL(path_sync, `${protocol}://${window.location.host}`)
     url.search = `role=${role}&${board_query(session)}`
     if (page_generation) url.searchParams.set('generation', page_generation)
-    return url.href
+    return gzip_asked(url, gzip).href
   }, [role, session])
   // The stage tells a connected pen apart from another stage by this name.
   // Nobody is named on this board. With a current user the canvas would write a record of
@@ -125,8 +132,15 @@ export function use_board_store(role: Role, session: string) {
   const asset_store = use_assets(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
-  const loading = useMemo(() => ({ whole: atom('board whole', true), finish: () => {} }), [uri])
   const socket = useRef<StagedSocket | null>(null)
+  const loading = useMemo<BoardLoading>(
+    () => ({
+      whole: atom('board whole', true),
+      front: () => socket.current?.front ?? null,
+      finish: () => {},
+    }),
+    [uri],
+  )
   const connect = useMemo(() => {
     // As the sync library builds its own connection, with its two names for this page.
     return (query: { sessionId: string; storeId: string }) => {
@@ -142,6 +156,8 @@ export function use_board_store(role: Role, session: string) {
       // Only an empty page asks for the drawing in parts: its first connection.
       const first = new URL(address)
       first.searchParams.set('parts', '1')
+      const kept = kept_page(() => window.localStorage, session)
+      first.searchParams.set('front', kept && page_id_pattern.test(kept) ? kept : 'newest')
       let asked = false
       const plain = new ClientWebSocketAdapter(async () => {
         const href = asked ? address.href : first.href
@@ -154,7 +170,7 @@ export function use_board_store(role: Role, session: string) {
       loading.finish = () => staged.finish()
       return staged
     }
-  }, [uri, role, loading])
+  }, [uri, role, loading, session])
   // The board speaks to a stage over this connection only to ask it to render something.
   const heard = useMemo(
     () => (data: unknown) => (role === 'stage' ? render_heard(session, data) : undefined),
@@ -186,16 +202,4 @@ function watched<S extends TLPersistentClientSocket<object, object>>(socket: S):
     close()
   }
   return socket
-}
-
-// Whether a board's store holds its whole drawing yet, and how to hurry what is still coming.
-export type BoardLoading = {
-  readonly whole: Atom<boolean>
-  finish: () => void
-}
-
-const loadings = new WeakMap<TLStore, BoardLoading>()
-
-export function board_loading(store: TLStore): BoardLoading | null {
-  return loadings.get(store) ?? null
 }

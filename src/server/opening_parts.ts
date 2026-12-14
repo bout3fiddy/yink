@@ -1,6 +1,6 @@
-// A drawing page that asks for it is sent a board's opening message in parts: what its view
-// at rest shows first, in the message the sync client expects, then the rest in batches the
-// page takes in behind what it has drawn (`src/client/staged_socket.ts`). A page that did
+// A drawing page that asks for it is sent a board's opening message in parts: its whole front
+// page, or what its view at rest shows first, then the rest in batches the page takes in
+// behind what it has drawn (`src/client/staged_socket.ts`). A page that did
 // not ask, and every later connection of one that did, is sent the message whole.
 //
 // A part never holds half of anything a person can act on. Shapes are kept together with the
@@ -16,13 +16,18 @@
 // board says can come between them, so the page always knows whether it holds everything.
 
 import { assert } from '../shared/assert'
+import { page_opening, pages_listed } from '../client/board_pages'
 import { view_state_rest } from '../shared/scene_controls'
 import { shape_view_read, shape_view_shown, views_controls_read } from '../client/native_views'
 
 // One entry of a sync diff: `['put', record]`, `['patch', changes]` or `['remove']`.
 export type DiffOp = readonly unknown[]
 export type OpenDiff = Readonly<Record<string, DiffOp>>
-export type OpeningSplit = { readonly first: OpenDiff; readonly rest: readonly OpenDiff[] }
+export type OpeningSplit = {
+  readonly front?: string
+  readonly first: OpenDiff
+  readonly rest: readonly OpenDiff[]
+}
 
 // Records to a batch: a frame's worth of work on an iPad. A batch is only cut between sets
 // that do not need one another, so one may run over.
@@ -34,6 +39,7 @@ const document_id = 'document:document'
 const opening_prefix = '{"type":"connect"'
 
 type Read = {
+  readonly front?: string
   // Each shape or binding, with the member of its set that stands for the set.
   readonly lead: Map<string, string>
   readonly loose: string[]
@@ -92,17 +98,35 @@ function edges(shapes: readonly Shape[]): string[] {
   return [...top.values(), ...bottom.values()].map((shape) => shape.id)
 }
 
-// The sets of an opening diff, or null when it is not one this can split: not every entry
-// puts a whole record, or the drawing has no views.
-function opening_read(diff: OpenDiff): Read | null {
+// Use the very order the page picker uses, including ties and a kept page since deleted.
+// Only pages that know how to wait for the other pages send a preference.
+function front_page(diff: OpenDiff, kept: string | undefined): string | undefined {
+  if (!kept) return
+
+  const pages = []
+  for (const [id, op] of Object.entries(diff)) {
+    const record = op[1]
+    if (!record || typeof record !== 'object' || field(record, 'typeName') !== 'page') continue
+    pages.push({ id, index: field(record, 'index') })
+  }
+  if (pages.length < 2) return
+
+  const front = page_opening(pages_listed(pages, null), kept)
+  assert(diff[front] !== undefined, 'the front page is in the opening')
+  return front
+}
+
+// A view at rest or a complete front page. No partial records or reconnects.
+function opening_read(diff: OpenDiff, kept?: string): Read | null {
   const document = diff[document_id]?.[1]
   const meta = document && typeof document === 'object' ? (document as { meta?: unknown }).meta : 0
   const controls = views_controls_read(meta)
+  const front = controls === null ? front_page(diff, kept) : undefined
 
-  if (controls === null) return null
+  if (controls === null && !front) return null
 
-  const effect = { controls, state: view_state_rest(controls) }
-  const read: Read = { lead: new Map(), loose: [], wanted: [] }
+  const effect = controls && { controls, state: view_state_rest(controls) }
+  const read: Read = { lead: new Map(), loose: [], wanted: [], ...(front && { front }) }
   const shapes: Shape[] = []
   const ties: [string, string][] = []
 
@@ -116,9 +140,12 @@ function opening_read(diff: OpenDiff): Read | null {
     if (type === 'shape') {
       shapes.push({ id, parent: field(record, 'parentId'), index: field(record, 'index') })
       ties.push([id, field(record, 'parentId')])
-      const view = shape_view_read((record as { meta?: unknown }).meta, controls)
-
-      if (shape_view_shown(view, effect)) read.wanted.push(id)
+      if (effect) {
+        const view = shape_view_read((record as { meta?: unknown }).meta, effect.controls)
+        if (shape_view_shown(view, effect)) read.wanted.push(id)
+      } else if (field(record, 'parentId') === front) {
+        read.wanted.push(id)
+      }
     } else if (type === 'binding') {
       ties.push([id, field(record, 'fromId')], [id, field(record, 'toId')])
       read.wanted.push(id)
@@ -138,9 +165,9 @@ function opening_read(diff: OpenDiff): Read | null {
 }
 
 // Splits an opening diff, or returns null when it should be sent whole: it is no plain
-// opening, the drawing has no views, or the view at rest needs all of it.
-export function opening_split(diff: OpenDiff): OpeningSplit | null {
-  const read = opening_read(diff)
+// opening, or the first page or view needs all of it.
+export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | null {
+  const read = opening_read(diff, kept)
 
   if (read === null) return null
 
@@ -154,7 +181,11 @@ export function opening_split(diff: OpenDiff): OpeningSplit | null {
     const set = lead_of(read.lead, id)
 
     if (first_sets.has(set)) first[id] = diff[id]!
-    else later.set(set, { ...later.get(set), [id]: diff[id]! })
+    else {
+      const group = later.get(set) ?? {}
+      group[id] = diff[id]!
+      later.set(set, group)
+    }
   }
 
   // Whole sets to a batch, in the order the drawing gave them.
@@ -176,22 +207,29 @@ export function opening_split(diff: OpenDiff): OpeningSplit | null {
     rest.every((part) => Object.keys(part).length > 0),
     'no batch is empty',
   )
-  return rest.length === 0 ? null : { first, rest }
+  return rest.length === 0 ? null : { first, rest, ...(read.front && { front: read.front }) }
 }
 
 // The messages to send in place of the room's `data`, or null to send it as it is.
-export function opening_parts(data: string): string[] | null {
+export function opening_parts(data: string, kept?: string): string[] | null {
   assert(typeof data === 'string', 'the room sends text')
 
   if (!data.startsWith(opening_prefix)) return null
 
   const message = JSON.parse(data) as { hydrationType?: unknown; diff?: unknown }
   const plain = message.hydrationType === 'wipe_all' && typeof message.diff === 'object'
-  const split = plain && message.diff !== null ? opening_split(message.diff as OpenDiff) : null
+  if (!plain || message.diff === null) return null
+
+  const split = opening_split(message.diff as OpenDiff, kept)
 
   if (split === null) return null
 
-  const first = JSON.stringify({ ...message, diff: split.first, parts: split.rest.length })
+  const first = JSON.stringify({
+    ...message,
+    diff: split.first,
+    front: split.front,
+    parts: split.rest.length,
+  })
   const rest = split.rest.map((diff, part) =>
     JSON.stringify({ type: 'custom', data: { part, diff } }),
   )

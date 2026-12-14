@@ -1,7 +1,9 @@
 // CDP shapes HTTP, but after pairing Yink talks over two direct WebRTC channels. Pace
 // their delivery to the phone together, preserving order and charging latency only once
 // for packets in the same burst. Leave native event listeners (byte meters) untouched.
-export function phone_line({ latency_ms, bytes_sec }: { latency_ms: number; bytes_sec: number }) {
+export type PhoneLine = { latency_ms: number; bytes_sec: number; up_ms?: number }
+
+export function phone_line({ latency_ms, bytes_sec, up_ms = 0 }: PhoneLine) {
   const create = RTCPeerConnection.prototype.createDataChannel
   const queue: { due: number; deliver: () => void }[] = []
   let available_ms = 0
@@ -37,6 +39,12 @@ export function phone_line({ latency_ms, bytes_sec }: { latency_ms: number; byte
       queue.push({ due: available_ms, deliver })
       if (queue.length === 1) drain()
     })
+    if (up_ms > 0) {
+      const send = channel.send.bind(channel)
+      channel.send = ((data: never) => {
+        setTimeout(() => channel.readyState === 'open' && send(data), up_ms)
+      }) as RTCDataChannel['send']
+    }
     return channel
   }
 }

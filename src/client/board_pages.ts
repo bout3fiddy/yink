@@ -97,3 +97,14 @@ export function page_day(started_ms: number | null, now_ms: number, long = false
     year,
   })
 }
+
+export function kept_page(
+  storage: () => Pick<Storage, 'getItem'> | null,
+  session: string,
+): string | null {
+  try {
+    return storage()?.getItem(page_key(session)) ?? null
+  } catch {
+    return null
+  }
+}

@@ -222,3 +222,31 @@ Still on the main thread, none of them yet worth a change:
 - Building tldraw's schema, about 60 ms once at start.
 - The 120-label one-page board's image reaches the server 3.2 s after the tap, before
   and after. Not looked into.
+
+## Paired opens away
+
+Run `BOARD_LATENCY=1 bunx playwright test tests/paired_open.e2e.ts --repeat-each=2` after
+`bun run build`. The always-on check only measures bytes, verifies the newest drawing is
+visible, and waits for the remaining pages to reach the store. The longer cases visit
+twice and measure the first visible frame. They use a 390 × 844 phone, production assets,
+a disposable board with ten synthetic pages and the loopback handshake. The cellular
+fixture schedules the WebRTC channels together at 4 Mbit/s down and 70 ms round trip.
+It does not model loss, a physical phone, or the public handshake service.
+
+Milliseconds on the same Mac, two runs per engine, starting at 579086dc. The device sees
+its last page first. A missing choice opens the newest page. The remaining records still
+arrive, including groups and arrow bindings. The list of pages requests the remaining
+batches immediately and waits for the store before drawing previews or allowing deletion.
+
+| Line and visit | Chromium before | Chromium after | WebKit before | WebKit after |
+| --- | ---: | ---: | ---: | ---: |
+| Cellular first | 3154, 3102 | 459, 460 | 3471, 3345 | 617, 614 |
+| Cellular return | 3042, 3048 | 436, 431 | 3110, 3154 | 448, 428 |
+| Open first | 375, 376 | 207, 195 | 614, 618 | 378, 372 |
+
+The whole opening cost 1,299,082 bytes before and about 200,540 after. The first message
+on cellular arrived in 313–316 ms in Chromium and 362–364 ms in WebKit. Each large
+message is compressed independently when the HTTPS client requests gzip and it saves
+bytes. The decoder takes 4 KiB input steps. It limits pending bytes and inflated messages
+to 32 MiB each and total inflated bytes to 512 MiB per connection. A failed decode ends
+that connection. Reconnecting with a partial store requests the whole drawing again.

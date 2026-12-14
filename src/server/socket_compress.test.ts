@@ -1,14 +1,17 @@
 // What the sync socket puts on the wire. A board's opening message holds every record, so a
-// large board's is sent deflated; small messages, as a pen stroke's are, go as they are.
+// large board's is sent deflated, or gzipped as one binary message to a page that asked;
+// small messages, as a pen stroke's are, go as they are.
 
 import { segments_free } from '../shared/ink_points'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import os from 'node:os'
 import path from 'node:path'
 import { createTLSchema } from '@tldraw/tlschema'
 import type { TLRecord } from 'tldraw'
 import { board_default_id } from '../shared/board_session'
+import { gzip_message_bytes_max } from '../shared/sync_gzip_bounds'
 import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { test_pen_draw } from '../simulation/test_pen'
@@ -86,6 +89,35 @@ test('a large board opens with its message deflated, for a page that can read it
   expect(deflated.agreed).toBe(true)
   expect(deflated.frames[0]!.compressed).toBe(true)
   expect(deflated.frames[0]!.bytes).toBeLessThan(plain.frames[0]!.bytes / 2)
+
+  // Gzipped whether or not the socket deflates: the direct line and the handshake server do not.
+  for (const deflate of [false, true]) {
+    const zipped = await wire_frames(port, sync('zipped') + '&gzip=1', connect, 1, deflate)
+    expect(zipped.frames[0]).toMatchObject({ binary: true, compressed: false })
+    expect(zipped.frames[0]!.bytes).toBeLessThan(plain.frames[0]!.bytes / 2)
+  }
+})
+
+test('a page that asked for gzip is sent large messages gzipped, and all else as text', () => {
+  const sent: [string | Uint8Array, boolean | undefined][] = []
+  const socket = {
+    readyState: 1,
+    send: (data: string | Uint8Array, compress?: boolean) => void sent.push([data, compress]),
+    close: () => {},
+  }
+  const small = '{"type":"pong"}'
+  const large = JSON.stringify({ type: 'data', notes: 'Field notes. '.repeat(2000) })
+  socket_minimal(socket, { parts: false, gzip: true }).send(small)
+  socket_minimal(socket).send(large)
+  expect(sent[0]).toEqual([small, false])
+  expect(sent[1]![0]).toBeInstanceOf(Uint8Array)
+  expect(sent[1]![1]).toBe(false)
+  expect(gunzipSync(sent[1]![0] as Uint8Array).toString('utf8')).toBe(large)
+
+  // Past what a page will inflate it goes as text, deflated where the socket agreed.
+  const huge = 'x'.repeat(gzip_message_bytes_max + 1)
+  socket_minimal(socket).send(huge)
+  expect(sent[2]).toEqual([huge, true])
 })
 
 test('the room is given one socket for each connection, and only large sends compress', () => {
@@ -128,7 +160,7 @@ test('only a page that asked is sent a drawing in parts', () => {
   })
   socket_minimal(socket).send(opening)
   expect(sent).toEqual([opening])
-  socket_minimal({ ...socket }, true).send(opening)
+  socket_minimal({ ...socket }, { parts: true, gzip: false }).send(opening)
   expect(sent).toHaveLength(3)
   expect(JSON.parse(sent[1]!)).toMatchObject({ type: 'connect', parts: 1 })
   expect(Object.keys(JSON.parse(sent[2]!).data.diff)).toEqual(['shape:winter'])

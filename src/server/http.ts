@@ -15,6 +15,7 @@ import { file_type } from '../runtime/runtime'
 import { serve, type Server, type ServerSocket } from '../runtime/serve'
 import type { WebSocketMinimal } from '@tldraw/sync-core'
 import { opening_parts } from './opening_parts'
+import { sync_gzip } from './sync_gzip'
 import { assert, AssertionError } from '../shared/assert'
 import {
   board_default_id,
@@ -126,6 +127,7 @@ import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
 import { HeldPeer, held_device_sockets_max, held_local_sockets_max } from './http_held'
 import { path_held } from '../shared/held'
+import { sync_gzip_param } from '../shared/sync_gzip_bounds'
 import {
   pairing_board,
   pairing_device,
@@ -215,6 +217,8 @@ type DrawingData = {
   role: Role
   board: string
   parts: boolean
+  gzip: boolean
+  front?: string
   device: string | null
   guest: GuestStamp | null
 }
@@ -362,8 +366,8 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
     return
   }
 
-  // Whether this page takes an opening in parts is settled here, with its one socket object.
-  const minimal = socket_minimal(socket, data.parts)
+  // How this page takes what the board sends is settled here, with its one socket object.
+  const minimal = socket_minimal(socket, data)
   const accepted = lookup.board.session_open(data.session_id, data.role, minimal, data.guest)
 
   if (!accepted) socket.close(1013, 'The board has too many connections.')
@@ -371,35 +375,48 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
 
 // A board's opening message carries every record it holds: megabytes of JSON for a large board,
 // and a tenth of that deflated. Send what is large compressed, to a page that can read it. A pen
-// stroke's small patches go as they are, so no stroke waits on a compressor.
+// stroke's small patches go as they are, so no stroke waits on a compressor. A page that asked
+// for gzip is sent it, as one binary message (`sync_gzip.ts`): what a WebSocket deflates is
+// inflated again where the direct line or the handshake server takes it up, so only this reaches
+// a phone away small. Any other page is sent text, deflated where its socket agreed to it.
 export const compress_from_chars = 16 * 1024
 
 const sockets_minimal = new WeakMap<object, WebSocketMinimal>()
 
 type SocketSends = {
   readonly readyState: number
-  send(data: string, compress?: boolean): unknown
+  send(data: string | Uint8Array, compress?: boolean): unknown
   close(code?: number, reason?: string): void
 }
 
+// What a page asked of its connection: an opening in parts, and large messages gzipped.
+type SocketAsks = { readonly parts: boolean; readonly gzip: boolean; readonly front?: string }
+const asks_none: SocketAsks = { parts: false, gzip: false }
+
 // The three members the sync room uses. The room knows a connection by this object, so each
 // socket has one.
-export function socket_minimal(socket: SocketSends, parts = false): WebSocketMinimal {
+export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocketMinimal {
   assert(typeof socket.readyState === 'number', 'the socket reports its state')
   assert(typeof socket.send === 'function', 'the socket can send')
   let minimal = sockets_minimal.get(socket)
+  const { parts, gzip } = asks
 
   if (minimal === undefined) {
     const send = (data: string) => {
       assert(data.length > 0, 'the room sends no empty message')
-      assert(typeof parts === 'boolean', 'a socket takes parts or does not')
-      socket.send(data, data.length >= compress_from_chars)
+      const large = data.length >= compress_from_chars
+      const packed = gzip && large ? sync_gzip(data) : null
+      if (packed === null) socket.send(data, large)
+      else socket.send(packed, false)
     }
     minimal = {
       get readyState() {
         return socket.readyState
       },
-      send: (data: string) => ((parts ? opening_parts(data) : null) ?? [data]).forEach(send),
+      send: (data: string) => {
+        const opening = parts ? opening_parts(data, asks.front) : null
+        for (const message of opening ?? [data]) send(message)
+      },
       close: (code?: number, reason?: string) => socket.close(code, reason),
     }
     sockets_minimal.set(socket, minimal)
@@ -1149,8 +1166,13 @@ function sync_upgrade(
 
   // Only a drawing page that says it can take an opening in parts is sent one.
   const parts = role === 'draw' && url.searchParams.get('parts') === '1'
+  const gzip = url.searchParams.get(sync_gzip_param) === '1'
   const stamp = guest === null ? null : { id: guest.id, name: guest.name }
-  const data: DrawingData = { session_id, role, board, parts, device, guest: stamp }
+  const front = url.searchParams.get('front')
+  const data: DrawingData = {
+    session_id, role, board, parts, gzip, device, guest: stamp,
+    ...(parts && front && front.length <= 133 && { front }),
+  }
   const upgraded = server.upgrade(request, { data })
   return upgraded ? undefined : text(400, 'Expected a WebSocket connection.')
 }

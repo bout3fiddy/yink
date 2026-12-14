@@ -61,6 +61,8 @@ export class StagedSocket implements Socket {
 
   // Whether the store may hold part of a drawing, and the last record of the last batch
   // told: the drawing is whole once every batch is told and the store has that record.
+  // Only an opening split by page can be framed before the store is whole.
+  front: string | null = null
   private partial = false
   private hurried = false
   private last = ''
@@ -212,7 +214,8 @@ export class StagedSocket implements Socket {
 
   private open(message: Message): void {
     this.halt()
-    const { parts, ...opening } = message
+    const { parts, front, ...opening } = message
+    this.front = null
     const plain = message.hydrationType === 'wipe_all' && typeof message.serverClock === 'number'
     const staged = plain && Number.isInteger(parts) && (parts as number) > 0
     assert(message.type === 'connect', 'only an opening comes in parts')
@@ -224,6 +227,7 @@ export class StagedSocket implements Socket {
       return this.tell(opening)
     }
 
+    this.front = typeof front === 'string' ? front : null
     this.whole.set(false)
     this.partial = true
     this.hurried = false

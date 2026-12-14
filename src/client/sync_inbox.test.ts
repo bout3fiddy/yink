@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
 import { sync_message } from '../server/relay_carrier'
 import { line_fixture, tick } from './direct_line_fixture'
-import { SyncInbox, sync_text } from './sync_inbox'
+import { SyncInbox, gzip_inflate } from './sync_inbox'
 
 const notes = 'Drawing 🖍️ on page 滴. '.repeat(4000)
 
@@ -12,10 +12,10 @@ test('only a large drawing sent to a page that accepts gzip changes on the line'
   const sent = sync_message(notes, true)
   if (typeof sent === 'string') throw new Error('Large drawing sent uncompressed')
   expect(sent.byteLength).toBeLessThan(notes.length / 2)
-  expect(await sync_text(sent)).toBe(notes)
+  expect(await gzip_inflate(sent, 1_000_000)).toHaveProperty('text', notes)
   const length = Buffer.byteLength(notes)
-  expect(await sync_text(sent, length)).toBe(notes)
-  await expect(sync_text(sent, length - 1)).rejects.toThrow('too large')
+  expect(await gzip_inflate(sent, length)).toHaveProperty('text', notes)
+  expect(await gzip_inflate(sent, length - 1)).toHaveProperty('refused')
 })
 
 test('plain and compressed edits and a remote close arrive in order', async () => {
@@ -64,13 +64,13 @@ test('a local close during decompression discards pending messages', async () =>
   inbox.receive(packed)
   inbox.receive('stroke')
   inbox.stop()
-  await sync_text(packed)
+  await gzip_inflate(packed, 1_000_000)
   expect(heard).toEqual([])
 })
 
 test('a board switch also cancels the in-flight decoder before it reads the drawing', async () => {
   const decode = new AbortController()
-  const text = sync_text(gzipSync(notes), 1, decode.signal)
+  const text = gzip_inflate(gzipSync(notes), 1_000_000, decode.signal)
   decode.abort(new Error('left board'))
-  await expect(text).rejects.toThrow('left board')
+  expect(await text).toHaveProperty('refused')
 })

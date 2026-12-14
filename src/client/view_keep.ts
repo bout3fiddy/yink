@@ -5,7 +5,7 @@
 
 import { react, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import { board_loading } from './board_store'
+import { board_loading } from './board_loading'
 import { camera_fit } from './surface_fit'
 import { view_key, view_parse, type View } from './view_kept'
 
@@ -106,7 +106,8 @@ function first_fit_install(editor: Editor, opened: View): () => void {
   // Only the drawing's arrival is watched. The drawing is looked at once, afterwards and
   // outside the watch: watched, every stroke after would have its bounds worked out again.
   return react('view first fit', () => {
-    if (done || loading?.whole.get() === false) return
+    if (done) return
+    if (loading?.whole.get() === false && loading.front() !== editor.getCurrentPageId()) return
 
     done = true
     queueMicrotask(fit)

@@ -1,9 +1,14 @@
 // A raw WebSocket client for tests of what the server puts on the wire, which a WebSocket object
-// never shows: whether permessage-deflate was agreed, and each frame's size and compressed bit.
+// never shows: whether permessage-deflate was agreed, and each frame's size, kind and compressed
+// bit.
 import net from 'node:net'
 import { assert } from '../shared/assert'
 
-export type WireFrame = { readonly compressed: boolean; readonly bytes: number }
+export type WireFrame = {
+  readonly compressed: boolean
+  readonly binary: boolean
+  readonly bytes: number
+}
 export type Wire = { readonly agreed: boolean; readonly frames: WireFrame[] }
 
 const frames_count_max = 8
@@ -93,7 +98,7 @@ function frames_take(buffer: Buffer, frames: WireFrame[], frames_count: number):
     const opcode = buffer[0]! & 0x0f
 
     if (opcode === 1 || opcode === 2) {
-      frames.push({ compressed: (buffer[0]! & 0x40) !== 0, bytes: length })
+      frames.push({ compressed: (buffer[0]! & 0x40) !== 0, binary: opcode === 2, bytes: length })
     }
 
     buffer = buffer.subarray(header + length)

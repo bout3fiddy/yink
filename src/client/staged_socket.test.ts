@@ -94,11 +94,11 @@ const card = (n: number) => createShapeId(`card-${n}`)
 const index_of = (n: number) => index_key(n)
 
 // Four hundred cards, three in four of them winter's; every tenth is a winter group of two.
-function snapshot(): RoomSnapshot {
+function snapshot(pages: boolean): RoomSnapshot {
   const records: TLRecord[] = [
     DocumentRecordType.create({
       id: TLDOCUMENT_ID,
-      meta: { view_controls: controls },
+      meta: pages ? {} : { view_controls: controls },
     }),
     PageRecordType.create({
       id: page_id,
@@ -122,6 +122,13 @@ function snapshot(): RoomSnapshot {
     } else {
       records.push(made(card(n), index_of(n), { meta }))
     }
+  }
+
+  if (pages) {
+    const id = PageRecordType.createId('newest')
+    records.push(PageRecordType.create({ id, name: 'Spring', index: 'a2' as IndexKey }))
+    const front = made(createShapeId('spring'), 'a1')
+    records.push({ ...front, parentId: id })
   }
 
   const documents = records.map((state) => ({ state, lastChangedClock: 1 }))
@@ -188,7 +195,7 @@ class Page {
     const parts = this.session === 1
     this.wire = {
       readyState: 1,
-      send: (data) => queue.push(...((parts ? opening_parts(data) : null) ?? [data])),
+      send: (data) => queue.push(...((parts ? opening_parts(data, 'newest') : null) ?? [data])),
       close: () => {},
     }
     this.room.handleSocketConnect({
@@ -219,11 +226,13 @@ class Page {
 class World {
   readonly time = new VirtualTime()
   readonly uninstall = globals_install(this.time, new Prng(9))
-  readonly room = new TLSocketRoom<TLRecord>({
-    schema,
-    initialSnapshot: snapshot(),
-  })
-  readonly page = new Page(this.room)
+  readonly room: TLSocketRoom<TLRecord>
+  readonly page: Page
+
+  constructor(pages = false) {
+    this.room = new TLSocketRoom<TLRecord>({ schema, initialSnapshot: snapshot(pages) })
+    this.page = new Page(this.room)
+  }
 
   settle(): void {
     for (let steps = 0; steps < 2000; steps++) {
@@ -254,7 +263,7 @@ class World {
     for (const record of board.values()) {
       const parent = (record as TLShape).parentId
 
-      if (record.typeName !== 'shape' || parent === page_id) continue
+      if (record.typeName !== 'shape' || parent.startsWith('page:')) continue
 
       expect(this.page.store.has(record.id)).toBe(this.page.store.has(parent))
     }
@@ -296,8 +305,8 @@ afterEach(() => {
   }
 })
 
-function opened(): World {
-  const world = new World()
+function opened(pages = false): World {
+  const world = new World(pages)
   worlds.push(world)
   world.page.connect()
   world.settle()
@@ -505,3 +514,32 @@ test('only another page’s cursor and a plain answer to an edit pass waiting ba
   expect(message_aside({ type: 'custom', data: {} })).toBe(false)
   expect(message_aside({ type: 'pong' })).toBe(true)
 })
+
+// Exercise the same transitions with a hidden view and with off-page groups. The client's
+// actual store, including every binding and child, must equal the room after every cut.
+for (const pages of [false, true]) {
+  const name = pages ? 'other pages' : 'other views'
+  for (const cut of ['before', 'between', 'flushed', 'confirmed']) {
+    test(name + ' survive a disconnect ' + cut, () => {
+      const world = opened(pages)
+      const { page } = world
+      expect(page.staged.front).toBe(pages ? 'page:newest' : null)
+      if (pages) expect(page.store.has(createShapeId('spring'))).toBe(true)
+      if (cut !== 'before') {
+        page.turn()
+        world.settle()
+        world.check()
+      }
+      if (cut === 'flushed') page.staged.finish()
+      if (cut === 'confirmed') world.finish()
+      const partial = !page.whole.get()
+      page.drop()
+      page.connect()
+      const request = page.sent.filter((message) => message.type === 'connect').at(-1)!
+      expect(request.lastServerClock === clock_unreached).toBe(partial)
+      world.settle()
+      world.finish()
+      expect(world.page_documents()).toEqual(world.documents())
+    })
+  }
+}

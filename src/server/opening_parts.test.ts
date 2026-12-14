@@ -272,3 +272,35 @@ test('seeded: the parts are the message, and no part holds half of a group or a 
 
   expect(batch_records).toBeGreaterThan(0)
 })
+
+test('a fresh phone gets the complete kept or newest page before background pages', () => {
+  const second = { id: 'page:two', typeName: 'page', index: 'a2' }
+  const third = { id: 'page:three', typeName: 'page', index: 'a3' }
+  const diff = diff_of(
+    ['document:document', ['put', { ...document, meta: {} }]],
+    ['page:page', ['put', { ...page, index: 'a1' }]],
+    [third.id, ['put', third]],
+    [second.id, ['put', second]],
+    ...['page:page', second.id, third.id].flatMap((parent, n) =>
+      ['a1', 'a2', 'a3'].map((index) => shape(n + '-' + index, { parent, index })),
+    ),
+    shape('nested', { parent: 'shape:1-a2' }),
+  )
+  const data = JSON.stringify({ type: 'connect', hydrationType: 'wipe_all', serverClock: 3, diff })
+  expect(opening_parts(data)).toBeNull()
+  for (const [kept, front, middle] of [
+    ['newest', third.id, 2],
+    ['page:missing', third.id, 2],
+    [second.id, second.id, 1],
+  ] as const) {
+    const parts = opening_parts(data, kept)!.map((one) => JSON.parse(one))
+    const [opening, ...later] = parts
+    expect(opening.front).toBe(front)
+    expect(opening.diff['shape:' + middle + '-a2']).toBeDefined()
+    expect(opening.diff['shape:0-a2']).toBeUndefined()
+    expect(opening.diff['shape:0-a1']).toBeDefined()
+    expect(opening.diff['shape:0-a3']).toBeDefined()
+    expect(Boolean(opening.diff['shape:nested'])).toBe(middle === 1)
+    expect(Object.assign({}, opening.diff, ...later.map((one) => one.data.diff))).toEqual(diff)
+  }
+})

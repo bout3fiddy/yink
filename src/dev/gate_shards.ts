@@ -36,6 +36,7 @@ const seconds: Record<Engine, Record<string, number>> = {
 
 export const webkit_journeys = [
   '**/direct.e2e.ts',
+  '**/paired_open.e2e.ts',
   '**/picture.e2e.ts',
   '**/picture_copies.e2e.ts',
   '**/webkit_board.e2e.ts',

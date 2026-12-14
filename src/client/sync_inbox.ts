@@ -1,64 +1,128 @@
-// Only the paired drawing socket takes gzip. Its binary messages are complete
-// compressed text messages. Keep later edits and a remote close behind a decode
-// without delaying other sockets, HTTP answers or the next board.
-import { assert } from '../shared/assert'
-import { live_message_bytes_max } from '../shared/relay_frames'
+// The board's live connection, read through one step: a message the board sent gzipped
+// (`src/shared/sync_gzip_bounds.ts`) is inflated before the sync library sees it, and every
+// message, gzipped or not, is handed on in the order it came, whole or not at all.
+//
+// A message that will not inflate, or would inflate past its bound or the connection's, ends the
+// connection: the sync library is told it closed and makes another, as it does after any other
+// message it cannot read. Nothing of a refused message is handed on.
 
-// Bound both the inflated text and the input to each step of the native decoder.
-export async function sync_text(
-  data: Uint8Array,
-  limit = live_message_bytes_max,
+import { assert } from '../shared/assert'
+import {
+  gzip_connection_bytes_max,
+  gzip_message_bytes_max,
+  gzip_waiting_max,
+} from '../shared/sync_gzip_bounds'
+
+// What a browser hands the inflater at a time. Gzip makes at most about a thousand bytes of
+// each one, and WebKit hands back all it made from a piece at once: so no step of a message
+// can make more than about four megabytes before its bound is checked.
+const inflate_piece_bytes = 4 * 1024
+
+export type Inflated =
+  { readonly text: string; readonly bytes: number } | { readonly refused: string }
+
+// One gzipped message as text, or why it was refused: not gzip, cut short, damaged, past
+// `bytes_max` inflated, or not UTF-8. Never more than `bytes_max` is kept.
+export async function gzip_inflate(
+  bytes: Uint8Array,
+  bytes_max: number,
   signal?: AbortSignal,
-) {
-  let at = 0
-  const input = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    pull(controller) {
-      signal?.throwIfAborted()
-      if (at >= data.length) return controller.close()
-      const end = Math.min(data.length, at + 4096)
-      controller.enqueue(new Uint8Array(data.subarray(at, end)))
-      at = end
-    },
-  })
-  const reader = input.pipeThrough(new DecompressionStream('gzip')).getReader()
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  let size = 0
-  let text = ''
+): Promise<Inflated> {
+  assert(Number.isSafeInteger(bytes_max) && bytes_max >= 0, 'an inflated message has a bound')
+  const inflater = new DecompressionStream('gzip')
+  const reader = inflater.readable.getReader()
+  const written = pieces_write(inflater.writable.getWriter(), bytes)
+  const pieces: Uint8Array[] = []
+  let length = 0
+
   try {
     for (;;) {
-      const part = await reader.read()
-      signal?.throwIfAborted()
-      if (part.done) return text + decoder.decode()
-      size += part.value.byteLength
-      if (size > limit) throw new RangeError('Drawing message too large')
-      text += decoder.decode(part.value, { stream: true })
+      const read = await reader.read()
+      if (signal?.aborted) return { refused: 'a connection that has closed' }
+      if (read.done) break
+      length += read.value.byteLength
+      if (length > bytes_max) return { refused: 'a message larger than its bound' }
+      pieces.push(read.value)
     }
+    if (!(await written)) return { refused: 'a message that is not whole gzip' }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(joined(pieces, length))
+    return { text, bytes: length }
+  } catch {
+    return { refused: 'a message that is not whole gzipped text' }
   } finally {
-    await reader.cancel().catch(() => {})
+    // Whatever was refused stops inflating here: the rest of its input is never read.
+    await reader.cancel().catch(() => undefined)
+    await written
   }
 }
 
-type Message = string | Uint8Array
-const waiting_max = 1024
+// The input a piece at a time, each written once the inflater has taken the one before. False
+// when the inflater refused it, or was let go before the end.
+async function pieces_write(
+  writer: WritableStreamDefaultWriter<BufferSource>,
+  bytes: Uint8Array,
+): Promise<boolean> {
+  try {
+    for (let at = 0; at < bytes.byteLength; at += inflate_piece_bytes) {
+      await writer.write(new Uint8Array(bytes.subarray(at, at + inflate_piece_bytes)))
+    }
+    await writer.close()
+    return true
+  } catch {
+    return false
+  }
+}
 
+function joined(pieces: readonly Uint8Array[], length: number): Uint8Array {
+  const whole = new Uint8Array(length)
+  let at = 0
+  for (const piece of pieces) {
+    whole.set(piece, at)
+    at += piece.byteLength
+  }
+  assert(at === length, 'every piece is joined')
+  return whole
+}
+
+export type GzipBounds = {
+  readonly message_bytes_max: number
+  readonly connection_bytes_max: number
+  readonly waiting_max: number
+}
+
+const bounds_shared: GzipBounds = {
+  message_bytes_max: gzip_message_bytes_max,
+  connection_bytes_max: gzip_connection_bytes_max,
+  waiting_max: gzip_waiting_max,
+}
+
+type Message = string | Uint8Array | (() => void)
+
+// The direct line and a native socket share one inbox. A text frame without any work ahead
+// is handed on synchronously. An error and a remote close cannot pass an earlier drawing.
 export class SyncInbox {
   private readonly queue: Message[] = []
   private readonly decode = new AbortController()
-  private bytes = 0
+  private pending_bytes = 0
+  private inflated_bytes = 0
   private final: (() => void) | null = null
 
   constructor(
     private readonly deliver: (message: string) => void,
-    private readonly fail: () => void,
-  ) {}
+    private readonly fail: (reason: string) => void,
+    private readonly bounds = bounds_shared,
+  ) {
+    assert(bounds.message_bytes_max <= bounds.connection_bytes_max, 'a message fits a connection')
+  }
 
   receive(message: Message) {
     if (this.decode.signal.aborted || this.final) return
-    if (this.queue.length === 0 && typeof message === 'string') return this.deliver(message)
-    this.bytes += this.size(message)
-    if (this.queue.length >= waiting_max || this.bytes > live_message_bytes_max) {
-      this.stop()
-      return this.fail()
+    if (!this.queue.length && typeof message === 'string') return this.deliver(message)
+    // The first item is being decoded. All others wait behind it.
+    if (this.queue.length > this.bounds.waiting_max) return this.refuse('too many messages held')
+    this.pending_bytes += this.size(message)
+    if (this.pending_bytes > this.bounds.message_bytes_max) {
+      return this.refuse('too many bytes held')
     }
     this.queue.push(message)
     if (this.queue.length === 1) void this.drain()
@@ -73,9 +137,16 @@ export class SyncInbox {
     this.decode.abort()
     this.final = null
     this.queue.length = 0
+    this.pending_bytes = 0
+  }
+
+  private refuse(reason: string) {
+    this.stop()
+    this.fail(reason)
   }
 
   private size(data: Message) {
+    if (typeof data === 'function') return 0
     return typeof data === 'string' ? data.length * 2 : data.byteLength
   }
 
@@ -83,22 +154,22 @@ export class SyncInbox {
     const { signal } = this.decode
     while (this.queue.length > 0) {
       const next = this.queue[0]!
-      let text: string
-      try {
-        text = typeof next === 'string'
-          ? next
-          : await sync_text(next, live_message_bytes_max, signal)
-      } catch {
+      if (typeof next === 'function') next()
+      else if (typeof next === 'string') this.deliver(next)
+      else {
+        const { message_bytes_max, connection_bytes_max } = this.bounds
+        const left = connection_bytes_max - this.inflated_bytes
+        const inflated = await gzip_inflate(next, Math.min(message_bytes_max, left), signal)
         if (signal.aborted) return
-        this.stop()
-        return this.fail()
+        if ('refused' in inflated) return this.refuse(inflated.refused)
+        this.inflated_bytes += inflated.bytes
+        this.deliver(inflated.text)
       }
       if (signal.aborted) return
-      this.bytes -= this.size(next)
+      this.pending_bytes -= this.size(next)
       this.queue.shift()
-      this.deliver(text)
     }
-    assert(signal.aborted || this.bytes === 0, 'all queued messages were delivered')
+    assert(this.pending_bytes === 0, 'all queued messages were delivered')
     this.final?.()
   }
 }
