@@ -174,21 +174,15 @@ export function slot_update(
   slot_release(slot)
 }
 
-// The draft as loaded. Words still in the field that are also the unconfirmed request were
-// mid-send when the page went away: the request holds them now. A draft that cannot be read is
-// left as it is on the device, and the chat starts empty.
+// A pending request and a new field may have exactly the same words. Loading
+// never infers which one was sent from the text. Leave unreadable drafts alone.
 function draft_initial(session: string, chat: string | undefined) {
   const empty = chat === undefined ? draft_empty : { ...draft_empty, chat }
 
   try {
     const draft =
       chat === undefined ? draft_load(session, stores) : draft_chat_load(session, stores, chat)
-    const sent = draft.pending?.text ?? ''
-
-    // Sent from a chat of several, the words went with the agent's name before them.
-    const named = sent.startsWith('@') && draft.text !== '' && sent.endsWith(` ${draft.text}`)
-    const moved = draft.pending !== null && !draft.aside && (sent === draft.text || named)
-    return { draft: moved ? { ...empty, pending: draft.pending } : draft, readable: true }
+    return { draft, readable: true }
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
@@ -242,42 +236,60 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
   if (!quiet || !held) return slot_release(board)
 
   const homes = draft_homes(draft, joined, opening)
-  let left = draft
+  if (homes.message !== null) {
+    const home = slot_get(session, homes.message)
+    const joined = message_joined(home.view.draft, draft)
+    const left = draft.pending === null ? draft_empty : {
+      ...draft_empty, chat: draft.chat, pending: draft.pending, aside: draft.aside,
+    }
 
-  if (homes.message !== null && message_moved(session, homes.message, draft)) {
-    left = { ...draft_empty, pending: draft.pending, ...(draft.aside && { aside: true }) }
-    film_carried(session, homes.message)
+    if (joined && move_part(board, left, home, joined)) film_carried(session, homes.message)
+    slot_release(home)
   }
 
-  if (homes.request !== null && request_moved(session, homes.request, draft)) {
-    left = { ...left, pending: null, aside: undefined }
+  if (homes.request !== null) {
+    const home = slot_get(session, homes.request)
+    if (home.view.draft.pending === null) {
+      const next = { ...home.view.draft, pending: draft.pending, aside: draft.aside }
+      const left = { ...board.view.draft, pending: null, aside: undefined }
+      move_part(board, draft_written(left) ? left : draft_empty, home, next)
+    }
+    slot_release(home)
   }
 
-  slot_keep(board, left)
   slot_release(board)
 }
 
-function message_moved(session: string, chat: string, draft: Draft): boolean {
-  const home = slot_get(session, chat)
-  const joined = home.view.readable ? message_joined(home.view.draft, draft) : null
-
-  if (joined !== null) slot_keep(home, joined)
-
-  slot_release(home)
-  return joined !== null
-}
-
-function request_moved(session: string, chat: string, draft: Draft): boolean {
-  const home = slot_get(session, chat)
-  const free = home.view.readable && !home.locked && home.view.draft.pending === null
-
-  if (free) {
-    const aside = draft.aside ? { aside: true as const } : {}
-    slot_keep(home, { ...home.view.draft, pending: draft.pending, ...aside })
+// Copy first. A quota failure must never lighten the source draft to make room
+// for its copy. On a failed cleanup put the destination back before publishing.
+function move_part(board: Slot, left: Draft, home: Slot, next: Draft): boolean {
+  assert(board.chat === undefined && home.chat !== undefined, 'a board draft moves to a chat')
+  if (home.locked || !home.view.readable || !home.view.stored) return false
+  const kept = { ...next, chat: home.chat }
+  try {
+    const local = stores.local
+    const strict = {
+      tab: stores.tab,
+      local: {
+        getItem: (key: string) => local.getItem(key),
+        setItem: (key: string, value: string) => local.setItem(key, value),
+        removeItem: (key: string) => local.removeItem(key),
+      },
+    }
+    draft_chat_save(home.session, strict, kept)
+    try {
+      draft_save(board.session, strict, left)
+    } catch (error) {
+      draft_chat_save(home.session, strict, home.view.draft)
+      throw error
+    }
+  } catch (error) {
+    if (error instanceof AssertionError) throw error
+    return false
   }
-
-  slot_release(home)
-  return free
+  slot_set(board, { draft: left, stored: true })
+  slot_set(home, { draft: kept, stored: true })
+  return true
 }
 
 // A message moved into a chat, after what the chat holds: its words after the chat's, and what
@@ -288,7 +300,9 @@ export function message_joined(home: Draft, moved: Draft): Draft | null {
 
   if (text.length > draft_length_max) return null
 
-  const attached = draft_written({ ...home, text: '' }) ? home : moved
+  const own = draft_written({ ...home, text: '' })
+  if (own && draft_written({ ...moved, text: '' })) return null
+  const attached = own ? home : moved
   const { selection, preview, crop, crops, voice, video } = attached
   return { ...home, text, selection, preview, crop, crops, voice, video }
 }

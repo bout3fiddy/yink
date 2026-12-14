@@ -13,6 +13,7 @@ import { chat_poll_interval_ms } from '../shared/constants'
 import {
   chat_fetch,
   draft_length_max,
+  draft_empty,
   draft_filmed,
   agent_end,
   agent_models,
@@ -885,7 +886,8 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
 
   // Strict: a request that cannot be saved cannot be retried, so it is not sent.
   try {
-    slot_store(slot, sending)
+    // A reload starts with a free field. The request owns every word already sent.
+    slot_store(slot, { ...draft_empty, pending: request, chat: current.chat })
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
@@ -894,7 +896,7 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   }
 
   slot.field_sent = current.text
-  slot_keep(slot, sending)
+  slot_set(slot, { draft: sending, stored: true })
   const frame = request.video && flight.film.frame_of(request.video.sha256)
   void flight.thumbs_kept.keep(request.request_id, pictures_of(request), frame)
   const film = request.video ? flight.film.film_of(request.video.sha256) : null

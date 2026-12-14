@@ -673,7 +673,10 @@ async function workspace_route(request: Request, url: URL, options: ServerOption
     return await todos_route(request, url, { registry, machine_key })
   } catch (error) {
     if (error instanceof AssertionError) options.on_fatal(error)
-    return json_error(503, 'storage_failure', 'Check workspace storage and retry.')
+    const message = request.method === 'GET' ? 'Cannot read workspace storage.'
+      : url.pathname === path_todos ? 'Save unconfirmed. Check the list before trying again.'
+      : 'Save unconfirmed. Check the board before trying again.'
+    return json_error(503, 'storage_failure', message)
   }
 }
 

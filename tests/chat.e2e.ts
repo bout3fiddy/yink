@@ -666,3 +666,27 @@ async function refused({ ipad, bound }: Linked) {
   await field_holds(field(ipad), '')
   await expect.poll(() => bound('poll').events.length).toBe(3)
 }
+
+test('the same words typed again survive reload and confirmation of the first send', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    const words = 'Try that again'
+    await chat_open(ipad)
+    await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), { times: 1 })
+    await field(ipad).fill(words)
+    await send_button(ipad).click()
+    await expect(mine(ipad, words)).toContainText('Not confirmed')
+    await field_holds(field(ipad), '')
+    await field(ipad).fill(words)
+    await ipad.reload()
+    await expect(mine(ipad, words)).toHaveAttribute('data-local', 'true')
+    await field_holds(field(ipad), words)
+    expect(bound('poll').events).toHaveLength(0)
+    await mine(ipad, words).getByRole('button', { name: 'Send again' }).click()
+    await expect(mine(ipad, words)).toHaveAttribute('data-local', 'false')
+    await field_holds(field(ipad), words)
+    await expect(send_button(ipad)).toBeEnabled()
+    expect(bound('poll').events).toHaveLength(1)
+  })
+})

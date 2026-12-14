@@ -204,3 +204,17 @@ test('a failed task save reports failure and a retry creates one item', async ()
   expect((await post(origin, action)).status).toBe(200)
   expect(registry!.todos.read(Date.now()).items).toHaveLength(1)
 })
+
+test('check the list before repeating an unconfirmed add after rename', async () => {
+  const { origin, env } = await setup(true)
+  env.disk.on_write = (name) => {
+    if (name === 'todos.state') throw Error('directory sync failed')
+  }
+  const response = await post(origin, { action: 'add', title: 'Review notes' })
+  expect(response.status).toBe(503)
+  expect(await response.json()).toMatchObject({
+    code: 'storage_failure',
+    message: 'Save unconfirmed. Check the list before trying again.',
+  })
+  expect(registry!.todos.read(Date.now()).items).toHaveLength(1)
+})

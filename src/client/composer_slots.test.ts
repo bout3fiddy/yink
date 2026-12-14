@@ -134,3 +134,85 @@ test('a request let go hands back its words, without its chat’s name, and what
   const aside = request_returned({ ...field, crop, aside: true }, waiting, 'reply')
   expect(aside).toMatchObject({ crop, voice: undefined })
 })
+
+for (const words of ['draw a red triangle', 'triangle', 'red triangle']) {
+  test(`new words matching a pending request survive a reload: ${words}`, () => {
+    const pending = send_prepare('@Moss draw a red triangle')
+    const home = slot_get(session, moss.id)
+    slot_keep(home, { ...draft_empty, pending, text: words })
+    slot_release(home)
+    const back = slot_get(session, moss.id)
+    expect(back.view.draft).toMatchObject({ pending, text: words })
+  })
+}
+
+test('repeating the pending words on a board with one chat preserves both messages', () => {
+  const pending = send_prepare('Again')
+  const board = slot_get(session, undefined)
+  slot_keep(board, { ...draft_empty, pending, text: 'Again' })
+  slot_release(board)
+  expect(slot_get(session, undefined).view.draft).toMatchObject({ pending, text: 'Again' })
+})
+
+for (const refuse of ['both', 'words', 'request', 'locked']) {
+  test(`a blocked migration preserves the original and can resume: ${refuse}`, () => {
+    const pending = send_prepare('@Pip keep me')
+    const board = { ...draft_empty, text: 'My next words', pending, chat: moss.id }
+    local.set(draft_key(session), JSON.stringify(board))
+    const set = storage.setItem
+    const home = slot_get(session, moss.id)
+    home.locked = refuse === 'locked'
+    storage.setItem = (key, value) => {
+      if (key.includes('.to.') && (refuse === 'both' ||
+        (refuse === 'words' && key.endsWith(moss.id)) ||
+        (refuse === 'request' && key.endsWith(pip.id)))) throw Error('quota')
+      set(key, value)
+    }
+    try {
+      board_draft_split(session, joined, moss.id)
+      const words = refuse !== 'request'
+      const request = refuse === 'request' || refuse === 'both'
+      expect(stored()?.text).toBe(words ? board.text : '')
+      expect(stored()?.pending).toEqual(request ? pending : null)
+      expect(stored(moss.id)?.text).toBe(words ? undefined : board.text)
+      expect(stored(pip.id)?.pending).toEqual(request ? undefined : pending)
+    } finally {
+      home.locked = false
+      storage.setItem = set
+    }
+    board_draft_split(session, joined, moss.id)
+    expect(stored(moss.id)?.text).toBe(board.text)
+    expect(stored(pip.id)?.pending).toEqual(pending)
+    expect(stored()).toEqual(draft_empty)
+  })
+}
+
+test('a failed source cleanup does not append twice when the migration resumes', () => {
+  const board = { ...draft_empty, text: 'one', chat: moss.id }
+  local.set(draft_key(session), JSON.stringify(board))
+  const home = slot_get(session, moss.id)
+  slot_keep(home, { ...draft_empty, text: 'already here' })
+  const set = storage.setItem
+  storage.setItem = (key, value) => {
+    if (key === draft_key(session)) throw Error('cannot clear')
+    set(key, value)
+  }
+  try {
+    board_draft_split(session, joined, moss.id)
+    expect(stored()).toEqual(board)
+    expect(home.view.draft.text).toBe('already here')
+    expect(stored(moss.id)?.text).toBe('already here')
+  } finally {
+    storage.setItem = set
+  }
+  board_draft_split(session, joined, moss.id)
+  expect(stored(moss.id)?.text).toBe('already here\n\none')
+  expect(stored()).toEqual(draft_empty)
+})
+
+test('migration waits when both drafts have something attached', () => {
+  const crop = { session, png: 'AA', width: 1, height: 1 }
+  const home = { ...draft_empty, text: 'here', crop }
+  const moved = { ...draft_empty, text: 'there', crop: { ...crop, png: 'BB' } }
+  expect(message_joined(home, moved)).toBeNull()
+})
