@@ -322,7 +322,7 @@ export function SketchLayer({ store, session }: Props) {
 
   if (!drawings.length) return null
   return (
-    <div className="sketch">
+    <div className="sketch" data-running={run !== null || undefined}>
       {run && <Feedback run={run} />}
       {!drawing && drawings.flatMap((owner) =>
         notice && run?.owner === owner.id

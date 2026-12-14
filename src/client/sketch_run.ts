@@ -134,6 +134,9 @@ export class SketchRun {
   start() {
     const inputs = sketch_inputs(this.editor, this.owner, this.sketch)
     if (!inputs) return this.stop('A part is missing. Reconnect the drawing.')
+    if (this.editor.getSelectedShapeIds().length > 0) {
+      this.editor.run(() => this.editor.selectNone(), { history: 'ignore' })
+    }
     this.revision = inputs.revision
     this.roles.set(inputs.roles)
     this.tones.wake()

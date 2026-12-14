@@ -1,10 +1,19 @@
 // A video on the canvas, one the board keeps (`shared/canvas_video.ts`). It shows a frame of
 // itself, with a play mark while it is still, and never plays by itself: a board of videos
-// playing would cost an iPad the memory its canvas needs. A touch on it plays it full screen,
-// with its sound, on the screen it was touched on; closing that stops it where it was, and the
-// next touch goes on from there.
+// playing would cost an iPad the memory its canvas needs. A touch on it opens the board's viewer
+// over the canvas, playing inline with its sound and a Close button; closing it stops where it
+// was, and the next touch goes on from there.
 
-import { useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import {
   HTMLContainer,
   useEditor,
@@ -16,8 +25,10 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import { path_canvas_video } from '../shared/canvas_video'
+import { Button } from './button'
 import { contacts_listen } from './contacts'
 import { contact_free } from './script_drags'
+import './chat_media.css'
 import './canvas_video.css'
 
 // The board's own address for a video the canvas shows, or null for any other record.
@@ -104,11 +115,11 @@ const mark_size = (shape: TLVideoShape) =>
 // iPadOS standalone PWAs and some Safari builds bypass the service worker for AVPlayer media
 // requests, leaving <video src="/api/video?..."> unloaded over home/direct roads. Falling back to
 // window.fetch() -> Blob URL on tap rides the page's open road directly and gives AVPlayer a
-// local object URL it can decode and take full screen.
+// local object URL it can decode inside the viewer.
 const video_blob_cache_max = 4
 const video_blobs = new Map<string, string>()
 const video_blobs_loading = new Map<string, Promise<string | null>>()
-const video_load_event = 'board-video-load'
+const video_open_event = 'board-video-open'
 
 function video_blob_load(src: string): Promise<string | null> {
   assert(src.startsWith(`${path_canvas_video}?`), 'only board videos are fetched into blobs')
@@ -147,17 +158,20 @@ function video_blob_load(src: string): Promise<string | null> {
   return loaded
 }
 
-function use_video_blob(src: string | null, film_ref: React.RefObject<HTMLVideoElement | null>) {
+function use_video_open(
+  src: string | null,
+  film_ref: React.RefObject<HTMLVideoElement | null>,
+) {
   const [blob_url, blob_url_set] = useState<string | null>(() =>
     src !== null ? (video_blobs.get(src) ?? null) : null,
   )
   const [loading, loading_set] = useState(false)
-  const want_play_ref = useRef(false)
+  const [open, open_set] = useState(false)
 
   useEffect(() => {
     blob_url_set(src !== null ? (video_blobs.get(src) ?? null) : null)
     loading_set(false)
-    want_play_ref.current = false
+    open_set(false)
   }, [src])
 
   useEffect(() => {
@@ -165,24 +179,33 @@ function use_video_blob(src: string | null, film_ref: React.RefObject<HTMLVideoE
     if (film === null || src === null) return
 
     let active = true
-    const on_load_ask = () => {
-      want_play_ref.current = true
+    const on_open = () => {
+      const unloaded =
+        film.dataset.blobSrc !== 'yes' && (film.error !== null || film.readyState === 0)
+      if (!unloaded) {
+        // Mount the modal synchronously inside the tap gesture so Safari allows unmuted play().
+        flushSync(() => open_set(true))
+        return
+      }
       loading_set(true)
       void video_blob_load(src).then((url) => {
         if (!active) return
         loading_set(false)
-        if (url !== null) blob_url_set(url)
+        if (url === null) return
+        blob_url_set(url)
+        open_set(true)
       })
     }
 
-    film.addEventListener(video_load_event, on_load_ask)
+    film.addEventListener(video_open_event, on_open)
     return () => {
       active = false
-      film.removeEventListener(video_load_event, on_load_ask)
+      film.removeEventListener(video_open_event, on_open)
     }
   }, [src, film_ref])
 
-  return { blob_url, loading, want_play_ref }
+  const close = useCallback(() => open_set(false), [])
+  return { blob_url, loading, open, close }
 }
 
 function PlayMark({ mark, loading }: { mark: number; loading: boolean }) {
@@ -214,14 +237,15 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
     () => video_src_own(asset_id === null ? null : editor.getAsset(asset_id)?.props.src),
     [editor, asset_id],
   )
-  const [still, still_set] = useState(true)
   const film_ref = useRef<HTMLVideoElement | null>(null)
-  const { blob_url, loading, want_play_ref } = use_video_blob(src, film_ref)
+  const resume_ref = useRef(0)
+  const { blob_url, loading, open, close } = use_video_open(src, film_ref)
   const effective_src = blob_url ?? src
+  const label = shape.props.altText || 'Video'
+
   useEffect(() => {
-    const film = film_ref.current
-    if (film !== null) return player_listen(film)
-  }, [effective_src])
+    resume_ref.current = 0
+  }, [src])
 
   // The frame it shows while still is asked for by its time at the end of its address: Safari
   // shows none of a video it has only the length of.
@@ -235,32 +259,129 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
           data-blob-src={blob_url !== null ? 'yes' : undefined}
           src={`${effective_src}#t=${shown_at(shape)}`}
           preload="metadata"
+          muted
           playsInline
           draggable={false}
-          aria-label={shape.props.altText || 'Video'}
-          onLoadedMetadata={(event) => {
-            if (!want_play_ref.current) return
-            want_play_ref.current = false
-            const film = event.currentTarget
-            film.dataset.played = 'yes'
-            try {
-              film.currentTime = 0
-            } catch {}
-            void film.play().catch(() => player_stop(film))
-          }}
-          onPlay={() => still_set(false)}
-          onPause={() => still_set(true)}
+          aria-label={label}
         />
       )}
-      {still && <PlayMark mark={mark_size(shape)} loading={loading} />}
+      <PlayMark mark={mark_size(shape)} loading={loading} />
+      {open && effective_src !== null && (
+        <CanvasVideoViewer
+          src={effective_src}
+          label={label}
+          start_at={resume_ref.current}
+          on_time={(time) => {
+            resume_ref.current = time
+          }}
+          on_close={close}
+        />
+      )}
     </HTMLContainer>
   )
 }
 
-// A tap that no tool takes, on a video, plays it: the Mac's hand, a finger while the Pencil
-// holds the tools, or a finger holding nothing where it is the pen (`script_drags.ts`). It is
-// played as the finger lifts, in the browser's own handling of that lift, as Safari plays
-// sound and goes full screen only then.
+type Fullscreen = HTMLVideoElement & {
+  webkitExitFullscreen?: () => void
+  webkitDisplayingFullscreen?: boolean
+}
+
+function exit_fullscreen(film: Fullscreen | null) {
+  if (film === null) return
+  if (document.fullscreenElement === film) {
+    void document.exitFullscreen().catch(() => {})
+  } else if (film.webkitDisplayingFullscreen) {
+    film.webkitExitFullscreen?.()
+  }
+}
+
+type ViewerProps = {
+  src: string
+  label: string
+  start_at: number
+  on_time: (seconds: number) => void
+  on_close: () => void
+}
+
+function player_seek(player: HTMLVideoElement, seconds: number) {
+  if (seconds <= 0) return
+  try {
+    player.currentTime = seconds
+  } catch {}
+}
+
+// Plays the board's video inline inside a modal dialog over everything (matching `chat_media.tsx`),
+// avoiding native `webkitEnterFullscreen` traps on iOS/iPadOS PWAs and always offering Close.
+function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerProps) {
+  const dialog_ref = useRef<HTMLDialogElement>(null)
+  const player_ref = useRef<Fullscreen>(null)
+  const closed_ref = useRef(false)
+
+  const finish = useCallback(() => {
+    if (closed_ref.current) return
+    closed_ref.current = true
+    const player = player_ref.current
+    if (player !== null) {
+      on_time(player.ended || !Number.isFinite(player.currentTime) ? 0 : player.currentTime)
+      exit_fullscreen(player)
+      player.pause()
+    }
+    on_close()
+  }, [on_time, on_close])
+
+  useLayoutEffect(() => {
+    const dialog = dialog_ref.current
+    const player = player_ref.current
+    assert(dialog !== null && player !== null, 'the video viewer is mounted')
+    dialog.showModal()
+    const seek = () => player_seek(player, start_at)
+    if (player.readyState >= 1) seek()
+    else player.addEventListener('loadedmetadata', seek, { once: true })
+    void player.play().catch(() => {})
+    return () => {
+      player.removeEventListener('loadedmetadata', seek)
+      exit_fullscreen(player)
+      player.pause()
+      if (dialog.open) dialog.close()
+    }
+  }, [start_at])
+
+  const beside = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target as Element).closest('video, button')) finish()
+  }
+  const keys = (event: KeyboardEvent<HTMLDialogElement>) => event.stopPropagation()
+
+  return createPortal(
+    <dialog
+      ref={dialog_ref}
+      className="viewer"
+      aria-label={label}
+      onClose={finish}
+      onCancel={(event) => {
+        event.preventDefault()
+        finish()
+      }}
+      onClick={beside}
+      onKeyDown={keys}
+    >
+      <div className="viewer__page">
+        <video
+          ref={player_ref}
+          src={src}
+          controls
+          playsInline
+          aria-label={label}
+          onEnded={finish}
+        />
+      </div>
+      <Button kind="close" className="viewer__close" aria-label="Close" onClick={finish} />
+    </dialog>,
+    document.body,
+  )
+}
+
+// A tap that no tool takes, on a video, opens its viewer: the Mac's hand, a finger while the
+// Pencil holds the tools, or a finger holding nothing where it is the pen (`script_drags.ts`).
 export function video_taps_install(editor: Editor): () => void {
   let candidate: number | null = null
   return contacts_listen({
@@ -273,7 +394,7 @@ export function video_taps_install(editor: Editor): () => void {
       candidate = null
       const film = tap ? video_at(editor, { x, y }) : null
 
-      if (film !== null) video_play(film)
+      if (film !== null) film.dispatchEvent(new CustomEvent(video_open_event))
     },
   })
 }
@@ -288,94 +409,4 @@ function video_at(editor: Editor, screen: { x: number; y: number }): HTMLVideoEl
   const selector = `video[data-board-video="${CSS.escape(id)}"]`
   const film = editor.getContainer().querySelector(selector)
   return film instanceof HTMLVideoElement ? film : null
-}
-
-type Fullscreen = HTMLVideoElement & {
-  webkitEnterFullscreen?: () => void
-  webkitExitFullscreen?: () => void
-  webkitDisplayingFullscreen?: boolean
-}
-
-function player_stop(film: HTMLVideoElement) {
-  film.pause()
-  film.controls = false
-}
-
-// Listen for the lifetime of the element, including playback from a fetched blob. WebKit can
-// enter through its own method yet send only the standard event when the person leaves.
-function player_listen(film: Fullscreen) {
-  const events = new AbortController()
-  const options = { signal: events.signal }
-  const stop = () => player_stop(film)
-  const full = () => document.fullscreenElement === film || film.webkitDisplayingFullscreen
-  const left = () => {
-    if (document.fullscreenElement !== film) stop()
-  }
-  const paused = () => {
-    if (!full()) film.controls = false
-  }
-  const ended = () => {
-    if (document.fullscreenElement === film) {
-      void document.exitFullscreen().catch(() => {})
-    } else if (film.webkitDisplayingFullscreen) {
-      film.webkitExitFullscreen?.()
-    } else {
-      stop()
-    }
-  }
-  film.addEventListener('fullscreenchange', left, options)
-  film.addEventListener('webkitendfullscreen', stop, options)
-  film.addEventListener('pause', paused, options)
-  film.addEventListener('ended', ended, options)
-
-  // The canvas captures the pointer and cancels touch defaults if these reach it. Leave
-  // the browser's own controls alone, including Pause, which keeps the player open.
-  const keep = (event: Event) => event.stopPropagation()
-  const names = ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchend', 'click']
-  for (const name of names) film.addEventListener(name, keep, options)
-  return () => events.abort()
-}
-
-// Full screen, as each browser has it: Safari's own player on an iPhone or iPad, the page's
-// full screen elsewhere. A video that is not ready yet plays where it is, with its controls.
-function video_play(film: Fullscreen): void {
-  assert(film.isConnected, 'a video on the canvas is played')
-
-  if (!film.paused) return void film.pause()
-
-  film.controls = true
-  film.muted = false
-
-  // If the media element has not loaded directly (e.g. iPadOS PWA bypassing the service worker),
-  // ask BoardVideo to fetch the file through window.fetch() into a local Blob URL.
-  if (film.dataset.blobSrc !== 'yes' && (film.error !== null || film.readyState === 0)) {
-    film.dispatchEvent(new CustomEvent(video_load_event))
-    return
-  }
-
-  // Played the first time from its start, whichever frame it showed while still. Safari throws
-  // InvalidStateError if currentTime is set before metadata arrives, so wait for it when needed.
-  if (film.dataset.played === undefined) {
-    const rewind = () => {
-      try {
-        film.currentTime = 0
-      } catch {}
-    }
-
-    if (film.readyState >= 1) rewind()
-    else film.addEventListener('loadedmetadata', rewind, { once: true })
-  }
-
-  film.dataset.played = 'yes'
-  void film.play().catch(() => player_stop(film))
-
-  try {
-    if (typeof film.webkitEnterFullscreen === 'function') {
-      film.webkitEnterFullscreen()
-    } else if (document.fullscreenEnabled) {
-      void film.requestFullscreen().catch(() => player_stop(film))
-    }
-  } catch {
-    // Not ready to go full screen: it plays where it is, and its controls stop it.
-  }
 }

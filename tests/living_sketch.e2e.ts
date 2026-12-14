@@ -558,3 +558,122 @@ test('a mark drawn inside a gathering area joins the running sketch, takes taps,
     await expect(button(ipad, 'Done')).toHaveCount(1)
   })
 })
+
+// Reproduces Bug 2: on a phone (touch screen with no Pencil, so `isPenMode: false` and default
+// `select` tool), FingerBoard's `shape_scripted` only checks legacy `meta.script` and ignores
+// living sketches (`meta.sketch`). Tapping any non-control component of a sketched game selects
+// that individual shape instead of keeping the game playable, and dragging then moves the shape.
+test('on a phone, playing a living sketch game does not select or drag its components', async ({
+  browser,
+}) => {
+  await board_linked(browser, async (board) => {
+    const context = await browser.newContext({ viewport: { width: 393, height: 659 }, hasTouch: true })
+    const phone = await context.newPage()
+    await phone.addInitScript(() => {
+      if (!navigator.maxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    })
+    await phone.goto(board.ipad.url())
+    await expect(phone.locator('.tl-canvas')).toBeVisible()
+
+    try {
+      const h = host(board)
+      const source = `
+        let shots = 0
+        board.on('tap', ({ id, role }) => {
+          shots += 1
+          board.label(id, role + ':' + shots)
+        })
+        board.on('drag', ({ id, role, phase }) => {
+          board.label(id, role + ':' + phase)
+        })
+      `
+      const made = h.edit(h.read(), {
+        adds: [
+          {
+            id: 'shape:new-arena', type: 'geo', x: 0, y: 40,
+            props: { geo: 'rectangle', w: 1280, h: 740, fill: 'semi' }, meta: { fixture: 'arena' },
+          },
+          {
+            id: 'shape:new-castle', type: 'geo', x: 70, y: 400,
+            props: { geo: 'rectangle', w: 120, h: 120, text: 'Castle' }, meta: { fixture: 'castle' },
+          },
+          {
+            id: 'shape:new-cannon', type: 'geo', x: 256, y: 514,
+            props: { geo: 'rectangle', w: 86, h: 44, text: 'FIRE' }, meta: { fixture: 'cannon' },
+          },
+          {
+            id: 'shape:new-wheel', type: 'geo', x: 268, y: 546,
+            props: { geo: 'ellipse', w: 34, h: 34 }, meta: { fixture: 'wheel' },
+          },
+          {
+            id: 'shape:new-cap', type: 'text', x: 0, y: -16,
+            props: { text: 'Play Game', font: 'draw', size: 'l', autoSize: true },
+            meta: {
+              fixture: 'Script',
+              sketch: {
+                action: 'Play Game',
+                source,
+                roles: {
+                  Arena: ['shape:new-arena'],
+                  Castle: ['shape:new-castle'],
+                  Cannon: ['shape:new-cannon'],
+                },
+                controls: ['Cannon'],
+                gather: { Ink: 'Arena' },
+                writable: [],
+              },
+            },
+          },
+        ],
+      })
+      expect(made.code, made.message).toBe('edit_written')
+      const ready = h.read()
+      await fit(phone, ready)
+      const editor = await canvas_editor(phone)
+      expect(await editor.evaluate((e) => e.getInstanceState().isPenMode)).toBe(false)
+      expect(await editor.evaluate((e) => e.getCurrentToolId())).toBe('select')
+
+      // Start the game from its caption.
+      await button(phone, 'Play Game').tap()
+      await camera_rested(phone)
+      await expect(button(phone, 'Done')).toHaveCount(1)
+
+      // Tapping a non-control role component (Castle) or the Arena while playing must not select
+      // individual shapes on the canvas.
+      const castle = (await painted(phone, ready, 'castle').boundingBox())!
+      await phone.touchscreen.tap(castle.x + castle.width / 2, castle.y + castle.height / 2)
+      expect(await editor.evaluate((e) => e.getSelectedShapeIds())).toEqual([])
+
+      const arena = (await painted(phone, ready, 'arena').boundingBox())!
+      await phone.touchscreen.tap(arena.x + arena.width * 0.6, arena.y + arena.height * 0.5)
+      expect(await editor.evaluate((e) => e.getSelectedShapeIds())).toEqual([])
+
+      // Dragging across the game area must never move the Arena component.
+      const before = await editor.evaluate((e) => {
+        const s = e.getCurrentPageShapes().find((one) => one.meta.fixture === 'arena')!
+        return { x: s.x, y: s.y }
+      })
+      const from = { x: arena.x + arena.width * 0.55, y: arena.y + arena.height * 0.5 }
+      const to = { x: arena.x + arena.width * 0.7, y: arena.y + arena.height * 0.6 }
+      if (browser.browserType().name() === 'chromium') await finger_drift(phone, from, to)
+      else {
+        await phone.mouse.move(from.x, from.y)
+        await phone.mouse.down()
+        await phone.mouse.move(to.x, to.y, { steps: 8 })
+        await phone.mouse.up()
+      }
+      const after = await editor.evaluate((e) => {
+        const s = e.getCurrentPageShapes().find((one) => one.meta.fixture === 'arena')!
+        return { x: s.x, y: s.y }
+      })
+      expect(after).toEqual(before)
+
+      // Controls still respond to taps while playing.
+      const cannon = (await painted(phone, ready, 'cannon').boundingBox())!
+      await phone.touchscreen.tap(cannon.x + cannon.width / 2, cannon.y + cannon.height / 2)
+      await expect(phone.locator('.sketch__label')).toHaveText(['Cannon:1'])
+    } finally {
+      await context.close()
+    }
+  })
+})

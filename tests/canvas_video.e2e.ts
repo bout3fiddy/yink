@@ -87,9 +87,9 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     )
     expect(play_mark_rendered(bound, video_id, root)).toBe(true)
 
-    // A tap on it plays it with its sound: a finger beside the Pencil in Chromium. Playwright's
-    // WebKit is no touch screen, so there a tap is free for the drawing with the hand, as the
-    // Mac's is.
+    // A tap on it opens the viewer and plays it with its sound: a finger beside the Pencil in
+    // Chromium. Playwright's WebKit is no touch screen, so there a tap is free for the drawing
+    // with the hand, as the Mac's is.
     const editor = await canvas_editor(ipad)
     const hand = browserName === 'webkit'
     const at = await editor.evaluate((editor, hand) => {
@@ -101,12 +101,19 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
       return { x: frame.left + centre.x, y: frame.top + centre.y }
     }, hand)
     await ipad.touchscreen.tap(at.x, at.y)
-    await expect.poll(async () => (await film(ipad))[0]?.heard).toBe(true)
-    expect((await film(ipad))[0]?.at).toBeLessThan(1)
+    const viewer = ipad.getByRole('dialog', { name: 'Video' })
+    await expect(viewer).toBeVisible()
+    const player = viewer.locator('video')
+    await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.controls && !v.muted)).toBe(true)
+    expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(1)
+    expect(await ipad.evaluate(() => document.fullscreenElement)).toBeNull()
 
     if (browserName === 'webkit') {
-      await expect.poll(async () => (await film(ipad))[0]?.playing).toBe(true)
+      await expect.poll(() => player.evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true)
       await player_return(ipad, at)
+    } else {
+      await viewer.getByRole('button', { name: 'Close' }).tap()
+      await expect(viewer).toHaveCount(0)
     }
 
     // The canvas holds a video and its record, and a page may not name another.
@@ -125,36 +132,26 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
   })
 })
 
-// WebKit can enter through webkitEnterFullscreen but report leaving only by fullscreenchange.
-// The canvas used to take even the player's own taps and leave the board behind a stuck video.
+// Closing the viewer — by Close after pausing, or naturally at the end — returns the board
+// cleanly with every app button reachable and never leaves native fullscreen behind.
 async function player_return(ipad: Page, at: { x: number; y: number }) {
-  const video = ipad.locator('video[data-board-video]')
-  const full = () => video.evaluate((v) => document.fullscreenElement === v)
+  const viewer = ipad.getByRole('dialog', { name: 'Video' })
+  const player = viewer.locator('video')
   const back = async () => {
-    await expect.poll(full).toBe(false)
-    await expect(video).toHaveJSProperty('paused', true)
-    await expect(video).toHaveJSProperty('controls', false)
+    await expect(viewer).toHaveCount(0)
+    expect(await ipad.evaluate(() => document.fullscreenElement)).toBeNull()
     await chat_button(ipad).tap()
     await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
     await sketch_open(ipad)
   }
 
-  await expect.poll(full).toBe(true)
-  // A real tap must reach the native controls without the canvas swallowing the click.
-  // Their positions vary by OS, so check the click and drive Pause and Exit by their API.
-  await video.evaluate((v) => {
-    v.addEventListener('click', () => v.setAttribute('data-tapped', 'yes'), { once: true })
-  })
-  await ipad.touchscreen.tap(at.x, at.y)
-  await expect(video).toHaveAttribute('data-tapped', 'yes')
-  await video.evaluate((v: HTMLVideoElement) => v.pause())
-  await ipad.evaluate(() => document.exitFullscreen())
+  await player.evaluate((v: HTMLVideoElement) => v.pause())
+  await viewer.getByRole('button', { name: 'Close' }).tap()
   await back()
 
-  // Playing to the end returns to the drawing even without an explicit Exit.
+  // Playing to the end returns to the drawing even without pressing Close.
   await ipad.touchscreen.tap(at.x, at.y)
-  await expect.poll(full).toBe(true)
-  await expect(video).toHaveJSProperty('ended', true)
+  await expect(viewer).toBeVisible()
   await back()
 }
 
@@ -285,6 +282,164 @@ test('hold a board file to save the complete original on the paired screen', asy
       expect(result.suggestedFilename()).toBe(path.basename(file))
       expect(fs.readFileSync(await result.path()).equals(fs.readFileSync(file))).toBe(true)
       await expect(dialog).toHaveCount(0)
+    }
+  })
+})
+
+async function phone_open(browser: Parameters<typeof board_linked>[0], url: string) {
+  const context = await browser.newContext({ viewport: { width: 393, height: 659 }, hasTouch: true })
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    if (!navigator.maxTouchPoints) Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+  })
+  await page.goto(url)
+  await expect(page.locator('.tl-canvas')).toBeVisible()
+  return { context, page }
+}
+
+// Reproduces Bug 1a: playing a canvas video on a phone enters native element fullscreen (with no
+// in-app Close button) and pausing or rejecting playback leaves the user trapped with app buttons
+// unreachable; on the iPadOS/iOS PWA blob fallback path, first tap plays inline with unclickable
+// controls (pointer-events: none) and no viewer exit.
+test('a canvas video can be exited cleanly on a phone and leaves app buttons working', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound, root }) => {
+    const file = film_made(root)
+    const kept = bound('picture', '--file', file)
+    const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
+    const edit = path.join(root, 'place_exit.json')
+    const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 0.5 } }]
+    fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
+    expect(bound('edit', '--file', edit).code).toBe('edit_written')
+
+    const { context, page: phone } = await phone_open(browser, ipad.url())
+    try {
+      const video = phone.locator('video[data-board-video]')
+      await expect(video).toHaveCount(1)
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 1)).toBe(true)
+      const box = (await phone.locator('.tl-shape[data-shape-type="video"]').boundingBox())!
+
+      // 1) Start playback, then pause/stop it: there must be an in-app Close control (not trapped
+      // in browser fullscreen), and closing must return working app buttons (Chat, Menu, Pen).
+      await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+      const viewer = phone.getByRole('dialog', { name: 'Video' })
+      await expect(viewer).toBeVisible()
+      const player = viewer.locator('video')
+      await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.controls)).toBe(true)
+      await player.evaluate((v: HTMLVideoElement) => v.pause())
+
+      const close = viewer.getByRole('button', { name: 'Close' })
+      await expect(close).toBeVisible({ timeout: 2000 })
+      await close.tap()
+      await expect(viewer).toHaveCount(0)
+      await expect(phone.evaluate(() => document.fullscreenElement)).resolves.toBeNull()
+
+      await chat_button(phone).tap()
+      await expect(chat_button(phone)).toHaveAttribute('aria-expanded', 'true')
+      await sketch_open(phone)
+      await phone.getByRole('button', { name: 'Menu' }).tap()
+      await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
+    } finally {
+      await context.close()
+    }
+  })
+})
+
+// Reproduces Bug 1b: if video.play() rejects on open, the board must never leave the user stuck
+// in fullscreen with hidden controls — the in-app viewer stays out of native fullscreen with
+// controls and Close working, and closing restores every app button.
+test('a failed video play exits fullscreen instead of hiding controls while stuck fullscreen', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound, root }) => {
+    const file = film_made(root)
+    const kept = bound('picture', '--file', file)
+    const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
+    const edit = path.join(root, 'place_fail.json')
+    const adds = [{ ...kept.shape, x: 80, y: 120, props: { ...kept.shape.props, time: 0.5 } }]
+    fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
+    expect(bound('edit', '--file', edit).code).toBe('edit_written')
+
+    const { context, page: phone } = await phone_open(browser, ipad.url())
+    try {
+      const video = phone.locator('video[data-board-video]')
+      await expect(video).toHaveCount(1)
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState >= 1)).toBe(true)
+      await phone.evaluate(() => {
+        HTMLMediaElement.prototype.play = () =>
+          Promise.reject(new DOMException('blocked', 'NotAllowedError'))
+      })
+      const box = (await phone.locator('.tl-shape[data-shape-type="video"]').boundingBox())!
+      await phone.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+
+      // Must stay out of native fullscreen and keep Close + native controls usable.
+      const viewer = phone.getByRole('dialog', { name: 'Video' })
+      await expect(viewer).toBeVisible()
+      expect(await phone.evaluate(() => document.fullscreenElement)).toBeNull()
+      await expect(viewer.locator('video')).toHaveJSProperty('controls', true)
+      await viewer.getByRole('button', { name: 'Close' }).tap()
+      await expect(viewer).toHaveCount(0)
+      await chat_button(phone).tap({ timeout: 3000 })
+      await expect(chat_button(phone)).toHaveAttribute('aria-expanded', 'true')
+    } finally {
+      await context.close()
+    }
+  })
+})
+
+// Reproduces Bug 1c: when a touch on the canvas loses its lift during a window blur / hide
+// transition (as when iOS native fullscreen or an app switch interrupts a press), FingerBoard
+// keeps the stale pointer ID in `kept` forever and swallows every later touch on the canvas.
+test('canvas touch recovers after a press is interrupted by blur or visibility change', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad }) => {
+    const { context, page: phone } = await phone_open(browser, ipad.url())
+    try {
+      const editor = await canvas_editor(phone)
+      // Simulate a primary touch down on the canvas whose pointerup is lost to a native overlay.
+      await phone.evaluate(() => {
+        const canvas = document.querySelector('.tl-canvas')!
+        canvas.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 41,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            clientX: 180,
+            clientY: 320,
+          }),
+        )
+        window.dispatchEvent(new Event('blur'))
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      const before = await editor.evaluate((e) => ({ x: e.getCamera().x, y: e.getCamera().y }))
+      // A subsequent normal finger pan on the canvas must move the camera, not be swallowed.
+      await phone.evaluate(() => {
+        const canvas = document.querySelector('.tl-canvas')!
+        const init = (type: string, x: number, y: number) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 42,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            clientX: x,
+            clientY: y,
+          })
+        canvas.dispatchEvent(init('pointerdown', 180, 320))
+        canvas.dispatchEvent(init('pointermove', 260, 320))
+        canvas.dispatchEvent(init('pointerup', 260, 320))
+      })
+      const after = await editor.evaluate((e) => ({ x: e.getCamera().x, y: e.getCamera().y }))
+      expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20)
+    } finally {
+      await context.close()
     }
   })
 })

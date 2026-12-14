@@ -7,8 +7,15 @@
 // and scrolling blocks (`block_scroll.ts`) listen above the canvas and keep their own contacts.
 // Two fingers always pinch-zoom natively.
 
-import { getPointerInfo, setPointerCapture, type Editor, type TLShape } from 'tldraw'
+import {
+  getPointerInfo,
+  setPointerCapture,
+  type Editor,
+  type TLShape,
+  type TLShapeId,
+} from 'tldraw'
 import { assert } from '../shared/assert'
+import { sketch_read } from '../shared/living_sketch'
 import { pencil_quiet_ms } from './block_scroll'
 import { downloadable } from './download'
 import { tap_slop_px } from './contacts'
@@ -36,9 +43,43 @@ type Press = {
   panning: boolean
 }
 
+function shape_in_sketch(editor: Editor, shape: TLShape): boolean {
+  if (sketch_read(shape.meta) !== null) return true
+
+  const family = new Set([shape.id, ...editor.getShapeAncestors(shape).map((one) => one.id)])
+  const box = editor.getShapePageBounds(shape)
+
+  for (const other of editor.getCurrentPageShapes()) {
+    if (!other.meta.sketch || editor.isShapeHidden(other)) continue
+
+    const sketch = sketch_read(other.meta)
+    if (sketch === null) continue
+
+    for (const id of family) {
+      if (sketch.roles.has(id)) return true
+    }
+
+    if (box === undefined || sketch.gather.size === 0) continue
+
+    const areas = new Set(sketch.gather.values())
+    for (const [id, role] of sketch.roles) {
+      if (!areas.has(role)) continue
+
+      const area = editor.getShapePageBounds(id as TLShapeId)
+      if (area?.containsPoint(box.center)) return true
+    }
+  }
+
+  return false
+}
+
 function shape_scripted(editor: Editor, shape: TLShape): boolean {
   const carries = ({ meta }: TLShape) => 'script' in meta
-  return carries(shape) || editor.findShapeAncestor(shape, carries) !== undefined
+  return (
+    carries(shape) ||
+    editor.findShapeAncestor(shape, carries) !== undefined ||
+    shape_in_sketch(editor, shape)
+  )
 }
 
 function shape_at_tap(editor: Editor, point: Point): TLShape | undefined {
@@ -91,12 +132,23 @@ class FingerBoard {
     on('pointermove', this.move)
     on('pointerup', (event) => this.lift(event, true))
     on('pointercancel', (event) => this.lift(event, false))
+    on('lostpointercapture', (event) => {
+      if (event.buttons === 0) this.lift(event, false)
+    })
+    const reset = () => this.reset()
+    if (window.parent === window) window.addEventListener('blur', reset, { signal: events.signal })
+    window.addEventListener('pagehide', reset, options)
+    document.addEventListener('visibilitychange', reset, options)
     return () => {
       events.abort()
-      this.press_drop()
-      this.kept.clear()
-      this.handed = null
+      this.reset()
     }
+  }
+
+  private reset() {
+    this.press_drop()
+    this.kept.clear()
+    this.handed = null
   }
 
   // On iPad (once a Pencil has been seen), only the Pencil selects; fingers only pan and run
@@ -111,8 +163,9 @@ class FingerBoard {
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
 
     // A second finger beside a kept one: the two are the pinch's, and the board stops following.
+    // A new primary touch proves an earlier lift was lost, so start fresh instead of swallowing it.
     if (this.kept.size > 0) {
-      if (event.pointerType === 'touch') {
+      if (event.pointerType === 'touch' && !event.isPrimary) {
         this.kept.add(event.pointerId)
         this.press_drop()
         event.stopPropagation()
@@ -237,8 +290,16 @@ class FingerBoard {
 
   // Held still: from here the press is the select tool's, from where it rests.
   private hand(press: Press) {
-    if (press.down.pointerType !== 'pen' &&
-        downloadable(shape_at_tap(this.editor, this.editor.screenToPage(press.at)))) return
+    const hit = shape_at_tap(this.editor, this.editor.screenToPage(press.at))
+    if (press.down.pointerType !== 'pen' && downloadable(hit)) return
+    const sketch_running =
+      this.canvas.closest('.tl-container')?.querySelector('.sketch[data-running="true"]') !== null
+    const in_running =
+      press.down.pointerType === 'touch' &&
+      sketch_running &&
+      hit !== undefined &&
+      shape_in_sketch(this.editor, hit)
+    if (in_running) return
     if (
       this.press !== press ||
       press.panning ||
@@ -292,7 +353,8 @@ class FingerBoard {
 
     if (!this.can_select(press.down.pointerType)) return
 
-    if (press.down.pointerType === 'touch' && shape_scripted(editor, hit)) return
+    const touch = press.down.pointerType === 'touch'
+    if (touch && (hit.type === 'video' || shape_scripted(editor, hit))) return
 
     const target = editor.getOutermostSelectableShape(hit)
     editor.run(() => editor.select(target.id), { history: 'ignore' })
