@@ -6,9 +6,39 @@ import type { CropDraft } from '../shared/chat_crop'
 import { capture_crop } from './crop_capture'
 import { use_rectangle, type Rect } from './crop_rectangle'
 import { Button } from './button'
+import { contacts_listen } from './contacts'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 type Props = { editor: Editor; session: string; finish: (crop?: CropDraft) => void }
+
+// After a rotation and a drag Chromium sometimes sends both pointer events to
+// Attach without a click. For a single tap ending on its original button, take
+// over the touch's default action. Mouse, pen and keyboard clicks stay native.
+function crop_taps(dialog: HTMLDialogElement) {
+  let pressed: HTMLButtonElement | null = null
+  const stop = contacts_listen({
+    began: () => { pressed = null },
+    ended: ({ contact, tap, x, y }) => {
+      if (!tap || contact.type !== 'touch' || !(contact.target instanceof Element)) return
+      const button = contact.target.closest('button')
+      if (!button || !dialog.contains(button) || button.disabled) return
+      if (button === document.elementFromPoint(x, y)?.closest('button')) pressed = button
+    },
+  })
+  const lift = (event: TouchEvent) => {
+    const button = pressed
+    pressed = null
+    if (!button || !event.cancelable || event.touches.length) return
+    if (!(event.target instanceof Node) || !button.contains(event.target)) return
+    event.preventDefault()
+    button.click()
+  }
+  dialog.addEventListener('touchend', lift, { passive: false })
+  return () => {
+    dialog.removeEventListener('touchend', lift)
+    stop()
+  }
+}
 
 // Address only the part of the surface inside the visual viewport. A camera, drawer or keyboard
 // change invalidates screen coordinates, including an export still resolving for the old box.
@@ -44,7 +74,9 @@ function use_modal() {
     active.current = true
     const dialog = ref.current!
     dialog.showModal()
+    const stop = crop_taps(dialog)
     return () => {
+      stop()
       active.current = false
       dialog.close()
     }

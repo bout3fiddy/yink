@@ -151,8 +151,13 @@ async function attach_large_crop(page: Page) {
     document.elementFromPoint(x, y)?.closest('button') === button, point)).toBe(true)
   const events = await attach.evaluateHandle((button) => {
     const seen: string[] = []
+    // On Linux both pointer events reached Attach yet the browser omitted
+    // the click after a drag. Reproduce the missing compatibility click.
+    button.addEventListener('touchend', (event) => event.preventDefault(), {
+      once: true, passive: false,
+    })
     for (const name of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
-      button.addEventListener(name, () => seen.push(name), { once: true })
+      button.addEventListener(name, () => seen.push(name))
     }
     return seen
   })
