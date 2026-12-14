@@ -101,12 +101,6 @@ function sockets_by_road(native: typeof WebSocket, line: DirectRoad): typeof Web
   })
 }
 
-// Whether the page's requests go down its line, or wait for one: there they share no browser's
-// connections, and a held question is asked as any request is (held_fetch.ts).
-export function road_carries(): boolean {
-  return direct !== null && direct.now.at !== 'off'
-}
-
 // Calls `tell` when a live connection should be made again; returns how to call that off.
 export function road_turned(tell: () => void): () => void {
   if (direct === null) return () => undefined

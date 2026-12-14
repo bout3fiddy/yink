@@ -124,7 +124,7 @@ import { stream_path } from '../shared/request_stream'
 import { direct_paths, direct_route } from './http_direct'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
-import { HeldPeer } from './http_held'
+import { HeldPeer, held_device_sockets_max, held_local_sockets_max } from './http_held'
 import { path_held } from '../shared/held'
 import {
   pairing_board,
@@ -243,14 +243,15 @@ export function device_sockets_close(): void {
   device_sockets.clear()
   for (const socket of open) socket.close(4001, 'This device was unpaired.')
   assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
-  const devices_only = (socket: Socket) => drawing(socket.data)
+  const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
   assert(open.every(devices_only), 'only pages of devices are closed')
 }
 
 // One device was forgotten: its own live connections are closed, and no one else's.
 export function device_sockets_close_one(id: string): void {
   assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
-  const own = (socket: Socket) => drawing(socket.data) && socket.data.device === id
+  const own = (socket: Socket) =>
+    !(socket.data instanceof RequestListener) && socket.data.device === id
   const open = [...device_sockets].filter(own)
   for (const socket of open) {
     device_sockets.delete(socket)
@@ -286,7 +287,9 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
           () => {
             if (work.closed) return socket.close(1001)
 
-            if (!drawing(socket.data)) return socket.data.open(socket)
+            if (socket.data instanceof RequestListener) return socket.data.open(socket)
+
+            if (socket.data instanceof HeldPeer) return held_open(socket, socket.data)
 
             if (socket.data.device !== null) device_sockets.add(socket)
             if (socket.data.guest !== null) guest_socket_track(socket.data.guest.id, socket)
@@ -310,9 +313,11 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
       close: (socket) =>
         guard(
           () => {
-            if (!drawing(socket.data)) return socket.data.close()
+            if (socket.data instanceof RequestListener) return socket.data.close()
 
             device_sockets.delete(socket)
+            if (socket.data instanceof HeldPeer) return held_close(socket, socket.data)
+
             if (socket.data.guest !== null) guest_socket_untrack(socket.data.guest.id, socket)
             const board = registry.board_open(socket.data.board)
             board?.session_close(socket.data.session_id, socket_minimal(socket))
@@ -334,8 +339,13 @@ function answer_create(
 ): Answer {
   assert(page.length > 0, 'the page is built')
   assert(!work.closed, 'a server answers from its start')
+  // A held question waits in room of its own, and never takes another request's.
+  const held: Answer = (sent, server) => {
+    const routed = () => request_route(sent, server, options, page, fronted(Date.now()), held)
+    return guard(() => work.held_run(routed), () => text(500, 'Internal error.'))
+  }
   const answer: Answer = (sent, server) => {
-    const routed = () => request_route(sent, server, options, page, fronted(Date.now()), answer)
+    const routed = () => request_route(sent, server, options, page, fronted(Date.now()), held)
     return guard(() => work.run(routed), () => text(500, 'Internal error.'))
   }
   return answer
@@ -473,7 +483,7 @@ const request_route = (
   options: ServerOptions,
   native_html: string,
   fronted_html: string,
-  answer: Answer,
+  held: Answer,
 ): Route => {
   if (!URL.parse(sent.url)?.pathname.startsWith('/')) {
     return body_discard(sent).then(() => text(400, 'Bad request.'))
@@ -483,7 +493,7 @@ const request_route = (
   const request = relay === undefined ? sent : relay_request(sent, relay)
   const routed = body_oversized(request)
     ? body_refused(request)
-    : route(request, server, options, native_html, fronted_html, answer)
+    : route(request, server, options, native_html, fronted_html, held)
 
   if (routed === undefined) return routed
 
@@ -513,7 +523,7 @@ function route(
   options: ServerOptions,
   native_html: string,
   fronted_html: string,
-  answer: Answer,
+  held: Answer,
 ): Route {
   const url = new URL(request.url)
   const pathname = url.pathname
@@ -527,7 +537,7 @@ function route(
   const cookie = access
   if (stale_generation(request, url, options.registry.generation)) return generation_moved(request)
 
-  if (pathname === path_held) return held_upgrade(request, server, answer, options.on_fatal)
+  if (pathname === path_held) return held_upgrade(request, server, options, local, held)
 
   if (pathname === path_latest) return latest_route(request, options.registry)
 
@@ -1004,8 +1014,9 @@ function loopback_request(
 function held_upgrade(
   request: Request,
   server: Server<SocketData>,
+  options: ServerOptions,
+  local: boolean,
   answer: Answer,
-  fatal: (error: AssertionError) => void,
 ): Route {
   assert(new URL(request.url).pathname === path_held, 'only a held connection comes here')
 
@@ -1013,15 +1024,56 @@ function held_upgrade(
     return text(400, 'Expected a WebSocket connection.')
   }
 
+  // Through the handshake server, or a device's own line, a page's requests go many at once on
+  // one connection, each in the room the line gives it: none is held on a connection of its own.
+  if (options.relay_origin !== undefined) return text(404, 'Ask plainly here.')
+
+  // From elsewhere, the gate let it in by a paired device's token: forgotten, the device has it
+  // closed with the rest of its pages.
+  const device = local ? null : device_socket_id(request, false)
+
+  if (!local && device === null) return text(403, 'Not authorized.')
+
   const by = server_held(server, server.requestIP(request)?.address || null)
   const asked = async (question: Request) => {
     const answered = await answer(question, by)
     assert(answered !== undefined, 'a held question is answered, never upgraded')
     return answered
   }
-  const peer = new HeldPeer(request, asked, fatal)
+  const peer = new HeldPeer(request, asked, options.on_fatal, device)
   assert(peer.asked === 0, 'a connection starts with no question')
   return server.upgrade(request, { data: peer }) ? undefined : text(400, 'Expected WebSocket.')
+}
+
+// Each one's held connections open now: a paired device's by its id, the Mac's own as one.
+const held_kept = new Map<string, Set<Socket>>()
+const held_holder = (peer: HeldPeer) => peer.device ?? 'this computer'
+
+// A held connection opens, if its device, or the Mac, keeps fewer than it may: one more is let
+// go at once, and its page asks as plain requests do (client/held_fetch.ts).
+function held_open(socket: Socket, peer: HeldPeer): void {
+  const kept = held_kept.get(held_holder(peer)) ?? new Set<Socket>()
+  const most = peer.device === null ? held_local_sockets_max : held_device_sockets_max
+  assert(kept.size <= most, 'each keeps a bounded number of held connections')
+
+  if (kept.size >= most) {
+    peer.close()
+    return socket.close(1013, 'As many held connections as may be kept are open.')
+  }
+
+  kept.add(socket)
+  held_kept.set(held_holder(peer), kept)
+  if (peer.device !== null) device_sockets.add(socket)
+  peer.open(socket)
+}
+
+function held_close(socket: Socket, peer: HeldPeer): void {
+  const kept = held_kept.get(held_holder(peer))
+  kept?.delete(socket)
+  if (kept?.size === 0) held_kept.delete(held_holder(peer))
+  peer.close()
+  assert(!device_sockets.has(socket), 'a closed connection is no device page')
+  assert(!held_kept.get(held_holder(peer))?.has(socket), 'a closed connection is not kept')
 }
 
 // The server as a question on a held connection meets it: from the address the connection came

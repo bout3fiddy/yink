@@ -52,9 +52,20 @@ each question into the request it would have been, with the page's cookie and ad
 and answers it through the same gate and routes. Departure gives each question up: the
 recording watch, take views, Home's latest and linked boards now abort their fetch.
 
-A page whose requests go over the paired line asks plainly: the line's streams are not
-held to six. A board from before this change, or a guest, refuses the socket and the page
-asks plainly too, trying again after 30 s, then longer.
+Only a page at a plain http address keeps one: at home or on the Mac. Over https the page
+goes by the handshake server or Tailscale's front, both HTTP/2, or by its direct line, and
+all of them carry many requests on one connection, so it asks plainly. The board also refuses
+the socket from its handshake listener, so the handshake server's 64 streams and their
+credit stay the only bound on what it carries. A board from before this change, a guest, or
+a device over its cap refuses the socket. The page then asks plainly and tries again after
+30 s, then twice as long each time, up to 10 min.
+
+Bounds: a paired device keeps 4 held sockets and the Mac 32. A forgotten device has them
+closed with its drawing. Held questions wait in a budget of 1024 apart from the 2048 other
+requests share, so they never crowd out page loads, agent calls or drawings. Only questions
+that wait for a change are carried: chat and takes with `wait=1`, follow and to-dos with
+`since`. An answer is read no further than 8 MiB and sent uncompressed. A page that leaves
+8 MiB unread, or has an answer dropped, is let go with 1013 and asks again.
 
 | Status read, ms | Chromium | WebKit |
 | --- | ---: | ---: |

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { held_answer_encode, held_said_read, type HeldSaid } from '../shared/held'
-import { HeldSocket, held_plain_ms, type HeldWire } from './held_fetch'
+import { HeldSocket, held_href, held_plain_ms, type HeldWire } from './held_fetch'
 
 // The browser's end of a held connection, as a test holds it.
 class Wire implements HeldWire {
@@ -146,4 +146,47 @@ test('the questions of a connection that closes are asked again on the next', as
   wires[1]!.end()
   expect(await (await again).json()).toEqual({ plain: true })
   expect(plain).toEqual([follow])
+})
+
+test('a connection let go as it opens: asked plainly, and tried less often', async () => {
+  const { held, wires, plain, clock } = page()
+
+  // Refused as it opens, as a device with as many as it may keep is: asked plainly at once.
+  const asked = held.fetch(chat)
+  await settle()
+  wires[0]!.open()
+  await settle()
+  wires[0]!.end()
+  expect(await (await asked).json()).toEqual({ plain: true })
+
+  // Tried again later, refused again: the wait after it is twice as long, not begun again.
+  clock.now_ms += held_plain_ms
+  void held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(2)
+  wires[1]!.open()
+  await settle()
+  wires[1]!.end()
+  await settle()
+  clock.now_ms += held_plain_ms
+  void held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(2)
+  clock.now_ms += held_plain_ms
+  void held.fetch(follow)
+  await settle()
+  expect(wires).toHaveLength(3)
+  expect(plain.length).toBeGreaterThanOrEqual(3)
+})
+
+// Over https a page reaches its computer by the handshake server, Tailscale's front or its own
+// direct line, each of which carries many requests at once on one connection: there are no six
+// to run out of, and the handshake server's own bounds on what it carries stay whole.
+test('only a page at a plain http address keeps a held connection', () => {
+  expect(held_href({ protocol: 'http:', host: '192.168.1.20:7357' })).toBe(
+    'ws://192.168.1.20:7357/api/held',
+  )
+  expect(held_href({ protocol: 'https:', host: 'mac-one.tldraw-sync.com' })).toBeNull()
+  expect(held_href({ protocol: 'https:', host: 'mac.tail1234.ts.net' })).toBeNull()
+  expect(held_href({ protocol: 'file:', host: '' })).toBeNull()
 })

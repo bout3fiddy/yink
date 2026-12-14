@@ -3,8 +3,9 @@
 // a read until it changes: two windows of the board on one computer held all six, and every
 // other request waited seconds behind them. A live connection is not one of the six. Each
 // question asked here is answered as `fetch` would answer it, by the same route: only the way
-// there is shared. Where the connection cannot be had (a board from before it, a guest, a page
-// whose requests go down its direct line), the question is asked as any request is.
+// there is shared. Where the connection cannot be had (a board from before it, a guest, a device
+// that keeps as many as it may) or is not needed (a page at an https address, `held_href`), the
+// question is asked as any request is.
 
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
@@ -17,7 +18,6 @@ import {
   type HeldSaid,
 } from '../shared/held'
 import { on_return } from './reconnect_watch'
-import { road_carries } from './roads'
 
 type Fetch = (path: string, init: RequestInit) => Promise<Response>
 
@@ -171,7 +171,6 @@ export class HeldSocket {
         assert(this.socket === null, 'one held connection at a time')
         this.socket = socket
         this.opened_ms = this.deps.now_ms()
-        this.plain_ms = held_plain_ms
         socket.onerror = null
         socket.onclose = () => this.closed(socket)
         socket.onmessage = (event) => this.heard(socket, event.data)
@@ -212,7 +211,10 @@ export class HeldSocket {
     if (this.socket === socket) {
       this.socket = null
       this.watch(true)
+      // One let go as it opened, as a device with as many as it may keep has the next, is no
+      // way to ask: tried again later, and later each time. One that lasted begins the waits again.
       if (this.deps.now_ms() - this.opened_ms < lasted_ms_min) this.plainly()
+      else this.plain_ms = held_plain_ms
     }
 
     for (const [id, one] of [...this.asked]) {
@@ -276,22 +278,30 @@ export function held_fetch(path: string, init: RequestInit = {}): Promise<Respon
   return socket === null ? fetch(path, init) : socket.fetch(path, init)
 }
 
-// The page's held connection: where its requests go by the browser's own connections. Those of
-// a page whose requests go down its direct line (roads.ts) are not six, and are asked there.
+// The page's held connection, on a page whose requests go by the browser's own six connections.
 function held_page(): HeldSocket | null {
   if (typeof window === 'undefined' || typeof WebSocket !== 'function') return null
 
-  if (road_carries()) return null
+  const href = held_href(window.location)
 
-  const { protocol, host } = window.location
-
-  if (protocol !== 'http:' && protocol !== 'https:') return null
+  if (href === null) return null
 
   held ??= new HeldSocket({
-    href: `${protocol === 'https:' ? 'wss:' : 'ws:'}//${host}${path_held}`,
+    href,
     connect: (href) => new WebSocket(href),
     plain: (path, init) => fetch(path, init),
     now_ms: () => Date.now(),
   })
   return held
+}
+
+// Where a page keeps its held connection: only at a plain http address, at home or on the Mac,
+// where the browser keeps six connections to it. Over https the page reaches its computer by the
+// handshake server or Tailscale's front, which carry many requests at once on one connection, or
+// by its own direct line, which does too (roads.ts): there are no six to run out of, and the
+// handshake server's own bounds on what it carries for each request stay whole. A board refuses
+// one that comes that way all the same (server/http.ts).
+export function held_href({ protocol, host }: { protocol: string; host: string }): string | null {
+  assert(typeof host === 'string', 'a page has an address')
+  return protocol === 'http:' ? `ws://${host}${path_held}` : null
 }
