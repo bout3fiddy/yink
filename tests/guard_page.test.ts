@@ -1,0 +1,130 @@
+// Feed the same init script the browser runs with individual frame, resource and channel
+// events. None of these tests needs a browser, a server, a clock tick or a real payload.
+import { expect, test } from 'bun:test'
+import { runInNewContext } from 'node:vm'
+import { frame, frame_encode } from '../src/shared/relay_frames'
+import { parts_cut } from '../src/shared/line_parts'
+import { guard_page } from './fixtures/guard_page'
+import { limits, requests } from './guards'
+
+function document_open() {
+  let now = 0
+  let ready = false
+  let scheduled: (() => void)[] = []
+  const faults: string[] = []
+  const inputs = new Map<string, (event: object) => void>()
+  const entries = new Map<string, (list: object) => void>()
+  const location = new URL('https://localhost/s/default/draw')
+  class Storage {
+    setItem() {}
+  }
+  class Peer {
+    createDataChannel(_label: string) {
+      return new Channel()
+    }
+  }
+  class Channel extends EventTarget {
+    send(_part: Uint8Array) {}
+    receive(size: number) {
+      this.dispatchEvent(new MessageEvent('message', { data: { byteLength: size } }))
+    }
+  }
+  class PointerEvent {
+    pointerId = 1
+    constructor(readonly type: string) {}
+  }
+  const window = { WebSocket: class {} }
+  const context = {
+    window, top: window, location, URL, Storage, PointerEvent, RTCPeerConnection: Peer,
+    history: { replaceState() {}, pushState() {} },
+    TextDecoder, TextEncoder,
+    document: {
+      hidden: false,
+      addEventListener() {},
+      querySelector: (selector: string) => selector === '.tl-canvas' || (ready && selector.includes('Pen')),
+    },
+    performance: { now: () => now },
+    console: { debug: (line: string) => faults.push(line.split(' ')[0]!) },
+    addEventListener: (name: string, fn: (event: object) => void) => inputs.set(name, fn),
+    requestAnimationFrame: (fn: () => void) => scheduled.push(fn),
+    PerformanceObserver: class {
+      static supportedEntryTypes = ['longtask']
+      constructor(readonly emit: (list: object) => void) {}
+      observe({ type }: { type: string }) { entries.set(type, this.emit) }
+    },
+  }
+  runInNewContext(`(${guard_page})(${requests},${JSON.stringify(limits)},${JSON.stringify(frame)},'')`, context)
+  return {
+    faults, peer: new Peer(), storage: new Storage() as unknown as globalThis.Storage,
+    input: (type: string) => inputs.get(type)!(new PointerEvent(type)),
+    ready: () => { ready = true },
+    tell: (type: string, entry: object) => entries.get(type)!({ getEntries: () => [entry] }),
+    visit: () => { location.pathname = '/draw'; context.history.pushState() },
+    step(ms: number) {
+      now += ms
+      const callbacks = scheduled
+      scheduled = []
+      for (const run of callbacks) run()
+      expect(scheduled.length).toBeLessThanOrEqual(1)
+    },
+  }
+}
+
+test('count paired chunks through an early tap, end at real input and start again on page turn', () => {
+  const page = document_open()
+  const live = page.peer.createDataChannel('live')
+  live.receive(limits.paired_bytes)
+  page.input('pointerdown')
+  expect(page.faults).toEqual([])
+  live.receive(1)
+  expect(page.faults).toEqual(['bytes'])
+
+  const mounted = document_open()
+  const channel = mounted.peer.createDataChannel('live')
+  mounted.ready()
+  mounted.input('pointerdown')
+  channel.receive(limits.paired_bytes + 1)
+  expect(mounted.faults).toEqual([])
+  mounted.storage.setItem('tldraw-sync.page.default', 'page:next')
+  channel.receive(limits.paired_bytes + 1)
+  expect(mounted.faults).toEqual(['bytes'])
+})
+
+test('the byte budget counts API bodies and leaves the application bundle out', () => {
+  const page = document_open()
+  const load = (name: string, encodedBodySize: number) =>
+    page.tell('resource', { name: 'https://localhost/' + name, encodedBodySize })
+  load('assets/app.js', 20_000_000)
+  load('api/picture', limits.local_bytes)
+  expect(page.faults).toEqual([])
+  load('api/picture', 1)
+  expect(page.faults).toEqual(['bytes'])
+})
+
+test('one frame loop catches a stall late in a drag, and long tasks work independently', () => {
+  const page = document_open()
+  page.input('pointerdown')
+  for (let i = 0; i < 4; i++) page.step(limits.freeze_ms)
+  expect(page.faults).toEqual([])
+  page.input('pointerup')
+  page.step(limits.freeze_ms + 1)
+  expect(page.faults).toEqual(['freeze'])
+  const task = document_open()
+  task.input('keydown')
+  task.tell('longtask', { startTime: 50, duration: limits.freeze_ms + 1 })
+  expect(task.faults).toEqual(['freeze'])
+})
+
+test('paired chat must close with its board, using the real request and abort frames', () => {
+  for (const cancel of [true, false]) {
+    const page = document_open()
+    const channel = page.peer.createDataChannel('board')
+    const path = '/api/whiteboard/chat?session=default'
+    const request = frame_encode({ type: frame.request, id: 11, method: 'GET', path, headers: [] })
+    for (const part of parts_cut(request)) channel.send(part)
+    page.visit()
+    if (cancel) channel.send(parts_cut(frame_encode({ type: frame.abort, id: 11 }))[0]!)
+    page.step(limits.cleanup_ms + 1)
+    expect(page.faults).toEqual(cancel ? [] : ['lifetime'])
+  }
+})

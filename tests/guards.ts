@@ -29,19 +29,21 @@ export function exception_check(exception: Exception | undefined) {
 // Sample before removing a request too: even one that eventually completes can have
 // starved a foreground read. Never include a pairing code, credentials or body in output.
 export function requests(limit: typeof limits, report: Report, direct = false) {
-  type Open = { path: string; start: number; owned: boolean; left?: number }
+  type Open = { path: string; start: number; owned: boolean; http: boolean; left?: number }
   const open = new Map<unknown, Open>()
   let place = ''
+  const shared = new Set(['/api/follow', '/api/sessions', '/api/features', '/api/multiplayer/me'])
 
   function sample(now: number) {
     let held = 0
     for (const item of open.values()) {
-      if (now - item.start >= limit.held_ms) held++
+      if (item.http && now - item.start >= limit.held_ms) held++
       if (item.left !== undefined && now - item.left > limit.cleanup_ms) {
-        report('lifetime', item.path + ' still open ' + Math.round(now - item.left) + ' ms after leaving')
+        const delay = Math.round(now - item.left)
+        report('lifetime', item.path + ' still open ' + delay + ' ms after leaving')
       }
     }
-    if (open.size > limit.burst || (!direct && held > limit.held)) {
+    if (open.size > limit.burst || held > limit.held) {
       report('requests', open.size + ' open, ' + held + ' held: ' +
         Array.from(open.values(), (item) => item.path).join(', '))
     }
@@ -55,13 +57,12 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
       }
       place = next
     },
-    start(key: unknown, url: URL, method: string, now: number) {
+    start(key: unknown, url: URL, method: string, now: number, http = !direct) {
       const path = url.pathname
       if (!path.startsWith('/api/')) return
       // Writes have to finish. Follow, device identity and the rail live across screens.
-      const owned = method === 'GET' && (url.searchParams.has('session') ||
-        /^\/api\/(latest|todos|packs|settings)(\/|$)/.test(path))
-      open.set(key, { path, start: now, owned })
+      const owned = (method === 'GET' || method === 'HEAD') && !shared.has(path)
+      open.set(key, { path, start: now, owned, http })
       sample(now)
     },
     finish(key: unknown, now: number) {
@@ -71,5 +72,35 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
     },
     clear: () => open.clear(),
     sample,
+  }
+}
+
+// Each held socket has its own ids. Only parse the short head of the reply, never
+// the chat or recording that follows it. A question ends on cancellation, reply
+// or loss of the socket. It occupies no HTTP connection, but still belongs to a screen.
+export function held_questions(meter: ReturnType<typeof requests>) {
+  const keys = new Map<number, object>()
+  function finish(id: number, at: number) {
+    const key = keys.get(id)
+    if (key === undefined) return
+    meter.finish(key, at)
+    keys.delete(id)
+  }
+  return {
+    sent(text: string, at: number) {
+      const { ask, path, gone } = JSON.parse(text)
+      if (gone !== undefined) finish(gone, at)
+      if (ask === undefined) return
+      const key = {}
+      keys.set(ask, key)
+      meter.start(key, new URL(path, 'http://localhost'), 'GET', at, false)
+    },
+    heard(text: string, at: number) {
+      const end = text.indexOf('\n')
+      if (end >= 0) finish(JSON.parse(text.slice(0, end)).answer, at)
+    },
+    close(at: number) {
+      for (const id of keys.keys()) finish(id, at)
+    },
   }
 }

@@ -1,10 +1,10 @@
 // One temporary host per worker. Only the phone's requests are intercepted. The server,
 // the recorded voice and the two agents' separate inboxes are real.
-import type { Locator, Page, Route } from '@playwright/test'
+import type { Ask } from '../src/shared/board_asks'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test as journey, expect } from './journey'
+import { test as journey, expect, type Locator, type Page, type Request, type Route } from './journey'
 import {
   action_ms,
   chat_choose,
@@ -21,6 +21,7 @@ import {
 } from './whiteboard_board'
 
 type Host = {
+  news: { asks: Ask[] }
   origin: string
   session: string
   cli: (...args: string[]) => ReturnType<typeof command>
@@ -33,7 +34,7 @@ const newer = 'Check the harbour mouth'
 const generation = 'n1-' + '7'.repeat(32)
 
 // Keep a real answer in the sheet, including its link to the original agent.
-async function answered(host: Host, binding: string) {
+async function answered(host: Omit<Host, 'news'>, binding: string) {
   const { origin, session, cli, poll } = host
   const headers = { 'content-type': 'application/json', 'x-board-generation': generation }
   const request_id = '018f1f2e-7b3c-7a11-8a22-0123456789a1'
@@ -71,7 +72,9 @@ const test = journey.extend<{}, { host: Host }>({
       const second = ['--label', 'Second', '--out', binding('Second')]
       expect(cli('whiteboard-join', '--session', session, ...second).code).toBe('joined')
       await answered(host, binding('Agent'))
-      await use(host)
+      // Keep the delayed response independent of other sends using this worker.
+      const news = await (await fetch(origin + '/api/latest')).json()
+      await use({ ...host, news })
     } finally {
       expect(cli('stop').status).toBe('success')
       rmSync(root, { recursive: true, force: true })
@@ -188,11 +191,14 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const follow = await hold(page, /\/api\/follow$/)
   const chat = /\/api\/whiteboard\/chat\?/
   // The sheet and its composer both read chat. Keep both waiting until the sheet is gone.
-  await page.route(chat, () => {})
+  const stalled = new Set<Request>()
+  page.on('requestfailed', (request) => stalled.delete(request))
+  await page.route(chat, (route) => { stalled.add(route.request()) })
   // Simulate two neighbouring cards. Only the newest disappears during the touch.
   const path = /\/api\/latest$/
-  const news = await (await page.request.get(host.origin + '/api/latest')).json()
-  const ask = news.asks.find((item: { title: string }) => item.title === tapped)
+  const news = { ...host.news }
+  const ask = news.asks.find((item) => item.title === tapped)
+  if (!ask) throw new Error('Expected the seeded answer on Home')
   expect(ask.state).toBe('check')
   const before = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a2', title: newer }
   const after = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a0', title: older }
@@ -203,9 +209,11 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const latest = await hold(page, path)
   const waiting = await follow()
   expect(waiting.request().method()).toBe('GET')
-  await Promise.all([page.waitForRequest(chat), card(page).tap()])
+  await card(page).tap()
+  await expect.poll(() => stalled.size, { timeout: action_ms }).toBeGreaterThan(0)
   await close(page).tap()
   await expect(sheet(page)).toBeHidden()
+  await expect.poll(() => stalled.size, { timeout: action_ms }).toBe(0)
   await page.unroute(chat)
   await waiting.continue()
 
@@ -214,7 +222,9 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   await expect(titles).toHaveText([newer, tapped, older])
   news.asks = [ask, after]
   await tap_during_update(page, card(page), list, news)
-  await expect(sheet(page)).toContainText('Done with ' + tapped)
+  const opened = page.locator('.ask-sheet [role="group"]').first()
+  await expect(opened).toHaveAccessibleName(tapped, { timeout: action_ms })
+  await expect(sheet(page)).toContainText('Done with ' + tapped, { timeout: action_ms })
   await close(page).tap()
   await expect(sheet(page)).toBeHidden()
   await expect(titles).toHaveText([tapped, older])

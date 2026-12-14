@@ -1,7 +1,9 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { frame } from '../src/shared/relay_frames'
 import { guard_page } from './fixtures/guard_page'
-import { exception_check, limits, requests, type Check, type Exception, type Report } from './guards'
+import {
+  exception_check, held_questions, limits, requests, type Check, type Exception, type Report,
+} from './guards'
 
 export * from '@playwright/test'
 
@@ -21,12 +23,21 @@ function observe(page: Page, report: Report) {
   })
   page.on('requestfailed', (request) => meter.finish(request, performance.now()))
   page.on('requestfinished', (request) => meter.finish(request, performance.now()))
+  page.on('websocket', (socket) => {
+    if (new URL(socket.url()).pathname !== '/api/held') return
+    const held = held_questions(meter)
+    socket.on('framesent', ({ payload }) => held.sent(String(payload), performance.now()))
+    socket.on('framereceived', ({ payload }) => held.heard(String(payload), performance.now()))
+    socket.on('close', () => held.close(performance.now()))
+  })
   page.on('console', (message) => {
     if (message.type() !== 'debug' || !message.text().startsWith(prefix)) return
     const [check, ...words] = message.text().slice(prefix.length).split(' ')
     report(check as Check, words.join(' '))
   })
-  page.once('close', () => meter.sample(performance.now()))
+  const sample = () => meter.sample(performance.now())
+  page.once('close', sample)
+  return sample
 }
 
 // A journey often makes its own contexts (even through browser.newPage) and closes them
@@ -39,13 +50,18 @@ export const test = base.extend<Fixtures>({
     exception_check(except)
     if (except) info.annotations.push({ type: 'except ' + except.check, description: except.reason })
     const errors = new Map<Check, string>()
+    const samples = new Set<() => void>()
     const report: Report = (check, detail) => {
       if (!errors.has(check) && check !== except?.check) errors.set(check, detail)
     }
     const original = browser.newContext
     browser.newContext = async function (options) {
       const context = await original.call(this, options)
-      context.on('page', (page) => observe(page, report))
+      context.on('page', (page) => {
+        const sample = observe(page, report)
+        samples.add(sample)
+        page.once('close', () => samples.delete(sample))
+      })
       await context.addInitScript(script)
       return context
     }
@@ -53,6 +69,7 @@ export const test = base.extend<Fixtures>({
       await use()
     } finally {
       browser.newContext = original
+      for (const sample of samples) sample()
     }
     expect([...errors.entries()], 'Journey budgets exceeded').toEqual([])
   }, { auto: true }],

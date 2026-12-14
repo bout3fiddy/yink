@@ -19,16 +19,21 @@ export function guard_page(
   const now = performance.now.bind(performance)
   const raf = requestAnimationFrame.bind(window)
   const direct = meter(limit, report, true)
-  let href = ''
+  let href = location.href
   let total = 0
   let paired = false
   let opening = true
+  direct.visit(new URL(href), now())
 
   function visit() {
     if (href === location.href) return
-    if (href) arm()
+    const old = new URL(href)
     href = location.href
     direct.visit(new URL(href), now())
+    if (old.pathname !== location.pathname) begin()
+    arm()
+  }
+  function begin() {
     total = 0
     opening = true
   }
@@ -40,22 +45,42 @@ export function guard_page(
     if (total > cap) report('bytes', total + ' opening bytes, limit ' + cap)
   }
 
-  // The first input on the mounted drawing ends its open. Include all batches up to it.
-  // Never count a later movie playback or an hour of edits as an opening.
+  // A page turn doesn't change the board URL. The app keeps the new page for next time,
+  // whether it was chosen here, followed or restored by Undo.
+  const keep = Storage.prototype.setItem
+  Storage.prototype.setItem = function (key, value) {
+    keep.call(this, key, value)
+    if (typeof key === 'string' && key.startsWith('tldraw-sync.page.')) {
+      if (!opening) begin()
+      arm()
+    }
+  }
+
+  // The canvas placeholder appears before sync. Only input on the mounted editor
+  // ends an open. Don't charge an hour of edits or playing a movie to that open.
+  const mounted = 'button[aria-label="Pen"], [aria-controls="stage-pair"]'
   let active_to = -1
   let previous = -1
-  function interact() {
+  let pending = false
+  const down = new Set<number>()
+  function interact(event: Event) {
+    if (event instanceof PointerEvent) {
+      if (event.type === 'pointerdown') down.add(event.pointerId)
+      else down.delete(event.pointerId)
+    }
     visit()
-    if (opening && document.querySelector('.tl-canvas')) opening = false
+    if (opening && document.querySelector(mounted) && !document.querySelector('.stage-preview')) {
+      opening = false
+    }
     arm()
   }
   function arm() {
     const at = now()
-    if (at > active_to) {
-      previous = at
-      raf(tick)
-    }
     active_to = at + 2500
+    if (pending) return
+    pending = true
+    previous = at
+    raf(tick)
   }
   function freeze(ms: number, kind: string) {
     if (!document.hidden && ms > limit.freeze_ms) {
@@ -67,16 +92,19 @@ export function guard_page(
     if (paired) direct.sample(at)
     if (previous >= 0) freeze(at - previous, 'frame gap')
     previous = at
-    if (at < active_to) raf(tick)
+    pending = at < active_to || down.size > 0
+    if (pending) raf(tick)
   }
-  for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'input']) {
-    addEventListener(event, interact, { capture: true, passive: true })
-  }
-  document.addEventListener('visibilitychange', () => { previous = -1 })
+  const inputs = ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'wheel', 'input']
+  for (const event of inputs) addEventListener(event, interact, { capture: true, passive: true })
+  document.addEventListener('visibilitychange', () => {
+    previous = -1
+    down.clear()
+  })
   if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
     new PerformanceObserver((list) => {
       for (const task of list.getEntries()) {
-        if (task.startTime <= active_to) freeze(task.duration, 'long task')
+        if (down.size || task.startTime <= active_to) freeze(task.duration, 'long task')
       }
     }).observe({ type: 'longtask' })
   }
@@ -91,19 +119,31 @@ export function guard_page(
   }).observe({ type: 'resource' })
 
   window.WebSocket = new Proxy(window.WebSocket, {
-    construct(target, args) {
-      const socket: WebSocket = Reflect.construct(target, args)
+    construct(target, args, derived) {
+      const socket: WebSocket = Reflect.construct(target, args, derived)
       if (new URL(socket.url).pathname === '/sync') {
         visit()
+        arm()
         const encoder = new TextEncoder()
         socket.addEventListener('message', ({ data }) => {
           if (!opening) return
-          received(typeof data === 'string' ? encoder.encode(data).length : data.size ?? data.byteLength)
+          const size = typeof data === 'string' ? encoder.encode(data).length : data.size ?? data.byteLength
+          received(size)
         })
       }
       return socket
     },
   })
+
+  for (const name of ['pushState', 'replaceState'] as const) {
+    const original = history[name]
+    history[name] = function (...args) {
+      original.apply(this, args)
+      visit()
+    }
+  }
+  addEventListener('popstate', visit)
+  addEventListener('pagehide', () => direct.sample(now()))
 
   if (typeof RTCPeerConnection === 'undefined') return
   const create = RTCPeerConnection.prototype.createDataChannel
@@ -145,13 +185,4 @@ export function guard_page(
       direct.finish(id, now())
     }
   }
-  for (const name of ['pushState', 'replaceState'] as const) {
-    const original = history[name]
-    history[name] = function (...args) {
-      original.apply(this, args)
-      visit()
-    }
-  }
-  addEventListener('popstate', visit)
-  addEventListener('pagehide', () => direct.sample(now()))
 }

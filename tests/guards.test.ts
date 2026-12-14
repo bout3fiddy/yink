@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { VirtualTime, microtasks_drain } from '../src/simulation/virtual_time'
 import { chat_reader } from '../src/client/chat_state'
-import { exception_check, limits, requests, type Check } from './guards'
+import { exception_check, held_questions, limits, requests, type Check } from './guards'
 
 const url = (path: string) => new URL(path, 'http://localhost')
 const polls = ['/api/follow?since=0', '/api/whiteboard/chat?session=default&wait=1',
@@ -26,6 +26,25 @@ test('two windows can hold four connections, a third poll in either starves the 
   for (const screen of windows) screen.finish(0, 8000)
   expect(windows[0]!.faults.size).toBe(0)
   expect([...windows[1]!.faults]).toEqual(['requests'])
+})
+
+test('held reads share a socket but keep individual lifetimes across reconnects', () => {
+  for (const leak of [true, false]) {
+    const screen = window_open()
+    const held = held_questions(screen)
+    const old = held_questions(screen)
+    old.sent(JSON.stringify({ ask: 2, path: polls[2] }), 0)
+    polls.forEach((path, i) => held.sent(JSON.stringify({ ask: i + 1, path }), 0))
+    screen.sample(1000)
+    screen.visit(url('/draw'), 1000)
+    old.close(1001)
+    held.heard('{"answer":3,"status":200}\nnot parsed', 1002)
+    held.sent('{"ping":true}', 1003)
+    held.heard('{"pong":true}', 1004)
+    if (!leak) held.sent('{"gone":2}', 1005)
+    held.close(8000)
+    expect([...screen.faults]).toEqual(leak ? ['lifetime'] : [])
+  }
 })
 
 test('the burst limit applies to both transports, down to one request', () => {
