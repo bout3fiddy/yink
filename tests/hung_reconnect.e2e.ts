@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
+import { held_watch } from './held_watch'
 import { board_linked, chat_open, ipad_portrait } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -207,10 +208,10 @@ test('a question the chat was waiting on when the page went out of sight is aske
       const pad = await profile.newPage()
       let loads = 0
       pad.on('load', () => loads++)
-      const asked = pad.waitForRequest((request) => request.url().includes('wait=1'))
+      const held = held_watch(pad, (path) => path.includes('wait=1'))
       await pad.goto(`${way.origin}/s/${session}/draw`)
       await chat_open(pad)
-      await asked
+      await expect.poll(() => held.length).toBeGreaterThan(0)
 
       await sight_set(pad, false)
       way.forget()

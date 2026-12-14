@@ -43,6 +43,8 @@ import {
 } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_write } from './page_generation'
+import { held_fetch } from './held_fetch'
+import { signal_within } from './signal_within'
 import { bytes_base64 } from './picture_attach'
 import {
   dead_text,
@@ -190,7 +192,8 @@ export class TalkTake implements TakeShown {
   readonly trouble = atom('talk trouble', '')
   private run: Run | null = null
   private opening: Gather | null = null
-  private readonly watching = new Set<string>()
+  // The takes read from the board as their words come, each with the way to give up its read.
+  private readonly watching = new Map<string, AbortController>()
   private timer = 0
 
   constructor(readonly session: string) {}
@@ -741,7 +744,7 @@ export class TalkTake implements TakeShown {
   sent = (ids: readonly string[]): void => this.forget(ids)
 
   private forget(ids: readonly string[]): void {
-    for (const id of ids) this.watching.delete(id)
+    for (const id of ids) this.unwatch(id)
 
     this.held.set(this.held.get().filter((held) => !ids.includes(held.id)))
     this.views.set(
@@ -758,19 +761,20 @@ export class TalkTake implements TakeShown {
   dispose(): void {
     this.stop()
     microphone_unprime()
-    this.watching.clear()
+    for (const id of [...this.watching.keys()]) this.unwatch(id)
   }
 
   // Reads a take from the board as its words come, for as long as this page shows it and
   // any phrase is still to be settled: the one being recorded, and each one held.
   private async watch(id: string): Promise<void> {
-    this.watching.add(id)
+    const gone = new AbortController()
+    this.watching.set(id, gone)
     let rev = -1
 
-    while (this.watching.has(id)) {
-      const view = await take_view(this.session, id, rev)
+    while (this.watching.get(id) === gone) {
+      const view = await take_view(this.session, id, rev, gone.signal)
 
-      if (!this.watching.has(id)) return
+      if (this.watching.get(id) !== gone) return
 
       if (view === null) {
         await rested(view_retry_ms)
@@ -783,6 +787,12 @@ export class TalkTake implements TakeShown {
 
       if (view.stopped && settled) return
     }
+  }
+
+  // No longer read: the read the board is holding is given up with it.
+  private unwatch(id: string): void {
+    this.watching.get(id)?.abort()
+    this.watching.delete(id)
   }
 }
 
@@ -824,13 +834,16 @@ export async function take_view(
   session: string,
   id: string,
   rev: number,
+  gone: AbortSignal | null = null,
 ): Promise<TakeView | null> {
   const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
+  const signal =
+    gone === null ? AbortSignal.timeout(view_timeout_ms) : signal_within(view_timeout_ms, gone)
 
   try {
-    const response = await fetch(`${whiteboard_path}take/view?${query}`, {
+    const response = await held_fetch(`${whiteboard_path}take/view?${query}`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(view_timeout_ms),
+      signal,
     })
     const view: unknown = response.ok ? await response.json() : null
     return take_view_valid(view, session) && view.id === id ? view : null

@@ -17,6 +17,7 @@ import {
   type FollowState,
 } from '../shared/follow_state'
 import { page_write } from './page_generation'
+import { held_fetch } from './held_fetch'
 import { on_return } from './reconnect_watch'
 import { signal_within } from './signal_within'
 
@@ -235,8 +236,10 @@ class FollowHub {
     const query = this.since === null ? '' : `?since=${this.since}`
     const timeout = this.since === null ? request_timeout_ms : poll_timeout_ms
     const signal = signal_within(timeout, gone)
+    // A held question goes with the page's others, on its one held connection.
+    const ask = this.since === null ? fetch : held_fetch
     try {
-      const response = await fetch(`${path_follow}${query}`, {
+      const response = await ask(`${path_follow}${query}`, {
         cache: 'no-store',
         signal,
       })

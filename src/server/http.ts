@@ -124,6 +124,8 @@ import { stream_path } from '../shared/request_stream'
 import { direct_paths, direct_route } from './http_direct'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
+import { HeldPeer } from './http_held'
+import { path_held } from '../shared/held'
 import {
   pairing_board,
   pairing_device,
@@ -216,9 +218,15 @@ type DrawingData = {
   device: string | null
   guest: GuestStamp | null
 }
-type SocketData = DrawingData | RequestListener
+type SocketData = DrawingData | RequestListener | HeldPeer
 type Socket = ServerSocket<SocketData>
 type Route = Response | Promise<Response> | undefined
+
+// A request as the server answers it: as it came, or as a page's held connection carried it.
+type Answer = (request: Request, server: Server<SocketData>) => Route
+
+const drawing = (data: SocketData): data is DrawingData =>
+  !(data instanceof RequestListener) && !(data instanceof HeldPeer)
 
 const static_files_count_max = 4096
 
@@ -235,15 +243,14 @@ export function device_sockets_close(): void {
   device_sockets.clear()
   for (const socket of open) socket.close(4001, 'This device was unpaired.')
   assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
-  const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
+  const devices_only = (socket: Socket) => drawing(socket.data)
   assert(open.every(devices_only), 'only pages of devices are closed')
 }
 
 // One device was forgotten: its own live connections are closed, and no one else's.
 export function device_sockets_close_one(id: string): void {
   assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
-  const own = (socket: Socket) =>
-    !(socket.data instanceof RequestListener) && socket.data.device === id
+  const own = (socket: Socket) => drawing(socket.data) && socket.data.device === id
   const open = [...device_sockets].filter(own)
   for (const socket of open) {
     device_sockets.delete(socket)
@@ -259,6 +266,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
   const page = native_page(options)
   const fronted = licensed_page(options, page)
   const work = options.work ?? new HttpWork()
+  const answer = answer_create(options, page, fronted, guard, work)
 
   return serve<SocketData>({
     port: options.port,
@@ -270,10 +278,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
     // and each route refuses one larger than its own limit, by its Content-Length, before
     // reading a byte of it (`body_read`, `image_put`).
     max_body_bytes: Math.max(image_size_bytes_max, video_bytes_max),
-    fetch: (sent, server) => {
-      const routed = () => request_route(sent, server, options, page, fronted(Date.now()))
-      return guard(() => work.run(routed), () => text(500, 'Internal error.'))
-    },
+    fetch: answer,
     websocket: {
       max_message_bytes: sync_message_size_bytes_max,
       open: (socket) =>
@@ -281,7 +286,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
           () => {
             if (work.closed) return socket.close(1001)
 
-            if (socket.data instanceof RequestListener) return socket.data.open(socket)
+            if (!drawing(socket.data)) return socket.data.open(socket)
 
             if (socket.data.device !== null) device_sockets.add(socket)
             if (socket.data.guest !== null) guest_socket_track(socket.data.guest.id, socket)
@@ -294,7 +299,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
           () => {
             if (work.closed) return
 
-            if (socket.data instanceof RequestListener) return socket.data.next(socket, message)
+            if (!drawing(socket.data)) return socket.data.next(socket, message)
 
             const message_text = typeof message === 'string' ? message : message.toString('utf8')
             const board = registry.board_open(socket.data.board)
@@ -305,7 +310,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
       close: (socket) =>
         guard(
           () => {
-            if (socket.data instanceof RequestListener) return socket.data.close()
+            if (!drawing(socket.data)) return socket.data.close()
 
             device_sockets.delete(socket)
             if (socket.data.guest !== null) guest_socket_untrack(socket.data.guest.id, socket)
@@ -316,6 +321,24 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
         ),
     },
   })
+}
+
+// Each request as the server answers it: as it came, or as a page's held connection carried it
+// (http_held.ts), through the one gate and the same routes.
+function answer_create(
+  options: ServerOptions,
+  page: string,
+  fronted: (now_ms: number) => string,
+  guard: ReturnType<typeof guard_create>,
+  work: HttpWork,
+): Answer {
+  assert(page.length > 0, 'the page is built')
+  assert(!work.closed, 'a server answers from its start')
+  const answer: Answer = (sent, server) => {
+    const routed = () => request_route(sent, server, options, page, fronted(Date.now()), answer)
+    return guard(() => work.run(routed), () => text(500, 'Internal error.'))
+  }
+  return answer
 }
 
 // The board is opened when its first page connects. A connection it has no room for is
@@ -450,6 +473,7 @@ const request_route = (
   options: ServerOptions,
   native_html: string,
   fronted_html: string,
+  answer: Answer,
 ): Route => {
   if (!URL.parse(sent.url)?.pathname.startsWith('/')) {
     return body_discard(sent).then(() => text(400, 'Bad request.'))
@@ -459,7 +483,7 @@ const request_route = (
   const request = relay === undefined ? sent : relay_request(sent, relay)
   const routed = body_oversized(request)
     ? body_refused(request)
-    : route(request, server, options, native_html, fronted_html)
+    : route(request, server, options, native_html, fronted_html, answer)
 
   if (routed === undefined) return routed
 
@@ -489,6 +513,7 @@ function route(
   options: ServerOptions,
   native_html: string,
   fronted_html: string,
+  answer: Answer,
 ): Route {
   const url = new URL(request.url)
   const pathname = url.pathname
@@ -501,6 +526,8 @@ function route(
 
   const cookie = access
   if (stale_generation(request, url, options.registry.generation)) return generation_moved(request)
+
+  if (pathname === path_held) return held_upgrade(request, server, answer, options.on_fatal)
 
   if (pathname === path_latest) return latest_route(request, options.registry)
 
@@ -969,6 +996,47 @@ function loopback_request(
   const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address)
   assert(!local || address.length > 0, 'loopback is a real address')
   return local
+}
+
+// A page's one connection for its held questions (http_held.ts), let in as a page's live
+// connection is (`route_access`). Each question it carries is let in or not as a request of its
+// own, from the address the connection came from.
+function held_upgrade(
+  request: Request,
+  server: Server<SocketData>,
+  answer: Answer,
+  fatal: (error: AssertionError) => void,
+): Route {
+  assert(new URL(request.url).pathname === path_held, 'only a held connection comes here')
+
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+    return text(400, 'Expected a WebSocket connection.')
+  }
+
+  const by = server_held(server, server.requestIP(request)?.address || null)
+  const asked = async (question: Request) => {
+    const answered = await answer(question, by)
+    assert(answered !== undefined, 'a held question is answered, never upgraded')
+    return answered
+  }
+  const peer = new HeldPeer(request, asked, fatal)
+  assert(peer.asked === 0, 'a connection starts with no question')
+  return server.upgrade(request, { data: peer }) ? undefined : text(400, 'Expected WebSocket.')
+}
+
+// The server as a question on a held connection meets it: from the address the connection came
+// from, and never made a live connection itself.
+function server_held(server: Server<SocketData>, address: string | null): Server<SocketData> {
+  assert(address === null || address.length > 0, 'an address is named, or not known')
+  const port = server.port
+  assert(Number.isInteger(port), 'the server listens on a port')
+  return {
+    port,
+    hostname: server.hostname,
+    upgrade: () => false,
+    requestIP: () => (address === null ? null : { address }),
+    stop: (close_active) => server.stop(close_active),
+  }
 }
 
 // Runs a route on the named board, opened if need be, or says why it cannot be served.

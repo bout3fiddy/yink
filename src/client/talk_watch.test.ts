@@ -35,8 +35,7 @@ test('a watched take shows its phrases said, and the shapes of the one being sai
 })
 
 // A board switch must free the old HTTP connection without interrupting the new board.
-// Known failure in the quick-switch benchmark. Remove .failing when the fetch is cancelled.
-test.failing('stopping a recording watch cancels only its own pending request', () => {
+test('stopping a recording watch cancels only its own pending request', () => {
   const fetch_before = globalThis.fetch
   const signals: (AbortSignal | null | undefined)[] = []
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {

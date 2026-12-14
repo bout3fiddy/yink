@@ -19,6 +19,7 @@ import { board_sessions_poll_interval_ms } from '../shared/constants'
 import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
 import { reads_stored } from './chat_state'
+import { signal_within } from './signal_within'
 
 export const carry_on_max = 3
 const request_timeout_ms = 5000
@@ -33,9 +34,10 @@ export function use_latest(): HomeNews | null {
     let stopped = false
     let timer = 0
     let shown = ''
+    const gone = new AbortController()
 
     const poll = async (): Promise<void> => {
-      const text = window.document.hidden && shown !== '' ? null : await latest_get()
+      const text = window.document.hidden && shown !== '' ? null : await latest_get(gone.signal)
 
       if (!stopped && text !== null && text !== shown) {
         const read = latest_parse(text)
@@ -49,17 +51,19 @@ export function use_latest(): HomeNews | null {
       if (!stopped) timer = window.setTimeout(() => void poll(), board_sessions_poll_interval_ms)
     }
     void poll()
+    // Home left gives up its question with it.
     return () => {
       stopped = true
       window.clearTimeout(timer)
+      gone.abort()
     }
   }, [])
   return latest
 }
 
-async function latest_get(): Promise<string | null> {
+async function latest_get(gone: AbortSignal): Promise<string | null> {
   try {
-    const signal = AbortSignal.timeout(request_timeout_ms)
+    const signal = signal_within(request_timeout_ms, gone)
     const response = await fetch(path_latest, { cache: 'no-store', signal })
     return response.ok ? await response.text() : null
   } catch {

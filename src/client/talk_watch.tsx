@@ -10,6 +10,8 @@ import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { take_now_valid, type TakeNow, type TakeView } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
+import { held_fetch } from './held_fetch'
+import { signal_within } from './signal_within'
 import { TalkMarks, TalkStrip } from './talk_board'
 import type { Said, TakeShown, TalkPhase } from './talk_take'
 import { TalkThreads } from './talk_threads'
@@ -51,23 +53,25 @@ export class TakeWatch implements TakeShown {
 
   view_now = (): TakeView | null => this.view.get()
 
-  // Reads the board's take being recorded until the returned stop is called.
+  // Reads the board's take being recorded until the returned stop is called. Stopping gives up
+  // the question the board is holding too: a board left quickly kept one held for each visit,
+  // and they took the browser's connections from every other request.
   start(): () => void {
-    const run = { on: true }
-    void this.watch(run)
+    const run = new AbortController()
+    void this.watch(run.signal)
     return () => {
-      run.on = false
+      run.abort()
       this.view.set(null)
     }
   }
 
-  private async watch(run: { on: boolean }): Promise<void> {
+  private async watch(run: AbortSignal): Promise<void> {
     let rev = -1
 
-    while (run.on) {
-      const now = await take_now(this.session, rev)
+    while (!run.aborted) {
+      const now = await take_now(this.session, rev, run)
 
-      if (!run.on) return
+      if (run.aborted) return
 
       if (now === null) {
         await new Promise((resolve) => window.setTimeout(resolve, retry_ms))
@@ -81,14 +85,14 @@ export class TakeWatch implements TakeShown {
 }
 
 // The board's take being recorded, held by the board until it differs from `rev`. Null when the
-// board cannot be asked.
-async function take_now(session: string, rev: number): Promise<TakeNow | null> {
+// board cannot be asked, or the watch has stopped.
+async function take_now(session: string, rev: number, run: AbortSignal): Promise<TakeNow | null> {
   const query = `${board_query(session)}&rev=${rev}&wait=1`
 
   try {
-    const response = await fetch(`${whiteboard_path}take/now?${query}`, {
+    const response = await held_fetch(`${whiteboard_path}take/now?${query}`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(now_timeout_ms),
+      signal: signal_within(now_timeout_ms, run),
     })
     const now: unknown = response.ok ? await response.json() : null
     return take_now_valid(now, session) ? now : null

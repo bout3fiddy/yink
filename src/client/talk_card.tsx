@@ -25,6 +25,7 @@ import { whiteboard_path } from '../shared/whiteboard'
 import { lane_addressed } from './chat_lanes'
 import type { ChatProps } from './chat_pane'
 
+import { held_fetch } from './held_fetch'
 import { signal_within } from './signal_within'
 import { TalkBoard, VoiceBars } from './talk_board'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
@@ -358,7 +359,7 @@ function use_take_view(session: string | null, id: string): TakeView | false | n
       for (let tries = 0; tries < view_tries_max && !stop.signal.aborted; tries += 1) {
         const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
         const signal = signal_within(view_timeout_ms, stop.signal)
-        const response = await fetch(`${whiteboard_path}take/view?${query}`, { signal })
+        const response = await held_fetch(`${whiteboard_path}take/view?${query}`, { signal })
         const body: unknown = response.ok ? await response.json() : null
 
         if (!take_view_valid(body, session) || body.id !== id) return view_set(false)
