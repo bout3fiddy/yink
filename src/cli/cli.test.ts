@@ -60,47 +60,63 @@ afterEach(async () => {
   }
 })
 
-test('help describes native operations; retired commands and unsupported flags fail', async () => {
-  const dir = directory_create()
-  const top = (await cli(dir, '--help')).stdout
+const retired = [
+  'whiteboard-publish',
+  'whiteboard-preview',
+  'whiteboard-snapshot',
+  'cleanup-restore',
+  'cleanup-snapshot',
+  'cleanup-compose',
+  'cleanup-publish',
+]
+
+test('help describes native operations and omits retired commands', async () => {
+  const top = (await cli(directory_create(), '--help')).stdout
   expect(top).toContain('Usage: yink <command>')
   expect(top).toContain('yink fetch --json')
-  const install = (await cli(dir, 'install', '--help')).stdout
+  expect(top).toContain('next_action')
+  for (const name of retired) expect(top).not.toContain(name)
+})
+
+test('install help describes configuring agents', async () => {
+  const install = (await cli(directory_create(), 'install', '--help')).stdout
   expect(install).toContain('YINK_VOICE_KEY')
   expect(install).toContain('~/.config/tldraw-sync/agents.toml')
   expect(install).toContain('under yink.app')
-  expect((await cli(dir, 'update', '--help')).stdout).toContain('https://yink.app/install')
-  expect(top).toContain('next_action')
-  expect((await cli(dir, 'help', 'start')).stdout).toContain('--port <n>')
-  expect((await cli(dir, 'whiteboard-edit', '--help')).stdout).toContain('base_hash')
-  expect((await cli(dir, 'whiteboard-link', '--help')).stdout).toContain(`--protocol ${protocol}`)
+})
 
-  for (const name of [
-    'whiteboard-publish',
-    'whiteboard-preview',
-    'whiteboard-snapshot',
-    'cleanup-restore',
-    'cleanup-snapshot',
-    'cleanup-compose',
-    'cleanup-publish',
-  ]) {
-    expect(top).not.toContain(name)
-    const rejected = await cli(dir, name, '--json')
+for (const [command, detail] of [
+  ['update', 'https://yink.app/install'],
+  ['start', '--port <n>'],
+  ['whiteboard-edit', 'base_hash'],
+  ['whiteboard-link', `--protocol ${protocol}`],
+] as const) {
+  test(`help for ${command}`, async () => {
+    const args = command === 'start' ? ['help', command] : [command, '--help']
+    expect((await cli(directory_create(), ...args)).stdout).toContain(detail)
+  })
+}
+
+for (const name of retired) {
+  test(`retired command ${name} fails`, async () => {
+    const rejected = await cli(directory_create(), name, '--json')
     expect(rejected.exit_code).toBe(1)
     expect(rejected.json).toMatchObject({
       code: 'usage_error',
       next_action: { action: 'fix_usage' },
     })
-  }
+  })
+}
 
-  for (const args of [
-    ['start', '--port', 'abc'],
-    ['fetch', '--colour'],
-    ['fetch', '--session', '../x'],
-  ]) {
-    expect((await cli(dir, ...args, '--json')).json.code).toBe('usage_error')
-  }
-})
+for (const args of [
+  ['start', '--port', 'abc'],
+  ['fetch', '--colour'],
+  ['fetch', '--session', '../x'],
+]) {
+  test(`unsupported arguments fail for ${args.join(' ')}`, async () => {
+    expect((await cli(directory_create(), ...args, '--json')).json.code).toBe('usage_error')
+  })
+}
 
 async function daemon() {
   const dir = directory_create()
