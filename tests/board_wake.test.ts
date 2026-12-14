@@ -788,3 +788,45 @@ for (const unsafe of [
     expect(calls).toBe(0)
   })
 }
+
+for (const timing of ['late reply', 'lost reply', 'restart']) {
+  test(`Stop releases a wake attempt without answering or blocking the next request, ${timing}`, async () => {
+    await linked()
+    expect((await control('enable')).status).toBe(200)
+    const held = Promise.withResolvers<() => void>()
+    await serve_peer((socket, { session, id }) => {
+      const line = JSON.stringify({ version: 1, session, id, reply: 'answer' }) + '\n'
+      if (calls === 1) held.resolve(() => socket.end(timing === 'lost reply' ? 'broken\n' : line))
+      else socket.end(line)
+    })
+    const id = await send('first')
+    child!.proc.send('step')
+    const release = await held.promise
+    if (timing === 'lost reply') {
+      release()
+      expect(await child!.next()).toEqual({ timers: 0 })
+      expect((await control('status')).body.last_error).toBe('uncertain:output')
+    }
+    const next = await send('second', request_id.replace(/1$/, '2'))
+    expect((await api(route('event/stop'), { id }, fence)).status).toBe(200)
+    if (timing === 'restart') {
+      await stop(true)
+      release()
+      await start()
+    } else if (timing === 'late reply') {
+      release()
+      await child!.next()
+    }
+    await step()
+    expect(calls).toBe(2)
+    const chat = (await api(route('chat'))).body
+    expect(chat.answers_count).toBe(1)
+    expect(chat.items).toMatchObject([
+      { id, state: 'failed', stopped: true, reply: 'Stopped.', answer_seq: null },
+      { id: next, state: 'updated', reply: 'answer' },
+    ])
+    const status = (await control('status')).body
+    expect(status.last_error).toBeNull()
+    expect(status.last_success_ms).toBe(chat.items[1].answered_at_ms)
+  }, 10000)
+}

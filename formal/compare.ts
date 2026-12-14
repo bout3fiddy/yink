@@ -1,6 +1,7 @@
 // Manual conformance check for Requests.tla. Enumerate successors from the real
 // journal by replaying a shortest path on fresh disks. Compare both directions.
-// Actions with the same visible effect collapse to one edge, including retries.
+// A disabled operation may refuse or stutter. A change must match its named
+// transition, even if a different operation would reach the same endpoint.
 import { strict as assert } from 'node:assert'
 import { BoardEvents, type HandoffCut } from '../src/server/board_events'
 import { envelope_encode } from '../src/server/storage'
@@ -39,11 +40,11 @@ function graph_read(dot: string): Graph {
     graph.set(key, new Set())
   }
   assert(graph.size > 1, 'no TLC graph')
-  for (const edge of dot.matchAll(/^(-?\d+) -> (-?\d+)/gm)) {
+  for (const edge of dot.matchAll(/^(-?\d+) -> (-?\d+) \[label="(\w+)"/gm)) {
     const from = keys.get(edge[1]!)
     const to = keys.get(edge[2]!)
     assert(from && to, 'unnamed endpoint')
-    graph.get(from)!.add(to)
+    graph.get(from)!.add(edge[3]!.toLowerCase() + ' ' + to)
   }
   return graph
 }
@@ -155,12 +156,14 @@ for (const [from, path] of paths) {
   for (const step of Object.keys(replay(path).actions())) {
     const next = [...path, step]
     const to = replay(next).key()
-    assert(expected.has(to), next.join(' ') + ' reached unexpected ' + to)
-    found.add(to)
+    const edge = step + ' ' + to
+    if (from === to && !expected.has(edge)) continue
+    assert(expected.has(edge), next.join(' ') + ' reached unexpected ' + to)
+    found.add(edge)
     if (!paths.has(to)) paths.set(to, next)
   }
   assert.deepEqual(found, expected, 'successors after ' + path.join(' '))
   edges += found.size
 }
 assert.equal(paths.size, graph.size, 'TLC states unreachable by the adapter')
-console.log('BoardEvents matched', paths.size, 'states and', edges, 'distinct edges')
+console.log('BoardEvents matched', paths.size, 'states and', edges, 'labeled transitions')

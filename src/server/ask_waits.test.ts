@@ -65,3 +65,18 @@ test('a longer ring and one across boards are found too', () => {
   // The same member id on another board is another agent.
   expect(ask_waits_on_asker(at(two, b), at(two, a), across)).toBe(false)
 })
+
+test('independent asks can form a wait chain longer than the forwarding limit', () => {
+  // All five agents are already working for the person. Each question starts a fresh
+  // chain before the next listener polls it, so each request has just one hop.
+  const d = member('d')
+  const e = member('e')
+  const waiting = holding([
+    [at(one, b), [from(a, b)]],
+    [at(two, c), [from(b, c, one)]],
+    [at(one, d), [from(c, d, two)]],
+    [at(two, e), [from(d, e, one)]],
+  ])
+  expect(ask_waits_on_asker(at(two, e), at(one, a), waiting)).toBe(true)
+  expect(ask_waits_on_asker(at(two, e), at(two, a), waiting)).toBe(false)
+})

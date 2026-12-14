@@ -373,6 +373,9 @@ function post_person_action(
     if (board === null || typeof input.muted !== 'boolean') {
       return json_error(400, 'invalid_mute', 'Name a board id and muted boolean.')
     }
+    if (registry.find(board) === null) {
+      return json_error(404, 'unknown_session', 'No board has that session id.')
+    }
     const { state, changed } = registry.todos.mute_board(board, input.muted, now_ms)
     return json_no_store({ version: state.version, changed, state })
   }

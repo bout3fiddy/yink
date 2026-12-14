@@ -5,9 +5,11 @@ import {
 } from '../src/client/native_history_flow'
 import { Guests, type KnockStarted } from '../src/server/guests'
 import { guest_ttl_ms, invite_ttl_ms } from '../src/shared/multiplayer'
-import { TodoStore } from '../src/server/todo_store'
+import { BoardRegistry } from '../src/server/board_registry'
+import { todos_route } from '../src/server/http_todos'
+import { registry_environment_simulated } from '../src/simulation/simulated_registry'
+import { VirtualTime } from '../src/simulation/virtual_time'
 import { todo_skip_mute_ms } from '../src/shared/todos'
-import { SimulatedDisk } from '../src/simulation/simulated_disk'
 import { compare, type Machine } from './edges'
 
 const board = 'default'
@@ -134,7 +136,8 @@ function admission(): Machine {
 }
 
 function tasks(): Machine {
-  const store = new TodoStore(new SimulatedDisk())
+  const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
+  const store = registry.todos
   let now = 1
   let count = 0
   const item = () => store.read(now).items.find((entry) => entry.board === board)!
@@ -144,11 +147,13 @@ function tasks(): Machine {
     assert(result.ok && !result.deduped)
   }
   return {
+    close: () => registry.destroy(),
     read() {
+      const live = !!registry.find(board)
       const state = store.read(now)
       const status = (id: string) => state.items.find((one) => one.board === id)?.status ?? 'none'
       const skipped = Object.keys(state.skipped_keys).length > 0
-      return { a: status(board), b: status(other), muted: state.muted_boards.includes(board), skipped }
+      return { live, a: status(board), b: status(other), muted: state.muted_boards.includes(board), skipped }
     },
     actions: {
       SuggestA: () => suggest(board),
@@ -158,7 +163,14 @@ function tasks(): Machine {
       Done: () => assert(store.update({ id: item().id, status: 'done' }, now).ok),
       Reopen: () => assert(store.update({ id: item().id, status: 'open' }, now).ok),
       Mute: () => store.mute_board(board, !store.read(now).muted_boards.includes(board), now),
-      DeleteBoard: () => store.prune_board(board),
+      DeleteBoard: () => assert.equal(registry.remove(board), 'removed'),
+      async Late() {
+        const url = new URL('http://localhost/api/todos')
+        const body = JSON.stringify({ action: 'mute_board', board, muted: true })
+        const headers = { 'content-type': 'application/json', 'content-length': String(body.length) }
+        const request = new Request(url, { method: 'POST', headers, body })
+        assert.equal((await todos_route(request, url, { registry })).status, 404)
+      },
       Expire() { now += todo_skip_mute_ms + 1 },
     },
   }

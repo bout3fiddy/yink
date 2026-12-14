@@ -1,7 +1,7 @@
 ----------------------------- MODULE Follow -----------------------------
 EXTENDS Naturals, FiniteSets
 \* Two writers, one paused replica. A blank entry is a clear tombstone.
-CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead
+CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead, DropNewest, StaleWrite
 VARIABLES version, drafts, seen, mark, board, page
 vars == <<version, drafts, seen, mark, board, page>>
 Blank == [seq |-> 0, text |-> FALSE]
@@ -16,9 +16,12 @@ Trim(d) ==
          IN [d EXCEPT ![oldest] = Blank]
 Type(k) ==
     /\ version < Writes /\ version' = version+1
-    /\ LET seq == IF ReuseSeq THEN drafts[k].seq+1 ELSE version'
+    /\ LET seq == CASE ReuseSeq -> drafts[k].seq+1
+                       [] StaleWrite /\ drafts[k].seq > 0 -> drafts[k].seq
+                       [] OTHER -> version'
            item == [seq |-> seq, text |-> ~drafts[k].text]
-       IN drafts' = Trim([drafts EXCEPT ![k] = item])
+       IN drafts' = IF DropNewest /\ Cardinality(Live(drafts)) = Limit /\ k \notin Live(drafts)
+                    THEN drafts ELSE Trim([drafts EXCEPT ![k] = item])
     /\ UNCHANGED <<seen, mark, board, page>>
 Sync == /\ seen' = [k \in Keys |-> IF drafts[k].seq > seen[k] THEN drafts[k].seq ELSE seen[k]]
         /\ UNCHANGED <<drafts, version, mark, board, page>>
@@ -32,6 +35,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Sync)
 Scoped == page = 0 \/ page = board
 Bounded == Cardinality(Live(drafts)) <= Limit
 Monotone == [][mark' >= mark]_vars
+Inserted == [][\A k \in Keys : Type(k) => drafts[k].text \/ drafts'[k].text]_vars
 Visible == [][\A k \in Keys : (drafts'[k] # drafts[k] /\ drafts'[k].text)
                                   => drafts'[k].seq > seen[k]]_vars
 CaughtUp == <>([](\A k \in Live(drafts) : seen[k] = drafts[k].seq))

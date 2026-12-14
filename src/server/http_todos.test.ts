@@ -176,3 +176,31 @@ test('persists keep, skip, and personal add and wakes long-pollers', async () =>
   expect(persisted.items.map((one) => one.status)).toEqual(['open', 'open'])
   reopened.destroy()
 })
+
+test('a late mute cannot restore settings for a board removed on another device', async () => {
+  const { origin, env } = await setup(true)
+  const created = registry!.create('Temporary')
+  if (created.kind !== 'created') throw Error(created.kind)
+  const board = created.session.id
+  const mute = { action: 'mute_board', board, muted: true }
+  expect((await post(origin, mute)).status).toBe(200)
+  expect(registry!.remove(board)).toBe('removed')
+  const late = await post(origin, mute)
+  expect(late.status).toBe(404)
+  expect(await late.json()).toMatchObject({ code: 'unknown_session' })
+  const after = BoardRegistry.open(env)
+  expect(after.todos.read(Date.now()).muted_boards).toEqual([])
+  after.destroy()
+})
+
+test('a failed task save reports failure and a retry creates one item', async () => {
+  const { origin, env } = await setup(true)
+  const action = { action: 'add', title: 'Review notes' }
+  env.disk.write_fault_armed = true
+  const refused = await post(origin, action)
+  expect(refused.status).toBe(503)
+  expect(await refused.json()).toMatchObject({ code: 'storage_failure' })
+  expect(registry!.todos.read(Date.now()).items).toHaveLength(0)
+  expect((await post(origin, action)).status).toBe(200)
+  expect(registry!.todos.read(Date.now()).items).toHaveLength(1)
+})

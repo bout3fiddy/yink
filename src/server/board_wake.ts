@@ -261,7 +261,9 @@ export class BoardWake {
     assert(!this.closed, 'shutdown cannot schedule a new dispatch')
     const retry = last_error === 'not_started:unavailable'
 
-    if (last_error && !retry) return
+    // A stopped attempt can release the lane on a journal change or restart.
+    // The timer only inspects an uncertain attempt. It cannot dispatch it again.
+    if (last_error && !retry && !slot.saved.attempt) return
 
     const delay_ms = retry ? 1000 * 2 ** (tries - 1) : 0
     slot.timer = this.env.time.timeout_set(() => {
@@ -323,24 +325,9 @@ export class BoardWake {
     assert(event.state === 'queued', 'only an unacknowledged request can start a turn')
     assert(slot.saved.attempt === null, 'an uncertain delivery is never repeated')
     const { receiver, session } = slot.saved
-    const result = await receiver_send(receiver, session, event.id, slot.cancel.signal, () => {
-      const active = this.room(slot)
-
-      if (!active) return null
-
-      const next = active.events.eligible(member)[0]
-
-      if (!next?.unpolled || next.id !== event.id) return null
-
-      const claim = this.env.registry.members(session).find((m) => m.id === member)
-      assert(claim !== undefined, 'an active registration still has a member')
-
-      // Persist the wake intent before claiming. Until both writes succeed, send no bytes.
-      this.save(slot, { ...slot.saved, attempt: event.id, last_error: null })
-      const exposed = active.events.stream_next(unseen, claim)
-      assert(exposed?.id === event.id, 'only the oldest event can be dispatched')
-      return wake_frame(session, exposed)
-    })
+    const result = await receiver_send(receiver, session, event.id, slot.cancel.signal, () =>
+      this.prepare(slot, event.id),
+    )
     const current = this.room(slot)
 
     if (!current) return
@@ -355,6 +342,13 @@ export class BoardWake {
       slot.saved.attempt === (result.kind === 'not_started' ? null : event.id),
       'every possible delivery has a durable attempt fence',
     )
+
+    // Stop can win while the receiver is writing. The reply then belongs
+    // to an ended request, even if the bounded journal has since retired it.
+    if (slot.saved.attempt && this.ended(slot, current)) {
+      slot.working = false
+      return this.schedule(slot)
+    }
 
     if (result.kind === 'completed') {
       const receipt = current.event_ack(event.id, 'received', undefined, member)
@@ -374,7 +368,46 @@ export class BoardWake {
 
     // Yield between committed events. While send awaited, further Sends coalesced in the journal.
     slot.working = false
-    this.schedule(slot)
+    if (result.kind !== 'uncertain') this.schedule(slot)
+  }
+
+  private prepare(slot: Slot, id: string) {
+    const { session, member = 'initial' } = slot.saved
+    const active = this.room(slot)
+
+    if (!active) return null
+
+    assert(slot.working && !slot.saved.attempt, 'only a new dispatch can prepare delivery')
+    const next = active.events.eligible(member)[0]
+
+    if (!next?.unpolled || next.id !== id) return null
+
+    const claim = this.env.registry.members(session).find((m) => m.id === member)
+    assert(claim !== undefined, 'an active registration still has a member')
+
+    // Persist the wake intent before claiming. Until both writes succeed, send no bytes.
+    this.save(slot, { ...slot.saved, attempt: id, last_error: null })
+    const exposed = active.events.stream_next(unseen, claim)
+    assert(exposed?.id === id, 'only the oldest event can be dispatched')
+    return wake_frame(session, exposed)
+  }
+
+  private ended(slot: Slot, board: Board): boolean {
+    assert(slot.saved.attempt !== null, 'only a fenced attempt can end')
+    const event = board.events.chat().events.find((item) => item.id === slot.saved.attempt)
+
+    if (!event || event.state === 'failed') {
+      this.save(slot, { ...slot.saved, attempt: null, tries: 0, last_error: null })
+      return true
+    }
+
+    if (event.state !== 'updated') return false
+
+    assert(!event.stopped && !event.interrupted, 'a cancelled dispatch earns no success')
+
+    assert(event.answered_at_ms !== undefined, 'a completed daemon ACK records its time')
+    this.succeeded(slot, event.answered_at_ms!)
+    return true
   }
 
   private recover_attempt(slot: Slot, board: Board) {
@@ -388,14 +421,12 @@ export class BoardWake {
       return true
     }
 
-    if (event?.state !== 'updated') {
-      this.save(slot, { ...slot.saved, last_error: 'uncertain:restart' })
-      return false
-    }
+    if (this.ended(slot, board)) return true
 
-    assert(event.answered_at_ms !== undefined, 'a completed daemon ACK records its time')
-    this.succeeded(slot, event.answered_at_ms!)
-    return true
+    if (slot.saved.last_error === null) {
+      this.save(slot, { ...slot.saved, last_error: 'uncertain:restart' })
+    }
+    return false
   }
 
   private succeeded(slot: Slot, last_success_ms: number) {

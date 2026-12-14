@@ -17,7 +17,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing)
+      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -66,11 +66,14 @@ mutate Revisions IgnoreRoom Settled
 
 check WorkspaceStore WorkspaceStore pass
 mutate WorkspaceStore PublishFirst Durable
+mutate WorkspaceStore DropUserWork UserWork
 mutate WorkspaceStore SkipCold Clean
 mutate WorkspaceStore ForgetPending Clean
 
 check Follow Follow pass
-mutate Follow ReuseSeq Visible
+mutate Follow ReuseSeq Inserted
+mutate Follow StaleWrite Visible
+mutate Follow DropNewest Inserted
 mutate Follow CarryPage Scoped
 mutate Follow LowerRead Monotone
 
@@ -78,6 +81,7 @@ check Tasks Tasks pass
 mutate Tasks CrossBoard Independent
 mutate Tasks DropKept Preserved
 mutate Tasks BypassMute Silence
+mutate Tasks AcceptLate Retired
 
 check History History pass
 mutate History EarlyDrain Both
@@ -124,6 +128,69 @@ done
 bun "$source_dir/clients.ts"
 bun "$source_dir/communication.ts"
 bun "$source_dir/host.ts"
+
+check Agents Agents pass
+mutate Agents ShortWalk NoRing
+mutate Agents LoseQueue NoRing
+
+check Canvas Canvas pass
+mutate Canvas IgnoreHash UnchangedTarget
+mutate Canvas SkipHead Latest
+mutate Canvas ReuseRoot NoOldWrites
+mutate Canvas PartialEdit Whole
+
+check Media Media pass
+mutate Media SweepNamed Available
+mutate Media DropShared Available
+mutate Media ExposePart Available
+
+check Scripts Scripts pass
+mutate Scripts TrustShape Consent
+mutate Scripts IgnoreLock Locked
+mutate Scripts HalfBatch Atomic
+mutate Scripts EditStage ReadOnly
+
+check Roads Roads pass
+mutate Roads RetryPost NoAutoPost
+mutate Roads BypassBlock Blocked
+mutate Roads RetryFallback RetryLine
+mutate Roads AcceptData OnlyDirect
+
+check Wake Wake pass
+mutate Wake ClearOnCrash AtMostOnce
+mutate Wake SendFirst Fenced
+mutate Wake CountEarly Evidence
+mutate Wake LateReply Final
+
+check Packs Packs pass
+mutate Packs TellDisabled Gate
+mutate Packs SkipUpdate Replace
+mutate Packs NeverWithdraw Gate
+
+bun "$source_dir/agents.ts"
+bun "$source_dir/extensions.ts"
+
+check Opening Opening pass
+mutate Opening EarlyWhole Complete
+mutate Opening ResumePartial Reconnect
+mutate Opening SkipFlush Ordered
+
+check Pages Pages pass
+mutate Pages EmptyPad HasPage
+mutate Pages ShareCursor Independent
+mutate Pages TrustGone Active
+
+check Contacts Contacts pass
+mutate Contacts InkOnPinch NoGhostInk
+mutate Contacts Sticky Released
+mutate Contacts ForgetPen PenWins
+
+check Release Release pass
+mutate Release StaleTag ExactCommit
+mutate Release EarlyPublish Built
+mutate Release IgnoreFailure Installed
+
+bun "$source_dir/boards.ts"
 
 if [ "${DEEP:-0}" = 1 ]; then
   for config in Claims Members; do

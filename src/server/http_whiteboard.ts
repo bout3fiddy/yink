@@ -691,6 +691,7 @@ async function stop_route(
   if (result === 'ended') return json_error(409, 'already_ended', 'That request has ended.')
 
   assert(result.state === 'failed' && result.stopped === true, 'a stopped request has ended')
+  registry.requests_ready(session)
   return json_no_store({ status: 'success', code: 'stopped', id: result.id })
 }
 

@@ -2,7 +2,7 @@
 // from a shortest history. Require every variable and every action to match.
 import { strict as assert } from 'node:assert'
 
-type State = Record<string, boolean | string | number>
+type State = Record<string, boolean | string | number | number[]>
 export type Machine = {
   close?(): void
   read(): State
@@ -15,6 +15,10 @@ function decode(label: string): State {
     const match = line.match(/^\/\\ (\w+) = (.*)$/)
     assert(match, 'unexpected TLC variable ' + line)
     const value = match[2]!
+    if (/^\{[\d, ]*\}$/.test(value)) {
+      values[match[1]!] = JSON.parse('[' + value.slice(1, -1) + ']')
+      continue
+    }
     values[match[1]!] = value === 'TRUE' ? true : value === 'FALSE' ? false : JSON.parse(value)
   }
   return values
@@ -38,7 +42,7 @@ export async function compare(name: string, start: () => Machine) {
   let edges = 0
   for (const line of dot.split('\n')) {
     if (!line.includes(' -> ')) continue
-    const edge = line.match(/^(-?\d+) -> (-?\d+) \[label="(\w+)"/)
+    const edge = line.match(/^(-?\d+) -> (-?\d+) \[label="(\w+(?:\(\d+\))?)"/)
     assert(edge, 'unrecognized edge ' + line)
     outgoing.get(edge[1]!)!.push({ action: edge[3]!, to: edge[2]! })
     edges++
@@ -47,9 +51,9 @@ export async function compare(name: string, start: () => Machine) {
   for (const [from, path] of paths) {
     for (const { action, to } of outgoing.get(from)!) {
       const run = start()
-      for (const step of path) run.actions[step]!()
+      for (const step of path) await run.actions[step]!()
       assert.deepEqual(run.read(), states.get(from), name + ' before ' + path.join(' '))
-      run.actions[action]!()
+      await run.actions[action]!()
       const next = [...path, action]
       assert.deepEqual(run.read(), states.get(to), name + ' after ' + next.join(' '))
       if (!paths.has(to)) paths.set(to, next)

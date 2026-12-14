@@ -24,25 +24,25 @@ Init == /\ disk = Fresh /\ view = Fresh /\ change = "none"
 Write(r) == /\ disk' = r /\ view' = r /\ UNCHANGED <<change, checked>>
             /\ answers' = IF Answered(r) THEN answers + 1 ELSE answers
 
-Expose == /\ view.phase = "fresh" /\ Write([view EXCEPT !.phase = "exposed"])
-Receive == /\ view.phase = "exposed" /\ Write([view EXCEPT !.phase = "received"])
-Work == /\ Active(view)
-        /\ \E d \in BOOLEAN :
-              /\ (view.draft => d)
-              /\ Write([view EXCEPT !.phase = "working", !.draft = d])
-Ask == /\ Active(view) /\ Write([view EXCEPT !.question = "pending"])
-Choose == /\ view.question = "pending" /\ Write([view EXCEPT !.question = "chosen"])
-Answer == /\ Active(view)
-          /\ \E why \in {"updated", "failed"} : Write(Finish(view, why))
-Stop == /\ ~Ended(view) /\ Write(Finish(view, "stopped"))
+Serving == change = "none"
+Expose == /\ Serving /\ view.phase = "fresh" /\ Write([view EXCEPT !.phase = "exposed"])
+Receive == /\ Serving /\ view.phase = "exposed" /\ Write([view EXCEPT !.phase = "received"])
+Work == /\ Serving /\ Active(view) /\ Write([view EXCEPT !.phase = "working"])
+Draft == /\ Serving /\ Active(view)
+         /\ Write([view EXCEPT !.phase = "working", !.draft = TRUE])
+Ask == /\ Serving /\ Active(view) /\ Write([view EXCEPT !.question = "pending"])
+Choose == /\ Serving /\ view.question = "pending" /\ Write([view EXCEPT !.question = "chosen"])
+Answer == /\ Serving /\ Active(view) /\ Write(Finish(view, "updated"))
+Fail == /\ Serving /\ Active(view) /\ Write(Finish(view, "failed"))
+Stop == /\ Serving /\ ~Ended(view) /\ Write(Finish(view, "stopped"))
 \* An upgrade may find a retired kind at any of the open phases.
-Retire == /\ ~Ended(view) /\ Write(Finish(view, "retired"))
+Retire == /\ Serving /\ ~Ended(view) /\ Write(Finish(view, "retired"))
 
 \* The registry commits first. During recovery no request operations are served.
-Commit == /\ Held(view) /\ change' \in {"handoff", "remove"}
+Handoff == /\ Serving /\ Held(view) /\ change' = "handoff"
+           /\ UNCHANGED <<disk, view, answers, checked>>
+Remove == /\ Serving /\ Held(view) /\ change' = "remove"
           /\ UNCHANGED <<disk, view, answers, checked>>
-Ordinary == /\ change = "none"
-            /\ (Expose \/ Receive \/ Work \/ Ask \/ Choose \/ Answer \/ Stop \/ Retire \/ Commit)
 Recover == /\ change # "none" /\ Held(view)
            /\ view' = Interrupt(view)
            /\ disk' = IF change = "remove" THEN view' ELSE disk
@@ -52,7 +52,8 @@ Restart == /\ view' = disk /\ UNCHANGED <<disk, change, answers, checked>>
 Flush == /\ view.phase = "interrupted" /\ disk # view /\ Write(view)
 Check == /\ Ended(view) /\ checked' = ~checked /\ disk' = view
          /\ UNCHANGED <<view, change, answers>>
-Next == Ordinary \/ Recover \/ Restart \/ Flush \/ Check
+Next == Expose \/ Receive \/ Work \/ Draft \/ Ask \/ Choose \/ Answer \/ Fail
+        \/ Stop \/ Retire \/ Handoff \/ Remove \/ Recover \/ Restart \/ Flush \/ Check
 Spec == Init /\ [][Next]_vars /\ WF_vars(Recover)
 
 DraftSafe == \A r \in {view, disk} : r.draft => r.phase = "working"

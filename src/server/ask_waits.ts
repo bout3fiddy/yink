@@ -5,10 +5,11 @@
 // to ten minutes. Such an ask is refused, and the asker answers the question it holds first,
 // from what it has. Whether the one asked waits cannot be told from the board (its turn may be
 // for a message of its host's own), so one that asked and did not wait is refused as well. The
-// chain is short (asked_hops_max), so the walk is too.
+// forwarding limit applies to a single question. Independent questions can form longer chains.
 
 import { assert } from '../shared/assert'
-import { asked_hops_max, type Asked } from '../shared/whiteboard'
+import { board_sessions_count_max } from '../shared/constants'
+import { events_count_max, type Asked } from '../shared/whiteboard'
 
 // An agent, as the board it is on and its member id there.
 export type AgentPlace = { readonly board: string; readonly member: string }
@@ -21,30 +22,31 @@ const same = (a: AgentPlace, b: AgentPlace) => a.board === b.board && a.member =
 export function ask_waits_on_asker(asker: AgentPlace, asked: AgentPlace, held: Holding): boolean {
   assert(!same(asker, asked), 'an agent asks another')
   assert(asker.board !== '' && asked.board !== '', 'each agent is of a board')
-  let frontier: AgentPlace[] = [asker]
-  const seen: AgentPlace[] = [asker]
+  // Every new place after the first comes from a distinct open journal entry.
+  const limit = 1 + board_sessions_count_max * events_count_max
+  const queue = [asker]
+  const seen = new Set([asker.board + ':' + asker.member])
 
-  // Up the chain: who asked what the asker holds, who asked what they hold, and so on.
-  for (let hop = 0; hop < asked_hops_max && frontier.length > 0; hop++) {
-    const next: AgentPlace[] = []
+  for (let i = 0; i < queue.length; i++) {
+    const place = queue[i]!
 
-    for (const place of frontier) {
-      for (const { asked: by } of held(place)) {
-        if (by === undefined) continue
+    for (const { asked: by } of held(place)) {
+      if (by === undefined) continue
 
-        const above = { board: by.board ?? place.board, member: by.by.id }
+      const above = { board: by.board ?? place.board, member: by.by.id }
 
-        if (same(above, asked)) return true
+      if (same(above, asked)) return true
 
-        if (seen.some((one) => same(one, above))) continue
+      const key = above.board + ':' + above.member
 
-        seen.push(above)
-        next.push(above)
-      }
+      if (seen.has(key)) continue
+
+      seen.add(key)
+      queue.push(above)
+      assert(queue.length <= limit, 'each additional agent has a request on a board')
     }
-
-    frontier = next
   }
 
+  assert(seen.size === queue.length, 'every agent in the chain was checked once')
   return false
 }

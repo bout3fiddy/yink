@@ -2,7 +2,7 @@
 EXTENDS Naturals
 \* A deleted board shared by the registry, Follow, and Home. Each file has
 \* its own rename point. Warming the caches is optional, even on first boot.
-CONSTANTS SkipCold, PublishFirst, ForgetPending
+CONSTANTS SkipCold, PublishFirst, ForgetPending, DropUserWork
 VARIABLES registry, disk, cache, ack, warm, kept
 vars == <<registry, disk, cache, ack, warm, kept>>
 Stores == {"drafts", "suggestions"}
@@ -26,7 +26,8 @@ Prune(s) == /\ registry = "pending" /\ disk[s]
             /\ disk' = IF SkipCold /\ s \notin warm THEN disk ELSE [disk EXCEPT ![s] = FALSE]
             /\ cache' = disk'
             /\ registry' = IF SkipCold /\ s \notin warm THEN "gone" ELSE registry
-            /\ UNCHANGED <<ack, warm, kept>>
+            /\ kept' = (kept /\ ~DropUserWork)
+            /\ UNCHANGED <<ack, warm>>
 Finish == /\ registry = "pending" /\ (disk = Empty \/ ForgetPending)
           /\ registry' = "gone" /\ UNCHANGED <<disk, cache, warm, ack, kept>>
 Restart == /\ warm' = {} /\ cache' = disk
