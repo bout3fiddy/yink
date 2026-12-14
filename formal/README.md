@@ -22,6 +22,11 @@ changes one rule at a time and requires the named property to fail. Set
 `TRACES=1` to see these counterexamples. A syntax error, resource failure or
 different violation fails the run. Tested with TLC revision faafd17.
 
+Set `DEEP=1` for five additional checks. Both Claims configurations get a
+third request, Drafts gets eight submissions and three pending slots, and
+Revisions tries retention windows of one and three. These bounds exercise
+both sides of the production rules with small state spaces.
+
 ## Scope of the checks
 
 | Model | Bounds | What must hold |

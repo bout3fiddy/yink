@@ -1,12 +1,11 @@
 ------------------------------ MODULE Claims ------------------------------
 EXTENDS Naturals, FiniteSets
-\* Two independent ordinary requests. A board either has a single owner
+\* Independent ordinary requests. A board either has a single owner
 \* replaced by handoff, or two members, one of whom can be removed.
-CONSTANTS Managed, DropReplay, CutAll, AllowStale
+CONSTANTS Ids, Managed, DropReplay, CutAll, AllowStale
 VARIABLES log, live, seen, sending, inspected, pending, reviewed, stale
 vars == <<log, live, seen, sending, inspected, pending, reviewed, stale>>
 Agents == {1, 2}
-Ids == {1, 2}
 Fresh == [phase |-> "fresh", lane |-> 0]
 Open(r) == r.phase \in {"exposed", "received", "working"}
 Exposed == {i \in Ids : Open(log[i])}

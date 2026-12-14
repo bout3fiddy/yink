@@ -57,3 +57,16 @@ check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
+
+if [ "${DEEP:-0}" = 1 ]; then
+  for config in Claims Members; do
+    sed 's/Ids = {1, 2}/Ids = {1, 2, 3}/' "$config.cfg" > "$config-more.cfg"
+    check Claims "$config-more" pass
+  done
+  sed 's/Limit = 2/Limit = 3/;s/Count = 6/Count = 8/' Drafts.cfg > MoreDrafts.cfg
+  check Drafts MoreDrafts pass
+  for window in 1 3; do
+    sed "s/Window = 2/Window = $window/" Revisions.cfg > "Window$window.cfg"
+    check Revisions "Window$window" pass
+  done
+fi
