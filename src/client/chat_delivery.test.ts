@@ -5,6 +5,7 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import {
+  agent_start,
   draft_empty,
   draft_filmed,
   draft_key,
@@ -12,6 +13,7 @@ import {
   draft_chat_load,
   draft_chat_save,
   draft_save,
+  event_stop,
   send_prepare,
   SendError,
   type DraftStores,
@@ -36,6 +38,33 @@ const stores: DraftStores = {
 afterEach(() => {
   local.clear()
   tab.clear()
+})
+
+test('a write releases unused replies but reads the reason for a refusal', async () => {
+  const before = globalThis.fetch
+  let cancelled = 0
+  const unread = (status: number) => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.error(new Error('The body need not be downloaded')) },
+      cancel() { cancelled++ },
+    }, { highWaterMark: 0 })
+    return new Response(body, { status })
+  }
+  let answer = unread(200)
+  globalThis.fetch = Object.assign(async () => answer, { preconnect: before.preconnect })
+  try {
+    expect(await agent_start(session, 'Oak')).toBe(true)
+    expect(cancelled).toBe(1)
+    answer = unread(409)
+    expect(await event_stop(session, request_id)).toBe(false)
+    expect(cancelled).toBe(2)
+    answer = Response.json({ code: 'unpaired' }, { status: 403 })
+    expect(await agent_start(session, 'Oak')).toBe('unpaired')
+    answer = new Response(null, { status: 204 })
+    expect(await event_stop(session, request_id)).toBe(true)
+  } finally {
+    globalThis.fetch = before
+  }
 })
 
 const legacy_pending = (kind: string) => ({

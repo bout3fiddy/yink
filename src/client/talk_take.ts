@@ -42,7 +42,7 @@ import {
   type TakeView,
 } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
 import { held_fetch } from './held_fetch'
 import { signal_within } from './signal_within'
 import { bytes_base64 } from './picture_attach'
@@ -812,12 +812,12 @@ async function take_post(session: string, body: object): Promise<string | null> 
         signal: AbortSignal.timeout(piece_timeout_ms),
       })
 
-      if (response.ok) return null
-
-      if (response.status < 500) {
+      if (!response.ok && response.status < 500) {
         const refusal = (await response.json()) as { message?: unknown }
         return `${String(refusal.message ?? 'The board refused the take.')} What was said is kept.`
       }
+      reply_unused(response)
+      if (response.ok) return null
     } catch (error) {
       if (!(error instanceof Error)) throw error
     }

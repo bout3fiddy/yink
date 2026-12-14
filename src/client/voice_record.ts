@@ -20,7 +20,7 @@ import {
 import { piece_bytes_max } from '../shared/take'
 import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
 import { bytes_base64 } from './picture_attach'
 import {
   heard_floor,
@@ -421,6 +421,7 @@ function voice_early(session: string) {
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     }).catch(() => null)
+    if (response !== null) reply_unused(response)
     broken ||= response?.ok !== true
   }
   return {

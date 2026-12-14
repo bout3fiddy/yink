@@ -17,7 +17,7 @@ import {
   preview_valid,
   type CropDraft,
 } from '../shared/chat_crop'
-import { page_generation, page_write } from './page_generation'
+import { page_generation, page_write, reply_unused } from './page_generation'
 import { signal_within } from './signal_within'
 import { held_fetch } from './held_fetch'
 import type { Editor, TLShapeId } from 'tldraw'
@@ -637,7 +637,10 @@ async function agents_post(session: string, action: string, body: object) {
     headers: { 'content-type': 'application/json', ...(token && { [device_header]: token }) },
   })
 
-  if (response.ok) return true
+  if (response.ok) {
+    reply_unused(response)
+    return true
+  }
 
   const refusal = await response.json().catch(() => null)
   if (refusal?.code === 'unknown_model' || refusal?.code === 'unknown_effort') {
@@ -715,6 +718,7 @@ export async function event_stop(session: string, id: string): Promise<boolean> 
     body: JSON.stringify({ id }),
     headers: { 'content-type': 'application/json' },
   })
+  reply_unused(response)
   return response.ok
 }
 
@@ -728,6 +732,7 @@ export async function event_check(session: string, id: string, checked: boolean)
     body: JSON.stringify({ id, checked }),
     headers: { 'content-type': 'application/json' },
   })
+  reply_unused(response)
   return response.ok
 }
 

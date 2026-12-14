@@ -5,7 +5,7 @@
 // works around (`voice_record.ts`); one is sent where both are silent.
 
 import { voice_report_bytes_max, voice_report_path } from '../shared/chat_voice'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
 import { recorder_samples, samples_peak } from './voice_heard'
 
 // A page sends a few reports at most: the first tries say all there is to say.
@@ -129,5 +129,5 @@ export async function voice_report(stream: MediaStream, context: AudioContext): 
 
   const headers = { 'content-type': 'application/json' }
   const init = { method: 'POST', headers, body, cache: 'no-store' } as const
-  await page_write(voice_report_path, init).catch(() => undefined)
+  await page_write(voice_report_path, init).then(reply_unused, () => undefined)
 }

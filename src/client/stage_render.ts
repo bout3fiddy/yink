@@ -26,7 +26,7 @@ import { document_hash } from '../shared/document_hash'
 import { shape_is_guest } from '../shared/multiplayer'
 import { block_card_box } from './block_reach'
 import type { NativeViewChoice } from './native_view_choice'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
 import { bytes_base64 } from './picture_attach'
 import { stage_lent_used } from './stage_lent'
 
@@ -201,9 +201,10 @@ function drawing_reached(editor: Editor, hash: string): Promise<string> {
 
 async function answer_send(session: string, id: string, answer: RenderAnswer): Promise<void> {
   const query = `${board_query(session)}&request=${id}`
-  await page_write(`${path_render}?${query}`, {
+  const response = await page_write(`${path_render}?${query}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(answer),
   })
+  reply_unused(response)
 }

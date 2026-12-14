@@ -3,7 +3,7 @@
 // page asks until the board answers with that version, then loads it.
 
 import { useCallback, useEffect, useState } from 'react'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
 
 export type UpdateState = 'idle' | 'updating' | 'done' | 'failed'
 export type Update = {
@@ -50,7 +50,10 @@ async function update_start(): Promise<string | null> {
     const signal = AbortSignal.timeout(request_timeout_ms)
     const response = await page_write(path_update, { method: 'POST', signal })
 
-    if (response.ok) return null
+    if (response.ok) {
+      reply_unused(response)
+      return null
+    }
 
     const said = (await response.json().catch(() => null)) as { message?: unknown } | null
     return typeof said?.message === 'string' ? said.message : 'Not updated.'

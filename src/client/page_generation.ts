@@ -11,3 +11,9 @@ export function page_write(path: string, init: RequestInit): Promise<Response> {
   headers.set(generation_header, page_generation)
   return fetch(path, { ...init, headers })
 }
+
+// Fetch resolves at the headers. An unread answer to each second of sound can keep a
+// connection busy until the timeout. Give up the body as soon as the status is enough.
+export function reply_unused(response: Response): void {
+  void response.body?.cancel().catch(() => undefined)
+}

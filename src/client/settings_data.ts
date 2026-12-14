@@ -5,7 +5,7 @@
 
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
 
 export type Asks = 'ask' | 'auto' | 'never-ask'
 export type Hear = 'here' | 'openai' | 'groq'
@@ -66,7 +66,10 @@ export async function write(path: string, body: object): Promise<string | null> 
     const init = { method: 'POST', headers, body: JSON.stringify(body), signal }
     const response = await page_write(path, init)
 
-    if (response.ok) return null
+    if (response.ok) {
+      reply_unused(response)
+      return null
+    }
 
     const said = (await response.json().catch(() => null)) as { message?: unknown } | null
     return typeof said?.message === 'string' ? said.message : 'Not saved.'
