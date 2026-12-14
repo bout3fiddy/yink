@@ -46,12 +46,19 @@ test('a board carries a key of its own from the environment or the data director
 // on loopback shows it.
 test('our key is good on a handshake server, a name and the site, until it ends', async () => {
   const labels = ['b'.repeat(26), 'k3f9q2mz7x4c', 'www']
-  const handshake_hosts = labels.map((name) => `${name}.tldraw-sync.com`)
+  const handshake_hosts = labels.map((name) => `${name}.yink.app`)
   expect(typeof LicenseManager).toBe('function')
   const window_before = Object.getOwnPropertyDescriptor(globalThis, 'window')
 
   try {
-    for (const host of [...handshake_hosts, 'tldraw-sync.com', 'tldraw-sync.com.example.net']) {
+    const hosts = [
+      ...handshake_hosts,
+      'yink.app',
+      'myhost.tailb8020a.ts.net',
+      'tldraw-sync.com',
+      'yink.app.example.net',
+    ]
+    for (const host of hosts) {
       const origin = `https://${host}`
       const location = { href: `${origin}/`, origin, protocol: 'https:', hostname: host }
       Object.defineProperty(globalThis, 'window', { value: { location }, configurable: true })
@@ -63,7 +70,7 @@ test('our key is good on a handshake server, a name and the site, until it ends'
       expect(found.isLicenseParseable).toBe(true)
       expect({ host, domain: found.isDomainValid }).toEqual({
         host,
-        domain: host !== 'tldraw-sync.com.example.net',
+        domain: host !== 'yink.app.example.net' && host !== 'tldraw-sync.com',
       })
       expect(found.isAnnualLicenseExpired).toBe(false)
       expect(found.isLicensedWithWatermark).toBe(true)
@@ -80,7 +87,7 @@ test('a key ends the day after the day it names, unless it is perpetual', () => 
   const key = (flags: number, day: string) =>
     `tldraw-test/${btoa(JSON.stringify(['t', ['*'], flags, day]))}.c2ln`
   expect(license_end_ms(key(16, '2026-12-16'))).toBe(Date.parse('2026-12-17T00:00:00Z'))
-  expect(license_end_ms(license_ours)).toBe(Date.parse('2027-12-09T00:00:00Z'))
+  expect(license_end_ms(license_ours)).toBe(Date.parse('2027-12-15T00:00:00Z'))
   expect(license_end_ms(key(2, '2020-01-01'))).toBeNull()
 
   for (const odd of ['tldraw-2026-12-01/WyJhYmMiXQ.sig+/=', 'from-env', 'a/b.c', key(16, 'soon')]) {

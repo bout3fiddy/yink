@@ -767,7 +767,7 @@ prompts. With uv on Apple silicon or Linux, voice uses a shared local transcribe
 mlx-whisper on Apple silicon, faster-whisper on Linux) or OpenAI/Groq with your key in
 ~/.config/tldraw-sync/voice.toml. On machines without Apple silicon or an NVIDIA GPU, install asks
 which transcriber to use (--voice and YINK_VOICE_KEY skip the prompt). Finally, it claims
-this computer's handshake address under tldraw-sync.com (saved in https.name and https.door) and
+this computer's handshake address under yink.app (saved in https.name and https.door) and
 prints a pairing QR code for your tablet or phone.`,
   update: `Usage: yink update
 Update Yink and the running board server to the latest release by re-running the installer

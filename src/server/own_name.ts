@@ -1,4 +1,4 @@
-// This computer's identity and handshake address under tldraw-sync.com, from the names service
+// This computer's identity and handshake address under yink.app, from the names service
 // (src/names/worker.ts). The name and secret are kept in `https.name` beside the boards, readable
 // only by this user, and its handshake address in `https.door`. Without `https.name` the board
 // asks the names service for nothing. File names stay for compatibility with existing installs.
@@ -6,13 +6,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 
-export const names_service = 'https://names.tldraw-sync.com'
+export const names_service = 'https://names.yink.app'
 export const https_name_file = 'https.name'
 // The file name stays: older installs read it from the data directory.
 export const handshake_file = 'https.door'
 
-const name_pattern = /^[a-z2-9]{12}\.tldraw-sync\.com$/
-const handshake_pattern = /^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/
+const zone_current = '.yink.app'
+const zone_former = '.tldraw-sync.com'
+const name_pattern = /^[a-z2-9]{12}\.yink\.app$/
+const name_former_pattern = /^[a-z2-9]{12}\.tldraw-sync\.com$/
+const handshake_pattern = /^[a-km-np-z2-9]{26}\.yink\.app$/
+const handshake_former_pattern = /^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/
 const secret_pattern = /^[0-9a-f]{64}$/
 const identity_bytes_max = 1024
 
@@ -85,13 +89,21 @@ export function identity_read(directory: string): Identity | { refused: string }
   assert(read.text.length <= identity_bytes_max, 'a name file was read with a bound')
 
   const parsed = JSON.parse(read.text) as Partial<Identity>
-  if (typeof parsed.name !== 'string' || !name_pattern.test(parsed.name)) {
-    return { refused: `${https_name_file} names no name of ours` }
-  }
   if (typeof parsed.secret !== 'string' || !secret_pattern.test(parsed.secret)) {
     return { refused: `${https_name_file} holds no secret` }
   }
-  return { name: parsed.name, secret: parsed.secret }
+  if (typeof parsed.name === 'string' && name_pattern.test(parsed.name)) {
+    return { name: parsed.name, secret: parsed.secret }
+  }
+  if (typeof parsed.name === 'string' && name_former_pattern.test(parsed.name)) {
+    const migrated: Identity = {
+      name: `${parsed.name.slice(0, -zone_former.length)}${zone_current}`,
+      secret: parsed.secret,
+    }
+    identity_write(directory, migrated)
+    return migrated
+  }
+  return { refused: `${https_name_file} names no name of ours` }
 }
 
 export function identity_write(directory: string, identity: Identity): void {
@@ -151,7 +163,16 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   const file = path.join(directory, handshake_file)
   const read = private_read(file, handshake_file, identity_bytes_max)
 
-  if (read.kind === 'read' && handshake_pattern.test(read.text.trim())) return read.text.trim()
+  if (read.kind === 'read') {
+    const trimmed = read.text.trim()
+    if (handshake_pattern.test(trimmed)) return trimmed
+    if (handshake_former_pattern.test(trimmed)) {
+      const migrated = `${trimmed.slice(0, -zone_former.length)}${zone_current}`
+      private_write(file, `${migrated}\n`)
+      assert(handshake_pattern.test(migrated), 'only a handshake server of ours is kept')
+      return migrated
+    }
+  }
 
   const identity = identity_read(directory)
   if (identity === null || 'refused' in identity) return null

@@ -1,20 +1,25 @@
-// The public site and the licensed canvas share a build. Keep the demo, its assets and
-// existing update scripts working on their original host until the new key covers Yink.
+// The public site and the licensed canvas share a build on yink.app. Keep existing update scripts
+// and asset fetches on tldraw-sync.com working while redirecting pages and demos to yink.app.
 import { site_fetch, type Assets } from './markdown'
 
 export default {
   fetch(request: Request, env: { readonly ASSETS: Assets }): Promise<Response> {
     const url = new URL(request.url)
     const path = url.pathname
-    const demo = ['/demo', '/demo/', '/demo.html'].includes(path)
-    const page = ['/', '/index.html', '/index.md', '/llms.txt', '/docs'].includes(path)
-    if (url.hostname === 'yink.app' && demo) {
-      url.hostname = 'tldraw-sync.com'
-    } else if (url.hostname === 'tldraw-sync.com' && (page || path.startsWith('/docs/'))) {
+    const page = [
+      '/',
+      '/index.html',
+      '/index.md',
+      '/llms.txt',
+      '/docs',
+      '/demo',
+      '/demo/',
+      '/demo.html',
+    ].includes(path)
+    if (url.hostname === 'tldraw-sync.com' && (page || path.startsWith('/docs/'))) {
       url.hostname = 'yink.app'
-    } else {
-      return site_fetch(request, env.ASSETS)
+      return Promise.resolve(Response.redirect(url.href, 307))
     }
-    return Promise.resolve(Response.redirect(url.href, 307))
+    return site_fetch(request, env.ASSETS)
   },
 }

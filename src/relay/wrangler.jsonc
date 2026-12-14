@@ -1,6 +1,6 @@
-// The handshake server (worker.ts): every <label>.tldraw-sync.com that is not a name of its own. It reads
+// The handshake server (worker.ts): every <label>.yink.app that is not a name of its own. It reads
 // the phone book's KV for a Mac's secret, and keeps one Durable Object per handshake server. A proxied
-// wildcard DNS record, *.tldraw-sync.com, sends those names here; a name with a record of its
+// wildcard DNS record, *.yink.app, sends those names here; a name with a record of its
 // own (names., an older Mac's) is not touched. The app it serves is a build of ours, fetched
 // from the releases by id and kept in APPS (handshake_app.ts).
 // Deploy with a Wrangler that supports exports: npx wrangler@4.173.1 deploy -c src/relay/wrangler.jsonc
@@ -10,7 +10,7 @@
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
-  "routes": [{ "pattern": "*.tldraw-sync.com/*", "zone_name": "tldraw-sync.com" }],
+  "routes": [{ "pattern": "*.yink.app/*", "zone_name": "yink.app" }],
   "kv_namespaces": [
     { "binding": "NAMES", "id": "5e75088284c04a09befa7d263323dbbf" },
     { "binding": "APPS", "id": "d369b22c9dbd46009ef9e40917a3eb6c" },
@@ -18,7 +18,7 @@
   "durable_objects": { "bindings": [{ "name": "DOORS", "class_name": "Door" }] },
   "exports": { "Door": { "type": "durable-object", "storage": "sqlite" } },
   "vars": {
-    "ZONE_NAME": "tldraw-sync.com",
+    "ZONE_NAME": "yink.app",
     "APP_RELEASES": "https://github.com/bout3fiddy/yink/releases/download/app/",
   },
 }

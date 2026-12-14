@@ -13,9 +13,13 @@ async function wake(macs: WebSocket[]) {
   const values = new Map<string, unknown>([['origin', origin], ['keys', { devices, codes: [] }]])
   let ready: Promise<unknown> | undefined
   const ctx = {
-    storage: { get: async (key: string) => values.get(key) },
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+    },
     blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
     setWebSocketAutoResponse() {},
+    acceptWebSocket() {},
     getWebSockets: () => macs,
     getTags: () => ['mac'],
   } as unknown as DurableObjectState
@@ -26,7 +30,7 @@ async function wake(macs: WebSocket[]) {
   try {
     const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
     await ready
-    return door
+    return { door, values }
   } finally {
     globalThis.WebSocketRequestResponsePair = old
   }
@@ -56,12 +60,33 @@ test('a closing Mac cannot break a paired visit or keep a disconnected Mac onlin
       void door.webSocketMessage(current, answer.buffer as ArrayBuffer)
     },
   } as unknown as WebSocket
-  const door = await wake([stale, current])
+  const { door } = await wake([stale, current])
   await door.webSocketClose(stale, 1006, '')
   expect(await (await page(door)).text()).toContain('Pair this device')
   expect(sent).toEqual([frame.request, frame.end, frame.abort])
   Object.assign(current, { readyState: WebSocket.CLOSED })
   await door.webSocketClose(current, 1006, '')
   expect((await page(door)).status).toBe(503)
-  expect((await page(await wake([stale]))).status).toBe(503)
+  expect((await page((await wake([stale])).door)).status).toBe(503)
+})
+
+test('a Mac reconnecting under yink.app updates the stored Durable Object origin', async () => {
+  const { door, values } = await wake([])
+  const migrated = 'https://example.yink.app'
+  const old_pair = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = {}
+    1 = {}
+  }
+  try {
+    const response = await door.fetch(
+      new Request('https://handshake.internal/mac', {
+        headers: { upgrade: 'websocket', 'x-relay-origin': migrated },
+      }),
+    )
+    expect(response.status).toBe(101)
+    expect(values.get('origin')).toBe(migrated)
+  } finally {
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_pair
+  }
 })

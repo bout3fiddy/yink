@@ -18,7 +18,7 @@ server refuses to start and prompts you to restore it.</p>
 <h2 id="cookie">Session cookie</h2>
 <p>Device tokens are stored in an <code>HttpOnly</code>, <code>SameSite=Lax</code>,
 <code>Path=/</code> cookie lasting 400 days. Over HTTPS, it adds <code>Secure</code> and the
-<code>__Host-</code> prefix so no sibling subdomain under <code>tldraw-sync.com</code> can set or
+<code>__Host-</code> prefix so no sibling subdomain under <code>yink.app</code> can set or
 override it. Pages holding a previously stored token in <code>localStorage</code> pass it via the
 <code>x-board-device</code> header to exchange it for the cookie (the header is accepted directly on
 LAN HTTP requests and stripped on WebRTC bridge streams).</p>

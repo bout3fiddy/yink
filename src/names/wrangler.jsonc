@@ -1,4 +1,4 @@
-// names.tldraw-sync.com: computer identity and handshake registry (worker.ts), a Worker of its
+// names.yink.app: computer identity and handshake registry (worker.ts), a Worker of its
 // own beside the landing page's. Holds only its KV namespace; no DNS token or secrets.
 // Deploy: wrangler deploy -c src/names/wrangler.jsonc
 {
@@ -6,7 +6,7 @@
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
-  "routes": [{ "pattern": "names.tldraw-sync.com/*", "zone_name": "tldraw-sync.com" }],
+  "routes": [{ "pattern": "names.yink.app/*", "zone_name": "yink.app" }],
   "kv_namespaces": [{ "binding": "NAMES", "id": "5e75088284c04a09befa7d263323dbbf" }],
-  "vars": { "ZONE_NAME": "tldraw-sync.com" },
+  "vars": { "ZONE_NAME": "yink.app" },
 }

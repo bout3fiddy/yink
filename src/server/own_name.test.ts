@@ -20,7 +20,7 @@ export function phone_book() {
       get: async (key) => kv.get(key) ?? null,
       put: async (key, value) => void kv.set(key, value),
     },
-    ZONE_NAME: 'tldraw-sync.com',
+    ZONE_NAME: 'yink.app',
   }
   const request = (async (url: string, init: RequestInit) => {
     const body = String(init.body)
@@ -42,10 +42,30 @@ test('the computer claims an identity, keeps it privately, and gets its handshak
   expect(fs.statSync(path.join(dir, https_name_file)).mode & 0o777).toBe(0o600)
 
   const handshake = await handshake_ensure(dir, book.client)
-  expect(handshake).toMatch(/^[a-km-np-z2-9]{26}\.tldraw-sync\.com$/)
+  expect(handshake).toMatch(/^[a-km-np-z2-9]{26}\.yink\.app$/)
   expect(fs.statSync(path.join(dir, handshake_file)).mode & 0o777).toBe(0o600)
   expect(await handshake_ensure(dir, book.client)).toBe(handshake)
 
   fs.chmodSync(path.join(dir, https_name_file), 0o644)
   expect(identity_read(dir)).toEqual({ refused: 'https.name is readable by others' })
+})
+
+test('existing tldraw-sync.com identity and handshake files migrate to yink.app', async () => {
+  const book = phone_book()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-name-migrate-'))
+  const label = 'k3f9q2mz7x4c'
+  const door = 'b'.repeat(26)
+  const secret = 'a'.repeat(64)
+
+  fs.writeFileSync(
+    path.join(dir, https_name_file),
+    `${JSON.stringify({ name: `${label}.tldraw-sync.com`, secret })}\n`,
+    { mode: 0o600 },
+  )
+  fs.writeFileSync(path.join(dir, handshake_file), `${door}.tldraw-sync.com\n`, { mode: 0o600 })
+
+  expect(identity_read(dir)).toEqual({ name: `${label}.yink.app`, secret })
+  expect(fs.readFileSync(path.join(dir, https_name_file), 'utf8')).toContain(`${label}.yink.app`)
+  expect(await handshake_ensure(dir, book.client)).toBe(`${door}.yink.app`)
+  expect(fs.readFileSync(path.join(dir, handshake_file), 'utf8').trim()).toBe(`${door}.yink.app`)
 })

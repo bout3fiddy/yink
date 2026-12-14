@@ -1,4 +1,4 @@
-// The handshake server: <label>.tldraw-sync.com, one for each Mac, at a long random label listed
+// The handshake server: <label>.yink.app, one for each Mac, at a long random label listed
 // nowhere. A Mac keeps one connection open to its handshake server; a visitor's requests and live
 // connections cross it as frames (relay_frames.ts). What may cross is decided in handshake_core.ts;
 // this is only Cloudflare's part: the Worker in front, and one Durable Object per handshake server,
@@ -59,7 +59,7 @@ export default {
     const code = /^[0-9a-f]{32}$/.test(url.searchParams.get('device') ?? '')
     if (!shown && !code) return refusal(nothing_here)
 
-    // Browsers count every address under tldraw-sync.com one site, so a page of another handshake
+    // Browsers count every address under yink.app one site, so a page of another handshake
     // server sends this handshake server's cookie with what it fetches. Only the handshake server's
     // own page, or a navigation to it, comes in. A browser too old to say where it was sent from is
     // let in.
@@ -104,6 +104,7 @@ const accept_wait_ms = 15_000
 // Kept as Door: the deployed Worker and its stored objects are known by this name (wrangler.jsonc).
 export class Door {
   private core: HandshakeCore | null = null
+  private origin: string | null = null
   private keys: Keys | null = null
   private readonly pending = new Map<number, Pending>()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
@@ -118,6 +119,7 @@ export class Door {
     void ctx.blockConcurrencyWhile(async () => {
       this.keys = (await ctx.storage.get<Keys>('keys')) ?? null
       const origin = await ctx.storage.get<string>('origin')
+      this.origin = origin ?? null
       if (origin !== undefined) this.core_make(origin)
     })
   }
@@ -150,7 +152,11 @@ export class Door {
     // A handshake server is kept only once its Mac has called it: a label no Mac owns keeps
     // nothing.
     if (url.hostname === 'handshake.internal' && url.pathname === '/mac') {
-      if (this.core === null) await this.ctx.storage.put('origin', origin)
+      if (this.core === null || this.origin !== origin) {
+        this.core = null
+        this.origin = origin
+        await this.ctx.storage.put('origin', origin)
+      }
       return this.mac_came(this.core_make(origin))
     }
 

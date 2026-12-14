@@ -32,7 +32,7 @@ release matching your computer’s advertised app ID (never proxied from your co
 verifies the exact SHA-256 <code>app_id</code> on fetch and on every KV read, caches verified
 bundles for 90 days (rate-limited to 20 fetches/minute), and returns 503 for unpublished builds.
 This prevents an individual host from serving arbitrary HTML or JavaScript under
-<code>tldraw-sync.com</code>.</p>
+<code>yink.app</code>.</p>
 <h2 id="passes">Route and response hardening</h2>
 <p>For updated servers using direct WebRTC, the handshake server returns 404 for all board data
 routes and only forwards the narrow set of pairing and signaling endpoints listed on
@@ -78,7 +78,7 @@ that minute, as they would with no router help at all.</p>
 <p>The names Worker issues a 12-character computer identity and a 256-bit one-time secret on claim
 (rate-limited to 10 claims per IPv4 address or IPv6 <code>/64</code> per hour, 1 KiB max body), and
 maps that identity to a random 26-character (130-bit) handshake address under
-<code>tldraw-sync.com</code> served behind Cloudflare’s wildcard TLS certificate. Your computer
+<code>yink.app</code> served behind Cloudflare’s wildcard TLS certificate. Your computer
 generates no TLS certificates of its own; WebRTC connections authenticate each other using
 ephemeral DTLS certificate fingerprints exchanged during signaling.</p>
 </div></section>

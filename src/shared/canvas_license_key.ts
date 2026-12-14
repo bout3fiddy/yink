@@ -1,18 +1,18 @@
 // The canvas library's key as a page carries it: ours, which tldraw gave for any address under
-// tldraw-sync.com, and how a page is bound to a key. The board (src/server/canvas_license.ts)
+// yink.app, and how a page is bound to a key. The board (src/server/canvas_license.ts)
 // and the handshake server (src/relay/worker.ts) both bind pages so.
 import { assert } from './assert'
 
 const license_bytes_max = 4096
 
-// A hobby key, with tldraw's watermark, until 2027-12-08: canvas_license.test.ts checks it as the
+// A hobby key, with tldraw's watermark, until 2027-12-14: canvas_license.test.ts checks it as the
 // canvas does. Ask tldraw for the next one before then.
 export const license_ours = [
-  'tldraw-swadhin-nanda-2027-12-08/',
-  'WyJPZHNzbU9JaCIsWyIqLnRsZHJhdy1zeW5jLmNvbSIsIioudGFpbGI4MDIwYS50',
-  'cy5uZXQiXSw3MywiMjAyNy0xMi0wOCJd',
-  '.+2yyJl+Et82G6N7etWWBfTGLm6+//IC+IkvNsfrGkpW+H0PTrZZ+5b5w4hHZeIi',
-  'GoG/kBw48IZAPBsSZNF/m3A',
+  'tldraw-swadhin-nanda-2027-12-14/',
+  'WyJhX3JHUUFpbCIsWyIqLnRhaWxiODAyMGEudHMubmV0IiwiKi55aW5rLmFwcCJd',
+  'LDczLCIyMDI3LTEyLTE0Il0',
+  '.hMeFvp3ziTnuDTM4RjpxpeyU4Hi3c6vipb7KBpEasTXauGDr4UXaAl/hxZlFOVzc',
+  'A8PBG+g476PHvRKUobMcKw',
 ].join('')
 
 export function license_valid(key: string): boolean {

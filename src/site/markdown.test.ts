@@ -108,18 +108,24 @@ test('all three versions of the landing page point to the Yink installer and rep
   }
 })
 
-test('only public pages move to Yink, while demo boards stay on the licensed host', async () => {
+test('pages and demos move to yink.app while install and assets stay on the old host', async () => {
   const old = 'https://tldraw-sync.com'
   const site = 'https://yink.app'
   const visit = (url: string) => worker.fetch(new Request(url), env)
-  for (const path of ['/', '/docs', '/docs/demo?q=x', '/llms.txt', '/index.md']) {
+  for (const path of [
+    '/',
+    '/docs',
+    '/docs/demo?q=x',
+    '/llms.txt',
+    '/index.md',
+    '/demo?board=week',
+    '/demo.html?board=knob',
+    '/demo/',
+  ]) {
     const result = await visit(old + path)
     expect(result.status).toBe(307)
     expect(result.headers.get('location')).toBe(site + path)
-  }
-  for (const path of ['/demo?board=week', '/demo.html?board=knob', '/demo/']) {
-    expect((await visit(site + path)).headers.get('location')).toBe(old + path)
-    expect((await visit(old + path)).headers.has('location')).toBe(false)
+    expect((await visit(site + path)).headers.has('location')).toBe(false)
   }
   for (const path of ['/install', '/assets/demo.js', '/boards/week/board.json']) {
     expect((await visit(old + path)).headers.has('location')).toBe(false)

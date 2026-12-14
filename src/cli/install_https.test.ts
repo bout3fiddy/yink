@@ -5,8 +5,8 @@ import { expect, test } from 'bun:test'
 import { https_setup, type HttpsSetup } from './install_https'
 import { identity_read, identity_write, type Names } from '../server/own_name'
 
-const claimed = { name: 'k3f9q2mz7x4c.tldraw-sync.com', secret: 'c'.repeat(64) }
-const handshake_url = `https://${'b'.repeat(26)}.tldraw-sync.com`
+const claimed = { name: 'k3f9q2mz7x4c.yink.app', secret: 'c'.repeat(64) }
+const handshake_url = `https://${'b'.repeat(26)}.yink.app`
 
 function setup(over: Partial<HttpsSetup> = {}) {
   const lines: string[] = []
@@ -16,7 +16,7 @@ function setup(over: Partial<HttpsSetup> = {}) {
       claims += 1
       return claimed
     },
-    handshake: async () => `${'b'.repeat(26)}.tldraw-sync.com`,
+    handshake: async () => `${'b'.repeat(26)}.yink.app`,
   }
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-install-https-'))
   const base: HttpsSetup = {
