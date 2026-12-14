@@ -18,9 +18,14 @@ function use_first_paint(editor: Editor | null) {
   useEffect(() => {
     if (!editor) return
 
-    let frame = requestAnimationFrame(() => {
+    const watch = () => {
+      if (editor.getContainer().querySelector('.surface__pending')) {
+        frame = requestAnimationFrame(watch)
+        return
+      }
       frame = requestAnimationFrame(() => set_painted(true))
-    })
+    }
+    let frame = requestAnimationFrame(watch)
     return () => cancelAnimationFrame(frame)
   }, [editor])
 

@@ -1,7 +1,7 @@
 // Browser clock, from navigation (cold) or the actual board link's click (return). Record the
 // first frame with a decoded preview or an on-screen fixture shape, never the empty canvas.
 export function stage_open_probe() {
-  const seen = { start: 0, shape: -1, preview: -1, surface: -1, interactive: -1 }
+  const seen = { start: 0, shape: -1, preview: -1, surface: -1, interactive: -1, blank: false }
   Object.assign(window, { stageOpenSample: seen })
   let frame = 0
   const watch = () => {
@@ -27,6 +27,8 @@ export function stage_open_probe() {
     )
       seen.shape = now
 
+    // A validated image stays until the live drawing has painted underneath.
+    if (seen.preview >= 0 && !img && seen.shape < 0) seen.blank = true
     if (document.querySelector('#stage-pair')) seen.interactive = now
     else if (now < 30_000) frame = requestAnimationFrame(watch)
   }
@@ -43,6 +45,7 @@ export function stage_open_probe() {
         preview: -1,
         surface: -1,
         interactive: -1,
+        blank: false,
       })
       frame = requestAnimationFrame(watch)
     },

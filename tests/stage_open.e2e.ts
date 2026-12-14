@@ -28,6 +28,7 @@ async function interactive(page: Page, visit: string) {
   await expect(page.locator('#stage-pair')).toBeVisible()
   const sample = await page.evaluate(() => (window as any).stageOpenSample)
   console.log(`${visit} (ms from navigation or link click):`, JSON.stringify(sample))
+  expect(sample.blank, 'a preview must cover the transition to the live drawing').toBe(false)
 }
 
 test('a dense stage reuses only its own current drawing while reconnecting', async ({ page }) => {

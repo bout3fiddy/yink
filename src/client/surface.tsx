@@ -2,7 +2,9 @@
 import {
   cloneElement,
   forwardRef,
+  startTransition,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
@@ -11,6 +13,7 @@ import {
 } from 'react'
 import {
   defaultShapeUtils,
+  DefaultCanvas,
   DefaultShapeWrapper,
   DrawShapeUtil,
   react,
@@ -87,7 +90,7 @@ export function Surface({
         initialState={initial_tool}
         hideUi
         assetUrls={asset_urls}
-        components={surface_components}
+        components={initial_tool === 'hand' ? stage_components : surface_components}
         tools={tools}
         onMount={mount}
         getShapeVisibility={visibility}
@@ -237,6 +240,23 @@ const surface_components: TLComponents = {
   ShapeWrapper: SurfaceShape,
   ContextMenu: null,
 }
+
+// The stage fits every shape into view. Mounting thousands of React components
+// in the editor's synchronous first commit froze input. Give React a chance to
+// yield between shapes and commit the drawing whole. Later edits stay immediate.
+function StageCanvas(props: React.ComponentProps<typeof DefaultCanvas>) {
+  const editor = useEditor()
+  const [ready, set_ready] = useState(() => editor.getCurrentPageShapeIds().size < 1000)
+  useEffect(() => {
+    if (!ready) startTransition(() => set_ready(true))
+  }, [ready])
+  const pending = ready ? {} : {
+    hold: true, className: (props.className ?? '') + ' surface__pending',
+  }
+  return <DefaultCanvas {...props} {...pending} />
+}
+
+const stage_components: TLComponents = { ...surface_components, Canvas: StageCanvas }
 
 function menu_refuse(event: MouseEvent<HTMLElement>): void {
   event.preventDefault()

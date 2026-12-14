@@ -175,6 +175,14 @@ function source_changed(name: string, file: string, ...passages: Passage[]): Plu
 const tiptap_file = '/@tiptap/core/dist/index.js'
 const text_file = '/@tldraw/editor/dist-esm/lib/editor/managers/TextManager/TextManager.mjs'
 const sync_file = '/@tldraw/sync-core/dist-esm/lib/TLSyncClient.mjs'
+// StageCanvas mounts the editor and its event layer right away. Let it defer
+// just the list of shapes to a transition, using the canvas's existing switch.
+const canvas_file = '/@tldraw/editor/dist-esm/lib/components/default-components/DefaultCanvas.mjs'
+const stage_shapes = () =>
+  source_changed('stage-shapes', canvas_file,
+    ['function DefaultCanvas({ className }) {', 'function DefaultCanvas({ className, hold }) {'],
+    ['hideShapes ? null :', 'hideShapes || hold ? null :'],
+  )
 const patterns_file = '/tldraw/dist-esm/lib/shapes/shared/defaultStyleDefs.mjs'
 const embedder_file = '/@tldraw/editor/dist-esm/lib/exports/StyleEmbedder.mjs'
 const export_file = '/@tldraw/editor/dist-esm/lib/exports/exportToSvg.mjs'
@@ -245,6 +253,7 @@ export default defineConfig({
     react(),
     rich_text_schema_kept(),
     labels_kept(),
+    stage_shapes(),
     image_signal(),
     image_cancel(),
     sync_at_screen_pace(),
