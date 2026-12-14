@@ -9,7 +9,7 @@
 import { defineConfig } from '@playwright/test'
 import os from 'node:os'
 import path from 'node:path'
-import { gate_match } from './src/dev/gate_shards'
+import { gate_match, webkit_journeys } from './src/dev/gate_shards'
 
 // This Mac's own licence key never enters a test board: a test board carries ours, as a new
 // install's does.
@@ -18,43 +18,6 @@ delete process.env.TLDRAW_LICENSE
 
 // Nor does this Mac's own setup: a test board offers to start only the agents its test sets up.
 process.env.XDG_CONFIG_HOME = path.join(os.tmpdir(), 'tldraw-sync-e2e-no-config')
-
-const webkit_journeys = [
-  '**/direct.e2e.ts',
-  '**/picture.e2e.ts',
-  '**/picture_copies.e2e.ts',
-  '**/webkit_board.e2e.ts',
-  '**/board_script.e2e.ts',
-  '**/board_pose.e2e.ts',
-  '**/board_latency.e2e.ts',
-  '**/real_setup.e2e.ts',
-  '**/living_sketch.e2e.ts',
-  '**/hung_reconnect.e2e.ts',
-  '**/agent_presence.e2e.ts',
-  '**/site.e2e.ts',
-  '**/agent_ask.e2e.ts',
-  '**/agent_host.e2e.ts',
-  '**/field_hint.e2e.ts',
-  '**/projects_nested.e2e.ts',
-  '**/chat_latency.e2e.ts',
-  '**/chat_video.e2e.ts',
-  '**/voice_recovery.e2e.ts',
-  '**/chat_return.e2e.ts',
-  '**/canvas_video.e2e.ts',
-  '**/canvas_editor.e2e.ts',
-  '**/motion.e2e.ts',
-  '**/render.e2e.ts',
-  '**/phone.e2e.ts',
-  '**/tray_steering.e2e.ts',
-  '**/phone_agents.e2e.ts',
-  '**/home_settings.e2e.ts',
-  '**/packs.e2e.ts',
-  '**/home_road.e2e.ts',
-  '**/home_work.e2e.ts',
-  '**/pairing_long_name.e2e.ts',
-  '**/multiplayer.e2e.ts',
-  '**/waiting_message.e2e.ts',
-]
 
 export default defineConfig({
   testDir: 'tests',

@@ -34,6 +34,42 @@ const seconds: Record<Engine, Record<string, number>> = {
   },
 }
 
+export const webkit_journeys = [
+  '**/direct.e2e.ts',
+  '**/picture.e2e.ts',
+  '**/picture_copies.e2e.ts',
+  '**/webkit_board.e2e.ts',
+  '**/board_script.e2e.ts',
+  '**/board_pose.e2e.ts',
+  '**/board_latency.e2e.ts',
+  '**/real_setup.e2e.ts',
+  '**/living_sketch.e2e.ts',
+  '**/hung_reconnect.e2e.ts',
+  '**/agent_presence.e2e.ts',
+  '**/site.e2e.ts',
+  '**/agent_ask.e2e.ts',
+  '**/agent_host.e2e.ts',
+  '**/field_hint.e2e.ts',
+  '**/projects_nested.e2e.ts',
+  '**/chat_latency.e2e.ts',
+  '**/chat_video.e2e.ts',
+  '**/voice_recovery.e2e.ts',
+  '**/chat_return.e2e.ts',
+  '**/canvas_video.e2e.ts',
+  '**/canvas_editor.e2e.ts',
+  '**/motion.e2e.ts',
+  '**/render.e2e.ts',
+  '**/phone.e2e.ts',
+  '**/tray_steering.e2e.ts',
+  '**/phone_agents.e2e.ts',
+  '**/home_settings.e2e.ts',
+  '**/packs.e2e.ts',
+  '**/home_work.e2e.ts',
+  '**/pairing_long_name.e2e.ts',
+  '**/multiplayer.e2e.ts',
+  '**/waiting_message.e2e.ts',
+]
+
 export function shard_plan(files: string[], engine: Engine, count: number) {
   const shards = Array.from({ length: count }, () => ({ files: [] as string[], seconds: 0 }))
   const cost = (file: string) => seconds[engine][file.replace(/\.e2e\.ts$/, '')] ?? 20
@@ -47,8 +83,9 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   return shards
 }
 
-export function gate_match(engine: Engine, patterns: string[]) {
-  const group = process.env.YINK_JOURNEY_SHARD
+export function gate_match(
+  engine: Engine, patterns: string[], group = process.env.YINK_JOURNEY_SHARD,
+) {
   if (!group) return patterns
   const [index, count] = group.split('/').map(Number)
   if (!index || !count || index > count || count > 32 || !Number.isInteger(count)) {
