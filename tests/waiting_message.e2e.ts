@@ -10,6 +10,7 @@
 // Run: bun run build && npx playwright test tests/waiting_message.e2e.ts
 
 import { expect, test, type Page } from '@playwright/test'
+import fs from 'node:fs'
 import path from 'node:path'
 import { layout_faults } from './layout_faults'
 import {
@@ -51,25 +52,73 @@ async function answered({ ipad, session, cli, file }: Linked, words: string, bin
 }
 
 // A microphone that hears a steady tone. Its sound is made as the press asks for it: WebKit lets
-// a page's sound play only from a press (as in voice_recovery.e2e.ts).
+// a page's sound play only from a press (as in voice_recovery.e2e.ts). It notes each sound
+// context the page makes, the tone's and the meter's, and how loud the tone is where it is made,
+// for `recording_seen`.
 async function microphone_tone(page: Page) {
   await page.evaluate(() => {
+    const contexts: string[] = []
+    const Context = window.AudioContext
+    window.AudioContext = class extends Context {
+      constructor(...args: ConstructorParameters<typeof AudioContext>) {
+        super(...args)
+        const at = contexts.push(this.state) - 1
+        this.addEventListener('statechange', () => (contexts[at] += ` ${this.state}`))
+      }
+    }
+    let tone_peak = () => 'none made'
     Object.defineProperty(navigator, 'mediaDevices', {
       value: {
+        // Asked by the report a silent microphone sends (`voice_report.ts`).
+        enumerateDevices: async () => [],
         getUserMedia: async () => {
           const context = new AudioContext()
           const out = context.createMediaStreamDestination()
           const tone = context.createOscillator()
           const gain = context.createGain()
+          const heard = context.createAnalyser()
           gain.gain.value = 0.3
           tone.connect(gain).connect(out)
+          gain.connect(heard)
+          tone_peak = () => {
+            const wave = new Float32Array(heard.fftSize)
+            heard.getFloatTimeDomainData(wave)
+            return wave.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0).toFixed(2)
+          }
           tone.start()
           void context.resume()
           return out.stream
         },
       },
     })
+    Object.assign(window, { sound_seen: () => ({ contexts, tone: tone_peak() }) })
   })
+}
+
+// What became of a recording whose strip stayed silent, so a failure says which part went
+// quiet: whether it began and the composer that held it is still the one pressed, what the
+// sheet says, each sound context's states, the tone where it is made, and what the page told
+// the board of a silent microphone (`voice_report.ts`). On 2026-12-14 a Mac on GitHub saw no
+// loud bar for ten seconds, once, and no run since has done it again.
+async function recording_seen(page: Page, root: string): Promise<string> {
+  const seen = await page.evaluate(() => {
+    const sheet = document.querySelector('[role="group"]')
+    const wave = sheet?.querySelector('.chat__wave[data-live="true"]')
+    const text = sheet?.textContent ?? ''
+    const said = ['gives no sound', 'did not start', 'has left this chat', 'cannot record']
+    return {
+      button: sheet?.querySelector('.chat__voice')?.getAttribute('aria-label'),
+      pressed_composer: sheet?.querySelector('.chat__field[data-pressed]') !== null,
+      bars: wave?.querySelectorAll('i').length ?? 'no strip',
+      loud: wave?.querySelectorAll('i[data-quiet="false"]').length ?? 'no strip',
+      said: said.filter((words) => text.includes(words)),
+      sound: (window as unknown as { sound_seen: () => unknown }).sound_seen(),
+    }
+  })
+  const log = path.join(root, 'server.log')
+  const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n') : []
+  const told = lines.filter((line) => line.includes('voice:')).map((line) => line.slice(0, 2000))
+  return JSON.stringify({ ...seen, told }, null, 1)
 }
 
 const to_check = (page: Page) =>
@@ -130,9 +179,15 @@ test('a message that never confirms holds no composer with no way out', async ({
     // A recording sent from the sheet that never confirms stands above the composer, with
     // its ways on, and its cross takes it back.
     next('lost')
+    await sheet.locator('.chat__field').evaluate((box) => box.setAttribute('data-pressed', ''))
     await sheet.getByRole('button', { name: 'Record a voice message' }).click()
     const heard = sheet.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
-    await expect.poll(() => heard.count(), { timeout: navigation_ms }).toBeGreaterThan(5)
+    await expect
+      .poll(() => heard.count(), { timeout: navigation_ms })
+      .toBeGreaterThan(5)
+      .catch(async (error: Error) => {
+        throw Error(`${error.message}\nThe recording: ${await recording_seen(ipad, root)}`)
+      })
     await sheet.getByRole('button', { name: 'Send recording' }).click()
     await expect(waiting).toContainText('Not confirmed', { timeout: navigation_ms })
     await expect(waiting.getByRole('button', { name: 'Send again' })).toBeEnabled()
