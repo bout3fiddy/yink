@@ -273,21 +273,13 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     fs.writeFileSync(path.join(folder, 'packs.json'), '[]')
     await packs(/Changed: design off\. On now: none\./)
 
-    // Its listener stopping for anything but End leaves it on the board: a fresh listener takes
-    // over and the next message is answered. Fern was lost to one that could not read a voice
-    // message the board had since learnt to send; eleven agents to listeners sent SIGTERM, which
-    // a listener answers by exiting 0, as it does when it is cancelled.
-    const listening = () =>
-      spawnSync('pgrep', ['-f', `whiteboard-listen --binding ${root}`], { encoding: 'utf8' })
-        .stdout.trim()
-        .split('\n')
-        .filter(Boolean)
-    const [first_listener] = listening()
-    expect(first_listener).toBeDefined()
-    process.kill(Number(first_listener), 'SIGTERM')
-    await expect.poll(listening, { timeout: joined_ms }).not.toContain(first_listener)
-    await expect.poll(() => listening().length, { timeout: joined_ms }).toBe(1)
-    await expect(agent).toBeVisible({ timeout: joined_ms })
+    // Its listener runs inside its host, so an agent is one runtime, not two, and no signal sent
+    // by name can stop its listener alone, as SIGTERM once stopped eleven agents' listeners. How
+    // the host answers a listener that ends is relisten_after's, tested on its own.
+    const listeners = spawnSync('pgrep', ['-f', `whiteboard-listen --binding ${root}`], {
+      encoding: 'utf8',
+    })
+    expect(listeners.stdout.trim()).toBe('')
     await field(ipad).fill('still there')
     await send_button(ipad).click()
     await expect(answers(ipad, /You said: still there/)).toBeVisible({ timeout: joined_ms })

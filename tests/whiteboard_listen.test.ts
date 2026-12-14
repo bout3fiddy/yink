@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { listen_retry, type StreamResult } from '../src/cli/listen_retry'
 import { Prng } from '../src/simulation/prng'
-import { stream_session } from '../src/cli/whiteboard_listen'
+import { listen_hosted, stream_session } from '../src/cli/whiteboard_listen'
 import { binding_headers } from '../src/cli/whiteboard_scope'
 import { BoardRegistry } from '../src/server/board_registry'
 import { server_start, static_files_load } from '../src/server/http'
@@ -806,6 +806,50 @@ test('deleting the boards\' data ends a listener waiting for them', async () => 
   fs.rmSync(data, { recursive: true, force: true })
   expect(await reader.exited).toBe(1)
   expect(reader.diagnostic()).toBe('board_gone\n')
+})
+
+async function until(check: () => boolean) {
+  for (let waited_ms = 0; waited_ms < 2000 && !check(); waited_ms += 10) await Bun.sleep(10)
+  expect(check()).toBe(true)
+}
+
+// The agent host runs its listener in its own process, so an agent costs one runtime: the same
+// requests reach it, the board hears when its agent sleeps, and the host can tell a stop from an
+// end that should end the agent too.
+test('a hosted listener delivers in the host, says when it sleeps, and says why it ended', async () => {
+  const before = process.env.BOARD_DATA_DIR
+  process.env.BOARD_DATA_DIR = root
+  const file = path.join(root, 'hosted.binding')
+  fs.writeFileSync(file, JSON.stringify(binding), { mode: 0o600 })
+
+  try {
+    const lines: { id: string; text: string; arrived_at_ms: number }[] = []
+    const member = registry.member_for_owner(binding.session, binding.owner)!.id
+    const sleeping = () => registry.sleeping(binding.session, member)
+    const first = await send('heard in the host')
+    const hosted = listen_hosted(file, null, true, (line) => lines.push(JSON.parse(line)))
+    await until(() => lines.length === 1)
+    expect(lines[0]).toMatchObject({ id: first.id, text: 'heard in the host' })
+    expect(lines[0]!.arrived_at_ms).toBeGreaterThanOrEqual(first.created_at_ms)
+    await until(sleeping)
+    hosted.sleeping(false)
+    await until(() => !sleeping())
+    hosted.stop()
+    expect(await hosted.ended).toBe('')
+
+    // A board deleted under it ends it for good, as it ends the command.
+    const second = await send('before deletion')
+    const again = listen_hosted(file, null, false, (line) => lines.push(JSON.parse(line)))
+    await until(() => lines.some(({ id }) => id === second.id))
+    expect(registry.remove(binding.session)).toBe('removed')
+    expect(await again.ended).toBe('binding_rejected')
+
+    const missing = listen_hosted(path.join(root, 'nowhere'), null, false, () => {})
+    expect(await missing.ended).toBe('invalid_binding')
+  } finally {
+    if (before === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = before
+  }
 })
 
 test('protocol mismatch stops discovery before sending a credential', async () => {

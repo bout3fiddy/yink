@@ -2,7 +2,7 @@ import { createWriteStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { daemon_gone_ms_default, hearer_idle_ms_default } from '../shared/agent_idle'
-import { AssertionError } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { request_line, stream_busy, stream_detached, stream_path } from '../shared/request_stream'
 import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
@@ -30,6 +30,7 @@ const healthy_open_ms = 5000
 const connect_timeout_ms = 5000
 const stdout_timeout_ms = 30_000
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+const transcriber_not = 'usage_error: --transcriber names a program this user can run.'
 const fail = (code: string) => {
   process.stderr.write(`${code}\n`)
   return 1
@@ -82,9 +83,7 @@ export async function listen_main(args: string[]): Promise<number> {
 
   const transcriber = values.transcriber === undefined ? null : path.resolve(values.transcriber)
 
-  if (transcriber !== null && !transcriber_usable(transcriber)) {
-    return fail('usage_error: --transcriber names a program this user can run.')
-  }
+  if (transcriber !== null && !transcriber_usable(transcriber)) return fail(transcriber_not)
 
   const stays = values['transcriber-stays'] === true
 
@@ -97,6 +96,7 @@ export async function listen_main(args: string[]): Promise<number> {
   return listen(binding, values['session-stdin'] === true, hears, spool)
 }
 
+// What it hears recordings with: a transcriber kept running between them, or started for each.
 type Hears = { program: string; stays: boolean } | null
 
 // Where the lines go: this process's stdout, or a spool that whiteboard-next reads.
@@ -135,14 +135,15 @@ function output_open(spool: string | null): { write: WriteLine; close: () => voi
   return { write: (line, done) => stdout.write(line, done), close: () => stdout.end() }
 }
 
-// Only a hosted listener has this pipe. Keep the latest byte across reconnects, and report
-// changes on the request socket so an old connection can never update its replacement.
+// Only a hosted listener says when its agent sleeps. Keep the latest word across reconnects, and
+// report changes on the request socket so an old connection can never update its replacement.
 class HostSleep {
-  private sleeping = process.env.YINK_HOST_SLEEP === '1'
   private socket: WebSocket | null = null
 
-  private read = (bytes: Buffer) => {
-    this.sleeping = bytes.at(-1) === '1'.charCodeAt(0)
+  constructor(private sleeping: boolean) {}
+
+  set(sleeping: boolean) {
+    this.sleeping = sleeping
     this.tell()
   }
 
@@ -156,13 +157,16 @@ class HostSleep {
       this.socket.send(this.sleeping ? 'sleep' : 'awake')
     }
   }
+}
 
-  constructor() {
-    process.stdin.on('data', this.read)
-  }
+// A host of older code runs the listener as a process of its own and says on its stdin, a byte at
+// a time, whether its agent sleeps: the last byte read is the word.
+function sleep_piped(sleep: HostSleep) {
+  const read = (bytes: Buffer) => sleep.set(bytes.at(-1) === '1'.charCodeAt(0))
+  process.stdin.on('data', read)
 
-  close() {
-    process.stdin.off('data', this.read)
+  return () => {
+    process.stdin.off('data', read)
     process.stdin.pause()
   }
 }
@@ -192,22 +196,15 @@ async function listen(
     return fail(output)
   }
 
-  const { write } = output
   const host = !session_stdin && process.env.YINK_HOST_SLEEP !== undefined
-  const sleep = host ? new HostSleep() : null
+  const sleep = host ? new HostSleep(process.env.YINK_HOST_SLEEP === '1') : null
+  const unpipe = sleep === null ? null : sleep_piped(sleep)
 
   for (const signal of signals) process.once(signal, stop)
 
   try {
     const { signal } = controller
-    const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
-    const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
-    const open = hears?.stays
-      ? (program: string, cancel: AbortSignal) => hearer_staying(program, cancel, idle_ms)
-      : hearer_each
-    const hearer = hears === null ? null : open(hears.program, signal)
-    const dial = () => attempt_stream(binding, signal, write, hearer, sleep, !!hears?.stays)
-    const result = await listen_retry(signal, dial, undefined, undefined, gone_ms)
+    const result = await listen_until(binding, signal, output.write, hears, sleep)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
 
@@ -217,9 +214,73 @@ async function listen(
 
     for (const signal of signals) process.off(signal, stop)
 
-    sleep?.close()
+    unpipe?.()
     output.close()
   }
+}
+
+// One listener's life, in its own process or the host's: dial the board, write each request as a
+// line once its recording is heard, and dial again until the board is gone or the signal stops it.
+function listen_until(
+  binding: Binding,
+  signal: AbortSignal,
+  write: WriteLine,
+  hears: Hears,
+  sleep: HostSleep | null,
+): Promise<StreamResult> {
+  const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
+  const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
+  const open = hears?.stays
+    ? (program: string, cancel: AbortSignal) => hearer_staying(program, cancel, idle_ms)
+    : hearer_each
+  const hearer = hears === null ? null : open(hears.program, signal)
+  const dial = () => attempt_stream(binding, signal, write, hearer, sleep, !!hears?.stays)
+  return listen_retry(signal, dial, undefined, undefined, gone_ms)
+}
+
+// A listener in the agent host's own process, so an agent runs on one runtime, not two. It
+// is the command's listener, ear and takes, with the host's request handler in place of stdout.
+export type HostedListener = {
+  sleeping: (sleeping: boolean) => void
+  stop: () => void
+  // Why it ended, as the command says it last: empty when stopped.
+  ended: Promise<string>
+}
+
+export function listen_hosted(
+  binding_file: string,
+  transcriber: string | null,
+  sleeping: boolean,
+  each: (line: string) => void,
+): HostedListener {
+  assert(path.isAbsolute(binding_file), 'a hosted listener reads its binding by its whole path')
+  const controller = new AbortController()
+  const sleep = new HostSleep(sleeping)
+  const stop = () => controller.abort()
+  const write: WriteLine = (line, done) => {
+    each(line)
+    done()
+  }
+  const result = (): Promise<StreamResult | string> => {
+    let binding: Binding
+
+    try {
+      binding = binding_read(binding_file)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+
+      return Promise.resolve('invalid_binding')
+    }
+
+    const program = transcriber === null ? null : path.resolve(transcriber)
+
+    if (program !== null && !transcriber_usable(program)) return Promise.resolve(transcriber_not)
+
+    const hears = program === null ? null : { program, stays: true }
+    return listen_until(binding, controller.signal, write, hears, sleep)
+  }
+  const ended = result().then((reason) => (reason === 'stopped' ? '' : reason))
+  return { sleeping: (sleeping) => sleep.set(sleeping), stop, ended }
 }
 
 async function attempt_stream(

@@ -116,12 +116,12 @@ import { cli_entry, data_directory, repo_root } from './board_process'
 import type { Options } from './commands'
 import { membership_command } from './whiteboard_members'
 import { binding_read } from './whiteboard_file'
+import { listen_hosted, type HostedListener } from './whiteboard_listen'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { run_sync, sleep, uuid_v7 } from '../runtime/runtime'
 
 const naming_wait_ms = 45_000
 
-const said_tail_chars = 400
 const ack_tries = 3
 const hand_over_wait_ms = 60_000
 
@@ -421,7 +421,7 @@ class AgentHost {
   private port_server: http.Server | null = null
   private readonly drawn_since = new Map<string, number>()
   private name = 'Your agent'
-  private listener: ChildProcess | null = null
+  private listener: HostedListener | null = null
   private relisten_waited_ms = 0
   private binding: Binding | null = null
   private named: (name: string) => void = () => {}
@@ -597,7 +597,7 @@ class AgentHost {
     })
     this.claude = claude
     this.hibernated = false
-    this.listener?.stdin?.write('0')
+    this.listener?.sleeping(false)
     claude.exits((code) => {
       if (this.claude === claude) void this.claude_gone(code)
     })
@@ -916,29 +916,24 @@ class AgentHost {
     this.drawer_act(drawer.core.draw({ id, text: words }), drawer)
   }
 
+  // The listener runs in this process, so an agent costs one runtime, not two.
   private listen() {
-    const transcriber = this.place.agent.transcriber
-    const hearing =
-      transcriber === undefined ? [] : ['--transcriber', transcriber, '--transcriber-stays']
-    const argv = [cli_entry, 'whiteboard-listen', '--binding', this.binding_file, '--jsonl']
-    const listener = spawn(process.execPath, [...argv, ...hearing], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, YINK_HOST_SLEEP: this.hibernated ? '1' : '0' },
-    })
-    // The listener may be exiting. Its replacement starts with the current state.
-    listener.stdin.on('error', (error) => this.log(`listener pipe: ${error.message}`))
     const born_ms = Date.now()
-    let said = ''
+    const listener = listen_hosted(
+      this.binding_file,
+      this.place.agent.transcriber ?? null,
+      this.hibernated,
+      (line) => this.request(JSON.parse(line) as HostRequest),
+    )
     this.listener = listener
-    lines(listener.stdout!, (line) => this.request(line as HostRequest))
-    // What it says goes in the log, and the last of it is why it stopped.
-    listener.stderr!.on('data', (chunk: Buffer) => {
-      fs.writeSync(this.log_fd, chunk)
-      said = (said + chunk.toString('utf8')).slice(-said_tail_chars)
-    })
-    listener.on('close', (code) => {
-      const reason = said.trim().split('\n').pop() ?? ''
-      this.listener_gone({ code, reason, ran_ms: Date.now() - born_ms })
+    const failed = (error: Error) => {
+      this.log(`listener failed: ${error.stack ?? error.message}`)
+      return 'listener_failed'
+    }
+    // One that was stopped and replaced is gone already, as far as the host knows.
+    void listener.ended.catch(failed).then((reason) => {
+      if (this.listener !== listener) return
+      this.listener_gone({ code: reason === '' ? 0 : 1, reason, ran_ms: Date.now() - born_ms })
     })
   }
 
@@ -1347,7 +1342,7 @@ class AgentHost {
     this.drawer_shed()
     this.claude = null
     this.hibernated = true
-    this.listener?.stdin?.write('1')
+    this.listener?.sleeping(true)
     this.log(`hibernating ${this.place.agent.name} (${this.resume_id})`)
     kill_group(stale.process.pid)
   }
@@ -1420,7 +1415,7 @@ class AgentHost {
     const commit = code_stamp()
     this.handing_over = true
     this.log(`handing over to new code ${commit} (${id})`)
-    this.listener?.kill('SIGTERM')
+    this.listener?.stop()
     this.listener = null
 
     const chosen = model === undefined ? [] : ['--model', model]
@@ -1473,7 +1468,7 @@ class AgentHost {
     if (this.idle_timer !== null) clearInterval(this.idle_timer)
     this.idle_timer = null
     this.log(`ending: ${why}`)
-    this.listener?.kill('SIGTERM')
+    this.listener?.stop()
     this.note?.stop()
 
     this.port_server?.close()
