@@ -114,6 +114,16 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   await expect(panel).toBeHidden()
   await card(page).tap()
   await expect(panel).toBeVisible()
+  // Send in another lane with the first POST still unanswered. A board-wide
+  // lock can otherwise go unnoticed when the test itself breaks the connection.
+  await panel.getByRole('button', { name: 'Open in chat' }).tap()
+  await chat_choose(page, 'Second')
+  await chat_send(page, 'Check the sea wall height')
+  const other = host.poll('Second').filter((one) => one.text === '@Second Check the sea wall height')
+  expect(other).toHaveLength(1)
+  await page.goBack()
+  await card(page).tap()
+  await expect(panel).toBeVisible()
   await send.abort('failed')
   await expect(remove).toBeEnabled({ timeout: action_ms })
   await remove.tap()
