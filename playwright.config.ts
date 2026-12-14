@@ -9,6 +9,7 @@
 import { defineConfig } from '@playwright/test'
 import os from 'node:os'
 import path from 'node:path'
+import { gate_match } from './src/dev/gate_shards'
 
 // This Mac's own licence key never enters a test board: a test board carries ours, as a new
 // install's does.
@@ -72,6 +73,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testMatch: gate_match('chromium', ['**/*.e2e.ts']),
 
       // A make-believe microphone, granted without a prompt, for the voice journey.
       use: {
@@ -84,6 +86,10 @@ export default defineConfig({
 
     // The iPad runs WebKit, whose canvas encoder, picker and clipboard are its own. The
     // journeys that never need Chromium's pen input also run there.
-    { name: 'webkit', use: { browserName: 'webkit' }, testMatch: webkit_journeys },
+    {
+      name: 'webkit',
+      use: { browserName: 'webkit' },
+      testMatch: gate_match('webkit', webkit_journeys),
+    },
   ],
 })

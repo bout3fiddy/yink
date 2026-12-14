@@ -170,10 +170,12 @@ jobs:
           for tree in main candidate; do
             (cd "$tree" && bun install --frozen-lockfile && bun run build --logLevel warn)
           done
+      - uses: ./candidate/.github/actions/chromium
+        with:
+          directory: candidate
       - name: Compare board speed
         working-directory: candidate
         run: |
-          bunx playwright install --with-deps chromium --only-shell
           # Playwright runs here for both. Its host starts in the tree being measured,
           # where the same temporary boards must load that tree's server and dist.
           cp --parents tests/fixtures/latency_board.ts tests/board_child.ts \
@@ -222,9 +224,12 @@ jobs:
           sudo dpkg -i ~/ffmpeg-debs/*.deb ||
             { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
           ffmpeg -version | head -1
-      - run: bunx playwright install --with-deps chromium
+      - uses: ./.github/actions/chromium
       - run: bun run build --logLevel warn
-      - run: bunx playwright test --project chromium --shard=${{ matrix.shard }}/6
+      - name: Run independent journeys
+        env:
+          YINK_JOURNEY_SHARD: ${{ matrix.shard }}/6
+        run: bunx playwright test --project chromium --workers=2
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()
@@ -253,7 +258,7 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
+      - uses: ./.github/actions/chromium
       - run: bun run build --logLevel warn
       # The file stands first: after --project it is read as a project's name.
       - run: bunx playwright test tests/site.e2e.ts --project chromium
@@ -290,10 +295,19 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      - run: brew install --quiet ffmpeg
-      - run: bunx playwright install webkit
-      - run: bun run build --logLevel warn
-      - run: bunx playwright test --project webkit --shard=${{ matrix.shard }}/3
+      - name: Prepare video tools, browser and app
+        run: |
+          brew install --quiet ffmpeg &
+          video=$!
+          bunx playwright install webkit &
+          browser=$!
+          bun run build --logLevel warn
+          wait "$video"
+          wait "$browser"
+      - name: Run independent journeys
+        env:
+          YINK_JOURNEY_SHARD: ${{ matrix.shard }}/3
+        run: bunx playwright test --project webkit --workers=2
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()
