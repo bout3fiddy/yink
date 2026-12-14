@@ -108,11 +108,7 @@ function drawer_moves(frames: readonly FoldFrame[]) {
   }
 }
 
-test('an agent is started, worked, stopped, asked, allowed and ended from the iPad', async ({
-  browser,
-}) => {
-  const address = lan_address()
-  test.skip(address === null, 'the iPad needs a network address of this Mac')
+function agent_board() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-host-e2e-')))
   const config = path.join(root, 'config', 'tldraw-sync')
   fs.mkdirSync(config, { recursive: true })
@@ -127,6 +123,24 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
   fs.writeFileSync(path.join(config, 'agents.toml'), agents)
   const config_before = process.env.XDG_CONFIG_HOME
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  const cleanup = () => {
+    // A listener left reconnecting to this board, once stopped, is ended with it; its host
+    // goes with it.
+    spawnSync('pkill', ['-f', root])
+    command(root, 'stop')
+    if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = config_before
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+  return { root, config, cleanup }
+}
+
+test('an agent is started, worked, stopped, asked, allowed and ended from the iPad', async ({
+  browser,
+}) => {
+  const address = lan_address()
+  test.skip(address === null, 'the iPad needs a network address of this Mac')
+  const { root, config, cleanup } = agent_board()
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
   const ipad = await context.newPage()
 
@@ -432,31 +446,12 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     expect(fresh!.id).not.toBe(ash!.chat)
   } finally {
     await context.close()
-    // A listener left reconnecting to this board, once stopped, is ended with it; its host
-    // goes with it.
-    spawnSync('pkill', ['-f', root])
-    command(root, 'stop')
-    if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = config_before
-    fs.rmSync(root, { recursive: true, force: true })
+    cleanup()
   }
 })
 
 test('a running agent still replies when the board restarts on a new port', async ({ browser }) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-restart-e2e-')))
-  const config = path.join(root, 'config', 'tldraw-sync')
-  fs.mkdirSync(config, { recursive: true })
-  const fake = path.resolve('tests/fake_claude.ts')
-  const agents = [
-    '[Claude]',
-    `start = "${process.env.BUN ?? 'bun'} ${fake}"`,
-    'permissions = "ask"',
-    `folder = "${root}"`,
-    '',
-  ].join('\n')
-  fs.writeFileSync(path.join(config, 'agents.toml'), agents)
-  const before = process.env.XDG_CONFIG_HOME
-  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  const { root, cleanup } = agent_board()
   const page = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
   const send = async (words: string) => {
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
@@ -493,10 +488,6 @@ test('a running agent still replies when the board restarts on a new port', asyn
     await expect(answers(page, /Allowed, and the lane tests pass/)).toBeVisible()
   } finally {
     await page.close()
-    command(root, 'stop')
-    spawnSync('pkill', ['-f', root])
-    if (before === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = before
-    fs.rmSync(root, { recursive: true, force: true })
+    cleanup()
   }
 })
