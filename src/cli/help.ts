@@ -279,11 +279,11 @@ With selection, use only selected_shapes, the attached native shape records. Do 
 references or fetch the board. For a crop, use whiteboard-crop before the terminal ACK. When the
 request has pictures_count, it carries that many pictures: crop is the first and crops the rest, in
 order. Save each with --picture <n> before answering. A request with voice is something the person
-said: save it with whiteboard-voice before the terminal ACK, transcribe it yourself, and answer in
-text. A request with video carries something the person filmed or chose: save it with
-whiteboard-video before the terminal ACK and look at it with the tools you have, for example
-frames cut with ffmpeg. Without a crop, voice, video or selection, include_sketch false means
-words only. None
+said. With transcript, those are its words: do not save the recording. Without one, save it with
+whiteboard-voice before the terminal ACK and transcribe it yourself. Answer in text. A request with
+video carries something the person filmed or chose: save it with whiteboard-video before the
+terminal ACK and look at it with the tools you have, for example frames cut with ffmpeg. Without a
+crop, voice, video or selection, include_sketch false means words only. None
 authorizes a scene read, fetch or edit. Only a separate explicit request grants
 broader access.
 Text whose first line is "Talked while sketching: take <id>" is a take: the person talked
