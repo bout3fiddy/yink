@@ -296,6 +296,9 @@ test('a fresh phone gets the complete kept or newest page before background page
     const parts = opening_parts(data, kept)!.map((one) => JSON.parse(one))
     const [opening, ...later] = parts
     expect(opening.front).toBe(front)
+    expect(opening.diff[front]).toEqual(diff[front])
+    const ids = parts.flatMap((part) => Object.keys(part.diff ?? part.data.diff))
+    expect(ids.sort()).toEqual(Object.keys(diff).sort())
     expect(opening.diff['shape:' + middle + '-a2']).toBeDefined()
     expect(opening.diff['shape:0-a2']).toBeUndefined()
     expect(opening.diff['shape:0-a1']).toBeDefined()

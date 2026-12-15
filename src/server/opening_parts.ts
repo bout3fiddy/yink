@@ -207,10 +207,14 @@ export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | nul
 
   if (Object.keys(batch).length > 0) rest.push(batch)
 
-  assert(
-    rest.every((part) => Object.keys(part).length > 0),
-    'no batch is empty',
-  )
+  assert(!read.front || Object.hasOwn(first, read.front), 'the chosen page opens with its shapes')
+  let sent = Object.keys(first).length
+  for (const part of rest) {
+    const count = Object.keys(part).length
+    assert(count > 0, 'no batch is empty')
+    sent += count
+  }
+  assert(sent === read.loose.length + read.lead.size, 'every opening record has a place')
   return rest.length === 0 ? null : { first, rest, ...(read.front && { front: read.front }) }
 }
 
