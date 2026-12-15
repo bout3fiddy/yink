@@ -71,7 +71,7 @@ export function latest_response(registry: BoardRegistry): Response {
       if (summary === null) unopened.add(id)
     }
 
-    const present = (member: string) => registry.listening(id, member)
+    const present = (member: string) => registry.present(id, member)
     const members = registry.members(id).slice(0, agents_shown_max)
     entries.push(...(summary?.entries ?? []))
     agents.push(...(summary?.agents ?? board_agents_now(id, members, present, [])))
@@ -88,7 +88,8 @@ export function latest_response(registry: BoardRegistry): Response {
   assert(latest.boards.length === registry.list().length, 'every listed board has its place')
   assert(opens <= latest_opens_max, 'a request opens few boards')
   assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
-  const shown = agents.filter((agent) => registry.listening(agent.board, agent.id))
+  // An agent asleep with no process (agents_asleep.ts) is still on its board, and told of.
+  const shown = agents.filter((agent) => registry.present(agent.board, agent.id))
   const work = { agents: agents_now_merge(shown), asks: asks_merge(asks), days }
   return json_no_store({ ...latest, ...work })
 }

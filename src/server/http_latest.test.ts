@@ -287,6 +287,11 @@ test('the agents that are there are told of, at work or idle, and none that are 
   // One that stops listening in the middle of its work is no longer told of.
   left[0]?.()
   expect(await agents_read()).toEqual([[idle!.session, name, 'idle', '', 0]])
+
+  // One asleep with no process is still on its board: Home keeps it, as the board does.
+  left[1]?.()
+  registry.asleep_set(idle!.session, initial_member.id, true)
+  expect(await agents_read()).toEqual([[idle!.session, name, 'idle', '', 0]])
   registry.destroy()
 })
 
