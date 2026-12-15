@@ -1,21 +1,42 @@
 import { expect, test } from 'bun:test'
 import type { Editor } from 'tldraw'
-import { microtasks_drain } from '../simulation/virtual_time'
+import { Prng } from '../simulation/prng'
+import { globals_install, microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { page_shots_io } from './page_shots'
-import { preview_request } from './preview_request'
+import { PictureReads } from './picture_reads'
+import { preview_put, preview_request } from './preview_request'
 import { poll_fetch } from './poll_fetch'
 
 const editor = { store: { get: () => undefined } } as unknown as Editor
+
+function connection(protocol = 'http:') {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true, value: new URL(protocol + '//localhost/s/default'),
+  })
+  const before = globalThis.fetch
+  const clock = new VirtualTime()
+  const restore = globals_install(clock, new Prng(55))
+  return {
+    clock,
+    answer(send: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+      globalThis.fetch = Object.assign(send, { preconnect: before.preconnect })
+    },
+    async restore() {
+      globalThis.fetch = before
+      if (old) Object.defineProperty(globalThis, 'location', old)
+      else Reflect.deleteProperty(globalThis, 'location')
+      restore()
+      await microtasks_drain()
+    },
+  }
+}
 
 // A burst of uploads can outlive the list. Keep the generation-aware
 // write and the list's JSON in the same budget as chat and pictures.
 for (const protocol of ['http:', 'https:']) {
   test(protocol + ' missing previews and chat share only the local limit', async () => {
-    const original = globalThis.fetch
-    const old = Object.getOwnPropertyDescriptor(globalThis, 'location')
-    Object.defineProperty(globalThis, 'location', {
-      configurable: true, value: new URL(protocol + '//localhost/s/default'),
-    })
+    const host = connection(protocol)
     const starts: string[] = []
     const release = Promise.withResolvers<void>()
     const gone = new AbortController()
@@ -25,7 +46,7 @@ for (const protocol of ['http:', 'https:']) {
       await release.promise
       return Response.json({ pages: {} })
     }
-    globalThis.fetch = Object.assign(send, { preconnect: original.preconnect })
+    host.answer(send)
     try {
       const io = page_shots_io(editor, 'default')
       const give = (id: string, owner: AbortController) =>
@@ -50,20 +71,13 @@ for (const protocol of ['http:', 'https:']) {
       gone.abort()
       newer.abort()
       release.resolve()
-      globalThis.fetch = original
-      if (old) Object.defineProperty(globalThis, 'location', old)
-      else Reflect.deleteProperty(globalThis, 'location')
-      await microtasks_drain()
+      await host.restore()
     }
   })
 }
 
 test('both preview sizes release a refused body before the next media request', async () => {
-  const old = Object.getOwnPropertyDescriptor(globalThis, 'location')
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true, value: new URL('http://localhost/s/default'),
-  })
-  const before = globalThis.fetch
+  const host = connection()
   const stop = new AbortController()
   const release = Promise.withResolvers<void>()
   const seen: string[] = []
@@ -76,7 +90,7 @@ test('both preview sizes release a refused body before the next media request', 
       },
     }), { status: 409 })
   }
-  globalThis.fetch = Object.assign(send, { preconnect: before.preconnect })
+  host.answer(send)
   try {
     const { signal } = stop
     const stage = preview_request('/api/drawing.png', { signal }, async (r) => r.ok)
@@ -90,9 +104,83 @@ test('both preview sizes release a refused body before the next media request', 
   } finally {
     release.resolve()
     stop.abort()
-    globalThis.fetch = before
-    if (old) Object.defineProperty(globalThis, 'location', old)
-    else Reflect.deleteProperty(globalThis, 'location')
+    await host.restore()
+  }
+})
+
+for (const path of ['/api/page-shots', '/api/drawing.png']) {
+  test(path + ' cannot strand a live board behind an unanswered upload', async () => {
+    const host = connection()
+    const board = new AbortController()
+    const seen: string[] = []
+    const pictures = new PictureReads(async (src) => {
+      seen.push('photo')
+      return src
+    })
+    const send = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push('upload')
+      if (seen.length > 1) return new Response(null, { status: 204 })
+      const signal = init!.signal!
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    }
+    host.answer(send)
+    try {
+      const upload = () => preview_put(path, new Blob(['image']), board.signal)
+      const pending = upload().catch((error: Error) => error.name)
+      const photo = pictures.read('picture')
+      await poll_fetch('/api/status', {}, async () => {
+        seen.push('poll')
+        return Response.json({})
+      })
+      expect(seen).toEqual(['upload', 'poll'])
+      const until = host.clock.now_ms() + 15_000
+      while (host.clock.run_next(until)) {}
+      await microtasks_drain()
+      expect(seen).toEqual(['upload', 'poll', 'photo'])
+      expect(await pending).toBe('AbortError')
+      expect(await photo).toBe('picture')
+      expect(board.signal.aborted).toBe(false)
+      expect(await upload()).toBe(true)
+    } finally {
+      board.abort()
+      pictures.stop()
+      await host.restore()
+    }
+  })
+}
+
+test('the idle keeper still checks after busy slots outlast a foreground list', async () => {
+  const host = connection()
+  const board = new AbortController()
+  const unblock = Promise.withResolvers<void>()
+  const started: string[] = []
+  const send = async (input: RequestInfo | URL) => {
+    started.push(String(input).split('?')[0]!)
+    await unblock.promise
+    return Response.json({ pages: {} })
+  }
+  host.answer(send)
+  try {
+    const io = page_shots_io(editor, 'default')
+    const { signal } = board
+    const pic = io.give('page:a', 'a'.repeat(16), new Blob(['image']), signal)
+    const chat = poll_fetch('/api/whiteboard/chat', { signal })
+    const list = io.offered(signal)
+    const keeper = io.offered(signal, 'idle')
+    const until = host.clock.now_ms() + 2000
+    while (host.clock.run_next(until)) {}
     await microtasks_drain()
+    expect(await list).toBeNull()
+    expect(started).toHaveLength(2)
+    unblock.resolve()
+    await Promise.all([pic, chat])
+    expect(await keeper).toEqual(new Map())
+    expect(started).toEqual(['/api/page-shots', '/api/whiteboard/chat', '/api/page-shots'])
+  } finally {
+    board.abort()
+    unblock.resolve()
+    await host.restore()
   }
 })

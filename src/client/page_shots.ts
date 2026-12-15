@@ -9,16 +9,14 @@ import { preview_put } from './preview_request'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
-// How long a list waits to hear which pictures the board has before drawing its own, and how
-// long a picture given to the board may take to arrive.
+// How long a list waits to hear which pictures the board has before drawing its own.
 const offered_wait_ms_max = 2000
-const give_wait_ms_max = 15_000
 
 // What the board keeps of the pictures, and what the page draws now.
 export type PageShotsIO = {
   // Each page the board has a current picture of, with the hash of what it shows. Null when
   // the board cannot say, or this board's pictures are each screen's own.
-  offered(gone: AbortSignal): Promise<ReadonlyMap<string, string> | null>
+  offered(gone: AbortSignal, mode?: 'idle'): Promise<ReadonlyMap<string, string> | null>
   address(page: string, hash: string): string
 
   // What each page draws now, by hash, or of just those named.
@@ -39,13 +37,20 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
     return `${path_page_shots}?${query}&page=${encodeURIComponent(page)}&hash=${hash}`
   }
   return {
-    offered: async (gone) => {
+    offered: async (gone, mode) => {
       if (!shared()) return null
 
       try {
-        const signal = signal_within(offered_wait_ms_max, gone)
         const path = `${path_page_shots}?${query}`
-        const response = await poll_fetch(path, { cache: 'no-store', signal })
+        // A visible list can fall back to drawing locally. The idle keeper
+        // has no second visit to wake it. Wait for a slot before starting
+        // its request clock, with the board signal covering both waits.
+        const idle = mode === 'idle'
+        const signal = idle ? gone : signal_within(offered_wait_ms_max, gone)
+        const response = await poll_fetch(path, { cache: 'no-store', signal }, (url, init) => {
+          if (!idle) return fetch(url, init)
+          return fetch(url, { ...init, signal: signal_within(offered_wait_ms_max, gone) })
+        })
         if (!response.ok) {
           await response.body?.cancel()
           return null
@@ -74,8 +79,7 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
       if (!shared()) return false
 
       // A refused picture is drawn again where it is next wanted.
-      const signal = signal_within(give_wait_ms_max, gone)
-      return preview_put(address(page, hash), png, signal).catch(() => false)
+      return preview_put(address(page, hash), png, gone).catch(() => false)
     },
   }
 }

@@ -139,7 +139,7 @@ export class PageThumbs {
       while (!signal.aborted && this.shared) {
         await quiet()
         if (signal.aborted) return
-        const offered = await this.shared.offered(signal)
+        const offered = await this.shared.offered(signal, 'idle')
         if (signal.aborted) return
         const due = offered && this.unkept(offered, refused)
         if (!due) {
