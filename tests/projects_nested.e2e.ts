@@ -115,8 +115,8 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(list.getByRole('menu')).toHaveCount(0)
 
   // A new board and a new project are made where the list stands.
-  await rail_new(list, 'New board')
-  await expect(page).toHaveTitle('Untitled board in Rowing club, Yink')
+  await rail_new(list, 'New board', 'Erg plan')
+  await expect(page).toHaveTitle('Erg plan in Rowing club, Yink')
   const fresh = /\/s\/([0-9a-f]{16})/.exec(page.url())![1]!
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
@@ -135,8 +135,8 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(page).toHaveTitle('Home, Yink')
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(heading(page)).toHaveText('Rowing club')
-  await list.getByRole('link', { name: 'Untitled board' }).click()
-  await expect(page).toHaveTitle('Untitled board in Rowing club, Yink')
+  await list.getByRole('link', { name: 'Erg plan' }).click()
+  await expect(page).toHaveTitle('Erg plan in Rowing club, Yink')
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await list.getByRole('button', { name: 'Up to all boards' }).click()

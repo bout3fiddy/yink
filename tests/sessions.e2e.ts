@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_ready, child_start, child_stop, contexts_close } from './board_child'
-import { pen_take, rail_new, scan } from './whiteboard_board'
+import { board_name_enter, pen_take, rail_new, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 import { rail_hold, rail_slide } from './rail_slide'
 import { shot_checked } from './layout_faults'
@@ -304,7 +304,17 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
 
   // A board made under the heading is filed there, and its title says so.
   await tempo.getByRole('button', { name: 'New board in Tempo' }).click()
-  await expect(page).toHaveTitle('Untitled board in Tempo, Yink')
+  const naming = tempo.getByRole('textbox', { name: 'Board name' })
+  await expect(naming).toBeFocused()
+  await expect(naming).toHaveAttribute('placeholder', 'Scratch pad')
+
+  // Escape takes the field away and makes nothing; Return on it empty makes a Scratch pad.
+  await naming.press('Escape')
+  await expect(naming).toHaveCount(0)
+  await expect(boards_in(tempo)).toHaveCount(0)
+  await tempo.getByRole('button', { name: 'New board in Tempo' }).click()
+  await board_name_enter(tempo, '')
+  await expect(page).toHaveTitle('Scratch pad in Tempo, Yink')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Tempo')
   const inside = board_id_of(page)
   await rail_open(page)
@@ -492,7 +502,7 @@ test('both role homes follow deletion through an empty list and a new first boar
   const origin = `http://127.0.0.1:${port}`
   const stage = await context.newPage()
   await stage.goto(origin)
-  await expect(stage).toHaveTitle('Untitled board, Yink')
+  await expect(stage).toHaveTitle('Scratch pad, Yink')
   await ipad.setViewportSize({ width: 1024, height: 768 })
   await ipad.goto(`${origin}/s/default/draw`)
   const creation = await ipad.request.post(`${origin}/api/sessions`, {
@@ -510,9 +520,9 @@ test('both role homes follow deletion through an empty list and a new first boar
   await rail(ipad).getByRole('link', { name: 'Second' }).click()
   await expect(ipad).toHaveURL(`${origin}/s/${second}/draw`)
   await ipad.goBack()
-  await expect(ipad).toHaveTitle('Untitled board, Yink')
+  await expect(ipad).toHaveTitle('Scratch pad, Yink')
   await rail_open(ipad)
-  await remove('Untitled board')
+  await remove('Scratch pad')
 
   // The pen's home is Home, with the list beside it; the stage's is the first board left.
   await expect(ipad).toHaveURL(`${origin}/draw`)
@@ -535,15 +545,16 @@ test('both role homes follow deletion through an empty list and a new first boar
   await expect(stage.getByText('No boards yet.')).toBeVisible()
   await ipad.bringToFront()
   await new_board(ipad).click()
+  await board_name_enter(rail(ipad))
   await expect(ipad).toHaveURL(/\/s\/[0-9a-f]{16}\/draw$/)
   const first = board_id_of(ipad)
   expect(first).not.toBe(second)
   await ipad.goBack()
   await expect(ipad).toHaveURL(`${origin}/draw`)
   await expect(ipad).toHaveTitle('Home, Yink')
-  await expect(rail(ipad).getByRole('link', { name: 'Untitled board' })).toBeVisible()
+  await expect(rail(ipad).getByRole('link', { name: 'Scratch pad' })).toBeVisible()
   await stage.bringToFront()
-  await expect(stage).toHaveTitle('Untitled board, Yink')
+  await expect(stage).toHaveTitle('Scratch pad, Yink')
   expect(await status(first)).toMatchObject({ shapes_count: 0, session: first })
   await ipad.goto(`${origin}/s/default/draw`)
   await expect(ipad.getByText(/There is no such board/)).toBeVisible()
@@ -559,7 +570,7 @@ async function boards_make_and_switch(ipad: Page): Promise<[string, string]> {
 
   // The rail is a drawer on the iPad: it opens over the canvas, and Escape gives it back.
   await rail_open(ipad)
-  await expect(board_link(ipad, /Untitled board/)).toHaveAttribute('aria-current', 'page')
+  await expect(board_link(ipad, /Scratch pad/)).toHaveAttribute('aria-current', 'page')
   await ipad.keyboard.press('Escape')
   await expect(rail(ipad)).toBeHidden()
   await expect(ipad.getByRole('button', { name: 'Boards', exact: true })).toBeFocused()

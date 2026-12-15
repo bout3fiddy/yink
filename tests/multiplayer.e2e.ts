@@ -66,7 +66,7 @@ test('multiplayer switched off leaves nothing of it on iPad or phone', async ({ 
     // Board menu has no Invite item.
     const rail = await open_boards_drawer(ipad)
     await rail
-      .getByRole('link', { name: /Untitled board|Board/ })
+      .getByRole('link', { name: /Scratch pad|Board/ })
       .first()
       .click({ button: 'right' })
     await expect(ipad.getByRole('menuitem', { name: 'Invite', exact: true })).toHaveCount(0)
@@ -107,7 +107,7 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
     await ipad.goto(`${origin}/s/${session}/draw`)
     const rail = await open_boards_drawer(ipad)
     await rail
-      .getByRole('link', { name: /Untitled board|Board/ })
+      .getByRole('link', { name: /Scratch pad|Board/ })
       .first()
       .click({ button: 'right' })
     const invite = ipad.getByRole('menuitem', { name: 'Invite', exact: true })

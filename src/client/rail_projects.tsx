@@ -43,6 +43,9 @@ type SectionProps = {
   sessions: SessionsState
   creating: boolean
 
+  // Whether a new board's field stands in it: an empty project shows the field, not its note.
+  naming: boolean
+
   // Whether its menu is open, and asking to open or close it.
   menu_open: boolean
   onMenuOpen(open: boolean): void
@@ -97,7 +100,7 @@ export function ProjectSection(props: SectionProps) {
       </div>
       {!open && carried}
       <Fold open={open}>
-        {empty ? (
+        {empty && !props.naming ? (
           <p className="rail__problem" data-glide={project.id}>
             No boards in this project yet.
           </p>
@@ -297,18 +300,25 @@ type NameProps = {
 
   // The clean name to save, or null to keep things as they are.
   onDone(name: string | null): void
+
+  // Return pressed on an empty field, where empty means something: a board left unnamed.
+  onEmpty?: () => void
 }
 
 // Enter or leaving the field saves; Escape, or a name left empty, keeps things as they are.
-export function NameField({ initial, label, placeholder, onDone }: NameProps) {
+export function NameField({ initial, label, placeholder, onDone, onEmpty }: NameProps) {
   const [draft, draft_set] = useState(initial)
   const done = useRef(false)
 
-  const finish = (save: boolean) => {
+  const finish = (save: boolean, entered = false) => {
     if (done.current) return
 
     done.current = true
-    onDone(save ? board_name_clean(draft, board_name_length_max) : null)
+    const name = save ? board_name_clean(draft, board_name_length_max) : null
+
+    if (entered && name === null && draft.trim() === '' && onEmpty !== undefined) return onEmpty()
+
+    onDone(name)
   }
 
   return (
@@ -316,7 +326,7 @@ export function NameField({ initial, label, placeholder, onDone }: NameProps) {
       className="rail__rename-form"
       onSubmit={(event) => {
         event.preventDefault()
-        finish(true)
+        finish(true, true)
       }}
     >
       <input
