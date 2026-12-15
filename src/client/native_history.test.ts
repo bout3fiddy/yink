@@ -933,3 +933,15 @@ test('a step the board has let go ends Undo as it comes up, not at a refused tap
   expect(pad.asked).toEqual([5, 4, 3, 2, 9])
   pad.uninstall()
 })
+
+test('a shortcut captured before uninstall cannot act on the restored editor', () => {
+  const pad = new Pad()
+  const rough = stroke(pad, 'shape:rough', rough_points)
+  pad.person('box', () => pad.store.put([rough]))
+  const { undo, getCanUndo } = pad.editor
+  pad.uninstall()
+  undo()
+  expect(pad.points('shape:rough')).toEqual(rough_points)
+  expect(getCanUndo()).toBe(false)
+  expect(pad.editor.getCanUndo()).toBe(true)
+})

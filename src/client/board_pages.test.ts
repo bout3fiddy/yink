@@ -67,6 +67,9 @@ test('a page is dated as a person says it', () => {
 // A stand-in for the editor: its pages, the page in front, and the session listener.
 function editor_fake(ids: string[], front: string) {
   const listeners: (() => void)[] = []
+  type Deleted = (page: { id: string }) => void
+  let before: Deleted
+  let after: Deleted
   const editor = {
     current: front,
     getPages: () => ids.map((id, n) => page(id, `a${n + 1}`)),
@@ -75,10 +78,14 @@ function editor_fake(ids: string[], front: string) {
       editor.current = id
       listeners.forEach((listen) => listen())
     },
-    // Turning away from a page deleted in front is seen in the browser, with a real editor.
+    getCamera: () => ({ x: 0, y: 0, z: 1 }),
+    getCurrentPageBounds: () => null,
+    getPage: (id: string) => ids.includes(id) ? { id } : undefined,
+    deleting: (id: string) => before({ id }),
+    deleted: (id: string) => after({ id }),
     sideEffects: {
-      registerBeforeDeleteHandler: () => () => {},
-      registerAfterDeleteHandler: () => () => {},
+      registerBeforeDeleteHandler: (_: string, f: Deleted) => { before = f; return () => {} },
+      registerAfterDeleteHandler: (_: string, f: Deleted) => { after = f; return () => {} },
     },
     store: {
       listen: (listen: () => void) => {
@@ -122,4 +129,17 @@ test('a page deleted in front gives way to the page before it', () => {
   expect(page_beside(listed, 'page:a')).toBe('page:b')
   expect(page_beside(listed, 'page:x')).toBeNull()
   expect(page_beside(listed.slice(0, 1), 'page:a')).toBeNull()
+})
+
+test('one removal in a batch cannot consume another page’s remembered neighbor', () => {
+  const editor = editor_fake(['page:a', 'page:b', 'page:c', 'page:d'], 'page:d')
+  const stop = page_opening_install(editor as never, 'board', null, () => null)
+  editor.deleting('page:d')
+  editor.deleting('page:b')
+  editor.setCurrentPage('page:a')
+  editor.deleted('page:b')
+  expect(editor.current).toBe('page:a')
+  editor.deleted('page:d')
+  expect(editor.current).toBe('page:c')
+  stop()
 })

@@ -63,6 +63,7 @@ import { Button } from './button'
 import { FilesByPage, files_count, use_file_pages } from './board_files'
 import { use_features } from './features_data'
 import { place_go } from './place_go'
+import { use_name_finish } from './name_finish'
 import { TalkBoard } from './talk_board'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
@@ -113,19 +114,19 @@ export function page_opening_install(
 // front: this device turns to the page before it, as the screen that deleted it did. tldraw
 // alone would turn to the first page.
 function page_beside_install(editor: Editor): () => void {
-  let beside: TLPageId | null = null
+  let beside: { removed: TLPageId; to: TLPageId } | null = null
   const before = editor.sideEffects.registerBeforeDeleteHandler('page', (page) => {
-    beside = null
-
     if (page.id !== editor.getCurrentPageId()) return
 
-    beside = page_beside(pages_listed(editor.getPages(), null), page.id) as TLPageId | null
+    const to = page_beside(pages_listed(editor.getPages(), null), page.id) as TLPageId | null
+    beside = to === null ? null : { removed: page.id, to }
   })
-  const after = editor.sideEffects.registerAfterDeleteHandler('page', () => {
-    const to = beside
-    beside = null
+  const after = editor.sideEffects.registerAfterDeleteHandler('page', (page) => {
+    if (beside?.removed !== page.id) return
 
-    if (to !== null && editor.getPage(to) !== undefined) page_front(editor, to)
+    const { to } = beside
+    beside = null
+    if (editor.getPage(to) !== undefined) page_front(editor, to)
   })
   return () => {
     before()
@@ -149,6 +150,7 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
   const loading = board_loading(editor.store)
   // Page turns, deletion and thumbnails all need the complete page, including its groups.
   const ready = useValue('pages ready', () => loading?.whole.get() ?? true, [loading])
+  const phase = !open ? 'closed' : ready ? 'listed' : 'waiting'
   const show = () => {
     loading?.finish()
     open_set(true)
@@ -188,7 +190,7 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
   return (
     <>
       {slot !== null && createPortal(stone, slot)}
-      {open && ready && (
+      {phase === 'listed' && (
         <PagesOpen
           id={dialog}
           editor={editor}
@@ -593,28 +595,10 @@ type NamingProps = {
 // the pages away; Escape keeps the name it had. A name left empty is the page's number again.
 function PageNaming({ page, done, cancel }: NamingProps) {
   const [draft, draft_set] = useState(page.name ?? '')
-  const finished = useRef(false)
-  const latest = useRef({ draft, done })
-  latest.current = { draft, done }
-  const finish = (keep: boolean) => {
-    if (finished.current) return
-
-    finished.current = true
-
+  const finish = use_name_finish((keep) => {
     if (keep) done(page_name_clean(draft))
     else cancel()
-  }
-
-  // Put away mid-word, by a press outside the box, the name is kept as typed.
-  useEffect(
-    () => () => {
-      if (finished.current) return
-
-      finished.current = true
-      latest.current.done(page_name_clean(latest.current.draft))
-    },
-    [],
-  )
+  }, 'keep')
 
   return (
     <form

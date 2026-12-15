@@ -10,6 +10,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -59,6 +60,7 @@ import {
   icon_settings,
   icon_step_back,
 } from './icons'
+import { use_name_finish } from './name_finish'
 import { NameField, ProjectSection } from './rail_projects'
 import { mark_words, RailMark } from './rail_mark'
 import { use_rail_drag, type Drag } from './rail_drag'
@@ -124,10 +126,11 @@ function use_rail_place(screen: Screen, pinned: boolean, open: boolean, empty: b
   const docked = apart ? roomy : wide && pinned
 
   // With no board yet, the list stands open to make the first, but over a page of its own.
-  const stands = empty && !narrow
   const mode = docked ? 'docked' : open ? 'open' : 'closed'
-  const shown = stands || docked || open
-  return { wide, apart, narrow, docked, mode, shown, over: !stands && !docked }
+  const layout = empty && !narrow ? 'standing' : mode
+  const shown = layout !== 'closed'
+  const over = layout === 'open' || layout === 'closed'
+  return { wide, apart, narrow, docked, mode, shown, over }
 }
 
 // The list lying over a page is put away when the screen goes elsewhere, as when a sheet it
@@ -152,7 +155,7 @@ export function SessionShell(props: ShellProps) {
   const { wide, apart, narrow, docked, mode, shown, over } = where
   use_rail_open(screen, narrow && empty, open_set)
   const strip = use_strip(active, shown, toggle)
-  const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold)
+  const moves = use_shell_moves(props, open_set, pinned_set, toggle, strip.fold, shown)
   const { close, choose, go, place } = moves
   const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
@@ -228,14 +231,24 @@ function use_shell_moves(
   pinned_set: (pinned: boolean) => void,
   toggle: RefObject<HTMLButtonElement>,
   fold: () => void,
+  shown: boolean,
 ) {
+  const restore = useRef(false)
   const close = useCallback(() => {
+    restore.current = true
     open_set(false)
     pinned_set(false)
-    window.requestAnimationFrame(() => toggle.current?.focus())
-  }, [open_set, pinned_set, toggle])
+  }, [open_set, pinned_set])
+  useLayoutEffect(() => {
+    if (shown || !restore.current) return
+
+    restore.current = false
+    const frame = window.requestAnimationFrame(() => toggle.current?.focus())
+    return () => window.cancelAnimationFrame(frame)
+  }, [shown, toggle])
   const choose = useCallback(
     (id: string) => {
+      restore.current = false
       onChoose(id)
       open_set(false)
       fold()
@@ -244,6 +257,7 @@ function use_shell_moves(
   )
   const go = useCallback(
     (to: HomePlace) => {
+      restore.current = false
       onScreen(to)
       open_set(false)
       fold()
@@ -368,10 +382,10 @@ function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
   const { screen, over, onScreen, node: rail } = props
   const making = use_making(sessions, stand, onChoose)
-  const { creating, naming, naming_set, problem, problem_set, name_project, board_begin } = making
+  const { creating, naming, project_begin, problem, problem_set, name_project } = making  const { board_begin } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
   const apart = screen !== 'board'
-  use_rail_focus(rail, docked, empty)
+  use_rail_focus(rail, props.shown && (!docked || empty), empty)
 
   // What the list carries while it leaves, and while it lies over the page to be put away.
   const carried = { ...props.leaving, ...use_rail_away(rail, over, props.onClose) }
@@ -401,7 +415,7 @@ function Rail(props: RailProps) {
           rising={rising}
           onStand={onStand}
           onBoard={() => board_begin(stand)}
-          onProject={() => naming_set(true)}
+          onProject={project_begin}
           onPin={props.onPin}
           onClose={props.onClose}
         />
@@ -536,16 +550,16 @@ function use_rail_away(rail: RefObject<HTMLElement>, over: boolean, close: () =>
   }
 }
 
-function use_rail_focus(rail: RefObject<HTMLElement>, docked: boolean, empty: boolean) {
+function use_rail_focus(rail: RefObject<HTMLElement>, focus: boolean, empty: boolean) {
   useEffect(() => {
-    if (docked && !empty) return
+    if (!focus) return
 
     const element = rail.current
     const target =
       element?.querySelector<HTMLElement>('[aria-current="page"]') ??
       element?.querySelector<HTMLElement>('.rail__new, .rail__add')
     target?.focus()
-  }, [rail, docked, empty])
+  }, [rail, focus, empty])
 }
 
 // Making a board, in a project or in none, and making a project where the list stands: what is
@@ -555,20 +569,17 @@ function use_making(
   stand: string | null,
   onChoose: (id: string) => void,
 ) {
-  const [creating, creating_set] = useState(false)
-  const [naming, naming_set] = useState(false)
+  const [task, change] = useState<Creation>({ kind: 'idle' })
   const [problem, problem_set] = useState<string | null>(null)
-
-  // Where a new board is being named: in a project, or in none. Its field stands there.
-  const [board_naming, board_naming_set] = useState<BoardNaming | null>(null)
+  const naming = task.kind === 'project'
+  const board_naming = task.kind === 'board' ? task : null
+  const creating = task.kind !== 'idle' && task.phase === 'creating'
 
   const create = async (project: string | null, name: string | null) => {
-    if (creating) return
-
-    creating_set(true)
+    change({ kind: 'board', phase: 'creating', project })
     problem_set(null)
     const outcome = await session_create(project, name)
-    creating_set(false)
+    change({ kind: 'idle' })
 
     if (outcome.kind === 'full') return problem_set('There are as many boards as there can be.')
 
@@ -584,39 +595,41 @@ function use_making(
 
   // The field stays, with the name in it, until the project takes its place.
   const name_project = async (name: string | null) => {
-    if (name === null) return naming_set(false)
+    if (!naming || creating) return
+    if (name === null) return change({ kind: 'idle' })
 
+    change({ kind: 'project', phase: 'creating' })
     const made = await project_create(name, stand)
-    naming_set(false)
+    change({ kind: 'idle' })
     problem_set(made === null ? 'Project not made. Check the list and try again.' : null)
 
     if (made !== null) sessions.file((all) => projects_with(all, made))
   }
 
   const board_begin = (project: string | null) => {
-    naming_set(false)
-    board_naming_set({ project })
+    if (!creating) change({ kind: 'board', phase: 'naming', project })
   }
 
-  // A name, or Return on an empty field, makes the board; Escape or leaving it empty does not.
-  const name_board = async (name: string | null, unnamed: boolean) => {
-    if (board_naming === null) return
+  // Return on an empty field makes a board. Escape or leaving it empty does not.
+  const onBoardNamed = (name: string | null, unnamed: boolean) => {
+    if (board_naming === null || creating) return
+    if (name === null && !unnamed) return change({ kind: 'idle' })
 
-    if (name !== null || unnamed) await create(board_naming.project, name)
-
-    board_naming_set(null)
+    void create(board_naming.project, name)
+  }
+  const project_begin = () => {
+    if (!creating) change({ kind: 'project', phase: 'naming' })
   }
 
-  const project_begin = (shown: boolean) => {
-    board_naming_set(null)
-    naming_set(shown)
-  }
-
-  const onBoardNamed = (name: string | null, unnamed: boolean) => void name_board(name, unnamed)
   const board = { board_naming, onBoardNamed }
-  const making = { creating, naming, naming_set: project_begin, problem, problem_set, name_project }
+  const making = { creating, naming, project_begin, problem, problem_set, name_project }
   return { ...making, board_begin, board }
 }
+
+type Creation =
+  | { kind: 'idle' }
+  | { kind: 'project'; phase: 'naming' | 'creating' }
+  | { kind: 'board'; phase: 'naming' | 'creating'; project: string | null }
 
 // Where a new board's name is typed: the project it will be in, or null for none.
 type BoardNaming = { project: string | null }
@@ -1219,12 +1232,7 @@ type Renamed = BoardSession | 'failed' | null
 // Enter or leaving the field saves; Escape, or a name left empty or unchanged, keeps the old.
 function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: Renamed) => void }) {
   const [draft, draft_set] = useState(session.name ?? '')
-  const done = useRef(false)
-
-  const finish = async (save: boolean) => {
-    if (done.current) return
-
-    done.current = true
+  const finish = use_name_finish(async (save) => {
     const name = save ? board_name_clean(draft, board_name_length_max) : null
 
     if (name === null || name === session.name) return onDone(null)
@@ -1232,7 +1240,7 @@ function RenameField({ session, onDone }: { session: BoardSession; onDone: (r: R
     const outcome = await session_rename(session.id, name)
     assert(outcome.kind === 'failed' || outcome.session.id === session.id, 'renamed in place')
     onDone(outcome.kind === 'renamed' ? outcome.session : 'failed')
-  }
+  })
 
   return (
     <form

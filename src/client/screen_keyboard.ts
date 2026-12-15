@@ -19,14 +19,24 @@ export function keyboard_covered_px(): number {
 
 // The tallest the part in sight has been at its width, in the page's own pixels: the page with
 // no keyboard over it. A turn of the device begins it again.
-let open = { width: 0, height: 0 }
+type View = Pick<VisualViewport, 'width' | 'height' | 'scale'>
 
-function viewport_seen(viewport: VisualViewport): void {
-  const width = Math.round(viewport.width * viewport.scale)
-  const height = viewport.height * viewport.scale
+export function keyboard_monitor() {
+  let width = 0
+  let tallest = 0
+  return (viewport: View) => {
+    const next = Math.round(viewport.width * viewport.scale)
+    const height = viewport.height * viewport.scale
+    if (next !== width) {
+      width = next
+      tallest = height
+    } else tallest = Math.max(tallest, height)
 
-  if (width !== open.width || height > open.height) open = { width, height }
+    return tallest - height >= drawn_keyboard_px_min ? 'drawn' : 'clear'
+  }
 }
+
+const viewport_seen = keyboard_monitor()
 
 if (typeof window !== 'undefined' && window.visualViewport) {
   const viewport = window.visualViewport
@@ -43,6 +53,5 @@ export function keyboard_drawn(): boolean {
 
   if (!viewport || !matchMedia('(any-pointer: coarse)').matches) return false
 
-  viewport_seen(viewport)
-  return open.height - viewport.height * viewport.scale >= drawn_keyboard_px_min
+  return viewport_seen(viewport) === 'drawn'
 }

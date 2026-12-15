@@ -137,6 +137,13 @@ function use_place_open(place: Place, leave: () => void): boolean {
   return flagged === null || flags?.[flagged] === true
 }
 
+type Navigation = 'person' | 'follow'
+
+function address_write(source: Navigation, path: string): void {
+  if (source === 'person') window.history.pushState(null, '', path)
+  else window.history.replaceState(null, '', path)
+}
+
 // Where the page is: on a board, or on none, at Home, in Settings or on a project's page. The
 // address says it, and back and forward move between them as they do between pages.
 function use_address(role: Role, initial: string | null) {
@@ -167,41 +174,27 @@ function use_address(role: Role, initial: string | null) {
     return () => window.removeEventListener('popstate', pop)
   }, [role])
 
-  const follow_board = useCallback(
-    (id: string) => {
+  const board_visit = useCallback(
+    (source: Navigation, id: string) => {
       if (id === board) return
 
-      const pathname = role === 'draw' ? board_draw_path(id) : board_stage_path(id)
-      window.history.replaceState(null, '', pathname)
+      address_write(source, role === 'draw' ? board_draw_path(id) : board_stage_path(id))
       board_set(id)
+      if (source === 'person') follow_board_chosen(role, id)
     },
-    [board, role],
+    [board, role, board_set],
   )
+  const follow_board = useCallback((id: string) => board_visit('follow', id), [board_visit])
+  const choose = useCallback((id: string) => board_visit('person', id), [board_visit])
 
-  const choose = useCallback(
-    (id: string) => {
-      if (id === board) return
-
-      const pathname = role === 'draw' ? board_draw_path(id) : board_stage_path(id)
-      window.history.pushState(null, '', pathname)
-      board_set(id)
-      follow_board_chosen(role, id)
-    },
-    [board, role],
-  )
-
-  const follow_go = useCallback((to: Place) => {
-    window.history.replaceState(null, '', place_path(to, window.location.search))
+  const place_visit = useCallback((source: Navigation, to: Place) => {
+    address_write(source, place_path(to, window.location.search))
     board_set(null)
     place_set(to)
-  }, [])
-
-  const go = useCallback((to: Place) => {
-    window.history.pushState(null, '', place_path(to, window.location.search))
-    board_set(null)
-    place_set(to)
-    follow_place_chosen(to)
-  }, [])
+    if (source === 'person') follow_place_chosen(to)
+  }, [board_set])
+  const follow_go = useCallback((to: Place) => place_visit('follow', to), [place_visit])
+  const go = useCallback((to: Place) => place_visit('person', to), [place_visit])
 
   // Home, in place of an address that names nowhere: back does not return to it.
   const leave = useCallback(() => follow_go('home'), [follow_go])

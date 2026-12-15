@@ -88,18 +88,26 @@ function surface_counts(editor: Editor): SurfaceCounts {
 export type Frame = (run: () => void) => void
 
 export class UndoLog implements HistoryProbe {
-  enabled = false
   readonly lines: Atom<readonly string[]> = atom<readonly string[]>('undo log', [])
   private editor: Editor | null = null
   private online = false
   private written = 0
-  private settling: SurfaceEvent | null = null
+  private watch: { settling: SurfaceEvent | null } | null = null
   private redrawing = false
+
+  get enabled(): boolean {
+    return this.watch !== null
+  }
+
+  set enabled(on: boolean) {
+    if (on !== this.enabled) this.watch = on ? { settling: null } : null
+  }
 
   // The browser's next frame, replaceable so a test decides when a frame has passed.
   constructor(private readonly frame: Frame = (run) => void requestAnimationFrame(run)) {}
 
   attach(editor: Editor | null): void {
+    if (editor !== this.editor && this.enabled) this.watch = { settling: null }
     this.editor = editor
   }
 
@@ -131,15 +139,20 @@ export class UndoLog implements HistoryProbe {
   // What is on screen two frames later, once the page has rendered what the event changed.
   // One wait at a time: a later event within those frames is answered by the same line.
   private settled(event: SurfaceEvent): void {
-    const waiting = this.settling !== null
-    this.settling = event
+    const watch = this.watch
+    if (watch === null) return
+
+    const waiting = watch.settling !== null
+    watch.settling = event
 
     if (waiting) return
 
     this.frame(() => {
       this.frame(() => {
-        const settled = this.settling
-        this.settling = null
+        if (this.watch !== watch) return
+
+        const settled = watch.settling
+        watch.settling = null
         assert(settled !== null, 'a wait names what it is for')
         this.write(settled, null)
       })
@@ -150,9 +163,11 @@ export class UndoLog implements HistoryProbe {
   // out and paint them again from the page as it is. The store, and so the board, is not
   // touched. A stroke that goes only now had left the page already and was still painted.
   redraw(): void {
+    const watch = this.watch
+    if (watch === null || this.redrawing) return
     const layer = this.editor?.getContainer().querySelector<HTMLElement>('.tl-shapes') ?? null
 
-    if (!this.enabled || layer === null || this.redrawing) return
+    if (layer === null) return
 
     this.redrawing = true
     this.write('redraw', null)
@@ -162,7 +177,7 @@ export class UndoLog implements HistoryProbe {
     this.frame(() => {
       layer.style.display = display
       this.redrawing = false
-      this.settled('redrawn')
+      if (this.watch === watch) this.settled('redrawn')
     })
   }
 }

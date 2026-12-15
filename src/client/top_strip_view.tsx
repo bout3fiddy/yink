@@ -26,7 +26,7 @@ export function use_strip(
   toggle: RefObject<HTMLButtonElement>,
 ) {
   const [open_on, open_on_set] = useState<string | null>(null)
-  const open = strip_open(open_on, active)
+  const phase = !strip_open(open_on, active) ? 'folded' : listed ? 'covered' : 'open'
   const fold = useCallback(() => open_on_set(null), [])
   const unfold = useCallback(() => {
     open_on_set(active)
@@ -34,7 +34,7 @@ export function use_strip(
   }, [active, toggle])
 
   useEffect(() => {
-    if (!open || listed) return
+    if (phase !== 'open') return
 
     // The views of a drawing or its pages, opened from the strip, are open.
     const opened = () => document.querySelector('.headline [aria-expanded="true"]') !== null
@@ -55,9 +55,9 @@ export function use_strip(
       document.removeEventListener('pointerdown', pressed, true)
       window.removeEventListener('keydown', keyed, true)
     }
-  }, [open, listed, fold, toggle])
+  }, [phase, fold, toggle])
 
-  return { open, fold, unfold }
+  return { open: phase !== 'folded', fold, unfold }
 }
 
 function press_place(target: EventTarget | null): StripPress {

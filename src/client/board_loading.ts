@@ -24,18 +24,33 @@ export function after_arrival(store: TLStore, move: () => void): () => void {
   }
 
   loading.finish()
-  let active = true
+  return arrival_watch(() => loading.whole.get(), move)
+}
+
+// One owner from the first sign of readiness through the turn that measures or moves.
+// Recheck outside the watch. Records can be invalidated before that turn gets to run.
+export function arrival_watch(ready: () => boolean, move: () => void): () => void {
+  let phase: 'waiting' | 'scheduled' | 'moved' | 'cancelled' = 'waiting'
   const stop = react('turn after opening', () => {
-    if (!loading.whole.get()) return
+    if (!ready() || phase !== 'waiting') return
+
+    phase = 'scheduled'
     queueMicrotask(() => {
-      if (!active || !loading.whole.get()) return
-      cancel()
+      if (phase !== 'scheduled') return
+      if (!ready()) {
+        phase = 'waiting'
+        return
+      }
+
+      phase = 'moved'
+      stop()
       move()
     })
   })
-  const cancel = () => {
-    active = false
+  return () => {
+    if (phase === 'cancelled' || phase === 'moved') return
+
+    phase = 'cancelled'
     stop()
   }
-  return cancel
 }

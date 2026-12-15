@@ -5,7 +5,7 @@
 
 import { react, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
-import { board_loading } from './board_loading'
+import { arrival_watch, board_loading } from './board_loading'
 import { camera_fit } from './surface_fit'
 import { view_key, view_parse, type View } from './view_kept'
 
@@ -68,25 +68,25 @@ export function view_keep_install(
       if (timer === null) timer = setTimeout(write, write_wait_ms)
     }),
   )
-  const leaving = () => timer !== null && write()
+  const leaving = () => {
+    if (timer === null) return
+
+    clearTimeout(timer)
+    write()
+  }
   window.addEventListener('pagehide', leaving)
   return () => {
     window.removeEventListener('pagehide', leaving)
 
-    if (timer !== null) {
-      clearTimeout(timer)
-      write()
-    }
+    leaving()
 
     for (const stop of stops) stop()
   }
 }
 
-// Once, when the whole drawing is here, the person has not yet moved, and none of it is in
-// view: show all of it.
+// Fit once the opening page is here, if the person has not moved and no shape is visible.
 export function first_fit_install(editor: Editor, opened: View): () => void {
   const loading = board_loading(editor.store)
-  let done = false
   const fit = () => {
     const now = editor.getCamera()
     if (now.x !== opened.x || now.y !== opened.y || now.z !== opened.z) return
@@ -108,11 +108,8 @@ export function first_fit_install(editor: Editor, opened: View): () => void {
 
   // Only the drawing's arrival is watched. The drawing is looked at once, afterwards and
   // outside the watch: watched, every stroke after would have its bounds worked out again.
-  return react('view first fit', () => {
-    if (done) return
-    if (loading?.whole.get() === false && loading.front() !== editor.getCurrentPageId()) return
-
-    done = true
-    queueMicrotask(fit)
-  })
+  return arrival_watch(
+    () => loading?.whole.get() !== false || loading.front() === editor.getCurrentPageId(),
+    fit,
+  )
 }

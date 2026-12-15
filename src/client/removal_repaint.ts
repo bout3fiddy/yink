@@ -28,6 +28,10 @@ const browser_frames: Frames = {
   cancel: (handle) => cancelAnimationFrame(handle),
 }
 
+type Paint =
+  | { phase: 'idle' | 'disposed' }
+  | { phase: 'pending' | 'promoted'; frame: number }
+
 // One repaint at a time: shapes removed while one is pending are covered by it, because the
 // layer goes on a frame after the removal that asked for it.
 export function removal_repaint_install(
@@ -38,23 +42,25 @@ export function removal_repaint_install(
   if (!affected) return () => {}
 
   const canvas = editor.getContainer()
-  let pending: number | null = null
+  let paint: Paint = { phase: 'idle' }
   const release = () => {
+    if (paint.phase !== 'promoted') return
     canvas.style.willChange = ''
-    pending = null
+    paint = { phase: 'idle' }
   }
   const promote = () => {
+    if (paint.phase !== 'pending') return
     canvas.style.willChange = repaint_layer
-    pending = frames.request(release)
+    paint = { phase: 'promoted', frame: frames.request(release) }
   }
   const stop = editor.store.listen(
     ({ changes }) => {
-      if (pending !== null) return
+      if (paint.phase !== 'idle') return
 
       for (const id in changes.removed) {
         if (!id.startsWith('shape:')) continue
 
-        pending = frames.request(promote)
+        paint = { phase: 'pending', frame: frames.request(promote) }
         return
       }
     },
@@ -65,8 +71,8 @@ export function removal_repaint_install(
   return () => {
     stop()
 
-    if (pending !== null) frames.cancel(pending)
-
-    release()
+    if ('frame' in paint) frames.cancel(paint.frame)
+    if (paint.phase === 'promoted') canvas.style.willChange = ''
+    paint = { phase: 'disposed' }
   }
 }

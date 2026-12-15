@@ -102,3 +102,18 @@ test('the log has no way to send or keep what it records', () => {
     expect([file, reach.exec(code)?.[0] ?? null]).toEqual([file, null])
   }
 })
+
+test('pausing the log retires the pending frame sample', () => {
+  const { frame, pass } = frames()
+  const log = new UndoLog(frame)
+  log.enabled = true
+  log.record('undo', state)
+  pass()
+  log.enabled = false
+  log.enabled = true
+  log.record('redo', state)
+  pass()
+  expect(log.lines.get()).toHaveLength(2)
+  pass()
+  expect(log.lines.get()).toHaveLength(3)
+})

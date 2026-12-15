@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { glide_path, type View } from './view_glide'
+import type { Editor } from 'tldraw'
+import { camera_glide, glide_path, type View } from './view_glide'
 
 const steps = (from: View, to: View) => {
   const path = glide_path(from, to)
@@ -64,4 +65,35 @@ test('a glide takes longer the further it goes, within a short while', () => {
 test('a view with no width is no view', () => {
   expect(() => glide_path({ x: 0, y: 0, w: 0 }, { x: 1, y: 1, w: 1 })).toThrow()
   expect(() => glide_path({ x: 0, y: 0, w: 1 }, { x: Number.NaN, y: 1, w: 1 })).toThrow()
+})
+
+test('a late tick of a replaced glide cannot move the camera or end its successor', () => {
+  const listeners = new Map<string, (ms: number) => void>()
+  const steps: number[] = []
+  const editor = {
+    user: { getAnimationSpeed: () => 1 },
+    getViewportScreenBounds: () => ({ w: 600, h: 400 }),
+    getCamera: () => ({ x: 0, y: 0, z: 1 }),
+    setCamera: ({ x }: View) => {
+      steps.push(x)
+      listeners.get('stop-camera-animation')?.(0)
+    },
+    on: (name: string, f: (ms: number) => void) => listeners.set(name, f),
+    off: (name: string, f: (ms: number) => void) => {
+      if (listeners.get(name) === f) listeners.delete(name)
+    },
+  } as unknown as Editor
+  camera_glide(editor, { x: 1, y: 0, z: 1 })
+  const stale = listeners.get('tick')!
+  camera_glide(editor, { x: 2, y: 0, z: 1 })
+  stale(1000)
+  listeners.get('tick')!(16)
+  listeners.get('tick')!(1000)
+  expect(steps).toHaveLength(2)
+  expect(steps[1]).toBe(2)
+  expect(listeners.size).toBe(0)
+
+  camera_glide(editor, { x: 3, y: 0, z: 1 })
+  listeners.get('stop-camera-animation')!(0)
+  expect(listeners.size).toBe(0)
 })

@@ -216,11 +216,14 @@ class NativeHistory {
   private readonly history: ReturnType<typeof history_manager>
   private readonly local: Local
 
-  // True only inside this history's own call into tldraw's undo or redo, whose changes are
-  // not new edits by the person.
-  private applying = false
-  private disposed = false
+  // The synchronous changes from our own undo or redo must never start another edit.
+  private phase: 'listening' | 'applying' | 'disposed' = 'listening'
+
   private marker_timer: ReturnType<typeof setTimeout> | undefined
+
+  private get disposed(): boolean {
+    return this.phase === 'disposed'
+  }
 
   constructor(
     private readonly editor: Editor,
@@ -243,15 +246,17 @@ class NativeHistory {
   }
 
   available(direction: Direction): boolean {
-    return flow_available(this.flow.get(), direction, this.local)
+    return !this.disposed && flow_available(this.flow.get(), direction, this.local)
   }
 
   press(direction: Direction): Editor {
+    if (this.disposed) return this.editor
+
     this.trace(direction, this.flow.get())
     const tap = flow_tap(this.flow.get(), direction, this.local)
     this.apply(tap.result)
 
-    if (tap.admitted) {
+    if (!this.disposed && tap.admitted) {
       this.step(direction)
       this.trace('stepped', this.flow.get())
     }
@@ -260,9 +265,13 @@ class NativeHistory {
   }
 
   private apply(result: Result): void {
+    if (this.disposed) return
     this.flow.set(result.flow)
 
-    for (const effect of result.effects) this.perform(effect)
+    for (const effect of result.effects) {
+      if (this.disposed) return
+      this.perform(effect)
+    }
   }
 
   private perform(effect: Effect): void {
@@ -340,15 +349,15 @@ class NativeHistory {
       }
 
       const edited = scene_changed(batch)
-      this.applying = true
+      this.phase = 'applying'
 
       try {
         this.history[direction]()
       } finally {
-        this.applying = false
+        if (!this.disposed) this.phase = 'listening'
       }
 
-      if (edited) return
+      if (this.disposed || edited) return
     }
 
     this.end('No safe stopping point within the history limit. This edit stays.')
@@ -359,7 +368,7 @@ class NativeHistory {
   }
 
   dispose(): void {
-    this.disposed = true
+    this.phase = 'disposed'
     clearTimeout(this.marker_timer)
   }
 
@@ -380,6 +389,7 @@ class NativeHistory {
 
   // Runs inside every store change, before anyone else sees it, in the order changes happen.
   intercept(changes: Changes, source: 'user' | 'remote'): void {
+    if (this.disposed) return
     if (source === 'remote') {
       const change = changes.updated[TLDOCUMENT_ID]
       const document = change?.[1] ?? changes.added[TLDOCUMENT_ID]
@@ -392,7 +402,7 @@ class NativeHistory {
       return
     }
 
-    if (this.applying || !scene_changed(changes)) return
+    if (this.phase !== 'listening' || !scene_changed(changes)) return
 
     this.apply(flow_edited(this.flow.get(), this.ink_continues(changes), this.local))
   }

@@ -31,12 +31,14 @@ export function RailMark({ unread, working }: MarkProps) {
 // one that stood there, which is seen to go.
 function use_plant(now: Plant | null): Plant | null {
   const [stood, stood_set] = useState(now)
+  const phase = now !== null ? 'working' : stood !== null ? 'leaving' : 'absent'
   useEffect(() => {
-    if (now !== null) return stood_set(now)
+    if (phase === 'working') return stood_set(now)
+    if (phase !== 'leaving') return
 
     const gone = window.setTimeout(() => stood_set(null), plant_goes_ms)
     return () => window.clearTimeout(gone)
-  }, [now])
+  }, [now, phase])
   return now ?? stood
 }
 

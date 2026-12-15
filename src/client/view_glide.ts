@@ -101,22 +101,28 @@ export function camera_glide(editor: Editor, to: VecLike): void {
   }
   const path = glide_path(view_of(editor.getCamera()), view_of(target))
   let elapsed_ms = 0
-  let stepping = false
+  let phase: 'gliding' | 'applying' | 'ended' = 'gliding'
   const end = () => {
+    if (phase === 'ended') return
+
+    phase = 'ended'
     editor.off('tick', step)
     editor.off('stop-camera-animation', stopped)
     glides.delete(editor)
   }
   // Setting the camera says every animation stops, this one's own steps among them.
   const stopped = () => {
-    if (!stepping) end()
+    if (phase === 'gliding') end()
   }
   const step = (ms: number) => {
+    if (phase !== 'gliding') return
+
     elapsed_ms += ms
     const t = Math.min(1, elapsed_ms / path.ms)
-    stepping = true
+    phase = 'applying'
     editor.setCamera(t >= 1 ? target : camera_of(path.at(t)))
-    stepping = false
+    if (glides.get(editor) !== end) return
+    phase = 'gliding'
 
     if (t >= 1) end()
   }
