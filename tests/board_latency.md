@@ -311,34 +311,35 @@ The away test uses a separate 1.3 MB fixture, as described above.
 
 | Action | Chromium before | Chromium after | WebKit before | WebKit after |
 | --- | ---: | ---: | ---: | ---: |
-| Away, first cellular open | 3154, 3102 | 451, 451 | 3471, 3345 | 554, 559 |
-| Away, return | 3042, 3048 | 335, 379 | 3110, 3154 | 398, 398 |
-| Atlas, first picture with Mac ready | 836, 819 | 51, 51 | 1550, 1606 | 48, 54 |
-| Atlas, all eight with Mac ready | 2543, 2501 | 82, 94 | 5551, 5687 | 86, 90 |
-| Atlas, all eight before Mac ready | 2543, 2501 | 3156, 3031 | 5551, 5687 | 5895, 5825 |
-| Phone switches to Ledger | 413, 395 | 232, 252 | 535, 536 | 298, 282 |
-| Desktop follows that switch | 524, 525 | 407, 361 | 1759, 1681 | 541, 525 |
-| Desktop opens Ledger | 463, 583 | 424, 404 | 1542, 1535 | 505, 507 |
-| Largest frame gap after that paint | 113, 121 | 123, 117 | 2378, 1783 | 407, 443 |
+| Away, first cellular open | 3154, 3102 | 443, 439 | 3471, 3345 | 578, 568 |
+| Away, return | 3042, 3048 | 374, 356 | 3110, 3154 | 433, 400 |
+| Atlas, first picture with Mac ready | 836, 819 | 39, 45 | 1550, 1606 | 54, 32 |
+| Atlas, all eight with Mac ready | 2543, 2501 | 88, 82 | 5551, 5687 | 84, 80 |
+| Atlas, all eight before Mac ready | 2543, 2501 | 2560, 2573 | 5551, 5687 | 5793, 5837 |
+| Phone switches to Ledger | 413, 395 | 235, 241 | 535, 536 | 293, 278 |
+| Desktop follows that switch | 524, 525 | 365, 360 | 1759, 1681 | 531, 538 |
+| Desktop opens Ledger | 463, 583 | 385, 379 | 1542, 1535 | 513, 527 |
+| Largest frame gap after that paint | 113, 121 | 120, 123 | 2378, 1783 | 405, 430 |
 
 The after columns come from one run of `bun run latency all --repeat-each=2` on
-1dc63e12. All 24 journeys passed. The desktop following a phone is
-a separate two-window run, measured from the press until the desktop shows Ledger.
-The Mac had no shared thumbnails before. The stage needed 8.5–9.6 s in Chromium and
-12.4–13.2 s in WebKit to populate the eight-page board from cold while idle. The phone
-made zero exports in the prepared case. Without that preparation it draws missing
-pictures locally. This costs more time to finish than before. In Chromium the worst
-frame gap during that work fell from 116–119 ms to 64–70 ms. WebKit still paused
-486–507 ms. After switching away and back, the same lists took 90–123 and 75–92 ms.
-A host without this route, a guest, or a drawing with private
-views or running scripts uses the local path.
+32ba0e70. All 24 journeys passed. Desktop following is a separate two-window run
+measured from the press until the desktop shows Ledger. These are warm pictures on
+a cold phone. The Mac had no shared thumbnails before. The stage needed 8.4–8.5 s
+in Chromium and 12.4–13.2 s in WebKit to populate the eight-page board while idle.
+The phone made zero exports in the prepared case.
 
-A later Chromium trial reduced the cold cost. Use `bun run latency switch` to check
-both `all_ms` and `gap_ms`. Posting the next chunk of SVG style reads at background
-priority took 2711–2770 ms for all eight pictures. Scheduling cold text bounds and
-style reads the same way took 2550–2563 ms, with the first picture at 682 ms and
-a 63–64 ms frame gap. Where the scheduler is absent, the page still yields by timer.
-The timer path in WebKit spent 451 ms in a single PNG encode during profiling.
+Without preparation the phone draws missing pictures locally. A host without this
+route, a guest, or a drawing with private views or running scripts uses this path.
+It took slightly longer to finish than before. In Chromium the worst frame gap
+during that work fell from 116–119 ms to 62 ms. WebKit still paused 485–524 ms.
+After switching away and back, the same lists took 74–116 ms and 73–85 ms.
+
+Use `bun run latency switch` to check both `all_ms` and `gap_ms`. First trials
+at 1dc63e12 spent 3031–3156 ms on the cold list in Chromium. Posting the next
+chunk of SVG style reads at background priority took 2711–2770 ms. Scheduling
+cold text bounds the same way brought it to the times above. Where the scheduler
+is absent, the page still yields by timer. WebKit spent 451 ms in a single PNG
+encode during profiling.
 
 The stage shares a per-editor export queue with the foreground list and the idle keeper.
 A document transaction invalidates unfinished work even if Undo restores the original
@@ -353,7 +354,7 @@ The pixel check compared all 628 × 3072 pixels against the native export with z
 differences. The control waits until every thumbnail is ready. In three WebKit tests
 two native exports disagreed by one color level on the same seven edge pixels when
 one ran during thumbnail generation. The idle export matched the upload exactly.
-The first upload in WebKit still took 4.5–4.6 s. The first visible frame
+The first upload in WebKit still took 4.7 s. The first visible frame
 and the time an agent can fetch the image are separate measurements.
 
 The follow case switches back while a preview may be running. It caught an old chat
