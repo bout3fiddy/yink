@@ -24,15 +24,51 @@ test.use({ trace: 'off' })
 
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 
-// Two seconds of test pattern. VP8 where this ffmpeg has it, AV1 otherwise: WebM either way.
+// Encode the same real two-second video once per worker. Every disposable
+// board gets its own file, including the name and MIME type seen by the input.
+let encoded: Buffer | undefined
 function film_made(root: string): string {
+  const out = path.join(root, 'hinge.webm')
+  if (encoded) {
+    fs.writeFileSync(out, encoded)
+    return out
+  }
   const encoders = execFileSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' })
   const codec = encoders.includes(' libvpx ') ? ['libvpx'] : ['libsvtav1', '-preset', '10']
-  const out = path.join(root, 'hinge.webm')
   const source = ['-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15', '-t', '2']
   const args = ['-v', 'error', ...source, '-c:v', ...codec, '-b:v', '200k', out]
   execFileSync(ffmpeg, args, { stdio: 'pipe' })
+  encoded = fs.readFileSync(out)
   return out
+}
+
+async function choose_video(input: Locator, film: string, disk = false) {
+  const page = input.page()
+  page.on('console', (m) => {
+    if (m.text().startsWith('Film timing')) console.log(m.text())
+  })
+  await input.evaluate((field) => {
+    const now = () => Math.round(performance.now())
+    const mark = (what: string) => console.debug('Film timing', what, now())
+    field.addEventListener('input', () => mark('input'), { once: true })
+    field.addEventListener('change', () => mark('change'), { once: true })
+    const load = HTMLVideoElement.prototype.load
+    HTMLVideoElement.prototype.load = function () {
+      if (this.src) {
+        for (const name of ['loadedmetadata', 'seeked', 'error']) {
+          this.addEventListener(name, () => mark(name), { once: true })
+        }
+      }
+      mark('load')
+      load.call(this)
+      mark('returned')
+    }
+    mark('choose')
+  })
+  if (disk) await input.setInputFiles(film)
+  else await input.setInputFiles({
+    name: path.basename(film), mimeType: 'video/webm', buffer: fs.readFileSync(film),
+  })
 }
 
 // Holds each video sent until let go, so the tile is seen on its way; or refuses it.
@@ -64,7 +100,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
 
     // The Mac cannot be reached: the tile says so, Send waits, and it can be sent again.
     held.refuse(true)
-    await input.setInputFiles(film)
+    await choose_video(input, film, true)
     await expect(tile).toHaveAttribute('data-state', 'failed')
     const unsent = 'The video did not reach the computer. Send it again.'
     await expect(tile.getByRole('alert')).toHaveText(unsent)
@@ -177,7 +213,7 @@ test('a video on its way goes on while Home is open, and is held on return', asy
       await board.click()
       await chat_open(ipad)
     }
-    await ipad.locator('input.attachment__file').setInputFiles(film)
+    await choose_video(ipad.locator('input.attachment__file'), film)
     await expect(tile).toHaveAttribute('data-state', 'arriving')
 
     // Back while it is still on its way: it is shown going, and Send waits for it.
@@ -219,7 +255,7 @@ test('a video opened while sending stays open when the board confirms the messag
     const film = film_made(root)
     const words = 'Watch while the board catches up'
     await chat_open(ipad)
-    await ipad.locator('input.attachment__file').setInputFiles(film)
+    await choose_video(ipad.locator('input.attachment__file'), film)
     await expect(ipad.getByRole('group', { name: 'Video' })).toHaveAttribute('data-state', 'kept')
     await field(ipad).fill(words)
     let release!: () => void
