@@ -26,10 +26,15 @@ export function direct_peers(deps: Partial<DirectDeps> = {}): DirectPeers {
   return peers
 }
 
-export function direct_peers_forget(): void {
-  peers?.stop()
+export function direct_revoke(): void {
+  peers?.revoke()
+}
+
+export function direct_peers_forget(): Promise<void> {
+  const stopped = peers?.stop()
   assert(peers === null || peers.size === 0, 'forgotten lines are closed')
   peers = null
+  return stopped ?? Promise.resolve()
 }
 
 const answered = (value: object) =>
@@ -57,6 +62,7 @@ export async function direct_route(
   const device = device_token(request, true, device_paired)
   if (device === null) return unpaired()
 
+  const admitted = direct_peers()
   const body = await body_read(request, body_bytes_max)
   if (!body.ok) return body.response
 
@@ -65,7 +71,7 @@ export async function direct_route(
   const local = `http://127.0.0.1:${port}`
 
   if (url.pathname === direct_path) {
-    const met = await direct_peers().meet(device, local, relay_origin, said.offer)
+    const met = await admitted.meet(device, local, relay_origin, said.offer)
     if (met === null) {
       return json_error(503, 'not_met', 'This computer could not take the meeting now.')
     }
@@ -76,7 +82,7 @@ export async function direct_route(
   }
 
   const id = typeof said.id === 'string' ? said.id : ''
-  const found = await direct_peers().more(device, id, said.candidates, said.from)
+  const found = await admitted.more(device, id, said.candidates, said.from)
   if (found !== null) return answered({ candidates: found })
   return json_error(404, 'meeting_over', 'That meeting is over, or was never this device own.')
 }

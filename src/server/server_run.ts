@@ -284,12 +284,12 @@ function shutdown_install(
 
     phase = 'draining'
     const drained = work.close()
-    direct_peers_forget()
+    const retired = direct_peers_forget()
     // Each meeting gave its way in back as it ended: the router is given a moment to hear it.
     const given = ways_held?.close_all().catch(() => undefined)
     await Promise.race([given, new Promise((moment) => setTimeout(moment, ways_given_wait_ms))])
     for (const server of servers()) void server.stop(true).catch(on_fatal)
-    await Promise.all([drained, wake.close()])
+    await Promise.all([drained, retired, wake.close()])
     phase = 'closing'
     registry.close()
     server_state_release(root)

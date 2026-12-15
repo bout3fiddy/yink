@@ -1,3 +1,5 @@
+import { DirectPeers } from '../../src/server/direct'
+import { rust_rtc } from './rtc_trial'
 import { expect, test } from 'bun:test'
 import type { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -189,6 +191,39 @@ test('only private installed executables for this machine can handle a board', (
     }
     fs.unlinkSync(file)
     expect(rtc_compatible(file)).toBe(false)
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true })
+  }
+})
+
+test('native checks and builds resolve to tracked scripts', () => {
+  const root = path.resolve(import.meta.dir, '../..')
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  for (const name of ['native:check', 'build:native']) {
+    const [shell, script] = manifest.scripts[name].split(' ')
+    expect(shell).toBe('sh')
+    expect(fs.statSync(path.join(root, script)).isFile()).toBe(true)
+  }
+})
+
+test('direct-only service requires a clean probe exit, even with a matching version', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-rtc-'))
+  const binary = path.join(root, 'peer')
+  try {
+    for (const status of [0, 1]) {
+      fs.writeFileSync(binary, '#!/bin/sh\nif [ "$1" = --check ]; then echo yink-rtc-1; ' +
+        'exit 0; fi\nexit ' + status + '\n', { mode: 0o755 })
+      expect(rtc_compatible(binary)).toBe(true)
+      const peers = new DirectPeers({
+        now_ms: Date.now, paired: () => true, log: () => {},
+        rtc: () => rust_rtc(binary, 'network', true),
+      })
+      try {
+        expect(await peers.able()).toBe(status === 0)
+      } finally {
+        peers.stop()
+      }
+    }
   } finally {
     fs.rmSync(root, { force: true, recursive: true })
   }

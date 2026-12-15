@@ -28,8 +28,8 @@ export function json_error(
   )
 }
 
-// Bind an authenticated write to the exact device or guest that began it. Reading
-// its body can outlive that credential. Weak keys retire with the request, including
+// Bind a write or delayed picture read to the device or guest that began it. Reading
+// the body or making a copy can outlive it. Weak keys retire with the request, including
 // refused and aborted uploads. Local commands have no pairing to recheck.
 const admitted = new WeakMap<Request, () => boolean>()
 

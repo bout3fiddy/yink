@@ -128,7 +128,7 @@ import { video_bytes_max, video_route } from '../shared/chat_video'
 import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
-import { direct_paths, direct_route } from './http_direct'
+import { direct_paths, direct_revoke, direct_route } from './http_direct'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
 import { HeldPeer, held_device_sockets_max, held_local_sockets_max } from './http_held'
@@ -250,6 +250,7 @@ const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const device_sockets = new Set<Socket>()
 
 export function device_sockets_close(): void {
+  direct_revoke()
   const open = [...device_sockets]
   device_sockets.clear()
   for (const socket of open) device_socket_revoke(socket)
@@ -260,6 +261,7 @@ export function device_sockets_close(): void {
 
 // One device was forgotten: its own live connections are closed, and no one else's.
 export function device_sockets_close_one(id: string): void {
+  direct_revoke()
   assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
   const own = (socket: Socket) =>
     !(socket.data instanceof RequestListener) && socket.data.device === id
@@ -981,7 +983,9 @@ function gate(
 
   const paired = device_token(request, relay !== null, device_paired)
   if (paired !== null) {
-    if (request_writes(request)) body_admit(request, () => device_paired(paired))
+    if (request_writes(request) || url.pathname === path_picture) {
+      body_admit(request, () => device_paired(paired))
+    }
     return null
   }
 
@@ -1254,7 +1258,7 @@ function picture_page_route(request: Request, url: URL, id: string, options: Ser
   if (video) return board_with(registry, id, (board) => canvas_video_get_route(board, request, url))
 
   if (request.method === 'GET') {
-    return board_with(registry, id, (board) => picture_get_route(board, url))
+    return board_with(registry, id, (board) => picture_get_route(board, url, request))
   }
 
   if (request.method !== 'POST') return text(405, 'Use GET to fetch a picture, POST to keep one.')
@@ -1501,7 +1505,7 @@ function route_access(
         )
       }
     }
-    if (request_writes(request)) {
+    if (request_writes(request) || url.pathname === path_picture) {
       body_admit(request, () => {
         const now = caller_guest(request, url, options, relay, local)
         return now?.id === guest.id && now.board === guest.board

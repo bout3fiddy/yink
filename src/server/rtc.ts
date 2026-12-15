@@ -100,7 +100,7 @@ export class RustPeer implements Peer {
   private meeting: Negotiation = { phase: 'new' }
   private lanes = new Map<number, RustLane>()
   private bytes: Buffer = Buffer.alloc(0)
-  private exited: Promise<void>
+  private exited: Promise<boolean>
 
   private queued_bytes = 0
   private queued_writes = 0
@@ -109,8 +109,8 @@ export class RustPeer implements Peer {
     assert(Boolean(proc.stdin && proc.stdout), 'the peer owns both directions of the pipe')
     assert(typeof whole_frames === 'boolean', 'the host selects one codec at startup')
     this.exited = new Promise((resolve) => {
-      proc.once('close', () => {
-        resolve()
+      proc.once('close', (code) => {
+        resolve(code === 0)
         this.failed()
       })
     })
@@ -132,7 +132,7 @@ export class RustPeer implements Peer {
 
   private failed() {
     if (this.meeting.phase === 'closed') return
-    void this.close()
+    void this.close().catch(() => undefined)
     assert(this.connectionState === 'closed', 'retire before notifying the owner')
     this.connectionStateChange.tell('failed')
   }
@@ -255,7 +255,10 @@ export class RustPeer implements Peer {
 
   async close() {
     const meeting = this.meeting
-    if (meeting.phase === 'closed') return this.exited
+    if (meeting.phase === 'closed') {
+      await this.exited
+      return
+    }
     this.meeting = { phase: 'closed' }
     this.bytes = Buffer.alloc(0)
     if (meeting.phase === 'waiting') meeting.reject(new Error('Peer closed'))
@@ -271,8 +274,11 @@ export class RustPeer implements Peer {
     this.lanes.clear()
     assert(this.localDescription === null, 'a retired peer has no answer')
     assert(this.connectionState === 'closed', 'a callback cannot resurrect a meeting')
-    await this.exited
+    const clean = await this.exited
     clearTimeout(timer)
+    // Only the preflight probe closes before an offer. It must actually bind and exit cleanly
+    // before the handshake server may stop carrying this board.
+    if (meeting.phase === 'new' && !clean) throw new Error('RTC peer unavailable')
     assert(this.bytes.length === 0 && !this.lanes.size, 'no retained lanes or reads after exit')
   }
 }

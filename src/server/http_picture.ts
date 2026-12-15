@@ -20,7 +20,7 @@ import { png_size } from '../shared/png'
 import { native_program } from '../cli/board_process'
 import { PictureCopies } from './picture_copies'
 import type { BoardRegistry } from './board_registry'
-import { body_read, json_error, lookup_error } from './http_body'
+import { body_read, body_revoked, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const body_bytes_max = picture_base64_max + 1024
@@ -96,7 +96,9 @@ export async function picture_put_route(
 // given one only from a board that keeps that picture.
 const copies = new PictureCopies(native_program('png'))
 
-export function picture_get_route(board: Board, url: URL): Response | Promise<Response> {
+export function picture_get_route(
+  board: Board, url: URL, request?: Request,
+): Response | Promise<Response> {
   const hash = url.searchParams.get('hash') ?? ''
   const width_asked = url.searchParams.get(picture_copy_param)
   assert(board_id_pattern.test(board.session), 'a picture is served by one board')
@@ -126,7 +128,9 @@ export function picture_get_route(board: Board, url: URL): Response | Promise<Re
     return json_error(400, 'invalid_width', message)
   }
 
-  return picture_copy_response(board, hash, width)
+  const pending = picture_copy_response(board, hash, width)
+  // Two readers can share a job. Each answer belongs to its own admission.
+  return request ? pending.then((answer) => body_revoked(request) ?? answer) : pending
 }
 
 async function picture_copy_response(board: Board, hash: string, width: number) {

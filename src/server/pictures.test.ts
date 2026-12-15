@@ -1,3 +1,4 @@
+import { body_admit } from './http_body'
 // A board's pictures: what is kept, what is refused, and what the canvas may name.
 
 import { expect, test } from 'bun:test'
@@ -294,4 +295,25 @@ test('a picture is fetched whole or as a copy, and only at a width copies are', 
   const elsewhere = new URL(`http://127.0.0.1${picture_src(session, 'b'.repeat(64))}&w=64`)
   expect((await picture_get_route(board(), elsewhere)).status).toBe(404)
   close()
+})
+
+test('a shared picture copy rechecks each reader after the work completes', async () => {
+  const { run, board, close } = await linked()
+  try {
+    const png = screen_quarters(256, 200)
+    const { hash } = (await run('picture', { png: png.toString('base64') })).body
+    const url = new URL('http://127.0.0.1' + picture_src(board().session, hash) + '&w=64')
+    let paired = true
+    const readers = [() => paired, () => true].map((current) => {
+      const request = new Request(url)
+      body_admit(request, current)
+      return picture_get_route(board(), url, request)
+    })
+    paired = false
+    const [revoked, active] = await Promise.all(readers)
+    expect(revoked!.status).toBe(403)
+    expect(active!.status).toBe(200)
+  } finally {
+    close()
+  }
 })

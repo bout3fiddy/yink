@@ -196,6 +196,8 @@ async function rtc_werift(): Promise<Rtc> {
 
 export class DirectPeers {
   private readonly peers = new Map<string, Peer>()
+  // A retired peer can no longer speak, but its process still occupies a slot until exit.
+  private readonly retiring = new Map<Promise<void>, string>()
   private readonly sweeper: ReturnType<typeof setInterval>
   private rtc: Promise<Rtc> | null = null
   private stopped = false
@@ -238,7 +240,7 @@ export class DirectPeers {
       const made = (await this.rtc).connect([])
       assert(typeof made.close === 'function', 'what the library makes can be closed')
       await made.close()
-      return true
+      return !this.stopped
     } catch (error) {
       this.rtc = null
       this.deps.log(`direct: this computer cannot meet devices itself: ${(error as Error).message}`)
@@ -268,12 +270,19 @@ export class DirectPeers {
     // askings at once are counted one after the other.
     if (this.stopped || !this.deps.paired(device)) return null
     if (!this.room_make(device)) return full
-    if (this.peers.size >= peers_max) return null
+    if (this.peers.size + this.retiring.size >= peers_max) return null
+    if (this.retiring.size && !this.slot_free(device)) return null
 
     const made_at_ms = this.deps.now_ms()
     const asks = made_at_ms >= this.stun_rest_until_ms
     void this.deps.ways?.look()
-    const connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
+    let connection
+    try {
+      connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
+    } catch {
+      this.deps.log('direct: could not start a peer')
+      return null
+    }
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
     const page = found_in(sdp).slice(0, candidates_max)
@@ -410,6 +419,15 @@ export class DirectPeers {
     return peer.found.slice(from)
   }
 
+  private slot_free(device: string): boolean {
+    assert(this.retiring.size <= peers_max, 'every retiring peer was admitted')
+    let held = 0
+    for (const owner of this.retiring.values()) if (owner === device) held++
+    for (const peer of this.peers.values()) if (peer.device === device) held++
+    assert(held <= peers_per_device_max, 'all the device’s resources are counted')
+    return held < peers_per_device_max
+  }
+
   // Whether a device has room for one more meeting. A meeting of its own that never opened
   // makes way for a newer; a line that is open is never closed for another, or the page that
   // lost it would ask again and close the next, without end.
@@ -445,6 +463,7 @@ export class DirectPeers {
         // A channel may refuse what it is given, as one whose far side said it takes only
         // small messages: the line ends, and nothing of it reaches whoever was sending.
         // It ends once the sender has gone on: never from inside its own sending.
+        if (!this.current(peer)) return
         const by = lane === 'live' ? peer.channels.live : channel
         try {
           if (by?.readyState === 'open') by.send(Buffer.from(part))
@@ -465,7 +484,7 @@ export class DirectPeers {
       }
     }
     channel.onMessage.subscribe((data) => {
-      if (peer.answer.phase === 'closed') return
+      if (!this.current(peer)) return
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       // The library lets nothing thrown here be seen: a line that broke a rule of this
       // computer's own is closed and said, never left half-heard.
@@ -496,7 +515,7 @@ export class DirectPeers {
     assert(peer.channels.live === channel, 'one second channel owns the live traffic')
     channel.onMessage.subscribe((data) => {
       const current = peer.channels
-      if (current.live !== channel || peer.answer.phase === 'closed') return
+      if (current.live !== channel || !this.current(peer)) return
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       const part = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       if (current.phase === 'attached') return this.live_heard(peer, part)
@@ -555,7 +574,10 @@ export class DirectPeers {
     // Given up with no reason of this computer's own, and not by its stopping: the two were
     // introduced and did not find each other.
     if (!had && reason === null && !this.stopped) this.unopened(peer)
-    void peer.connection.close().catch(() => undefined)
+    const done = peer.connection.close().catch(() => undefined)
+    this.retiring.set(done, peer.device)
+    void done.then(() => this.retiring.delete(done))
+    assert(this.peers.size + this.retiring.size <= peers_max, 'retirement retains one slot')
   }
 
   // Why, as the page tells its person (shared/direct_why.ts), from what this computer heard of
@@ -593,12 +615,19 @@ export class DirectPeers {
     assert(this.peers.size <= peers_max, 'the devices met stay few')
   }
 
-  stop(): void {
+  // Forget runs before returning to the caller, including for devices still negotiating.
+  revoke(): void {
+    assert(this.peers.size <= peers_max, 'revocation visits only admitted peers')
+    for (const peer of this.peers.values()) this.current(peer)
+  }
+
+  async stop(): Promise<void> {
     assert(this.peers.size <= peers_max, 'the devices met were few')
     this.stopped = true
     clearInterval(this.sweeper)
     for (const peer of [...this.peers.values()]) this.close(peer, null)
     assert(this.peers.size === 0, 'a stopped computer meets no one')
+    await Promise.all(this.retiring.keys())
   }
 }
 

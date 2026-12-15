@@ -32,9 +32,9 @@ import {
   place_allowed,
 } from './direct'
 import { DirectLine, line_head } from './direct_line'
-import { server_start } from './http'
+import { device_sockets_close, server_start } from './http'
 import { agents_serve } from './http_agents'
-import { direct_peers, direct_peers_forget } from './http_direct'
+import { direct_peers, direct_peers_forget, direct_route } from './http_direct'
 import { pairing_create } from './pairing'
 
 const handshake = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
@@ -869,7 +869,7 @@ test('a line ends with its device, and what it carried with it', async () => {
   expect(await until(() => socket.readyState === socket.OPEN)).toBe(true)
 
   devices.forget_all()
-  direct_peers().sweep()
+  device_sockets_close()
   expect(direct_peers().size).toBe(0)
   expect(await until(() => channel.readyState === 'closed')).toBe(true)
   expect(await until(() => line.ended)).toBe(true)
@@ -1320,4 +1320,62 @@ test('both host codecs deliver the same relay frames, keepalives and terminal er
     expect(heard).toHaveLength(1)
     expect(errors).toHaveLength(1)
   }
+})
+
+test('retiring peers still count until their close settles', async () => {
+  const done = Promise.withResolvers<void>()
+  let running = 0
+  let peak = 0
+  const peers = new DirectPeers({
+    now_ms: Date.now, paired: () => true, log: () => {}, stun: [],
+    rtc: async () => ({
+      connect: () => {
+        peak = Math.max(peak, ++running)
+        return {
+          ...gathered(start_sdp).connect([]),
+          close: async () => { await done.promise; running-- },
+        }
+      },
+    }),
+  })
+  closing.push(() => peers.stop())
+  const meet = (i: number) => peers.meet(
+    i.toString(16).padStart(64, '0'), 'http://127.0.0.1:1', handshake,
+    { type: 'offer', sdp: start_sdp },
+  )
+  try {
+    await Promise.all(Array.from({ length: 3 * peers_per_device_max }, () => meet(0)))
+    expect(peak).toBeLessThanOrEqual(peers_per_device_max)
+    await Promise.all(Array.from({ length: peers_max }, (_, i) => meet(i + 1)))
+    expect(peak).toBeLessThanOrEqual(peers_max)
+  } finally {
+    done.resolve()
+  }
+  await done.promise
+  await Promise.resolve()
+  expect(await meet(0)).toHaveProperty('answer')
+  expect(peak).toBeLessThanOrEqual(peers_max)
+})
+
+test('a process launch error refuses a meeting without stopping the board', async () => {
+  const peers = new DirectPeers({
+    now_ms: Date.now, paired: () => true, log: () => {},
+    rtc: async () => ({ connect: () => { throw Error('cannot launch') } }),
+  })
+  closing.push(() => peers.stop())
+  const offer = { type: 'offer', sdp: start_sdp }
+  expect(await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)).toBeNull()
+  expect(peers.size).toBe(0)
+})
+
+test('a late meeting body belongs only to the manager that admitted it', async () => {
+  const url = new URL(handshake + '/api/direct')
+  const body = JSON.stringify({ offer: { type: 'offer', sdp: start_sdp } })
+  const headers = { ...asking(paired()), 'content-length': String(body.length) }
+  const req = new Request(url, { method: 'POST', headers, body })
+  const pending = direct_route(req, url, handshake, 1)
+  direct_peers_forget()
+  const next = direct_peers({ rtc: async () => gathered(start_sdp) })
+  expect((await pending).status).toBe(503)
+  expect(next.size).toBe(0)
 })

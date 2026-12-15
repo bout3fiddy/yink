@@ -43,6 +43,33 @@ mutate() {
   check "$1" "$2" "$3"
 }
 
+check Frames Frames pass
+bun "$source_dir/frames.ts"
+mutate Frames DropOnPing Alive
+mutate Frames FakePing Whole
+mutate Frames MixLanes Independent
+mutate Frames AllowOverflow Bounded
+mutate Frames FreePing Limited
+
+check Png Png pass
+bun "$source_dir/png.ts"
+mutate Png LateFlush Coverage
+mutate Png LoseSpill Coverage
+
+check Rtc Rtc pass
+bun "$source_dir/rtc.ts"
+mutate Rtc EarlyData Admitted
+mutate Rtc Reopen Unique
+mutate Rtc RepeatAnswer Once
+mutate Rtc EchoClose SingleClose
+mutate Rtc LateAnswer Owned
+
+check PeerSlots PeerSlots pass
+mutate PeerSlots FreeOnClose Capacity
+mutate PeerSlots StaleReply Revoked
+mutate PeerSlots FailedProbe Available
+if [ "${NATIVE_ONLY:-0}" = 1 ]; then exit 0; fi
+
 check Requests Requests pass
 bun "$source_dir/compare.ts" Requests.dot
 mutate Requests KeepDraft DraftSafe
@@ -223,27 +250,6 @@ mutate UpdateDot AcceptLate Current
 check Reading Reading pass
 mutate Reading MissSwap Visible
 mutate Reading ForceFollow Preserved
-
-check Frames Frames pass
-bun "$source_dir/frames.ts"
-mutate Frames DropOnPing Alive
-mutate Frames FakePing Whole
-mutate Frames MixLanes Independent
-mutate Frames AllowOverflow Bounded
-mutate Frames FreePing Limited
-
-check Png Png pass
-bun "$source_dir/png.ts"
-mutate Png LateFlush Coverage
-mutate Png LoseSpill Coverage
-
-check Rtc Rtc pass
-bun "$source_dir/rtc.ts"
-mutate Rtc EarlyData Admitted
-mutate Rtc Reopen Unique
-mutate Rtc RepeatAnswer Once
-mutate Rtc EchoClose SingleClose
-mutate Rtc LateAnswer Owned
 
 check Join Join pass
 mutate Join EarlyReply Admitted
