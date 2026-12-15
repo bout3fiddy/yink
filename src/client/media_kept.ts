@@ -219,19 +219,20 @@ export function use_media(session: string, request_id: string | null): Shown | '
   useEffect(() => {
     if (key === null) return shown_set('gone')
 
-    let live = true
+    // Null retires every outstanding read for this message.
+    let generation: number | null = 0
     let urls: string[] = []
     const url = (blob: Blob) => {
       const made = URL.createObjectURL(blob)
       urls.push(made)
       return made
     }
-    let reads = 0
     const read = async () => {
-      const ticket = ++reads
+      if (generation === null) return
+      const ticket = ++generation
       const kept = await media_read(key)
 
-      if (!live || ticket !== reads) return
+      if (ticket !== generation) return
 
       urls.forEach((made) => URL.revokeObjectURL(made))
       urls = []
@@ -242,7 +243,7 @@ export function use_media(session: string, request_id: string | null): Shown | '
     listeners.set(key, heard.add(listener))
     void read()
     return () => {
-      live = false
+      generation = null
       heard.delete(listener)
 
       if (heard.size === 0) listeners.delete(key)

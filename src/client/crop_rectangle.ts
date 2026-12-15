@@ -9,6 +9,7 @@ type Drag = {
   fixed_x: boolean
   fixed_y: boolean
   before: Rect | null
+  pending: { frame: number; rect: Rect } | null
 }
 const clamp = (n: number, max: number) => Math.max(0, Math.min(Math.floor(max), Math.round(n)))
 
@@ -17,9 +18,10 @@ const clamp = (n: number, max: number) => Math.max(0, Math.min(Math.floor(max), 
 export function use_rectangle() {
   const [rect, set] = useState<Rect | null>(null)
   const drag = useRef<Drag | null>(null)
-  const frame = useRef(0)
-  const pending = useRef<Rect | null>(null)
-  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  useEffect(() => () => {
+    const pending = drag.current?.pending
+    if (pending) cancelAnimationFrame(pending.frame)
+  }, [])
 
   const start = (e: PointerEvent<HTMLDivElement>) => {
     if (drag.current || e.button !== 0 || !e.isPrimary) return
@@ -29,8 +31,10 @@ export function use_rectangle() {
     e.preventDefault()
   }
   const paint = () => {
-    frame.current = 0
-    set(pending.current)
+    const d = drag.current
+    if (!d?.pending) return
+    set(d.pending.rect)
+    d.pending = null
   }
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
@@ -39,23 +43,22 @@ export function use_rectangle() {
 
     const x = clamp(e.clientX - d.origin.x, d.origin.width)
     const y = clamp(e.clientY - d.origin.y, d.origin.height)
-    pending.current = {
+    const next = {
       left: d.fixed_x ? d.before!.left : Math.min(x, d.x),
       top: d.fixed_y ? d.before!.top : Math.min(y, d.y),
       width: d.fixed_x ? d.before!.width : Math.abs(x - d.x),
       height: d.fixed_y ? d.before!.height : Math.abs(y - d.y),
     }
 
-    if (!frame.current) frame.current = requestAnimationFrame(paint)
+    if (d.pending) d.pending.rect = next
+    else d.pending = { frame: requestAnimationFrame(paint), rect: next }
   }
   const end = (e: PointerEvent<HTMLDivElement>) => {
-    if (drag.current?.id !== e.pointerId) return
-
+    const d = drag.current
+    if (d?.id !== e.pointerId) return
     if (e.type === 'pointerup') move(e)
-    else pending.current = drag.current.before
-
-    cancelAnimationFrame(frame.current)
-    paint()
+    if (d.pending) cancelAnimationFrame(d.pending.frame)
+    set(e.type === 'pointerup' && d.pending ? d.pending.rect : d.before)
     drag.current = null
   }
   const events = {
@@ -86,6 +89,7 @@ function drag_begin(e: PointerEvent<HTMLDivElement>, rect: Rect | null): Drag {
     x,
     y,
     before: rect,
+    pending: null,
     fixed_x: handle === 'n' || handle === 's',
     fixed_y: handle === 'e' || handle === 'w',
   }

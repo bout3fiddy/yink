@@ -10,7 +10,8 @@ const page_shapes_max = 4096
 const crop_shapes_max = 128
 const points_max = 32000
 const costly = () => Error('Too much detail to capture. Choose a smaller area.')
-let rendering = false
+type Capture = 'crop' | 'selection'
+let rendering: Capture | 'available' = 'available'
 
 // tldraw's export walks the shapes of every page, not only the page in front, though it draws
 // only those asked for. Walking costs far less than drawing, so a board of many pages, each
@@ -94,10 +95,11 @@ function props_budget(props: object, budget: number) {
   return budget
 }
 
-async function render(editor: Editor, ids: TLShapeId[], bounds: Box, scale: number, crop: boolean) {
-  if (rendering) throw Error('Another image is being prepared. Try again.')
+async function render(editor: Editor, ids: TLShapeId[], bounds: Box, scale: number, kind: Capture) {
+  if (rendering !== 'available') throw Error('Another image is being prepared. Try again.')
 
-  rendering = true
+  rendering = kind
+  const crop = kind === 'crop'
 
   try {
     const records = ids.map((id) => editor.getShape(id))
@@ -120,7 +122,7 @@ async function render(editor: Editor, ids: TLShapeId[], bounds: Box, scale: numb
 
     return url
   } finally {
-    rendering = false
+    rendering = 'available'
   }
 }
 
@@ -150,7 +152,7 @@ export async function capture_crop(editor: Editor, session: string, screen: Box)
   const origin = editor.screenToPage(screen.point)
   const zoom = editor.getZoomLevel()
   const bounds = new Box(origin.x, origin.y, screen.w / zoom, screen.h / zoom)
-  const url = await render(editor, region_ids(editor, bounds), bounds, zoom, true)
+  const url = await render(editor, region_ids(editor, bounds), bounds, zoom, 'crop')
   const png = pixels_base64(url.slice(url.indexOf(',') + 1))
   const size = png_header(png)
 
@@ -181,5 +183,5 @@ export async function selection_preview(editor: Editor, selection: Selection) {
   if (!boxes.length) return
 
   const bounds = Box.Common(boxes).expandBy(4)
-  return render(editor, ids, bounds, Math.min(1, 100 / Math.max(bounds.w, bounds.h)), false)
+  return render(editor, ids, bounds, Math.min(1, 100 / Math.max(bounds.w, bounds.h)), 'selection')
 }

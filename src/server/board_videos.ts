@@ -17,7 +17,14 @@ import {
   type VideoKept,
 } from '../shared/chat_video'
 import type { Time } from '../shared/time'
-import { video_part_pattern, type Disk, type VideoUpload } from './storage'
+import { video_part_pattern, type Disk, type VideoFile, type VideoUpload } from './storage'
+
+function retention(file: VideoFile, named: ReadonlySet<string>, now_ms: number) {
+  assert(Number.isSafeInteger(now_ms), 'the clock supplies whole milliseconds')
+  assert(Number.isFinite(file.modified_ms), 'a saved video has a date')
+  if (named.has(file.name)) return 'retained'
+  return now_ms - file.modified_ms < video_unsent_ms_max ? 'grace' : 'eligible'
+}
 
 export class BoardVideos {
   constructor(
@@ -35,7 +42,7 @@ export class BoardVideos {
     let removed = 0
 
     for (const file of this.disk.video_files()) {
-      if (named.has(file.name) || now_ms - file.modified_ms < video_unsent_ms_max) continue
+      if (retention(file, named, now_ms) !== 'eligible') continue
 
       this.disk.video_remove(file.name)
       removed += 1
@@ -184,12 +191,13 @@ export function video_admit(
 
   arriving_count += 1
   arriving.set(session, promised + bytes)
-  let released = false
+  let phase: 'admitted' | 'released' = 'admitted'
   return () => {
-    assert(!released, 'room is given back once')
-    released = true
+    assert(phase === 'admitted', 'room is given back once')
+    phase = 'released'
     arriving_count -= 1
     const left = (arriving.get(session) ?? 0) - bytes
+    assert(left >= 0, 'only reserved bytes are released')
 
     if (left > 0) arriving.set(session, left)
     else arriving.delete(session)

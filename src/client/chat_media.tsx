@@ -92,7 +92,12 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
         ))}
       </div>
       {whole && open !== null && (
-        <Viewer pictures={kept.pictures} start={open} close={() => open_set(null)} />
+        <Viewer
+          kind="pictures"
+          pictures={kept.pictures}
+          start={open}
+          close={() => open_set(null)}
+        />
       )}
     </div>
   )
@@ -169,7 +174,12 @@ function FilmSent({ mine, thumbs, kept }: SentProps) {
         )}
       </div>
       {film !== null && open && (
-        <Viewer video={film.url} poster={film.poster?.url ?? null} close={() => open_set(false)} />
+        <Viewer
+          kind="video"
+          video={film.url}
+          poster={film.poster?.url ?? null}
+          close={() => open_set(false)}
+        />
       )}
     </div>
   )
@@ -189,16 +199,16 @@ function MediaWord({ words }: { words: string }) {
 
 type ViewerProps =
   | {
+      kind: 'pictures'
       pictures: readonly Seen[]
       start: number
       close: () => void
-      video?: undefined
     }
   | {
+      kind: 'video'
       video: string
       poster: string | null
       close: () => void
-      pictures?: undefined
     }
 
 // The picture or video, whole, over the board and the chat until it is closed: by its button,
@@ -214,7 +224,7 @@ function Viewer(props: ViewerProps) {
     element.showModal()
     return () => element.close()
   }, [])
-  const strip = use_strip(props.pictures === undefined ? 0 : props.start)
+  const strip = use_strip(props.kind === 'video' ? 0 : props.start)
   const beside = (event: MouseEvent<HTMLElement>) => {
     if (!(event.target as Element).closest('img, video, button')) close()
   }
@@ -224,7 +234,7 @@ function Viewer(props: ViewerProps) {
     <dialog
       ref={dialog}
       className="viewer"
-      aria-label={props.video === undefined ? 'Pictures' : 'Video'}
+      aria-label={props.kind === 'pictures' ? 'Pictures' : 'Video'}
       onClose={close}
       onCancel={(event) => {
         event.preventDefault()
@@ -233,7 +243,7 @@ function Viewer(props: ViewerProps) {
       onClick={beside}
       onKeyDown={keys}
     >
-      {props.video === undefined ? (
+      {props.kind === 'pictures' ? (
         <div className="viewer__strip" ref={strip}>
           {props.pictures.map((one, index) => (
             <div key={index} className="viewer__page">

@@ -125,25 +125,27 @@ export class BoardPictures {
     return new BoardPictures(disk, known)
   }
 
+  // A repeated picture can be taken even at capacity.
+  private vacancy(hash: string, bytes: number): Picture | 'new' | 'full' {
+    assert(picture_hash_pattern.test(hash), 'a measured picture is addressed by hash')
+    const kept = this.known.get(hash)
+    if (kept) return kept
+    assert(bytes > 0 && bytes <= picture_bytes_max, 'a measured picture has bounded bytes')
+    if (this.known.size >= pictures_count_max) return 'full'
+    return bytes_of(this.known) + bytes > pictures_bytes_max ? 'full' : 'new'
+  }
+
   // Keeping the same bytes twice keeps them once, and says the same name.
   put(bytes: Uint8Array): PicturePut {
     const size = png_measure(bytes)
-
     if (size === null) return 'not_png'
 
     const hash = sha256(bytes)
-    const kept = this.known.get(hash)
-
-    if (kept) return kept
-
-    const full =
-      this.known.size === pictures_count_max ||
-      bytes_of(this.known) + bytes.byteLength > pictures_bytes_max
-
-    if (full) return 'full'
+    const vacancy = this.vacancy(hash, bytes.byteLength)
+    if (vacancy !== 'new') return vacancy
 
     const picture: Picture = { hash, ...size, bytes: bytes.byteLength }
-    assert(picture.bytes <= picture_bytes_max, 'a measured picture is within its bound')
+    assert(!this.known.has(hash), 'only a new picture is written')
     this.disk.picture_write(hash, bytes)
     this.known.set(hash, picture)
     assert(this.known.size <= pictures_count_max, 'pictures are bounded in number')

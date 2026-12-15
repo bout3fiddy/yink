@@ -103,6 +103,7 @@ async function video_write(
   const hash = createHash('sha256')
   const reader = body.getReader()
   let written = 0
+  let phase: 'streaming' | 'checking' | 'discarded' = 'streaming'
 
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
@@ -119,13 +120,14 @@ async function video_write(
         at += (await handle.write(chunk.value, at)).bytesWritten
       }
     }
+    phase = written === bytes ? 'checking' : 'discarded'
   } catch {
-    written = -1
+    phase = 'discarded'
   } finally {
     await handle.close()
   }
 
-  const whole = written === bytes && hash.digest('hex') === sha256
+  const whole = phase === 'checking' && hash.digest('hex') === sha256
 
   if (!whole) await fs.promises.rm(file, { force: true })
 

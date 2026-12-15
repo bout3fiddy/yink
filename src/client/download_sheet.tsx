@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Editor, TLShape } from 'tldraw'
+import { atom, useValue, type Editor, type TLShape } from 'tldraw'
 import { Button } from './button'
 import { contacts_listen, contact_still, tap_duration_ms_max } from './contacts'
-import { download_for, prepare, StorageUnavailable, type Download } from './download'
+import {
+  download_cancel, download_for, download_press, type Download, type Transfer,
+} from './download'
 import { contact_for_drawings } from './finger'
 
 export function Downloads({ editor, session }: { editor: Editor; session: string }) {
@@ -51,68 +53,27 @@ export function Downloads({ editor, session }: { editor: Editor; session: string
   return file && <DownloadSheet file={file} close={() => show(null)} />
 }
 
-type Ready = Awaited<ReturnType<typeof prepare>>
-
-function deliver(ready: Ready, name: string) {
-  const link = document.createElement('a')
-  link.download = name
-  link.href = URL.createObjectURL(ready.blob)
-  link.click()
-  // The browser opens the file asynchronously, after this sheet has closed.
-  window.setTimeout(() => {
-    URL.revokeObjectURL(link.href)
-    void ready.discard()
-  }, 60_000)
-}
-
 function DownloadSheet({ file, close }: { file: Download; close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const active = useRef<AbortController | null>(null)
-  const waiting = useRef<Ready | null>(null)
-  const [percent, progress] = useState<number | null>(null)
-  const [error, fail] = useState('')
+  const [owner] = useState(() => atom<Transfer>('download sheet', { kind: 'idle' }))
+  const state = useValue(owner)
   useEffect(() => {
     const element = dialog.current!
     element.showModal()
     return () => {
-      active.current?.abort()
-      void waiting.current?.discard()
+      download_cancel(owner.get())
       element.close()
     }
-  }, [])
+  }, [owner])
 
-  async function save() {
-    if (waiting.current) {
-      deliver(waiting.current, file.name)
-      waiting.current = null
-      return close()
-    }
-    if (active.current) return
-    const controller = new AbortController()
-    active.current = controller
-    const { signal } = controller
-    fail('')
-    progress(0)
-    try {
-      const ready = await prepare(file, { signal, progress })
-      if (signal.aborted) return await ready.discard()
-      // A slow transfer can outlast the browser's permission from the first press.
-      if (navigator.userActivation?.isActive === false) {
-        waiting.current = ready
-        return progress(null)
-      }
-      deliver(ready, file.name)
-      close()
-    } catch (error) {
-      if (signal.aborted) return
-      active.current = null
-      progress(null)
-      fail(error instanceof StorageUnavailable
-        ? 'This file needs storage. Open the board outside private browsing and check free space.'
-        : 'Download stopped. Check the connection and free space, then try again.')
-    }
-  }
-
+  const save = () => download_press(file, owner.get(), (next) => {
+    owner.set(next)
+    if (next.kind === 'done') close()
+  })
+  const percent = state.kind === 'loading' ? state.percent : null
+  const error = state.kind !== 'failed' ? '' : state.storage
+    ? 'This file needs storage. Open the board outside private browsing and check free space.'
+    : 'Download stopped. Check the connection and free space, then try again.'
   const size = file.bytes < 1024 * 1024 ? Math.ceil(file.bytes / 1024) + ' KB' :
     (file.bytes / 1024 / 1024).toFixed(1) + ' MB'
   return (
@@ -123,7 +84,7 @@ function DownloadSheet({ file, close }: { file: Download; close(): void }) {
       <div className="sheet-foot">
         <Button kind="quiet" onClick={close}>Cancel</Button>
         <Button kind="main" disabled={percent !== null} onClick={save}>
-          {waiting.current ? 'Save' : 'Download'}
+          {state.kind === 'waiting' ? 'Save' : 'Download'}
         </Button>
       </div>
     </dialog>
