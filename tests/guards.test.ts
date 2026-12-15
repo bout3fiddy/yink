@@ -99,6 +99,20 @@ test('two windows can hold four connections, a third poll in either starves the 
   expect([...windows[1]!.faults]).toEqual(['requests'])
 })
 
+test('a budget failure names each transport, method and age without exposing queries', () => {
+  const messages: string[] = []
+  const meter = requests(limits, (_, detail) => messages.push(detail))
+  meter.start(1, url('/api/follow?device=private'), 'POST', 10)
+  meter.start(2, url('/api/features'), 'GET', 15)
+  meter.start(3, url('/api/follow?since=23'), 'GET', 20, false)
+  meter.start(4, url('/api/whiteboard/chat?session=private'), 'GET', 25)
+  meter.sample(1000)
+  expect(messages).toEqual([
+    '4 open, 3 held: HTTP POST /api/follow 990ms, HTTP GET /api/features 985ms, ' +
+      'socket GET /api/follow 980ms, HTTP GET /api/whiteboard/chat 975ms',
+  ])
+})
+
 test('held reads share a socket but keep individual lifetimes across reconnects', () => {
   for (const leak of [true, false]) {
     const screen = window_open()

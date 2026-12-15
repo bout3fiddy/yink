@@ -39,7 +39,9 @@ export function exception_check(exception: Exception | undefined) {
 // Sample before removing a request too: even one that eventually completes can have
 // starved a foreground read. Never include a pairing code, credentials or body in output.
 export function requests(limit: typeof limits, report: Report, direct = false) {
-  type Open = { path: string; start: number; owned: boolean; http: boolean; left?: number }
+  type Open = {
+    path: string; start: number; owned: boolean; http: boolean; method: string; left?: number
+  }
   const open = new Map<unknown, Open>()
   let place = ''
   let board: string | undefined
@@ -57,8 +59,11 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
       }
     }
     if (open.size > limit.burst || held > limit.held) {
-      report('requests', open.size + ' open, ' + held + ' held: ' +
-        Array.from(open.values(), (item) => item.path).join(', '))
+      const entries = Array.from(open.values(), (item) => {
+        const road = item.http ? 'HTTP' : direct ? 'paired' : 'socket'
+        return road + ' ' + item.method + ' ' + item.path + ' ' + Math.round(now - item.start) + 'ms'
+      })
+      report('requests', open.size + ' open, ' + held + ' held: ' + entries.join(', '))
     }
   }
 
@@ -83,7 +88,7 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
       // session and legitimately opens another board's chat in a sheet.
       const session = board && owned ? url.searchParams.get('session') : null
       const stale = session && session !== board && (http || clock === 'all')
-      open.set(key, { path, start: now, owned, http, left: stale ? now : undefined })
+      open.set(key, { path, start: now, owned, http, method, left: stale ? now : undefined })
       sample(now)
     },
     finish(key: unknown, now: number) {
