@@ -17,6 +17,7 @@ import {
   shape_is_guest,
 } from '../shared/multiplayer'
 import type { Board } from './board'
+import { approval_digest } from './board_events'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { guest_cookie_header, guests_store } from './http_guest_gate'
@@ -464,6 +465,12 @@ async function draft_decide_route(
     return json_error(400, 'invalid_decision', 'Provide draft_id, bundle_hash, and action.')
   }
 
+  if (action === 'accept') {
+    const prior = lookup.board.events.approval(draft_id, bundle_hash, edited_text)
+    if (prior === 'conflict') return json_error(409, 'settled', 'This draft was already accepted.')
+    if (prior) return json_no_store({ status: 'accepted', ...prior })
+  }
+
   if (action === 'accept' && ctx.registry.members(session).length === 0) {
     return json_error(409, 'not_linked', 'No agent is linked to this board.')
   }
@@ -478,7 +485,8 @@ async function draft_decide_route(
   }
 
   const { draft, text: approved } = decided.accepted
-  return queue_accepted_draft(lookup.board, ctx.registry, draft, approved, ctx.now_ms)
+  const digest = approval_digest(bundle_hash, edited_text)
+  return queue_accepted_draft(lookup.board, ctx.registry, draft, approved, ctx.now_ms, digest)
 }
 
 function request_id_v7(now_ms: number): string {
@@ -515,12 +523,12 @@ function queue_accepted_draft(
   draft: AcceptedDraftMeta,
   approved_text: string,
   now_ms: number,
+  digest: string,
 ): Response {
   assert(approved_text.length > 0, 'accepted prompt has text')
   const prefix = draft.agent ? `@${draft.agent} ` : ''
   const composed = `${prefix}${approved_text}`
   if (!request_text_valid(composed)) {
-    board.multiplayer.draft_revert_pending(draft.id)
     return json_error(400, 'invalid_text', 'Shorten the message to fit the agent’s name.')
   }
   const request_id = request_id_v7(now_ms)
@@ -532,7 +540,7 @@ function queue_accepted_draft(
         request_id,
         text: composed,
         guest_name: draft.guest_name,
-        bundle_hash: draft.bundle_hash,
+        approval: { draft: draft.id, digest },
         shapes: draft.shapes,
       },
       shared,
@@ -541,15 +549,17 @@ function queue_accepted_draft(
     // An ambiguous rename is fatal. A watcher can throw after commit. In neither
     // case may a second approval mint another request for the same draft.
     if (error instanceof AssertionError) throw error
-    if (board.events.chat().events.some((e) => e.request_id === request_id)) throw error
+    if (board.events.chat().events.some((e) => e.request_id === request_id)) {
+      board.multiplayer.draft_committed(draft.id)
+      throw error
+    }
 
-    board.multiplayer.draft_revert_pending(draft.id)
     return json_error(503, 'storage_failure', 'Could not save this request. Check storage.')
   }
   if (typeof event === 'string') {
-    board.multiplayer.draft_revert_pending(draft.id)
     return json_error(409, event, 'Could not enqueue the approved draft right now.')
   }
+  board.multiplayer.draft_committed(draft.id)
   if (event.unpolled) registry.requests_ready(board.session)
   assert(event.request_id === request_id, 'queued event matches request id')
   return json_no_store({ status: 'accepted', event_id: event.id, request_id })

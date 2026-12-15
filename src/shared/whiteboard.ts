@@ -76,6 +76,9 @@ export type BoardEvent = {
   // The guest who wrote it, when the person let a guest's words through to the agent.
   guest_name?: string
 
+  // Journal only. The originating guest draft and exact owner decision.
+  approval?: { readonly draft: string; readonly digest: string }
+
   // The page of the board the person was on when they sent it: each device turns its own.
   page?: string
 

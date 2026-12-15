@@ -22,6 +22,7 @@ import { registry_environment_simulated } from '../simulation/simulated_registry
 import { test_pen_draw } from '../simulation/test_pen'
 import type { Board } from './board'
 import { BoardRegistry } from './board_registry'
+import { BoardEvents } from './board_events'
 import { server_start, static_files_load } from './http'
 import { guests_reset } from './http_guest_gate'
 import { settings_serve } from './http_settings'
@@ -418,8 +419,26 @@ test('a guest approval can retry a failed journal write exactly once', async () 
   expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
   expect(refused.status).toBe(503)
   expect(board.events.chat().events).toHaveLength(0)
-  expect((await accept()).status).toBe(200)
-  expect((await accept()).status).toBe(409)
+  const saved = await accept()
+  expect(saved.status).toBe(200)
+  const replay = await accept()
+  expect(replay.status).toBe(200)
+  expect(await json_of(replay)).toEqual(await json_of(saved))
+  expect(board.events.chat().events).toHaveLength(1)
+})
+
+test('a lost approval receipt survives journal reopen and rejects changed words', async () => {
+  const { id, board, accept } = await pending_draft('Paint', 'Birch')
+  const draft = board.multiplayer.list_drafts()[0]!
+  const original = await json_of(await accept('A blue sky'))
+  const journal = BoardEvents.open(env.disk_board(id))
+  const receipt = journal.approval(draft.id, draft.bundle_hash, 'A blue sky')
+  if (!receipt || receipt === 'conflict') throw Error('missing guest receipt')
+  expect(original).toEqual({ status: 'accepted', ...receipt })
+  expect(journal.approval(draft.id, 'different', 'A blue sky')).toBe('conflict')
+  expect((await accept('Another sky')).status).toBe(409)
+  const replay = await accept('A blue sky')
+  expect(await json_of(replay)).toEqual(original)
   expect(board.events.chat().events).toHaveLength(1)
 })
 

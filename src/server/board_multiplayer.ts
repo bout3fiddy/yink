@@ -39,7 +39,7 @@ export type DraftAccepted = {
 
 export type DraftDecision =
   | { readonly ok: true; readonly state: 'dismissed'; readonly draft: FrozenDraft }
-  | { readonly ok: true; readonly state: 'accepted'; readonly accepted: DraftAccepted }
+  | { readonly ok: true; readonly state: 'prepared'; readonly accepted: DraftAccepted }
   | { readonly ok: false; readonly code: 'missing' | 'settled' | 'stale_hash' | 'invalid_text' }
 
 export function plain_words_valid(value: unknown): value is string {
@@ -205,21 +205,18 @@ export class BoardMultiplayer {
     const final_text = edited_text === undefined ? found.text : edited_text
     if (!plain_words_valid(final_text)) return { ok: false, code: 'invalid_text' }
 
-    const next: FrozenDraft = { ...found, state: 'accepted' }
-    this.drafts[at] = next
-    this.changes_count += 1
-    assert(next.state === 'accepted', 'accepted draft transitions once')
-    return { ok: true, state: 'accepted', accepted: { draft: next, text: final_text.trim() } }
+    return { ok: true, state: 'prepared', accepted: { draft: found, text: final_text.trim() } }
   }
 
-  // Revert an accepted draft back to pending if enqueueing onto the board fails.
-  draft_revert_pending(draft_id: string): void {
-    assert(draft_id.length > 0, 'revert names a draft')
-    const at = this.drafts.findIndex((d) => d.id === draft_id && d.state === 'accepted')
-    if (at < 0) return
-    this.drafts[at] = { ...this.drafts[at]!, state: 'pending' }
-    this.changes_count += 1
-    assert(this.drafts[at]!.state === 'pending', 'reverted draft is pending again')
+  // Validation leaves the pending entry in place. Publish only after the
+  // journal commits, so a failed enqueue needs no compensating mutation.
+  draft_committed(draft_id: string): void {
+    const at = this.drafts.findIndex((draft) => draft.id === draft_id)
+    const draft = this.drafts[at]
+    assert(draft !== undefined, 'a synchronous approval keeps its draft')
+    assert(draft.state === 'pending', 'an approval commits once')
+    this.drafts[at] = { ...draft, state: 'accepted' }
+    this.changes_count++
   }
 
   list_drafts(guest_id: string | null = null): GuestDraftView[] {
