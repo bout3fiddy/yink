@@ -18,7 +18,9 @@ const root = path.resolve(import.meta.dir)
 const files = [...new Bun.Glob('**/*.{ts,tsx,css}').scanSync(root)].sort()
 // Board benchmarks and their fixtures are maintained code too. Use the same
 // line and function bounds without walking dependencies or generated reports.
-const probes = new Bun.Glob('**/{latency*,board_latency*,paired_open*,phone_line,real_board}.ts')
+const probes = new Bun.Glob(
+  '**/{latency*,board_latency*,paired_open*,phone_line,real_board,rtc*}.ts',
+)
 const checked = files.concat(
   [...probes.scanSync(path.join(root, '../tests'))].map((file) => '../tests/' + file),
 )

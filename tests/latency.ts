@@ -11,6 +11,7 @@ import type {
 const cases = {
   reopen: 'a phone reopens a board after idle close',
   away: 'opens a large board on',
+  rtc: 'a phone draws while downloading',
   keeper: 'the Mac prepares an illustrated archive',
   setup: 'two desktops follow a paired phone',
   media: 'two desktops follow a paired phone',
@@ -29,6 +30,7 @@ const help = [
   'bun run latency report [test-results/latency.json ...] for p50, p95 and worst times.',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
   'Use --profile to locate slow renders. It records both screens for follow and linked.',
+  'Use rtc for both transports on a Mac with Cargo. BOARD_RTC=rust or werift selects one.',
   'Use media to add 900 ms to each picture and video request in setup.',
   'Use slow for the first two linked boards at 7x CPU slowdown in Chromium.',
   'Times are in milliseconds. JSON and any profiles are under test-results/.',
@@ -47,6 +49,16 @@ function run() {
         : null
   if (!pattern) throw new Error(help)
   const profile = args.includes('--profile')
+  const adapter = process.env.BOARD_RTC ?? (name === 'rtc' ? 'both' : 'werift')
+  if (!['both', 'rust', 'werift'].includes(adapter)) throw new Error('Unknown RTC transport')
+  if (adapter === 'both' && name !== 'rtc') throw new Error('Use both only with rtc')
+  if (adapter !== 'werift') {
+    const rust = spawnSync('cargo', ['build', '--locked', '--release'], {
+      cwd: 'tests/fixtures/rtc_trial', stdio: 'inherit',
+    })
+    if (rust.error) throw rust.error
+    if (rust.status !== 0) process.exit(rust.status ?? 1)
+  }
   const build = spawnSync('bun', ['run', 'build', ...(profile ? ['--minify', 'false'] : [])], {
     stdio: ['ignore', 'pipe', 'inherit'],
   })
@@ -72,6 +84,8 @@ function run() {
       env: {
         ...process.env,
         BOARD_LATENCY: '1',
+        BOARD_RTC: adapter,
+        BOARD_RTC_LOAD: name === 'rtc' ? '1' : '0',
         BOARD_PROFILE: profile ? '1' : '0',
         BOARD_SLOW_MEDIA: name === 'media' ? '1' : '0',
       },
@@ -122,6 +136,7 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
     if ('stage_sync_ms' in values || 'stage_message_ms' in values) phases(values, 'stage_')
     const label = [
       match[1],
+      values.adapter,
       values.step ?? values.pass,
       values.picker && 'picker ' + values.picker,
       values.board,
@@ -180,7 +195,8 @@ export function latency_groups(reports: Report[]) {
       if (values.followed && seen.has(key)) label += ' return'
       seen.add(key)
       for (const [measure, ms] of Object.entries(values)) {
-        if (!measure.endsWith('_ms') || typeof ms !== 'number') continue
+        if (typeof ms !== 'number') continue
+        if (!measure.endsWith('_ms') && !measure.endsWith('_mbps')) continue
         const group = label + ',' + measure
         if (!groups.has(group)) groups.set(group, [])
         groups.get(group)!.push(ms)

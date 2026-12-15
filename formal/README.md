@@ -119,3 +119,10 @@ When changing a rule, update its actions, property and implementation test.
 For a new model add a small configuration, a passing run, a deliberate fault
 and a row in the journey map. Document the bounds, the code exercised and any
 environmental assumptions.
+
+The local Rust peer check also uses rustc (edition 2021). Rtc models one peer with two
+independent data channels. `rtc.ts` replays every labeled TLC edge, including invalid events
+and input after shutdown, against the same reducer used by the benchmark. The graph covers
+admission and effects. The pipe tests cover actual bytes and the browser trial measures ICE,
+transport and application latency together. Join separately models the conditions for reusing
+a paired opening. Neither model proves network liveness.

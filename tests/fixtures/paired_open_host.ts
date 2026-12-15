@@ -7,11 +7,13 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { createTLSchema, DocumentRecordType, PageRecordType, TLDOCUMENT_ID } from '@tldraw/tlschema'
 import type { TLPage, TLRecord } from '@tldraw/tlschema'
+import { png_encode } from '../../src/server/png_scale'
 import { BoardRegistry } from '../../src/server/board_registry'
 import { index_key } from '../../src/server/canvas_records'
 import { Devices } from '../../src/server/devices'
 import { server_start, static_files_load } from '../../src/server/http'
 import { agents_serve } from '../../src/server/http_agents'
+import { rust_rtc } from './rtc_trial'
 import { direct_peers } from '../../src/server/http_direct'
 import { test_pair } from '../../src/server/own_https_fixture'
 import { pairing_create } from '../../src/server/pairing'
@@ -67,7 +69,7 @@ const env = {
   id_create: () => randomBytes(8).toString('hex'),
 }
 const registry = BoardRegistry.open(env)
-const boards = []
+const boards: { id: string; name: string; pages: number; bytes: number }[] = []
 for (const [name, pages, payload] of [
   ['small', 1, small_payload()],
   ['real', real_pages, real_board_payload('real')],
@@ -78,9 +80,30 @@ for (const [name, pages, payload] of [
   env.disk_board(made.session.id).write_atomic('board.snapshot', file)
   boards.push({ name, id: made.session.id, pages, bytes: payload.length })
 }
+async function image_file() {
+  const name = boards.find((board) => board.name === 'small')!.id
+  const loaded = registry.board(name)
+  if (loaded.kind !== 'board') throw Error('Missing fixture')
+  const rgba = new Uint8Array(1024 * 1024 * 4)
+  let seed = 41
+  for (let i = 0; i < rgba.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    rgba[i] = seed >>> 24
+  }
+  const bytes = png_encode({ width: 1024, height: 1024, rgba })
+  const kept = await loaded.board.picture_put(bytes)
+  if (typeof kept === 'string') throw Error(kept)
+  return {
+    hash: kept.hash, bytes: bytes.byteLength,
+    path: '/api/picture?session=' + name + '&hash=' + kept.hash,
+  }
+}
+const picture = process.env.BOARD_RTC_LOAD === '1' ? await image_file() : undefined
 const devices = Devices.open(disk)
 agents_serve(devices)
-direct_peers({ stun: [] })
+const trial = process.env.BOARD_RTC === 'rust'
+direct_peers({ stun: [], ...(trial && { rtc: rust_rtc }) })
+if (trial) console.error('RTC experiment uses Rust on loopback')
 const common = {
   registry,
   machine_key: machine_key(disk),
@@ -104,7 +127,7 @@ const relay = await server_start({
 handshake_stand_in(port, '127.0.0.1', test_pair('localhost'), relay.port!)
 console.log(
   JSON.stringify({
-    boards,
+    boards, picture, pid: process.pid,
     local: 'http://127.0.0.1:' + local.port,
     handshake,
     code: devices.code(Date.now()),

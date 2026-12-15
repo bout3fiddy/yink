@@ -266,3 +266,20 @@ test('interrupted runs and different application bundles cannot share a percenti
   expect(() => latency_groups([run, other])).toThrow()
   expect(latency_groups([run, run]).get('webkit,stage follow atlas,stage_ms')).toEqual([20, 20])
 })
+
+test('never pool two transports, count CPU once per batch, and keep wire units', () => {
+  const values = ['werift', 'rust'].flatMap((adapter) => [
+    { adapter, ack_ms: 8, goodput_mbps: 80, transfer_ms: 20 },
+    { adapter, ack_ms: 7, goodput_mbps: 81, transfer_ms: 21 },
+    { adapter, cpu_ms: 14 },
+  ])
+  const output = values.map((value) => 'paired ' + JSON.stringify(value)).join('\n')
+  const samples = latency_rows(output, 'webkit', 1)
+  const groups = latency_groups([{ profile: false, failures: [], samples }])
+  for (const adapter of ['werift', 'rust']) {
+    const key = 'webkit,paired ' + adapter
+    expect(groups.get(key + ',cpu_ms')).toEqual([14])
+    expect(groups.get(key + ',ack_ms')).toEqual([8, 7])
+    expect(groups.get(key + ',goodput_mbps')).toEqual([80, 81])
+  }
+})

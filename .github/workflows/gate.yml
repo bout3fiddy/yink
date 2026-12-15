@@ -102,6 +102,29 @@ jobs:
           exit "$status"
       - run: bun src/dev/gate_unit.ts
 
+  # Native transport stays in the test host. Compile once alongside the other
+  # Linux jobs. Browser shards and the installer need no Rust toolchain.
+  rust:
+    name: Rust peer
+    needs: scope
+    if: needs.scope.outputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: tests/fixtures/rtc_trial
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: rustfmt --edition 2021 --check ../../../formal/rtc.rs
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
   simulate:
     name: simulation
     needs: scope

@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice)
+      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -187,6 +187,13 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check Rtc Rtc pass
+bun "$source_dir/rtc.ts"
+mutate Rtc EarlyData Admitted
+mutate Rtc Reopen Unique
+mutate Rtc RepeatAnswer Once
+mutate Rtc EchoClose SingleClose
+
 check Join Join pass
 mutate Join EarlyReply Admitted
 mutate Join RepeatJoin Single
@@ -218,6 +225,7 @@ check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic
 mutate Approvals MintAgain Once
 mutate Approvals IgnoreEdit Exact
+mutate Approvals LateDecision Authorized
 
 check Turns Turns pass
 bun "$source_dir/turns.ts"

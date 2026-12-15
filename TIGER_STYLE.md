@@ -28,3 +28,32 @@ rules to satisfy.
 `src/tiger_style.test.ts` enforces the mechanical part: 100-column lines, snake_case file names,
 70-line functions, and an average of two `assert` calls per function in `src/server` and
 `src/shared`.
+
+## Rust in Yink
+
+Our Rust guidance draws on [NanoCode's Rust notes][nano] and [TigerBeetle][source].
+A peer can disappear between any two messages. The board and the other tabs must survive it.
+
+- Give one task the peer and its two channels. Reduce an event to a typed effect before doing
+  I/O. Model offer, admission, independent lane closure and shutdown. Test every event again
+  after shutdown. The worker that observed a callback cannot grant permission to draw.
+- Check both ends of a pipe. Specify byte order and the largest body in bytes. Validate the tag
+  and length before allocation, including zero and the exact limit. Exercise short reads,
+  partial writes, unexpected EOF and malformed messages through the actual process boundary.
+- Bound the queue and the library's buffered bytes separately. Include the incoming part in the
+  budget. A full callback queue needs a shutdown signal that cannot wait behind that queue.
+  Name the owner of the last pending answer, timer, child and socket when either side leaves.
+- Use enums for alternatives and return errors for invalid input, capacity and I/O. Keep
+  assertions for impossible internal states. Propagate Results or handle the failure explicitly.
+  Keep unsafe code out of the peer. Keep secrets, board contents and addresses out of errors.
+- Keep the reducer independent of Tokio, networking and wall time. Check its TLA+ model first,
+  including broken variants. Replay the labeled edges against the compiled reducer. Add a
+  deterministic boundary test for each escaped class of failure before changing the code.
+- Measure time to visible ink and confirmed edits alongside bytes, goodput and total host CPU.
+  Compare identical fixtures on both browsers. Include child processes. Measure a queue or
+  allocation change before keeping it. A faster transfer can still delay a stroke.
+- Use rustfmt, 100 columns and short functions. Clippy checks the 70-line budget. Commit the
+  lockfile, pin direct dependencies and run the locked tests. Keep benchmark dependencies out
+  of the installer. See [the transport checks](tests/board_latency.md#rust-peer).
+
+[nano]: https://github.com/nanocodexyz/nanocode/blob/2bfd441b2d58add5595c4a2452f63cda9b72dd0b/TIGER_STYLE.md

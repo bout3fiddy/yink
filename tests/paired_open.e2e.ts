@@ -15,6 +15,8 @@ import { canvas_editor } from './canvas_editor'
 import { phone_line, type PhoneLine } from './fixtures/phone_line'
 import { landing_probe, sync_probe, visit_probe } from './fixtures/latency_probe'
 import { profiled } from './fixtures/latency_profile'
+import { watch_edits, loaded_edit, cpu_ms } from './fixtures/rtc_load'
+import { pen_take } from './whiteboard_board'
 import { strip_open } from './top_strip'
 
 const line_cellular = { latency_ms: 35, up_ms: 35, bytes_sec: 500_000 }
@@ -23,16 +25,26 @@ const benchmark = process.env.BOARD_LATENCY === '1'
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
 
 type Board = { id: string; name: string; pages: number; bytes: number }
-type Host = { boards: Board[]; local: string; handshake: string; code: string }
+type Host = {
+  pid: number
+  picture?: { hash: string; bytes: number; path: string }
+  boards: Board[]
+  local: string
+  handshake: string
+  code: string
+}
 
 // The large board is 1.3 MB as the board sends it, and 0.18 MB gzipped. Everything that comes
 // down the line while the phone opens it must stay under this: ungzipped, it cannot.
 const real_open_bytes_max = 400_000
 
-async function with_host(run: (host: Host) => Promise<void>) {
+async function with_host(
+  run: (host: Host) => Promise<void>, adapter = process.env.BOARD_RTC ?? 'werift',
+) {
   const root = mkdtempSync(join(tmpdir(), 'paired-open-'))
   const child = spawn('bun', ['tests/fixtures/paired_open_host.ts', join(root, 'boards')], {
     stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, BOARD_RTC: adapter },
   })
   try {
     const line = await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next()
@@ -191,7 +203,8 @@ for (const [name, line] of profiles) {
           const sample = await profiled(page, 'away-' + pass, () =>
             board_open(page, board_named(host, 'real')),
           )
-          console.log('real', name, pass, JSON.stringify(sample))
+          const adapter = process.env.BOARD_RTC === 'rust' ? 'rust' : undefined
+          console.log('real', name, pass, JSON.stringify({ ...sample, adapter }))
           await board_open(page, board_named(host, 'small'))
         }
       } finally {
@@ -260,4 +273,40 @@ if (benchmark) {
       }
     })
   })
+}
+
+if (process.env.BOARD_RTC_LOAD === '1') {
+  test('a phone draws while downloading a full picture', async ({ browser }, info) => {
+    const which = process.env.BOARD_RTC ?? 'werift'
+    const sides = which === 'both' ? ['werift', 'rust'] : [which]
+    if (info.repeatEachIndex % 2) sides.reverse()
+    for (const adapter of sides) await loaded_batch(browser, adapter)
+  })
+}
+
+async function loaded_batch(browser: Browser, adapter: string) {
+  await with_host(async (host) => {
+    const page = await phone_paired(browser, host, null)
+    try {
+      await page.evaluate(watch_edits)
+      await board_open(page, board_named(host, 'small'))
+      await pen_take(page)
+      if (!host.picture) throw new Error('No test image')
+      const start = cpu_ms(host.pid, adapter)
+      const rows = []
+      for (let i = 0; i < 5; i++) rows.push(await loaded_edit(page, host.picture, i))
+      const cpu = cpu_ms(host.pid, adapter) - start
+      expect(await page.evaluate(() => window.transportTrial.connections)).toBe(1)
+      expect(await page.evaluate(() => window.transportTrial.edits.length)).toBe(5)
+      await expect(page.locator('.surface .tl-shape[data-shape-type="draw"]')).toHaveCount(5)
+      expect(cpu).toBeGreaterThanOrEqual(0)
+      for (const { transfer_ms, ack_ms } of rows) {
+        const goodput_mbps = 8 * host.picture.bytes / transfer_ms / 1000
+        console.log('paired', JSON.stringify({ adapter, transfer_ms, ack_ms, goodput_mbps }))
+      }
+      console.log('paired', JSON.stringify({ adapter, cpu_ms: cpu, bytes: host.picture.bytes }))
+    } finally {
+      await page.context().close()
+    }
+  }, adapter)
 }
