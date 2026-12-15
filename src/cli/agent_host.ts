@@ -459,6 +459,18 @@ type Drawing =
 
 type BriefWrite = { phase: 'writing' | 'dirty'; done: Promise<void> }
 type Question = { phase: 'posting' | 'waiting'; event: string }
+type Hydration = { phase: 'hydrating' | 'cancelled' }
+
+type AckStep =
+  | { phase: 'backoff'; wait_ms: number }
+  | { phase: 'settled'; status: number | null }
+
+// Only a missing response permits retry. A refusal is final, even on the first attempt.
+export function ack_after(attempt: number, status: number | null): AckStep {
+  assert(attempt >= 1 && attempt <= ack_tries, 'bounded acknowledgement attempts')
+  if (status !== null || attempt === ack_tries) return { phase: 'settled', status }
+  return { phase: 'backoff', wait_ms: 500 * attempt }
+}
 
 class AgentHost {
   private readonly log_fd: number
@@ -471,7 +483,7 @@ class AgentHost {
   )
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, Question>()
-  private readonly hydrating = new Map<string, { stopped: boolean }>()
+  private readonly hydrating = new Map<string, Hydration>()
   private thinker: Thinker = { phase: 'cold', resume: null }
   private get claude() {
     return 'engine' in this.thinker ? this.thinker.engine : null
@@ -1057,7 +1069,7 @@ class AgentHost {
     if (this.hydrating.has(request.id)) return
 
     if (request_takes(request).length > 0 && this.binding !== null) {
-      const pending = { stopped: false }
+      const pending: Hydration = { phase: 'hydrating' }
       this.hydrating.set(request.id, pending)
       void this.hydrate_and_dispatch(request, pending)
       return
@@ -1068,7 +1080,7 @@ class AgentHost {
     this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
   }
 
-  private async hydrate_and_dispatch(request: HostRequest, pending: { stopped: boolean }) {
+  private async hydrate_and_dispatch(request: HostRequest, pending: Hydration) {
     try {
       const port = await host_port(this.place)
       const hydrated =
@@ -1076,7 +1088,7 @@ class AgentHost {
           ? null
           : await take_bundle_fetch(request, port, this.binding)
 
-      if (this.ending || pending.stopped) return
+      if (this.ending || pending.phase === 'cancelled') return
 
       this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
     } finally {
@@ -1131,19 +1143,19 @@ class AgentHost {
       ...(action.said === undefined ? {} : { said: action.said }),
     }
 
-    for (let attempt = 0; attempt < ack_tries; attempt++) {
-      const answer = await this.host_post('ack', body)
-
-      if (answer !== null) {
-        if (answer !== 200) this.log(`ack ${action.id} ${action.state} refused ${answer}`)
-
-        return
+    for (let attempt = 1; attempt <= ack_tries; attempt++) {
+      const next = ack_after(attempt, await this.host_post('ack', body))
+      if (next.phase === 'backoff') {
+        await sleep(next.wait_ms)
+        continue
       }
 
-      await sleep(500 * (attempt + 1))
+      if (next.status === null) this.log(`ack ${action.id} ${action.state} unreachable`)
+      else if (next.status !== 200) {
+        this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
+      }
+      return
     }
-
-    this.log(`ack ${action.id} ${action.state} unreachable`)
   }
 
   // A question before acting is put on the request in hand, for the person to answer there.
@@ -1271,7 +1283,7 @@ class AgentHost {
       if (item.stopped === true) {
         if (this.core.holding().includes(item.id)) this.act(this.core.stop(item.id))
         const pending = this.hydrating.get(item.id)
-        if (pending !== undefined) pending.stopped = true
+        if (pending !== undefined) pending.phase = 'cancelled'
         this.questions_drop(item.id, 'its request was stopped')
       }
 

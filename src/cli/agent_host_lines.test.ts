@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { PassThrough } from 'node:stream'
-import { lines } from './agent_host'
+import { ack_after, lines } from './agent_host'
 
 // A thinker that looks at a picture gets it back base64 in one line of megabytes. The host
 // reads none of it, and must not hold it: past the bound, the line is passed over to its end,
@@ -32,4 +32,12 @@ test('with no bound, every whole line is read, the long one too', async () => {
 
   expect(read).toHaveLength(2)
   expect(read[1]).toEqual({ n: 1 })
+})
+
+test('only an unreachable acknowledgement backs off, and only before another attempt', () => {
+  expect(ack_after(1, 409)).toEqual({ phase: 'settled', status: 409 })
+  expect(ack_after(1, null)).toEqual({ phase: 'backoff', wait_ms: 500 })
+  expect(ack_after(2, 200)).toEqual({ phase: 'settled', status: 200 })
+  expect(ack_after(2, null)).toEqual({ phase: 'backoff', wait_ms: 1000 })
+  expect(ack_after(3, null)).toEqual({ phase: 'settled', status: null })
 })
