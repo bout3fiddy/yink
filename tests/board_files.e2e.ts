@@ -15,6 +15,28 @@ test.use({ trace: 'off' })
 const looked = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
+// A tab change leaves the page grid as surely as closing its dialog.
+// Keep its first list read outstanding, then reopen with real pictures.
+function held_picture(page: Page) {
+  return page.evaluateHandle(() => {
+    const probe = { reads: 0, closed: false }
+    const plain = window.fetch
+    window.fetch = ((input, init) => {
+      if (typeof input !== 'string' || !input.startsWith('/api/page-shots?')) {
+        return plain(input, init)
+      }
+      if (++probe.reads > 1) return plain(input, init)
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          probe.closed = true
+          reject(init.signal!.reason)
+        }, { once: true })
+      })
+    }) as typeof window.fetch
+    return probe
+  })
+}
+
 test('a shared PDF is a card with Download, listed in the board files, and gone when off', async ({
   browser,
 }) => {
@@ -70,14 +92,29 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
       await ipad.locator('.pages-pill__button').click()
       await expect(pages).toBeVisible()
     }
+    const picture = await held_picture(ipad)
     await open_pages()
     const files = pages.getByRole('tab', { name: '1 file' })
     await expect(pages.getByRole('tab', { name: '1 page' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
+    // WebKit can deliver a click without moving focus to its button.
+    // Reproduce that sequence even on the Chromium gate.
+    await files.evaluate((tab) => {
+      tab.addEventListener('mousedown', (event) => event.preventDefault(), { once: true })
+    })
     await files.click()
+    await expect(files).toBeFocused()
     await expect(pages.getByRole('listitem')).toHaveCount(1)
+    expect(await picture.jsonValue()).toEqual({ reads: 1, closed: true })
+    const grid = pages.getByRole('tab', { name: '1 page' })
+    await grid.click()
+    await expect(grid).toBeFocused()
+    await expect(pages.locator('.pages__shot img')).toHaveCount(1)
+    expect(await picture.evaluate((probe) => probe.reads)).toBeGreaterThan(1)
+    await files.click()
+    await expect(files).toBeFocused()
     await expect(pages).not.toContainText('Diagram')
     const name = 'What the whiteboard forgets'
     const show = pages.getByRole('button', { name: 'Show on the board: ' + name })
@@ -90,6 +127,7 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     await ipad.setViewportSize({ width: 390, height: 844 })
     await open_pages()
     await files.click()
+    await expect(files).toBeFocused()
     await expect(show).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('3-phone-files.png') })
     await ipad.keyboard.press('Escape')

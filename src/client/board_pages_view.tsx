@@ -220,7 +220,6 @@ function PagesOpen({ id, editor, session, title, listed, current, close, onTurn 
   const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
   const first = useRef<HTMLButtonElement>(null)
   const newest_first = [...listed].reverse()
-  const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first)
 
   const now_ms = useMemo(() => Date.now(), [])
   const { days, days_shown } = days_said(newest_first, now_ms, whole)
@@ -240,6 +239,8 @@ function PagesOpen({ id, editor, session, title, listed, current, close, onTurn 
   const keys = escape_closes(close)
   const count = `${listed.length} ${listed.length === 1 ? 'page' : 'pages'}`
   const files = use_files_view(editor, listed, close, onTurn)
+  const grid = files.shown === null
+  const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first, grid)
 
   return createPortal(
     <div className="pages" data-whole={whole} onKeyDown={keys}>
@@ -249,7 +250,7 @@ function PagesOpen({ id, editor, session, title, listed, current, close, onTurn 
           {files.tabs(count)}
         </PagesHead>
         {files.shown}
-        <div className="pages__scroll" hidden={files.shown !== null}>
+        <div className="pages__scroll" hidden={!grid}>
           <ul ref={items} className="pages__items" role="list">
             {editable && (
               <li>
@@ -369,6 +370,12 @@ function use_files_view(
     place_go(editor, { ids: [id] })
     onTurn?.()
   }
+  // WebKit can leave the keyboard outside the dialog on a click. Keep
+  // Escape and the next Tab on the panel the person just chose.
+  const select = (tab: HTMLButtonElement, next: typeof view) => {
+    tab.focus({ preventScroll: true })
+    view_set(next)
+  }
   const n = files_count(pages)
   const tabs = (count: string) =>
     flags?.files !== true || board === null ? null : (
@@ -378,7 +385,7 @@ function use_files_view(
           role="tab"
           className="pages__switch-tab"
           aria-selected={view === 'pages'}
-          onClick={() => view_set('pages')}
+          onClick={(event) => select(event.currentTarget, 'pages')}
         >
           {count}
         </Button>
@@ -387,7 +394,7 @@ function use_files_view(
           role="tab"
           className="pages__switch-tab"
           aria-selected={view === 'files'}
-          onClick={() => view_set('files')}
+          onClick={(event) => select(event.currentTarget, 'files')}
         >
           {n} {n === 1 ? 'file' : 'files'}
         </Button>
@@ -421,7 +428,7 @@ type ItemProps = {
   here: boolean
   shot: string | null | undefined
   missing: (url: string) => void
-  reads: PictureReads<Blob>
+  reads: PictureReads<Blob> | null
   whole: boolean
   press: () => void
 
@@ -432,7 +439,9 @@ type ItemProps = {
   doom: (() => void) | null
 }
 
-function PagePicture({ shot, missing, reads }: ItemProps) {
+type PictureProps = Pick<ItemProps, 'shot' | 'missing'> & { reads: PictureReads<Blob> }
+
+function PagePicture({ shot, missing, reads }: PictureProps) {
   const [file, set_file] = useState<{ path: string; url: string } | null>(null)
   const local = shot?.startsWith('blob:')
   const shown = local ? shot : file?.path === shot ? file?.url : null
@@ -468,7 +477,7 @@ function PageItem(props: ItemProps) {
   const held = use_second(`Hold to delete ${title}`, doom ?? undefined)
   const numbered = page.name === null ? null : `page ${page.number}`
   const said = [title, numbered, day, here ? 'you are here' : null].filter(Boolean).join(', ')
-  const picture = <PagePicture {...props} />
+  const picture = props.reads && <PagePicture {...props} reads={props.reads} />
 
   if (!here || rename === null) {
     return (
@@ -639,15 +648,18 @@ function PageNaming({ page, done, cancel }: NamingProps) {
 
 // The pictures of the pages, drawn while the list is open and kept while the board is: those in
 // view first, then the rest in the list's order.
-function use_shots(editor: Editor, session: string, listed: readonly PageListed[]) {
+// The grid stays mounted behind Files to keep its place. Only a visible
+// grid owns reads, observers and exports. Each return gets a fresh queue.
+function use_shots(editor: Editor, session: string, listed: readonly PageListed[], grid: boolean) {
   const items = useRef<HTMLUListElement>(null)
-  const reads = useMemo(() => new PictureReads(picture_fetch), [editor])
-  useEffect(() => reads.mount(), [reads])
+  const reads = useMemo(() => grid ? new PictureReads(picture_fetch) : null, [editor, grid])
+  useEffect(() => reads?.mount(), [reads])
   const thumbs = useMemo(() => page_thumbs_for(editor, session), [editor, session])
   const shots = useValue('page shots', () => thumbs.shots.get(), [thumbs])
   const order = listed.map((page) => page.id)
   const order_key = order.join(' ')
   useEffect(() => {
+    if (!grid) return
     const close = thumbs.open(order)
     const seen = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
@@ -667,7 +679,7 @@ function use_shots(editor: Editor, session: string, listed: readonly PageListed[
     }
     // The order is read again only when it changes, not as each render makes a new list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, order_key])
+  }, [thumbs, order_key, grid])
   return { shots, items, thumbs, reads }
 }
 
