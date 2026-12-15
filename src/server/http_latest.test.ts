@@ -295,6 +295,46 @@ test('the agents that are there are told of, at work or idle, and none that are 
   registry.destroy()
 })
 
+test('an agent is at work while its helpers work after its request, until it goes', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  const board = board_make(registry, 'Vision')
+  const member = initial_member.id
+  const read = async () => {
+    const { agents } = (await latest_response(registry).json()) as { agents: unknown }
+
+    if (!agents_now_valid(agents)) throw new Error('The route sent agents a page refuses.')
+
+    return agents.map(({ state, text, since_ms }) => [state, text, since_ms])
+  }
+  const report = { helpers: 1, text: 'Draft the vision', since_ms: 40, own_turn: false }
+
+  // No host listening: nothing it said of helpers is kept.
+  expect(registry.helpers_set(board.session, member, report)).toBe(false)
+  const leave = registry.subscribe(board.session, () => {})
+  expect(await read()).toEqual([['idle', '', 0]])
+
+  expect(registry.helpers_set(board.session, member, report)).toBe(true)
+  expect(await read()).toEqual([['working', 'My helper is at work: Draft the vision', 40]])
+  expect(registry.helpers(board.session, member)).toEqual(report)
+  const listed = (await sessions_list_response(registry).json()) as { working?: string[] }
+  expect(listed.working).toEqual([board.session])
+
+  // The helper's work came back, and the agent goes on with it in a turn of its own.
+  const own = { helpers: 0, text: '', since_ms: 50, own_turn: true }
+  registry.helpers_set(board.session, member, own)
+  expect(await read()).toEqual([['working', "Going on from my helper's work", 50]])
+
+  registry.helpers_set(board.session, member, { ...own, since_ms: 0, own_turn: false })
+  expect(await read()).toEqual([['idle', '', 0]])
+
+  // A host that goes takes its helpers with it.
+  registry.helpers_set(board.session, member, report)
+  leave?.()
+  expect(registry.helpers(board.session, member)).toBe(null)
+  registry.destroy()
+})
+
 test('each board comes with what it is about, from its folder, and its pages', async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'board-latest-home-')))
   const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))

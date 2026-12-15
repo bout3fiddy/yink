@@ -12,6 +12,8 @@
 //   anything else    -> reads a file, then answers with the words
 //
 //   "busy:"          -> accepts steering before the turn ends
+//   "helper:"        -> starts a helper in the background and answers; the helper ends 4 s
+//                       later and the agent goes on from its work in a turn of its own
 //
 // As a drawer it answers "Drew: " and the words, or hands up one with "handup:".
 // The old desk always swallows the message, so a regression cannot pass by forwarding it.
@@ -139,6 +141,20 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (words.includes('bg:')) {
     spawn('sleep', ['60'], { stdio: 'ignore' })
     result('Started background job.')
+  } else if (words.includes('helper:')) {
+    const description = words.replace(/^.*helper:\s*/u, '')
+    const task = { task_id: 'a1', task_type: 'local_agent', description, start_time: Date.now() }
+    tool('Agent', { description, prompt: description, run_in_background: true })
+    say({ type: 'system', subtype: 'background_tasks_changed', tasks: [task] })
+    say({ type: 'system', subtype: 'task_started', task_id: 'a1', description })
+    result('Started a helper.')
+    setTimeout(() => {
+      say({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed' })
+      say({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+      say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none', session_id })
+      tool('Read', { file_path: '/repo/helper.md' })
+      setTimeout(() => result('My helper found it.'), 3000)
+    }, 4000)
   } else if (words.includes('busy:')) {
     tool('Bash', { command: 'bun run build', description: 'Build it' })
     const turn = [words]

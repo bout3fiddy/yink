@@ -61,6 +61,7 @@ import {
   request_id_pattern,
 } from '../shared/whiteboard'
 import type { BoardEvent } from '../shared/whiteboard'
+import { helpers_valid, type HelpersReport } from '../shared/agent_helpers'
 import type { Time } from '../shared/time'
 import { Board } from './board'
 import { board_summary, type BoardSummary } from './board_summary'
@@ -194,6 +195,10 @@ export class BoardRegistry {
     notify: (detached: boolean) => void
     since_ms: number
     phase: 'awake' | 'sleeping'
+
+    // The agent's helpers at work, as its host last said: kept with its listener, so they go
+    // with the host that told of them.
+    helpers?: HelpersReport
   }>()
 
   // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
@@ -529,6 +534,25 @@ export class BoardRegistry {
     assert(owner === null || this.find(id) !== null, 'only listed boards have owners')
     assert(owner === null || id !== board_default_id, 'personal default ink is never claimed')
     return owner
+  }
+
+  // A listening agent's host says its helpers at work. Whether it was kept: one not listening
+  // has no helpers the board could know of.
+  helpers_set(session: string, member: string, report: HelpersReport): boolean {
+    assert(helpers_valid(report), 'a report the board takes')
+    const listener = this.listeners.get(`${session}:${member}`)
+    if (listener === undefined) return false
+
+    listener.helpers = report
+    assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
+    return true
+  }
+
+  helpers(session: string, member: string): HelpersReport | null {
+    assert(session.length > 0 && member.length > 0, 'a member of a board is asked')
+    const report = this.listeners.get(`${session}:${member}`)?.helpers ?? null
+    assert(report === null || helpers_valid(report), 'a report kept whole')
+    return report
   }
 
   listening(session: string, member: string) {

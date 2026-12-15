@@ -2,6 +2,7 @@
 // JSON, bounded like every other body; a name is plain text and is refused, never corrected,
 // when it is not one.
 
+import { helpers_at_work } from '../shared/agent_helpers'
 import { origin_own } from './http_origin'
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
@@ -71,15 +72,19 @@ function board_news_read(registry: BoardRegistry, board: Board): BoardNews {
   return said
 }
 
-// The boards where an agent is at work: one that is there, with a request in hand. An agent that
-// went away in the middle of a request is not at work, whatever it said last.
+// The boards where an agent is at work: one that is there, with a request in hand or helpers
+// working after it. An agent that went away in the middle of a request is not at work, whatever
+// it said last.
 function boards_working(registry: BoardRegistry): string[] {
   const working = registry.list().flatMap(({ id }) => {
-    const events = registry.board_open(id)?.events.chat().events ?? []
-    const at_work = events.some(
-      ({ state, claim }) =>
-        state === 'working' && registry.listening(id, claim?.id ?? initial_member.id),
-    )
+    const board = registry.board_open(id)
+    if (board === null) return []
+
+    const at_work =
+      board.events.chat().events.some(
+        ({ state, claim }) =>
+          state === 'working' && registry.listening(id, claim?.id ?? initial_member.id),
+      ) || registry.members(id).some((one) => helpers_at_work(registry.helpers(id, one.id)))
     return at_work ? [id] : []
   })
   assert(working.length <= registry.open_count(), 'an agent works on an open board')

@@ -3,6 +3,7 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import { helpers_valid } from '../shared/agent_helpers'
 import { origin_own } from './http_origin'
 import { project_of } from '../shared/board_project'
 import { agents_shown_max } from '../shared/addressed'
@@ -342,6 +343,14 @@ const carried_routes = new Map([
 ])
 
 // A picture handed to the board, a video it keeps to be shown, or a picture asked of its stage.
+// What a host tells the board of its agent as it changes: how it thinks, how much it has left,
+// and its helpers at work.
+const told_routes = new Map([
+  ['thinking', thinking_hosted],
+  ['gauges', gauges_hosted],
+  ['helpers', helpers_hosted],
+])
+
 const posted_routes = new Map<string, typeof picture_put_route>([
   ['pdf', (request, registry, session, current) =>
     video_put_route(request, registry, session, current, true)],
@@ -377,8 +386,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   if (action === 'ask') return ask_hosted(scoped, current, member)
   if (action === 'question') return question_route(scoped, current, member.id)
-  if (action === 'thinking') return thinking_hosted(scoped, member.id)
-  if (action === 'gauges') return gauges_hosted(scoped, member.id)
+  const told = told_routes.get(action)
+  if (told) return told(scoped, member.id)
 
   if (action === 'wake' && wake && request.method === 'POST') {
     if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
@@ -1566,6 +1575,25 @@ function gauges_hosted(scoped: ScopedRequest, member: string) {
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')
   if (request.method !== 'POST') return denied(request)
   return gauges_report_route(request, registry, session, member)
+}
+
+// The host says its agent's helpers at work. One not listening has none the board keeps.
+async function helpers_hosted(scoped: ScopedRequest, member: string) {
+  const { request, registry, session } = scoped
+  assert(registry.members(session).some((one) => one.id === member), 'a member reports')
+  if (request.method !== 'POST') return denied(request)
+
+  const body = await body_read(request, 1024)
+  if (!body.ok) return body.response
+
+  if (!helpers_valid(body.value)) return json_error(400, 'invalid', 'Say the helpers whole.')
+
+  if (!registry.helpers_set(session, member, body.value)) {
+    return json_error(404, 'unavailable', 'Not listening.')
+  }
+
+  assert(helpers_valid(registry.helpers(session, member)), 'the report is kept')
+  return json_no_store({ status: 'success', code: 'reported' })
 }
 
 function gauges_now(registry: BoardRegistry, session: string) {

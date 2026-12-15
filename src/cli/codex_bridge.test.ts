@@ -432,3 +432,38 @@ test("Codex's token use and plan become the gauges Claude's stream gives", () =>
     },
   ])
 })
+
+// As codex app-server 0.177 printed a helper it started and its end, in the parent's thread.
+test("Codex's helpers are told to the host as Claude lists its own, from start to end", () => {
+  const { host } = joined()
+  const helper = '01a27c14-affc-7291-801a-17fdc2e0071c'
+  const activity = (kind: string, id: string) => ({
+    type: 'subAgentActivity',
+    id,
+    kind,
+    agentThreadId: helper,
+    agentPath: '/root/count_tmp',
+    startedAtMs: 1_797_378_060_305,
+    completedAtMs: null,
+  })
+  const begun = host.codex(started(activity('started', 'call_1'))).host
+  expect(begun).toEqual([
+    {
+      type: 'system',
+      subtype: 'background_tasks_changed',
+      tasks: [
+        {
+          task_id: helper,
+          task_type: 'local_agent',
+          description: 'count tmp',
+          start_time: 1_797_378_060_305,
+        },
+      ],
+    },
+  ])
+  // Said again as the item completes: the host is told only of a change.
+  expect(host.codex(completed(activity('started', 'call_1'))).host).toEqual([])
+  const ended = host.codex(started(activity('completed', 'subagent-completed-1'))).host
+  expect(ended).toEqual([{ type: 'system', subtype: 'background_tasks_changed', tasks: [] }])
+  expect(host.codex(completed(activity('completed', 'subagent-completed-1'))).host).toEqual([])
+})

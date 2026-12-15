@@ -12,6 +12,7 @@
 // agy's headless mode has no way to ask the person before acting (a control request makes it
 // exit 2), so how it asks is decided when it starts: see agy_argv.
 
+import { helpers_max, tasks_line, type Helper } from '../shared/agent_helpers'
 import { assert } from '../shared/assert'
 import { message_length_max } from '../shared/whiteboard'
 
@@ -39,6 +40,10 @@ export class AgyBridge {
   private line = ''
   private readonly begun = new Set<number>()
   private conversation_id: string | null = null
+
+  // agy's helpers, by their conversations. agy says when one starts but not when it ends: it
+  // keeps the turn open until the helper has answered, so a turn's end is the end of its helpers.
+  private readonly helpers = new Map<string, Helper>()
 
   // One turn runs in agy at a time; later messages wait here until that turn (or Stop) ends.
   private phase: 'idle' | 'running' | 'interrupting' | 'settling' = 'idle'
@@ -100,22 +105,22 @@ export class AgyBridge {
 
     if (event.event !== 'result') return { host: [], agy: [] }
 
-    const ended = this.ended((event.result ?? {}) as Message)
+    const ended = [...this.helpers_ended(), this.ended((event.result ?? {}) as Message)]
     if (this.phase === 'interrupting' || this.phase === 'settling') {
       this.phase = 'settling'
-      return { host: [ended], agy: [] }
+      return { host: ended, agy: [] }
     }
 
     this.phase = 'idle'
     const next = this.next()
-    return { host: [ended, ...next.host], agy: next.agy }
+    return { host: [...ended, ...next.host], agy: next.agy }
   }
 
   // Called once agy has been restarted after Stop: closes any turn that died before printing a
   // result, then starts the next queued message on the fresh process.
   resumed(): Bridged {
     assert(this.phase === 'interrupting' || this.phase === 'settling', 'resumed follows Stop')
-    const host: Message[] = []
+    const host: Message[] = this.helpers_ended()
     if (this.phase === 'interrupting') {
       host.push({ type: 'result', subtype: 'error', is_error: true, result: 'interrupted' })
     }
@@ -123,6 +128,38 @@ export class AgyBridge {
     this.phase = 'idle'
     const next = this.next()
     return { host: [...host, ...next.host], agy: next.agy }
+  }
+
+  private helpers_ended(): Message[] {
+    if (this.helpers.size === 0) return []
+
+    this.helpers.clear()
+    return [tasks_line([])]
+  }
+
+  // A helper agy started, as Claude's step of asking one and its list of the helpers at work.
+  private helper_started(step: Message, index: number): Message[] {
+    const info = (step.subagent_info ?? {}) as Message
+    const listed = Array.isArray(info.subagents) ? (info.subagents as Message[]) : []
+    const before = this.helpers.size
+
+    for (const one of listed) {
+      const id = typeof one?.conversation_id === 'string' ? one.conversation_id : ''
+      if (id === '' || this.helpers.has(id) || this.helpers.size >= helpers_max) continue
+
+      const text = typeof one.role === 'string' ? one.role : ''
+      this.helpers.set(id, { id, text, since_ms: Date.now() })
+    }
+
+    assert(this.helpers.size <= helpers_max, 'the helpers are bounded')
+
+    if (this.begun.has(index) || this.helpers.size === before) return []
+
+    this.begun.add(index)
+    const roles = listed.map((one) => (typeof one?.role === 'string' ? one.role : '')).join(', ')
+    const tool = { type: 'tool_use', name: 'Agent', input: { description: roles } }
+    const asked = { type: 'assistant', message: { content: [tool] } }
+    return [asked, tasks_line([...this.helpers.values()])]
   }
 
   private reset_turn(): void {
@@ -173,9 +210,11 @@ export class AgyBridge {
       return []
     }
 
-    if (step.step_type !== 'tool' || typeof step.tool_name !== 'string') return []
-
     const index = Number(step.step_index)
+
+    if (step.step_type === 'subagent') return this.helper_started(step, index)
+
+    if (step.step_type !== 'tool' || typeof step.tool_name !== 'string') return []
 
     if (this.begun.has(index)) return []
 

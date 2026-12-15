@@ -326,3 +326,45 @@ test('a short line before a tool is that step; the answer is only what follows t
     message: 'The report.',
   })
 })
+
+// As agy printed a helper it started (stream-json, 2026-12): it says the start, not the end, and
+// keeps the turn open until the helper answers, so the turn's end is its helpers' end.
+test("agy's helpers are a step, and listed to the host until its turn ends", () => {
+  const bridge = new AgyBridge('x')
+  bridge.host(user('u1', 'count'))
+  const helper = {
+    type_name: 'self',
+    role: 'Shell Command Helper',
+    initial_prompt: 'Run the shell command',
+    conversation_id: 'e5953e88-ed57-40d8-b021-eb733dbcdaf9',
+  }
+  const step = (state: string) =>
+    bridge.agy({
+      event: 'step_update',
+      step_update: {
+        step_index: 2,
+        state,
+        step_type: 'subagent',
+        tool_name: 'invoke_subagent',
+        subagent_info: { subagents: [helper] },
+      },
+    }).host
+  const begun = step('ACTIVE')
+  expect(begun[0]).toEqual({
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'tool_use', name: 'Agent', input: { description: 'Shell Command Helper' } },
+      ],
+    },
+  })
+  expect(begun[1]).toMatchObject({
+    type: 'system',
+    subtype: 'background_tasks_changed',
+    tasks: [{ task_id: helper.conversation_id, description: 'Shell Command Helper' }],
+  })
+  expect(step('DONE')).toEqual([])
+  const ended = bridge.agy({ event: 'result', result: { status: 'SUCCESS', response: '1441' } })
+  expect(ended.host[0]).toEqual({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+  expect(ended.host[1]).toMatchObject({ type: 'result', result: '1441' })
+})

@@ -5,6 +5,7 @@
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
 import { board_about } from '../shared/board_about'
+import { agent_with_helpers } from '../shared/agent_helpers'
 import { agents_now_merge, board_agents_now, type AgentNow } from '../shared/board_agents_now'
 import {
   ask_days_count,
@@ -88,8 +89,11 @@ export function latest_response(registry: BoardRegistry): Response {
   assert(latest.boards.length === registry.list().length, 'every listed board has its place')
   assert(opens <= latest_opens_max, 'a request opens few boards')
   assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
-  // An agent asleep with no process (agents_asleep.ts) is still on its board, and told of.
-  const shown = agents.filter((agent) => registry.present(agent.board, agent.id))
+  // An agent asleep with no process (agents_asleep.ts) is still on its board, and told of; one
+  // whose helpers work after its request ended is at work.
+  const shown = agents
+    .filter((agent) => registry.present(agent.board, agent.id))
+    .map((agent) => agent_with_helpers(agent, registry.helpers(agent.board, agent.id)))
   const work = { agents: agents_now_merge(shown), asks: asks_merge(asks), days }
   return json_no_store({ ...latest, ...work })
 }

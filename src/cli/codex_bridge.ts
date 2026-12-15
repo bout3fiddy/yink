@@ -5,6 +5,7 @@
 // hand as steering (turn/start does that by itself), Stop is turn/interrupt, and a question
 // before acting is Codex's approval request, answered on the board.
 
+import { helpers_max, tasks_line, type Helper } from '../shared/agent_helpers'
 import { assert } from '../shared/assert'
 
 // How the thread works: where, whether it asks first, and what it is told of the board.
@@ -58,6 +59,9 @@ export class CodexBridge {
   private words = ''
   private readonly asks = new Map<string, number | string>()
   private readonly files = new Map<string, string>()
+
+  // Codex's helpers at work, by their threads: each says when it starts and when it ends.
+  private readonly helpers = new Map<string, Helper>()
 
   constructor(private readonly thread: CodexThread) {}
 
@@ -188,6 +192,29 @@ export class CodexBridge {
     return { host: [], codex: [] }
   }
 
+  // A helper started, or ended its work: the host is told the helpers at work, as Claude's list.
+  private helper_seen(item: Message): Message[] {
+    const thread = item.agentThreadId
+    if (typeof thread !== 'string' || thread === '') return []
+
+    const before = this.helpers.size
+    const known = this.helpers.has(thread)
+
+    if (item.kind === 'started' && !known && this.helpers.size < helpers_max) {
+      const path = typeof item.agentPath === 'string' ? item.agentPath : ''
+      const at = item.startedAtMs
+      const since_ms = Number.isSafeInteger(at) && (at as number) >= 0 ? (at as number) : Date.now()
+      const text = path.split('/').at(-1)!.replace(/[_-]+/gu, ' ').trim()
+      this.helpers.set(thread, { id: thread, text, since_ms })
+    }
+
+    if (item.kind === 'completed' || item.kind === 'interrupted') this.helpers.delete(thread)
+
+    assert(this.helpers.size <= helpers_max, 'the helpers are bounded')
+    const changed = this.helpers.size !== before
+    return changed ? [tasks_line([...this.helpers.values()])] : []
+  }
+
   private thread_ready(id: string): string[] {
     assert(this.state.phase === 'starting', 'one thread for each Codex')
     const { held } = this.state
@@ -211,6 +238,8 @@ export class CodexBridge {
     if (method === 'account/rateLimits/updated') return plan_used(params.rateLimits)
 
     const item = (params.item ?? {}) as Message
+
+    if (item.type === 'subAgentActivity') return this.helper_seen(item)
 
     if (
       method === 'item/completed' &&

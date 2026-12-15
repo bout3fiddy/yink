@@ -518,3 +518,36 @@ test('a running agent still replies when the board restarts on a new port', asyn
     cleanup()
   }
 })
+
+// A helper the agent left at work after answering keeps it at work on Home, as its program
+// says, until the helper has ended and the agent has gone on from its work.
+test('an agent stays at work on Home while a helper it started works', async ({ browser }) => {
+  const { root, cleanup } = agent_board()
+  const page = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Vision')
+    const session = String(created.session.id)
+    const port = Number(new URL(String(created.stage_url)).port)
+    await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
+    await chat_open(page)
+    await page.getByRole('button', { name: 'Start Claude' }).click()
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
+    const at_work = async () => {
+      const latest = await page.evaluate(async () => (await fetch('/api/latest')).json())
+      const agents = (latest as { agents: { board: string; state: string; text: string }[] })
+        .agents
+      const agent = agents.find((one) => one.board === session)
+      return agent === undefined ? null : `${agent.state}: ${agent.text}`
+    }
+    await field(page).fill('helper: Draft the vision')
+    await send_button(page).click()
+    await expect(answers(page, 'Started a helper.')).toBeVisible({ timeout: joined_ms })
+    await expect.poll(at_work).toBe('working: My helper is at work: Draft the vision')
+    await expect.poll(at_work).toBe("working: Going on from my helper's work")
+    await expect.poll(at_work, { timeout: 10_000 }).toBe('idle: ')
+  } finally {
+    await page.close()
+    cleanup()
+  }
+})

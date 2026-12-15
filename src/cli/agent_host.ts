@@ -84,6 +84,12 @@ import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import type { ThinkingWanted } from '../shared/agent_models'
 import { gauges_line, gauges_of, gauges_told_now, type GaugesRead } from '../shared/agent_gauges'
+import {
+  helpers_none,
+  helpers_of_tasks,
+  helpers_report,
+  type Helper,
+} from '../shared/agent_helpers'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   HostCore,
@@ -489,6 +495,14 @@ class AgentHost {
   // How much the agent has left, as its program says, and what the board was last told of it.
   private readonly gauges: GaugesRead = {}
   private gauges_told = ''
+
+  // The agent's helpers at work, as its program last listed them; when it began a turn of its
+  // own, going on from what one brought back, with no request in hand; and what the board was
+  // last told of both. The agent works while any of these is so, though its request has ended.
+  private helpers: Helper[] = []
+  private own_ms: number | null = null
+  private helpers_told = JSON.stringify(helpers_none)
+  private helpers_retry: ReturnType<typeof setTimeout> | null = null
   private get claude() {
     return 'engine' in this.thinker ? this.thinker.engine : null
   }
@@ -702,6 +716,10 @@ class AgentHost {
     gauges_line(this.gauges, message)
 
     if (gauges_told_now(message)) void this.gauges_report()
+
+    if (this.helpers_line(message) && !this.helpers_busy() && !this.core.busy()) {
+      if (this.thinker.phase === 'rest_pending') this.engine_rest()
+    }
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
@@ -1251,7 +1269,8 @@ class AgentHost {
 
     const { engine } = thinker
     const id = engine.resume_id() ?? thinker.resume
-    if (this.core.busy() || id === null) {
+    // Helpers live in the program: one at work is let finish first.
+    if (this.core.busy() || this.helpers_busy() || id === null) {
       thinker.phase = 'rest_pending'
       return
     }
@@ -1259,6 +1278,7 @@ class AgentHost {
     assert(!this.core.busy(), 'only a program between turns is rested')
     this.thinker = { phase: 'hibernated', resume: id }
     kill_group(engine.process.pid)
+    this.helpers_gone()
     this.log(`resting ${this.place.agent.name} (${id}) to take up its new level`)
     void this.thinking_report()
   }
@@ -1273,6 +1293,64 @@ class AgentHost {
     }
     const status = await this.host_post('thinking', body)
     if (status !== null && status !== 200 && status !== 404) this.log(`thinking unsaid: ${status}`)
+  }
+
+  // Whether the line changed the helpers at work or the agent's own turn; the board is told.
+  private helpers_line(message: Record<string, unknown>): boolean {
+    const before = JSON.stringify([this.helpers, this.own_ms])
+    const now_ms = Date.now()
+
+    if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+      this.helpers = helpers_of_tasks(message.tasks, now_ms)
+    }
+
+    // Claude goes on by itself when a helper's work comes back: no request holds that turn.
+    const joined = this.admission.phase === 'joined'
+    if (message.type === 'assistant' && joined && !this.core.busy() && this.own_ms === null) {
+      this.own_ms = now_ms
+    }
+
+    if (message.type === 'result') this.own_ms = null
+
+    const changed = JSON.stringify([this.helpers, this.own_ms]) !== before
+    if (!changed) return false
+
+    this.last_activity_ms = now_ms
+    this.quiet_since_ms = now_ms
+    void this.helpers_tell()
+    return true
+  }
+
+  private helpers_busy(): boolean {
+    return this.helpers.length > 0 || this.own_ms !== null
+  }
+
+  // The helpers are gone with the program that ran them.
+  private helpers_gone() {
+    this.helpers = []
+    this.own_ms = null
+    void this.helpers_tell()
+  }
+
+  // The board is told the agent's helpers as they change. One that could not be told is told
+  // again shortly, so the board never keeps an agent at work that has finished.
+  private async helpers_tell() {
+    const body = helpers_report(this.helpers, this.own_ms)
+    const said = JSON.stringify(body)
+    if (said === this.helpers_told || this.binding === null) return
+
+    this.helpers_told = said
+    const status = await this.host_post('helpers', body)
+    if (status === 200 || status === 404) return
+
+    if (this.helpers_told === said) this.helpers_told = ''
+    if (status !== null) this.log(`helpers unsaid: ${status}`)
+    if (this.helpers_retry !== null || this.ending) return
+
+    this.helpers_retry = setTimeout(() => {
+      this.helpers_retry = null
+      void this.helpers_tell()
+    }, 5000)
   }
 
   // The board is told how much the agent has left when a turn ends and it has changed.
@@ -1501,6 +1579,7 @@ class AgentHost {
       this.spares.length > 0
     return (
       this.core.busy() ||
+      this.helpers_busy() ||
       this.hydrating.size > 0 ||
       this.questions.size > 0 ||
       draw_busy ||
