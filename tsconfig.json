@@ -28,6 +28,7 @@
     "tests/pages.e2e.ts",
     "tests/paired_open.e2e.ts",
     "tests/phone.e2e.ts",
+    "tests/phone_agents.e2e.ts",
     "tests/real_setup.e2e.ts",
     "tests/render.e2e.ts",
     "tests/talk.e2e.ts"

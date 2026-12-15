@@ -184,6 +184,23 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
     const ending = page.getByRole('dialog', { name: 'End Pip?' })
+    // WebKit can lay out the thread after removing the field but before
+    // inserting the bar. Both are the same height, so a resize observer
+    // need not fire. Read the actual intervening layout without scrolling.
+    await page.locator('.chat__composer').evaluate((field) => {
+      const foot = field.closest('.chat__foot')!
+      const parent = foot.parentElement!
+      const thread = parent.querySelector('.chat__scroll')!
+      const remove = parent.removeChild
+      parent.removeChild = function <T extends Node>(child: T) {
+        const result = remove.call(this, child) as T
+        if (foot.isSameNode(child)) {
+          Reflect.deleteProperty(parent, 'removeChild')
+          void thread.getBoundingClientRect()
+        }
+        return result
+      }
+    })
     await ending.getByRole('button', { name: 'End Pip' }).click()
     const carry = page.getByRole('group', { name: 'Carry this chat on' })
     await expect(carry).toHaveText('Pip has left this chatAdd an agent', { timeout: joined_ms })
@@ -192,6 +209,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     expect(bar.height).toBeLessThanOrEqual(well.height + 0.5)
     expect(Math.abs(bar.y + bar.height - (well.y + well.height))).toBeLessThan(1)
     await last_in_sight(page, last, carry)
+    await expect(page.getByRole('button', { name: /newest message$/ })).toHaveCount(0)
     await shot(page, 'left-half')
     await page.getByRole('separator', { name: 'Chat height' }).click()
     await last_in_sight(page, last, carry)

@@ -127,14 +127,14 @@ function Conversation(props: ChatProps) {
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
-  const follow = use_follow(entries.length * 100_000 + growth, lane, last?.type === 'answer')
+  const carry = carry_here(props, room)
+  const size = entries.length * 100_000 + growth
+  const follow = use_follow(size, lane, last?.type === 'answer', carry !== null)
   use_read_away(follow.scroller)
   const root = use_keyboard_inset()
   use_tray_handoff(root, shown.filter(work_docked).map((entry) => entry.key))
   const turned = use_turn(lane)
   const view = { ...props, rooms, room, named }
-  const carry = carry_here(props, room)
-
   const people = props.people
   const in_people = people?.open === true
 
@@ -412,7 +412,7 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
 // Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
 // Then it says the reader is away from the newest, whether an answer has come in below since,
 // and how to go back there.
-function use_follow(count: number, lane: string | null, answered: boolean) {
+function use_follow(count: number, lane: string | null, answered: boolean, carrying: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const [away, set_away] = useState(false)
@@ -461,13 +461,14 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
       element.removeEventListener('scroll', scrolled)
     }
   }, [])
+  // Removing the composer can move the thread up before the carry bar
+  // takes its place. Equal final heights leave ResizeObserver silent.
   useLayoutEffect(() => {
     const element = scroller.current
-
-    if (element === null) return
-
-    if (following.current) element.scrollTop = element.scrollHeight
-    else if (answered) set_fresh(true)
+    if (element && following.current) element.scrollTop = element.scrollHeight
+  }, [count, lane, carrying])
+  useLayoutEffect(() => {
+    if (!following.current && answered) set_fresh(true)
   }, [count, lane])
   const newest = () => {
     const element = scroller.current
