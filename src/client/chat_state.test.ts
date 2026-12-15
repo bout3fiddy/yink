@@ -106,19 +106,20 @@ test('a board sleeps only when every connected agent sleeps', () => {
 test('closing a restarting reader retires its late result and its next poll', async () => {
   await in_sight(async () => {
     let count = 0
-    const reply = Promise.withResolvers<null>()
+    let shown = 0
+    const reply = Promise.withResolvers<Awaited<ReturnType<Ask>>>()
     const ask: Ask = () => {
       count++
       return reply.promise
     }
-    const reader = chat_reader('0123456789abcdef', true, () => { throw Error('late') }, ask)
+    const reader = chat_reader('0123456789abcdef', true, () => (shown += 1), ask)
     reader.run()
     reader.run()
     reader.stop()
-    reply.resolve(null)
+    reply.resolve({ denied: true, startable: [], starting: 'Fern' })
     await reply.promise
     await Promise.resolve()
     reader.run()
-    expect(count).toBe(1)
+    expect([count, shown]).toEqual([1, 0])
   })
 })
