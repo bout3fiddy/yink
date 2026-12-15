@@ -40,7 +40,8 @@ export function guard_page(
       page = ''
       begin()
     }
-    arm()
+    if (old.pathname !== location.pathname ||
+      old.searchParams.get('at') !== new URL(href).searchParams.get('at')) arm()
   }
   function begin() {
     total = 0
@@ -63,9 +64,11 @@ export function guard_page(
       // The first save belongs to the initial sync. A passive follower can turn
       // several pages without an intervening local tap. Count each separately.
       const next = key + '/' + value
-      if ((!page && !opening) || (page && page !== next)) begin()
+      if ((!page && !opening) || (page && page !== next)) {
+        begin()
+        arm()
+      }
       page = next
-      arm()
     }
   }
 
@@ -88,14 +91,15 @@ export function guard_page(
     if (opening && document.querySelector(mounted) && !document.querySelector('.stage-preview')) {
       opening = false
     }
-    arm()
+    arm(event.timeStamp)
   }
-  function arm(first = false) {
+  function arm(stamp?: number) {
     const at = now()
     active_to = at + 2500
-    // Installing the script is not a painted frame. Start at the first
-    // animation frame or earlier if a visit, socket or input starts work.
-    if (previous < 0 && !first) previous = at
+    // Include a press queued behind a blocked main thread, even if it is
+    // the first thing the person did in this document.
+    const start = stamp !== undefined && stamp > 0 && stamp <= at ? stamp : at
+    if (previous < 0 || start < previous) previous = start
     if (pending) return
     pending = true
     raf(tick)
@@ -156,7 +160,7 @@ export function guard_page(
       }
       if (path === '/sync' || path === '/api/held') {
         visit()
-        arm()
+        if (active_to >= 0) arm()
         const encoder = new TextEncoder()
         socket.addEventListener('message', ({ data }) => {
           if (!opening) return
@@ -180,9 +184,9 @@ export function guard_page(
     direct.sample(now())
     held.sample(now())
   })
-  // Home has no drawing socket. A paired page opens its first one on the direct
-  // line, outside the browser's WebSocket API. Watch both from the first paint.
-  arm(true)
+  // Loading a new document is measured separately (shell_ms in board_speed).
+  // Frame gaps belong to interactions, including a followed board or page
+  // turn with no local input. Don't run a frame loop on an idle login page.
 
   if (typeof RTCPeerConnection === 'undefined') return
   const create = RTCPeerConnection.prototype.createDataChannel
@@ -196,7 +200,7 @@ export function guard_page(
         continued.sent = continued.heard = false
         board = channel
         paired = true
-        arm()
+        if (active_to >= 0) arm()
       })
       channel.addEventListener('close', () => {
         if (board !== channel) return

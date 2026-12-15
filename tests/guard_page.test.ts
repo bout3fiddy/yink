@@ -63,7 +63,8 @@ function document_open() {
   return {
     socket: () => new window.WebSocket('ws://localhost/api/held'),
     faults, peer: new Peer(), storage: new Storage() as unknown as globalThis.Storage,
-    input: (type: string) => inputs.get(type)!(new PointerEvent(type)),
+    input: (type: string, timeStamp?: number) =>
+      inputs.get(type)!(Object.assign(new PointerEvent(type), { timeStamp })),
     ready: () => { ready = true },
     tell: (type: string, entry: object) => entries.get(type)!({ getEntries: () => [entry] }),
     visit: () => { location.pathname = '/draw'; context.history.pushState() },
@@ -128,9 +129,19 @@ test('the byte budget counts API bodies and leaves the application bundle out', 
 
 test('one frame loop catches a stall late in a drag, and long tasks work independently', () => {
   const cold = document_open()
-  cold.step(0)
+  cold.visit()
   cold.step(limits.freeze_ms + 1)
   expect(cold.faults).toEqual(['freeze'])
+  const queued = document_open()
+  queued.step(limits.freeze_ms + 2)
+  queued.input('pointerdown', 1)
+  queued.step(0)
+  expect(queued.faults).toEqual(['freeze'])
+  const followed = document_open()
+  followed.storage.setItem('tldraw-sync.page.default', 'page:one')
+  followed.storage.setItem('tldraw-sync.page.default', 'page:two')
+  followed.step(limits.freeze_ms + 1)
+  expect(followed.faults).toEqual(['freeze'])
   const early = document_open()
   early.input('pointerdown')
   early.step(limits.freeze_ms + 1)
