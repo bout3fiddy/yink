@@ -161,10 +161,12 @@ export const chat = {
     source: 'src/client/chat_pane.tsx',
     initial: 'following',
     states: {
-      following: { scroll_up: 'detached', append: 'following', resize: 'resizing' },
+      following: {
+        scroll_up: 'detached', append: 'following', resize: 'resizing', swap: 'resizing',
+      },
       resizing: { settle: 'following' },
-      detached: { append: 'fresh', bottom: 'following' },
-      fresh: { bottom: 'following' },
+      detached: { append: 'fresh', bottom: 'following', swap: 'detached' },
+      fresh: { bottom: 'following', swap: 'fresh' },
     },
   },
   // Attachment acquisition

@@ -29,6 +29,7 @@ import {
   send_button,
   start_disposable,
 } from './whiteboard_board'
+import { chat_reflow } from './chat_reflow'
 import { shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
@@ -181,6 +182,8 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     // Pip ends. Its chat stays, and the bar in the field's place is no taller than the field,
     // with the last words in sight above it, halfway up and pulled up.
     const well = await box(page.locator('.chat__composer'))
+    // An earlier footer reflow must not silently switch to reading older messages.
+    expect(await chat_reflow(page)).toBeLessThan(1)
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
     const ending = page.getByRole('dialog', { name: 'End Pip?' })

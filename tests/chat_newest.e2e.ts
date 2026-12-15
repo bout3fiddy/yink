@@ -4,6 +4,7 @@
 
 import { expect, test, type Page } from './journey'
 import { answers, board_linked, chat_send } from './whiteboard_board'
+import { chat_reflow } from './chat_reflow'
 import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -52,6 +53,9 @@ test('a reader scrolled up is taken to the newest message by one press', async (
     // Scrolled to the top, the stone waits above the field, a full touch target, round.
     await ipad.locator('.chat__scroll').evaluate((thread) => thread.scrollTo({ top: 0 }))
     await expect(stone).toHaveAccessibleName('Go to newest message')
+    // The lane and tray can still be resizing. The reader's place is the top.
+    expect(await chat_reflow(ipad)).toBeGreaterThan(1000)
+    expect(await ipad.locator('.chat__scroll').evaluate((thread) => thread.scrollTop)).toBe(0)
     await unfaded(ipad)
     const box = (await stone.boundingBox())!
     const well = (await ipad.locator('.chat__composer').boundingBox())!
@@ -71,6 +75,8 @@ test('a reader scrolled up is taken to the newest message by one press', async (
     await chat_send(ipad, 'Question 4')
     answer('Answer 4.')
     await expect(stone).toHaveAccessibleName('New answer, go to newest message')
+    await expect(stone).toHaveText('New answer')
+    expect(await chat_reflow(ipad)).toBeGreaterThan(1000)
     await expect(stone).toHaveText('New answer')
     expect(await gap(ipad)).toBeGreaterThan(1000)
     await shot_checked(ipad, 'fresh.png')

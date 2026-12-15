@@ -187,6 +187,10 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check Reading Reading pass
+mutate Reading MissSwap Visible
+mutate Reading ForceFollow Preserved
+
 check Rtc Rtc pass
 bun "$source_dir/rtc.ts"
 mutate Rtc EarlyData Admitted

@@ -409,6 +409,27 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
   }, [])
 }
 
+function watch_thread(element: HTMLElement, pin: () => void) {
+  const grown = new ResizeObserver(pin)
+  // WebKit can clamp the thread while a footer is out of the tree. Equal
+  // final heights produce no resize. Restore the bottom before the queued
+  // scroll event misidentifies that clamp as the reader moving up.
+  const chat = element.parentElement
+  assert(chat !== null && chat.classList.contains('chat'), 'a chat holds the thread and footer')
+  const swapped = new MutationObserver(pin)
+  swapped.observe(chat, { childList: true })
+  const lane = element.querySelector('.chat__lane')
+  assert(lane !== null, 'a thread holds its lane')
+  grown.observe(lane)
+  // The tray can rise after the question's last line is already in
+  // place. Follow the new bottom as the space for the thread shrinks.
+  grown.observe(element)
+  return () => {
+    swapped.disconnect()
+    grown.disconnect()
+  }
+}
+
 // Keeps the newest message in sight as messages arrive, unless the reader has scrolled back.
 // Then it says the reader is away from the newest, whether an answer has come in below since,
 // and how to go back there.
@@ -443,23 +464,16 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
       if (following.current) move('following')
       else move((was) => was === 'fresh' ? was : 'detached')
     }
-    const grown = new ResizeObserver(() => {
+    const disconnect = watch_thread(element, () => {
       if (following.current) element.scrollTop = element.scrollHeight
     })
-    const lane = element.querySelector('.chat__lane')
-    assert(lane !== null, 'a thread holds its lane')
-    grown.observe(lane)
-    // The tray can rise after the question's last line is already in
-    // place. Follow the new bottom as the space for the thread shrinks.
-    grown.observe(element)
     element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
-      grown.disconnect()
+      disconnect()
       element.removeEventListener('scroll', scrolled)
     }
   }, [])
-  // Removing the composer can move the thread up before the carry bar
-  // takes its place. Equal final heights leave ResizeObserver silent.
+  // A new conversation, message or carry bar follows in the same commit.
   useLayoutEffect(() => {
     const element = scroller.current
     if (element && following.current) element.scrollTop = element.scrollHeight
