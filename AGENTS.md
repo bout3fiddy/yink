@@ -14,6 +14,8 @@
 
 Agents share one computer, so the whole gate runs on GitHub, not here.
 
+- For [fast checks](tests/guards.md) on turns, gestures, reads or approvals, use `bun run quick`.
+  For the isolated phone controls, use `bun run quick:controls`. Neither needs a board build.
 - While you work, run only the tests of what you changed: `bun test <file>`,
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
 - When the work is committed on a branch, `bun run gate` pushes it and waits while GitHub runs

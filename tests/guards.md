@@ -1,15 +1,33 @@
-# Journey guards
+# Fast checks and journey guards
 
-For fast feedback while editing, run:
+Start with the smallest check that can fail for the change. Keep the end-to-end journey
+when the bug involves a real device, browser, transport, restart or their interaction.
 
 ```sh
-bun test tests/guards.test.ts tests/guard_page.test.ts src/dev/board_speed.test.ts
+bun run quick
+bun run quick:controls
 ```
 
-This runs the chat reader with the simulator's clock and a stalled transport, replays
-network events through the request counter and feeds the browser probe synthetic frames,
-bytes and input. It exercises both sides of the limits without sleeping. It also checks
-that each journey uses the fixture.
+The first command needs Bun and the installed dependencies. It runs the same files as
+the first step of each GitHub unit job. Each can also run alone with `bun test <file>`.
+
+| Where to put a regression | What runs |
+|---|---|
+| `tests/transitions.test.ts` | All orderings of short event sequences against the production gesture, read and agent code. A failure prints the order to replay. |
+| `tests/services.test.ts` | A real temporary board, HTTP listener and SQLite writer. Lose an approval receipt, retry during a write lock, restart and try revoked credentials. |
+| `tests/guards.test.ts` and `tests/guard_page.test.ts` | The chat reader on the simulator clock, a stalled transport, request accounting and synthetic frames, bytes and inputs. |
+| `tests/components.e2e.ts` | The second command mounts production React and CSS with fixture replies. Chromium checks hit targets, recovering a composer and keeping an answer visible. |
+
+The controls use the ordinary browser queue. To check the same controls in WebKit, run
+`bunx playwright test tests/components.e2e.ts --project webkit`. Neither command starts
+the installed board or needs a build. The component bundle stays in memory.
+
+On GitHub one Chromium shard runs the controls first. WebKit runs them with the rest of
+its journeys. The planner assigns each test once per selected engine. `bun run gate`
+prints these early results as it polls GitHub. Only its final exit code determines
+whether the commit passed. A changed or unknown file still follows the scope rules in
+`src/dev/gate_scope.ts`. Check the planner and speed comparison with
+`bun test src/dev/gate_scope.test.ts src/dev/gate_shards.test.ts src/dev/board_speed.test.ts`.
 
 ## In the browser
 
@@ -58,7 +76,7 @@ exercise the full pairing, QR decoding and draft reload path in both engines.
 ## Comparing revisions
 
 Main and full gates changing client or server inputs run the
-[latency sampler](board_latency.md) in its own Linux job. It uses
+[latency sampler](board_latency.md) in two parallel Linux jobs. Each uses
 the same browser and probes for both builds. A branch compares with main. A push to main
 compares with the previous tip. A possible slowdown repeats just the affected cases in
 reverse order. The faster candidate sample must still exceed the slower baseline by
