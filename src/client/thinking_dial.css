@@ -1,31 +1,122 @@
-/* How hard the agent in the open chat thinks (thinking_dial.tsx): a window beside its name, and
-   held or tapped, a dial over the whole row, its levels laid out like stations under a needle. */
+/* How hard the agent in the open chat thinks (thinking_dial.tsx): a tuner the shape of the name's
+   pill beside it. A gauge of ticks with the levels written over it runs under a fixed needle
+   that stands on the gauge; dragged, the gauge follows the finger exactly and the levels either
+   side come into sight; let go, it settles onto the nearest level. */
 
 .thinking {
   display: flex;
   flex: 0 3 auto;
   align-items: center;
-  gap: 4px;
   min-width: 0;
 }
 
-/* A mark and a word, no fill. Short of room the word gives way before the agent's name, down
-   to the mark alone. */
-.thinking__window {
-  gap: 6px;
-  touch-action: none;
-}
-
-.thinking__word {
-  min-width: 0;
+.thinking__tuner {
+  position: relative;
+  flex: 0 1 auto;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  width: 128px;
+  min-width: 88px;
+  height: 40px;
+  border-radius: var(--round);
+  background: var(--blotter);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.thinking__icon,
-.thinking__persist {
+/* The gauge's ends melt into the pill, gently, where more levels wait. */
+.thinking__tuner::before,
+.thinking__tuner::after {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  width: 28px;
+  background: linear-gradient(90deg, var(--blotter), transparent);
+  content: '';
+  pointer-events: none;
+}
+
+.thinking__tuner::before {
+  left: 0;
+}
+
+.thinking__tuner::after {
+  right: 0;
+  transform: scaleX(-1);
+}
+
+/* The gauge: each level a station its width, centred under the needle at --place. At rest it
+   settles with a little overshoot, like a dial finding its detent; under a finger it is the
+   finger's. */
+.thinking__tape {
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  display: flex;
+  transform: translateX(calc(var(--station) * (var(--place) * -1 - 0.5)));
+  transition: transform var(--open) var(--ease-detent);
+  will-change: transform;
+}
+
+.thinking__tuner[data-tuning] .thinking__tape {
+  transition: none;
+}
+
+/* A level: its name over its own tall tick, with seven fine ticks to the next. */
+.thinking__level {
+  position: relative;
+  display: flex;
   flex: none;
+  justify-content: center;
+  width: var(--station);
+  padding-top: 4px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--rule) 0 1px,
+    transparent 1px calc(var(--station) / 8)
+  );
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 100% 6px;
+}
+
+.thinking__level::after {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 1.5px;
+  height: 10px;
+  background: var(--lead);
+  content: '';
+  transform: translateX(-50%);
+}
+
+.thinking__name {
+  display: flex;
+  color: var(--lead);
+  font: var(--text-label);
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    opacity var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+
+.thinking__level[data-near] .thinking__name {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.thinking__tuner[data-tuning] .thinking__name {
+  opacity: 0.5;
+}
+
+.thinking__tuner[data-tuning] .thinking__level[data-near] .thinking__name {
+  color: var(--green);
+  opacity: 1;
 }
 
 .thinking__icon {
@@ -38,119 +129,28 @@
   stroke-linejoin: round;
 }
 
-.thinking__window .thinking__icon {
-  color: var(--lead);
-}
-
+/* The needle stands on the gauge, from the foot of the pill up to just under the level's name,
+   over the level's own tick. */
 .thinking__needle {
-  stroke: var(--green);
+  z-index: 2;
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  height: 15px;
+  border-radius: var(--corner-hair) var(--corner-hair) 0 0;
+  background: var(--green);
+  transform: translateX(-50%);
+  transition: background-color var(--quick) var(--ease);
 }
 
 /* Chosen, and taken up from the next message: the needle waits pale until the agent has it. */
-.thinking__window[data-pending] .thinking__needle {
-  stroke: var(--sprout-pale);
+.thinking__tuner[data-pending] .thinking__needle {
+  background: var(--sprout-pale);
 }
 
-.thinking__persist[aria-pressed='true'] {
-  background: var(--moss);
-  color: var(--green);
-}
-
-.thinking__dial {
-  position: absolute;
-  z-index: 2;
-  inset-inline: 0;
-  top: 0;
-  display: grid;
-  gap: 2px;
-  padding: 8px 12px 10px;
-  border-radius: var(--corner-xl);
-  corner-shape: var(--corner);
-  background: var(--sheet);
-  box-shadow: var(--lift);
-}
-
-.thinking__ticks {
-  height: 12px;
-  background-image: repeating-linear-gradient(
-    90deg,
-    var(--rule) 0 1px,
-    transparent 1px 12px
-  );
-}
-
-/* One line of stations at any width, each an equal column: a long name breaks within its own
-   column, never onto a line of its own. */
-.thinking__stations {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.thinking__run {
-  display: flex;
-  flex: var(--stations, 1) 1 0;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  min-width: 0;
-}
-
-.thinking__run-levels {
-  display: flex;
-  gap: 2px;
-}
-
-.thinking__station {
-  position: relative;
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  text-align: center;
-  white-space: normal;
-}
-
-.thinking__station[aria-checked='true'] {
-  color: var(--green);
-}
-
-/* The needle stands over the level chosen. */
-.thinking__station::before {
-  position: absolute;
-  top: -10px;
-  left: 50%;
-  width: 2px;
-  height: 14px;
-  border-radius: var(--corner-hair);
-  background: var(--green);
-  content: '';
-  opacity: 0;
-  transform: translateX(-50%);
-}
-
-.thinking__station[aria-checked='true']::before {
-  opacity: 1;
-}
-
-.thinking__more {
-  overflow: hidden;
-  padding-top: 2px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border-top: var(--stroke-hair) solid var(--rule);
-  color: var(--lead);
-  font: var(--text-small);
-  text-align: center;
-}
-
-.thinking__note {
-  margin: 0;
-  color: var(--lead);
-  font: var(--text-small);
-}
-
-/* The open chat's pill and the dial's window side by side. On the board's sheet the row lets
-   presses through to what lies under it but its controls, so this line does too. */
+/* The open chat's pill and the tuner side by side. On the board's sheet the row lets presses
+   through to what lies under it but its controls, so this line does too. */
 .chat__switch-line {
   display: flex;
   align-items: center;

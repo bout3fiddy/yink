@@ -129,6 +129,8 @@
   --open: 280ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-away: cubic-bezier(0.4, 0, 0.9, 0.6);
+  /* A dial finding its detent: a touch past, then back. */
+  --ease-detent: cubic-bezier(0.25, 1.35, 0.4, 1);
   /* What goes on by itself: a breath for what waits or listens, a turn for what loads, a mark
      that lingers then fades, the tick of a clock. The creatures and the plant keep their own
      time (cast.css, rail_plant.css). */
@@ -227,7 +229,8 @@ button {
   outline: 0;
 }
 
-:where(:root:not([data-pressed])) :is(button, a, input, [role='button']):focus-visible {
+:where(:root:not([data-pressed]))
+  :is(button, a, input, [role='button'], [role='slider']):focus-visible {
   outline: var(--stroke-firm) solid var(--green);
   outline-offset: 2px;
 }

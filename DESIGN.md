@@ -216,6 +216,7 @@ No other shadow. A shadow with no blur may draw a line or a ring: a disc's cut, 
 | `--open` | 280ms: an opening, which travels furthest. |
 | `--ease` | What arrives settles into place. |
 | `--ease-away` | What leaves gathers speed. |
+| `--ease-detent` | A dial settles on a level: a touch past, then back. |
 | `--pulse` | 1.6s: one breath of what waits or listens. |
 | `--breathe` | The ease of a breath. |
 | `--spin` | 0.9s: one turn of what loads. |
@@ -305,13 +306,15 @@ show the family name once, such as Neon. Each level selects a specific variant, 
 Auto and use the first available level if Medium is missing. The send arrow starts the
 agent with both choices.
 
-### Thinking dial (`thinking_dial.tsx`)
+### Thinking tuner (`thinking_dial.tsx`)
 
-Beside the open chat's agent, a quiet window with a needle mark says its level. Hold and
-slide, or tap, to open a dial over the head row: levels as stations on a ruled scale, the
-chosen one green with its needle. Max and Ultra stand together under More reasoning.
-Persistent is an icon switch beside the window, moss when pressed. A level chosen takes
-effect from the next message; until then the needle is pale and the note says so.
+Beside the open chat's agent, a tuner the shape of its pill, on blotter: a gauge of ticks
+with the level's name over its tick, under a fixed green needle that stands on the gauge.
+Drag right to tune up, left to tune down; the gauge follows the finger, the neighbouring
+levels come into sight, and a soft click sounds at each one passed. Let go, it settles on
+the nearest with `--ease-detent`. A tap changes nothing. No box and no words beyond the
+level's name; Persistent is the last stop, an ∞ mark. A level chosen takes effect from the
+next message; until then the needle is pale.
 
 ### Table in an answer (`chat_message.tsx`)
 

@@ -1,16 +1,16 @@
-// How hard the agent in the open chat thinks, changed while it works. A small window beside its
-// name says the level; held and slid along, or tapped, it opens a dial the width of the row, its
-// levels laid out like stations, and the one let go on is taken up from the next message. Max
-// and Ultra stand together as More reasoning, as the programs' own pickers have them; Persistent
-// is a switch of its own beside the window, since while it is on the level is fixed.
+// How hard the agent in the open chat thinks, changed while it works: a small tuner beside its
+// name, the shape of the name's pill. Under a fixed needle runs a gauge of ticks with the levels
+// on it; dragged right it tunes up and left down, the levels either side sliding in, a click at
+// each one passed, and let go it settles on the nearest, which is taken up from the agent's next
+// message. The arrow keys step it.
 
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { Effort, ThinkingShown } from '../shared/agent_models'
-import { Button } from './button'
 import { level_name } from './chat_agents'
 import type { AgentOutcome } from './chat_state'
+import { click_play, click_wake } from './thinking_click'
 import './thinking_dial.css'
 
 type DialProps = {
@@ -19,65 +19,66 @@ type DialProps = {
   think: (effort: Effort) => Promise<AgentOutcome>
 }
 
-// The levels that stand together past the rest, as More reasoning.
-const more: readonly Effort[] = ['max', 'ultra']
+// The width of one level on the gauge: a drag this far moves the needle one level along.
+export const station_px = 76
 
-// How far a held finger slides before the dial follows it, not a tap.
-const slide_px = 8
+// How far a press moves before it is a drag: less is a tap, which changes nothing.
+const slide_px = 6
+
+// How far past either end the gauge gives, as a fraction of a level, before it stops.
+const give = 0.3
+
+type Drag = { x: number; from: number; slid: boolean; passed: number }
 
 export function ThinkingDial({ name, thinking, think }: DialProps) {
-  const [open, open_set] = useState(false)
-  const stations_ref = useRef<HTMLDivElement>(null)
-  const dial_ref = useRef<HTMLDivElement>(null)
-  const { chosen, told, choose } = useChoice(thinking, think, open_set)
-  const stations = thinking.efforts.filter((level) => level !== 'persistent')
-  const persists = thinking.efforts.includes('persistent')
-  const now = chosen ?? thinking.wanted ?? thinking.effort
-  const pending = (thinking.wanted ?? chosen) !== undefined && now !== thinking.effort
-  const word = now === undefined ? 'Usual' : level_name(now)
-  assert(stations.length + Number(persists) === thinking.efforts.length, 'each level is shown')
+  const levels = thinking.efforts
+  const [tuning, tuning_set] = useState<number | null>(null)
+  const drag = useRef<Drag | null>(null)
+  const { now, pending, told, choose } = useChoice(thinking, think)
+  const at = now === undefined ? -1 : levels.indexOf(now)
+  const rest = at === -1 ? usual(levels) : at
+  const place = tuning ?? rest
+  assert(levels.length > 0 && rest >= 0 && rest < levels.length, 'the tuner rests on a level')
 
-  const pick = (level: Effort) => choose(level, now)
-  const hold = useHold(open, open_set, stations_ref, pick)
-  useDismiss(open, open_set, dial_ref, hold.holding)
-  const back = now === 'persistent' ? back_from(thinking.effort, stations) : 'persistent'
-  const dial_name = `How hard ${name} thinks`
+  const handlers = tuner_handlers(drag, rest, levels.length, tuning_set, (index) => {
+    const level = levels[index]
+    assert(level !== undefined, 'the tuner settles on a level')
+    void choose(level)
+  })
+  const word = at === -1 ? 'Usual' : level_name(levels[at]!)
+  const style = { '--place': place, '--station': `${station_px}px` } as CSSProperties
 
   return (
     <div className="thinking">
-      <Button
-        kind="quiet"
-        className="thinking__window"
-        aria-label={`Thinking: ${word}${pending ? ', from your next message' : ''}`}
-        aria-expanded={open}
+      <div
+        className="thinking__tuner"
+        role="slider"
+        tabIndex={0}
+        aria-label={`How hard ${name} thinks`}
+        aria-valuemin={0}
+        aria-valuemax={levels.length - 1}
+        aria-valuenow={rest}
+        aria-valuetext={`${word}${pending ? ', from your next message' : ''}`}
+        data-tuning={tuning !== null || undefined}
         data-pending={pending || undefined}
-        {...hold.handlers}
-        onClick={(event) => {
-          // A press from the keyboard has no pointer: it opens or closes the dial.
-          if (event.detail === 0) open_set((was) => !was)
-        }}
+        style={style}
+        {...handlers}
       >
-        {icon_dial}
-        <span className="thinking__word">{word}</span>
-      </Button>
-      {persists && (
-        <Button
-          kind="icon"
-          className="thinking__persist"
-          aria-label="Persistent"
-          aria-pressed={now === 'persistent'}
-          onClick={() => void pick(back)}
-        >
-          {icon_persist}
-        </Button>
-      )}
-      {open && (
-        <div ref={dial_ref} className="thinking__dial" role="radiogroup" aria-label={dial_name}>
-          <div className="thinking__ticks" aria-hidden="true" />
-          <Stations {...{ stations, stations_ref }} choose={pick} shown={hold.hover ?? now} />
-          <p className="thinking__note">{note(pending)}</p>
+        <div className="thinking__tape" aria-hidden="true">
+          {levels.map((level, index) => (
+            <span
+              key={level}
+              className="thinking__level"
+              data-near={Math.abs(index - place) < 0.5 || undefined}
+            >
+              <span className="thinking__name">
+                {level === 'persistent' ? icon_persist : level_name(level)}
+              </span>
+            </span>
+          ))}
         </div>
-      )}
+        <span className="thinking__needle" aria-hidden="true" />
+      </div>
       <span className="visually-hidden" role="status">
         {told}
       </span>
@@ -86,20 +87,17 @@ export function ThinkingDial({ name, thinking, think }: DialProps) {
 }
 
 // A level chosen: shown at once, sent, and let go when the board says otherwise or refuses it.
-function useChoice(
-  thinking: ThinkingShown,
-  think: (effort: Effort) => Promise<AgentOutcome>,
-  open_set: (open: boolean) => void,
-) {
+function useChoice(thinking: ThinkingShown, think: (effort: Effort) => Promise<AgentOutcome>) {
   const [chosen, chosen_set] = useState<Effort | null>(null)
   const [told, told_set] = useState('')
+  const now = chosen ?? thinking.wanted ?? thinking.effort
+  const pending = (thinking.wanted ?? chosen) !== undefined && now !== thinking.effort
 
   // What the board says next is what is shown: a level chosen here waits only until then.
   useEffect(() => chosen_set(null), [thinking.wanted, thinking.effort])
 
-  const choose = async (level: Effort, now: Effort | undefined) => {
+  const choose = async (level: Effort) => {
     assert(thinking.efforts.includes(level), 'only a level offered is chosen')
-    open_set(false)
 
     if (level === now) return
 
@@ -112,162 +110,84 @@ function useChoice(
     chosen_set(null)
     told_set(outcome === 'unpaired' ? 'Pair this device with the Mac first.' : 'Not changed.')
   }
-  return { chosen, told, choose }
+  return { now, pending, told, choose }
 }
 
-type StationsProps = {
-  stations: readonly Effort[]
-  shown: Effort | undefined
-  choose: (level: Effort) => Promise<void>
-  stations_ref: RefObject<HTMLDivElement>
-}
-
-// The dial's stations, in their runs, the one shown checked.
-function Stations({ stations, shown, choose, stations_ref }: StationsProps) {
-  return (
-    <div ref={stations_ref} className="thinking__stations">
-      {group(stations).map((run) => (
-        <div
-          key={run.join()}
-          className="thinking__run"
-          data-more={more.includes(run[0]!)}
-          style={{ '--stations': run.length } as CSSProperties}
-        >
-          <div className="thinking__run-levels">
-            {run.map((level) => (
-              <Button
-                key={level}
-                kind="quiet"
-                className="thinking__station"
-                role="radio"
-                aria-checked={level === shown}
-                data-level={level}
-                onClick={() => void choose(level)}
-              >
-                {level_name(level)}
-              </Button>
-            ))}
-          </div>
-          {more.includes(run[0]!) && <span className="thinking__more">More reasoning</span>}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-type Held = { x: number; was_open: boolean; slid: boolean }
-
-// The window held and slid along the dial: the station let go on is chosen; a tap opens or shuts.
-function useHold(
-  open: boolean,
-  open_set: (open: boolean) => void,
-  stations_ref: RefObject<HTMLDivElement>,
-  choose: (level: Effort) => Promise<void>,
+// The tuner's presses: a drag moves the gauge under the needle, clicking at each level passed,
+// and settles on the nearest when let go; the arrow keys step it one level.
+function tuner_handlers(
+  drag: { current: Drag | null },
+  rest: number,
+  count: number,
+  tuning_set: (place: number | null) => void,
+  settle: (index: number) => void,
 ) {
-  const held = useRef<Held | null>(null)
-  const [hover, hover_set] = useState<Effort | null>(null)
-
-  // The station under a finger slid along the dial, if any.
-  const under = (x: number): Effort | null => {
-    const buttons = stations_ref.current?.querySelectorAll<HTMLElement>('[data-level]') ?? []
-    for (const button of buttons) {
-      const box = button.getBoundingClientRect()
-      if (x >= box.left && x <= box.right) return button.dataset.level as Effort
-    }
-    return null
+  const last = count - 1
+  const place_at = (held: Drag, x: number) =>
+    Math.min(last + give, Math.max(-give, held.from + (x - held.x) / station_px))
+  const nearest = (place: number) => Math.min(last, Math.max(0, Math.round(place)))
+  const end = () => {
+    drag.current = null
+    tuning_set(null)
   }
 
-  const handlers = {
-    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
+  return {
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return
 
-      held.current = { x: event.clientX, was_open: open, slid: false }
+      click_wake()
+      drag.current = { x: event.clientX, from: rest, slid: false, passed: rest }
       event.currentTarget.setPointerCapture(event.pointerId)
-      open_set(true)
     },
-    onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const hold = held.current
-      if (hold === null) return
+    onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const held = drag.current
+      if (held === null) return
 
-      if (Math.abs(event.clientX - hold.x) > slide_px) hold.slid = true
-      if (hold.slid) hover_set(under(event.clientX))
+      if (Math.abs(event.clientX - held.x) > slide_px) held.slid = true
+      if (!held.slid) return
+
+      const place = place_at(held, event.clientX)
+      tuning_set(place)
+      const near = nearest(place)
+
+      if (near === held.passed) return
+
+      held.passed = near
+      click_play()
     },
-    onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const hold = held.current
-      held.current = null
-      if (hold === null) return
+    onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const held = drag.current
+      end()
+      if (held === null || !held.slid) return
 
-      const landed = hold.slid ? under(event.clientX) : null
-      hover_set(null)
-
-      if (landed !== null) return void choose(landed)
-
-      if (hold.slid || hold.was_open) open_set(false)
+      const index = nearest(place_at(held, event.clientX))
+      if (index !== rest) settle(index)
     },
-    onPointerCancel: () => {
-      held.current = null
-      hover_set(null)
+    onPointerCancel: end,
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key]
+      if (step === undefined) return
+
+      event.preventDefault()
+      const index = rest + step
+      if (index < 0 || index > last) return
+
+      click_wake()
+      click_play()
+      settle(index)
     },
   }
-  return { hover, hover_set, handlers, holding: () => held.current !== null }
 }
 
-// An open dial shuts at a press outside it, or Escape.
-function useDismiss(
-  open: boolean,
-  open_set: (open: boolean) => void,
-  dial_ref: RefObject<HTMLDivElement>,
-  holding: () => boolean,
-) {
-  useEffect(() => {
-    if (!open) return
-
-    const away = (event: PointerEvent) => {
-      const inside = dial_ref.current?.contains(event.target as Node) ?? false
-      if (!inside && !holding()) open_set(false)
-    }
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') open_set(false)
-    }
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', key)
-    return () => {
-      document.removeEventListener('pointerdown', away)
-      document.removeEventListener('keydown', key)
-    }
-  }, [open])
+// Where the tuner rests when the agent works at its model's usual level: Medium where offered.
+function usual(levels: readonly Effort[]): number {
+  const index = levels.indexOf('medium')
+  assert(levels.length > 0, 'a model with levels offers one')
+  return index === -1 ? 0 : index
 }
-
-// The stations in their runs: those before More reasoning, then Max and Ultra together.
-function group(stations: readonly Effort[]): Effort[][] {
-  const plain = stations.filter((level) => !more.includes(level))
-  const reasoning = stations.filter((level) => more.includes(level))
-  const runs = [plain, reasoning].filter((run) => run.length > 0)
-  assert(runs.flat().length === stations.length, 'every station is in a run')
-  return runs
-}
-
-// The level Persistent gives way to: the one it works at, or Medium where it began persistent.
-function back_from(effort: Effort | undefined, stations: readonly Effort[]): Effort {
-  if (effort !== undefined && effort !== 'persistent') return effort
-  const level = stations.includes('medium') ? 'medium' : stations[0]
-  assert(level !== undefined, 'a model with Persistent offers another level')
-  return level
-}
-
-const note = (pending: boolean) =>
-  pending ? 'Taken up from your next message' : 'Slide or tap. From your next message'
-
-// A short run of ticks, the middle one standing: a dial's window.
-const icon_dial = (
-  <svg className="thinking__icon" viewBox="0 0 20 20" aria-hidden="true">
-    <path d="M4 12v3M7 10v5M13 10v5M16 12v3" />
-    <path className="thinking__needle" d="M10 4v12" />
-  </svg>
-)
 
 const icon_persist = (
-  <svg className="thinking__icon" viewBox="0 0 24 24" aria-hidden="true">
+  <svg className="thinking__icon" viewBox="0 0 24 24" role="img" aria-label="Persistent">
     <path d="M12 12c-2.5-3.5-4.5-5-6.5-5a5 5 0 0 0 0 10c2 0 4-1.5 6.5-5z" />
     <path d="M12 12c2.5 3.5 4.5 5 6.5 5a5 5 0 0 0 0-10c-2 0-4 1.5-6.5 5z" />
   </svg>
