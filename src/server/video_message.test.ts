@@ -127,6 +127,30 @@ test('a video arrives whole, is named by its hash, and is told by its first byte
   registry.close()
 })
 
+test('a split header either admits the whole movie or drains its remaining bytes', async () => {
+  const { film, disk, registry } = setup()
+  const valid = mp4(1)
+  try {
+    for (const bytes of [valid, Buffer.alloc(valid.length)]) {
+      let sent = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(sink) {
+          const piece = bytes.subarray(sent, sent < 13 ? sent + 1 : sent + 1024)
+          if (piece.length === 0) return sink.close()
+          sent += piece.length
+          sink.enqueue(piece)
+        },
+      })
+      const response = await film(body, 'video/mp4', bytes.length)
+      expect(response.status).toBe(bytes === valid ? 200 : 415)
+      expect(sent).toBe(bytes.length)
+      expect(disk.video_files().map((file) => file.name)).toEqual([sha(valid)])
+    }
+  } finally {
+    registry.close()
+  }
+})
+
 test('a video that runs past its length, or stops short, is not kept', async () => {
   const { film, disk, registry } = setup()
   const bytes = mp4(2)

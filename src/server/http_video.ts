@@ -134,6 +134,11 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
   }
 }
 
+type Probe =
+  | { kind: 'checking'; head: Uint8Array }
+  | { kind: 'writing'; type: VideoType | typeof pdf_type }
+  | { kind: 'draining' }
+
 // Reads the body to its end, writing it as it comes. A body whose first bytes are not a video's
 // is read to its end too, written nowhere, so the page that sent it reads why it was refused.
 async function video_receive(
@@ -145,8 +150,7 @@ async function video_receive(
   assert(Number.isSafeInteger(declared) && declared > 0, 'a video arrives with its length')
   const hash = createHash('sha256')
   const reader = body.getReader()
-  let head = new Uint8Array(0)
-  let type: VideoType | typeof pdf_type | null = null
+  let probe: Probe = { kind: 'checking', head: new Uint8Array(0) }
   let bytes = 0
 
   try {
@@ -162,14 +166,19 @@ async function video_receive(
         return { kind: 'broken' }
       }
 
-      if (head.length < video_head_bytes) {
-        head = new Uint8Array([...head, ...chunk.value.subarray(0, video_head_bytes)])
-        if (head.length >= video_head_bytes) {
-          type = pdf ? (pdf_head(head) ? pdf_type : null) : video_container(head)
+      if (probe.kind === 'checking') {
+        const first = chunk.value.subarray(0, video_head_bytes - probe.head.length)
+        const head: Uint8Array = new Uint8Array([...probe.head, ...first])
+        if (head.length < video_head_bytes) {
+          probe.head = head
+        } else {
+          const type: VideoType | typeof pdf_type | null =
+            pdf ? (pdf_head(head) ? pdf_type : null) : video_container(head)
+          probe = type === null ? { kind: 'draining' } : { kind: 'writing', type }
         }
       }
 
-      if (head.length >= video_head_bytes && type === null) continue
+      if (probe.kind === 'draining') continue
 
       hash.update(chunk.value)
       await upload.write(chunk.value)
@@ -179,11 +188,11 @@ async function video_receive(
     return { kind: 'broken' }
   }
 
-  if (type === null) return { kind: 'not_video' }
+  if (probe.kind !== 'writing') return { kind: 'not_video' }
 
   if (bytes !== declared) return { kind: 'broken' }
 
-  const video = { type, bytes, sha256: hash.digest('hex') }
+  const video = { type: probe.type, bytes, sha256: hash.digest('hex') }
   assert(video.bytes <= video_bytes_max, 'a kept video is within its bound')
   return { kind: 'whole', video }
 }

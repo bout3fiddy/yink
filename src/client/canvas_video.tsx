@@ -165,20 +165,24 @@ function video_blob_load(src: string): Promise<string | null> {
   return loaded
 }
 
+type Playback = {
+  source: string | null
+  phase: 'inline' | 'recovering' | 'open'
+  blob_url: string | null
+}
+
+function inline_video(source: string | null): Playback {
+  const blob_url = source === null ? null : video_blobs.get(source) ?? null
+  return { source, phase: 'inline', blob_url }
+}
+
 function use_video_open(
   src: string | null,
   film_ref: React.RefObject<HTMLVideoElement | null>,
 ) {
-  const [blob_url, blob_url_set] = useState<string | null>(() =>
-    src !== null ? (video_blobs.get(src) ?? null) : null,
-  )
-  const [loading, loading_set] = useState(false)
-  const [open, open_set] = useState(false)
-
+  const [playback, change] = useState(() => inline_video(src))
   useEffect(() => {
-    blob_url_set(src !== null ? (video_blobs.get(src) ?? null) : null)
-    loading_set(false)
-    open_set(false)
+    change((prior) => prior.source === src ? prior : inline_video(src))
   }, [src])
 
   useEffect(() => {
@@ -191,16 +195,16 @@ function use_video_open(
         film.dataset.blobSrc !== 'yes' && (film.error !== null || film.readyState === 0)
       if (!unloaded) {
         // Mount the modal synchronously inside the tap gesture so Safari allows unmuted play().
-        flushSync(() => open_set(true))
+        flushSync(() => change((prior) => ({ ...prior, phase: 'open' })))
         return
       }
-      loading_set(true)
+      change((prior) => ({ ...prior, phase: 'recovering' }))
       void video_blob_load(src).then((url) => {
         if (!active) return
-        loading_set(false)
-        if (url === null) return
-        blob_url_set(url)
-        open_set(true)
+        change((prior) => {
+          if (prior.source !== src || prior.phase !== 'recovering') return prior
+          return url === null ? inline_video(src) : { source: src, phase: 'open', blob_url: url }
+        })
       })
     }
 
@@ -211,8 +215,9 @@ function use_video_open(
     }
   }, [src, film_ref])
 
-  const close = useCallback(() => open_set(false), [])
-  return { blob_url, loading, open, close }
+  const close = useCallback(() => change((prior) => ({ ...prior, phase: 'inline' })), [])
+  const { phase, blob_url } = playback.source === src ? playback : inline_video(src)
+  return { blob_url, loading: phase === 'recovering', open: phase === 'open', close }
 }
 
 function PlayMark({ mark, loading }: { mark: number; loading: boolean }) {
@@ -370,11 +375,11 @@ function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerPr
   const events = use_player_events()
   const dialog_ref = useRef<HTMLDialogElement>(null)
   const player_ref = useRef<Fullscreen>(null)
-  const closed_ref = useRef(false)
+  const phase = useRef<'opening' | 'mounted' | 'closing' | 'detached'>('opening')
 
   const finish = useCallback(() => {
-    if (closed_ref.current) return
-    closed_ref.current = true
+    if (phase.current !== 'mounted') return
+    phase.current = 'closing'
     const player = player_ref.current
     if (player !== null) {
       on_time(player.ended || !Number.isFinite(player.currentTime) ? 0 : player.currentTime)
@@ -388,12 +393,14 @@ function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerPr
     const dialog = dialog_ref.current
     const player = player_ref.current
     assert(dialog !== null && player !== null, 'the video viewer is mounted')
+    phase.current = 'mounted'
     dialog.showModal()
     const seek = () => player_seek(player, start_at)
     if (player.readyState >= 1) seek()
     else player.addEventListener('loadedmetadata', seek, { once: true })
     void player.play().catch(() => {})
     return () => {
+      phase.current = 'detached'
       player.removeEventListener('loadedmetadata', seek)
       exit_fullscreen(player)
       player.pause()
@@ -405,7 +412,6 @@ function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerPr
     if (!(event.target as Element).closest('video, button')) finish()
   }
   const keys = (event: KeyboardEvent<HTMLDialogElement>) => event.stopPropagation()
-
   return createPortal(
     <dialog
       ref={dialog_ref}

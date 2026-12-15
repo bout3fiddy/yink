@@ -55,28 +55,34 @@ function use_modal() {
   return { ref, active }
 }
 
+type Capture =
+  | { phase: 'open' | 'capturing' }
+  | { phase: 'failed'; message: string }
+
 function Region({ editor, session, finish, box }: Props & { box: Box }) {
   const { ref, active } = use_modal()
-  const [busy, wait] = useState(false)
-  const [error, fail] = useState('')
+  const [capture, change] = useState<Capture>({ phase: 'open' })
+  const busy = capture.phase === 'capturing'
+  const error = capture.phase === 'failed' ? capture.message : ''
   const { rect, events } = use_rectangle()
   const confirm = async () => {
     if (!rect || busy) return
 
-    wait(true)
-    fail('')
+    change({ phase: 'capturing' })
 
     try {
       const area = new Box(box.x + rect.left, box.y + rect.top, rect.width, rect.height)
       const crop = await capture_crop(editor, session, area)
 
-      if (active.current) finish(crop)
+      if (active.current) {
+        finish(crop)
+        change({ phase: 'open' })
+      }
     } catch (e) {
       if (e instanceof AssertionError) throw e
 
-      if (active.current) fail(e instanceof Error ? e.message : 'Could not capture this area.')
-    } finally {
-      if (active.current) wait(false)
+      const message = e instanceof Error ? e.message : 'Could not capture this area.'
+      if (active.current) change({ phase: 'failed', message })
     }
   }
   return (

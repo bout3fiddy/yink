@@ -48,6 +48,64 @@ type Save = {
 }
 type Ready = { blob: Blob; discard(): Promise<void> }
 
+// A download is held in one place. Only a loading transfer owns a controller.
+// A waiting transfer owns a complete file until Save or cancellation.
+export type Transfer =
+  | { kind: 'idle' }
+  | { kind: 'loading'; controller: AbortController; percent: number }
+  | { kind: 'waiting'; ready: Ready }
+  | { kind: 'done' }
+  | { kind: 'failed'; storage: boolean }
+
+export function download_cancel(state: Transfer) {
+  if (state.kind === 'loading') state.controller.abort()
+  if (state.kind === 'waiting') void state.ready.discard()
+}
+
+function deliver(ready: Ready, name: string) {
+  const link = document.createElement('a')
+  link.download = name
+  link.href = URL.createObjectURL(ready.blob)
+  link.click()
+  // The browser takes the file asynchronously, after this press has returned.
+  window.setTimeout(() => {
+    URL.revokeObjectURL(link.href)
+    void ready.discard()
+  }, 60_000)
+}
+
+const browser = { prepare, deliver, allowed: () => navigator.userActivation?.isActive !== false }
+
+export async function download_press(
+  file: Download,
+  state: Transfer,
+  show: (state: Transfer) => void,
+  device = browser,
+): Promise<void> {
+  if (state.kind === 'loading' || state.kind === 'done') return
+  if (state.kind === 'waiting') {
+    device.deliver(state.ready, file.name)
+    return show({ kind: 'done' })
+  }
+
+  const controller = new AbortController()
+  const { signal } = controller
+  const progress = (percent: number) => {
+    if (!signal.aborted) show({ kind: 'loading', controller, percent })
+  }
+  progress(0)
+  try {
+    const ready = await device.prepare(file, { signal, progress })
+    if (signal.aborted) return await ready.discard()
+    // A slow transfer can outlast the browser's permission from the first press.
+    if (!device.allowed()) return show({ kind: 'waiting', ready })
+    device.deliver(ready, file.name)
+    show({ kind: 'done' })
+  } catch (error) {
+    if (!signal.aborted) show({ kind: 'failed', storage: error instanceof StorageUnavailable })
+  }
+}
+
 export async function prepare(file: Download, save: Save): Promise<Ready> {
   const { signal } = save
   if (!size_valid(file.bytes)) throw Error('Invalid size')

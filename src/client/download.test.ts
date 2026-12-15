@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { artifact_name } from '../shared/artifact'
 import { video_bytes_max } from '../shared/chat_video'
-import { prepare, StorageUnavailable } from './download'
+import { download_cancel, download_press, prepare, StorageUnavailable } from './download'
+import type { Transfer } from './download'
 
 const file = { name: 'Report.pdf', type: 'application/pdf', src: '/api/pdf', bytes: 5 }
 const headers = { 'content-type': file.type, 'content-length': '5' }
@@ -47,4 +48,36 @@ test('cancelling while the computer is still sending stops the source', async ()
   const save = { request, signal: controller.signal, progress: () => controller.abort() }
   await expect(prepare(file, save)).rejects.toThrow()
   expect(cancelled).toBe(true)
+})
+
+test('a transfer waits for another gesture or releases its file on cancellation', async () => {
+  for (const action of ['cancel', 'save', 'leave']) {
+    const owner: { state: Transfer } = { state: { kind: 'idle' } }
+    let delivered = 0
+    let discarded = 0
+    let prepared = 0
+    const device = {
+      prepare: async () => {
+        prepared++
+        return { blob: new Blob(['hello']), discard: async () => { discarded++ } }
+      },
+      deliver: () => { delivered++ },
+      allowed: () => false,
+    }
+    const show = (next: Transfer) => { owner.state = next }
+    const press = () => download_press(file, owner.state, show, device)
+    const loading = press()
+    expect(owner.state.kind).toBe('loading')
+    void press()
+    if (action === 'leave') download_cancel(owner.state)
+    await loading
+    if (action !== 'leave') {
+      expect(owner.state.kind).toBe('waiting')
+      if (action === 'cancel') download_cancel(owner.state)
+      else await press()
+    }
+    expect(prepared).toBe(1)
+    expect(delivered).toBe(action === 'save' ? 1 : 0)
+    expect(discarded).toBe(action === 'save' ? 0 : 1)
+  }
 })

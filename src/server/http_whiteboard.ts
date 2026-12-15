@@ -821,7 +821,8 @@ async function choose_route(
 }
 
 // One enlarged body at a time across every visiting board. Legacy sends keep their 16 KiB cap.
-let crop_uploading = false
+type Submission = 'free' | 'reading' | 'checking' | 'processing' | 'retiring'
+let submission: Submission = 'free'
 
 const carried_strings = ['kind', 'request_id', 'text', 'page']
 
@@ -858,21 +859,20 @@ async function crop_submit_route(
   current: () => boolean,
   action: string,
 ) {
-  if (crop_uploading) {
+  if (submission !== 'free') {
     await body_discard(request)
     return json_error(429, 'crop_busy', 'Another crop is arriving. Try again.')
   }
 
-  crop_uploading = true
-
+  submission = 'reading'
   try {
     // A recording may come with pictures beside it: room for all of them.
     const voice_max = action === 'event/voice' ? crop_base64_max : 0
     const carried_max = voice_max + pictures_base64_max
     const body = await body_read(request, carried_max + request_size_bytes_max + 1024)
-
     if (!body.ok) return body.response
 
+    submission = 'checking'
     if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
     if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) return invalid()
@@ -887,6 +887,7 @@ async function crop_submit_route(
 
     if (!spoken && voice !== undefined) return invalid()
 
+    submission = 'processing'
     const heard = spoken ? voice_decode(voice, session) : null
 
     if (spoken && !heard) return json_error(400, 'invalid_voice', 'Attach a bounded recording.')
@@ -905,7 +906,10 @@ async function crop_submit_route(
 
     if (lookup.kind !== 'board') return lookup_error(lookup)
 
-    if (heard?.ref.early) lookup.board.early.forget(heard.ref.early)
+    if (heard?.ref.early) {
+      submission = 'retiring'
+      lookup.board.early.forget(heard.ref.early)
+    }
 
     const named = {
       ...fields,
@@ -914,7 +918,7 @@ async function crop_submit_route(
     }
     return event_submit(named, lookup.board, registry, decoded)
   } finally {
-    crop_uploading = false
+    submission = 'free'
   }
 }
 

@@ -17,7 +17,7 @@ export class PictureReads<T = string> {
   private readonly frames = new Map<Source<T>, AbortController>()
   private readonly gone = new AbortController()
   private active = 0
-  private mounted = false
+  private owner: 'unmounted' | 'mounted' | 'detaching' = 'unmounted'
 
   constructor(
     private readonly load: Load<T>,
@@ -28,8 +28,13 @@ export class PictureReads<T = string> {
     assert(limit >= 1 && limit <= 6, 'bounded picture concurrency')
   }
 
+  private admission() {
+    if (this.gone.signal.aborted) return 'closed'
+    return this.active < this.limit ? 'available' : 'queued'
+  }
+
   read(src: Source<T>): Promise<T | null> {
-    if (this.gone.signal.aborted) return Promise.resolve(null)
+    if (this.admission() === 'closed') return Promise.resolve(null)
     const previous = this.pending.get(src)
     if (previous) return previous
     if (this.pending.size >= pictures_count_max) return Promise.resolve(null)
@@ -54,16 +59,17 @@ export class PictureReads<T = string> {
   // Development React can replay effects synchronously on the same instance.
   // Stop before the next task only if its owner really did leave.
   mount() {
-    this.mounted = true
+    this.owner = 'mounted'
     return () => {
-      this.mounted = false
+      this.owner = 'detaching'
       queueMicrotask(() => {
-        if (!this.mounted) this.stop()
+        if (this.owner === 'detaching') this.stop()
       })
     }
   }
 
   stop() {
+    this.owner = 'unmounted'
     this.gone.abort()
     for (const frame of this.frames.values()) frame.abort()
     this.frames.clear()
@@ -72,7 +78,7 @@ export class PictureReads<T = string> {
   }
 
   private start() {
-    if (this.active >= this.limit || this.gone.signal.aborted) return
+    if (this.admission() !== 'available') return
     const next = this.waiting.shift()
     if (!next) return
     this.active++
@@ -115,10 +121,10 @@ export function picture_load(
   if (signal.aborted) return Promise.resolve(null)
   const image = make()
   return new Promise((done) => {
-    let active = true
+    let phase: 'loading' | 'decoding' | 'settled' = 'loading'
     const finish = (loaded: boolean) => {
-      if (!active) return
-      active = false
+      if (phase === 'settled') return
+      phase = 'settled'
       time.timeout_clear(timer)
       signal.removeEventListener('abort', stop)
       image.onload = image.onerror = null
@@ -132,7 +138,9 @@ export function picture_load(
     // stop to decode an entire screenshot in the first frame that displays it.
     image.decoding = 'async'
     image.onload = () => {
+      if (phase !== 'loading') return
       if (typeof image.decode !== 'function') return finish(true)
+      phase = 'decoding'
       void image.decode().then(() => finish(true), stop)
     }
     image.onerror = stop

@@ -79,10 +79,13 @@ export function picture_resizer(
   native = (size: Size) => native_png(file, size),
   worker: Pick<BlobWorker, 'picture'> | null = blob_worker_start(),
 ) {
+  type Encoder = { kind: 'worker'; worker: Pick<BlobWorker, 'picture'> } | { kind: 'native' }
+  let encoder: Encoder = worker ? { kind: 'worker', worker } : { kind: 'native' }
   return async (size: Size) => {
-    const made = await worker?.picture(file, size)
+    if (encoder.kind === 'native') return native(size)
+    const made = await encoder.worker.picture(file, size)
     if (made) return made
-    worker = null
+    encoder = { kind: 'native' }
     return native(size)
   }
 }

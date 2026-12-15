@@ -32,33 +32,33 @@ export class PictureCopies {
   private readonly waiters = new Map<number, Waiter>()
   private jobs_count = 0
 
-  // The picture `hash`, `width` pixels wide. `read` gives its bytes, and is asked only when
-  // the copy is neither kept nor being made, before anything is awaited.
-  async copy(hash: string, width: number, read: () => Uint8Array | null): Promise<Copy> {
-    assert(picture_hash_pattern.test(hash), 'a copy is of a picture named by its hash')
-    assert(Number.isInteger(width) && width >= 1, 'a copy has a width')
-    const key = `${hash}:${width}`
+  // A cached copy and a job in flight both take precedence over the queue limit.
+  private lookup(key: string) {
+    assert(this.making.size <= copies_making_max, 'the pending queue stays bounded')
     const kept = this.kept.get(key)
-
-    if (kept !== undefined) {
+    if (kept) {
+      assert(kept.byteLength > 0, 'a cached copy has bytes')
       this.kept.delete(key)
       this.kept.set(key, kept)
       return kept
     }
 
-    let made = this.making.get(key)
+    const pending = this.making.get(key)
+    if (pending) return pending
+    return this.making.size >= copies_making_max ? 'busy' : 'absent'
+  }
 
-    if (made === undefined) {
-      if (this.making.size >= copies_making_max) return 'busy'
+  async copy(hash: string, width: number, read: () => Uint8Array | null): Promise<Copy> {
+    assert(picture_hash_pattern.test(hash), 'a copy is of a picture named by its hash')
+    assert(Number.isInteger(width) && width >= 1, 'a copy has a width')
+    const key = `${hash}:${width}`
+    const source = this.lookup(key)
+    if (source instanceof Uint8Array || source === 'busy') return source
+    if (source !== 'absent') return (await source) ?? 'unreadable'
 
-      const png = read()
-
-      if (png === null) return 'unreadable'
-
-      made = this.make(key, png, width)
-    }
-
-    return (await made) ?? 'unreadable'
+    const png = read()
+    if (png === null) return 'unreadable'
+    return (await this.make(key, png, width)) ?? 'unreadable'
   }
 
   private async make(key: string, png: Uint8Array, width: number): Promise<Uint8Array | null> {
