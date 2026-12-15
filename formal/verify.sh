@@ -235,6 +235,7 @@ check RenderJobs RenderJobs pass
 mutate RenderJobs ByPage Fresh
 mutate RenderJobs AfterClose Visible
 mutate RenderJobs Parallel Serial
+mutate RenderJobs WaitForExport Navigable
 
 check PageArrival PageArrival pass
 mutate PageArrival OnWire Displayed
