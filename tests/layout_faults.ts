@@ -301,12 +301,10 @@ export async function layout_faults(
       if (width === null || height === null || style.transform !== "none")
         return null;
       const pad = padding(holder);
-      const [left, right, top, bottom] = [
-        style.left,
-        style.right,
-        style.top,
-        style.bottom,
-      ].map(px);
+      const left = px(style.left);
+      const right = px(style.right);
+      const top = px(style.top);
+      const bottom = px(style.bottom);
       const x =
         left !== null
           ? pad.left + left
