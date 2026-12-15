@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Phrase, TakeView } from '../shared/take'
+import { now_row } from './talk_board'
 import { TakeWatch, watched_of } from './talk_watch'
 
 const phrase = (n: number, state: Phrase['state'], ids: string[]): Phrase => ({
@@ -53,4 +54,18 @@ test('stopping a recording watch cancels only its own pending request', () => {
   } finally {
     globalThis.fetch = fetch_before
   }
+})
+
+test('stable words belong to one phrase of one take, even on a reused watcher', () => {
+  const watch = new TakeWatch('default')
+  const spoken = (interim: string) => view([{ ...phrase(1, 'open', []), interim }])
+  watch.view_now = () => spoken('the west')
+  expect(now_row(watch)?.firm).toBe('')
+  watch.view_now = () => spoken('the west coast')
+  expect(now_row(watch)?.firm).toBe('the ')
+  watch.view_now = () => ({
+    ...spoken('the west coast'),
+    id: '0190f3a2-7c1e-7b0a-9d3e-000000000002',
+  })
+  expect(now_row(watch)?.firm).toBe('')
 })

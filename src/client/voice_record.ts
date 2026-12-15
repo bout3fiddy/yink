@@ -17,6 +17,7 @@ import {
   voice_seconds_max,
   type VoiceDraft,
 } from '../shared/chat_voice'
+import { assert } from '../shared/assert'
 import { piece_bytes_max } from '../shared/take'
 import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
@@ -119,9 +120,12 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
   const levels: number[] = []
   const tracks = stream.getAudioTracks()
   for (const track of tracks) track.addEventListener('ended', ended)
-  let over = false
+  type Meter =
+    | { phase: 'watching' | 'closed' }
+    | { phase: 'samples'; next: () => number }
+  let source: Meter = { phase: 'watching' }
   const let_go = () => {
-    over = true
+    source = { phase: 'closed' }
     for (const track of tracks) track.removeEventListener('ended', ended)
     stream_stop(stream)
   }
@@ -131,26 +135,27 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
 
   const { context, peak } = context_listening(stream, Context)
   let hearing = hearing_none
-  let heard_by_recorder: (() => number) | null = null
 
   // The context heard nothing for a while: the recorder alone says whether there is sound. Its
   // answer counts only while the recording goes on. Silent the first time, the Mac is told.
   const check = () => {
     void recorder_samples(stream, 1000).then((heard) => {
-      if (over) return
+      if (source.phase === 'closed') return
 
       const hears = heard !== null && samples_peak(heard.samples) > heard_floor
       const was_silent = hearing.silent
       hearing = hearing_checked(hearing, hears)
 
-      if (hears) heard_by_recorder = recorder_levels(stream, live, () => over)
-      else if (hearing.silent && !was_silent) void voice_report(stream, context)
+      if (hears) {
+        const next = recorder_levels(stream, live, () => source.phase === 'closed')
+        source = { phase: 'samples', next }
+      } else if (hearing.silent && !was_silent) void voice_report(stream, context)
     })
   }
   const timer = window.setInterval(() => {
     if (!live()) return
 
-    if (heard_by_recorder !== null) return void levels.push(heard_by_recorder())
+    if (source.phase === 'samples') return void levels.push(source.next())
 
     const loudest = peak()
 
@@ -202,7 +207,7 @@ function session_record(): () => void {
 let opened = false
 let permission: PermissionStatus | null = null
 
-const microphone_allowed = () => opened || permission?.state === 'granted'
+const access = () => opened || permission?.state === 'granted' ? 'granted' : 'ask'
 
 // Asks the browser once how it stands. One that cannot say is taken not to allow it.
 export async function microphone_permission_read(): Promise<void> {
@@ -232,11 +237,11 @@ function in_time(asked: Promise<MediaStream>): Promise<MediaStream | null> {
 }
 
 async function microphone(): Promise<MediaStream> {
-  const unasked = microphone_allowed()
+  const permission = access()
   const asked = navigator.mediaDevices.getUserMedia({ audio: true })
 
   try {
-    const stream = unasked ? await in_time(asked) : await asked
+    const stream = permission === 'granted' ? await in_time(asked) : await asked
 
     if (stream === null) {
       asked.then(stream_stop, () => undefined)
@@ -298,7 +303,10 @@ const primed_ms_max = 4000
 // button and still click it, since the browser aims the click where the finger came down:
 // the click takes the microphone, and a press that was no click lets it go a moment later.
 const lifted_ms = 500
-let primed: { opening: Promise<Held>; timer: number } | null = null
+type Prime =
+  | { phase: 'cold' }
+  | { phase: 'opening' | 'warm'; opening: Promise<Held>; timer: number }
+let primed: Prime = { phase: 'cold' }
 
 // An iPad takes most of a second to open its microphone, and a press can hide only the part
 // of that it lasts. While the chat is open on a touch screen it holds one open, primed with no
@@ -313,37 +321,42 @@ const held_release = ({ stream, session_back }: Held) => {
 }
 
 export function microphone_prime(): void {
-  if (primed !== null || voice_ability() !== 'ready' || !microphone_allowed()) return
+  if (primed.phase !== 'cold' || voice_ability() !== 'ready' || access() !== 'granted') return
 
   const opening = microphone_held()
-  const mine = { opening, timer: kept ? 0 : window.setTimeout(microphone_unprime, primed_ms_max) }
+  const timer = kept ? 0 : window.setTimeout(microphone_unprime, primed_ms_max)
+  const mine: Prime = { phase: 'opening', opening, timer }
   primed = mine
 
-  // A microphone refused here is said by the start that asks for it, or by nobody: none
-  // stays primed, and the next press asks again.
-  opening.catch(() => {
-    if (primed !== mine) return
-
-    window.clearTimeout(mine.timer)
-    primed = null
-  })
+  // A press may take this promise, or leave it, before the browser replies.
+  void opening.then(
+    () => {
+      if (primed === mine) mine.phase = 'warm'
+    },
+    () => {
+      if (primed === mine) prime_take()
+    },
+  )
 }
 
 function microphone_lifted(): void {
-  if (primed === null || kept) return
-
+  if (primed.phase === 'cold' || kept) return
   window.clearTimeout(primed.timer)
   primed.timer = window.setTimeout(microphone_unprime, lifted_ms)
 }
 
+// Taking ownership always disarms the timeout. A late reply now belongs
+// to the recording or cleanup that took it, even after another press.
+function prime_take(): Promise<Held> | null {
+  if (primed.phase === 'cold') return null
+  const taken = primed
+  primed = { phase: 'cold' }
+  window.clearTimeout(taken.timer)
+  return taken.opening
+}
+
 export function microphone_unprime(): void {
-  const let_go = primed
-
-  if (let_go === null || kept) return
-
-  primed = null
-  window.clearTimeout(let_go.timer)
-  void let_go.opening.then(held_release, () => undefined)
+  if (!kept) void prime_take()?.then(held_release, () => undefined)
 }
 
 // Keeps a microphone open for the next press, or no longer.
@@ -354,7 +367,7 @@ export function microphone_keep(on: boolean): void {
 
   if (!on) return microphone_unprime()
 
-  if (primed !== null) window.clearTimeout(primed.timer)
+  if (primed.phase !== 'cold') window.clearTimeout(primed.timer)
 
   microphone_prime()
 }
@@ -368,25 +381,14 @@ const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
 export function microphone_taken(): Promise<Held> {
-  const taken = primed
-
+  const taken = prime_take()
   if (taken === null) return microphone_held()
 
-  primed = null
-  window.clearTimeout(taken.timer)
-  const taken_again = (held: Held) => {
+  return taken.then((held) => {
     if (sounding(held)) return held
-
     held_release(held)
-    const again = primed
-
-    if (again === null) return microphone_held()
-
-    primed = null
-    window.clearTimeout(again.timer)
-    return again.opening
-  }
-  return taken.opening.then(taken_again, () => microphone_held())
+    return prime_take() ?? microphone_held()
+  }, () => microphone_held())
 }
 
 // On a button whose press starts a recording. By touch a browser says the pointer has left
@@ -408,10 +410,10 @@ function voice_early(session: string) {
   const draft = crypto.randomUUID()
   const url = `${whiteboard_path}voice/early?${board_query(session)}`
   let count = 0
-  let broken = false
+  let phase: 'empty' | 'posting' | 'stored' | 'broken' = 'empty'
   let chain = Promise.resolve()
   const send = async (blob: Blob, n: number) => {
-    if (broken) return
+    if (phase === 'broken') return
 
     const audio = bytes_base64(new Uint8Array(await blob.arrayBuffer()))
     const response = await page_write(url, {
@@ -422,17 +424,19 @@ function voice_early(session: string) {
       signal: AbortSignal.timeout(5000),
     }).catch(() => null)
     if (response !== null) reply_unused(response)
-    broken ||= response?.ok !== true
+    if (!response?.ok) phase = 'broken'
+    else if (n + 1 === count) phase = 'stored'
   }
   return {
     add(blob: Blob) {
-      if (broken || blob.size === 0 || blob.size > piece_bytes_max) return
+      if (phase === 'broken' || blob.size === 0 || blob.size > piece_bytes_max) return
 
+      phase = 'posting'
       const n = count++
       chain = chain.then(() => send(blob, n))
     },
     // The draft a message names, when the board has had some of it.
-    named: () => (count > 0 && !broken ? draft : undefined),
+    named: () => phase === 'stored' || phase === 'posting' ? draft : undefined,
   }
 }
 
@@ -480,6 +484,41 @@ function spoken_clock() {
       live_since_ms = performance.now()
     },
   }
+}
+
+// The recorder can emit one last slice after stop(). Finish owns that
+// slice until validation. Cancel cuts off the handler before release.
+function recorder_end(
+  recorder: MediaRecorder,
+  release: () => void,
+  draft: (seconds: number) => Promise<VoiceDraft>,
+  said_ms: () => number,
+) {
+  type End =
+    | { phase: 'capturing' | 'cancelled' }
+    | { phase: 'closing'; result: Promise<VoiceDraft> }
+  let state: End = { phase: 'capturing' }
+  const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+  const stop = () => {
+    if (recorder.state !== 'inactive') recorder.stop()
+    release()
+  }
+  const finish = async () => {
+    if (state.phase === 'closing') return state.result
+    assert(state.phase === 'capturing', 'a discarded recording cannot become a draft')
+    const seconds = Math.round(said_ms() / 100) / 10
+    const result = ended.then(() => draft(seconds))
+    state = { phase: 'closing', result }
+    stop()
+    return result
+  }
+  const cancel = () => {
+    if (state.phase !== 'capturing') return
+    state = { phase: 'cancelled' }
+    recorder.ondataavailable = null
+    stop()
+  }
+  return { finish, cancel }
 }
 
 // Starts recording. `full` is called when the recording has reached its length or size, for
@@ -530,25 +569,9 @@ export async function voice_record(session: string, full: () => void): Promise<R
     // Stop while what is recorded still fits, with a second's worth to spare.
     if (bytes > voice_bytes_max - 2 * (voice_bits_per_second / 8)) full()
   }
-  const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+  const draft = (seconds: number) => voice_draft(session, parts, seconds, levels, early.named())
+  const { finish, cancel } = recorder_end(recorder, release, draft, said_ms)
   recorder.start(1000)
-
-  const finish = async (): Promise<VoiceDraft> => {
-    const seconds = Math.round(said_ms() / 100) / 10
-
-    if (recorder.state !== 'inactive') recorder.stop()
-
-    release()
-    await ended
-    return voice_draft(session, parts, seconds, levels, early.named())
-  }
-  const cancel = () => {
-    recorder.ondataavailable = null
-
-    if (recorder.state !== 'inactive') recorder.stop()
-
-    release()
-  }
   const seconds = () => said_ms() / 1000
   return { levels, pauses, seconds, dead, pause, resume, finish, cancel }
 }

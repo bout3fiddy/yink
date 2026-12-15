@@ -13,6 +13,12 @@ const reports_max = 3
 const listen_ms = 1200
 let reports = 0
 
+function reporting(body?: string) {
+  if (body === undefined) return reports >= reports_max ? 'disabled' : 'probing'
+  const bytes = new TextEncoder().encode(body).byteLength
+  return bytes > voice_report_bytes_max ? 'oversized' : 'reporting'
+}
+
 // When the page was last hidden and shown, and how often it has been hidden since it loaded.
 const seen = { hidden: 0, hidden_at_ms: -1, shown_at_ms: -1 }
 
@@ -100,7 +106,7 @@ async function context_heard(stream: MediaStream): Promise<Report> {
 // the recorder alone alike. Listens to a copy of the track, so a recording ended meanwhile takes
 // nothing away.
 export async function voice_report(stream: MediaStream, context: AudioContext): Promise<void> {
-  if (reports >= reports_max) return
+  if (reporting() === 'disabled') return
 
   reports += 1
   const copy = stream.clone()
@@ -125,7 +131,7 @@ export async function voice_report(stream: MediaStream, context: AudioContext): 
 
   const body = JSON.stringify(report)
 
-  if (new TextEncoder().encode(body).byteLength > voice_report_bytes_max) return
+  if (reporting(body) !== 'reporting') return
 
   const headers = { 'content-type': 'application/json' }
   const init = { method: 'POST', headers, body, cache: 'no-store' } as const

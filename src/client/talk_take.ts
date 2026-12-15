@@ -23,7 +23,7 @@
 // the take is starting from the press until sound is being recorded: its clock stands at
 // nothing, what is drawn meanwhile is the first phrase's, and Stop lets it go.
 
-import { atom, type Editor, type Signal, type TLRecord, type TLShape } from 'tldraw'
+import { atom, computed, type Editor, type Signal, type TLRecord, type TLShape } from 'tldraw'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { voice_bits_per_second } from '../shared/chat_voice'
@@ -109,6 +109,10 @@ type Gather = {
   drew_ms: number
 }
 
+type SegmentStage =
+  | { phase: 'recording' | 'discarded' | 'sent' }
+  | { phase: 'closing' | 'stopped'; close: { readonly end_ms: number } & Drawn }
+
 type Segment = {
   readonly recorder: MediaRecorder
   readonly n: number
@@ -125,10 +129,7 @@ type Segment = {
   slices: Blob[]
   sent: number
   spoken: boolean
-  close: ({ readonly end_ms: number } & Drawn) | null
-  stopped: boolean
-  done: boolean
-  dropped: boolean
+  stage: SegmentStage
 }
 
 type Run = {
@@ -149,17 +150,17 @@ type Run = {
   // Those of `shapes` that are there only because their drawing was tapped.
   readonly carried: Set<string>
   segment: Segment | null
-  closing: Segment | null
+  // Stop events may arrive out of order after rapid pauses or cuts.
+  readonly closing: Segment[]
   spoken_ms: number
   live_since_ms: number | null
   window_start_ms: number
   n: number
   queue: Promise<void>
   queued: number
-  failed: boolean
-
-  // Set when the take has ended: how long it ran, and shapes drawn after its last words.
-  ending: { length_ms: number; tail: Said | null } | null
+  upload:
+    | { phase: 'recording' | 'finishing' | 'stopped' | 'failed' }
+    | { phase: 'closing'; length_ms: number; tail: Said | null }
 }
 
 const tick_ms = 100
@@ -199,14 +200,20 @@ const rested = (ms: number) => new Promise<void>((resolve) => window.setTimeout(
 const stroke_open = (record: TLRecord) =>
   record.typeName === 'shape' && record.type === 'draw' && !record.props.isComplete
 
+type Capture =
+  | { phase: 'idle' }
+  | { phase: 'starting'; gather: Gather }
+  | { phase: 'running' | 'paused'; run: Run }
+
 export class TalkTake implements TakeShown {
   readonly ability = voice_ability()
-  readonly phase = atom<TalkPhase>('talk phase', 'idle')
+  private readonly capture = atom<Capture>('talk capture', { phase: 'idle' })
+  readonly phase = computed<TalkPhase>('talk phase', () => this.capture.get().phase)
   readonly mode = atom<TalkMode>('talk mode', 'sketch')
   readonly clock = atom('talk clock', { seconds: 0, level: 0 })
 
   // The take being recorded: its phrases so far and the shapes of the one being said.
-  readonly now = atom<string | null>('talk now', null)
+  readonly now = computed('talk now', () => this.run?.id ?? null)
   readonly said = atom<readonly Said[]>('talk said', [])
   readonly pending = atom<readonly string[]>('talk pending', [])
 
@@ -218,13 +225,21 @@ export class TalkTake implements TakeShown {
   readonly held = atom<readonly TalkHeld[]>('talk held', [])
   readonly views = atom<Readonly<Record<string, TakeView>>>('talk views', {})
   readonly trouble = atom('talk trouble', '')
-  private run: Run | null = null
-  private opening: Gather | null = null
   // The takes read from the board as their words come, each with the way to give up its read.
   private readonly watching = new Map<string, AbortController>()
   private timer = 0
 
   constructor(readonly session: string) {}
+
+  private get run() {
+    const active = this.capture.get()
+    return 'run' in active ? active.run : null
+  }
+
+  private get opening() {
+    const active = this.capture.get()
+    return active.phase === 'starting' ? active.gather : null
+  }
 
   private said_ms(run: Run): number {
     const live = run.live_since_ms === null ? 0 : performance.now() - run.live_since_ms
@@ -268,15 +283,13 @@ export class TalkTake implements TakeShown {
     const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
     assert(format !== undefined, 'a page that can record has a format')
     const gather = this.gather(editor, mode)
-    this.opening = gather
     this.mode.set(mode)
     this.said.set([])
     this.pending.set([])
     this.aimed.set([])
-    this.now.set(null)
     this.clock.set({ seconds: 0, level: 0 })
     this.trouble.set('')
-    this.phase.set('starting')
+    this.capture.set({ phase: 'starting', gather })
     microphone_taken().then(
       (held) => {
         // Stopped, or the page left, before the microphone opened: it is closed again.
@@ -286,7 +299,6 @@ export class TalkTake implements TakeShown {
           return held.session_back()
         }
 
-        this.opening = null
         this.begin(editor, gather, held.stream, format, held.session_back, mode)
       },
       (error: unknown) => {
@@ -304,12 +316,11 @@ export class TalkTake implements TakeShown {
   private unopen(): void {
     const gather = this.opening
     assert(gather !== null && this.run === null, 'only a take still starting is folded back')
-    this.opening = null
     gather.unlisten()
     this.mode.set('sketch')
     this.pending.set([])
     this.aimed.set([])
-    this.phase.set('idle')
+    this.capture.set({ phase: 'idle' })
   }
 
   // Notes the shapes made or changed on the page from the press on, while the take is
@@ -396,19 +407,16 @@ export class TalkTake implements TakeShown {
       shapes: gather.shapes,
       carried: new Set(),
       segment: null,
-      closing: null,
+      closing: [],
       spoken_ms: 0,
       live_since_ms: performance.now(),
       window_start_ms: 0,
       n: 1,
       queue: Promise.resolve(),
       queued: 0,
-      failed: false,
-      ending: null,
+      upload: { phase: 'recording' },
     }
-    this.run = run
-    this.now.set(run.id)
-    this.phase.set('running')
+    this.capture.set({ phase: 'running', run })
     this.segment_start(run)
     this.timer = window.setInterval(() => this.tick(editor, run), tick_ms)
 
@@ -430,21 +438,22 @@ export class TalkTake implements TakeShown {
       slices: [],
       sent: 0,
       spoken: false,
-      close: null,
-      stopped: false,
-      done: false,
-      dropped: false,
+      stage: { phase: 'recording' },
     }
     segment.recorder.ondataavailable = (event) => {
+      if (segment.stage.phase === 'discarded' || segment.stage.phase === 'sent') return
       if (event.data.size > 0) segment.slices.push(event.data)
 
       this.flush(run, segment)
     }
     segment.recorder.onstop = () => {
-      segment.stopped = true
+      if (segment.stage.phase !== 'closing') return
+      segment.stage.phase = 'stopped'
       this.flush(run, segment)
     }
-    segment.recorder.onerror = this.stop
+    segment.recorder.onerror = () => {
+      if (this.run === run) this.stop()
+    }
     segment.recorder.start(1000)
     run.segment = segment
     this.carry(run)
@@ -535,7 +544,8 @@ export class TalkTake implements TakeShown {
     this.clock.set({ seconds: ms / 1000, level: run.levels.at(-1) ?? 0 })
     const full = ms >= take_seconds_max * 1000 || run.n > take_phrases_max
 
-    if (full || run.failed || editor.getCurrentPageId() !== run.page) return this.stop()
+    const failed = run.upload.phase === 'failed'
+    if (full || failed || editor.getCurrentPageId() !== run.page) return this.stop()
 
     const dead = run.dead()
 
@@ -545,8 +555,10 @@ export class TalkTake implements TakeShown {
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
     // A lasso points at existing ink. It never splits earlier words from their targets.
-    const sketch = run.mode === 'sketch' && run.shapes.size > run.carried.size
-    const drawn = sketch ? rested : null
+    const mark = run.gather.lasso.length ? 'path'
+      : run.mode === 'sketch' && run.shapes.size > run.carried.size ? 'drawn'
+      : run.carried.size ? 'target' : 'clear'
+    const drawn = mark === 'drawn' ? rested : null
 
     if (drawn === null) segment.before = [...run.shapes.keys()]
     else segment.hand_at ??= levels.length
@@ -557,7 +569,7 @@ export class TalkTake implements TakeShown {
     }
 
     const active_stroke = editor.isIn('draw.drawing') || editor.isIn('lasso.stroking')
-    const hand_rest = run.gather.lasso.length > 0 ? rested : drawn
+    const hand_rest = mark === 'path' ? rested : drawn
     const cut = phrase_cut(levels, levels_per_second, active_stroke ? 0 : hand_rest)
 
     if (cut === 'go') {
@@ -585,9 +597,10 @@ export class TalkTake implements TakeShown {
       const end_ms = Math.max(this.said_ms(run), segment.start_ms)
       const { n, start_ms } = segment
       const kept = [...run.shapes].filter(([id]) => before === null || before.includes(id))
-      segment.close = { end_ms, ...drawn_of(new Map(kept), run.gather.lasso) }
+      const close = { end_ms, ...drawn_of(new Map(kept), run.gather.lasso) }
+      segment.stage = { phase: 'closing', close }
       segment.spoken = true
-      this.said.set([...this.said.get(), { n, start_ms, ...segment.close }])
+      this.said.set([...this.said.get(), { n, start_ms, ...close }])
 
       for (const [id] of kept) run.shapes.delete(id)
 
@@ -598,45 +611,48 @@ export class TalkTake implements TakeShown {
       this.pending.set(drawn_of(run.shapes).ids)
       run.window_start_ms = end_ms
       run.n += 1
-      run.closing = segment
+      if (run.closing.length >= queued_max) {
+        this.overloaded(run)
+        segment.stage = { phase: 'discarded' }
+      } else {
+        run.closing.push(segment)
+      }
     } else {
-      segment.dropped = true
+      segment.stage = { phase: 'discarded' }
     }
 
     if (segment.recorder.state !== 'inactive') return segment.recorder.stop()
 
     // A recorder that has already ended will say nothing more: what it gave is all of it.
-    segment.stopped = true
+    if (segment.stage.phase === 'closing') segment.stage.phase = 'stopped'
     this.flush(run, segment)
   }
 
   // Sends what a recorder holds, once something has been said: each second as its own piece,
   // and the last of a closed phrase marked so. A phrase's pieces all go before the next's.
-  private flush(run: Run, segment: Segment): void {
-    if (segment.dropped || segment.done) return
+  private flush(run: Run, source: Segment): void {
+    // Only the oldest recorder may advance. A younger one may already
+    // have delivered both its last blob and stop before the oldest did.
+    if (source !== (run.closing[0] ?? run.segment)) return
+    for (;;) {
+      const segment = run.closing[0] ?? run.segment
+      if (!segment) break
+      segment.spoken ||= phrase_spoken(this.heard(run, segment), levels_per_second)
+      if (!segment.spoken) return
 
-    if (run.closing !== null && run.closing !== segment) return
+      const ending = segment.stage.phase === 'stopped'
+      const slices = segment.slices
+      segment.slices = []
+      slices.forEach((slice, index) => {
+        this.send(run, segment, slice, ending && index === slices.length - 1)
+      })
+      if (!ending) return
+      if (slices.length === 0) this.send(run, segment, null, true)
 
-    segment.spoken ||= phrase_spoken(this.heard(run, segment), levels_per_second)
-
-    if (!segment.spoken) return
-
-    const ending = segment.stopped && segment.close !== null
-    const slices = segment.slices
-    segment.slices = []
-    slices.forEach((slice, index) => {
-      this.send(run, segment, slice, ending && index === slices.length - 1)
-    })
-
-    if (!ending) return
-
-    if (slices.length === 0) this.send(run, segment, null, true)
-
-    segment.done = true
-    run.closing = null
-
-    if (run.segment !== null) this.flush(run, run.segment)
-
+      assert(run.closing[0] === segment, 'the oldest recording finishes first')
+      segment.stage = { phase: 'sent' }
+      run.closing.shift()
+    }
     this.finish(run)
   }
 
@@ -647,7 +663,7 @@ export class TalkTake implements TakeShown {
       phrase: segment.n,
       piece: segment.sent,
       start_ms: segment.start_ms,
-      ...(segment.close ?? {
+      ...('close' in segment.stage ? segment.stage.close : {
         end_ms: Math.max(this.said_ms(run), segment.start_ms),
         ...drawn_of(run.shapes, run.gather.lasso),
       }),
@@ -660,20 +676,21 @@ export class TalkTake implements TakeShown {
     })
   }
 
+  private overloaded(run: Run): void {
+    run.upload = { phase: 'failed' }
+    this.trouble.set('The computer is not keeping up. The take ended with what it has.')
+  }
+
   // One piece at a time, in order. A piece the board refuses, or cannot be given after a few
   // tries, ends the take with what the board has.
   private enqueue(run: Run, build: () => Promise<Piece | { take: string; length_ms: number }>) {
-    if (run.failed) return
+    if (run.upload.phase === 'failed') return
 
-    if (run.queued >= queued_max) {
-      run.failed = true
-      this.trouble.set('The computer is not keeping up. The take ended with what it has.')
-      return
-    }
+    if (run.queued >= queued_max) return this.overloaded(run)
 
     run.queued += 1
     run.queue = run.queue.then(async () => {
-      const body = run.failed ? null : await build()
+      const body = run.upload.phase === 'failed' ? null : await build()
       const refusal = body === null ? null : await take_post(this.session, body)
       run.queued -= 1
 
@@ -682,9 +699,13 @@ export class TalkTake implements TakeShown {
 
       if (refusal === null && shown && !this.watching.has(run.id)) void this.watch(run.id)
 
-      if (refusal === null || run.failed) return
+      if (run.upload.phase === 'failed') return
+      if (refusal === null) {
+        if (body && 'length_ms' in body) run.upload = { phase: 'stopped' }
+        return
+      }
 
-      run.failed = true
+      run.upload = { phase: 'failed' }
       this.trouble.set(refusal)
     })
   }
@@ -704,7 +725,7 @@ export class TalkTake implements TakeShown {
     this.segment_end(run, this.ended_phrase(run, run.segment))
     run.spoken_ms = this.said_ms(run)
     run.live_since_ms = null
-    this.phase.set('paused')
+    this.capture.set({ phase: 'paused', run })
     this.clock.set({ seconds: run.spoken_ms / 1000, level: 0 })
   }
 
@@ -714,7 +735,7 @@ export class TalkTake implements TakeShown {
     if (run === null || this.phase.get() !== 'paused') return
 
     run.live_since_ms = performance.now()
-    this.phase.set('running')
+    this.capture.set({ phase: 'running', run })
     this.segment_start(run)
   }
 
@@ -731,7 +752,7 @@ export class TalkTake implements TakeShown {
 
     if (run === null) return
 
-    this.run = null
+    this.capture.set({ phase: 'idle' })
     window.clearInterval(this.timer)
     run.gather.unlisten()
     document.removeEventListener('visibilitychange', this.hidden)
@@ -755,9 +776,7 @@ export class TalkTake implements TakeShown {
 
     const said = tail === null ? this.said.get() : [...this.said.get(), tail]
     run.release()
-    this.phase.set('idle')
     this.mode.set('sketch')
-    this.now.set(null)
     this.said.set([])
     this.pending.set([])
     this.aimed.set([])
@@ -766,20 +785,19 @@ export class TalkTake implements TakeShown {
     if (said.length === 0) return this.forget([run.id])
 
     assert(this.held.get().length < takes_held_max, 'a take starts only with room to hold it')
-    run.ending = { length_ms, tail }
-    this.finish(run)
+    if (run.upload.phase !== 'failed') {
+      run.upload = { phase: 'closing', length_ms, tail }
+      this.finish(run)
+    }
     this.held.set([...this.held.get(), { id: run.id, length_ms, said, mode: run.mode }])
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final
   // second is still coming out of its recorder goes first.
   private finish(run: Run): void {
-    const ending = run.ending
-
-    if (ending === null || run.closing !== null) return
-
-    run.ending = null
-    const { tail, length_ms } = ending
+    if (run.upload.phase !== 'closing' || run.closing.length !== 0) return
+    const { tail, length_ms } = run.upload
+    run.upload = { phase: 'finishing' }
     const piece = { take: run.id, page: run.page, piece: 0, closed: true, audio: '' }
 
     if (tail !== null) {

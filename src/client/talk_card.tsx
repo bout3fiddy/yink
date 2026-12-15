@@ -212,18 +212,23 @@ async function takes_lost(session: string, held: readonly TalkHeld[]): Promise<n
 // The takes held for this message, and sending them: a line for each, then any words typed,
 // with all else the field holds, a recording and pictures among them, as one message. Sent,
 // the field is cleared and the board keeps the takes; refused, all of it is still held.
+type Submission =
+  | { phase: 'held' | 'checking' | 'sending' }
+  | { phase: 'refused'; message: string }
+
 export function use_talk_draft({ composer, composer_props, chat, lane }: ChatProps) {
   const take = useContext(TalkBoard)?.take ?? null
   const takes = useValue('talk held', () => take?.held.get() ?? [], [take])
   const live = useValue('talk live', () => (take?.phase.get() ?? 'idle') !== 'idle', [take])
-  const [refusal, refusal_set] = useState('')
-  const [sending, sending_set] = useState(false)
+  const [offer, change] = useState<Submission>({ phase: 'held' })
+  const refusal = offer.phase === 'refused' ? offer.message : ''
   const blocked =
     !composer_props.online ||
     !composer_props.linked ||
     composer.busy ||
     !!composer.pending ||
-    sending
+    offer.phase === 'checking' ||
+    offer.phase === 'sending'
   // The take being recorded is ended by the same press, and goes with the rest: they are
   // read as they are sent.
   const send = async () => {
@@ -237,18 +242,24 @@ export function use_talk_draft({ composer, composer_props, chat, lane }: ChatPro
     const ids = takes.map((held) => held.id)
     const text = lane_addressed(takes_text(ids, composer.text), chat.agents, lane)
     assert(takes_named(text).join() === ids.join(), 'the message names the takes it sends')
-    refusal_set('')
-    sending_set(true)
-    const lost = await takes_lost(take.session, takes).finally(() => sending_set(false))
-
+    change({ phase: 'checking' })
+    const lost = await takes_lost(take.session, takes).catch((error: unknown) => {
+      change({ phase: 'held' })
+      throw error
+    })
     if (lost.length > 0) {
       const which = takes.length === 1 ? 'This take' : `Take ${lost.join(' and ')}`
-      return refusal_set(
-        `Not sent: ${which} could not be read from the computer. Discard it, or retry.`,
-      )
+      const message =
+        `Not sent: ${which} could not be read from the computer. Discard it, or retry.`
+      return change({ phase: 'refused', message })
     }
 
-    if (await composer.send_led(takes_text(ids))) take.sent(ids)
+    change({ phase: 'sending' })
+    try {
+      if (await composer.send_led(takes_text(ids))) take.sent(ids)
+    } finally {
+      change({ phase: 'held' })
+    }
   }
   const held = takes.length === 0 ? null : takes
   const caption = held !== null || live ? refusal || null : null
