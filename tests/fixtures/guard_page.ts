@@ -61,10 +61,10 @@ export function guard_page(
   Storage.prototype.setItem = function (key, value) {
     keep.call(this, key, value)
     if (typeof key === 'string' && key.startsWith('tldraw-sync.page.')) {
-      // The first save belongs to the initial sync. A passive follower can turn
-      // several pages without an intervening local tap. Count each separately.
+      // The editor installs its listener after restoring the opening page.
+      // Its very first save can already be a turn followed from another screen.
       const next = key + '/' + value
-      if ((!page && !opening) || (page && page !== next)) {
+      if (page !== next && (page || !opening || document.querySelector(mounted))) {
         begin()
         arm()
       }

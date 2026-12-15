@@ -116,6 +116,20 @@ test('a passive follower counts distinct turns but keeps the initial sync and re
   expect(page.faults).toEqual(['bytes'])
 })
 
+test('the first followed turn on an untouched mounted board owns its bytes and frames', () => {
+  const page = document_open()
+  page.peer.createDataChannel('board').open()
+  const live = page.peer.createDataChannel('live')
+  live.receive(limits.paired_bytes)
+  page.ready()
+  page.storage.setItem('tldraw-sync.page.default', 'page:next')
+  live.receive(limits.paired_bytes)
+  expect(page.faults).toEqual([])
+  page.step(limits.freeze_ms + 1)
+  live.receive(1)
+  expect(page.faults).toEqual(['freeze', 'bytes'])
+})
+
 test('the byte budget counts API bodies and leaves the application bundle out', () => {
   const page = document_open()
   const load = (name: string, encodedBodySize: number) =>
