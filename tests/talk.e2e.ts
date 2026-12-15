@@ -68,12 +68,16 @@ function listener(root: string, file: string) {
     env: { ...process.env, BOARD_DATA_DIR: root },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
+  const closed = once(child, 'close')
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  // The listener asks for takes before it opens the socket that lights the Chat mark.
+  const ready = (ipad: Page) =>
+    expect(ipad.getByTestId('chat-presence')).toHaveAttribute('data-present', 'true')
   const stop = async () => {
     child.kill('SIGTERM')
-    await once(child, 'close')
+    await closed
   }
-  return { lines, stop }
+  return { lines, ready, stop }
 }
 
 // The strokes of the phrase being said, green while it is.
@@ -105,8 +109,7 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       const rest = (await rail.boundingBox())!
       const pen_rest = (await pen.boundingBox())!
 
-      // The listener has dialled the board and is asking for something to hear.
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
 
       // A tap is only a tap: it puts the pen down and takes it up, and no microphone is asked.
       await expect(pen).toHaveAttribute('aria-pressed', 'true')
@@ -396,7 +399,7 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
       const said = now.locator('.talk-thread__words')
       const said_before = now.locator('.talk-thread__before')
       const strip = ipad.getByRole('log', { name: 'What you are saying' })
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
       await talk_hold(ipad, rail)
       await microphone_wake(ipad)
       await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
@@ -500,7 +503,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       const talking = rail.locator('.strip__talk')
       const stop = rail.getByRole('button', { name: 'Stop talking' })
       const cards = ipad.locator('.talk-draft').getByRole('group')
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
 
       // The cell is grown with the press, while the microphone is still opening: there is
       // nothing to pause, and Stop is there.
@@ -644,7 +647,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
       await microphone_fake(ipad)
       const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
       const cards = ipad.locator('.talk-draft').getByRole('group')
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
       const drawn = await take_quick(ipad, rail, { x: 150, y: 200 })
       await expect(cards).toHaveCount(1)
 
@@ -707,7 +710,7 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
       const live = chat.getByRole('group', { name: 'Talking while sketching' })
       const rows = live.locator('li')
       const record = chat.getByRole('button', { name: 'Record a voice message' })
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
       await chat_open(ipad)
       await talk_hold(ipad, rail)
       await microphone_wake(ipad)
@@ -817,7 +820,7 @@ test('the lasso’s take waits in the chat, and Send sends it with what was circ
       const drawn = await shape_ids(ipad)
       expect(drawn).toHaveLength(before.length + 2)
       await pen_of(rail).click()
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
       await chat_open(ipad)
 
       await lasso.click()
@@ -891,7 +894,7 @@ test('the Mac shows the words said while sketching on the iPad, and only watches
       const now = threads.locator('.talk-thread[data-open="true"]')
       const strip = stage.getByRole('log', { name: 'What you are saying' })
       await expect(threads).toHaveCount(0)
-      await ipad.waitForTimeout(3000)
+      await heard.ready(ipad)
 
       // Said with a stroke on the iPad: on the Mac the words hang by the stroke as they come,
       // and the stroke is green while they are being said.
