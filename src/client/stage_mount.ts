@@ -26,7 +26,7 @@ import {
   type Box,
 } from './stage_follow'
 import { page_quiet_start } from './page_quiet'
-import { export_lane } from './export_lane'
+import { export_lane, preview_changes } from './export_lane'
 import { preview_draw } from './preview_layers'
 import { page_thumbs_for } from './page_thumbs'
 import { preview_cache } from './stage_preview_cache'
@@ -351,13 +351,10 @@ function upload_start(
   )
 
   // A stroke from another screen is drawn here as it comes, so it counts as a touch.
-  const listen_stop = editor.store.listen(
-    () => {
-      quiet.touch()
-      uploader.change_notify()
-    },
-    { scope: 'document' },
-  )
+  const listen_stop = preview_changes(editor.store, () => {
+    quiet.touch()
+    uploader.change_notify()
+  })
 
   // Let the fitted canvas paint before starting the first export's rest interval. On a dense
   // page layout can otherwise consume the entire interval before the first user input.

@@ -3,7 +3,18 @@
 // phone's list for five seconds while it was in use.
 
 import { expect, test } from 'bun:test'
-import { Box, type Editor } from 'tldraw'
+import {
+  atom,
+  Box,
+  createShapeId,
+  createTLSchema,
+  createTLStore,
+  PageRecordType,
+  type Editor,
+  type IndexKey,
+  type TLShape,
+} from 'tldraw'
+import { export_lane } from './export_lane'
 import { PageThumbs } from './page_thumbs'
 import type { PageShotsIO } from './page_shots'
 
@@ -13,6 +24,7 @@ function editor_fake(
   children = (page: string) => [`shape:${page}`],
   measure: (id: string) => Box = () => new Box(0, 0, 100, 100),
 ) {
+  const revision = atom('test edit', 0)
   const drawn: string[] = []
   const signals: AbortSignal[] = []
   const waiting: (() => void)[] = []
@@ -20,6 +32,8 @@ function editor_fake(
   let change = (_changes: object) => {}
   const editor = {
     store: {
+      scopedTypes: { document: new Set(['shape']) },
+      query: { filterHistory: () => revision },
       listen(listener: (entry: object) => void) {
         change = listener
         return () => (change = () => {})
@@ -42,6 +56,7 @@ function editor_fake(
   const hold = (holding: boolean) => (held = holding)
   const release = () => waiting.splice(0).forEach((resolve) => resolve())
   const edit = (typeName = 'shape') => {
+    revision.update((value) => value + 1)
     const record = { typeName, parentId: pages[0] }
     change({ changes: { added: { item: record }, updated: {}, removed: {} } })
   }
@@ -339,3 +354,60 @@ for (const mode of ['list', 'keeper']) {
     thumbs.dispose()
   })
 }
+
+test('one store frame cannot publish an added then removed shape', async () => {
+  const store = createTLStore({ schema: createTLSchema() })
+  const record: TLShape = {
+    typeName: 'shape',
+    type: 'group',
+    id: createShapeId('transient'),
+    index: 'a1' as IndexKey,
+    parentId: PageRecordType.createId('a'),
+    props: {},
+    meta: {},
+    x: 0,
+    y: 0,
+    rotation: 0,
+    opacity: 1,
+    isLocked: false,
+  }
+  const { editor, io, uploads, thumbs: unused } = pictures()
+  unused.dispose()
+  const scope = globalThis as typeof globalThis & { __FORCE_RAF_IN_TESTS__?: boolean }
+  const keys = ['requestAnimationFrame', '__FORCE_RAF_IN_TESTS__']
+  const old = keys.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
+  const frames: FrameRequestCallback[] = []
+  scope.__FORCE_RAF_IN_TESTS__ = true
+  scope.requestAnimationFrame = (run) => frames.push(run)
+  io.hashes = () => new Map([[page, store.has(record.id) ? hash_b : hash_a]])
+  const real = { ...editor, store } as Editor
+  const thumbs = new PageThumbs(real, undefined, io)
+  let resume = () => {}
+  const held = export_lane(() => new Promise<void>((done) => (resume = done)), real)
+  const captured: boolean[] = []
+  real.toImage = async () => {
+    captured.push(store.has(record.id))
+    store.remove([record.id])
+    return { blob: new Blob(['png']), width: 1, height: 1 }
+  }
+  const close = thumbs.open([page])
+  try {
+    await Promise.resolve()
+    store.put([record])
+    resume()
+    await held
+    await turns()
+    expect(uploads).toHaveLength(1)
+    expect(captured.at(-1)).toBe(false)
+  } finally {
+    close()
+    for (const run of frames.splice(0)) run(performance.now())
+    thumbs.dispose()
+    store.dispose()
+    for (const [index, name] of keys.entries()) {
+      const was = old[index]
+      if (was) Object.defineProperty(globalThis, name, was)
+      else Reflect.deleteProperty(globalThis, name)
+    }
+  }
+})

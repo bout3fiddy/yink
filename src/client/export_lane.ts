@@ -1,5 +1,6 @@
 // One drawing at a time per editor. Its stage preview, the open list and the idle keeper
 // each await one export. A departed editor never blocks its successor.
+import { react, type TLStore } from 'tldraw'
 import { assert } from '../shared/assert'
 
 type Lane = { last: Promise<void>; waiting: number }
@@ -29,4 +30,18 @@ export async function export_lane<T>(
     if (lane.waiting === 0) lanes.delete(editor)
     release()
   }
+}
+
+// Store listeners coalesce changes until the next frame. An add followed by Undo
+// disappears from that diff even if a preview captured the add in between. Observe
+// document transactions synchronously, without treating pointer or camera changes
+// as edits. Both the stage and page pictures use the same boundary.
+export function preview_changes(store: TLStore, changed: () => void) {
+  const clocks = Array.from(store.scopedTypes.document, (type) => store.query.filterHistory(type))
+  let listening = false
+  return react('preview edits', () => {
+    for (const clock of clocks) clock.get()
+    if (listening) changed()
+    listening = true
+  })
 }

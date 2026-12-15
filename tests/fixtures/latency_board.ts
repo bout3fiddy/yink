@@ -18,7 +18,6 @@ import { machine_key } from '../../src/server/whiteboard_keys'
 import { time_real } from '../../src/shared/time'
 import { port_free } from '../board_child'
 import { handshake_stand_in } from '../handshake_stand_in'
-import { real_boards, real_records } from './latency_real'
 
 function page_record(p: number) {
   return PageRecordType.create({
@@ -116,6 +115,8 @@ for (const [name, pages, labels] of [
 // Boards shaped like a person's own, only for the cases that ask for them: making their
 // pictures takes a few seconds.
 if (process.argv[3] === 'real') {
+  // The gate copies the small host into older checkouts without this fixture.
+  const { real_boards, real_records } = await import('./latency_real')
   for (const spec of real_boards) {
     const made = registry.create(spec.name, 'latency-' + spec.name)
     if (made.kind !== 'created') throw new Error(made.kind)

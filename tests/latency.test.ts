@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { latency_rows } from './latency'
 
 test('both engines keep the same phase boundaries, repeat and warm visits separate', () => {
@@ -29,5 +31,21 @@ test('incomplete or reversed clocks never count as a fast sample', () => {
     { sync_ms: 10, message_ms: 80, ready_ms: 60 },
   ]) {
     expect(() => latency_rows('paired ' + JSON.stringify(row), 'webkit', 1)).toThrow()
+  }
+})
+
+test('the gate copies every test dependency needed to start its baseline board', () => {
+  const workflow = readFileSync('.github/workflows/gate.yml', 'utf8')
+  const copied = workflow
+    .match(/cp --parents ([^]*?)\.\.\/main\b/)![1]!
+    .match(/tests\/[\w./]+\.ts/g)!
+  expect(copied).toContain('tests/fixtures/latency_board.ts')
+  const scanner = new Bun.Transpiler({ loader: 'ts' })
+  for (const file of copied) {
+    for (const { path, kind } of scanner.scanImports(readFileSync(file, 'utf8'))) {
+      if (!path.startsWith('.') || kind === 'dynamic-import') continue
+      const local = join(dirname(file), path + '.ts')
+      if (local.startsWith('tests/')) expect(copied).toContain(local)
+    }
   }
 })

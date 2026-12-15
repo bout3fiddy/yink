@@ -16,7 +16,7 @@
 
 import { atom, Box, type Editor, type TLPageId, type TLRecord } from 'tldraw'
 import { assert } from '../shared/assert'
-import { export_lane } from './export_lane'
+import { export_lane, preview_changes } from './export_lane'
 import { preview_draw } from './preview_layers'
 import { page_shots_io, type PageShotsIO } from './page_shots'
 
@@ -57,9 +57,14 @@ export class PageThumbs {
     private readonly now_ms = () => performance.now(),
     private readonly shared: PageShotsIO | null = null,
   ) {
-    this.stop = editor.store.listen(({ changes }) => this.heard(changes), {
+    const edits_stop = preview_changes(editor.store, () => this.revision++)
+    const stop = editor.store.listen(({ changes }) => this.heard(changes), {
       scope: 'document',
     })
+    this.stop = () => {
+      edits_stop()
+      stop()
+    }
   }
 
   // A list showing the pages in `order` has opened. Draws every page whose picture is missing or
@@ -320,7 +325,6 @@ export class PageThumbs {
     updated: Record<string, [TLRecord, TLRecord]>
     removed: Record<string, TLRecord>
   }) {
-    this.revision++
     const touched = [
       ...Object.values(changes.added),
       ...Object.values(changes.updated).flatMap(([from, to]) => [from, to]),
