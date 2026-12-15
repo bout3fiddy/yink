@@ -83,7 +83,7 @@ function Sheet({ agent, agents, gauges, tuner, done, end, now_ms }: Props) {
         <Button kind="danger" onClick={end}>
           End {agent}
         </Button>
-        <Button kind="quiet" onClick={close}>
+        <Button kind="main" onClick={close}>
           Done
         </Button>
       </div>
@@ -140,7 +140,7 @@ export function plan_name(model: string | undefined): string {
   return 'Plan'
 }
 
-// When the plan is whole again: at a time today, else on the day.
+// When the plan is whole again: at a time today, else on the day, as the chat says its times.
 export function whole_said(whole_at_ms: number, now_ms: number = Date.now()): string {
   assert(Number.isFinite(whole_at_ms), 'a time is a time')
   const at = new Date(whole_at_ms)
@@ -148,12 +148,11 @@ export function whole_said(whole_at_ms: number, now_ms: number = Date.now()): st
 
   if (whole_at_ms <= now_ms) return 'back in full now'
 
-  const time = at.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const time = clock.format(at)
   if (today) return `back in full at ${time}`
 
-  const day = at.toLocaleDateString([], { weekday: 'long' })
-  return `back in full ${day} at ${time}`
+  return `back in full ${weekday.format(at)} ${time}`
 }
+
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
