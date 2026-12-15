@@ -20,6 +20,7 @@ import {
 import { page_generation, page_write, reply_unused } from './page_generation'
 import { signal_within } from './signal_within'
 import { held_fetch } from './held_fetch'
+import { poll_fetch } from './poll_fetch'
 import type { Editor, TLShapeId } from 'tldraw'
 import {
   selection_count_max,
@@ -740,6 +741,27 @@ export async function event_check(session: string, id: string, checked: boolean)
   return response.ok
 }
 
+// On Home the answer and its reply box need the same first chat. Share only
+// the read in flight. Either view can leave without cancelling the other.
+type FirstChat = {
+  session: string
+  stop: AbortController
+  readers: number
+  result: Promise<ChatResponse | Denied | null>
+}
+let first_chat: FirstChat | null = null
+
+function first_read(session: string): FirstChat {
+  if (first_chat?.session === session && !first_chat.stop.signal.aborted) return first_chat
+
+  const stop = new AbortController()
+  const result = chat_request(session, null, stop.signal).finally(() => {
+    if (first_chat?.stop === stop) first_chat = null
+  })
+  first_chat = { session, stop, readers: 0, result }
+  return first_chat
+}
+
 // The board's chat. `since` is the change count last seen: an answer with no items means
 // nothing changed. 'denied' means the board has no linked agent to chat with.
 // With `since`, the board is asked to hold the question until the chat changes: an answer
@@ -750,11 +772,31 @@ export async function chat_fetch(
   gone?: AbortSignal,
   here?: string,
 ): Promise<ChatResponse | Denied | null> {
+  if (since !== null || !gone) return chat_request(session, since, gone, here)
+  gone.throwIfAborted()
+  const read = first_read(session)
+  read.readers++
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      if (--read.readers === 0) read.stop.abort()
+      reject(gone.reason)
+    }
+    gone.addEventListener('abort', leave, { once: true })
+    void read.result.then(resolve, reject).finally(() => gone.removeEventListener('abort', leave))
+  })
+}
+
+async function chat_request(
+  session: string,
+  since: number | null,
+  gone?: AbortSignal,
+  here?: string,
+): Promise<ChatResponse | Denied | null> {
   const known = here === undefined ? '' : `&here=${here}`
   const after = since === null ? '' : `&since=${since}&wait=1${known}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
   // A held question goes with the page's others, on its one held connection (held_fetch.ts).
-  const ask = since === null ? fetch : held_fetch
+  const ask = since === null ? poll_fetch : held_fetch
   const response = await ask(`${whiteboard_path}chat?${board_query(session)}${after}`, {
     ...fetch_options(),
     signal: gone ? signal_within(limit_ms, gone) : AbortSignal.timeout(limit_ms),

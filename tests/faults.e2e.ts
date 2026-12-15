@@ -241,7 +241,7 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
       else watches.set(said.ask, said.path)
     })
   })
-  // The sheet and its composer both read chat. Keep both waiting until the sheet is gone.
+  // The sheet and its composer share the first read. Keep it unanswered until both leave.
   const stalled = new Set<Request>()
   page.on('requestfailed', (request) => stalled.delete(request))
   await page.route(chat, (route) => { stalled.add(route.request()) })
@@ -261,7 +261,7 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const waiting = await follow()
   expect(waiting.request().method()).toBe('GET')
   await card(page).tap()
-  await expect.poll(() => stalled.size, { timeout: action_ms }).toBeGreaterThan(0)
+  await expect.poll(() => stalled.size, { timeout: action_ms }).toBe(1)
   await close(page).tap()
   await expect(sheet(page)).toBeHidden()
   await expect.poll(() => stalled.size, { timeout: action_ms }).toBe(0)

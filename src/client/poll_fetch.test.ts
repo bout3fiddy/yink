@@ -3,11 +3,49 @@ import { held_answer_bytes_max } from '../shared/held'
 import { follow_read } from './follow_client'
 import { multiplayer_me } from './multiplayer_data'
 import { Polls } from './poll_fetch'
+import { chat_fetch } from './chat_delivery'
 import { todos_read } from './todos_data'
 
-// Home asks all three before it has versions for the held connection. On a
+// The sheet and reply both ask for the conversation. Either may leave first.
+test('one stalled chat read for two views and immediate cancellation for each', async () => {
+  const before = globalThis.fetch
+  const calls: AbortSignal[] = []
+  const stall = (_: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init!.signal!
+    calls.push(signal)
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  }
+  globalThis.fetch = Object.assign(stall, { preconnect: before.preconnect })
+  const sheet = new AbortController()
+  const reply = new AbortController()
+  const next = new AbortController()
+  const read = (owner: AbortController) =>
+    chat_fetch('default', null, owner.signal).catch(() => null)
+  try {
+    const first = read(sheet)
+    const second = read(reply)
+    expect(calls).toHaveLength(1)
+    sheet.abort()
+    expect(await first).toBeNull()
+    expect(calls[0]!.aborted).toBe(false)
+    reply.abort()
+    expect(calls[0]!.aborted).toBe(true)
+    const again = read(next)
+    expect(calls).toHaveLength(2)
+    next.abort()
+    expect(await Promise.all([second, again])).toEqual([null, null])
+    expect(calls[1]!.aborted).toBe(true)
+  } finally {
+    for (const owner of [sheet, reply, next]) owner.abort()
+    globalThis.fetch = before
+  }
+})
+
+// Home asks for these before it has versions for the held connection. On a
 // stalled HTTP network the third used to take the last free slot in each window.
-test('Home shares two slots for the first Follow, identity and to-do reads', async () => {
+test('Home shares two slots for initial Follow, identity, to-do and chat reads', async () => {
   const before = globalThis.fetch
   const address = Object.getOwnPropertyDescriptor(globalThis, 'location')
   const calls: string[] = []
@@ -25,11 +63,12 @@ test('Home shares two slots for the first Follow, identity and to-do reads', asy
       follow_read(null, leave.signal),
       multiplayer_me(leave.signal),
       todos_read(null, leave.signal),
+      chat_fetch('default', null, leave.signal),
     ])
     leave.abort()
     const results = await done
     expect(calls).toEqual(['/api/follow', '/api/multiplayer/me'])
-    expect(results.map((entry) => entry.status)).toEqual(['rejected', 'rejected', 'rejected'])
+    expect(results.map((entry) => entry.status)).toEqual(Array(4).fill('rejected'))
   } finally {
     globalThis.fetch = before
     if (address) Object.defineProperty(globalThis, 'location', address)
