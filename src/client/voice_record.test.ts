@@ -119,8 +119,9 @@ for (const order of [[0, 1], [1, 0]]) {
       ondataavailable?: (event: { data: Blob }) => void
       override stop() {
         this.state = 'inactive'
+        const content = 'voice-' + waiting.length
         waiting.push(() => {
-          this.ondataavailable?.({ data: new Blob(['voice']) })
+          this.ondataavailable?.({ data: new Blob([content]) })
           this.onstop?.()
         })
       }
@@ -132,8 +133,11 @@ for (const order of [[0, 1], [1, 0]]) {
     const clock = Object.getOwnPropertyDescriptor(performance, 'now')
     const fetch = globalThis.fetch
     const posted: (number | 'end')[] = []
+    const audio: [number, string][] = []
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-      const piece = JSON.parse(String(init?.body)) as { phrase?: number; closed?: boolean }
+      type Sent = { phrase?: number; closed?: boolean; audio?: string }
+      const piece = JSON.parse(String(init?.body)) as Sent
+      if (piece.phrase && piece.audio) audio.push([piece.phrase, atob(piece.audio)])
       if (!piece.phrase) posted.push('end')
       else if (piece.closed) posted.push(piece.phrase)
       return new Response(null, { status: 200 })
@@ -153,6 +157,7 @@ for (const order of [[0, 1], [1, 0]]) {
       for (const index of order) waiting[index!]!()
       await microtasks_drain()
       expect(posted).toEqual([1, 2, 'end'])
+      expect(audio).toEqual([[1, 'voice-0'], [2, 'voice-1']])
     } finally {
       take.dispose()
       await microphone_taken().catch(() => undefined)
