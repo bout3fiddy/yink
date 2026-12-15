@@ -20,6 +20,7 @@ import {
   useValue,
   VideoShapeUtil,
   type Editor,
+  type SvgExportContext,
   type TLShapeId,
   type TLVideoShape,
 } from 'tldraw'
@@ -51,11 +52,13 @@ export class BoardVideoShapeUtil extends VideoShapeUtil {
   // In a picture of the drawing, the frame it shows, no wider than the picture needs; or, if
   // that frame is slow to come, the play mark alone where it lies. A render waits a few seconds
   // in all, and a large video's first frame can take longer than that to arrive.
-  override async toSvg(shape: TLVideoShape) {
+  override async toSvg(shape: TLVideoShape, ctx: SvgExportContext & { signal?: AbortSignal }) {
     const asset_id = shape.props.assetId
     const src = video_src_own(asset_id === null ? null : this.editor.getAsset(asset_id)?.props.src)
     const width = Math.ceil(shape.props.w * 2)
-    const frame = src === null ? null : await video_frame(this.editor, src, shown_at(shape), width)
+    const frame = src === null
+      ? null
+      : await video_frame(this.editor, src, shown_at(shape), width, ctx.signal)
     const { w, h } = shape.props
     const mark = mark_size(shape)
     const pill = { x: (w - mark * 1.5) / 2, y: (h - mark) / 2, width: mark * 1.5, height: mark }
@@ -75,14 +78,19 @@ export class BoardVideoShapeUtil extends VideoShapeUtil {
 const video_frame_wait_ms = 1500
 
 // The frame at `at` seconds, as a JPEG at most `width` wide, or null if it is not there soon.
-async function video_frame(editor: Editor, src: string, at: number, width: number) {
+async function video_frame(
+  editor: Editor,
+  src: string,
+  at: number,
+  width: number,
+  signal?: AbortSignal,
+) {
   assert(width >= 1 && at >= 0, 'a frame is asked for at a time and a size')
   const video = document.createElement('video')
   video.muted = true
   video.preload = 'auto'
-  const gone = new AbortController()
   const ready = video_still(
-    media_reads.get(editor.store), video, src + '#t=' + at, gone.signal, video_frame_wait_ms,
+    media_reads.get(editor.store), video, src + '#t=' + at, signal, video_frame_wait_ms,
   )
   try {
     if (!(await ready) || video.videoWidth === 0) return null

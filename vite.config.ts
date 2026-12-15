@@ -151,6 +151,17 @@ const alpha_same_image = () =>
     ],
   )
 const editor_file = '/@tldraw/editor/dist-esm/lib/editor/Editor.mjs'
+// Let each shape stop its own native media work when its export is
+// cancelled. An editor can still be showing the same video on screen.
+const shape_signal = () =>
+  source_changed(
+    'shape-signal',
+    '/@tldraw/editor/dist-esm/lib/exports/getSvgJsx.mjs',
+    ['waitUntil: exportDelay.waitUntil', 'waitUntil: exportDelay.waitUntil, signal: opts.signal'],
+    ['function SvgExport({', 'function SvgExport({ signal,'],
+    ['async resolveAssetUrl(assetId, width)', 'signal, async resolveAssetUrl(assetId, width)'],
+    ['scale, pixelRatio, editor]', 'scale, pixelRatio, editor, signal]'],
+  )
 const image_signal = () =>
   source_changed('image-signal', editor_file, [
     'type: withDefaults.format,',
@@ -285,6 +296,7 @@ export default defineConfig({
     stage_shapes(),
     alpha_same_image(),
     image_signal(),
+    shape_signal(),
     image_cancel(),
     sync_at_screen_pace(),
     patterns_drawn(),

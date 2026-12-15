@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { pictures_count_max } from '../shared/board_picture'
 import { VirtualTime } from '../simulation/virtual_time'
 import { PictureReads } from './picture_reads'
 import { video_still } from './video_still'
@@ -59,5 +60,30 @@ test('a queued frame respects its deadline and never starts after departure', as
     expect(await now).toBe(reason === 'deadline' ? src : null)
     expect(second.src).toBe('')
     expect(clock.run_next(clock.now_ms() + 30_000)).toBe(false)
+  }
+})
+
+test('discarded frames free the waiting list before a stalled picture finishes', async () => {
+  for (const reason of ['cancel', 'deadline']) {
+    const clock = new VirtualTime()
+    let release!: () => void
+    const reads = new PictureReads<string>(async (src) => {
+      if (src === 'slow') await new Promise<void>((done) => { release = done })
+      return src
+    }, 1)
+    const slow = reads.read('slow')
+    const films = Array.from({ length: pictures_count_max - 1 }, film)
+    for (const view of films) {
+      const stop = new AbortController()
+      const frame = video_still(reads, view, src, stop.signal, 1500, clock)
+      if (reason === 'cancel') stop.abort()
+      else clock.run_next(clock.now_ms() + 1500)
+      if (await frame) throw new Error('an expired video loaded')
+    }
+    const fresh = reads.read('fresh')
+    release()
+    expect(await slow).toBe('slow')
+    expect(await fresh).toBe('fresh')
+    expect(films.some((video) => video.src)).toBe(false)
   }
 })

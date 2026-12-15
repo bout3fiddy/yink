@@ -10,23 +10,24 @@ export function video_still(
   reads: PictureReads<string> | undefined,
   film: HTMLVideoElement,
   src: string,
-  gone: AbortSignal,
+  gone: AbortSignal | undefined,
   wait_ms: number,
   time: Time = time_real,
 ): Promise<string | null> {
-  if (gone.aborted) return Promise.resolve(null)
+  if (gone?.aborted) return Promise.resolve(null)
   let done!: (value: string | null) => void
   const ready = new Promise<string | null>((resolve) => { done = resolve })
   let board: AbortSignal | undefined
   let active = true
+  let started = false
   const timer = time.timeout_set(stop, wait_ms)
-  gone.addEventListener('abort', stop, { once: true })
+  gone?.addEventListener('abort', stop, { once: true })
 
   function finish(value: string | null) {
     if (!active) return
     active = false
     time.timeout_clear(timer)
-    gone.removeEventListener('abort', stop)
+    gone?.removeEventListener('abort', stop)
     board?.removeEventListener('abort', stop)
     film.removeEventListener('loadeddata', loaded)
     film.removeEventListener('error', failed)
@@ -39,16 +40,19 @@ export function video_still(
     finish(null)
   }
   function stop() {
-    if (active && board) {
+    if (!active) return
+    if (!started) reads?.discard(start)
+    else {
       film.removeAttribute('src')
       film.load()
     }
     finish(null)
   }
-  function start(signal: AbortSignal) {
+  function start(signal?: AbortSignal) {
     if (!active) return ready
+    started = true
     board = signal
-    signal.addEventListener('abort', stop, { once: true })
+    signal?.addEventListener('abort', stop, { once: true })
     film.addEventListener('loadeddata', loaded)
     film.addEventListener('error', failed)
     film.src = src

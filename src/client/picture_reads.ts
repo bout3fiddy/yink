@@ -36,6 +36,16 @@ export class PictureReads<T = string> {
     return result
   }
 
+  // The callback identifies one element, unlike an address shared by
+  // several callers. Release a queued element even if all slots are stuck.
+  discard(task: Exclude<Source<T>, string>) {
+    const index = this.waiting.findIndex((entry) => entry.src === task)
+    if (index < 0) return
+    const [entry] = this.waiting.splice(index, 1)
+    this.pending.delete(task)
+    entry!.done(null)
+  }
+
   // Development React can replay effects synchronously on the same instance.
   // Stop before the next task only if its owner really did leave.
   mount() {

@@ -93,6 +93,39 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     // Chromium. Playwright's WebKit is no touch screen, so there a tap is free for the drawing
     // with the hand, as the Mac's is.
     const editor = await canvas_editor(ipad)
+    // Leaving Pages can abort an export while the SDK is still building its SVG.
+    // Cancel at the shape boundary and count detached native video loads.
+    const cancelled = await editor.evaluate(async (editor) => {
+      const video = editor.getCurrentPageShapes().find((shape) => shape.type === 'video')!
+      const util = editor.getShapeUtil(video)
+      const draw = util.toSvg!
+      const gone = new AbortController()
+      const proto = HTMLMediaElement.prototype
+      const src = Object.getOwnPropertyDescriptor(proto, 'src')!
+      let reads = 0
+      let drawn = 0
+      try {
+        Object.defineProperty(proto, 'src', {
+          ...src,
+          set(this: HTMLMediaElement, url: string) {
+            if (!this.isConnected && url.startsWith('/api/video?')) reads++
+            src.set!.call(this, url)
+          },
+        })
+        util.toSvg = (shape, context) => {
+          drawn++
+          gone.abort()
+          return draw.call(util, shape, context)
+        }
+        const options = { background: true, signal: gone.signal }
+        await editor.getSvgElement([video.id], options)
+        return { drawn, reads }
+      } finally {
+        util.toSvg = draw
+        Object.defineProperty(proto, 'src', src)
+      }
+    })
+    expect(cancelled).toEqual({ drawn: 1, reads: 0 })
     const hand = browserName === 'webkit'
     const at = await editor.evaluate((editor, hand) => {
       if (hand) editor.setCurrentTool('hand')
