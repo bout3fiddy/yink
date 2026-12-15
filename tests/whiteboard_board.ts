@@ -638,9 +638,15 @@ export async function stroke(
   }
 }
 
+type StageOptions = {
+  pairing?: boolean
+  flags?: readonly string[]
+  watch?: (ipad: Page, stage: Page) => void
+}
+
 type Screens = { ipad: Page } & (
   | { stage?: never; pairing?: never; flags?: never }
-  | { stage: Page; pairing?: boolean; flags?: readonly string[] }
+  | ({ stage: Page } & Pick<StageOptions, 'pairing' | 'flags'>)
 )
 
 // The command's opener must see the real stage address even in a phone-only journey.
@@ -730,41 +736,48 @@ export function board_from_qr(browser: Browser, journey: (board: Linked) => Prom
 export async function board_linked(
   browser: Browser,
   journey: (board: Linked) => Promise<void>,
-  options: {
-    pairing?: boolean
-    flags?: readonly string[]
-    watch?: (ipad: Page, stage: Page) => void
-  } = {},
+  options: StageOptions = {},
 ) {
-  const [stage, ipad] = await Promise.all([
-    browser.newPage({ viewport: { width: 1440, height: 900 } }),
-    ipad_open(browser),
-  ])
-  options.watch?.(ipad, stage)
-  return run_board((host) => journey({ ...host, ipad, stage }), {
-    ipad, stage, flags: options.flags, pairing: options.pairing ?? Boolean(options.flags?.length),
+  return with_board(async (open) => {
+    const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    try {
+      await with_ipad(browser, async (ipad) => {
+        options.watch?.(ipad, stage)
+        const pairing = options.pairing ?? Boolean(options.flags?.length)
+        const host = await open({ ipad, stage, flags: options.flags, pairing })
+        await journey({ ...host, ipad, stage })
+      })
+    } finally {
+      await stage.close()
+    }
   })
 }
 
 export async function board_pad(browser: Browser, journey: (board: Pad) => Promise<void>) {
-  const ipad = await ipad_open(browser)
-  return run_board((host) => journey({ ...host, ipad }), { ipad })
+  return with_board((open) => with_ipad(browser, async (ipad) => {
+    const host = await open({ ipad })
+    await journey({ ...host, ipad })
+  }))
 }
 
 export function board_host(journey: (board: Host) => Promise<void>) {
-  return run_board(journey)
+  return with_board(async (open) => journey(await open()))
 }
 
-async function ipad_open(browser: Browser) {
+async function with_ipad(browser: Browser, run: (ipad: Page) => Promise<void>) {
   const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
-  await profile.addInitScript(pencil_owned)
-  return profile.newPage()
+  try {
+    await profile.addInitScript(pencil_owned)
+    await run(await profile.newPage())
+  } finally {
+    await profile.close()
+  }
 }
 
-async function run_board(
-  journey: (host: Host) => Promise<void>,
-  screens?: Screens,
-) {
+// Release every screen before stopping its daemon, even on a partial open.
+type OpenBoard = (screens?: Screens) => Promise<Host>
+
+async function with_board(run: (open: OpenBoard) => Promise<void>) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
   const file = path.join(root, 'binding.json')
   const cli: Cli = (...args) => command(root, ...args)
@@ -776,30 +789,32 @@ async function run_board(
       ...(action === 'poll' ? ['--protocol', protocol] : []),
       ...args,
     )
-  // Set on the pages and on their contexts, which also bound a window opened from a page.
-  for (const page of [screens?.stage, screens?.ipad]) {
-    if (!page) continue
-    page.setDefaultTimeout(action_ms)
-    page.setDefaultNavigationTimeout(navigation_ms)
-    page.context().setDefaultTimeout(action_ms)
-    page.context().setDefaultNavigationTimeout(navigation_ms)
-  }
-
+  let starting = false
   try {
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
     fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
-
-    const host = await step('link and open a disposable board', () =>
-      open_link(root, file, screens),
-    )
-    await journey({ root, file, cli, bound, ...host })
+    await run(async (screens) => {
+      for (const page of [screens?.stage, screens?.ipad]) {
+        if (!page) continue
+        page.setDefaultTimeout(action_ms)
+        page.setDefaultNavigationTimeout(navigation_ms)
+        page.context().setDefaultTimeout(action_ms)
+        page.context().setDefaultNavigationTimeout(navigation_ms)
+      }
+      starting = true
+      const host = await step('link and open a disposable board', () =>
+        open_link(root, file, screens),
+      )
+      return { root, file, cli, bound, ...host }
+    })
   } finally {
-    await Promise.all([screens?.stage?.close(), screens?.ipad.context().close()])
-    const stopped = cli('stop')
-    expect(stopped.status).toBe('success')
-
-    if (fs.existsSync(file)) expect(bound('poll').code).toBe('not_running')
-
-    fs.rmSync(root, { recursive: true, force: true })
+    try {
+      if (starting) {
+        expect(cli('stop').status).toBe('success')
+        if (fs.existsSync(file)) expect(bound('poll').code).toBe('not_running')
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   }
 }
