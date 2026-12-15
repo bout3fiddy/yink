@@ -18,7 +18,6 @@ import {
 } from '../shared/constants'
 import type { BoardStatus, DaemonStatus } from '../server/http'
 import { pairing_terminal } from '../server/pairing'
-import { server_run } from '../server/server_run'
 import { process_alive } from '../server/server_state'
 import {
   api_request, board_find, image_fetch, pairing_get, type Found,
@@ -404,6 +403,9 @@ export async function serve(options: Options): Promise<Outcome> {
   const port = await port_pick(options.port)
   if (typeof port !== 'number') return port
 
+  // Only serve owns a board. A poll or an acknowledgement can run hundreds of
+  // times per gate and needs none of the server's sync, storage or HTTP setup.
+  const { server_run } = await import('../server/server_run')
   const result = await server_run({ port, data_directory: directory, static_directory })
   if (result.kind === 'held') {
     return failure('already_running', `A board (pid ${result.state.pid}) is already running.`,
