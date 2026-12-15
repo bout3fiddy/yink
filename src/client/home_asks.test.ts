@@ -190,3 +190,11 @@ test('an open ask keeps its request when the chat has nothing new', () => {
   expect(ask_item_read(chat([item]), 'a')).toBe(item)
   expect(ask_item_read(chat([]), 'a')).toBeNull()
 })
+
+test('Home folds only the messages echoed into the same turn', () => {
+  const first = ask(board_a, 'working', 10)
+  const turn = { id: first.id, part: 'active' } as const
+  const next = { ...ask(board_a, 'attention', 11), turn }
+  const queued = ask(board_a, 'working', 12)
+  expect(asks_at_work([queued, next, { ...first, turn }])).toEqual([queued, next])
+})

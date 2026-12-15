@@ -40,6 +40,8 @@ function turns(): Machine {
         interrupt = true
       } else {
         assert(action.kind === 'ack' && action.state === 'working')
+        const first = unrelated === 'running' ? 3 : running[0]!
+        assert.deepEqual(action.turn, { id: id(first), part: 'active' })
       }
     }
   }
@@ -71,6 +73,8 @@ function turns(): Machine {
     for (const [index, ack] of acks.entries()) {
       assert(ack.kind === 'ack' && ack.id === id(open[index]!))
       assert.equal(ack.state, interrupt ? 'failed' : 'updated')
+      const part = interrupt ? 'stopped' : index === open.length - 1 ? 'answer' : 'carried'
+      assert.deepEqual(ack.turn, { id: id(running[0]!), part })
       if (!interrupt) {
         const last = index === open.length-1
         assert.equal(ack.message, last ? answer.result : carried_message)

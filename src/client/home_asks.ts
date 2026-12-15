@@ -38,10 +38,12 @@ export function asks_listed(asks: readonly Ask[], list: readonly BoardSession[])
   return asks.filter((ask) => listed.has(ask.board))
 }
 
-// An agent works on one thing at a time. The person's messages to it while it works stay open
-// until its turn ends, when the newest answers them all (carried_message): they are one piece of
-// work, as the agent is one at work. Each agent's open asks are told as one, the one asking the
-// person something first, else its newest; asks no agent has yet stay apart.
+// One open card per echoed turn. A pending question takes priority over newer
+// messages. Older hosts and requests awaiting an echo still group by agent.
+function work_key(ask: Ask): string {
+  return ask.turn ? `${ask.board} turn ${ask.turn.id}` : `${ask.board} agent ${ask.who}`
+}
+
 export function asks_at_work(asks: readonly Ask[]): Ask[] {
   const open = (ask: Ask) => ask.state === 'working' || ask.state === 'attention'
   const first = new Map<string, Ask>()
@@ -49,7 +51,7 @@ export function asks_at_work(asks: readonly Ask[]): Ask[] {
   for (const ask of asks) {
     if (!open(ask) || ask.who === null) continue
 
-    const key = `${ask.board} ${ask.who}`
+    const key = work_key(ask)
     const was = first.get(key)
     const rank = (one: Ask) => (one.state === 'attention' ? 1 : 0)
     const ahead =
@@ -61,7 +63,7 @@ export function asks_at_work(asks: readonly Ask[]): Ask[] {
   }
 
   const kept = asks.filter(
-    (ask) => !open(ask) || ask.who === null || first.get(`${ask.board} ${ask.who}`) === ask,
+    (ask) => !open(ask) || ask.who === null || first.get(work_key(ask)) === ask,
   )
   assert(kept.length <= asks.length, 'asks are only folded')
   assert(kept.every((ask) => asks.includes(ask)), 'no ask is made')

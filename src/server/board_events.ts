@@ -8,6 +8,8 @@ import { pictures_count_max } from '../shared/chat_crop'
 import { video_same, type VideoRef } from '../shared/chat_video'
 import {
   event_kind_retired,
+  turn_valid,
+  type Turn,
   event_kinds_stored,
   event_pictures,
   event_request_complete,
@@ -83,6 +85,7 @@ const event_keys = new Set([
   'text',
   'guest_name',
   'approval',
+  'turn',
   'page',
   'page_name',
   'include_sketch',
@@ -149,6 +152,7 @@ export type EventsChat = {
 }
 
 type AnswerStamp = {
+  turn?: Turn
   revision: number
   now_ms: number
   page?: (event: BoardEvent) => string | undefined
@@ -202,7 +206,8 @@ type Ending =
 function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
   assert(!terminal(event.state), 'only an open request can end')
   const { message: _, unpolled, draft: _draft, question: _question, ...history } = event
-  const failed = { ...history, state: 'failed' } as const
+  const turn = event.turn && { id: event.turn.id, part: 'stopped' as const }
+  const failed = { ...history, ...(turn && { turn }), state: 'failed' } as const
   switch (end.kind) {
     case 'interrupted':
       assert(!unpolled, 'only exposed work is interrupted')
@@ -976,6 +981,26 @@ export class BoardEvents {
     return event
   }
 
+  // Two acknowledgements from a host can arrive in either order. The
+  // anchor has to be in the same lane, even if its own echo is in flight.
+  private turn_allowed(prior: BoardEvent, state: EventState, turn: Turn): boolean {
+    assert(this.events.includes(prior), 'a turn is scoped to the current journal')
+    assert(lane(prior) !== null, 'the request has been exposed')
+    if (!turn_valid(turn) || state === 'received' || state === 'queued') return false
+    if ((turn.part === 'active') !== (state === 'working')) return false
+    if (turn.part === 'carried' && state !== 'updated') return false
+    if (turn.part === 'stopped' && state !== 'failed') return false
+    if (prior.turn && prior.turn.id !== turn.id) return false
+    if (prior.turn && terminal(prior.state)) return prior.turn.part === turn.part
+    if (turn.part === 'answer' && this.events.some(event =>
+      event !== prior && event.turn?.id === turn.id && event.turn.part === 'answer',
+    )) return false
+    if (turn.id === prior.id || prior.turn) return true
+    const anchor = this.events.find(event => event.id === turn.id)
+    return !!anchor && !prior.asked && !anchor.asked && lane(anchor) === lane(prior) &&
+      (!anchor.turn || anchor.turn.id === turn.id)
+  }
+
   // An end numbers the answer, so a reader can tell which answers it has not yet seen, and
   // records when it came and the canvas revision then, so the answer can say whether the
   // canvas moved.
@@ -993,20 +1018,20 @@ export class BoardEvents {
 
     if (!prior || lane(prior) !== (member ?? 'initial')) return 'missing'
 
-    // An open request may be told again in its state, to change its status line, or not at all.
+    const turn = answered?.turn
+    if (turn && !this.turn_allowed(prior, state, turn)) return 'transition'
+    const joined = turn && !prior.turn && !terminal(prior.state)
     const restated = !terminal(state) && message !== undefined && message !== prior.message
 
-    // An answer may be shown as it is written: each telling replaces what was shown before.
     const drafted = state === 'working' && draft !== undefined && draft !== prior.draft
 
     // A recording's words are told once heard, and stay: only a recording, only while open.
     if (heard !== undefined && (!prior.voice || terminal(state))) return 'transition'
 
     const listened = heard !== undefined && heard !== prior.heard
-
     const spoke = state === 'working' && said !== undefined && answered !== undefined
 
-    if (prior.state === state && !restated && !drafted && !listened && !spoke) {
+    if (prior.state === state && !joined && !restated && !drafted && !listened && !spoke) {
       if (member && terminal(state) && prior.interrupted) return 'transition'
 
       if (prior.claim && terminal(state) && !told_again(prior, message)) return 'transition'
@@ -1028,6 +1053,7 @@ export class BoardEvents {
     const words = said_words(words_kept(told, ending), said_before, spoken)
     const updated: BoardEvent = {
       ...rest,
+      ...(turn && { turn }),
       ...(steps === undefined ? {} : { steps }),
       ...(words.said === undefined ? {} : { said: words.said }),
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
@@ -1061,7 +1087,17 @@ export class BoardEvents {
 
     const stopped = end_without_answer(prior, { kind: 'stopped', now_ms })
     assert(event_valid(stopped), 'a stopped request is replayable')
-    const next = this.events.map((item) => (item === prior ? stopped : item))
+    // Only the engine's echo joins a message to the turn. An unconsumed steering
+    // message can still start a later turn, even on this same agent.
+    const next = this.events.map((item) => {
+      if (item === prior) return stopped
+      if (prior.turn?.part !== 'active' || item.turn?.part !== 'active') return item
+      if (item.turn.id !== prior.turn.id || lane(item) !== lane(prior)) return item
+      if (item.asked || terminal(item.state)) return item
+      const ended = end_without_answer(item, { kind: 'stopped', now_ms })
+      assert(event_valid(ended), 'a stopped turn member is replayable')
+      return ended
+    })
     assert(next.length === this.events.length, 'stopping never removes a request')
     this.commit(next)
     assert(this.events.includes(stopped), 'the stop is durable')
@@ -1540,6 +1576,7 @@ function event_valid(value: unknown): value is BoardEvent {
       (typeof e.request_id === 'string' && request_id_pattern.test(e.request_id))) &&
     (e.text === undefined ||
       (e.request_id !== undefined && request_text_valid(e.text) && e.text.length > 0)) &&
+    (e.turn === undefined || turn_valid(e.turn)) &&
     approval_valid(e) &&
     (e.guest_name === undefined || person_name_clean(e.guest_name) === e.guest_name) &&
     (e.include_sketch === undefined ||

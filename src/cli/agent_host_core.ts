@@ -11,6 +11,7 @@ import { member_label_valid } from '../shared/board_member'
 import { address_set, addressed_to } from '../shared/addressed'
 import { lane_of, type Joined, type Who } from '../shared/board_news'
 import {
+  type Turn,
   carried_message,
   message_length_max,
   reply_text_valid,
@@ -25,6 +26,7 @@ export type HostAction =
       kind: 'ack'
       id: string
       state: 'received' | 'working' | 'updated' | 'failed'
+      turn?: Turn
       message?: string
       said?: string
     }
@@ -184,12 +186,16 @@ type EarlierMessage = {
 const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']
 
+type RunningTurn =
+  | { phase: 'idle'; ids: [] }
+  | { phase: 'running' | 'interrupting'; ids: string[] }
+
 export class HostCore {
   // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
   private readonly sent = new Map<string, string>()
 
   // Taken into the turn now running, in the order they were taken.
-  private turn: string[] = []
+  private turn: RunningTurn = { phase: 'idle', ids: [] }
 
   // Who sent each request in hand. One from someone else waits in held, in order, until the
   // turn ends: it is not the sender's next message, and its answer is not theirs.
@@ -203,7 +209,6 @@ export class HostCore {
 
   private naming = false
   private naming_echoed = false
-  private interrupting = false
 
   // The host's own messages in hand, by the id the host gave each: none is a request of the
   // board's, so the board is told nothing of them but their answers.
@@ -358,13 +363,13 @@ export class HostCore {
 
     const waiting = [...this.sent.values()].includes(id)
 
-    if (this.owned.has(id) || (!waiting && !this.turn.includes(id))) return []
+    if (this.owned.has(id) || (!waiting && !this.turn.ids.some(one => one === id))) return []
 
     this.stopped.add(id)
 
-    if (waiting || this.interrupting) return []
+    if (waiting || this.turn.phase !== 'running') return []
 
-    this.interrupting = true
+    this.turn.phase = 'interrupting'
     return [interrupt(this.uuid())]
   }
 
@@ -401,7 +406,7 @@ export class HostCore {
   }
 
   private hand(): readonly string[] {
-    return [...this.sent.values(), ...this.turn]
+    return [...this.sent.values(), ...this.turn.ids]
   }
 
   // What the board is told of the host's own messages: nothing but an answer, which is said.
@@ -420,7 +425,7 @@ export class HostCore {
 
   // Whether Claude has work in hand, so a new message would wait for a step to end.
   busy(): boolean {
-    return this.sent.size > 0 || this.turn.length > 0
+    return this.sent.size > 0 || this.turn.phase !== 'idle'
   }
 
   private taken(uuid: string): HostAction[] {
@@ -429,21 +434,24 @@ export class HostCore {
     if (id === undefined) return []
 
     this.sent.delete(uuid)
-    this.turn.push(id)
+    if (this.turn.phase === 'idle') this.turn = { phase: 'running', ids: [] }
+    this.turn.ids.push(id)
 
     if (this.stopped.has(id)) {
-      if (this.interrupting) return []
+      if (this.turn.phase === 'interrupting') return []
 
-      this.interrupting = true
+      this.turn.phase = 'interrupting'
       return [interrupt(this.uuid())]
     }
 
-    return [{ kind: 'ack', id, state: 'working' }]
+    const first = this.turn.ids.find(one => !this.owned.has(one))
+    if (first === undefined) return []
+    return [{ kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } }]
   }
 
   // A progress update belongs to the newest request in this turn.
   private spoke(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.filter((held) => !this.stopped.has(held)).at(-1)
+    const id = this.turn.ids.filter((held) => !this.stopped.has(held)).at(-1)
     const text = typeof message.text === 'string' ? message.text.trim() : ''
 
     if (id === undefined || this.naming || text === '') return []
@@ -452,7 +460,7 @@ export class HostCore {
   }
 
   private stepped(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.filter((held) => !this.stopped.has(held)).at(-1)
+    const id = this.turn.ids.filter((held) => !this.stopped.has(held)).at(-1)
 
     if (id === undefined || this.naming) return []
 
@@ -488,10 +496,10 @@ export class HostCore {
       return this.naming_echoed ? [named] : [{ kind: 'unechoed' }, named]
     }
 
-    const turn = this.turn
-    const interrupted = this.interrupting
-    this.turn = []
-    this.interrupting = false
+    const turn = this.turn.ids
+    const interrupted = this.turn.phase === 'interrupting'
+    const first = turn.find(one => !this.owned.has(one))
+    this.turn = { phase: 'idle', ids: [] }
     const open = turn.filter((id) => !this.stopped.has(id))
 
     for (const id of turn) {
@@ -501,7 +509,8 @@ export class HostCore {
       this.asked_by.delete(id)
     }
 
-    return [...this.answered(open, interrupted, message, words), ...this.released()]
+    const answered = this.answered(open, interrupted, message, words, first)
+    return [...answered, ...this.released()]
   }
 
   private answered(
@@ -509,6 +518,7 @@ export class HostCore {
     interrupted: boolean,
     message: Record<string, unknown>,
     words: string,
+    first: string | undefined,
   ): HostAction[] {
     if (open.length === 0) return []
 
@@ -518,6 +528,7 @@ export class HostCore {
         id,
         state: 'failed',
         message: stopped_along_message,
+        ...(first && { turn: { id: first, part: 'stopped' as const } }),
       }))
     }
 
@@ -530,8 +541,14 @@ export class HostCore {
     return [
       ...open
         .filter((id) => id !== last)
-        .map((id): HostAction => ({ kind: 'ack', id, state: 'updated', message: carried_message })),
-      { kind: 'ack', id: last, state: failed ? 'failed' : 'updated', message: answer },
+        .map((id): HostAction => ({
+          kind: 'ack', id, state: 'updated', message: carried_message,
+          ...(first && { turn: { id: first, part: 'carried' } }),
+        })),
+      {
+        kind: 'ack', id: last, state: failed ? 'failed' : 'updated', message: answer,
+        ...(first && { turn: { id: first, part: 'answer' } }),
+      },
     ]
   }
 
