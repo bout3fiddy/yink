@@ -1056,6 +1056,41 @@ test('the top row of an upright phone: no stone over another, whatever it shows'
   })
 })
 
+// Each agent of the board as if it worked at Extra high, every level on offer.
+async function tuners_shown(page: Page) {
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+  await page.route(/\/api\/whiteboard\/chat\?/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json().catch(() => null)
+    if (!body?.members) return route.fulfill({ response })
+    const shown = body.members.map((one: { id: string }) => [one.id, { efforts, effort: 'xhigh' }])
+    await route.fulfill({ response, json: { ...body, thinking: Object.fromEntries(shown) } })
+  })
+}
+
+// 2026-12-15: beside the agent the tuner crowded the row and ran under the plus. It stands on
+// the sheet the held name brings up, over End, and the row has nothing of it.
+test("an agent's thinking is tuned on the sheet its held name brings up, over End", async ({
+  browser,
+}) => {
+  await phone_board(browser, async ({ page }) => {
+    await tuners_shown(page)
+    await page.reload()
+    const { agent, plus } = top_row(page)
+    if (!(await agent.isVisible())) await chat_open(page)
+    await row_apart(page, { Agent: agent, Start: plus })
+    await expect(page.locator('.chat__head-row .thinking__tuner')).toHaveCount(0)
+    await agent.click({ button: 'right' })
+    const sheet = page.getByRole('dialog', { name: 'End Fennel?' })
+    const tuner = sheet.getByRole('slider', { name: 'How hard Fennel thinks' })
+    await expect(tuner).toHaveAttribute('aria-valuetext', 'Extra high')
+    const at = await box(tuner)
+    expect(at.width).toBeGreaterThan(upright.width / 2)
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet).toHaveCount(0)
+  })
+})
+
 // Every row runs the sheet's width, 8pt in from each side, a row of 48 (buttons.css), with its
 // time at its end.
 async function list_reads_across(page: Page, size: string) {

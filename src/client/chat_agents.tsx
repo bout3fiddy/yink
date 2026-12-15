@@ -178,6 +178,9 @@ type CrewProps = {
 
   // The list of chats, given how to put it away.
   chats?: (close: () => void) => ReactNode
+
+  // How hard an agent thinks, to change on its sheet over End, where it can be changed.
+  tuner?: (name: string) => ReactNode
 }
 
 // Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
@@ -229,6 +232,7 @@ export function AgentsCrew(props: CrewProps) {
       {actions && ending !== null && (
         <EndAsk
           agent={ending}
+          tuner={props.tuner?.(ending)}
           keep={() => show(null)}
           end={() => {
             show(null)
@@ -608,14 +612,15 @@ function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps)
   )
 }
 
-type EndProps = { agent: string; keep: () => void; end: () => void }
+type EndProps = { agent: string; tuner?: ReactNode; keep: () => void; end: () => void }
 
 // Ending is asked first, as deleting a board is: the agent stops and leaves, and only its words
 // stay. Asked, the question is put away at once; if the computer did not end it, the chat says
-// so under its head.
-function EndAsk({ agent, keep, end }: EndProps) {
+// so under its head. Where its thinking can be changed, the tuner stands over the question.
+function EndAsk({ agent, tuner, keep, end }: EndProps) {
   return (
     <ConfirmDelete
+      above={tuner}
       title={`End ${agent}?`}
       said="It stops and leaves this board. What it said stays here."
       action={`End ${agent}`}

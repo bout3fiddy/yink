@@ -8,7 +8,7 @@
 // Cancel is focused once the question is open: React's autoFocus came while the dialog was still
 // shut, and the open dialog then held the focus itself.
 
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Button } from './button'
 
 type Props = {
@@ -19,9 +19,12 @@ type Props = {
   action: string
   onCancel(): void
   onConfirm(): void
+
+  // What stands over the question on the same sheet, such as an agent's thinking tuner.
+  above?: ReactNode
 }
 
-export function ConfirmDelete({ title, said, action, onCancel, onConfirm }: Props) {
+export function ConfirmDelete({ title, said, action, onCancel, onConfirm, above }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const keep = useRef<HTMLButtonElement>(null)
   const id = useId()
@@ -46,6 +49,7 @@ export function ConfirmDelete({ title, said, action, onCancel, onConfirm }: Prop
       onCancel={cancel}
       onKeyDown={(event) => event.stopPropagation()}
     >
+      {above}
       <h3 id={`${id}-title`}>{title}</h3>
       <p id={`${id}-said`}>{said}</p>
       <div className="sheet-foot">

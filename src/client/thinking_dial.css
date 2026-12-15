@@ -3,19 +3,17 @@
    that stands on the gauge; dragged, the gauge follows the finger exactly and the levels either
    side come into sight; let go, it settles onto the nearest level. */
 
-/* The tuner keeps its width: short of room, the agent's name beside it gives way instead. */
+/* On the sheet an agent's held name brings up, over End: the width of the sheet. */
 .thinking {
   display: flex;
-  flex: none;
-  align-items: center;
+  margin-bottom: 16px;
 }
 
 .thinking__tuner {
   position: relative;
-  flex: none;
+  flex: 1;
   overflow: hidden;
-  width: 88px;
-  height: 40px;
+  height: 72px;
   border-radius: var(--round);
   background: var(--blotter);
   cursor: ew-resize;
@@ -32,7 +30,7 @@
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  width: 12px;
+  width: 48px;
   background: linear-gradient(90deg, var(--blotter), transparent);
   content: '';
   pointer-events: none;
@@ -71,7 +69,7 @@
   flex: none;
   justify-content: center;
   width: var(--station);
-  padding-top: 4px;
+  padding-top: 12px;
   background-image: repeating-linear-gradient(
     90deg,
     var(--rule) 0 1px,
@@ -79,7 +77,7 @@
   );
   background-repeat: no-repeat;
   background-position: 0 100%;
-  background-size: 100% 6px;
+  background-size: 100% 10px;
 }
 
 .thinking__level::after {
@@ -87,7 +85,7 @@
   bottom: 0;
   left: 50%;
   width: 1.5px;
-  height: 10px;
+  height: 18px;
   background: var(--lead);
   content: '';
   transform: translateX(-50%);
@@ -98,7 +96,7 @@
   color: var(--lead);
   font: var(--text-label);
   white-space: nowrap;
-  opacity: 0;
+  opacity: 0.45;
   transition:
     opacity var(--quick) var(--ease),
     color var(--quick) var(--ease);
@@ -107,10 +105,6 @@
 .thinking__level[data-near] .thinking__name {
   color: var(--ink);
   opacity: 1;
-}
-
-.thinking__tuner[data-tuning] .thinking__name {
-  opacity: 0.5;
 }
 
 .thinking__tuner[data-tuning] .thinking__level[data-near] .thinking__name {
@@ -136,7 +130,7 @@
   bottom: 0;
   left: 50%;
   width: 2px;
-  height: 15px;
+  height: 30px;
   border-radius: var(--corner-hair) var(--corner-hair) 0 0;
   background: var(--green);
   transform: translateX(-50%);
@@ -148,24 +142,15 @@
   background: var(--sprout-pale);
 }
 
-/* The open chat's pill and the tuner side by side. On the board's sheet the row lets presses
-   through to what lies under it but its controls, so this line does too. */
-.chat__switch-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.board .chat__head-row .chat__switch-line {
-  pointer-events: none;
-}
-
-.chat__switch-line > * {
-  pointer-events: auto;
-}
-
-/* Beside the tuner, the pill gives way: its name shortens first. */
-.chat__switch-line .chat__switch {
-  flex-shrink: 1;
+/* The needle's head, a small round pointer over the gauge. */
+.thinking__needle::before {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--round);
+  background: inherit;
+  content: '';
+  transform: translateX(-50%);
 }

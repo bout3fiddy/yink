@@ -1,8 +1,7 @@
-// How hard the agent in the open chat thinks, changed while it works: a small tuner beside its
-// name, the shape of the name's pill. Under a fixed needle runs a gauge of ticks with the levels
-// on it; dragged right it tunes up and left down, the levels either side sliding in, a click at
-// each one passed, and let go it settles on the nearest, which is taken up from the agent's next
-// message. The arrow keys step it.
+// How hard an agent thinks, changed while it works: a tuner on the sheet its held name brings
+// up, over End. Under a fixed needle runs a gauge of ticks with the levels on it; dragged right
+// it tunes up and left down, a click at each level passed, and let go it settles on the
+// nearest, which is taken up from the agent's next message. The arrow keys step it.
 
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
@@ -20,7 +19,7 @@ type DialProps = {
 }
 
 // The width of one level on the gauge: a drag this far moves the needle one level along.
-export const station_px = 76
+export const station_px = 92
 
 // How far a press moves before it is a drag: less is a tap, which changes nothing.
 const slide_px = 6

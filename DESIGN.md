@@ -308,13 +308,14 @@ agent with both choices.
 
 ### Thinking tuner (`thinking_dial.tsx`)
 
-Beside the open chat's agent, a tuner the shape of its pill, on blotter: a gauge of ticks
-with the level's name over its tick, under a fixed green needle that stands on the gauge.
-Drag right to tune up, left to tune down; the gauge follows the finger, the neighbouring
-levels come into sight, and a soft click sounds at each one passed. Let go, it settles on
-the nearest with `--ease-detent`. A tap changes nothing. No box and no words beyond the
-level's name; Persistent is the last stop, an ∞ mark. A level chosen takes effect from the
-next message; until then the needle is pale.
+On the sheet an agent's held name brings up, over End: a tuner the width of the sheet, a
+pill on blotter like a radio's dial window. A gauge of fine ticks with each level's name
+over its own tall tick runs under a fixed green needle with a round head. Drag right to
+tune up, left to tune down; the gauge follows the finger and a soft click sounds at each
+level passed. Let go, it settles on the nearest with `--ease-detent`. A tap changes
+nothing. The level at the needle is ink, the rest lead and faint; Persistent is the last
+stop, an ∞ mark. A level chosen takes effect from the next message; until then the needle
+is pale. Nothing of it stands in the chat's head row.
 
 ### Table in an answer (`chat_message.tsx`)
 

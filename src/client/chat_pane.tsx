@@ -289,18 +289,16 @@ function ChatHead(props: ViewProps) {
     ) : people && (people.open || room === null) ? (
       <PeopleSwitch news={news} open={chats.open} toggle={chats.toggle} />
     ) : room === null ? null : (
-      <SwitchLine dial={room_thinking(props, room.here)}>
-        <ChatSwitch
-          room={room}
-          rooms={rooms}
-          named={named}
-          connected={connected(room)}
-          working={working}
-          open={chats.open}
-          toggle={chats.toggle}
-          end={end}
-        />
-      </SwitchLine>
+      <ChatSwitch
+        room={room}
+        rooms={rooms}
+        named={named}
+        connected={connected(room)}
+        working={working}
+        open={chats.open}
+        toggle={chats.toggle}
+        end={end}
+      />
     )
   const sheet = (close: () => void) =>
     (room !== null || people) && <HeadSheet {...props} close={close} />
@@ -317,6 +315,7 @@ function ChatHead(props: ViewProps) {
           starting={chat.starting}
           actions={props.actions}
           chats={sheet}
+          tuner={(name) => agent_tuner(props, name)}
         >
           {who}
         </AgentsCrew>
@@ -327,22 +326,11 @@ function ChatHead(props: ViewProps) {
   )
 }
 
-// The open chat's pill and, beside it when it can be changed, how hard its agent thinks.
-function SwitchLine({ dial, children }: { dial: ReactNode; children: ReactNode }) {
-  if (dial === null) return children
-
-  return (
-    <div className="chat__switch-line">
-      {children}
-      {dial}
-    </div>
-  )
-}
-
-// How hard the agent in the open chat thinks, where the person may change it while it works.
-function room_thinking(props: ViewProps, here: string | null): ReactNode {
+// How hard an agent thinks, where the person may change it while it works: on the sheet its
+// held name brings up, over End.
+function agent_tuner(props: ViewProps, name: string): ReactNode {
   const { chat, actions } = props
-  const member = chat.members.find((one) => one.label === here)
+  const member = [...chat.members].reverse().find((one) => one.label === name)
   const thinking = member && chat.thinking[member.id]
 
   if (!actions || !member || !thinking) return null
