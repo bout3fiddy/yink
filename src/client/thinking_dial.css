@@ -3,19 +3,18 @@
    that stands on the gauge; dragged, the gauge follows the finger exactly and the levels either
    side come into sight; let go, it settles onto the nearest level. */
 
+/* The tuner keeps its width: short of room, the agent's name beside it gives way instead. */
 .thinking {
   display: flex;
-  flex: 0 3 auto;
+  flex: none;
   align-items: center;
-  min-width: 0;
 }
 
 .thinking__tuner {
   position: relative;
-  flex: 0 1 auto;
+  flex: none;
   overflow: hidden;
-  width: 128px;
-  min-width: 88px;
+  width: 88px;
   height: 40px;
   border-radius: var(--round);
   background: var(--blotter);
@@ -33,7 +32,7 @@
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  width: 28px;
+  width: 12px;
   background: linear-gradient(90deg, var(--blotter), transparent);
   content: '';
   pointer-events: none;
@@ -164,4 +163,9 @@
 
 .chat__switch-line > * {
   pointer-events: auto;
+}
+
+/* Beside the tuner, the pill gives way: its name shortens first. */
+.chat__switch-line .chat__switch {
+  flex-shrink: 1;
 }
