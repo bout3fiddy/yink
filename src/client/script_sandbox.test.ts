@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { script_api } from '../shared/board_script'
-import { harness, sandbox_document } from './script_sandbox'
+import { harness, Sandbox, sandbox_document, type SandboxEvent } from './script_sandbox'
 
 test('no script text can close its element or leave the worker', () => {
   const hostile = 'board.label("shape:a", "</script><img src=x onerror=alert(1)>")\n// </SCRIPT>'
@@ -61,4 +61,51 @@ test('the worker offers what agents are told, and nothing they are not', () => {
     { kind: 'pose', poses: [{ id: 'shape:a', x: 1 }] },
     { kind: 'grab', ids: ['shape:a'] },
   ])
+})
+
+test('only the live frame may flush the last 64 events, with one latest scene', () => {
+  const prior = ['document', 'window'].map((key) => ({
+    key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
+  }))
+  const window = new EventTarget()
+  const sent: SandboxEvent[] = []
+  const contentWindow = { postMessage: (event: SandboxEvent) => sent.push(event) }
+  const frame = {
+    contentWindow, style: {}, isConnected: true, setAttribute() {},
+    remove() { this.isConnected = false },
+  }
+  const document = { body: { append() {} }, createElement: () => frame }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: window })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: document })
+  const ready = (source: unknown) => {
+    const data = { kind: 'ready' }
+    window.dispatchEvent(Object.assign(new Event('message'), { data, source }))
+  }
+  const tap = (detail: number): SandboxEvent => ({ kind: 'event', name: 'tap', detail })
+  const scene = (detail: number): SandboxEvent => ({ kind: 'event', name: 'scene', detail })
+  try {
+    const sandbox = new Sandbox('', () => {})
+    for (let i = 0; i < 80; i++) sandbox.tell(tap(i))
+    sandbox.tell(scene(0))
+    sandbox.tell(tap(80))
+    sandbox.tell(scene(1))
+    ready({})
+    expect(sent).toHaveLength(0)
+    ready(contentWindow)
+    ready(contentWindow)
+    expect(sent).toHaveLength(64)
+    expect(sent[0]).toEqual(tap(18))
+    expect(sent.slice(-2)).toEqual([scene(1), tap(80)])
+    sandbox.tell(tap(81))
+    sandbox.stop()
+    sandbox.tell(tap(82))
+    ready(contentWindow)
+    expect(sent.at(-1)).toEqual(tap(81))
+    expect(frame.isConnected).toBe(false)
+  } finally {
+    for (const { key, descriptor } of prior) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
 })

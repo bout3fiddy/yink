@@ -48,7 +48,7 @@ const hit_margin_px = 10
 
 export class NativeViewChoice {
   private readonly chosen = atom<ViewState>('native view chosen', {})
-  private readonly rest_only = atom('native view rest only', false)
+  private readonly mode = atom<'chosen' | 'rest'>('native view mode', 'chosen')
   private readonly effects = new WeakMap<Editor, Computed<ViewInEffect | null>>()
 
   // The view in effect on this editor, or null for a board whose drawing has no views.
@@ -61,7 +61,7 @@ export class NativeViewChoice {
 
         if (controls === null) return null
 
-        return view_in_effect(controls, this.chosen.get(), this.rest_only.get())
+        return view_in_effect(controls, this.chosen.get(), this.mode.get() === 'rest')
       })
       this.effects.set(editor, effect)
     }
@@ -100,13 +100,13 @@ export class NativeViewChoice {
   // before it first waits (tldraw's export), so only that choice sees the rest view; the canvas
   // is drawn again only after this returns, with the device's own view back in effect.
   at_rest<T>(render: () => T): T {
-    assert(!this.rest_only.get(), 'renders at rest do not nest')
-    this.rest_only.set(true)
+    assert(this.mode.get() === 'chosen', 'renders at rest do not nest')
+    this.mode.set('rest')
 
     try {
       return render()
     } finally {
-      this.rest_only.set(false)
+      this.mode.set('chosen')
     }
   }
 }
@@ -179,16 +179,16 @@ function use_taps(editor: Editor, choice: NativeViewChoice): void {
 
     // The contact that may yet be a tap here, by its serial: never a pointer id, which the
     // browser reuses for the next contact.
-    let candidate: number | null = null
+    let armed: 'idle' | { serial: number } = 'idle'
 
     return contacts_listen({
       began: (contact) => {
-        candidate = tap_possible(editor, choice, contact) ? contact.serial : null
+        armed = tap_possible(editor, choice, contact) ? { serial: contact.serial } : 'idle'
       },
       ended: (ending) => {
-        if (ending.contact.serial !== candidate) return
+        if (armed === 'idle' || ending.contact.serial !== armed.serial) return
 
-        candidate = null
+        armed = 'idle'
 
         if (!ending.tap) return
 

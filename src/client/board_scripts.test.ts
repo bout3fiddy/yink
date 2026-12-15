@@ -2,7 +2,8 @@
 // Method: step what stands through a start, new words, a stop, and a start again mid-way.
 
 import { expect, test } from 'bun:test'
-import { standing_next, type Standing } from './board_scripts'
+import { revision_change } from './sketch_run'
+import { activation, standing_next, type Standing } from './board_scripts'
 
 const stand = (said: string, phase: Standing['phase']) => new Map([['a', { said, phase }]])
 const none = new Map<string, Standing>()
@@ -22,4 +23,19 @@ test('a standing stop comes, keeps its words as it goes, and can come again', ()
   expect(standing_next(going, new Map()).get('a')).toBe(going.get('a'))
   expect(standing_next(going, new Map([['a', 'Stop']]))).toEqual(stand('Stop', 'coming'))
   expect(standing_next(none, new Map())).toEqual(none)
+})
+
+test('a failed source awaits an explicit retry and permission follows its hash', () => {
+  const prior = { failed: 'broken', hash: 'first' }
+  expect(activation(prior, 'first', ['first'])).toBe(prior)
+  expect(activation(undefined, 'first', ['first'])).toBe('start')
+  expect(activation(prior, 'other', ['first'])).toBe('idle')
+  expect(activation(prior, 'other', ['other'])).toBe('start')
+})
+
+test('only a read-only sketch can adopt changed inputs mid-run', () => {
+  expect(revision_change('one', 'one', 0)).toBe('same')
+  expect(revision_change('one', 'one', 2)).toBe('same')
+  expect(revision_change('one', 'two', 0)).toBe('refresh')
+  expect(revision_change('one', 'two', 1)).toBe('stale')
 })

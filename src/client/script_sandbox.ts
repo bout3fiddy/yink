@@ -108,14 +108,16 @@ export type SandboxEvent =
   | { readonly kind: 'event'; readonly name: 'tap' | 'scene' | 'drag'; readonly detail: unknown }
   | { readonly kind: 'answer'; readonly call: number; readonly result: unknown }
 
-// One running script. `heard` is given each request it makes that the page understands.
+const waiting_max = 64
+type Inbox =
+  | { phase: 'loading'; queue: SandboxEvent[] }
+  | { phase: 'ready' | 'closed' }
+
+// One running script. 'heard' is given each request the page understands.
 export class Sandbox {
   private readonly frame: HTMLIFrameElement
   private readonly listen: (event: MessageEvent) => void
-  private stopped = false
-
-  // What the page said before the script was up, told once it is.
-  private waiting: SandboxEvent[] | null = []
+  private inbox: Inbox = { phase: 'loading', queue: [] }
 
   constructor(source: string, heard: (request: ScriptRequest) => void, sketch = false) {
     assert(typeof heard === 'function', 'someone hears the script')
@@ -126,7 +128,7 @@ export class Sandbox {
     this.frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden'
     this.frame.srcdoc = sandbox_document(source, sketch)
     this.listen = (event) => {
-      if (this.stopped || event.source !== this.frame.contentWindow) return
+      if (this.inbox.phase === 'closed' || event.source !== this.frame.contentWindow) return
 
       if ((event.data as { kind?: unknown } | null)?.kind === 'ready') return this.ready()
 
@@ -141,16 +143,20 @@ export class Sandbox {
   tell(event: SandboxEvent): void {
     assert(event.kind === 'event' || event.kind === 'answer', 'the page says two things')
 
-    if (this.stopped) return
+    if (this.inbox.phase === 'closed') return
 
-    if (this.waiting !== null) {
+    if (this.inbox.phase === 'loading') {
+      const { queue } = this.inbox
       // Only the newest scene is worth keeping while the script starts. It keeps the place
       // of the one it replaces: a tap told after a scene is still heard after it.
       const scene = (held: SandboxEvent) => held.kind === 'event' && held.name === 'scene'
-      const at = scene(event) ? this.waiting.findIndex(scene) : -1
+      const at = scene(event) ? queue.findIndex(scene) : -1
 
-      if (at < 0) this.waiting.push(event)
-      else this.waiting[at] = event
+      if (at >= 0) queue[at] = event
+      else {
+        if (queue.length === waiting_max) queue.shift()
+        queue.push(event)
+      }
 
       return
     }
@@ -160,15 +166,17 @@ export class Sandbox {
   }
 
   private ready(): void {
-    const held = this.waiting ?? []
-    this.waiting = null
-    assert(held.length <= 64 || held.length > 0, 'what waited is told once')
+    if (this.inbox.phase !== 'loading') return
+    const { queue } = this.inbox
+    this.inbox = { phase: 'ready' }
+    assert(queue.length <= waiting_max, 'waiting for a worker takes bounded space')
 
-    for (const event of held.slice(-64)) this.tell(event)
+    for (const event of queue) this.tell(event)
   }
 
   stop(): void {
-    this.stopped = true
+    if (this.inbox.phase === 'closed') return
+    this.inbox = { phase: 'closed' }
     window.removeEventListener('message', this.listen)
     this.frame.remove()
     assert(!this.frame.isConnected, 'a stopped script has no frame')

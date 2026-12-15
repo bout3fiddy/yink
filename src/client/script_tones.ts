@@ -50,10 +50,12 @@ export function session_say(sounding: boolean, session = session_now()): void {
   if (!sounding && session.type === 'playback') session.type = 'auto'
 }
 
+type Output =
+  | { phase: 'silent' }
+  | { phase: 'ready' | 'waking'; audio: Audio; out: AudioNode }
+
 export class Tones {
-  private audio: Audio | null = null
-  private out: AudioNode | null = null
-  private waking = false
+  private output: Output = { phase: 'silent' }
   private readonly voices = new Map<string, Set<Voice>>()
 
   constructor(
@@ -63,39 +65,38 @@ export class Tones {
 
   // Called from a press, which is what lets a page be heard.
   wake(): void {
-    if (this.audio === null) {
-      this.audio = this.make()
+    if (this.output.phase === 'silent') {
+      const audio = this.make()
+      if (!audio) return
 
-      if (this.audio === null) return
-
-      const limiter = this.audio.createDynamicsCompressor()
-      const level = this.audio.createGain()
-      level.gain.value = level_all
-      level.connect(limiter).connect(this.audio.destination)
-      this.out = level
+      const limiter = audio.createDynamicsCompressor()
+      const out = audio.createGain()
+      out.gain.value = level_all
+      out.connect(limiter).connect(audio.destination)
+      this.output = { phase: 'ready', audio, out }
     }
 
-    if (this.audio.state !== 'suspended' || this.waking) return
+    const output = this.output
+    if (output.audio.state !== 'suspended' || output.phase === 'waking') return
 
     const woken = () => {
-      this.waking = false
+      output.phase = 'ready'
     }
-    this.waking = true
-    this.audio.resume().then(woken, woken)
+    output.phase = 'waking'
+    void output.audio.resume().then(woken, woken)
   }
 
   // Sounds a tone for its owner, or does not: false when this page cannot be heard yet or
   // the owner already holds all the tones it may. A fade, in seconds, lets the tone die away
   // like a struck bell instead of ending at once.
   play(owner: string, tone: Tone, fade?: number): boolean {
-    const audio = this.audio
     const held = this.voices.get(owner) ?? new Set<Voice>()
     assert(tone.for > 0 && tone.gain >= 0 && tone.gain <= 1, 'a tone is checked before it sounds')
     assert(fade === undefined || fade > 0, 'a fade takes time')
 
-    if (audio === null || this.out === null) return false
-
-    if (audio.state !== 'running' && !this.waking) return false
+    if (this.output.phase === 'silent') return false
+    const { audio, out, phase } = this.output
+    if (audio.state !== 'running' && phase !== 'waking') return false
 
     if (held.size >= script_tones_max) return false
 
@@ -113,7 +114,7 @@ export class Tones {
     level.gain.linearRampToValueAtTime(tone.gain, begin + edge)
     level.gain.setValueAtTime(tone.gain, end - tail)
     level.gain.linearRampToValueAtTime(0, end)
-    oscillator.connect(level).connect(this.out)
+    oscillator.connect(level).connect(out)
     oscillator.onended = () => this.ended(owner, voice)
     oscillator.start(begin)
     oscillator.stop(end)
