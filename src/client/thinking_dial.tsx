@@ -5,7 +5,7 @@
 // is a switch of its own beside the window, since while it is on the level is fixed.
 
 import { useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { assert } from '../shared/assert'
 import type { Effort, ThinkingShown } from '../shared/agent_models'
 import { Button } from './button'
@@ -46,7 +46,7 @@ export function ThinkingDial({ name, thinking, think }: DialProps) {
   return (
     <div className="thinking">
       <Button
-        kind="pill-quiet"
+        kind="quiet"
         className="thinking__window"
         aria-label={`Thinking: ${word}${pending ? ', from your next message' : ''}`}
         aria-expanded={open}
@@ -127,7 +127,12 @@ function Stations({ stations, shown, choose, stations_ref }: StationsProps) {
   return (
     <div ref={stations_ref} className="thinking__stations">
       {group(stations).map((run) => (
-        <div key={run.join()} className="thinking__run" data-more={more.includes(run[0]!)}>
+        <div
+          key={run.join()}
+          className="thinking__run"
+          data-more={more.includes(run[0]!)}
+          style={{ '--stations': run.length } as CSSProperties}
+        >
           <div className="thinking__run-levels">
             {run.map((level) => (
               <Button
