@@ -8,15 +8,17 @@ import { assert } from '../shared/assert'
 export function signal_within(ms: number, gone: AbortSignal): AbortSignal {
   assert(Number.isFinite(ms) && ms > 0, 'a request is given some time')
   const controller = new AbortController()
-  const end = () => controller.abort()
-
   if (gone.aborted) {
-    end()
+    controller.abort()
     return controller.signal
   }
 
-  // The timer ends it in any case, and with it the listening: nothing gathers on `gone`.
-  setTimeout(end, ms)
+  // Whichever ends first releases the other immediately.
+  const end = () => {
+    clearTimeout(deadline)
+    controller.abort()
+  }
+  const deadline = setTimeout(end, ms)
   gone.addEventListener('abort', end, { signal: controller.signal })
   return controller.signal
 }

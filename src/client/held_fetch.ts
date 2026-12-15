@@ -98,7 +98,14 @@ export class HeldReads {
     this.pending.set(run, session)
     init.signal?.addEventListener('abort', stop, { once: true })
     try {
-      return await send(path, { ...init, signal: run.signal })
+      const response = await send(path, { ...init, signal: run.signal })
+      // A paired line can resolve after cancellation, even after a return
+      // to the very same board. Only this visit owns the response.
+      if (run.signal.aborted) {
+        void response.body?.cancel().catch(() => undefined)
+        throw given_up()
+      }
+      return response
     } finally {
       this.pending.delete(run)
       init.signal?.removeEventListener('abort', stop)
@@ -106,18 +113,28 @@ export class HeldReads {
   }
 }
 
+type Connection =
+  | { phase: 'idle' }
+  | { phase: 'opening'; ready: Promise<HeldWire | null> }
+  | { phase: 'shared'; socket: HeldWire; opened_ms: number }
+  | { phase: 'cooldown'; until_ms: number }
+
+type Watch =
+  | { phase: 'quiet' }
+  | { phase: 'watching' | 'probing'; timer: ReturnType<typeof setTimeout> }
+
 export class HeldSocket {
   private plain_held = 0
   private readonly next_poll = new Map<string, number>()
-  private socket: HeldWire | null = null
-  private opening: Promise<HeldWire | null> | null = null
-  private opened_ms = 0
-  private plain_until_ms = 0
+  private connection: Connection = { phase: 'idle' }
   private plain_ms = held_plain_ms
   private asked_count = 0
   private readonly asked = new Map<number, Asked>()
-  private silence: ReturnType<typeof setTimeout> | null = null
-  private checking_return = false
+  private monitor: Watch = { phase: 'quiet' }
+
+  private get socket() {
+    return this.connection.phase === 'shared' ? this.connection.socket : null
+  }
 
   constructor(
     private readonly deps: HeldDeps,
@@ -213,15 +230,12 @@ export class HeldSocket {
     // Closing, and not yet closed: what it held is asked again on the next.
     if (socket !== null) this.drop(socket)
 
-    if (this.opening !== null) return this.opening
-
-    if (this.deps.now_ms() < this.plain_until_ms) return Promise.resolve(null)
-
-    const opening = this.open().finally(() => {
-      if (this.opening === opening) this.opening = null
-    })
-    this.opening = opening
-    return opening
+    const current = this.connection
+    if (current.phase === 'opening') return current.ready
+    if (current.phase === 'cooldown' && this.deps.now_ms() < current.until_ms) {
+      return Promise.resolve(null)
+    }
+    return this.open()
   }
 
   private open(): Promise<HeldWire | null> {
@@ -234,7 +248,7 @@ export class HeldSocket {
       return Promise.resolve(null)
     }
 
-    return new Promise((done) => {
+    const ready = new Promise<HeldWire | null>((done) => {
       const failed = () => {
         clearTimeout(timer)
         socket.onopen = socket.onclose = socket.onerror = null
@@ -247,16 +261,17 @@ export class HeldSocket {
       socket.onopen = () => {
         clearTimeout(timer)
         assert(this.socket === null, 'one held connection at a time')
-        this.socket = socket
-        this.opened_ms = this.deps.now_ms()
+        this.connection = { phase: 'shared', socket, opened_ms: this.deps.now_ms() }
         socket.onerror = null
         socket.onclose = (event) => {
-          this.closed(socket, this.checking_return && event.code === abnormal_close)
+          this.closed(socket, this.monitor.phase === 'probing' && event.code === abnormal_close)
         }
         socket.onmessage = (event) => this.heard(socket, event.data)
         done(socket)
       }
     })
+    this.connection = { phase: 'opening', ready }
+    return ready
   }
 
   private heard(socket: HeldWire, data: unknown): void {
@@ -288,12 +303,13 @@ export class HeldSocket {
   private closed(socket: HeldWire, lost_on_return: boolean): void {
     socket.onopen = socket.onclose = socket.onerror = socket.onmessage = null
 
-    if (this.socket === socket) {
-      this.socket = null
+    const current = this.connection
+    if (current.phase === 'shared' && current.socket === socket) {
+      this.connection = { phase: 'idle' }
       this.watch(true)
       // A quick refusal backs off. A connection lost while the page slept gets one fresh
       // attempt, or Follow can take an HTTP slot for a full wait ahead of the waking chat.
-      if (this.deps.now_ms() - this.opened_ms >= lasted_ms_min) this.plain_ms = held_plain_ms
+      if (this.deps.now_ms() - current.opened_ms >= lasted_ms_min) this.plain_ms = held_plain_ms
       else if (!lost_on_return) this.plainly()
     }
 
@@ -308,7 +324,7 @@ export class HeldSocket {
   }
 
   private plainly(): void {
-    this.plain_until_ms = this.deps.now_ms() + this.plain_ms
+    this.connection = { phase: 'cooldown', until_ms: this.deps.now_ms() + this.plain_ms }
     this.plain_ms = Math.min(plain_ms_max, this.plain_ms * 2)
   }
 
@@ -327,30 +343,29 @@ export class HeldSocket {
   private watch(heard: boolean): void {
     // Chat and Follow cancel their old reads on return. Even with no questions
     // left, the ping still needs an answer by its original deadline.
-    if (this.checking_return && !heard) return
-    this.checking_return = false
+    const monitor = this.monitor
+    if (monitor.phase === 'probing' && !heard) return
     const socket = this.socket
     const waiting = socket !== null && [...this.asked.values()].some((one) => one.on === socket)
 
-    if (this.silence !== null && (heard || !waiting)) {
-      clearTimeout(this.silence)
-      this.silence = null
+    if (monitor.phase !== 'quiet') {
+      if (!heard && waiting) return
+      clearTimeout(monitor.timer)
+      this.monitor = { phase: 'quiet' }
     }
 
-    if (!waiting || this.silence !== null) return
-
-    this.silence = setTimeout(() => this.drop(socket), held_silent_ms_max)
+    if (!waiting) return
+    const timer = setTimeout(() => this.drop(socket), held_silent_ms_max)
+    this.monitor = { phase: 'watching', timer }
   }
 
-  // Back in sight: a connection held while the page was away may be dead, and is asked.
   private look(): void {
     const socket = this.socket
+    if (!socket || socket.readyState !== open_state || this.monitor.phase === 'probing') return
 
-    if (socket === null || socket.readyState !== open_state || this.checking_return) return
-
-    this.checking_return = true
-    if (this.silence !== null) clearTimeout(this.silence)
-    this.silence = setTimeout(() => this.drop(socket, true), held_alive_ms)
+    if (this.monitor.phase === 'watching') clearTimeout(this.monitor.timer)
+    const timer = setTimeout(() => this.drop(socket, true), held_alive_ms)
+    this.monitor = { phase: 'probing', timer }
     this.say(socket, { ping: true })
   }
 }

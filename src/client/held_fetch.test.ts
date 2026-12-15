@@ -419,3 +419,16 @@ for (const { path, url, across_boards } of routes) {
     })
   }
 }
+
+test('a late reply cannot enter the same board reopened by the tab', async () => {
+  const reads = new HeldReads()
+  const late = Promise.withResolvers<Response>()
+  reads.turn('default')
+  const old = reads.read(chat, {}, () => late.promise)
+  reads.turn('next')
+  reads.turn('default')
+  const current = reads.read(chat, {}, async () => Response.json('new visit'))
+  late.resolve(Response.json('old visit'))
+  await expect(old).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await (await current).json()).toBe('new visit')
+})
