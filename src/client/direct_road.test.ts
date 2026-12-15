@@ -151,6 +151,59 @@ test('a network in the way fails the request, and the handshake server is not as
   expect(noted.at(-1)).toEqual({ at: 'blocked', why: 'no_way_between' })
 })
 
+// A picture asked of the worker just as the first retry started waited for the
+// entire meeting. Hold it forever and check every caller at the next turn.
+for (const trigger of ['timer', 'online']) {
+  test('a blocked network stays refused during a pending ' + trigger + ' check', async () => {
+    const { road, state, waits, handshake } = road_fixture(blocked)
+    expect(await failed(road.fetch('/api/a'))).toBeInstanceOf(TypeError)
+    state.next = 'never'
+    if (trigger === 'timer') waits[0]!.end()
+    else road.look()
+    await tick()
+    expect(state.meetings).toBe(2)
+
+    const done: string[] = []
+    const calls = [
+      road.fetch('/api/picture'),
+      road.fetch(new URL(origin + '/api/recording')),
+      road.fetch(new Request(origin + '/api/video', { method: 'POST', body: 'video' })),
+      road.fetch('/api/page-shots', { method: 'PUT', body: new Blob(['image']) }),
+    ]
+    for (const call of calls) {
+      void failed(call).then((error) => done.push(error instanceof Error ? error.name : 'none'))
+    }
+    const sync = origin + '/sync'
+    let live = ''
+    void road.socket(sync).then((href) => { live = href })
+    await tick()
+    expect(done).toEqual(calls.map(() => 'TypeError'))
+    expect(live).toBe(sync)
+    expect(road.now).toEqual({ at: 'blocked', why: 'no_way_between' })
+    const closes: number[] = []
+    const socket = road.live(sync)!
+    socket.onclose = (event) => closes.push((event as CloseEvent).code)
+    await tick()
+    expect(closes).toEqual([1006])
+    expect(handshake).toEqual([])
+    expect(state.meetings).toBe(2)
+  })
+}
+
+test('recovery cannot reroute a refused write even if it opens in the same turn', async () => {
+  const { road, state, handshake, lines } = road_fixture(blocked)
+  await failed(road.fetch('/api/a'))
+  state.next = 'line'
+  road.look()
+  const send = failed(road.fetch('/api/b', { method: 'POST', body: 'x' }))
+  expect(await send).toBeInstanceOf(TypeError)
+  await tick()
+  expect(road.open).toBe(true)
+  expect(lines[0]!.seen).toEqual([])
+  expect(handshake).toEqual([])
+  expect(await text(road.fetch('/api/after'))).toBe('/api/after')
+})
+
 test('a blocked line is tried again after waits that grow, and opens when it can', async () => {
   const { road, waits, state, noted } = road_fixture(blocked)
   await failed(road.fetch('/api/a'))

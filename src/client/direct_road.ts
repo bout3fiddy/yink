@@ -5,9 +5,9 @@
 //
 // A line is met for when the page first needs one, and again whenever it is lost: when the page
 // comes back into sight, when the network returns, and after a wait that grows while nothing
-// answers. A request made while a meeting is under way waits for it. When the two cannot find
-// each other the request fails, and the page says why (`blocked`): it is never sent by the
-// handshake server instead.
+// answers. The first requests wait together. A background check of a blocked network leaves it
+// blocked until there is an answer. When the two cannot find each other the request fails,
+// and the page says why (`blocked`). Nothing is sent by the handshake server in its place.
 
 import { assert } from '../shared/assert'
 import type { Why } from '../shared/direct_why'
@@ -46,10 +46,14 @@ export type DirectState =
   | { readonly at: 'idle' | 'meeting' | 'open' | 'unmet' | 'off' }
   | { readonly at: 'blocked'; readonly why: Why }
 
+// The decision travels with the request. Looking at the current state after
+// awaiting it can turn a refusal into a write to the wrong destination.
+type Route = PageLine | 'blocked' | 'handshake'
+
 export class DirectRoad {
   private line: PageLine | null = null
   private close: (() => void) | null = null
-  private meeting: Promise<PageLine | null> | null = null
+  private meeting: Promise<Route> | null = null
   private state: DirectState = { at: 'idle' }
   private failures = 0
   private opened_ms = 0
@@ -77,16 +81,18 @@ export class DirectRoad {
     this.deps.noted?.(state)
   }
 
-  // The line, met for if there is none. Null when the two cannot find each other now.
-  ready(): Promise<PageLine | null> {
-    if (this.open) return Promise.resolve(this.line)
+  ready(): Promise<Route> {
+    if (this.open) return Promise.resolve(this.line!)
+    if (this.state.at === 'blocked' && (this.meeting || this.again)) {
+      return Promise.resolve('blocked')
+    }
     if (this.meeting !== null) return this.meeting
-    if (this.state.at === 'off') return Promise.resolve(null)
+    if (this.state.at === 'off') return Promise.resolve('handshake')
     // After a meeting that failed the next is had after a wait, not by every request. After
     // a line that hardly lasted, what is asked meanwhile waits for the next: there was a way
     // a moment ago, and nothing of the board goes round it.
     if (this.again !== null) {
-      if (this.state.at !== 'idle') return Promise.resolve(null)
+      if (this.state.at !== 'idle') return Promise.resolve('handshake')
       return this.again.then(() => this.ready())
     }
 
@@ -97,8 +103,8 @@ export class DirectRoad {
     return meeting
   }
 
-  private async met(): Promise<PageLine | null> {
-    this.note({ at: 'meeting' })
+  private async met(): Promise<Route> {
+    if (this.state.at !== 'blocked') this.note({ at: 'meeting' })
     let line: PageLine | null = null
     const met = await this.deps
       .meet(() => this.lost(line))
@@ -106,14 +112,14 @@ export class DirectRoad {
 
     if ('unmet' in met && met.unmet === 'off') {
       this.note({ at: 'off' })
-      return null
+      return 'handshake'
     }
 
     if (!('line' in met)) {
       this.failures += 1
       this.note('why' in met ? { at: 'blocked', why: met.why } : { at: 'unmet' })
       this.retry()
-      return null
+      return 'why' in met ? 'blocked' : 'handshake'
     }
 
     line = met.line
@@ -210,10 +216,10 @@ export class DirectRoad {
 
     // No meeting was had: the handshake server answers, with the board's own refusal if it has one.
     // Two that met and could not find each other are a network in the way: nothing goes round it.
-    if (line === null && this.state.at !== 'blocked') {
+    if (line === 'handshake') {
       return asked === null ? this.deps.fetch(input, init) : this.deps.fetch(asked)
     }
-    if (line === null) throw new TypeError('This network does not reach your computer.')
+    if (line === 'blocked') throw new TypeError('This network does not reach your computer.')
 
     // A blob is handed to the line as it is: made part of a request, it would be read whole
     // into memory before any of it was sent.
@@ -228,7 +234,7 @@ export class DirectRoad {
       const reads = request.method === 'GET' || request.method === 'HEAD'
       if (!reads || request.signal.aborted || !line.ended) throw error
       const anew = await this.ready()
-      if (anew === null) throw error
+      if (typeof anew === 'string') throw error
       return anew.fetch(request)
     }
   }
@@ -239,7 +245,7 @@ export class DirectRoad {
   async socket(href: string): Promise<string> {
     this.wanted = true
     const line = await this.ready()
-    this.live_waits = line === null
+    this.live_waits = typeof line === 'string' && !this.open
     return href
   }
 

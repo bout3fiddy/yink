@@ -213,7 +213,9 @@ export function road_send(
   const done = road.ready().then(async (line): Promise<Sent> => {
     // No meeting was had (an older computer, carried by the handshake server): sent as the browser
     // sends one, which says how far it has gone. A network in the way fails it, below.
-    if (line === null && road.now.at !== 'blocked' && !gone.signal.aborted) {
+    if (gone.signal.aborted) throw new DOMException('The request was given up.', 'AbortError')
+    if (line === 'blocked') throw new TypeError('This network does not reach your computer.')
+    if (line === 'handshake') {
       const sent = sent_plainly(path, headers, body, progress)
       plainly = sent
       return sent.done

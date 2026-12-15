@@ -1,15 +1,16 @@
 ----------------------------- MODULE Roads -----------------------------
 EXTENDS Naturals
-\* A board request waits for a meeting. Only a read may retry after the line dies.
+\* A board request waits for its first meeting. A background check of a blocked
+\* network leaves requests refused until it returns. Only reads retry on loss.
 \* The second gate at the handshake server knows whether a Mac is direct.
 CONSTANTS RetryPost, BypassBlock, AcceptData, RetryFallback
 VARIABLES line, direct, verb, phase, tries, path, carried
 vars == <<line,direct,verb,phase,tries,path,carried>>
 Init == /\ line = "idle" /\ direct \in BOOLEAN /\ verb \in {"read","write"}
         /\ phase = "waiting" /\ tries = 0 /\ path = "none" /\ carried = FALSE
-Meet == /\ line \in {"idle","blocked","unmet"} /\ line' = "meeting"
+Meet == /\ line \in {"idle","unmet"} /\ line' = "meeting"
         /\ UNCHANGED <<direct,verb,phase,tries,path,carried>>
-Result == /\ line = "meeting" /\ line' \in {"open","unmet","off","blocked"}
+Result == /\ line \in {"meeting","blocked"} /\ line' \in {"open","unmet","off","blocked"}
           /\ UNCHANGED <<direct,verb,phase,tries,path,carried>>
 Route ==
     /\ phase = "waiting" /\ line \in {"open","unmet","off","blocked"}
