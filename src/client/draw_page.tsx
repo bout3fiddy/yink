@@ -208,10 +208,15 @@ function use_talk_take(
 ): TalkTake {
   const take = useMemo(() => new TalkTake(session), [session])
   const trouble = useValue('talk trouble', () => take.trouble.get(), [take])
-  const newest = useValue('talk newest', () => take.held.get().at(-1)?.id ?? null, [take])
+  // The lasso's takes are left out: several are marked one after another, the canvas in sight.
+  const newest = useValue(
+    'talk newest',
+    () => take.held.get().filter((held) => held.mode === 'sketch').at(-1)?.id ?? null,
+    [take],
+  )
   useEffect(() => () => take.dispose(), [take])
 
-  // A stopped take is a draft in the chat: the chat opens on each, to be sent or thrown away.
+  // A stopped take is a draft in the chat: the chat opens on the pen's, to be sent or thrown away.
   useEffect(() => {
     if (newest !== null) chat_open_set(true)
   }, [newest, chat_open_set])

@@ -1,11 +1,11 @@
 // On a narrow screen, as a phone's held upright, the chat is a sheet from the bottom, the long
-// side, as it comes from the right of a wide screen (`styles.css`). It rests halfway, the canvas
-// in sight above it, or pulled up, the whole screen. Its grip along the top follows a finger up
-// or down. Let go, the sheet goes to the nearer rest, or the way it was flung; pulled far or fast
-// enough below halfway, the chat is put away, as a pull on the wide chat's edge does (`pull.ts`).
-// Pressed, the grip takes the sheet to its other rest. Resting halfway, the sheet also rises
-// after a finger drawn up anywhere on it, as a sheet on the phone itself does: the messages
-// scroll once it is up, and a finger drawn down scrolls them at once.
+// side, as it comes from the right of a wide screen (`styles.css`). It opens pulled up, the whole
+// screen, and rests there or halfway, the canvas in sight above it. Its grip along the top follows
+// a finger up or down. Let go, the sheet goes to the nearer rest, or the way it was flung; pulled
+// far or fast enough below halfway, the chat is put away, as a pull on the wide chat's edge does
+// (`pull.ts`). Pressed, the grip takes the sheet to its other rest. Resting halfway, the sheet
+// also rises after a finger drawn up anywhere on it, as a sheet on the phone itself does: the
+// messages scroll once it is up, and a finger drawn down scrolls them at once.
 
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { assert } from '../shared/assert'

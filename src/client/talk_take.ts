@@ -84,6 +84,7 @@ export type TalkHeld = {
   readonly id: string
   readonly length_ms: number
   readonly said: readonly Said[]
+  readonly mode: TalkMode
 }
 
 // The shapes made or changed on the take's page since its last phrase, from the press on, and
@@ -710,7 +711,7 @@ export class TalkTake implements TakeShown {
     assert(this.held.get().length < takes_held_max, 'a take starts only with room to hold it')
     run.ending = { length_ms, tail }
     this.finish(run)
-    this.held.set([...this.held.get(), { id: run.id, length_ms, said }])
+    this.held.set([...this.held.get(), { id: run.id, length_ms, said, mode: run.mode }])
   }
 
   // Tells the board the take has ended, after the last words have gone: a phrase whose final

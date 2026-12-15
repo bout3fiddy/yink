@@ -265,10 +265,13 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
             },
           ],
           [
-            'the chat rests halfway, the drawing above it keeping its middle',
+            'the chat opens over the whole screen, and halfway the drawing keeps its middle',
             async () => {
               const before = await middle(page)
               await chat_open(page)
+              await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
+              expect(await rested_top(page)).toBe(0)
+              await grip(page).click()
               const top = await rested_top(page)
               expect(Math.abs(top - upright.height * 0.46)).toBeLessThan(2)
               await expect(surface(page)).toBeVisible()
@@ -312,6 +315,8 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
             async () => {
               await chat_open(page)
               await grip(page).click()
+              await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
+              await grip(page).click()
               await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
               expect(await rested_top(page)).toBe(0)
               const head = await box(page.locator('.chat__head-row'))
@@ -329,6 +334,9 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
             'the grip pulled down far puts the chat away, and short of that it settles back',
             async () => {
               await chat_open(page)
+              await grip(page).click()
+              await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
+              await rested_top(page)
               const at = await box(grip(page))
               const x = at.x + at.width / 2
               const y = at.y + at.height / 2
@@ -518,7 +526,6 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
 
     try {
       await chat_open(page)
-      await grip(page).click()
       await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
       expect(await rested_top(page)).toBe(0)
       const answer = page.locator('.chat__answer').filter({ hasText: 'glide into place' })
@@ -557,7 +564,6 @@ test('a phone chat pulled up gives its head to the messages while they are read 
 
     try {
       await chat_open(page)
-      await grip(page).click()
       await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
       const head = page.locator('.chat__head')
       const thread = page.locator('.chat__scroll')
@@ -615,6 +621,8 @@ test('a finger drawn up anywhere on the halfway chat of a phone takes it up', as
 
     try {
       await chat_open(page)
+      await grip(page).click()
+      await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
       expect(Math.abs((await rested_top(page)) - half)).toBeLessThan(2)
       const answer = page.locator('.chat__answer').filter({ hasText: 'glide into place' })
       await expect(answer).toBeVisible()
@@ -684,7 +692,6 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
       expect(bound('ack', '--event', event.id, '--state', 'received').code).toBe('acknowledged')
       expect(bound('ack', '--event', event.id, '--state', 'working').code).toBe('acknowledged')
 
-      await grip(page).click()
       await expect(grip(page)).toHaveAttribute('aria-valuenow', '100')
       expect(await rested_top(page)).toBe(0)
       await chats_open(page)
@@ -986,7 +993,9 @@ async function row_closed(row: Row) {
 async function row_half(page: Page) {
   const { strip, views, pages, chat, count, plus, agent } = top_row(page)
   await chat_open(page)
+  await grip(page).click()
   await expect(grip(page)).toHaveAttribute('aria-valuenow', '54')
+  await rested_top(page)
   await expect(count).toHaveCount(0)
   await row_apart(page, { Strip: strip, View: views, Pages: pages, Chat: chat })
   const moss = await chat.evaluate((element) => getComputedStyle(element).backgroundColor)

@@ -235,6 +235,7 @@ test('a page is named where it stands, and the agent is told its name', async ({
 
     // On the phone the name leads its row; a name taken away leaves the page its number.
     await ipad.setViewportSize({ width: 393, height: 852 })
+    await ipad.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
     await (await pill(ipad)).click()
     await expect(pages.getByRole('button', { name: /^Sign-in flow, page 2, Today/ })).toBeVisible()
     await shot_checked(ipad, 'pages-named-phone.png')

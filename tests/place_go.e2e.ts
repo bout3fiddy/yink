@@ -127,10 +127,11 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     // The Mac's frame is its reader's own once they have gone somewhere.
     await expect(stage.getByRole('button', { name: 'Recenter board' })).toBeVisible()
 
-    // On a narrow screen the chat rests halfway up, and the view goes to the place in the half
+    // On a narrow screen with the chat drawn down halfway, the view goes to the place in the half
     // of the canvas above it, the chat still open.
     await ipad.setViewportSize(ipad_narrow)
     await chat_open(ipad)
+    await ipad.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
     await place(ipad, 'The few lines').click()
     await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
     await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)

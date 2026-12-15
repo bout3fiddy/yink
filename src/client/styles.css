@@ -274,7 +274,7 @@ button {
 }
 
 /* Too narrow to share sideways: the chat comes from the bottom, the long side of the screen, as
-   it comes from the right of a wide one (`chat_sheet.tsx`). It rests halfway, and the canvas gives
+   it comes from the right of a wide one (`chat_sheet.tsx`). Resting halfway, the canvas gives
    up the height it lies over, so a comment pressed in the chat brings its shapes into the half
    above. Pulled up, it is the whole screen, and the canvas waits behind it, laid out at full
    size so its camera and, on the stage, its rendering go on. Halfway is 46% down, as

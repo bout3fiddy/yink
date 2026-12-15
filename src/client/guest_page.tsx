@@ -296,7 +296,7 @@ export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProp
             onToggle={() => chat_open_set(!chat_open)}
           />
         </div>
-        <ChatDrawer role="draw" open={chat_open} onClose={() => chat_open_set(false)}>
+        <ChatDrawer role="draw" half open={chat_open} onClose={() => chat_open_set(false)}>
           <GuestChat
             guest_id={guest.id}
             owner_name={owner_name}

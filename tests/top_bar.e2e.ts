@@ -171,6 +171,7 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   expect([menu.width, menu.height]).toEqual([chat.width, chat.height])
   await shot_checked(page, 'phone-folded.png')
   await chat_open(page)
+  await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
   await strip_open(page)
 
   // The board's name gives way first; the project's stays as far as it fits.

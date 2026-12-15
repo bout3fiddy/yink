@@ -116,6 +116,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const port = new URL(String(created.stage_url)).port
     await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
     await chat_open(page)
+    await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
     const first = page.locator('.chat__start-place').first()
     await expect(first.getByRole('button', { name: 'Thinking: Medium' })).toBeVisible()
     await page.getByRole('button', { name: 'Start Claude' }).click()
@@ -334,6 +335,7 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     flag(true)
     await page.reload()
     await chat_open(page)
+    await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
     await model.click()
     await pick(/^Haiku/)
     await thinking.click()

@@ -25,6 +25,7 @@ import {
 import {
   answers,
   board_linked,
+  chat_button,
   chat_open,
   field,
   field_holds,
@@ -848,6 +849,28 @@ test('the lasso’s take waits in the chat, and Send sends it with what was circ
 
       await lasso.click()
       await expect(lasso).toHaveAttribute('aria-pressed', 'false')
+
+      // With the chat shut, takes gather as the lasso is taken up and put down, and the chat
+      // stays shut: the canvas is moved and marked again. Opened, both wait there.
+      await chat_button(ipad).click()
+      await expect(chat).toHaveCount(0)
+
+      for (const nth of [1, 2]) {
+        await lasso.click()
+        await microphone_wake(ipad)
+        await pen_path(ipad, ring)
+        await say(ipad, true)
+        // The words by what was circled say the take has them.
+        await expect(words_by_drawings(ipad)).toContainText('heard in')
+        await say(ipad, false)
+        await lasso.click()
+        await expect(lasso, `take ${nth}`).toHaveAttribute('aria-pressed', 'false')
+        await ipad.waitForTimeout(600)
+        await expect(chat).toHaveCount(0)
+      }
+
+      await chat_open(ipad)
+      await expect(chat.locator('.talk-draft').getByRole('group')).toHaveCount(2)
     } finally {
       await heard.stop()
     }

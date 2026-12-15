@@ -133,17 +133,26 @@ export function ChatButton({ open, unread, present, sleeping, onToggle }: Button
   )
 }
 
-type DrawerProps = { role: Role; open: boolean; onClose: () => void; children: ReactNode }
+type DrawerProps = {
+  role: Role
+  open: boolean
+  onClose: () => void
+  children: ReactNode
+
+  // A phone's sheet opens halfway, not the whole screen: for a chat up before it is asked for.
+  half?: boolean
+}
 
 // It slides in as it opens and away as it closes, from wherever a pull on its edge has it. On a
-// narrow screen it is a sheet from the bottom (`chat_sheet.tsx`), which opens halfway each time.
-export function ChatDrawer({ role, open, onClose, children }: DrawerProps) {
+// narrow screen it is a sheet from the bottom (`chat_sheet.tsx`), which opens full screen.
+export function ChatDrawer({ role, open, onClose, children, half = false }: DrawerProps) {
   const width = use_chat_width(role)
   const presence = use_presence<HTMLElement>(open)
   const sheet = use_media(sheet_query)
-  const [rest, rest_set] = useState<SheetRest>('half')
+  const opens: SheetRest = half ? 'half' : 'full'
+  const [rest, rest_set] = useState<SheetRest>(opens)
 
-  if (!presence.mounted && rest !== 'half') rest_set('half')
+  if (!presence.mounted && rest !== opens) rest_set(opens)
 
   if (!presence.mounted) return null
 
