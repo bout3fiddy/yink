@@ -26,6 +26,14 @@ export const cli_groups: Record<string, Command[]> = {
   'Packs': ['pack-list', 'pack-get', 'pack-remove', 'pack-give', 'pack-take'],
   'Features': ['feature-list', 'feature-on', 'feature-off'],
   'To dos': ['todo-list', 'todo-suggest', 'todo-add'],
+  'Workflows': [
+    'workflow-list',
+    'workflow-add',
+    'workflow-change',
+    'workflow-play',
+    'workflow-stop',
+    'workflow-remove',
+  ],
   'Take requests': [
     'whiteboard-directives',
     'whiteboard-join',
