@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { latency_rows } from './latency'
+import { picture_traffic } from './fixtures/latency_probe'
 
 test('both engines keep the same phase boundaries, repeat and warm visits separate', () => {
   for (const engine of ['chromium', 'webkit']) {
@@ -57,4 +58,21 @@ test('the first list and the first drawing of the same board have distinct label
   ]
   const rows = latency_rows(sample.join('\n'), 'webkit', 1)
   expect(new Set(rows.map((one) => one.scenario)).size).toBe(2)
+})
+
+test('picture bursts distinguish cached, simultaneous and back-to-back loads', () => {
+  const request = (id: string, startTime: number, responseEnd: number, initiatorType = 'img') =>
+    ({ name: '/api/picture?hash=' + id, startTime, responseEnd, initiatorType })
+  const entries = [
+    request('first', 10, 12),
+    request('first', 12, 14, 'fetch'),
+    request('second', 11, 12),
+    request('second', 15, 15, 'fetch'),
+    request('before', 3, 5),
+    request('open', 14, 0),
+    { ...request('other', 11, 13), name: '/api/page-shots?session=phase' },
+  ]
+  expect(picture_traffic({ entries, from: 6 })).toEqual({
+    picture_reads: 4, picture_fetches: 2, picture_urls: 2, picture_peak: 2,
+  })
 })

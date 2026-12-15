@@ -49,6 +49,7 @@ declare global {
 export function landing_probe() {
   const state: Window['boardLatency'] = {}
   window.boardLatency = state
+  performance.setResourceTimingBufferSize(2048)
 
   // Tasks over 50 ms, where the browser reports them: WebKit does not. Probes evaluated later
   // are sent alone, so what they share is kept here.
@@ -351,4 +352,36 @@ export function trace_probe() {
         })
     },
   }
+}
+
+
+type PictureTime = Pick<
+  PerformanceResourceTiming,
+  'name' | 'startTime' | 'responseEnd' | 'initiatorType'
+>
+
+// Count only completed browser loads during this visit. A cached image can cost
+// another simultaneous fetch when the SDK adopts it. No address leaves the page.
+export function picture_traffic(input?: { from: number; entries: PictureTime[] }) {
+  const from = input?.from ?? window.boardLatency.visit!.start
+  const entries = input?.entries ??
+    (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+  const files = new Set<string>()
+  const edges: [number, number][] = []
+  let picture_fetches = 0
+  let picture_reads = 0
+  let picture_peak = 0
+  for (const { startTime, responseEnd, name, initiatorType } of entries) {
+    if (startTime < from || responseEnd < startTime || !name.includes('/api/picture?')) continue
+    picture_reads++
+    if (initiatorType === 'fetch') picture_fetches++
+    files.add(name)
+    if (responseEnd > startTime) edges.push([startTime, 1], [responseEnd, -1])
+  }
+  let active = 0
+  for (const [, delta] of edges.sort(([a, x], [b, y]) => a - b || x - y)) {
+    active += delta
+    picture_peak = Math.max(picture_peak, active)
+  }
+  return { picture_reads, picture_fetches, picture_peak, picture_urls: files.size }
 }

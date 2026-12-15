@@ -36,6 +36,14 @@ Save `test-results/latency.json` before the next browser run. It separates succe
 from failed journeys. Keep engine, repeat, board and first/return separate. Times are ms.
 The first visible drawing is the end of `ready_ms`. Time to socket, socket to first message
 and first message to visible drawing sum to that number. The last phase includes decoding.
+The real visits count completed browser loads of canvas pictures, including cache hits.
+Compare `picture_reads` with `picture_urls` for repeated loads and `picture_fetches` for
+the exporter's requests. `picture_peak` is the maximum overlap of nonzero durations in
+Resource Timing. An HTTP export could start 14 picture loads alongside three background
+reads. The canvas now holds slots through a paint so the SDK can take each file before
+the next group starts. Two Chromium trials measured 3–4 simultaneous picture requests
+across six visits in a separate Playwright request trace. The gate includes other routes.
+
 The stage's first visit also waits for its image upload. A return can reuse a current image.
 
 Use `--profile` on switch, local, stage or pages to locate the cost. Chromium writes
