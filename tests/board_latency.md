@@ -343,7 +343,10 @@ then painted the whole SVG in a single canvas read. The stage now isolates the d
 when zoomed far out on a dense page. For large flat drawings it snapshots the native SVG
 once and paints up to four layers, preserving stacking, definitions and dimensions.
 The pixel check compared all 628 × 3072 pixels against the native export with zero
-differences. The first upload in WebKit still took 4.5–4.6 s. The first visible frame
+differences. The control waits until every thumbnail is ready. In three WebKit tests
+two native exports disagreed by one color level on the same seven edge pixels when
+one ran during thumbnail generation. The idle export matched the upload exactly.
+The first upload in WebKit still took 4.5–4.6 s. The first visible frame
 and the time an agent can fetch the image are separate measurements.
 
 The follow case switches back while a preview may be running. It caught an old chat

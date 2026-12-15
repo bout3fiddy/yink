@@ -270,6 +270,17 @@ async function measure_real(browser: Browser, host: Host, screen: Screen) {
   }
 }
 
+// Wait for the stage to finish so the native comparison never competes
+// with a second export using the same editor.
+async function pictures_ready(stage: Page, board: Board) {
+  const count = () => stage.evaluate(async (id) => {
+    const response = await fetch('/api/page-shots?session=' + id)
+    if (!response.ok) throw new Error('The board could not list its pictures.')
+    return Object.keys((await response.json()).pages).length
+  }, board.id)
+  await expect.poll(count, { timeout: 60_000 }).toBe(board.pages)
+}
+
 // The board keeps the pictures of the pages that the Mac draws while nobody is at it, so a
 // phone's list draws none of its own.
 async function measure_kept(browser: Browser, host: Host, screen: Screen) {
@@ -280,12 +291,7 @@ async function measure_kept(browser: Browser, host: Host, screen: Screen) {
     const started_ms = Date.now()
     await stage.goto(host.local + '/s/' + atlas.id)
     await expect(stage.locator(target(atlas))).toBeVisible()
-    const kept = async () => {
-      const url = host.local + '/api/page-shots?session=' + atlas.id
-      const body = await stage.evaluate((url) => fetch(url).then((one) => one.json()), url)
-      return Object.keys(body.pages).length
-    }
-    await expect.poll(kept, { timeout: 60_000 }).toBe(atlas.pages)
+    await pictures_ready(stage, atlas)
     console.log(screen, JSON.stringify({ kept_by_mac_ms: Date.now() - started_ms }))
     const { page, record, close } = await screen_open(browser, host, screen)
     try {
@@ -544,6 +550,7 @@ if (real_benchmark) {
       )
       await page.goto(host.local + '/s/' + ledger.id)
       expect((await upload).ok()).toBe(true)
+      await pictures_ready(page, ledger)
       await page.screenshot({ path: test.info().outputPath('overview.png') })
       const { preview_pixels } = await import('./fixtures/latency_pixels')
       const pixels = await preview_pixels(page, ledger.id)
