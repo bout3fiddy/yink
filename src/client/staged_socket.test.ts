@@ -569,3 +569,28 @@ for (const leave of [true, false]) {
     expect(world.page_documents()).toEqual(world.documents())
   })
 }
+
+test('a repeated batch cannot stand in for the missing page records', () => {
+  const world = new World(true)
+  worlds.push(world)
+  const { page } = world
+  page.connect()
+  const send = page.wire.send
+  page.wire.send = (data) => {
+    send(data)
+    if (page.to_client.length < 3) return
+    const parts = page.to_client.map(value => JSON.parse(value))
+    const first = parts.findIndex(item => item.type === 'custom' && item.data.part === 0)
+    if (first < 0 || !parts[first + 1]) return
+    page.to_client[first + 1] = page.to_client[first]!
+  }
+  world.settle()
+  expect(page.restarts).toBe(1)
+  expect(page.whole.get()).toBe(false)
+  expect(page.turns).toHaveLength(0)
+  page.drop()
+  page.connect()
+  world.settle()
+  expect(page.whole.get()).toBe(true)
+  expect(world.page_documents()).toEqual(world.documents())
+})
