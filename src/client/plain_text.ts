@@ -92,11 +92,12 @@ export function plain_text_line_break(event: KeyboardEvent, held: boolean): bool
 export function use_plain_text(words: string, change: (words: string) => void, held: boolean) {
   const ref = useRef<HTMLDivElement>(null)
   const shown = useRef(words)
-  const composing = useRef(false)
+  const phase = useRef<'editing' | 'composing' | 'offered'>('editing')
   const sync = () => {
     const element = ref.current
 
-    if (element === null || composing.current) return
+    if (element === null || phase.current === 'composing') return
+    phase.current = 'editing'
 
     if (plain_text_read(element) !== shown.current) plain_text_write(element, shown.current)
   }
@@ -116,14 +117,17 @@ export function use_plain_text(words: string, change: (words: string) => void, h
   // The edit is offered; once the words kept are rendered, the box shows them, so an edit
   // refused is undone, as it is in a controlled field.
   const offer = (event: FormEvent<HTMLDivElement>) => {
+    if (phase.current !== 'composing') phase.current = 'offered'
     change(plain_text_read(event.currentTarget))
-    queueMicrotask(sync)
+    queueMicrotask(() => {
+      if (phase.current === 'offered') sync()
+    })
   }
   const events = {
     onInput: offer,
-    onCompositionStart: () => (composing.current = true),
+    onCompositionStart: () => (phase.current = 'composing'),
     onCompositionEnd: (event: FormEvent<HTMLDivElement>) => {
-      composing.current = false
+      phase.current = 'editing'
       offer(event)
     },
   }

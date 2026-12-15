@@ -17,6 +17,7 @@ import { icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
 import { ConfirmDelete } from './confirm_delete'
 import { mark_words, RailMark } from './rail_mark'
 import { Fold, open_into_view } from './motion'
+import { use_name_finish } from './name_finish'
 import { project_href } from './rail_stand'
 import { Button } from './button'
 
@@ -270,16 +271,22 @@ function use_project_delete(
   onDeleted: () => void,
   onProblem: (text: string | null) => void,
 ) {
-  const [confirm, confirm_set] = useState(false)
+  const [phase, phase_set] = useState<'idle' | 'confirming' | 'removing'>('idle')
+  const confirm_set = (show: boolean) => {
+    if (phase !== 'removing') phase_set(show ? 'confirming' : 'idle')
+  }
   const remove = async () => {
-    confirm_set(false)
+    if (phase !== 'confirming') return
+
+    phase_set('removing')
     const deleted = await project_delete(project)
+    phase_set('idle')
     onProblem(deleted ? null : 'Project not deleted. Check the list and try again.')
 
     if (deleted) onDeleted()
     else link.current?.focus()
   }
-  return { confirm, confirm_set, remove }
+  return { confirm: phase === 'confirming', confirm_set, remove }
 }
 
 // Where what a deleted project holds goes: up to the project it is in, or to the top.
@@ -308,18 +315,13 @@ type NameProps = {
 // Enter or leaving the field saves; Escape, or a name left empty, keeps things as they are.
 export function NameField({ initial, label, placeholder, onDone, onEmpty }: NameProps) {
   const [draft, draft_set] = useState(initial)
-  const done = useRef(false)
-
-  const finish = (save: boolean, entered = false) => {
-    if (done.current) return
-
-    done.current = true
+  const finish = use_name_finish((save, entered) => {
     const name = save ? board_name_clean(draft, board_name_length_max) : null
 
     if (entered && name === null && draft.trim() === '' && onEmpty !== undefined) return onEmpty()
 
     onDone(name)
-  }
+  })
 
   return (
     <form

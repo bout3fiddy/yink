@@ -14,11 +14,21 @@ export type BoardMenuItem = {
 type Menu = readonly BoardMenuItem[]
 export const BoardMenuContext = createContext<(update: (items: Menu) => Menu) => void>(() => {})
 
+// Two features may offer the same action. Each mount withdraws exactly its own rows.
+export function menu_offer(items: Menu) {
+  const rows = items.map((item) => ({ ...item }))
+  return {
+    add: (current: Menu) => current.concat(rows),
+    remove: (current: Menu) => current.filter((item) => !rows.includes(item)),
+  }
+}
+
 // Offers `items` for as long as the caller is mounted. The list must be memoised by its caller.
 export function use_board_menu(items: readonly BoardMenuItem[]): void {
   const offer = useContext(BoardMenuContext)
   useEffect(() => {
-    offer((current) => current.concat(items))
-    return () => offer((current) => current.filter((item) => !items.includes(item)))
+    const rows = menu_offer(items)
+    offer(rows.add)
+    return () => offer(rows.remove)
   }, [offer, items])
 }

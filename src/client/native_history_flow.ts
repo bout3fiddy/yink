@@ -285,6 +285,11 @@ class Run {
   }
 }
 
+function tap_action(flow: Flow): 'step' | 'queue' | 'full' {
+  if (flow.phase.kind === 'idle' && flow.queued.length === 0) return 'step'
+  return flow.queued.length < queued_taps_max ? 'queue' : 'full'
+}
+
 // A tap on Undo or Redo. Admitted: the holder runs the step now. Otherwise it waits its turn
 // behind the board, or is turned away when too many already wait.
 export function flow_tap(
@@ -294,11 +299,10 @@ export function flow_tap(
 ): { readonly admitted: boolean; readonly result: Result } {
   const run = new Run(flow, local)
 
-  if (flow.phase.kind === 'idle' && flow.queued.length === 0) {
-    return { admitted: true, result: run.result() }
-  }
+  const action = tap_action(flow)
+  if (action === 'step') return { admitted: true, result: run.result() }
 
-  if (flow.queued.length < queued_taps_max) {
+  if (action === 'queue') {
     run.set({ queued: [...flow.queued, direction] })
     run.trace('queued')
   } else {

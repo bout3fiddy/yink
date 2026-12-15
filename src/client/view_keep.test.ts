@@ -23,3 +23,17 @@ for (const state of ['visible', 'moved', 'empty', 'elsewhere']) {
     expect(shapes).toBe(state === 'visible' ? 1 : state === 'elsewhere' ? ids.size : 0)
   })
 }
+
+test('leaving before a scheduled first fit cancels the measurement', async () => {
+  const opened = { x: 0, y: 0, z: 1 }
+  let reads = 0
+  const editor = {
+    store: {},
+    getCamera: () => opened,
+    getCurrentPageShapeIds: () => { reads++; return new Set() },
+  } as unknown as Editor
+  const leave = first_fit_install(editor, opened)
+  leave()
+  await Promise.resolve()
+  expect(reads).toBe(0)
+})

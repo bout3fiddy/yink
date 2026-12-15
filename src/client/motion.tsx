@@ -58,16 +58,17 @@ export function use_presence<T extends HTMLElement>(
 
   if (shown && !mounted) mounted_set(true)
 
-  const leaving = mounted && !shown
+  const phase = shown ? 'shown' : mounted ? 'leaving' : 'absent'
+  const leaving = phase === 'leaving'
   useLayoutEffect(() => {
     if (!leaving) return
 
     const node = ref.current
-    let done = false
+    let exit: 'running' | 'finished' | 'cancelled' = 'running'
     const gone = () => {
-      if (done) return
+      if (exit !== 'running') return
 
-      done = true
+      exit = 'finished'
       mounted_set(false)
     }
 
@@ -81,7 +82,7 @@ export function use_presence<T extends HTMLElement>(
     const timer = window.setTimeout(gone, leave_ms_max)
     void Promise.allSettled(motions.map((motion) => motion.finished)).then(gone)
     return () => {
-      done = true
+      exit = 'cancelled'
       window.clearTimeout(timer)
     }
     // `leave` is read as it is when the thing starts to leave.
