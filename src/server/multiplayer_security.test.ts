@@ -23,8 +23,8 @@ import { test_pen_draw } from '../simulation/test_pen'
 import type { Board } from './board'
 import { BoardRegistry } from './board_registry'
 import { BoardEvents } from './board_events'
-import { server_start, static_files_load } from './http'
-import { guests_reset, guests_store } from './http_guest_gate'
+import { server_start, socket_minimal, static_files_load } from './http'
+import { guest_socket_track, guests_reset, guests_store } from './http_guest_gate'
 import { agents_serve } from './http_agents'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { Devices } from './devices'
@@ -314,6 +314,47 @@ function open_new_board(name: string): { id: string; board: Board } {
   if (lookup.kind !== 'board') throw new Error('expected open board')
   return { id, board: lookup.board }
 }
+
+test('a queued drawing cannot land between a guest kick and the close callback', async () => {
+  const { id, board } = open_new_board('Drawing')
+  const guests = guests_store()
+  const invite = guests.invite_create(id, 0)
+  const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+  if (typeof knock === 'string') throw Error(knock)
+  const guest = guests.admit(id, knock.id, 0)
+  if (typeof guest === 'string') throw Error(guest)
+  const socket = {
+    readyState: WebSocket.OPEN as number,
+    send() {},
+    close() {
+      this.readyState = WebSocket.CLOSING
+    },
+  }
+  guest_socket_track(guest.id, socket)
+  const page = socket_minimal(socket)
+  expect(board.session_open('guest', 'draw', page, guest)).toBe(true)
+  const deliver = (message: object) => board.session_message('guest', page, JSON.stringify(message))
+  deliver({
+    type: 'connect', connectRequestId: 'guest', lastServerClock: 0,
+    protocolVersion: 8, schema: createTLSchema().serialize(),
+  })
+  const push = (clientClock: number) => {
+    const shape = shape_doc('shape:guest' + clientClock, 'Guest ink')
+    return { type: 'push', clientClock, diff: { [shape.id]: ['put', shape] } }
+  }
+  deliver(push(1))
+  const before = board.document_state()
+  expect(before.shapes_count).toBe(1)
+
+  // The socket finishes decoding the second message while its close is still pending.
+  const queued = Promise.resolve(push(2)).then(deliver)
+  expect(guests.kick(id, guest.id)).toBe(true)
+  expect(page.readyState).toBe(WebSocket.CLOSING)
+  await queued
+  expect(board.document_state()).toEqual(before)
+  board.session_close('guest', page)
+  expect(board.sessions_count('draw')).toBe(0)
+})
 
 test('people chat hides prior history from newly admitted guests', async () => {
   feature_switch(home, 'multiplayer', true)

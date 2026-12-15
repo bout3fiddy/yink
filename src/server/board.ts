@@ -450,6 +450,9 @@ export class Board {
     assert(session_id.length > 0, 'messages identify their connection')
     assert(message.length <= sync_message_size_bytes_max, 'message is bounded')
 
+    // A message can finish decoding after a kick or unpair, before the close callback.
+    if (socket.readyState !== WebSocket.OPEN) return
+
     if (this.connection(session_id, socket) === 'current') {
       this.room.handleSocketMessage(session_id, message)
     }
