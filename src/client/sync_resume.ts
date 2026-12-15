@@ -1,10 +1,8 @@
-import { join_id } from '../shared/sync_join'
+import { join_id, resume_chars_max, resume_parts_max } from '../shared/sync_join'
 
 // Per paired connection, in memory only. Store the immutable messages the Mac sent.
 // Local edits never enter the copy, and a return always requires a new admission.
 const saved_max = 2
-const chars_max = 2 * 1024 * 1024
-const parts_max = 1024
 type Snapshot = { readonly token: string; readonly frames: readonly string[] }
 type Message = Record<string, unknown>
 type Capture = { token: string; frames: string[]; parts: number; chars: number }
@@ -56,7 +54,7 @@ export class Resume {
       const parts = opening.parts ?? 0
       if (typeof remember === 'string' && /^[a-f0-9]{64}$/.test(remember) &&
           opening.hydrationType === 'wipe_all' && typeof parts === 'number' &&
-          Number.isInteger(parts) && parts >= 0 && parts <= parts_max) {
+          Number.isInteger(parts) && parts >= 0 && parts <= resume_parts_max) {
         this.capture = { token: remember, parts, frames: [], chars: 0 }
         this.keep(opening)
       }
@@ -77,7 +75,7 @@ export class Resume {
     const copy = this.capture!
     const text = JSON.stringify(message)
     copy.chars += text.length
-    if (copy.chars > chars_max) this.capture = null
+    if (copy.chars > resume_chars_max) this.capture = null
     else copy.frames.push(text)
   }
 

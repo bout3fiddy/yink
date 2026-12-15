@@ -28,6 +28,8 @@ import { ClientSocket } from '../simulation/simulated_client'
 import { Prng } from '../simulation/prng'
 import { globals_install, VirtualTime } from '../simulation/virtual_time'
 import { batch_records as stage_batch_records, opening_parts } from '../server/opening_parts'
+import { SyncJoin, join_take } from './sync_join'
+import { SavedOpenings, Resume } from './sync_resume'
 import { clock_unreached, message_aside, StagedSocket, turns_before_rest } from './staged_socket'
 
 const schema = createTLSchema()
@@ -594,3 +596,35 @@ test('a repeated batch cannot stand in for the missing page records', () => {
   expect(page.whole.get()).toBe(true)
   expect(world.page_documents()).toEqual(world.documents())
 })
+
+for (const outcome of ['close', 'throw', 'applied', 'offline']) {
+  test('an unsplit opening is reusable only after application, listener ' + outcome, () => {
+    const saved = new SavedOpenings()
+    const url = new URL('wss://paired/sync?session=a&storeId=x&parts=1')
+    const join = new SyncJoin(url, {}, 9)
+    const inner = new ClientSocket(() => {}, () => {})
+    const socket = new StagedSocket(inner, () => () => {}, { set() {} }, join)
+    expect(join_take(url, saved)).not.toBeNull()
+    inner.status_set('online')
+    socket.sendMessage({
+      type: 'connect', connectRequestId: 'native', schema: {},
+      protocolVersion: 9, lastServerClock: -1,
+    })
+    let token = ''
+    socket.onReceiveMessage(() => {
+      token = new Resume(saved, 'a').token
+      if (outcome === 'close') socket.close()
+      if (outcome === 'offline') inner.status_set('offline')
+      if (outcome === 'throw') throw new Error('Rejected by store')
+    })
+    const deliver = () => inner.message_deliver({
+      type: 'connect', connectRequestId: 'yink-open', hydrationType: 'wipe_all',
+      serverClock: 1, diff: {}, remember: 'f'.repeat(64),
+    })
+    if (outcome === 'throw') expect(deliver).toThrow('Rejected by store')
+    else deliver()
+    expect(token).toBe('new')
+    expect(new Resume(saved, 'a').token).toBe(outcome === 'applied' ? 'f'.repeat(64) : 'new')
+    socket.close()
+  })
+}

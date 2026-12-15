@@ -254,9 +254,9 @@ export class StagedSocket implements Socket {
 
     if (!staged) {
       // A whole drawing replaces whatever the store had. A reconnection's changes do not.
+      this.tell(opening)
       if (plain) this.confirmed()
-
-      return this.tell(opening)
+      return
     }
 
     this.front = typeof front === 'string' ? front : null

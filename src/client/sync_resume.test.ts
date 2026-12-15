@@ -64,3 +64,15 @@ test('after a dropped opening a native reconnect can replace the whole drawing',
   visit.confirm()
   expect(new Resume(saved, 'a').token).toBe('new')
 })
+
+test('oversize openings keep their exact bytes even at a compression boundary', () => {
+  const size = 2 * 1024 * 1024
+  const head = JSON.stringify(start)
+  const full = head.padEnd(size)
+  expect(JSON.parse(resume_opening([full], 'new')[0]!).remember).toBeString()
+  const many = [head, ...Array(1024).fill('part')]
+  expect(JSON.parse(resume_opening(many, 'new')[0]!).remember).toBeString()
+  for (const frames of [[full + ' '], [...many, 'extra'], [full, 'extra']]) {
+    expect(resume_opening(frames, 'new') === frames).toBe(true)
+  }
+})
