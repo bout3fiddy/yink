@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc)
+      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -223,6 +223,14 @@ mutate UpdateDot AcceptLate Current
 check Reading Reading pass
 mutate Reading MissSwap Visible
 mutate Reading ForceFollow Preserved
+
+check Frames Frames pass
+bun "$source_dir/frames.ts"
+mutate Frames DropOnPing Alive
+mutate Frames FakePing Whole
+mutate Frames MixLanes Independent
+mutate Frames AllowOverflow Bounded
+mutate Frames FreePing Limited
 
 check Rtc Rtc pass
 bun "$source_dir/rtc.ts"

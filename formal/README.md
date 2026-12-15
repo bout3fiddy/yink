@@ -126,3 +126,9 @@ and input after shutdown, against the same reducer used by the benchmark. The gr
 admission and effects. The pipe tests cover actual bytes and the browser trial measures ICE,
 transport and application latency together. Join separately models the conditions for reusing
 a paired opening. Neither model proves network liveness.
+
+Frames follows admitted browser parts through each Rust lane. `frames.ts` replays every edge
+against the joiner, checking both held lengths, the early Live count and each output. Four
+maximum pieces and three possible endings cover a too-short frame, an exact fit and one
+byte over. The model abstracts contents and assumes ordered messages. Rtc controls admission
+after a channel closes. The separate differential checks compare actual bytes.
