@@ -63,9 +63,18 @@ host's loss; the run did not finish and nothing waits on a person. Both start no
 - `after <workflow>`: when a run of that workflow ends `done`, a run starts with its output as
   input. Refused when it would close a cycle, or make a chain longer than 4. A workflow another
   one follows cannot be removed.
-- `schedule`: specified, not built. It needs a durable clock: the next time due, kept with the
-  workflow, a run decided at most once per due time in the same write that moves it on, and a
-  missed time run once on restart, not once per time missed.
+- `schedule`: days of the week and a time of day on this computer's clock. The next due
+  time is kept with the workflow. When it is due, a run is decided in the same write that moves
+  it to the first due time after now: each due time runs at most once, and a host that was off
+  across several runs once when it starts, not once per time missed. Past the run bound the run
+  is refused and the due time still moves on ([Schedule.tla](Schedule.tla)).
+- `custom` ("In your own words"): not built. An agent's predicate would run on this computer,
+  and the only wall the app has for agent code is the browser's sandboxed frame
+  (`client/script_sandbox.ts`); `cli/script_try.ts` says itself that node:vm is no wall. It is
+  left off the When sheet until there is a safe place to run it, or it becomes data (a
+  declarative matcher over stream fields) rather than code.
+
+A workflow is active or paused. Paused, nothing starts it but Play.
 
 A follower's cause is the run it follows: one run per upstream run and workflow, however often
 the end is read. A run is decided before it starts: written as `starting` with its own request id, then queued,
@@ -73,18 +82,17 @@ then `started`. After a crash a `starting` run is queued again with the same id,
 replay returns the first receipt, so it starts once. A board that refuses it (full, gone) ends
 the run `failed` at once; that is its one outcome.
 
-## Where it is now
+## The rest of the host
 
-Built: the stream, the outcome, workflows with `manual` and `after`, and `/api/workflows`
-(GET the workflows, GET `?after=<seq>` the stream, POST add, trigger, remove, play). An agent
-by its board binding writes and plays its own board's workflows. No command line, no page.
-The stream and the workflows open when the server starts with the flag on, or at the route's
-first use; before, nothing is read or written. Switched off while running, they stop being
-reachable at once and stop running at the next start.
-
-Not yet: a damaged stream file begins again, and a run whose end it lost waits (reading the
-journal for open runs would settle it). Removing a board leaves its workflows. A run is shown
-in the chat as the person's own request would be.
+- **The flag.** Off, the route and commands are gone and nothing starts: the host asks the
+  flag before each start and each read of the stream, so switching it off while running stops
+  new runs at once (StartsOnlyOn).
+- **A damaged stream.** It begins again, and the workflows rebuild their open runs from the
+  boards' journals: a run whose request has ended takes its outcome from the journal.
+- **Deleting a board** removes its workflows and their runs. It is refused while a workflow
+  of another board follows one of them, and says which.
+- **In the chat** a run is marked as the workflow's: its name, and Workflow as who asked.
+- **Stop** stops a run's request as the person's Stop does: the run ends `stopped`.
 
 ## What must stay true ([Workflows.tla](Workflows.tla))
 
@@ -98,10 +106,16 @@ in the chat as the person's own request would be.
 | DoneOnly | Only a `done` run starts what follows it. |
 | EndsReported | A request that ends is eventually the run's outcome. |
 | Follows | A follower that existed when its upstream ended `done` eventually starts. |
+| StartsOnlyOn | No run starts while the flag is off. |
+| OncePerDue, DueAhead | A due time decides at most one run, and the next due time is past it. |
+| MissedOnce, OnlyWhenDue | Times missed while off run once; nothing runs before it is due. |
+| Fires | A due time is eventually decided, while the flag stays on. |
 
 The liveness assumes the host is eventually up and running its readers (weak fairness on noting
 an end, consuming the stream and queuing a decided run). An agent that never answers holds its
 run open: that is the agent's, not the workflow's, to settle (Stop ends it `stopped`).
 
-Model bounds: three workflows, two Plays, four run slots, one follower per workflow, chain
-bound one. The stream's eviction (`gap`) and the arrival events are implementation tests.
+The liveness properties hold for behaviours where the flag ends on.
+
+Model bounds: four workflows, one Play, four run slots, one follower per workflow, chain bound
+two, the flag switched twice. Schedule: a period of two over six ticks, three runs. The stream's eviction (`gap`) and the arrival events are implementation tests.

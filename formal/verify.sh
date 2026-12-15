@@ -181,6 +181,12 @@ mutate Workflows SplitCursor OnePerCause
 mutate Workflows FreshId AtMostOnce
 mutate Workflows ForgetNoted OneOutcome
 mutate Workflows StartOnAny DoneOnly
+mutate Workflows IgnoreOff StartsOnlyOn
+
+check Schedule Schedule pass
+mutate Schedule SplitDue DueAhead
+mutate Schedule CatchUp MissedOnce
+mutate Schedule IgnoreOff StartsOnlyOn
 
 check Packs Packs pass
 mutate Packs TellDisabled Gate
