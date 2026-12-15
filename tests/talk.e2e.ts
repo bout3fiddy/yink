@@ -12,6 +12,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { hold_ms } from '../src/client/press_hold'
 import { canvas_editor } from './canvas_editor'
+import { screen_quarters } from './picture_file'
 import { finger_hold, finger_tap } from './finger'
 import {
   microphone_dead,
@@ -953,15 +954,24 @@ test('lasso sends each visit, crossing, image region and empty destination in pe
       const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
       await heard.ready(ipad)
       const editor = await canvas_editor(ipad)
+      await editor.evaluate(async (e, base64) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+        const image = new File([bytes], 'screen.png', { type: 'image/png' })
+        await e.putExternalContent({ type: 'files', files: [image] })
+      }, screen_quarters(360, 80).toString('base64'))
+      await expect(ipad.locator('.tl-shape[data-shape-type="image"] img').first()).toBeVisible()
       const targets = await editor.evaluate((e) => {
         const z = e.getZoomLevel()
-        const add = (type: 'geo' | 'image', cx: number, cy: number, w: number) => {
-          const { x, y } = e.screenToPage({ x: cx - w / 2, y: cy - 40 })
+        const image = e.getCurrentPageShapes().find((shape) => shape.type === 'image')!
+        const { x, y } = e.screenToPage({ x: 150, y: 320 })
+        e.updateShape({ id: image.id, type: 'image', x, y, props: { w: 360 / z, h: 80 / z } })
+        const add = (cx: number) => {
+          const at = e.screenToPage({ x: cx - 35, y: 140 })
           const before = e.getCurrentPageShapeIds()
-          e.createShape({ type, x, y, props: { w: w / z, h: 80 / z } })
+          e.createShape({ type: 'geo', x: at.x, y: at.y, props: { w: 70 / z, h: 80 / z } })
           return e.getCurrentPageShapes().find((shape) => !before.has(shape.id))!.id
         }
-        return [add('geo', 210, 180, 70), add('geo', 450, 180, 70), add('image', 330, 360, 360)]
+        return [add(210), add(450), image.id]
       })
       const [a, b, photo] = targets
       await rail.getByRole('button', { name: 'Lasso', exact: true }).click()
