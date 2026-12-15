@@ -382,7 +382,7 @@ function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
   const { screen, over, onScreen, node: rail } = props
   const making = use_making(sessions, stand, onChoose)
-  const { creating, naming, project_begin, problem, problem_set, name_project } = making  const { board_begin } = making
+  const { creating, naming, board_begin, problem, problem_set, name_project } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
   const apart = screen !== 'board'
   use_rail_focus(rail, props.shown && (!docked || empty), empty)
@@ -415,7 +415,7 @@ function Rail(props: RailProps) {
           rising={rising}
           onStand={onStand}
           onBoard={() => board_begin(stand)}
-          onProject={project_begin}
+          onProject={making.project_begin}
           onPin={props.onPin}
           onClose={props.onClose}
         />
@@ -440,7 +440,7 @@ function Rail(props: RailProps) {
         onProject={role === 'draw' ? (id) => onScreen(`project-${id}`) : null}
         onMenu={onMenu}
         onChoose={onChoose}
-        onCreate={(project) => board_begin(project)}
+        onCreate={board_begin}
         onProblem={problem_set}
         onRising={rising_set}
       />
