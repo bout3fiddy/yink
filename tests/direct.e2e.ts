@@ -217,7 +217,7 @@ test('on a network that keeps the two apart, the page says why and the handshake
   const board = computer()
 
   try {
-    const { handshake, session, code, video_hash } = (await board.said()) as Ready
+    const { handshake, session, code } = (await board.said()) as Ready
     const page = await context.newPage()
     const sockets: string[] = []
     page.on('websocket', (socket) => sockets.push(socket.url()))

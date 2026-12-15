@@ -3,6 +3,7 @@
 // it in parts, as Safari asks for a video it plays, and only while the canvas shows it.
 
 import { expect, test, type Page } from './journey'
+import type { TLAssetId } from 'tldraw'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -153,7 +154,7 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
 
     // The canvas holds a video and its record, and a page may not name another.
     await editor.evaluate((editor) => {
-      const id = 'asset:outside' as Parameters<typeof editor.getAsset>[0]
+      const id = 'asset:outside' as TLAssetId
       const props = { name: 'x', src: 'https://example.com/x.mp4', w: 10, h: 10 }
       const outside = { ...props, mimeType: 'video/mp4', isAnimated: true }
       editor.createAssets([{ id, typeName: 'asset', type: 'video', props: outside, meta: {} }])
