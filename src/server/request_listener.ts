@@ -8,6 +8,10 @@ import type { BoardRegistry } from './board_registry'
 import { thinking_wanted } from './http_agents'
 import { authorized } from './whiteboard_keys'
 
+type Subscription =
+  | { phase: 'admitted' | 'closed' }
+  | { phase: 'waiting' | 'delivered'; unsubscribe: () => void }
+
 type Peer = Pick<ServerSocket<unknown>, 'send' | 'close'>
 
 // No subscription is installed until the authenticated upgrade opens. Register, then catch up
@@ -15,8 +19,7 @@ type Peer = Pick<ServerSocket<unknown>, 'send' | 'close'>
 // commit wakes the same reader. Connections never keep a cold room or an event body alive.
 export class RequestListener {
   private readonly seen = new Set<string>()
-  private unsubscribe: (() => void) | null = null
-  private credit = true
+  private subscription: Subscription = { phase: 'admitted' }
 
   private constructor(
     private registry: BoardRegistry,
@@ -60,42 +63,45 @@ export class RequestListener {
   }
 
   open(peer: Peer): void {
-    assert(this.unsubscribe === null, 'one subscription per upgraded peer')
+    assert(this.subscription.phase === 'admitted', 'one subscription per upgraded peer')
 
-    if (!this.current()) return peer.close(stream_detached)
+    if (!this.current()) return this.stop(peer, stream_detached)
 
-    assert(this.seen.size === 0 && this.credit, 'catch-up starts with no prior deliveries')
-    this.unsubscribe = this.registry.subscribe(this.session, (detached) => {
+    assert(this.seen.size === 0, 'catch-up starts with no prior deliveries')
+    const unsubscribe = this.registry.subscribe(this.session, (detached) => {
       if (detached) this.stop(peer, stream_detached)
       else this.pump(peer)
     }, this.member.id)
 
-    if (!this.unsubscribe) return peer.close(stream_busy)
+    if (!unsubscribe) return this.stop(peer, stream_busy)
+
+    this.subscription = { phase: 'waiting', unsubscribe }
 
     this.registry.listener_seen(this.session)
     this.pump(peer)
   }
 
   next(peer: Peer, message: unknown): void {
-    if (!this.unsubscribe) return
+    if (!('unsubscribe' in this.subscription)) return
 
     // The host can sleep or wake on either side of a delivery. This grants no credit.
     if (message === 'sleep' || message === 'awake') {
       return this.registry.listener_sleep(this.session, this.member.id, message === 'sleep')
     }
 
-    if (message !== 'next' || this.credit) return this.stop(peer, 1002)
+    if (message !== 'next' || this.subscription.phase !== 'delivered') return this.stop(peer, 1002)
 
-    this.credit = true
+    this.subscription.phase = 'waiting'
     this.pump(peer)
   }
 
   private pump(peer: Peer): void {
     if (!this.current()) return this.stop(peer, stream_detached)
 
-    assert(this.unsubscribe !== null, 'registration precedes every scan, including catch-up')
+    const subscription = this.subscription
+    assert('unsubscribe' in subscription, 'registration precedes catch-up')
 
-    if (!this.credit) return
+    if (subscription.phase !== 'waiting') return
 
     try {
       const room = this.registry.board(this.session)
@@ -117,7 +123,7 @@ export class RequestListener {
         const frame = request_frame(this.session, this.owner, event, wanted)
         this.registry.listener_seen(this.session)
         this.seen.add(event.id)
-        this.credit = false
+        subscription.phase = 'delivered'
         return peer.send(frame)
       })
 
@@ -138,8 +144,9 @@ export class RequestListener {
   }
 
   close(): void {
-    this.unsubscribe?.()
-    this.unsubscribe = null
+    const prior = this.subscription
+    this.subscription = { phase: 'closed' }
+    if ('unsubscribe' in prior) prior.unsubscribe()
     this.seen.clear()
   }
 }

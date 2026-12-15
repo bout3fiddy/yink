@@ -212,6 +212,25 @@ test('an open request is told what the agent has moved on to; an ended one is no
   expect(events.ack(sent.id, 'updated', 'Done')).toMatchObject({ message: 'Done' })
 })
 
+test('progress keeps a growing draft and speech distinct through a restart and answer', () => {
+  const disk = new SimulatedDisk()
+  const events = BoardEvents.open(disk)
+  events.queue('sketch_notify', hash, 0, id(1), request(1))
+  events.poll()
+  events.ack(id(1), 'received')
+  const working = { now_ms: 10, revision: 1 }
+  const speech = [{ at_ms: 10, text: 'I found it.' }]
+  events.ack(id(1), 'working', 'Checking', working, undefined, 'A', undefined, 'I found it.')
+  expect(events.latest()).toMatchObject({ said: speech, draft: 'A', message: 'Checking' })
+  events.ack(id(1), 'working', undefined, working, undefined, 'A new draft')
+  const reopened = BoardEvents.open(disk)
+  expect(reopened.latest()).toMatchObject({ draft: 'A new draft', said: speech })
+  reopened.ack(id(1), 'updated', 'I found it. Done.', { now_ms: 12, revision: 2 })
+  const settled = BoardEvents.open(disk).latest()
+  expect(settled).toMatchObject({ state: 'updated', message: 'Done.', said: speech })
+  expect(settled?.draft).toBeUndefined()
+})
+
 test('Unicode code points are bounded; journals reject bad text and orphaned request text', () => {
   expect(request_text_valid('🌱'.repeat(4000))).toBe(true)
   expect(request_text_valid('🌱'.repeat(4001))).toBe(false)

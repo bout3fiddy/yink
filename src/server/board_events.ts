@@ -63,6 +63,19 @@ import { takes_named } from '../shared/take'
 // Before explicit claims, a polled event could only have reached the initial binding.
 const lane = (event: BoardEvent) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
 
+// A queued frame may have left its socket already. Only a proven first drop
+// can put it back in the pool. Receipt or work confers a claim until it ends.
+const delivery = (event: BoardEvent) => {
+  if (terminal(event.state)) return 'ended'
+  if (event.unpolled) return 'fresh'
+  return event.state === 'queued' ? 'exposed' : 'claimed'
+}
+
+const review = (checked_ms: number | null | undefined, checked: boolean) => {
+  if ((checked_ms !== null && checked_ms !== undefined) === checked) return 'unchanged'
+  return checked ? 'check' : 'uncheck'
+}
+
 const expose = (event: BoardEvent, claim?: BoardMember): BoardEvent => {
   assert(event.unpolled === true && event.state === 'queued', 'only fresh work acquires a consumer')
   const { unpolled: _, ...receipt } = event
@@ -231,21 +244,40 @@ function said_kept(prior: readonly WorkStep[] | undefined, said: string, now_ms:
   return kept
 }
 
+// A draft can accompany speech. Speech accumulates, while every draft replaces the last.
+type Progress =
+  | { phase: 'working' | 'ended' }
+  | { phase: 'draft'; draft: string }
+  | { phase: 'spoken'; said: string; now_ms: number; draft: string | undefined }
+
+const progress = (ending: boolean, draft?: string, said?: string, now_ms?: number): Progress => {
+  if (said !== undefined) {
+    assert(!ending && now_ms !== undefined, 'spoken words are dated while working')
+    return { phase: 'spoken', said, now_ms, draft }
+  }
+
+  if (ending) return { phase: 'ended' }
+  return draft === undefined ? { phase: 'working' } : { phase: 'draft', draft }
+}
+
 // What is kept of the agent's words: one more thing said, and an answer after things said keeps
 // only what it adds to them.
 function said_words(
   kept: Partial<BoardEvent>,
   before: readonly WorkStep[] | undefined,
-  { ending, now_ms, said: spoken }: { ending: boolean; now_ms: number; said?: string },
+  update: Progress,
 ): { kept: Partial<BoardEvent>; said: readonly WorkStep[] | undefined } {
-  assert(!(ending && spoken !== undefined), 'nothing is said with an answer')
-  const said = spoken === undefined ? before : said_kept(before, spoken, now_ms)
-
-  if (!ending || said === undefined || kept.message === undefined) return { kept, said }
-
-  const after = answer_after_said(said, kept.message)
+  if (update.phase === 'draft') return { kept: { ...kept, draft: update.draft }, said: before }
+  if (update.phase === 'spoken') {
+    if (update.draft !== undefined) kept = { ...kept, draft: update.draft }
+    return { kept, said: said_kept(before, update.said, update.now_ms) }
+  }
+  if (update.phase !== 'ended' || before === undefined || kept.message === undefined) {
+    return { kept, said: before }
+  }
+  const after = answer_after_said(before, kept.message)
   assert(after.answer !== '', 'an answer after things said still has words')
-  assert(after.said.length >= said.length - 1, 'an answer takes at most the last thing said')
+  assert(after.said.length >= before.length - 1, 'an answer takes at most the last thing said')
   return {
     kept: { ...kept, message: after.answer },
     said: after.said.length === 0 ? undefined : after.said,
@@ -620,7 +652,8 @@ export class BoardEvents {
     }
 
     const next = this.events.map((event): BoardEvent => {
-      if (terminal(event.state) || event.unpolled) return event
+      const phase = delivery(event)
+      if (phase === 'ended' || phase === 'fresh') return event
 
       return end_without_answer(event, { kind: 'interrupted' })
     })
@@ -655,7 +688,7 @@ export class BoardEvents {
   poll(claim?: BoardMember): BoardEvent[] {
     const member = claim?.id ?? 'initial'
 
-    const fresh = new Set(this.eligible(claim?.id).filter((e) => e.unpolled))
+    const fresh = new Set(this.eligible(claim?.id).filter((e) => delivery(e) === 'fresh'))
 
     if (fresh.size) {
       this.commit(this.events.map((event) => (fresh.has(event) ? expose(event, claim) : event)))
@@ -691,7 +724,7 @@ export class BoardEvents {
 
     assert(!event_kind_retired(event.kind), 'stream catch-up excludes retired work')
 
-    if (!event.unpolled) {
+    if (delivery(event) !== 'fresh') {
       assert(lane(event) === member, 'a reconnect can replay only its own delivery')
       return event
     }
@@ -719,7 +752,8 @@ export class BoardEvents {
       const original = before.find((item) => item.id === event.id)
       assert(original !== undefined, 'the attempted request existed before the claim')
 
-      if (original.unpolled) {
+      if (delivery(original) === 'fresh') {
+        assert(delivery(event) === 'exposed', 'a drop rolls back only the first frame')
         assert(this.events.includes(event), 'frame admission and drop are synchronous')
         this.commit(this.events.map((item) => (item === event ? original : item)))
       }
@@ -953,10 +987,9 @@ export class BoardEvents {
 
     const hops = 1 + held
 
-    if (hops > asked_hops_max) return 'too_deep'
-
-    // The agent asked waits on this one (ask_waits.ts): checked after a retry, which stands.
-    if (waited_on) return 'waiting_on_you'
+    // Check the graph after receipt replay. A prior answer remains valid through later waits.
+    const wait = hops > asked_hops_max ? 'too_deep' : waited_on ? 'waiting_on_you' : 'free'
+    if (wait !== 'free') return wait
 
     const event = this.queue('sketch_notify', hash, now_ms, id, request, null, { ...asked, hops })
     assert(typeof event === 'string' || event.asked?.hops === hops, 'the request keeps its hops')
@@ -1049,7 +1082,7 @@ export class BoardEvents {
     const written = state === 'working' ? (draft ?? prior.draft) : undefined
     const answers_count = this.counts.answers_count + (ending ? 1 : 0)
     const steps = steps_after(prior, restated ? message : undefined, answered?.now_ms)
-    const spoken = { ending, now_ms: answered?.now_ms ?? 0, said: spoke ? said : undefined }
+    const spoken = progress(ending, written, spoke ? said : undefined, answered?.now_ms)
     const words = said_words(words_kept(told, ending), said_before, spoken)
     const updated: BoardEvent = {
       ...rest,
@@ -1059,7 +1092,6 @@ export class BoardEvents {
       ...(member === 'initial' && !rest.claim && { claim: initial_member }),
       state,
       ...words.kept,
-      ...(written === undefined ? {} : { draft: written }),
       ...(heard === undefined ? {} : { heard }),
       ...(question !== undefined && !ending && { question }),
       ...(ending ? { answer_seq: answers_count } : {}),
@@ -1116,10 +1148,11 @@ export class BoardEvents {
 
     if (!terminal(prior.state)) return 'open'
 
-    if (checked === (prior.checked_at_ms !== undefined)) return prior
+    const change = review(prior.checked_at_ms, checked)
+    if (change === 'unchanged') return prior
 
     const { checked_at_ms: _, ...rest } = prior
-    const ticked: BoardEvent = checked ? { ...rest, checked_at_ms: now_ms } : rest
+    const ticked: BoardEvent = change === 'check' ? { ...rest, checked_at_ms: now_ms } : rest
     assert(event_valid(ticked), 'a tick is replayable')
     const next = this.events.map((item) => (item === prior ? ticked : item))
     assert(next.length === this.events.length, 'a tick never removes a request')
@@ -1134,9 +1167,10 @@ export class BoardEvents {
 
     if (!prior) return 'missing'
 
-    if (checked === (prior.checked_at_ms !== null)) return prior
+    const change = review(prior.checked_at_ms, checked)
+    if (change === 'unchanged') return prior
 
-    const ticked: AskKept = { ...prior, checked_at_ms: checked ? now_ms : null }
+    const ticked: AskKept = { ...prior, checked_at_ms: change === 'check' ? now_ms : null }
     assert((ticked.checked_at_ms !== null) === checked, 'the tick is as asked')
     const next = this.kept!.map((one) => (one === prior ? ticked : one))
     assert(next.length === this.kept!.length, 'a tick never removes an ask')
@@ -1199,9 +1233,11 @@ export class BoardEvents {
 
     if (!prior || prior.question?.key !== key) return 'missing'
 
-    if (prior.question.chosen !== undefined) {
-      return prior.question.chosen === choice ? prior : 'transition'
-    }
+    const decision = prior.question.chosen === undefined ? 'pending'
+      : prior.question.chosen === choice ? 'replay' : 'conflict'
+    if (decision === 'replay') return prior
+
+    if (decision === 'conflict') return 'transition'
 
     if (!Number.isSafeInteger(choice) || choice < 0 || choice >= prior.question.choices.length) {
       return 'transition'
