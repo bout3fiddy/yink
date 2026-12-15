@@ -20,14 +20,21 @@ const worker_source = `onmessage = async ({ data }) => {
     bitmap = size ? await createImageBitmap(source) : source
     const { width, height } = size ?? bitmap
     const canvas = new OffscreenCanvas(width, height)
-    if (size) {
+    if (data.mask) {
+      const context = canvas.getContext('2d')
+      context.drawImage(bitmap, 0, 0)
+      const pixels = context.getImageData(0, 0, width, height).data
+      const alpha = new Uint8Array(width * height)
+      for (let i = 0; i < alpha.length; i++) alpha[i] = pixels[4 * i + 3]
+      blob = new Blob([alpha])
+    } else if (size) {
       const context = canvas.getContext('2d')
       context.imageSmoothingQuality = 'high'
       context.drawImage(bitmap, 0, 0, width, height)
     } else {
       canvas.getContext('bitmaprenderer').transferFromImageBitmap(bitmap)
     }
-    blob = await canvas.convertToBlob({ type, quality })
+    if (!data.mask) blob = await canvas.convertToBlob({ type, quality })
   } catch {
     // The page can use its native decoder and canvas instead.
   } finally {
@@ -40,12 +47,14 @@ type Size = { width: number; height: number }
 type Job =
   | { source: Blob; type: 'image/png'; size: Size }
   | { source: HTMLCanvasElement; type: string; quality?: unknown; size?: never }
+  | { source: ImageBitmap; mask: true; size?: never }
 type Answer = (blob: Blob | null) => void
 const paint_wait_ms = 8_000
 
 export type BlobWorker = {
   blob(canvas: HTMLCanvasElement, type?: string, quality?: unknown): Promise<Blob | null>
   picture(source: Blob, size: Size): Promise<Blob | null>
+  alpha(source: ImageBitmap): Promise<Blob | null>
 }
 
 let shared: BlobWorker | null | undefined
@@ -93,7 +102,7 @@ export function canvas_encoder(
   // Reserve the slot before taking a snapshot. A late bitmap owns no
   // request but still owns pixels that the page must release.
   async function post(id: number, job: Job) {
-    const bitmap = job.size ? null : await snapshot(job.source)
+    const bitmap = 'mask' in job ? job.source : job.size ? null : await snapshot(job.source)
     try {
       if (!waiting.has(id)) return
       const source = bitmap ?? job.source
@@ -121,5 +130,22 @@ export function canvas_encoder(
   return {
     blob: (source, type, quality) => send({ source, type: type ?? 'image/png', quality }),
     picture: (source, size) => send({ source, size, type: 'image/png' }),
+    alpha: (source) => send({ source, mask: true }),
+  }
+}
+
+// Called by the pinned image hit tester with its scaled bitmap. The mask
+// is at most 64 KiB. Keep its original canvas fallback for a refused job.
+export async function picture_alpha(bitmap: ImageBitmap, width: number, height: number) {
+  try {
+    if (bitmap.width !== width || bitmap.height !== height) return null
+    if (width > 256 || height > 256) return null
+    const mask = await blob_worker_start()?.alpha(bitmap)
+    if (!mask || mask.size !== width * height) return null
+    return new Uint8Array(await mask.arrayBuffer())
+  } catch {
+    return null
+  } finally {
+    bitmap.close()
   }
 }

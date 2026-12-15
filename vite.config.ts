@@ -126,10 +126,30 @@ const image_file = '/@tldraw/editor/dist-esm/lib/exports/getSvgAsImage.mjs'
 // just decoded in WebKit. The URL of a board picture always starts here.
 const alpha_file = '/tldraw/dist-esm/lib/shapes/image/ImageAlphaCache.mjs'
 const alpha_same_image = () =>
-  source_changed('alpha-same-image', alpha_file, [
-    '  img.crossOrigin = "anonymous";',
-    '  if (!url.startsWith("/api/picture?")) img.crossOrigin = "anonymous";',
-  ])
+  source_changed('alpha-same-image', alpha_file,
+    [
+      '  img.crossOrigin = "anonymous";',
+      '  if (!url.startsWith("/api/picture?")) img.crossOrigin = "anonymous";',
+    ],
+    [
+      'const MAX_SIZE = 256;',
+      'import { picture_alpha } from "/src/client/canvas_blob_worker.ts";\nconst MAX_SIZE = 256;',
+    ],
+    // Keep the SDK's cache key, resampling, alpha threshold and crop logic.
+    // Reading pixels from a canvas can stall WebKit even for a 256 px mask.
+    [
+      '    const canvas = getOffscreenCanvas(w, h);',
+      `    if (bitmap) {
+      const alphas = await picture_alpha(bitmap, w, h);
+      if (alphas) {
+        alphaCache.set(key, { width: w, height: h, alphas });
+        return;
+      }
+      bitmap = null;
+    }
+    const canvas = getOffscreenCanvas(w, h);`,
+    ],
+  )
 const editor_file = '/@tldraw/editor/dist-esm/lib/editor/Editor.mjs'
 const image_signal = () =>
   source_changed('image-signal', editor_file, [

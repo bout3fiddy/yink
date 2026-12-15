@@ -81,6 +81,16 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
 }) => {
   await board_linked(browser, async ({ ipad, bound, root }) => {
     const loaded = await watch_pictures(ipad)
+    const masks = await ipad.evaluateHandle(() => {
+      const read = { count: 0 }
+      const context = Object.getPrototypeOf(new OffscreenCanvas(1, 1).getContext('2d'))
+      const original = context.getImageData
+      context.getImageData = function (...args: number[]) {
+        if (this.canvas.width === 256 && this.canvas.height === 160) read.count++
+        return original.apply(this, args)
+      }
+      return read
+    })
     const design = path.join(root, 'design.png')
     fs.writeFileSync(design, screen_quarters(picture.width, picture.height, true))
     const reads: string[] = []
@@ -119,6 +129,8 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
       return [at(0.25), at(0.5), at(0.75)]
     })).toEqual([true, false, true])
     expect(new Set(reads).size).toBe(reads.length)
+    expect(await masks.jsonValue()).toEqual({ count: 0 })
+    await masks.dispose()
 
     // Closer, the page asks again once the zoom settles, for a copy as wide as is drawn.
     await drawn_at(ipad, 900)

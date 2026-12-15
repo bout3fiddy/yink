@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { VirtualTime } from '../simulation/virtual_time'
-import { canvas_encoder } from './canvas_blob_worker'
+import { canvas_encoder, picture_alpha } from './canvas_blob_worker'
 
 const size = { width: 40, height: 20 }
 const file = new Blob(['one'], { type: 'image/png' })
@@ -89,4 +89,19 @@ test('a failed snapshot gives the native canvas a turn and frees its timer', asy
   const { encoder, time } = fixture(async () => { throw Error('cannot snapshot') })
   expect(await encoder.blob({} as HTMLCanvasElement)).toBeNull()
   expect(time.run_next(time.now_ms() + 10_000)).toBe(false)
+})
+
+test('a mask uses the scaled bitmap directly and shares the bounded worker', async () => {
+  const { encoder, jobs, reply, time } = fixture()
+  let closed = 0
+  const bitmap = { ...size, close: () => { closed++ } } as ImageBitmap
+  const mask = encoder.alpha(bitmap)
+  expect(closed).toBe(1)
+  expect(jobs).toEqual([1])
+  reply(1, file)
+  expect(await mask).toBe(file)
+  expect(time.run_next(time.now_ms() + 10_000)).toBe(false)
+  // A browser that did not resize the original still needs the SDK fallback.
+  expect(await picture_alpha(bitmap, 20, 10)).toBeNull()
+  expect(closed).toBe(2)
 })
