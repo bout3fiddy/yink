@@ -25,10 +25,18 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { PageRecordType, getIndexAbove, useValue, type Editor, type TLPageId } from 'tldraw'
+import {
+  PageRecordType,
+  getIndexAbove,
+  useValue,
+  type Editor,
+  type TLPageId,
+  type TLShapeId,
+} from 'tldraw'
 import { assert } from '../shared/assert'
 import {
   page_beside,
@@ -48,6 +56,10 @@ import { camera_fit } from './surface_fit'
 import { TitleSlotContext } from './title_slot'
 import { use_media } from './use_media'
 import { Button } from './button'
+import { FilesByPage, files_count, use_file_pages } from './board_files'
+import { use_features } from './features_data'
+import { place_go } from './place_go'
+import { TalkBoard } from './talk_board'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -223,20 +235,19 @@ function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenPr
     onTurn?.()
     close()
   }
-  const keys = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return
-
-    event.stopPropagation()
-    close()
-  }
+  const keys = escape_closes(close)
   const count = `${listed.length} ${listed.length === 1 ? 'page' : 'pages'}`
+  const files = use_files_view(editor, listed, close, onTurn)
 
   return createPortal(
     <div className="pages" data-whole={whole} onKeyDown={keys}>
       {!whole && <div className="pages__scrim" onPointerDown={() => close(false)} />}
       <div className="pages__box" id={id} role="dialog" aria-modal="true" aria-label="Pages">
-        <PagesHead whole={whole} title={title} count={count} first={first} close={close} />
-        <div className="pages__scroll">
+        <PagesHead whole={whole} title={title} count={count} first={first} close={close}>
+          {files.tabs(count)}
+        </PagesHead>
+        {files.shown}
+        <div className="pages__scroll" hidden={files.shown !== null}>
           <ul ref={items} className="pages__items" role="list">
             {editable && (
               <li>
@@ -267,6 +278,14 @@ function PagesOpen({ id, editor, title, listed, current, close, onTurn }: OpenPr
   )
 }
 
+// Escape puts the pages away, and goes no further.
+const escape_closes = (close: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== 'Escape') return
+
+  event.stopPropagation()
+  close()
+}
+
 // A day is said once, on the newest page of it that says days, as the chat says it once over
 // its messages. In the grid a named page says its name instead.
 function days_said(newest_first: readonly PageListed[], now_ms: number, whole: boolean) {
@@ -287,11 +306,14 @@ type HeadProps = {
   count: string
   first: RefObject<HTMLButtonElement>
   close: (back?: boolean) => void
+
+  // The count as a switch between the pages and the files, where the board shows files.
+  children: ReactNode
 }
 
 // On a phone the close is a stone at the top left, as a whole-screen view has, beside the
 // board's name. In the box it is at the top right, across from the count.
-function PagesHead({ whole, title, count, first, close }: HeadProps) {
+function PagesHead({ whole, title, count, first, close, children }: HeadProps) {
   const closer = (
     <Button
       kind="close"
@@ -305,7 +327,7 @@ function PagesHead({ whole, title, count, first, close }: HeadProps) {
   if (!whole) {
     return (
       <div className="pages__head">
-        <span className="pages__count">{count}</span>
+        {children ?? <span className="pages__count">{count}</span>}
         {closer}
       </div>
     )
@@ -316,10 +338,64 @@ function PagesHead({ whole, title, count, first, close }: HeadProps) {
       <span className="pages__stone">{closer}</span>
       <span className="pages__title">
         <span className="pages__name">{title}</span>
-        <span className="pages__count">{count}</span>
+        {children ?? <span className="pages__count">{count}</span>}
       </span>
     </div>
   )
+}
+
+// The board's files beside its pages: the count becomes two tabs, its pages and its files, and
+// the files' tab shows them by page in the pages' place. Pressing a file goes to it.
+function use_files_view(
+  editor: Editor,
+  listed: readonly PageListed[],
+  close: (back?: boolean) => void,
+  onTurn?: () => void,
+) {
+  const board = useContext(TalkBoard)
+  const flags = use_features()
+  const pages = use_file_pages(editor, flags?.files === true ? (board?.session ?? null) : null)
+  const [view, view_set] = useState<'pages' | 'files'>('pages')
+  const named = (id: string) => {
+    const page = listed.find((one) => one.id === id)
+    return page === undefined ? '' : page_title(page)
+  }
+  const go = (id: TLShapeId) => {
+    close(false)
+    place_go(editor, { ids: [id] })
+    onTurn?.()
+  }
+  const n = files_count(pages)
+  const tabs = (count: string) =>
+    flags?.files !== true || board === null ? null : (
+      <span className="pages__switch" role="tablist" aria-label="Pages or files">
+        <Button
+          kind="quiet"
+          role="tab"
+          className="pages__switch-tab"
+          aria-selected={view === 'pages'}
+          onClick={() => view_set('pages')}
+        >
+          {count}
+        </Button>
+        <Button
+          kind="quiet"
+          role="tab"
+          className="pages__switch-tab"
+          aria-selected={view === 'files'}
+          onClick={() => view_set('files')}
+        >
+          {n} {n === 1 ? 'file' : 'files'}
+        </Button>
+      </span>
+    )
+  const shown =
+    view === 'files' ? (
+      <div className="pages__scroll">
+        <FilesByPage pages={pages} named={named} go={go} />
+      </div>
+    ) : null
+  return { tabs, shown }
 }
 
 function PageNew({ full, turn }: { full: boolean; turn: () => void }) {

@@ -29,7 +29,6 @@ import { removal_repaint_install } from './removal_repaint'
 import { icon_invite, icon_offline } from './icons'
 import { use_line_blocked } from './line_notice'
 import { Downloads } from './download_sheet'
-import { BoardFiles } from './board_files'
 import { finger_board_install } from './finger_board'
 import { pencil_seen, pencil_watch_install, touch_screen } from './finger'
 import { pencil_chat_boundary, pencil_contact_install } from './pencil_contact'
@@ -249,7 +248,6 @@ function DrawChat({
   onOpenCanvas: (page?: string) => void
 }) {
   const talk = use_board_chat(chat)
-  const flags = use_features()
   useEffect(
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],
@@ -267,9 +265,6 @@ function DrawChat({
   const go = use_place_go(chat.editor, chat.viewing, close)
   return (
     <PlaceGo.Provider value={go}>
-      {flags?.files === true && chat.editor && (
-        <BoardFiles editor={chat.editor} session={chat.session} />
-      )}
       <div className="corner">
         <ChatButton open={chat.viewing} {...talk} onToggle={() => setOpen(!chat.viewing)} />
       </div>

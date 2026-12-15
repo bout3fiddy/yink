@@ -193,10 +193,5 @@ export const icon_newest = glyph(ArrowDown, 20)
 // where a light stroke would thin out, so it alone is drawn bold.
 export const icon_send = <ArrowUp size={18} weight="bold" aria-hidden="true" focusable="false" />
 
-// A file to take away: an arrow down onto a tray. The file button: a page with that arrow on it.
+// A file to take away: an arrow down onto a tray.
 export const icon_download = drawn(['M12 4v11', 'M7 10.5l5 5 5-5', 'M5 19.5h14'], 20)
-export const icon_file_down = drawn(
-  ['M14 3H6.5A1.5 1.5 0 005 4.5v15A1.5 1.5 0 006.5 21h11a1.5 1.5 0 001.5-1.5V8z', 'M14 3v5h5',
-    'M12 11v6', 'M9.5 14.5L12 17l2.5-2.5'],
-  22,
-)

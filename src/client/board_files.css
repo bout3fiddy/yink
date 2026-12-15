@@ -1,25 +1,15 @@
-/* The board's files in a sheet: rows grouped under their page's name, as a list is lines. */
-.board-files {
-  max-height: min(640px, 80vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
+/* The board's files in the pages box: rows grouped under their page, as a list is lines. */
 .board-files h4 {
   margin: 0;
-  padding: 16px 0 4px;
+  padding: 12px 4px 4px;
   color: var(--lead);
   font: var(--text-label);
 }
 
 .board-files ul {
   margin: 0;
-  padding: 8px 0 0;
+  padding: 0;
   list-style: none;
-}
-
-.board-files h4 + ul {
-  padding-top: 0;
 }
 
 .board-files .file-line {
@@ -33,31 +23,32 @@
 
 .board-files__none {
   margin: 0;
-  padding-top: 8px;
+  padding: 12px 4px;
   color: var(--lead);
   font: var(--text-body);
 }
 
-/* Files, a place among the rows of the list of boards: its count of new ones at the row's end. */
-.rail__count {
-  display: grid;
-  flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  min-width: var(--count);
-  height: var(--count);
-  margin-left: auto;
-  padding: 0 6px;
-  border-radius: var(--round);
-  background: var(--green);
-  color: var(--white);
-  font: var(--text-count);
+/* The head of the pages box: its count, and beside it its files, as tabs. */
+.pages__switch {
+  display: flex;
+  gap: 24px;
+  padding-left: 4px;
 }
 
-button.rail__place {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
+.pages__switch-tab {
+  position: relative;
+}
+
+.pages__switch-tab[aria-selected='true'] {
+  color: var(--ink);
+}
+
+.pages__switch-tab[aria-selected='true']::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--green);
+  content: '';
 }

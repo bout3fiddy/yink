@@ -63,46 +63,47 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     expect(result.suggestedFilename()).toBe('What the whiteboard forgets.pdf')
     expect(fs.readFileSync(await result.path()).equals(bytes)).toBe(true)
 
-    // In the list of boards: Files opens the board's shared files. The picture is no file.
-    const boards = ipad.getByRole('button', { name: 'Boards', exact: true })
-    await strip_open(ipad)
-    await boards.click()
-    const files = ipad.getByRole('button', { name: /^Files on this board/ })
+    // In the pages box: its count is a switch, and its files are the PDF, not the picture.
+    const pages = ipad.getByRole('dialog', { name: 'Pages' })
+    const open_pages = async () => {
+      await strip_open(ipad)
+      await ipad.locator('.pages-pill__button').click()
+      await expect(pages).toBeVisible()
+    }
+    await open_pages()
+    const files = pages.getByRole('tab', { name: '1 file' })
+    await expect(pages.getByRole('tab', { name: '1 page' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
     await files.click()
-    const list = ipad.getByRole('dialog', { name: 'Files on this board' })
-    await expect(list.getByRole('listitem')).toHaveCount(1)
-    await expect(list).not.toContainText('Diagram')
+    await expect(pages.getByRole('listitem')).toHaveCount(1)
+    await expect(pages).not.toContainText('Diagram')
     const name = 'What the whiteboard forgets'
-    await expect(list.getByRole('button', { name: 'Show on the board: ' + name })).toBeVisible()
-    await ipad.screenshot({ path: test.info().outputPath('2-list.png') })
-    await list.getByRole('button', { name: 'Show on the board: ' + name }).click()
-    await expect(list).toHaveCount(0)
-    await ipad.screenshot({ path: test.info().outputPath('3-gone-to.png') })
+    const show = pages.getByRole('button', { name: 'Show on the board: ' + name })
+    await expect(show).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('2-files.png') })
+    await show.click()
+    await expect(pages).toHaveCount(0)
 
-    // On a phone the same row is in the list of boards, and the sheet rises from the foot.
+    // On a phone, the same switch in the pages over the whole screen.
     await ipad.setViewportSize({ width: 390, height: 844 })
-    await ipad.keyboard.press('Escape')
-    await strip_open(ipad)
-    await boards.click()
-    await ipad.screenshot({ path: test.info().outputPath('4-phone-list.png') })
+    await open_pages()
     await files.click()
-    await expect(list).toBeVisible()
-    await ipad.screenshot({ path: test.info().outputPath('4-phone.png') })
-    await list.getByRole('button', { name: 'Done' }).click()
-    await expect(list).toHaveCount(0)
+    await expect(show).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('3-phone-files.png') })
+    await ipad.keyboard.press('Escape')
+    await expect(pages).toHaveCount(0)
 
-    // Off: the PDF is the plain card it was, and the list of boards has no Files.
+    // Off: the PDF is the plain card it was, and the pages box says its count alone.
     expect(cli('feature-off', '--name', 'files')).toMatchObject({
       code: 'feature_off',
     })
     await looked(ipad)
     await expect(card).toHaveCount(0)
-    if (!(await files.isVisible())) {
-      await strip_open(ipad)
-      await boards.click()
-    }
-    await expect(ipad.getByRole('complementary', { name: 'Boards' })).toBeVisible()
-    await expect(files).toHaveCount(0)
+    await open_pages()
+    await expect(pages.getByRole('tab')).toHaveCount(0)
+    await expect(pages).toContainText('1 page')
     await expect(ipad.locator('.tl-shape[data-shape-type="geo"]')).toContainText(
       'What the whiteboard forgets',
     )
