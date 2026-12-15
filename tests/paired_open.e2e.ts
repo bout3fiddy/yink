@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { child_stop } from './board_child'
+import { canvas_editor } from './canvas_editor'
 import { phone_line, type PhoneLine } from './fixtures/phone_line'
 import { landing_probe, sync_probe, visit_probe } from './fixtures/latency_probe'
 import { profiled } from './fixtures/latency_profile'
@@ -87,13 +88,32 @@ async function board_open(page: Page, board: Board) {
   }
 }
 
+// A first canvas read on WebKit can take a second, even for one pixel.
+async function pattern_reads(page: Page) {
+  return page.evaluateHandle(() => {
+    const original = HTMLCanvasElement.prototype.toDataURL
+    let reads = 0
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      if (this.width === 1 && this.height === 1) reads++
+      return original.apply(this, args)
+    }
+    return () => {
+      HTMLCanvasElement.prototype.toDataURL = original
+      return reads
+    }
+  })
+}
+
 test('a paired phone is sent a large board gzipped', async ({ browser }) => {
   await with_host(async (host) => {
     const page = await phone_paired(browser, host, null)
     try {
       const real = board_named(host, 'real')
+      const reads = await pattern_reads(page)
       const opened = await board_open(page, real)
       console.log('Opening phases', JSON.stringify(opened))
+      expect(await reads.evaluate((stop) => stop())).toBe(0)
+      await expect(page.getByTestId('ready-pattern-fill-defs')).toHaveCount(0)
       expect(opened.live_bytes).toBeGreaterThan(0)
       expect(opened.live_bytes).toBeLessThan(real_open_bytes_max)
       expect(real.bytes).toBeGreaterThan(3 * real_open_bytes_max)
@@ -119,6 +139,41 @@ for (const [name, line] of [
           console.log('real', name, pass, JSON.stringify(sample))
           await board_open(page, board_named(host, 'small'))
         }
+      } finally {
+        await page.context().close()
+      }
+    })
+  })
+}
+
+if (benchmark) {
+  test('pattern fills on demand after a plain opening', async ({ browser }) => {
+    await with_host(async (host) => {
+      const page = await phone_paired(browser, host, null)
+      try {
+        await board_open(page, board_named(host, 'small'))
+        await expect(page.getByTestId('ready-pattern-fill-defs')).toHaveCount(0)
+        const editor = await canvas_editor(page)
+        await editor.evaluate((editor) => {
+          const center = editor.getViewportPageBounds().center
+          editor.createShape({
+            type: 'geo', x: center.x - 50, y: center.y - 50,
+            props: { w: 100, h: 100, fill: 'pattern' },
+          })
+        })
+        const defs = page.getByTestId('ready-pattern-fill-defs')
+        await expect(defs).toHaveCount(1)
+        const count = await defs.locator('pattern image').count()
+        expect(count).toBeGreaterThanOrEqual(2)
+        const shape = page.locator('.tl-shape path[fill^="url(#"]').last()
+        await expect(shape).toBeInViewport()
+        const used = await shape.evaluate((path) => {
+          const key = path.getAttribute('fill')!.slice(5, -1)
+          return !!document.getElementById(key)?.querySelector('image[href^="blob:"]')
+        })
+        expect(used).toBe(true)
+        await page.screenshot({ path: test.info().outputPath('pattern.png') })
+        console.log('paired', JSON.stringify({ pattern_tiles: count }))
       } finally {
         await page.context().close()
       }

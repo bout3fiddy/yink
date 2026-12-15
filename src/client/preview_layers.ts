@@ -12,7 +12,8 @@ import { image_edge_pixels_max } from '../shared/constants'
 // labels. Count text beyond a short label, including text on boxes and arrows.
 const dense_shapes = 800
 const long_text = 48_000
-const layers_max = 12
+const layers_max = 64
+const batch_max = 4
 const plain = new Set(['geo', 'text', 'arrow', 'line', 'draw', 'image'])
 
 // Formatting every label just to ask its length took 190 ms across eight
@@ -60,23 +61,21 @@ export function preview_layers(editor: Editor, ids: TLShapeId[]): number {
 // Read the SDK's finished SVG once, while it is still mounted. Keep its exact
 // stacking order, viewport, shared styles and font definitions in every layer.
 // Only the first layer paints the background.
-function layers_of(svg: SVGSVGElement, limit: number) {
+function* layers_of(svg: SVGSVGElement, limit: number) {
   const all = Array.from(svg.children)
   const shared = all.filter((el) => el.localName === 'defs' || el.localName === 'style')
   const shapes = all.filter((el) => !shared.includes(el))
   const count = Math.ceil(shapes.length / limit)
   const serializer = new XMLSerializer()
-  const layers: string[] = []
+  if (!shapes.length) throw new Error('Empty drawing')
   for (let first = 0; first < shapes.length; first += count) {
     const layer = svg.cloneNode(false) as SVGSVGElement
     if (first) layer.style.removeProperty('background-color')
     for (const child of [...shared, ...shapes.slice(first, first + count)]) {
       layer.appendChild(child.cloneNode(true))
     }
-    layers.push(serializer.serializeToString(layer))
+    yield serializer.serializeToString(layer)
   }
-  assert(layers.length <= layers_max, 'a bounded number of images are in memory')
-  return layers
 }
 
 type Options = {
@@ -95,8 +94,9 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
   const image = await editor.getSvgElement(ids, options)
   options.signal?.throwIfAborted()
   if (!image) throw new Error('Empty image')
-  const layers = layers_of(image.svg, limit)
-  if (!layers.length) throw new Error('Empty drawing')
+  // The SDK unmounts the source on the next turn. Keep a single snapshot,
+  // then serialize only the four layers about to be drawn.
+  const layers = layers_of(image.svg.cloneNode(true) as SVGSVGElement, limit)
   // The uploader and list both discard a result on any intervening document
   // change, even an edit followed by Undo.
   const canvas = document.createElement('canvas')
@@ -109,8 +109,7 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
   const context = canvas.getContext('2d')!
   context.imageSmoothingQuality = 'high'
   try {
-    const images = await preview_images(layers, options.signal)
-    for (const part of images) {
+    for await (const part of preview_parts(layers, options.signal)) {
       options.signal?.throwIfAborted()
       context.drawImage(part, 0, 0, canvas.width, canvas.height)
       // Flush before yielding. Otherwise the PNG read pays for every layer at once.
@@ -125,6 +124,59 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
     return { blob: PngHelpers.setPhysChunk(data, ratio, { type: 'image/png' }) }
   } finally {
     canvas.width = canvas.height = 0
+  }
+}
+
+// Keep at most four layers prepared, including the one being painted.
+// Refill one slot at a time so WebKit loads fonts while prior layers draw.
+export async function* preview_parts(
+  layers: Iterable<string>,
+  signal?: AbortSignal,
+  load = preview_images,
+) {
+  signal?.throwIfAborted()
+  const controller = new AbortController()
+  const stop = () => controller.abort(signal?.reason)
+  const pending: Promise<HTMLImageElement | null>[] = []
+  const active = new Set<HTMLImageElement>()
+  const stream = layers[Symbol.iterator]()
+  const release = (image: HTMLImageElement) => {
+    image.removeAttribute('src')
+    active.delete(image)
+  }
+  async function prepare(layer: string) {
+    try {
+      const [image] = await load([layer], controller.signal)
+      if (!image) throw new Error('Empty layer')
+      if (controller.signal.aborted) release(image)
+      else active.add(image)
+      return image
+    } catch (error) {
+      controller.abort(error)
+      return null
+    }
+  }
+  const refill = () => {
+    controller.signal.throwIfAborted()
+    const item = stream.next()
+    if (!item.done) pending.push(prepare(item.value))
+  }
+  signal?.addEventListener('abort', stop)
+  try {
+    for (let n = 0; n < batch_max; n++) refill()
+    while (pending.length) {
+      const image = await pending.shift()
+      controller.signal.throwIfAborted()
+      assert(image != null && active.size <= batch_max, 'a bounded preview')
+      yield image
+      release(image)
+      refill()
+    }
+  } finally {
+    signal?.removeEventListener('abort', stop)
+    stop()
+    for (const image of active) release(image)
+    stream.return?.()
   }
 }
 
@@ -145,7 +197,7 @@ export function preview_images(
 ): Promise<HTMLImageElement[]> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
-    assert(layers.length > 0 && layers.length <= layers_max, 'a bounded preview')
+    assert(layers.length > 0 && layers.length <= batch_max, 'a bounded preview')
     const parts = layers.map(() => make())
     let remaining = parts.length
     let ended = false

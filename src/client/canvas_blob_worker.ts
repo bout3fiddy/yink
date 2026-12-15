@@ -43,6 +43,22 @@ const worker_source = `onmessage = async ({ data }) => {
   postMessage([id, blob])
 }`
 
+// The stage will need a canvas for its first preview. WebKit's first read
+// can block all the windows for a second. Initialize the graphics context
+// once in the existing encoder, before the first picture is due.
+export function canvas_worker_script(prepare: boolean) {
+  if (!prepare) return worker_source
+  return worker_source + `
+try {
+  const canvas = new OffscreenCanvas(8, 8)
+  const brush = canvas.getContext('2d')
+  brush.fillRect(0, 0, 8, 8)
+  brush.getImageData(0, 0, 1, 1)
+} catch {
+  // A missing 2D context still leaves the bitmap renderer available.
+}`
+}
+
 type Size = { width: number; height: number }
 type Job =
   | { source: Blob; type: 'image/png'; size: Size }
@@ -61,12 +77,13 @@ let shared: BlobWorker | null | undefined
 
 // One encoder per document. A worker that cannot start leaves both callers
 // with their browser path, as does a worker missing a particular codec.
-export function blob_worker_start(): BlobWorker | null {
+export function blob_worker_start(prepare = false): BlobWorker | null {
   if (shared !== undefined) return shared
   shared = null
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return null
 
-  const url = URL.createObjectURL(new Blob([worker_source], { type: 'text/javascript' }))
+  const source = new Blob([canvas_worker_script(prepare)], { type: 'text/javascript' })
+  const url = URL.createObjectURL(source)
   try {
     shared = canvas_encoder(new Worker(url))
   } catch {

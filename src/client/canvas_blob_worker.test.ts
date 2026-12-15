@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
+import { runInNewContext } from 'node:vm'
 import { VirtualTime } from '../simulation/virtual_time'
-import { canvas_encoder, picture_alpha } from './canvas_blob_worker'
+import { canvas_encoder, canvas_worker_script, picture_alpha } from './canvas_blob_worker'
 
 const size = { width: 40, height: 20 }
 const file = new Blob(['one'], { type: 'image/png' })
@@ -105,3 +106,33 @@ test('a mask uses the scaled bitmap directly and shares the bounded worker', asy
   expect(await picture_alpha(bitmap, 20, 10)).toBeNull()
   expect(closed).toBe(2)
 })
+
+for (const mode of ['stage', 'other', 'refused']) {
+  test('the graphics worker initializes once without losing the first job, ' + mode, async () => {
+    let reads = 0
+    const replies: unknown[] = []
+    const scope = {
+      OffscreenCanvas: class {
+        getContext(type: string) {
+          if (type !== '2d') return { transferFromImageBitmap() {} }
+          return {
+            fillRect() {},
+            getImageData() {
+              reads++
+              if (mode === 'refused') throw new Error('unavailable')
+            },
+          }
+        }
+        async convertToBlob() { return file }
+      },
+      postMessage: (value: unknown) => replies.push(value),
+      onmessage: async (_message: object) => {},
+    }
+    runInNewContext(canvas_worker_script(mode !== 'other'), scope)
+    expect(reads).toBe(mode === 'other' ? 0 : 1)
+    expect(replies).toHaveLength(0)
+    await scope.onmessage({ data: { id: 8, source: { ...size, close() {} } } })
+    expect(replies).toEqual([[8, file]])
+    expect(reads).toBe(mode === 'other' ? 0 : 1)
+  })
+}

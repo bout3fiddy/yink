@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { toRichText, type Editor, type TLShapeId } from 'tldraw'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { export_lane } from './export_lane'
-import { preview_images, preview_layers } from './preview_layers'
+import { preview_images, preview_layers, preview_parts } from './preview_layers'
 
 const ids = Array.from({ length: 1057 }, (_, index) => ('shape:' + index) as TLShapeId)
 function drawing(type = 'text', hidden = false, children = false) {
@@ -150,4 +150,66 @@ test('layers share a single font wait and keep the original paint order', async 
   expect(time.run_next(time.now_ms() + 1)).toBe(true)
   expect(await result).toEqual(layers.map(({ image }) => image as unknown as HTMLImageElement))
   expect(time.run_next(time.now_ms() + 60_000)).toBe(false)
+})
+
+test('archive paragraphs do not share one paint with nine other long notes', () => {
+  const { editor, notes } = notes_page('text', toRichText('a'.repeat(1750)))
+  const parts = preview_layers(editor, notes)
+  expect(Math.ceil(notes.length / parts)).toBeLessThanOrEqual(2)
+})
+
+for (const cancel of [true, false]) {
+  test('SVG layers are produced and decoded only one group ahead, cancel ' + cancel, async () => {
+    const stop = new AbortController()
+    const active = new Set<string>()
+    const played: string[] = []
+    const all = Array.from({ length: 19 }, (_, i) => String(i))
+    let maximum = 0
+    function* generate() {
+      for (const id of all) {
+        active.add(id)
+        maximum = Math.max(active.size, maximum)
+        yield id
+      }
+    }
+    const load = async (group: string[]) => group.map((src) => ({
+      src,
+      removeAttribute: () => active.delete(src),
+    } as unknown as HTMLImageElement))
+    for await (const part of preview_parts(generate(), stop.signal, load)) {
+      played.push(part.src)
+      if (cancel && played.length === 2) {
+        stop.abort()
+        break
+      }
+    }
+    expect(maximum).toBeLessThanOrEqual(4)
+    expect(played).toEqual(cancel ? all.slice(0, 2) : all)
+    expect(active.size).toBe(0)
+  })
+}
+
+test('refill a freed slot while drawing and release a late load after cancellation', async () => {
+  const started: string[] = []
+  const active = new Set<string>()
+  const gate = Promise.withResolvers<void>()
+  const load = async (group: string[]) => {
+    started.push(...group)
+    if (group.includes('e')) await gate.promise
+    return group.map((src) => {
+      active.add(src)
+      return { src, removeAttribute: () => active.delete(src) } as unknown as HTMLImageElement
+    })
+  }
+  const signal = new AbortController()
+  const parts = preview_parts(['a', 'b', 'c', 'd', 'e', 'f'], signal.signal, load)
+  await parts.next()
+  expect(started).toEqual(['a', 'b', 'c', 'd'])
+  await parts.next()
+  expect(started).toEqual(['a', 'b', 'c', 'd', 'e'])
+  signal.abort()
+  await parts.return()
+  gate.resolve()
+  await microtasks_drain()
+  expect(active.size).toBe(0)
 })

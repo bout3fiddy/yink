@@ -308,8 +308,8 @@ Still on the main thread, none of them yet worth a change:
 ## Paired opens away
 
 Run `BOARD_LATENCY=1 bunx playwright test tests/paired_open.e2e.ts --repeat-each=2` after
-`bun run build`. The always-on check only measures bytes, verifies the newest drawing is
-visible, and waits for the remaining pages to reach the store. The longer cases visit
+`bun run build`. The always-on check measures bytes, verifies the newest drawing is visible,
+waits for the remaining pages to reach the store and checks for unused pattern tiles. The longer cases visit
 twice and measure the first visible frame. They use a 390 × 844 phone, production assets,
 a disposable board with ten synthetic pages and the loopback handshake. The cellular
 fixture schedules the WebRTC channels together at 4 Mbit/s down and 70 ms round trip.
@@ -541,3 +541,30 @@ and 193 ms just in those calls. Counting text runs in the records removed all
 The same profiled list took 6048 and 6003 ms before, 5868 and 5732 ms after.
 WebKit spent about two seconds in eight font waits in each run. These figures
 include timing hooks. Compare production speed without `--profile`.
+
+## Concurrent WebKit windows
+
+The hosted Mac reproduced a pause on a phone while drawing after closing Pages.
+A desktop was reading back a layer of ten long notes. Its read took 1192 ms.
+Over that interval the phone missed frames for 1212 ms and the second desktop
+for 1129 ms. With preparation disabled the same interaction passed. Asking
+WebKit for a canvas with frequent reads did not prevent the stalls.
+
+A long page now splits into at most 64 layers. Two notes share a layer on
+the 120-note fixture. Only four layers at a time may be serialized and
+decoded, including the one being drawn. As the renderer finishes one it can
+start the next font wait. An edit cancels the group. The smaller layers cost
+more time in the background on this extreme fixture. In local WebKit the
+maximum gap fell from 3682 to 146 ms in groups of four, then 144 ms with
+one slot refilled at a time. All ten uploads took 29780, 72161 and 64063 ms
+respectively. Both new thumbnails and the full-size dense export matched
+the native renderer exactly.
+
+A separate cold first read to generate the pattern tiles took over a second
+on a hosted Mac. Precomputing just the first two pixels shifted that time to
+a later canvas read. Plain drawings now skip the tiles entirely. The existing
+WebKit stage encoder initializes its small graphics context in the worker.
+In a diagnostic with worker initialization, both an ordinary stroke and a
+stroke timed to overlap the desktop read passed. Run `bun run latency pixels`
+to check that the first shape with a patterned fill still gets its tiles
+and to see `pattern.png` in each browser.

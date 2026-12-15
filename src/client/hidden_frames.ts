@@ -24,6 +24,7 @@
 //     would stall it until the page is visible again, and a stranded interval is the sync
 //     library's ping.
 
+import { tlenv } from 'tldraw'
 import { assert } from '../shared/assert'
 import { blob_worker_start } from './canvas_blob_worker'
 import { hidden_frame_interval_ms, hidden_frames_count_max } from '../shared/constants'
@@ -261,7 +262,7 @@ function timers_start(
 // makes it where one can, off the page's main thread (`canvas_blob_worker.ts`).
 function canvas_blobs_install(): void {
   const blob_real = HTMLCanvasElement.prototype.toBlob
-  const worker = blob_worker_start()
+  const worker = blob_worker_start(tlenv.isSafari)
 
   HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
     if (!document.hidden) {

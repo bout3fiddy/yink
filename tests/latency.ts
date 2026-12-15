@@ -14,7 +14,7 @@ const cases = {
   stage: 'real boards on stage',
   follow: 'desktop follows a phone between real boards',
   local: 'real boards on local',
-  pixels: 'dense stage image matches native export',
+  pixels: 'dense stage image matches native export|pattern fills on demand',
 }
 const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
 const help = [

@@ -250,8 +250,41 @@ const labels_kept = () =>
   source_changed('labels-kept', text_file, [label_rewritten, label_kept])
 const sync_at_screen_pace = () =>
   source_changed('sync-at-screen-pace', sync_file, [sync_paced, sync_prompt])
+// The first WebKit canvas readback can take over a second even on a
+// completely empty board. Mount the SDK's own tiles at the first fill
+// that needs them. An SVG export already has its own vector definition.
+const pattern_signal = 'import { pattern_needed } from "/src/client/canvas_patterns.ts";'
 const patterns_drawn = () =>
-  source_changed('patterns-drawn', patterns_file, [patterns_by_range, patterns_by_zoom_in])
+  source_changed(
+    'patterns-drawn',
+    patterns_file,
+    [patterns_by_range, patterns_by_zoom_in],
+    [
+      'function PatternFillDefForCanvas() {',
+      `${pattern_signal}
+function PatternFillDefForCanvas() {
+  const editor = useEditor();
+  const used = useValue("pattern", () => pattern_needed(editor).get(), [editor]);
+  return used ? jsx(PatternTiles, {}) : null;
+}
+function PatternTiles() {`,
+    ],
+  )
+const patterns_requested = () =>
+  source_changed(
+    'patterns-requested',
+    '/tldraw/dist-esm/lib/shapes/shared/PatternFill.mjs',
+    ['function PatternFill({', `${pattern_signal}
+import { useLayoutEffect } from "react";
+function PatternFill({`],
+    [
+      '  const svgExport = useSvgExportContext();',
+      `  const svgExport = useSvgExportContext();
+  useLayoutEffect(() => {
+    if (!svgExport) pattern_needed(editor).set(true);
+  }, [editor, svgExport]);`,
+    ],
+  )
 const styles_read_plain = () =>
   source_changed(
     'styles-read-plain',
@@ -337,6 +370,7 @@ export default defineConfig({
     image_cancel(),
     sync_at_screen_pace(),
     patterns_drawn(),
+    patterns_requested(),
     styles_read_plain(),
     styles_read_in_turns(),
     precompressed(),
