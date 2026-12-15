@@ -11,6 +11,7 @@ import { png_blank } from '../shared/png'
 import { port_answers, port_any, port_free, port_hold } from './board_process'
 import { port_pick } from './commands'
 import { folder_ensure } from './board_context'
+import { port_free as disposable_port } from '../../tests/board_child'
 
 const entry = path.join(import.meta.dir, 'main.ts')
 const directories: string[] = []
@@ -120,10 +121,16 @@ for (const args of [
 
 async function daemon() {
   const dir = directory_create()
-  const port = await port_any()
+  // Keep the address free of outgoing connections across a real stop and
+  // restart. A later link can otherwise start a different board on another port.
+  const port = await disposable_port()
   const run = async (...args: string[]) => (await cli(dir, ...args, '--json')).json
   expect((await run('status')).exit_code).toBe(2)
-  const start = () => run('start', '--no-open', '--port', String(port))
+  const start = async () => {
+    const result = await run('start', '--no-open', '--port', String(port))
+    expect(result).toMatchObject({ status: 'success', port })
+    return result
+  }
   const started = await start()
   expect(started).toMatchObject({ code: 'started', port, stage_opened: false })
   expect(started.draw_url).toEndWith(`:${port}/draw`)
@@ -858,8 +865,8 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
   expect((await ack('updated', '--message', '🌱'.repeat(4097))).code).toBe('usage_error')
   const answer = 'The lower path loses fewer orders.\nI drew nothing.'
   expect((await ack('updated', '--message', answer)).state).toBe('updated')
-  await run('stop')
-  await start()
+  expect((await run('stop')).code).toBe('stopped')
+  expect((await start()).code).toBe('started')
   expect(await run(...args, '--native')).toMatchObject({ code: 'linked', native: true, session })
   expect(fs.readFileSync(file, 'utf8')).toBe(binding)
   expect((await poll()).events.map((e: Json) => e.id)).toEqual([events[1].id])
