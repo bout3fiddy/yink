@@ -230,6 +230,58 @@ test('the Pencil writes on a shape a finger can drag, and two fingers move the c
   })
 })
 
+// The first press starts a sandbox. If WebKit misses frames, distinguish the wait
+// for a frame from script startup and a stalled event loop. Record only durations.
+function script_start_probe() {
+  const now = () => performance.now()
+  let pressed = 0
+  let frame = 0
+  let tick = 0
+  let stopped = false
+  let worker: Window | null = null
+  let timer = 0
+  const times = { input: 0, mount: 0, ready: 0, paint_gap: 0, timer_gap: 0, label: 0 }
+  const elapsed = () => Math.round(now() - pressed)
+  function paint() {
+    times.paint_gap = Math.max(times.paint_gap, elapsed() - frame)
+    frame = elapsed()
+    if (!stopped) requestAnimationFrame(paint)
+  }
+  const mounted = new MutationObserver(() => {
+    const sandbox = document.querySelector<HTMLIFrameElement>('iframe[sandbox]')
+    if (!sandbox || !pressed) return
+    worker = sandbox.contentWindow
+    times.mount = elapsed()
+    mounted.disconnect()
+  })
+  const ready = (event: MessageEvent) => {
+    if (worker && event.source === worker && event.data?.kind === 'ready') times.ready = elapsed()
+  }
+  function start(event: PointerEvent) {
+    pressed = now()
+    // WebKit can timestamp input from a different epoch.
+    const stamp = event.timeStamp
+    times.input = stamp > 0 && stamp <= pressed ? Math.round(pressed - stamp) : -1
+    requestAnimationFrame(paint)
+    timer = window.setInterval(() => {
+      times.timer_gap = Math.max(times.timer_gap, elapsed() - tick)
+      tick = elapsed()
+    }, 20)
+    mounted.observe(document.body, { childList: true })
+    window.addEventListener('message', ready)
+  }
+  window.addEventListener('pointerdown', start, { capture: true, once: true })
+  return async () => {
+    times.label = elapsed()
+    await new Promise<void>((done) => requestAnimationFrame(() => done()))
+    stopped = true
+    mounted.disconnect()
+    window.removeEventListener('message', ready)
+    clearInterval(timer)
+    return times
+  }
+}
+
 test("the Mac's hand drags what a script grabs, pans beside it, and keeps nothing", async ({
   browser,
 }) => {
@@ -239,8 +291,11 @@ test("the Mac's hand drags what a script grabs, pans beside it, and keeps nothin
     const scene = cli.read()
     await expect(painted(stage, scene, 'Script')).toBeVisible()
     await stage.waitForTimeout(400)
+    const timing = await stage.evaluateHandle(script_start_probe)
     await tap_shape(stage, scene, 'Script', false)
     await expect(label(stage, 'Saved at 200')).toBeVisible()
+    console.log('stage script ms', JSON.stringify(await timing.evaluate((read) => read())))
+    await timing.dispose()
     const view = await camera(stage)
     const target = await middle(stage, scene, 'Target')
     const drag = async (from: Point, by: Point) => {
