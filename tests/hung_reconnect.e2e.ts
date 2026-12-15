@@ -80,6 +80,9 @@ async function relay(port: number) {
 async function sight_set(page: Page, seen: boolean) {
   await page.evaluate((seen) => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => !seen })
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true, get: () => seen ? 'visible' : 'hidden',
+    })
     document.dispatchEvent(new Event('visibilitychange'))
   }, seen)
 }
@@ -208,10 +211,11 @@ test('a question the chat was waiting on when the page went out of sight is aske
       const pad = await profile.newPage()
       let loads = 0
       pad.on('load', () => loads++)
-      const held = held_watch(pad, (path) => path.includes('wait=1'))
+      const held = held_watch(pad, (path) =>
+        path.startsWith('/api/whiteboard/chat?') && path.includes('wait=1'))
       await pad.goto(`${way.origin}/s/${session}/draw`)
       await chat_open(pad)
-      await expect.poll(() => held.length).toBeGreaterThan(0)
+      await expect.poll(() => held.some((entry) => entry.text === null)).toBe(true)
 
       await sight_set(pad, false)
       way.forget()
