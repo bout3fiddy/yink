@@ -52,6 +52,8 @@ type Asked = {
 }
 
 const open_state = 1
+// The browser lost the connection without a close frame from the board.
+const abnormal_close = 1006
 // How long a question waits for the connection to open before it is asked plainly.
 export const held_open_ms_max = 3000
 // After a connection that could not be had, or hardly lasted, questions are asked plainly for a
@@ -115,6 +117,7 @@ export class HeldSocket {
   private asked_count = 0
   private readonly asked = new Map<number, Asked>()
   private silence: ReturnType<typeof setTimeout> | null = null
+  private checking_return = false
 
   constructor(
     private readonly deps: HeldDeps,
@@ -247,7 +250,9 @@ export class HeldSocket {
         this.socket = socket
         this.opened_ms = this.deps.now_ms()
         socket.onerror = null
-        socket.onclose = () => this.closed(socket)
+        socket.onclose = (event) => {
+          this.closed(socket, this.checking_return && event.code === abnormal_close)
+        }
         socket.onmessage = (event) => this.heard(socket, event.data)
         done(socket)
       }
@@ -280,16 +285,16 @@ export class HeldSocket {
 
   // However the connection ended, each question it held is asked again: a read asked twice
   // reads the same.
-  private closed(socket: HeldWire): void {
+  private closed(socket: HeldWire, lost_on_return: boolean): void {
     socket.onopen = socket.onclose = socket.onerror = socket.onmessage = null
 
     if (this.socket === socket) {
       this.socket = null
       this.watch(true)
-      // One let go as it opened, as a device with as many as it may keep has the next, is no
-      // way to ask: tried again later, and later each time. One that lasted begins the waits again.
-      if (this.deps.now_ms() - this.opened_ms < lasted_ms_min) this.plainly()
-      else this.plain_ms = held_plain_ms
+      // A quick refusal backs off. A connection lost while the page slept gets one fresh
+      // attempt, or Follow can take an HTTP slot for a full wait ahead of the waking chat.
+      if (this.deps.now_ms() - this.opened_ms >= lasted_ms_min) this.plain_ms = held_plain_ms
+      else if (!lost_on_return) this.plainly()
     }
 
     for (const [id, one] of [...this.asked]) {
@@ -308,9 +313,9 @@ export class HeldSocket {
   }
 
   // Lets go of a connection now: one that has died closes only when the browser gives up on it.
-  private drop(socket: HeldWire): void {
+  private drop(socket: HeldWire, lost_on_return = false): void {
     socket.close()
-    this.closed(socket)
+    this.closed(socket, lost_on_return)
   }
 
   private say(socket: HeldWire, said: HeldSaid): void {
@@ -320,6 +325,10 @@ export class HeldSocket {
   // A connection with a question on it is watched for silence: anything the board says begins
   // the wait again, and with nothing waiting there is none.
   private watch(heard: boolean): void {
+    // Chat and Follow cancel their old reads on return. Even with no questions
+    // left, the ping still needs an answer by its original deadline.
+    if (this.checking_return && !heard) return
+    this.checking_return = false
     const socket = this.socket
     const waiting = socket !== null && [...this.asked.values()].some((one) => one.on === socket)
 
@@ -337,11 +346,12 @@ export class HeldSocket {
   private look(): void {
     const socket = this.socket
 
-    if (socket === null || socket.readyState !== open_state) return
+    if (socket === null || socket.readyState !== open_state || this.checking_return) return
 
-    this.say(socket, { ping: true })
+    this.checking_return = true
     if (this.silence !== null) clearTimeout(this.silence)
-    this.silence = setTimeout(() => this.drop(socket), held_alive_ms)
+    this.silence = setTimeout(() => this.drop(socket, true), held_alive_ms)
+    this.say(socket, { ping: true })
   }
 }
 

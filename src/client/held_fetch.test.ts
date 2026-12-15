@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test'
+import { expect, jest, test } from 'bun:test'
 import { path_follow } from '../shared/follow_state'
 import {
   held_answer_encode,
   held_path_valid,
   held_paths,
+  held_pong,
   held_said_read,
   type HeldSaid,
 } from '../shared/held'
@@ -11,6 +12,7 @@ import { path_todos } from '../shared/todos'
 import {
   HeldReads,
   HeldSocket,
+  held_alive_ms,
   held_fetch,
   held_href,
   held_plain_ms,
@@ -26,9 +28,11 @@ class Wire implements HeldWire {
   onerror: HeldWire['onerror'] = null
   onmessage: HeldWire['onmessage'] = null
   readonly said: HeldSaid[] = []
+  readonly first = Promise.withResolvers<void>()
 
   send(text: string) {
     this.said.push(held_said_read(text)!)
+    this.first.resolve()
   }
   close() {
     this.readyState = 3
@@ -41,9 +45,9 @@ class Wire implements HeldWire {
     const data = held_answer_encode(id, status, 'application/json', body)
     this.onmessage?.(new MessageEvent('message', { data }))
   }
-  end() {
+  end(code = 1006) {
     this.readyState = 3
-    this.onclose?.(new CloseEvent('close'))
+    this.onclose?.(new CloseEvent('close', { code }))
   }
 }
 
@@ -51,6 +55,7 @@ function page(answer = () => Promise.resolve(Response.json({ plain: true }))) {
   const wires: Wire[] = []
   const plain: string[] = []
   const clock = { now_ms: 1_000_000 }
+  let wake!: () => void
   const held = new HeldSocket({
     href: 'ws://127.0.0.1:7357/api/held',
     connect: () => {
@@ -63,14 +68,91 @@ function page(answer = () => Promise.resolve(Response.json({ plain: true }))) {
       return answer()
     },
     now_ms: () => clock.now_ms,
-    returns: () => () => undefined,
+    returns: (run) => {
+      wake = run
+      return () => undefined
+    },
   })
-  return { held, wires, plain, clock }
+  return { held, wires, plain, clock, wake }
 }
 
 const settle = () => new Promise((done) => setTimeout(done, 0))
 const chat = '/api/whiteboard/chat?session=default&since=3&wait=1'
 const follow = '/api/follow?since=8'
+
+test('asking again on return cannot cancel the deadline for a silent connection', async () => {
+  jest.useFakeTimers()
+  try {
+    const { held, wires, plain, wake } = page()
+    const gone = new AbortController()
+    const before = held.fetch(chat, { signal: gone.signal })
+    const old = wires[0]!
+    old.open()
+    await old.first.promise
+    wake()
+    expect(old.said.at(-1)).toEqual({ ping: true })
+
+    // Chat has its own return listener. Between giving up the old question and
+    // asking again, the ping is all that waits on this connection.
+    gone.abort()
+    await expect(before).rejects.toHaveProperty('name', 'AbortError')
+    expect(held.waiting).toBe(0)
+    jest.advanceTimersByTime(held_alive_ms - 1)
+    wake() // The network also came back. A second event must not extend the wait.
+    const next = held.fetch(chat)
+    await Promise.resolve()
+    expect(old.said.at(-1)).toEqual({ ask: 2, path: chat })
+    expect(wires).toHaveLength(1)
+    jest.advanceTimersByTime(1)
+    expect(old.readyState).toBe(3)
+    expect(wires).toHaveLength(2)
+    const fresh = wires[1]!
+    fresh.open()
+    await fresh.first.promise
+    fresh.answer(3, 200, '{"awake":true}')
+    expect(await (await next).json()).toEqual({ awake: true })
+    expect(plain).toEqual([])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('a reset on return retries Chat and Follow together even on a young connection', async () => {
+  const { held, wires, plain, wake } = page()
+  const reads = [held.fetch(follow), held.fetch(chat)]
+  wires[0]!.open()
+  await wires[0]!.first.promise
+  expect(held.waiting).toBe(2)
+  wake()
+  wires[0]!.end()
+  expect(wires).toHaveLength(2)
+  wires[1]!.open()
+  await wires[1]!.first.promise
+  expect(wires[1]!.said).toEqual([{ ask: 3, path: follow }, { ask: 4, path: chat }])
+  wires[1]!.answer(4, 200, '{}')
+  wires[1]!.answer(3, 200, '{}')
+  expect((await Promise.all(reads)).every((reply) => reply.ok)).toBe(true)
+  expect(plain).toEqual([])
+})
+
+for (const failure of ['refused', 'reset after pong']) {
+  test('a connection ' + failure + ' on return still backs off', async () => {
+    const { held, wires, plain, wake } = page()
+    const read = held.fetch(chat)
+    const wire = wires[0]!
+    wire.open()
+    await wire.first.promise
+    wake()
+    if (failure === 'refused') wire.end(1013)
+    else {
+      wire.onmessage?.(new MessageEvent('message', { data: held_pong }))
+      wire.end()
+    }
+    expect(await (await read).json()).toEqual({ plain: true })
+    expect(wires).toHaveLength(1)
+    expect(plain).toEqual([chat])
+  })
+}
 
 test('a board switch releases chat before rendering, while Follow stays subscribed', async () => {
   const { held, wires } = page()
