@@ -1,16 +1,39 @@
-//! Both ends use a one-byte kind, four big-endian length bytes and one part.
+//! Pipe frames use a one-byte kind and four big-endian length bytes. Both endpoints
+//! select the data unit at startup. Browser messages always use the original parts.
 use super::state::{Event, Lane};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use std::io::{self, ErrorKind, Read, Write};
 
-pub const PART_BYTES_MAX: usize = 16 * 1024;
+#[path = "join.rs"]
+mod join;
+pub use join::PART_BYTES_MAX;
+use join::{Joining, Taken, WHOLE_BYTES_MAX, WHOLE_BYTES_MIN};
+
 const HEADER_BYTES: usize = 5;
+const PIECE_BYTES_MAX: usize = PART_BYTES_MAX - 1;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Parts,
+    Frames,
+}
 
 fn invalid() -> io::Error {
     io::Error::new(ErrorKind::InvalidData, "invalid peer frame")
 }
 
-pub fn read(reader: &mut impl Read) -> io::Result<(Event, Bytes)> {
+fn allowed(mode: Mode, event: Event, size: usize) -> bool {
+    match (mode, event) {
+        (Mode::Frames, Event::Data(_)) => {
+            size == 1 || (WHOLE_BYTES_MIN..=WHOLE_BYTES_MAX).contains(&size)
+        }
+        (_, Event::Offer | Event::Ice | Event::Data(_)) => (1..=PART_BYTES_MAX).contains(&size),
+        (_, Event::Open(_) | Event::Close(_) | Event::Stop) => size == 0,
+        _ => false,
+    }
+}
+
+pub fn read_mode(reader: &mut impl Read, mode: Mode) -> io::Result<(Event, Bytes)> {
     let mut header = [0; HEADER_BYTES];
     if reader.read(&mut header[..1])? == 0 {
         return Ok((Event::Stop, Bytes::new()));
@@ -18,25 +41,29 @@ pub fn read(reader: &mut impl Read) -> io::Result<(Event, Bytes)> {
     reader.read_exact(&mut header[1..])?;
     let [kind, a, b, c, d] = header;
     let size = u32::from_be_bytes([a, b, c, d]) as usize;
-    if size > PART_BYTES_MAX {
-        return Err(invalid());
-    }
-    let event = match (kind, size) {
-        (0, 1..) => Event::Offer,
-        (1, 1..) => Event::Data(Lane::Board),
-        (2, 1..) => Event::Data(Lane::Live),
-        (5, 0) => Event::Close(Lane::Board),
-        (6, 0) => Event::Close(Lane::Live),
-        (7, 1..) => Event::Ice,
-        (8, 0) => Event::Stop,
+    let event = match kind {
+        0 => Event::Offer,
+        1 => Event::Data(Lane::Board),
+        2 => Event::Data(Lane::Live),
+        5 => Event::Close(Lane::Board),
+        6 => Event::Close(Lane::Live),
+        7 => Event::Ice,
+        8 => Event::Stop,
         _ => return Err(invalid()),
     };
+    if !allowed(mode, event, size) {
+        return Err(invalid());
+    }
     let mut body = vec![0; size];
     reader.read_exact(&mut body)?;
     Ok((event, body.into()))
 }
 
 pub fn send(writer: &mut impl Write, event: Event, data: &[u8]) -> io::Result<()> {
+    emit(writer, Mode::Parts, event, data)
+}
+
+fn emit(writer: &mut impl Write, mode: Mode, event: Event, data: &[u8]) -> io::Result<()> {
     let tag = match event {
         Event::Offer => 0,
         Event::Data(lane) => 1 + lane as u8,
@@ -44,7 +71,7 @@ pub fn send(writer: &mut impl Write, event: Event, data: &[u8]) -> io::Result<()
         Event::Close(lane) => 5 + lane as u8,
         _ => return Err(invalid()),
     };
-    if (tag < 3) == data.is_empty() || data.len() > PART_BYTES_MAX {
+    if !allowed(mode, event, data.len()) {
         return Err(invalid());
     }
     let mut header = [0; HEADER_BYTES];
@@ -55,6 +82,78 @@ pub fn send(writer: &mut impl Write, event: Event, data: &[u8]) -> io::Result<()
     writer.flush()
 }
 
+pub struct Line {
+    mode: Mode,
+    joining: Joining,
+}
+
+impl Line {
+    pub fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            joining: Joining::new(),
+        }
+    }
+
+    pub fn open(&mut self, lane: Lane) {
+        self.joining.open(lane);
+    }
+
+    pub fn close(&mut self, lane: Lane) {
+        self.joining.close(lane);
+    }
+
+    pub fn receive(&mut self, writer: &mut impl Write, lane: Lane, part: Bytes) -> io::Result<()> {
+        let event = Event::Data(lane);
+        if self.mode == Mode::Parts {
+            return send(writer, event, &part);
+        }
+        let body = match self.joining.take(lane, &part).ok_or_else(invalid)? {
+            Taken::Hold => return Ok(()),
+            Taken::Ping => &[2][..],
+            Taken::Frame(frame) => frame,
+        };
+        emit(writer, self.mode, event, body)
+    }
+
+    pub fn cut(&self, body: Bytes) -> io::Result<Parts> {
+        if !allowed(self.mode, Event::Data(Lane::Board), body.len()) {
+            return Err(invalid());
+        }
+        let framed = self.mode == Mode::Frames;
+        if framed && body.len() == 1 && body[0] != 3 {
+            return Err(invalid());
+        }
+        Ok(Parts {
+            mark: framed && body.len() > 1,
+            body,
+        })
+    }
+}
+
+// One channel send at a time. A failure drops the suffix without sending it.
+pub struct Parts {
+    mark: bool,
+    body: Bytes,
+}
+
+impl Iterator for Parts {
+    type Item = BytesMut;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.body.is_empty() {
+            return None;
+        }
+        if !self.mark {
+            return Some(BytesMut::from(std::mem::take(&mut self.body)));
+        }
+        let size = self.body.len().min(PIECE_BYTES_MAX);
+        let mut part = BytesMut::with_capacity(1 + size);
+        part.extend_from_slice(&[u8::from(size < self.body.len())]);
+        part.extend_from_slice(&self.body.split_to(size));
+        Some(part)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,11 +171,11 @@ mod tests {
                     continue;
                 }
                 result.unwrap();
-                let (event, data) = read(&mut Cursor::new(&bytes)).unwrap();
+                let (event, data) = read_mode(&mut Cursor::new(&bytes), Mode::Parts).unwrap();
                 assert!(matches!(event, Event::Data(id) if id == lane));
                 assert_eq!(data, vec![33; size]);
                 for cut in 1..bytes.len() {
-                    assert!(read(&mut &bytes[..cut]).is_err());
+                    assert!(read_mode(&mut &bytes[..cut], Mode::Parts).is_err());
                 }
             }
         }
@@ -88,11 +187,17 @@ mod tests {
         send(&mut bytes, Event::Offer, b"offer").unwrap();
         send(&mut bytes, Event::Close(Lane::Live), &[]).unwrap();
         let mut reader = bytes.as_slice();
-        assert!(matches!(read(&mut reader).unwrap().0, Event::Offer));
         assert!(matches!(
-            read(&mut reader).unwrap().0,
+            read_mode(&mut reader, Mode::Parts).unwrap().0,
+            Event::Offer
+        ));
+        assert!(matches!(
+            read_mode(&mut reader, Mode::Parts).unwrap().0,
             Event::Close(Lane::Live)
         ));
-        assert!(matches!(read(&mut reader).unwrap().0, Event::Stop));
+        assert!(matches!(
+            read_mode(&mut reader, Mode::Parts).unwrap().0,
+            Event::Stop
+        ));
     }
 }
