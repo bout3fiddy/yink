@@ -452,6 +452,9 @@ function use_follow(count: number, lane: string | null, answered: boolean) {
     const lane = element.querySelector('.chat__lane')
     assert(lane !== null, 'a thread holds its lane')
     grown.observe(lane)
+    // The tray can rise after the question's last line is already in
+    // place. Follow the new bottom as the space for the thread shrinks.
+    grown.observe(element)
     element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
       grown.disconnect()

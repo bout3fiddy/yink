@@ -106,7 +106,9 @@ type Way = { readonly up: boolean; readonly ride: boolean }
 const clear = '-100vmax'
 
 // Glides `node` from the height `from` to the height `to`, from where a glide still running has
-// it, when one is, and the way that glide went. It rests at `to` after only when that is shut.
+// it, when one is, and the way that glide went. Only a closing fold keeps
+// its contents mounted until the close ends. A persistent tray always
+// needs its natural height back, even after it shrinks to zero.
 // While it moves, what it holds is cut off only along the edge it passes under.
 function height_glide(
   node: HTMLElement,
@@ -134,7 +136,7 @@ function height_glide(
   const timing: KeyframeAnimationOptions = {
     duration: ms,
     easing: motion_ease(away),
-    fill: to === 0 ? 'forwards' : 'none',
+    fill: to === 0 && node.hasAttribute('data-leaving') ? 'forwards' : 'none',
   }
   const motion = node.animate([{ height: `${from}px` }, { height: `${to}px` }], timing)
   motion.id = 'height'

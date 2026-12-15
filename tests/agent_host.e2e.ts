@@ -297,6 +297,26 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await shot(ipad, '6-stopped')
 
     // Before it runs a command it asks, the command set as code in its parts.
+    // Let the question arrive before the work tray finishes growing. In a long
+    // conversation the last buttons could end up behind the tray as it rose.
+    const tray = ipad.locator('.chat > .grow--from-foot')
+    const held = await tray.evaluateHandle((node) => {
+      for (const motion of node.getAnimations()) motion.finish()
+      const animate = node.animate
+      const pending: Animation[] = []
+      node.animate = function (...args) {
+        const motion = animate.apply(this, args)
+        motion.pause()
+        motion.currentTime = 0
+        pending.push(motion)
+        return motion
+      }
+      return () => {
+        node.animate = animate
+        for (const motion of pending) if (motion.playState === 'paused') motion.play()
+        return pending.length
+      }
+    })
     await field(ipad).fill('ask: run the lane tests')
     await send_button(ipad).click()
     const card = ipad.getByRole('group', { name: 'Pip wants to run' })
@@ -305,8 +325,22 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await expect(card.locator('.chat__shell-name')).toHaveText('test:browser')
     await expect(card.locator('.chat__shell-flag')).toHaveText('--grep')
     await expect(card.locator('.chat__shell-string')).toHaveText('"lanes"')
+    expect(await held.evaluate((play) => play())).toBeGreaterThan(0)
+    await held.dispose()
+    await tray.evaluate((node) => Promise.allSettled(node.getAnimations().map((a) => a.finished)))
+    const allow = card.getByRole('button', { name: 'Allow' })
+    const choices = card.getByRole('button')
+    await expect.poll(() => choices.evaluateAll((buttons) => {
+      const bottom = document.querySelector('.chat__scroll')!.getBoundingClientRect().bottom
+      return buttons.map((button) => {
+        const box = button.getBoundingClientRect()
+        const x = box.left + box.width / 2
+        const y = box.top + box.height / 2
+        return box.bottom <= bottom && document.elementFromPoint(x, y)?.closest('button') === button
+      })
+    }), { timeout: action_ms }).toEqual([true, true])
     await shot(ipad, '7-asks')
-    await card.getByRole('button', { name: 'Allow' }).click()
+    await allow.click()
     await expect(answers(ipad, /Allowed, and the lane tests pass/)).toBeVisible({
       timeout: joined_ms,
     })
