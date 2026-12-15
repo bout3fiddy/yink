@@ -1,0 +1,120 @@
+// One burst of screenshots must leave connections for the rest of the board. A list and
+// a canvas each own their reads. Identical concurrent requests share one slot and promise.
+import { after_paint, preview_turn } from './after_paint'
+import { pictures_count_max } from '../shared/board_picture'
+import { assert } from '../shared/assert'
+import { time_real, type Time } from '../shared/time'
+
+type Load<T> = (src: string, signal: AbortSignal) => Promise<T | null>
+type Entry<T> = { src: string; done: (value: T | null) => void }
+
+export class PictureReads<T = string> {
+  private readonly pending = new Map<string, Promise<T | null>>()
+  private readonly waiting: Entry<T>[] = []
+  private readonly gone = new AbortController()
+  private active = 0
+  private mounted = false
+
+  constructor(
+    private readonly load: Load<T>,
+    private readonly limit = 4,
+    private readonly yield_slot?: (run: () => void) => void,
+  ) {
+    assert(limit >= 1 && limit <= 6, 'bounded picture concurrency')
+  }
+
+  read(src: string): Promise<T | null> {
+    if (this.gone.signal.aborted) return Promise.resolve(null)
+    const previous = this.pending.get(src)
+    if (previous) return previous
+    if (this.pending.size >= pictures_count_max) return Promise.resolve(null)
+    const result = new Promise<T | null>((done) => this.waiting.push({ src, done }))
+    this.pending.set(src, result)
+    this.start()
+    return result
+  }
+
+  // Development React can replay effects synchronously on the same instance.
+  // Stop before the next task only if its owner really did leave.
+  mount() {
+    this.mounted = true
+    return () => {
+      this.mounted = false
+      queueMicrotask(() => {
+        if (!this.mounted) this.stop()
+      })
+    }
+  }
+
+  stop() {
+    this.gone.abort()
+    for (const entry of this.waiting.splice(0)) entry.done(null)
+    this.pending.clear()
+  }
+
+  private start() {
+    if (this.active >= this.limit || this.gone.signal.aborted) return
+    const next = this.waiting.shift()
+    if (!next) return
+    this.active++
+    const finish = (result: T | null) => {
+      this.pending.delete(next.src)
+      next.done(this.gone.signal.aborted ? null : result)
+      // The SDK starts its own image element or export read once it gets the
+      // address. Give that work a frame before releasing its slot.
+      const release = () => {
+        this.active--
+        this.start()
+      }
+      if (result && this.yield_slot) this.yield_slot(release)
+      else release()
+    }
+    void this.load(next.src, this.gone.signal).then(finish, () => finish(null))
+  }
+}
+
+// Let the browser and the paired page's media worker retain their content-addressed files.
+// The canvas still gets the original address, including the width it asked for.
+const picture_wait_ms = 20_000
+
+export function picture_load(
+  src: string,
+  signal: AbortSignal,
+  make = () => new Image(),
+  time: Time = time_real,
+): Promise<string | null> {
+  const image = make()
+  return new Promise((done) => {
+    const finish = (loaded: boolean) => {
+      time.timeout_clear(timer)
+      signal.removeEventListener('abort', stop)
+      image.onload = image.onerror = null
+      if (!loaded) image.removeAttribute('src')
+      done(loaded ? src : null)
+    }
+    const stop = () => finish(false)
+    const timer = time.timeout_set(stop, picture_wait_ms)
+    signal.addEventListener('abort', stop, { once: true })
+    image.onload = () => finish(true)
+    image.onerror = stop
+    image.src = src
+  })
+}
+
+// The canvas and exports both resolve assets through this queue. Tests supply
+// the image reader and choose when the browser presents a frame.
+export function canvas_reads(
+  protocol: string,
+  safari: boolean,
+  paint = after_paint,
+  load: Load<string> = picture_load,
+  time: Time = time_real,
+) {
+  // A local export can issue a second fetch for each loaded address in one
+  // turn. Give those reads a frame on both engines. HTTPS has a media worker.
+  if (protocol === 'http:') {
+    const yield_slot = (run: () => void) => preview_turn(run, paint, time)
+    return new PictureReads(load, safari ? 2 : 3, yield_slot)
+  }
+  return new PictureReads(load)
+}

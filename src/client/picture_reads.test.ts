@@ -1,0 +1,191 @@
+import { expect, test } from 'bun:test'
+import { canvas_reads, PictureReads, picture_load } from './picture_reads'
+import { VirtualTime } from '../simulation/virtual_time'
+import { preview_turn } from './after_paint'
+
+for (const kind of ['picture', 'page-shots']) {
+  test(kind + ' shares reads, bounds bursts and cancels on departure', async () => {
+    const active: string[] = []
+    const finish: (() => void)[] = []
+    const gone: string[] = []
+    const queue = new PictureReads((src, signal) => {
+      active.push(src)
+      return new Promise<string | null>((done) => {
+        const cancel = () => {
+          gone.push(src)
+          done(null)
+        }
+        signal.addEventListener('abort', cancel)
+        finish.push(() => {
+          signal.removeEventListener('abort', cancel)
+          done(src)
+        })
+      })
+    }, 2)
+    const paths = Array.from({ length: 40 }, (_, i) => '/api/' + kind + '?id=' + i)
+    const pending = paths.map((url) => queue.read(url))
+    expect(queue.read(paths[0]!)).toBe(pending[0]!)
+    expect(active).toEqual(paths.slice(0, 2))
+    finish[0]!()
+    expect(await pending[0]).toBe(paths[0]!)
+    expect(active).toEqual(paths.slice(0, 3))
+    queue.stop()
+    expect((await Promise.all(pending)).filter(Boolean)).toEqual([paths[0]!])
+    expect(gone).toEqual(paths.slice(1, 3))
+    expect(await queue.read('late')).toBeNull()
+    expect(active).toHaveLength(3)
+  })
+}
+
+test('effect replay keeps pending work alive but the final cleanup cancels reads', async () => {
+  const queue = new PictureReads(async (src) => src)
+  const unmount = queue.mount()
+  unmount()
+  const stop = queue.mount()
+  await Promise.resolve()
+  expect(await queue.read('image')).toBe('image')
+  stop()
+  await Promise.resolve()
+  expect(await queue.read('late')).toBeNull()
+})
+
+test('two stalled reads free their slots and failures do not start an unmetered load', async () => {
+  const clock = new VirtualTime()
+  const images: HTMLImageElement[] = []
+  const make = () => {
+    const image = { removeAttribute: () => {} } as unknown as HTMLImageElement
+    images.push(image)
+    return image
+  }
+  const queue = new PictureReads((src, signal) => picture_load(src, signal, make, clock), 2)
+  const pending = ['held1', 'held2', 'failed', 'ok'].map((src) => queue.read(src))
+  expect(images.length).toBe(2)
+  const until = clock.now_ms() + 30_000
+  expect(clock.run_next(until)).toBe(true)
+  expect(clock.run_next(until)).toBe(true)
+  await Promise.resolve()
+  expect(images.length).toBe(4)
+  images[2]!.onerror!(new Event('error'))
+  images[3]!.onload!(new Event('load'))
+  expect(await Promise.all(pending)).toEqual([null, null, null, 'ok'])
+  expect(clock.run_next(until)).toBe(false)
+})
+
+test('a browser read keeps its slot until the SDK can take the image', async () => {
+  const turns: (() => void)[] = []
+  const loads: string[] = []
+  const queue = new PictureReads(
+    async (src) => {
+      loads.push(src)
+      return src
+    },
+    1,
+    (run) => turns.push(run),
+  )
+  const first = queue.read('a')
+  const second = queue.read('b')
+  await first
+  expect(loads).toEqual(['a'])
+  turns.shift()!()
+  expect(await second).toEqual('b')
+  expect(loads).toEqual(['a', 'b'])
+  queue.stop()
+  turns.shift()!()
+})
+
+// An HTTP image may finish from cache within a microtask. The export library
+// still has to start its own read of the address. Simulate a whole page of hits.
+for (const safari of [false, true]) {
+  const name = safari ? 'WebKit' : 'Chromium'
+  test(name + ' holds local image slots through handoff, even from cache', async () => {
+    const turns: (() => void)[] = []
+    const starts: string[] = []
+    const paint = (run: () => void) => {
+      turns.push(run)
+      return () => {}
+    }
+    const queue = canvas_reads('http:', safari, paint, async (src) => {
+      starts.push(src)
+      return src
+    })
+    const urls = Array.from({ length: 40 }, (_, i) => 'picture-' + i)
+    const images = urls.map((url) => queue.read(url))
+    const slots = safari ? 2 : 3
+    for (let at = 0; at < urls.length; at += slots) {
+      await Promise.all(images.slice(at, at + slots))
+      expect(starts).toEqual(urls.slice(0, at + slots))
+      for (const next of turns.splice(0)) next()
+    }
+    expect(await Promise.all(images)).toEqual(urls)
+    queue.stop()
+  })
+}
+
+// A local stage can keep exporting after its tab loses visibility. Even an already
+// requested paint may never run, or run much later when the tab is visible again.
+for (const safari of [false, true]) {
+  const name = safari ? 'WebKit' : 'Chromium'
+  test(name + ' still loads pictures if painting stops between two cached reads', async () => {
+    const clock = new VirtualTime()
+    const frames: (() => void)[] = []
+    const starts: string[] = []
+    const paint = (run: () => void) => {
+      frames.push(run)
+      return () => {}
+    }
+    const load = async (src: string) => {
+      starts.push(src)
+      return src
+    }
+    const slots = safari ? 2 : 3
+    const queue = canvas_reads('http:', safari, paint, load, clock)
+    const urls = Array.from({ length: 3 * slots }, (_, i) => String(i))
+    const results = urls.map((url) => queue.read(url))
+    await Promise.all(results.slice(0, slots))
+    expect(starts).toEqual(urls.slice(0, slots))
+    const late = frames.splice(0)
+    const until = clock.now_ms() + 500
+    for (let i = 0; i < slots; i++) expect(clock.run_next(until)).toBe(true)
+    expect(starts).toEqual(urls.slice(0, 2 * slots))
+    for (const frame of late) frame()
+    expect(starts).toHaveLength(2 * slots)
+    await Promise.all(results.slice(slots, 2 * slots))
+    for (const frame of frames.splice(0)) frame()
+    expect(await Promise.all(results)).toEqual(urls)
+    for (const frame of frames) frame()
+    expect(clock.run_next(clock.now_ms() + 500)).toBe(false)
+    queue.stop()
+  })
+}
+
+for (const hidden of [true, false]) {
+  for (const cancelled of [true, false]) {
+    const state = hidden ? 'hidden' : 'visible'
+    const action = cancelled ? 'stops' : 'finishes'
+    test('a ' + state + ' preview ' + action + ' even without a frame', () => {
+      const clock = new VirtualTime()
+      let frames = 0
+      let stops = 0
+      let runs = 0
+      let late = () => {}
+      const paint = (run: () => void) => {
+        late = run
+        frames++
+        return () => { stops++ }
+      }
+      const cancel = preview_turn(() => runs++, paint, clock, hidden)
+      expect(runs).toBe(0)
+      expect(frames).toBe(hidden ? 0 : 1)
+      if (cancelled) cancel()
+      if (!hidden) expect(clock.run_next(clock.now_ms())).toBe(false)
+      const until = clock.now_ms() + (hidden ? 0 : 500)
+      expect(clock.run_next(until)).toBe(!cancelled)
+      expect(runs).toBe(cancelled ? 0 : 1)
+      late()
+      cancel()
+      expect(runs).toBe(cancelled ? 0 : 1)
+      expect(stops).toBe(frames)
+      expect(clock.run_next(until)).toBe(false)
+    })
+  }
+}

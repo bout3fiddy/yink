@@ -9,6 +9,7 @@ import {
   CollaboratorHintOverlayUtil,
   CollaboratorScribbleOverlayUtil,
   CollaboratorShapeIndicatorOverlayUtil,
+  tlenv,
   type Atom,
   type TLAssetStore,
   type TLComponents,
@@ -27,6 +28,7 @@ import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 import { path_picture, picture_src_drawn } from '../shared/board_picture'
+import { canvas_reads } from './picture_reads'
 import { video_src_own } from './canvas_video'
 import { road_socket, road_turned } from './roads'
 
@@ -77,23 +79,35 @@ export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQu
 // how large it is drawn, and asks again when the zoom settles. Whole, a board of screenshots
 // cost an iPad hundreds of megabytes, and its canvas went blank. An export asks for the
 // picture itself.
-const asset_store: TLAssetStore = {
-  upload: async () => {
-    throw new Error('Images cannot be added to this board.')
-  },
-  resolve: (asset, context) => {
-    const src = asset.props.src
-    const width = 'w' in asset.props ? asset.props.w : 0
+function use_assets(session: string): TLAssetStore {
+  const reads = useMemo(
+    () => canvas_reads(window.location.protocol, tlenv.isSafari),
+    [session],
+  )
+  useEffect(() => reads.mount(), [reads])
+  return useMemo<TLAssetStore>(
+    () => ({
+      upload: async () => {
+        throw new Error('Images cannot be added to this board.')
+      },
+      resolve: (asset, context) => {
+        const src = asset.props.src
+        const width = 'w' in asset.props ? asset.props.w : 0
 
-    // A video is fetched whole, in the parts its player asks for.
-    if (asset.type === 'video') return video_src_own(src)
+        // A video is fetched whole, in the parts its player asks for.
+        if (asset.type === 'video') return video_src_own(src)
 
-    if (typeof src !== 'string' || !src.startsWith(`${path_picture}?`)) return null
+        if (typeof src !== 'string' || !src.startsWith(`${path_picture}?`)) return null
 
-    if (context.shouldResolveToOriginal || !(Number.isInteger(width) && width >= 1)) return src
+        if (context.shouldResolveToOriginal || !(Number.isInteger(width) && width >= 1)) {
+          return reads.read(src)
+        }
 
-    return picture_src_drawn(src, width, width * context.screenScale * context.dpr)
-  },
+        return reads.read(picture_src_drawn(src, width, width * context.screenScale * context.dpr))
+      },
+    }),
+    [reads],
+  )
 }
 
 // One board session's room. The sync library adds its own `sessionId` for this connection.
@@ -108,6 +122,7 @@ export function use_board_store(role: Role, session: string) {
   // The stage tells a connected pen apart from another stage by this name.
   // Nobody is named on this board. With a current user the canvas would write a record of
   // them into the drawing each time a page opened, and the drawing is only what was drawn.
+  const asset_store = use_assets(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
   const loading = useMemo(() => ({ whole: atom('board whole', true), finish: () => {} }), [uri])
