@@ -44,14 +44,21 @@ test('a Mac names the build it runs as soon as it reaches its handshake server',
     log: () => undefined,
     connect: () => socket as unknown as WebSocket,
   })
+  expect(client.up).toBe(false)
+  const open = socket.onopen!
   socket.readyState = WebSocket.OPEN
-  socket.onopen!()
+  open()
+  expect(client.up).toBe(true)
   const first = frame_decode(sent[0])
   expect(first).toEqual({ type: frame.app, id: 0, app: app.id, generation: app.generation })
   expect(sent.slice(1).map((bytes) => (frame_decode(bytes) as { type: number }).type)).toEqual([
     frame.keys,
   ])
   client.stop()
+  // Even an open callback already queued when the client stopped cannot republish.
+  open()
+  expect(sent).toHaveLength(2)
+  expect(client.up).toBe(false)
 })
 
 // The handshake server closes a Mac that breaks one of its rules and says which: the Mac's log

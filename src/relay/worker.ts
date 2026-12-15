@@ -92,11 +92,10 @@ type Answer =
   | null
 
 type Pending = {
-  answered: (answer: Answer) => void
+  reply: { phase: 'pending'; answered: (answer: Answer) => void } | { phase: 'streaming' }
   writer: WritableStreamDefaultWriter<Uint8Array>
   reader: ReadableStreamDefaultReader<Uint8Array> | null
   leftover: Uint8Array | null
-  headed: boolean
 }
 
 const accept_wait_ms = 15_000
@@ -225,11 +224,10 @@ export class Door {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
     const answer = new Promise<Answer>((answered) => {
       this.pending.set(id, {
-        answered,
+        reply: { phase: 'pending', answered },
         writer: writable.getWriter(),
         reader: request.body?.getReader() ?? null,
         leftover: null,
-        headed: false,
       })
     })
     this.act(admitted.actions)
@@ -252,12 +250,17 @@ export class Door {
 
   private async live_came(id: number, actions: HandshakeAction[]): Promise<Response> {
     const accepted = new Promise<string | null | undefined>((resolve) => {
-      this.opening.set(id, resolve)
-      setTimeout(() => resolve(undefined), accept_wait_ms)
+      const finish = (protocol: string | null | undefined) => {
+        if (this.opening.get(id) !== finish) return
+        this.opening.delete(id)
+        clearTimeout(deadline)
+        resolve(protocol)
+      }
+      const deadline = setTimeout(() => finish(undefined), accept_wait_ms)
+      this.opening.set(id, finish)
     })
     this.act(actions)
     const protocol = await accepted
-    this.opening.delete(id)
 
     if (protocol === undefined) {
       this.act(this.core!.visitor_gone(id))
@@ -340,20 +343,14 @@ export class Door {
         return
       case 'head': {
         const p = this.pending.get(a.id)
-        if (p === undefined) return
-        p.headed = true
-        p.answered({ status: a.status, headers: a.headers.map(([n, v]) => [n, v]) })
+        if (p?.reply.phase !== 'pending') return
+        const { answered } = p.reply
+        p.reply = { phase: 'streaming' }
+        answered({ status: a.status, headers: a.headers.map(([n, v]) => [n, v]) })
         return
       }
-      case 'piece': {
-        const p = this.pending.get(a.id)
-        if (p === undefined) return
-        p.writer.write(a.bytes).then(
-          () => this.act(core.visitor_took(a.id)),
-          () => this.gone(a.id),
-        )
-        return
-      }
+      case 'piece':
+        return this.piece(core, a.id, a.bytes)
       case 'end': {
         const p = this.pending.get(a.id)
         this.pending.delete(a.id)
@@ -364,7 +361,7 @@ export class Door {
         const p = this.pending.get(a.id)
         this.pending.delete(a.id)
         if (p === undefined) return
-        if (!p.headed) p.answered(null)
+        if (p.reply.phase === 'pending') p.reply.answered(null)
         void p.writer.abort().catch(() => undefined)
         void p.reader?.cancel().catch(() => undefined)
         return
@@ -400,10 +397,23 @@ export class Door {
   private page_one(id: number, page: { status: number; cookie: string | null }): void {
     const p = this.pending.get(id)
     this.pending.delete(id)
-    if (p === undefined) return
-    p.headed = true
-    p.answered({ page })
+    if (p?.reply.phase !== 'pending') return
+    p.reply.answered({ page })
     void p.writer.close().catch(() => undefined)
+  }
+
+  // A finished write returns credit to the same visitor only.
+  private piece(core: HandshakeCore, id: number, bytes: Uint8Array): void {
+    const p = this.pending.get(id)
+    if (p?.reply.phase !== 'streaming') return
+    p.writer.write(bytes).then(
+      () => {
+        if (this.pending.get(id) === p) this.act(core.visitor_took(id))
+      },
+      () => {
+        if (this.pending.get(id) === p) this.gone(id)
+      },
+    )
   }
 
   // The next piece of a visitor's body, no larger than a frame carries.
@@ -415,6 +425,7 @@ export class Door {
       p.leftover = null
       while (bytes === null || bytes.length === 0) {
         const read = p.reader === null ? { done: true as const } : await p.reader.read()
+        if (this.pending.get(id) !== p) return
         if (read.done) return this.act(this.core!.visitor_done(id))
         bytes = read.value
       }
@@ -424,14 +435,14 @@ export class Door {
       }
       this.act(this.core!.visitor_piece(id, bytes))
     } catch {
-      this.gone(id)
+      if (this.pending.get(id) === p) this.gone(id)
     }
   }
 
   private gone(id: number): void {
     const p = this.pending.get(id)
     this.pending.delete(id)
-    if (p !== undefined && !p.headed) p.answered(null)
+    if (p?.reply.phase === 'pending') p.reply.answered(null)
     this.act(this.core!.visitor_gone(id))
   }
 }

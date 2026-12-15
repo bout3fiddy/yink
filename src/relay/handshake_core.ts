@@ -127,10 +127,10 @@ type VisitResult =
   | { id: number; actions: HandshakeAction[] }
 
 export class HandshakeCore {
-  private mac = false
-  private app: App | null = null
-  private devices = new Set<string>()
-  private codes = new Set<string>()
+  private binding: { phase: 'waiting' } | { phase: 'bound'; app: App | null } =
+    { phase: 'waiting' }
+  // An announcement replaces admission. History outlives that snapshot.
+  private admission = { devices: new Set<string>(), codes: new Set<string>() }
   private heard = new Map<string, number>()
   private readonly streams = new Map<number, Http | Live>()
   private next_id = 1
@@ -146,21 +146,20 @@ export class HandshakeCore {
     assert(this.streams.size === 0, 'a handshake server is restored before it serves')
     assert(mac || app === null, 'only a Mac connected runs a build')
     if (keys !== null) {
-      this.devices = new Set(keys.devices)
       this.heard = new Map(keys.heard ?? keys.codes)
-      this.codes = new Set(keys.codes.map(([d]) => d).filter((d) => this.heard.has(d)))
+      const codes = new Set(keys.codes.map(([d]) => d).filter((d) => this.heard.has(d)))
+      this.admission = { devices: new Set(keys.devices), codes }
     }
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0, 'a live connection has its id')
       this.streams.set(id, { kind: 'live', open: true, parts: [], part_bytes: 0, binary: false })
       this.next_id = Math.max(this.next_id, id + 1)
     }
-    this.mac = mac
-    this.app = app
+    this.binding = mac ? { phase: 'bound', app } : { phase: 'waiting' }
   }
 
   get mac_here(): boolean {
-    return this.mac
+    return this.binding.phase === 'bound'
   }
 
   get streams_open(): number {
@@ -169,22 +168,20 @@ export class HandshakeCore {
 
   // The build the Mac connected now runs, once it has said.
   get app_running(): App | null {
-    return this.app
+    return this.binding.phase === 'bound' ? this.binding.app : null
   }
 
   // A Mac came: any streams of one before it end, unanswered, and it says its build anew.
   mac_open(): HandshakeAction[] {
     const actions = this.all_failed()
-    this.mac = true
-    this.app = null
+    this.binding = { phase: 'bound', app: null }
     assert(this.streams.size === 0, 'a new Mac starts with no streams')
     return actions
   }
 
   mac_closed(): HandshakeAction[] {
     const actions = this.all_failed()
-    this.mac = false
-    this.app = null
+    this.binding = { phase: 'waiting' }
     return actions
   }
 
@@ -192,11 +189,8 @@ export class HandshakeCore {
   // to the Mac.
   visit(v: Visit, now_ms: number): VisitResult {
     assert(Number.isFinite(now_ms), 'a visit happens at a time')
-    const key = v.key_digest !== null && this.devices.has(v.key_digest)
-    const told = v.code_digest !== null && this.codes.has(v.code_digest)
-    const until = told ? (this.heard.get(v.code_digest!) ?? 0) : 0
-    // A Mac's code lives ten minutes. One said to live longer is no code of a Mac's own.
-    const code = until > now_ms && until - now_ms <= code_life_ms_max
+    const key = v.key_digest !== null && this.admission.devices.has(v.key_digest)
+    const code = this.code_state(v.code_digest, now_ms) === 'live'
     const pairing = code && ((v.method === 'GET' && !v.websocket) || pairing_post(v.method, v.path))
     const writes = v.websocket || (v.method !== 'GET' && v.method !== 'HEAD')
 
@@ -217,9 +211,9 @@ export class HandshakeCore {
     // The board's data is fetched by its page, never opened as one: a page shows only the app.
     if (route === 'data' && v.navigates) return { refused: nothing_here }
 
-    if (!this.mac) return { refused: mac_away }
+    if (this.binding.phase === 'waiting') return { refused: mac_away }
 
-    const app = this.app
+    const app = this.binding.app
 
     // A Mac that meets its devices itself is asked for its board by them, never through here.
     const board = route === 'data' || route === 'live'
@@ -317,13 +311,15 @@ export class HandshakeCore {
   // A frame from the Mac, heard at this time.
   from_mac(data: unknown, now_ms: number): HandshakeAction[] {
     assert(Number.isFinite(now_ms), 'a frame is heard at a time')
-    if (!this.mac) return []
+    if (this.binding.phase === 'waiting') return []
     const f = frame_decode(data)
     if ('refused' in f) return this.violation(f.refused)
 
     if (f.type === frame.keys) {
       this.keys_set(f, now_ms)
-      const codes = [...this.codes].map((d) => [d, this.heard.get(d)!] as [string, number])
+      const codes: [string, number][] = [...this.admission.codes].map(
+        (d) => [d, this.heard.get(d)!],
+      )
       const keys = { devices: f.devices, codes, heard: [...this.heard] }
       return [{ kind: 'keys_keep', keys }]
     }
@@ -331,15 +327,16 @@ export class HandshakeCore {
     // A Mac names its build once a connection: a build it runs does not change while it runs.
     if (f.type === frame.app) {
       const direct = f.direct === true
+      const { app } = this.binding
       const same =
-        this.app?.id === f.app &&
-        this.app.generation === f.generation &&
-        (this.app.direct === true) === direct
-      if (this.app !== null) return same ? [] : this.violation('a second build')
-      this.app = direct
+        app?.id === f.app &&
+        app.generation === f.generation &&
+        (app.direct === true) === direct
+      if (app !== null) return same ? [] : this.violation('a second build')
+      this.binding.app = direct
         ? { id: f.app, generation: f.generation, direct }
         : { id: f.app, generation: f.generation }
-      return [{ kind: 'app_keep', app: this.app }]
+      return [{ kind: 'app_keep', app: this.binding.app }]
     }
 
     const stream = this.streams.get(f.id)
@@ -438,21 +435,29 @@ export class HandshakeCore {
     return [{ kind: 'page', id, status, cookie }, mac({ type: frame.abort, id })]
   }
 
+  private code_state(digest: string | null, now_ms: number) {
+    if (digest === null || !this.admission.codes.has(digest)) return 'absent'
+    const until = this.heard.get(digest) ?? 0
+    if (until <= now_ms) return 'expired'
+    // A Mac's code lives ten minutes. One said to live longer is no code of a Mac's own.
+    return until - now_ms <= code_life_ms_max ? 'live' : 'invalid'
+  }
+
   // A code the handshake server has heard of keeps the life it was first given, for a day after it
   // is let go as well: said again, even after a list without it, it lives no longer, so no one link
   // stays a way in. A handshake server that has heard its fill of codes in a day takes no new one.
   private keys_set(keys: Keys, now_ms: number): void {
     assert(keys.devices.length <= 32 && keys.codes.length <= 4, 'the keys are few')
-    this.devices = new Set(keys.devices)
     for (const [d, until] of this.heard) if (until + code_heard_ms < now_ms) this.heard.delete(d)
-    this.codes = new Set()
+    const codes = new Set<string>()
     for (const [d, until] of keys.codes) {
       const first = this.heard.get(d)
       if (first === undefined && this.heard.size >= codes_heard_max) continue
       this.heard.set(d, Math.min(until, first ?? until))
-      this.codes.add(d)
+      codes.add(d)
     }
-    const kept = this.codes.size <= keys.codes.length
+    this.admission = { devices: new Set(keys.devices), codes }
+    const kept = codes.size <= keys.codes.length
     assert(kept, 'the handshake server keeps only codes it was told')
     assert(this.heard.size <= codes_heard_max, 'the handshake server remembers few codes')
   }

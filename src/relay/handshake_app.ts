@@ -52,7 +52,11 @@ const fetch_window_ms = 60_000
 // not found, each asked for again a minute on, as it may have been published since, and never
 // taking a build's place; how many builds are loading; and how many times the releases were asked
 // this minute.
-const held = new Map<string, Promise<Pack | null>>()
+type Held =
+  | { phase: 'loading'; done: Promise<Pack | null> }
+  | { phase: 'cached'; pack: Pack }
+
+const held = new Map<string, Held>()
 const missing = new Map<string, number>()
 const counts = { loading: 0, fetched: 0, window_ms: 0 }
 
@@ -66,7 +70,7 @@ export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   if (found !== undefined) {
     held.delete(id)
     held.set(id, found)
-    return found
+    return found.phase === 'loading' ? found.done : Promise.resolve(found.pack)
   }
   if ((missing.get(id) ?? 0) > now_ms) return Promise.resolve(null)
   if (counts.loading >= loads_max) return Promise.reject(new Busy('busy'))
@@ -75,15 +79,18 @@ export function app_pack(env: AppEnv, id: string, now_ms: number): Promise<Pack 
   const loaded = pack_load(env, id, now_ms).finally(() => (counts.loading -= 1))
   const entry = loaded.then((pack) => {
     if (pack === null) {
-      if (held.get(id) === entry) held.delete(id)
+      if (held.get(id) === loading) held.delete(id)
       missing.delete(id)
       missing.set(id, now_ms + missing_ms)
       while (missing.size > missing_max) missing.delete(missing.keys().next().value!)
+    } else if (held.get(id) === loading) {
+      held.set(id, { phase: 'cached', pack })
     }
     return pack
   })
-  entry.catch(() => held.get(id) === entry && held.delete(id))
-  held.set(id, entry)
+  const loading: Held = { phase: 'loading', done: entry }
+  entry.catch(() => held.get(id) === loading && held.delete(id))
+  held.set(id, loading)
   while (held.size > held_max) held.delete(held.keys().next().value!)
   const bounded = held.size <= held_max && missing.size <= missing_max
   assert(bounded, 'a handshake server holds a bounded amount')

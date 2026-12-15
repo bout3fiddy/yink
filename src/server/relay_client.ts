@@ -40,17 +40,19 @@ const silent_ms_max = 70_000
 const backoff_ms_min = 1000
 const backoff_ms_max = 60_000
 
+type Connection =
+  | { phase: 'idle' | 'closed' }
+  | { phase: 'dialing'; socket: WebSocket }
+  | { phase: 'connected'; socket: WebSocket; heard_ms: number }
+  | { phase: 'backoff'; retry: ReturnType<typeof setTimeout> }
+
 export class RelayClient {
   private readonly carrier: RelayCarrier
-  private socket: WebSocket | null = null
-  private heard_ms = 0
+  private connection: Connection = { phase: 'idle' }
   private backoff_ms = backoff_ms_min
-  private retry: ReturnType<typeof setTimeout> | null = null
-  private stopped = false
   private readonly pinger: ReturnType<typeof setInterval>
   // Ends this client's hearing of the devices, when it stops.
   private readonly unheard: () => void
-  private told_up = false
 
   constructor(private readonly options: RelayOptions) {
     const url = options.handshake_url
@@ -62,7 +64,10 @@ export class RelayClient {
     this.carrier = new RelayCarrier({
       local: options.local,
       send: (bytes) => {
-        if (this.up) this.socket!.send(bytes)
+        const call = this.connection
+        if (call.phase === 'connected' && call.socket.readyState === WebSocket.OPEN) {
+          call.socket.send(bytes)
+        }
       },
       left: (reason) => this.left(reason),
     })
@@ -74,59 +79,66 @@ export class RelayClient {
 
   // Whether the handshake server has this Mac now: its QR may lead there.
   get up(): boolean {
-    return this.socket !== null && this.socket.readyState === WebSocket.OPEN
+    const call = this.connection
+    return call.phase === 'connected' && call.socket.readyState === WebSocket.OPEN
   }
 
   stop(): void {
-    this.stopped = true
+    const call = this.connection
+    if (call.phase === 'closed') return
     this.unheard()
     clearInterval(this.pinger)
-    if (this.retry !== null) clearTimeout(this.retry)
-    this.dropped(this.socket)
-    assert(this.socket === null, 'a stopped client calls no handshake server')
+    if (call.phase === 'backoff') clearTimeout(call.retry)
+    this.dropped('closed')
+    assert(!('socket' in this.connection), 'a stopped client calls no handshake server')
     assert(this.carrier.core.streams_open === 0, 'a stopped client carries nothing')
   }
 
   private call(): void {
-    assert(this.socket === null, 'one call to the handshake server at a time')
+    assert(this.connection.phase === 'idle', 'one call to the handshake server at a time')
     assert(this.carrier.core.streams_open === 0, 'a new call starts with nothing carried')
-    if (this.stopped) return
 
     const headers = { authorization: `Bearer ${this.options.secret}` }
     const connect = this.options.connect ?? ((url, h) => new SocketWithHeaders(url, { headers: h }))
     const socket = connect(this.options.handshake_url, headers)
     socket.binaryType = 'arraybuffer'
-    this.socket = socket
+    this.connection = { phase: 'dialing', socket }
     socket.onopen = () => {
-      if (this.socket !== socket) return
-      this.heard_ms = this.options.now_ms()
+      const call = this.connection
+      if (call.phase !== 'dialing' || call.socket !== socket) return
+      this.connection = { phase: 'connected', socket, heard_ms: this.options.now_ms() }
       this.backoff_ms = backoff_ms_min
-      if (!this.told_up) this.options.log('handshake: open, reachable from any network')
-      this.told_up = true
+      this.options.log('handshake: open, reachable from any network')
       const { id, generation } = this.options.app
       this.carrier.act(this.carrier.core.app(id, generation, this.options.direct === true))
       this.keys_send()
     }
     socket.onmessage = (event) => {
-      if (this.socket !== socket) return
-      this.heard_ms = this.options.now_ms()
+      const call = this.connection
+      if (call.phase !== 'connected' || call.socket !== socket) return
+      call.heard_ms = this.options.now_ms()
       if (typeof event.data === 'string') return
       this.carrier.heard(new Uint8Array(event.data as ArrayBuffer))
     }
     socket.onclose = (event) => {
-      if (this.socket !== socket) return
-      if (this.told_up) this.options.log(`handshake: closed (${closed_why(event)}), calling again`)
-      this.told_up = false
-      this.dropped(socket)
+      const call = this.connection
+      if (!('socket' in call) || call.socket !== socket) return
+      if (call.phase === 'connected') {
+        this.options.log(`handshake: closed (${closed_why(event)}), calling again`)
+      }
+      this.dropped('idle')
       this.later()
     }
   }
 
   // The call to the handshake server is over, however it ended: what it carried ends with it.
-  private dropped(socket: WebSocket | null): void {
-    if (socket === null || this.socket !== socket) return
-    assert(this.socket !== null, 'only the current call is dropped')
-    this.socket = null
+  private dropped(phase: 'idle' | 'closed'): void {
+    const call = this.connection
+    if (call.phase === 'closed') return
+    this.connection = { phase }
+    if (!('socket' in call)) return
+    const { socket } = call
+    assert(!('socket' in this.connection), 'release the call before closing its socket')
     socket.onopen = socket.onmessage = socket.onclose = null
     try {
       socket.close(1000)
@@ -138,31 +150,33 @@ export class RelayClient {
   }
 
   private later(): void {
-    if (this.stopped || this.retry !== null) return
-    assert(this.socket === null, 'the handshake server is called again only once the call is over')
+    if (this.connection.phase === 'closed' || this.connection.phase === 'backoff') return
+    assert(this.connection.phase === 'idle', 'the previous call is over before another')
     const wait = this.backoff_ms * (0.8 + Math.random() * 0.4)
     this.backoff_ms = Math.min(this.backoff_ms * 2, backoff_ms_max)
     assert(this.backoff_ms >= backoff_ms_min && this.backoff_ms <= backoff_ms_max, 'a bounded wait')
-    this.retry = setTimeout(() => {
-      this.retry = null
+    const retry = setTimeout(() => {
+      const call = this.connection
+      if (call.phase !== 'backoff' || call.retry !== retry) return
+      this.connection = { phase: 'idle' }
       this.call()
     }, wait)
+    this.connection = { phase: 'backoff', retry }
   }
 
   // The handshake server answers a ping by itself, even while asleep. A handshake server silent too
   // long, as after the Mac slept, is called again.
   private ping(): void {
-    const socket = this.socket
-    if (socket === null || socket.readyState !== WebSocket.OPEN) return
-    assert(socket === this.socket, 'only the current call is pinged')
-    if (this.options.now_ms() - this.heard_ms > silent_ms_max) {
+    const call = this.connection
+    if (call.phase !== 'connected' || call.socket.readyState !== WebSocket.OPEN) return
+    assert(Number.isFinite(call.heard_ms), 'the current call opened at a known time')
+    if (this.options.now_ms() - call.heard_ms > silent_ms_max) {
       this.options.log('handshake: silent, calling again')
-      this.told_up = false
-      this.dropped(socket)
+      this.dropped('idle')
       this.later()
       return
     }
-    socket.send('ping')
+    call.socket.send('ping')
   }
 
   private keys_send(): void {
@@ -176,8 +190,8 @@ export class RelayClient {
   private left(reason: string): void {
     assert(reason.length > 0, 'leaving says why')
     this.options.log(`handshake: left, ${reason}`)
-    this.told_up = false
-    this.dropped(this.socket)
+    if (!('socket' in this.connection)) return
+    this.dropped('idle')
     this.later()
   }
 }

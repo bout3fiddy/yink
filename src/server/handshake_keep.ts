@@ -41,11 +41,15 @@ const look_again_ms = 5_000
 
 export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
   assert(path.isAbsolute(deps.directory), 'the data directory is an absolute path')
-  let origin: string | null = null
-  let server: Server<unknown> | null = null
-  let client: RelayClient | null = null
+  type Startup =
+    | { phase: 'looking' | 'waiting' | 'backoff' }
+    | { phase: 'serving'; server: Server<unknown> }
+    | { phase: 'running'; server: Server<unknown>; origin: string; client: RelayClient }
+  let startup: Startup = { phase: 'looking' }
 
   const look = async () => {
+    assert(!('server' in startup), 'a handshake server opens once')
+    startup = { phase: 'looking' }
     const handshake = await handshake_ensure(deps.directory, deps.names).catch((error: Error) => {
       deps.log(`handshake: ${error.message}`)
       return null
@@ -53,16 +57,17 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
     const identity = identity_read(deps.directory)
 
     if (handshake === null || identity === null || 'refused' in identity) {
-      setTimeout(look, identity === null ? look_again_ms : ask_again_ms).unref()
+      startup = { phase: identity === null ? 'waiting' : 'backoff' }
+      setTimeout(look, startup.phase === 'waiting' ? look_again_ms : ask_again_ms).unref()
       return
     }
 
-    assert(server === null && client === null, 'a handshake server opens once')
-    origin = `https://${handshake}`
-    server = await deps.listen(origin)
+    const origin = `https://${handshake}`
+    const server = await deps.listen(origin)
+    startup = { phase: 'serving', server }
     assert(server.hostname === '127.0.0.1', 'the handshake server reaches only a loopback listener')
     assert(server.port > 0, 'the handshake server reaches a listener already listening')
-    client = new RelayClient({
+    const client = new RelayClient({
       handshake_url: `wss://${handshake}/.relay/mac`,
       secret: identity.secret,
       local: `http://127.0.0.1:${server.port}`,
@@ -72,11 +77,12 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
       now_ms: deps.now_ms,
       log: deps.log,
     })
+    startup = { phase: 'running', origin, client, server }
   }
 
   void look()
   return {
-    origin: () => (client?.up ? origin : null),
-    servers: () => (server ? [server] : []),
+    origin: () => (startup.phase === 'running' && startup.client.up ? startup.origin : null),
+    servers: () => ('server' in startup ? [startup.server] : []),
   }
 }
