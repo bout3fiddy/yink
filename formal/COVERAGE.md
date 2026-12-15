@@ -29,6 +29,15 @@ corresponding check at that level. Some paths have several entries.
 | Release and installation | Release | — | Three commits and a candidate. Only tag its tested commit and report a completed download with successful exit. CI scheduling and the actual installer run separately. |
 | Appearance and interactions | — | block_scroll board_block canvas_editor canvas_picture card_geo chat_typography crop demo_board field_hint focus_ring home_icon home_settings motion phone phone_agents picture picture_copies script_look toolbar_paste top_bar webkit_board | These browser checks cover additional UI behavior, settings, images and platform details. |
 | Responsiveness | — | board_latency chat_latency drawer_timing ink_cadence ink_pace | Frame, polling, navigation and latency measurements require a running app. |
+| Journal migration | JournalSwitch | — | One file, two updates. Staging, publication, crash before confirmation and restart. Assumes atomic rename and SQLite transactions, with durable commits. |
+| Answer review | TurnReview | home_work | Three requests, one carried forward. ACKs in either order, two list orders, archiving and checking the answer. Does not cover expiry. |
+| Approval retry | Approvals | guest_sketch multiplayer | One frozen draft and two possible edits. Refusal, loss after commit, restart, exact replay and retirement. Pending drafts live only in the room. |
+| Steering and Stop | Turns | agent_host tray_steering home_work | Two messages with arbitrary echo order and a separate agent turn. Stop before or after echo, one final answer. No provider timing assumptions. |
+| Pan and zoom | Gestures | finger_hold living_sketch canvas_video | Two fingers, hold timeout, pan, select, control, video, lost release and blur. No browser event ordering or camera math. |
+| Tab reads | TabSession | hung_reconnect direct faults real_setup | Two generations and two replies. Read cancellation during wake, spare poll capacity, revocation and stale replies. No throughput model. |
+| Export jobs | RenderJobs | pages render | One lane, two pages and two content revisions. Completion after edit, switch, close or private view. No pixel or time bound. |
+| Prefetch | PageArrival | staged_open board_open board_script paired_open | Two pages. Select while loading, interrupted transfer, store confirmation, reconnect, revocation and scripts spanning pages. No real record graph. |
+| Downloadable files | — | board_files | The browser journey checks visibility, feature switching and downloads. |
 | Public site | — | showcase site | Public pages and presentation use browser coverage. |
 
 The manual checker compares this index with the filenames. It detects omissions

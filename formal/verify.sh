@@ -18,7 +18,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice)
+      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -199,6 +199,46 @@ check Contacts Contacts pass
 mutate Contacts InkOnPinch NoGhostInk
 mutate Contacts Sticky Released
 mutate Contacts ForgetPen PenWins
+
+check JournalSwitch JournalSwitch pass
+mutate JournalSwitch PublishEarly Published
+mutate JournalSwitch ReadTemp Published
+mutate JournalSwitch DropOld Preserved
+
+check TurnReview TurnReview pass
+mutate TurnReview GuessTime FollowsAnswer
+mutate TurnReview ForgetGroup FollowsAnswer
+
+check Approvals Approvals pass
+mutate Approvals SplitWrite Atomic
+mutate Approvals MintAgain Once
+mutate Approvals IgnoreEdit Exact
+
+check Turns Turns pass
+bun "$source_dir/turns.ts"
+mutate Turns JoinOnSend EchoOnly
+mutate Turns StopWaiting Targets
+mutate Turns ForgetStop Targets
+
+check Gestures Gestures pass
+mutate Gestures KeepPan PanOnly
+mutate Gestures LateHold CanHold
+mutate Gestures StickyZoom Recovered
+
+check TabSession TabSession pass
+mutate TabSession ForgetProbe Watched
+mutate TabSession TwoMedia Capacity
+mutate TabSession AcceptOld Current
+
+check RenderJobs RenderJobs pass
+mutate RenderJobs ByPage Fresh
+mutate RenderJobs AfterClose Visible
+mutate RenderJobs Parallel Serial
+
+check PageArrival PageArrival pass
+mutate PageArrival OnWire Displayed
+mutate PageArrival TrustPartial Whole
+mutate PageArrival RunEarly SafeScript
 
 check Release Release pass
 mutate Release StaleTag ExactCommit
