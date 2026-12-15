@@ -98,15 +98,17 @@ type Peer = {
   readonly page: Found[]
   // How many places the page has said it can be found at since the offer: few are needed.
   told: number
-  line: DirectLine | null
-  // The line's second channel, for its live connections, once the page has opened one.
-  live: Channel | null
-  // What came by the second channel before the first had made the line: the two are not in
-  // step, and the first's opening may be the later to arrive. Heard once the line is made.
-  readonly early: Uint8Array[]
-  // The way in opened for this meeting, given back when it ends.
-  way: WayIn | null
+  // The channels can arrive before the description has finished gathering.
+  channels: Channels
+  answer:
+    | { phase: 'gathering' | 'mapping' | 'closed' }
+    | { phase: 'answered'; way: WayIn | null }
 }
+
+type Channels =
+  | { phase: 'waiting'; live: null }
+  | { phase: 'buffering'; live: Channel; early: Uint8Array[] }
+  | { phase: 'attached'; live: Channel | null; line: DirectLine }
 
 // `live`: this computer takes a second channel for a line's live connections
 // (shared/line_lanes.ts). A page opens one only where it is said.
@@ -210,7 +212,7 @@ export class DirectPeers {
   }
 
   lines(): number {
-    const open = [...this.peers.values()].filter((peer) => peer.line !== null).length
+    const open = [...this.peers.values()].filter((p) => p.channels.phase === 'attached').length
     assert(open <= this.peers.size && open <= peers_max, 'the lines are among the meetings')
     return open
   }
@@ -218,7 +220,9 @@ export class DirectPeers {
   // How many live connections cross by their lines' second channels.
   live_streams(): number {
     let count = 0
-    for (const peer of this.peers.values()) count += peer.line?.live_streams ?? 0
+    for (const { channels } of this.peers.values()) {
+      if (channels.phase === 'attached') count += channels.line.live_streams
+    }
     assert(count >= 0, 'the connections are counted')
     return count
   }
@@ -273,8 +277,11 @@ export class DirectPeers {
     const made_ms = this.deps.now_ms()
     const page = found_in(sdp).slice(0, candidates_max)
     const found: Candidate[] = []
-    const none = { told: 0, line: null, live: null, early: [], way: null }
-    const peer: Peer = { id, device, connection, made_ms, found, page, ...none }
+    const peer: Peer = {
+      id, device, connection, made_ms, found, page, told: 0,
+      answer: { phase: 'gathering' },
+      channels: { phase: 'waiting', live: null },
+    }
     this.peers.set(id, peer)
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
 
@@ -294,7 +301,8 @@ export class DirectPeers {
       const answer = connection.localDescription
       assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
       const said = await this.way_open(peer, answer.sdp)
-      if (!this.peers.has(id)) return null
+      if (this.peers.get(id) !== peer) return null
+      if (peer.answer.phase !== 'answered') peer.answer = { phase: 'answered', way: null }
       return { id, answer: { type: 'answer', sdp: said }, live: true }
     } catch (error) {
       // An offer this computer cannot answer is the page's mistake: the meeting is off.
@@ -311,10 +319,10 @@ export class DirectPeers {
   // back when the meeting ends.
   private async way_open(peer: Peer, sdp: string): Promise<string> {
     const ways = this.deps.ways
-    assert(peer.way === null, 'a meeting is given a way once')
+    assert(peer.answer.phase !== 'answered', 'a meeting is given a way once')
     assert(typeof sdp === 'string' && sdp.length > 0, 'an answer is a description')
     // A meeting already over, as one whose connection failed while it was answered, asks none.
-    if (!this.peers.has(peer.id)) return sdp
+    if (peer.answer.phase === 'closed') return sdp
     const lines = sdp.split('\r\n')
     // Seen from outside at an address of the kind a home router has ways in at.
     const at = lines.findIndex((line) => {
@@ -324,13 +332,14 @@ export class DirectPeers {
     if (ways === undefined || at < 0) return sdp
     const seen = place_read(lines[at]!.replace(/^a=/, ''))!
     assert(seen.base_port !== null, 'a place seen from outside has the port it was seen by')
+    peer.answer = { phase: 'mapping' }
     const way = await ways.open(seen.base_port, seen.address).catch(() => null)
     if (way === null) return sdp
-    if (!this.peers.has(peer.id)) {
+    if (this.peers.get(peer.id) !== peer) {
       void ways.close(way).catch(() => undefined)
       return sdp
     }
-    peer.way = way
+    peer.answer = { phase: 'answered', way }
     // The router gave the very port the server outside saw: the answer says it already.
     if (way.port === seen.port || way.address !== seen.address) return sdp
     const line = place_moved(lines[at]!, way.port)
@@ -391,7 +400,7 @@ export class DirectPeers {
   private room_make(device: string): boolean {
     assert(peers_per_device_max >= 1 && peers_per_device_max < peers_max, 'room for others')
     const mine = [...this.peers.values()].filter((peer) => peer.device === device)
-    const unopened = mine.filter((peer) => peer.line === null)
+    const unopened = mine.filter((peer) => peer.channels.phase !== 'attached')
     unopened.sort((a, b) => a.made_ms - b.made_ms)
     let held = mine.length
     while (held >= peers_per_device_max && unopened.length > 0) {
@@ -408,7 +417,8 @@ export class DirectPeers {
     if (!this.peers.has(peer.id)) return channel.close()
     if (channel.label === lane_label.live) return this.live_take(peer, channel)
     // One channel makes the line: another, or one by another name, is not ours.
-    if (peer.line !== null || channel.label !== lane_label.board) return channel.close()
+    const before = peer.channels
+    if (before.phase === 'attached' || channel.label !== lane_label.board) return channel.close()
 
     const line = new DirectLine({
       local,
@@ -418,7 +428,7 @@ export class DirectPeers {
         // A channel may refuse what it is given, as one whose far side said it takes only
         // small messages: the line ends, and nothing of it reaches whoever was sending.
         // It ends once the sender has gone on: never from inside its own sending.
-        const by = lane === 'live' ? peer.live : channel
+        const by = lane === 'live' ? peer.channels.live : channel
         try {
           if (by?.readyState === 'open') by.send(Buffer.from(part))
         } catch {
@@ -428,11 +438,17 @@ export class DirectPeers {
       drop: (reason) => this.close(peer, reason),
       now_ms: this.deps.now_ms,
     })
-    peer.line = line
+    peer.channels = { phase: 'attached', live: before.live, line }
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
     this.deps.tallied?.('opened')
-    for (const part of peer.early.splice(0)) this.live_heard(peer, part)
+    if (before.phase === 'buffering') {
+      for (const part of before.early) {
+        this.live_heard(peer, part)
+        if (peer.answer.phase === 'closed') return
+      }
+    }
     channel.onMessage.subscribe((data) => {
+      if (peer.answer.phase === 'closed') return
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       // The library lets nothing thrown here be seen: a line that broke a rule of this
       // computer's own is closed and said, never left half-heard.
@@ -456,33 +472,40 @@ export class DirectPeers {
   // carrying none is simply gone.
   private live_take(peer: Peer, channel: Channel): void {
     assert(channel.label === lane_label.live, 'the second channel is named as one')
-    assert(peer.early.length <= early_parts_max, 'what waits for the line is little')
-    if (peer.live !== null) return channel.close()
-    peer.live = channel
+    const before = peer.channels
+    if (before.live !== null) return channel.close()
+    if (before.phase === 'attached') before.live = channel
+    else peer.channels = { phase: 'buffering', live: channel, early: [] }
+    assert(peer.channels.live === channel, 'one second channel owns the live traffic')
     channel.onMessage.subscribe((data) => {
-      if (peer.live !== channel || !this.peers.has(peer.id)) return
+      const current = peer.channels
+      if (current.live !== channel || peer.answer.phase === 'closed') return
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       const part = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-      if (peer.line !== null) return this.live_heard(peer, part)
-      if (peer.early.length >= early_parts_max || part.length > part_bytes_max) {
+      if (current.phase === 'attached') return this.live_heard(peer, part)
+      if (current.early.length >= early_parts_max || part.length > part_bytes_max) {
         return this.close(peer, 'much said before the line')
       }
-      peer.early.push(part.slice())
+      current.early.push(part.slice())
     })
     channel.stateChanged.subscribe((state) => {
-      if (state !== 'closed' || peer.live !== channel) return
-      peer.live = null
-      peer.early.length = 0
-      if ((peer.line?.live_streams ?? 0) > 0) this.close(peer, 'its second channel closed')
+      const current = peer.channels
+      if (state !== 'closed' || current.live !== channel) return
+      if (current.phase === 'buffering') {
+        peer.channels = { phase: 'waiting', live: null }
+        return
+      }
+      current.live = null
+      if (current.line.live_streams > 0) this.close(peer, 'its second channel closed')
     })
   }
 
   private live_heard(peer: Peer, part: Uint8Array): void {
-    assert(peer.line !== null, 'what the second channel brings is heard by the line')
+    assert(peer.channels.phase === 'attached', 'the second channel speaks to the line')
     assert(part instanceof Uint8Array, 'a message is bytes')
     // As on the first channel: nothing thrown here would be seen.
     try {
-      peer.line.heard(part, 'live')
+      peer.channels.line.heard(part, 'live')
     } catch (error) {
       this.deps.log(`direct: a line broke: ${(error as Error).message.slice(0, 200)}`)
       this.close(peer, 'it broke')
@@ -494,17 +517,20 @@ export class DirectPeers {
     if (this.peers.get(peer.id) !== peer) return
     this.peers.delete(peer.id)
     assert(!this.peers.has(peer.id), 'a closed meeting is gone')
-    const had = peer.line !== null
+    const { answer, channels } = peer
+    peer.answer = { phase: 'closed' }
+    const had = channels.phase === 'attached'
     // Whatever ending the line finds, the connection under it is still closed.
     try {
-      peer.line?.end()
+      if (had) channels.line.end()
     } catch (error) {
       this.deps.log(`direct: a line did not end cleanly: ${(error as Error).message.slice(0, 200)}`)
     }
     const why = reason === null ? '' : ` (${reason})`
     if (had || reason !== null) this.deps.log(`direct: a line closed${why}`)
-    if (peer.way !== null) void this.deps.ways?.close(peer.way).catch(() => undefined)
-    peer.way = null
+    if (answer.phase === 'answered' && answer.way !== null) {
+      void this.deps.ways?.close(answer.way).catch(() => undefined)
+    }
     // Given up with no reason of this computer's own, and not by its stopping: the two were
     // introduced and did not find each other.
     if (!had && reason === null && !this.stopped) this.unopened(peer)
@@ -514,7 +540,7 @@ export class DirectPeers {
   // Why, as the page tells its person (shared/direct_why.ts), from what this computer heard of
   // the page. The page may know more of itself than it said here: it tells the rest only once.
   private unopened(peer: Peer): void {
-    assert(peer.line === null, 'only a meeting that never opened is asked why')
+    assert(peer.channels.phase !== 'attached', 'only an unopened meeting is asked why')
     assert(peer.page.length <= 2 * candidates_max, 'what the page said is bounded')
     const read = peer.found.map((one) => found_read(one.candidate))
     const computer = read.filter((one) => one !== null)
@@ -530,16 +556,18 @@ export class DirectPeers {
 
     for (const peer of [...this.peers.values()]) {
       if (!this.deps.paired(peer.device)) this.close(peer, 'its device is no longer paired')
-      else if (peer.line?.silent()) this.close(peer, 'silent')
-      else if (peer.line === null && now_ms - peer.made_ms > unopened_ms_max) {
-        this.close(peer, null)
-      }
+      else if (peer.channels.phase === 'attached') {
+        if (peer.channels.line.silent()) this.close(peer, 'silent')
+      } else if (now_ms - peer.made_ms > unopened_ms_max) this.close(peer, null)
     }
 
     // A way in is kept for as long as its meeting: asked for again before the router lets it
     // go. Only for the meetings this look left alive: one just ended has given its way back.
     for (const peer of this.peers.values()) {
-      if (peer.way !== null) void this.deps.ways?.renew(peer.way).catch(() => false)
+      const { answer } = peer
+      if (answer.phase === 'answered' && answer.way !== null) {
+        void this.deps.ways?.renew(answer.way).catch(() => false)
+      }
     }
     assert(this.peers.size <= peers_max, 'the devices met stay few')
   }

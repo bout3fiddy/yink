@@ -523,6 +523,42 @@ test('a computer that stops waits on a way still being asked for', async () => {
   expect(router.kept).toBe('[]')
 })
 
+test('shutdown drains a renewal that reaches the router after its first release', async () => {
+  const router = new Router(['pcp'])
+  const deps = router.deps()
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let delay = false
+  const map = new PortMap({
+    ...deps,
+    udp: async (host, port, bytes, wait_ms, read) => {
+      if (delay) {
+        delay = false
+        entered.resolve()
+        await release.promise
+      }
+      return deps.udp(host, port, bytes, wait_ms, read)
+    },
+  })
+  await map.look()
+  const way = await map.open(50_000, seen)
+  router.now_ms += (way_lifetime_s / 2) * 1000 + 1
+  delay = true
+  const renewal = map.renew(way!)
+  await entered.promise
+
+  let stopped = false
+  const closing = map.close_all().then(() => { stopped = true })
+  await tick()
+  const finished_early = stopped
+  release.resolve()
+  expect(await renewal).toBe(false)
+  await closing
+  expect(finished_early).toBe(false)
+  expect(router.ways.size).toBe(0)
+  expect(router.kept).toBe('[]')
+})
+
 test('a device met over and over has the router asked only so often', async () => {
   const router = new Router(['pcp'])
   const map = new PortMap(router.deps())

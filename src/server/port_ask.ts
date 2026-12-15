@@ -90,7 +90,11 @@ function udp<T>(
   assert(wait_ms > 0 && wait_ms <= 5000, 'a router answers soon or not at all')
   return new Promise<T | null>((done) => {
     const socket = dgram.createSocket('udp4')
+    let phase: 'waiting' | 'retried' | 'closed' = 'waiting'
+    let again: ReturnType<typeof setTimeout> | undefined
     const end = (answer: T | null) => {
+      if (phase === 'closed') return
+      phase = 'closed'
       clearTimeout(timer)
       clearTimeout(again)
       socket.removeAllListeners()
@@ -111,7 +115,11 @@ function udp<T>(
       if (error) end(null)
     })
     // Said once more, should the first have been lost on the way: the two are one asking.
-    const again = setTimeout(() => socket.send(bytes, port, host, () => undefined), wait_ms / 3)
+    again = setTimeout(() => {
+      if (phase !== 'waiting') return
+      phase = 'retried'
+      socket.send(bytes, port, host, () => undefined)
+    }, wait_ms / 3)
   })
 }
 
@@ -122,7 +130,10 @@ function search_at(to: string, gateway: string, text: string, wait_ms: number): 
   return new Promise<string[]>((done) => {
     const socket = dgram.createSocket('udp4')
     const answers: string[] = []
+    let phase: 'collecting' | 'closed' = 'collecting'
     const end = () => {
+      if (phase === 'closed') return
+      phase = 'closed'
       clearTimeout(timer)
       socket.removeAllListeners()
       socket.on('error', () => undefined)
@@ -132,7 +143,7 @@ function search_at(to: string, gateway: string, text: string, wait_ms: number): 
     const timer = setTimeout(end, wait_ms)
     socket.on('error', end)
     socket.on('message', (message, from) => {
-      if (from.address !== gateway) return
+      if (phase !== 'collecting' || from.address !== gateway) return
       if (answers.length >= answers_max || message.length > answer_bytes_max) return
       answers.push(message.toString('latin1'))
     })
