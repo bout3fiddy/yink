@@ -31,6 +31,18 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 `pages` waits for the Mac to finish, then checks the phone drew no previews of its own.
 On a picker stall, `gap_at_ms` and `loaded_before_gap` locate it relative to the pictures.
 A long task in Chromium helps distinguish busy JavaScript from a gap between frames.
+During an interaction the journey guard samples a timer every 100 ms. Its failure
+line reports the largest gap between timer or frame callbacks during that frame,
+the last input type, its element tag and focus. A late frame with regular timer
+callbacks suggests delayed paint. A late timer too can mean a blocked or suspended
+page. Both still fail at the same frame limit.
+
+The on-demand list check counts `shot_reads` and measures the last request start
+(`shot_last_start_ms`), longest wait for response headers (`shot_head_max_ms`),
+longest body read (`shot_body_max_ms`) and time the last image arrived (`shot_done_ms`).
+Times are relative to the press except the two maximum durations. Compare the
+last arrival to `all_ms` to see how much time remained before display. The probe
+observes the existing requests and reads no extra bytes. It stores no addresses.
 
 Save `test-results/latency.json` before the next browser run. It separates successful samples
 from failed journeys. Keep engine, repeat, board and first/return separate. Times are ms.
@@ -394,3 +406,27 @@ The board measures the mix of shapes before preparing text. Preparing every elig
 short label took 369–393 ms to switch to Ledger in Chromium and 317 ms in WebKit.
 The batch remains for pages where at least 200 short visible labels make up at least
 half of the first 768 shapes. Rerun both `switch` and `follow` after changing that rule.
+
+## Repeat with Files in the page list
+
+The last paired checks before the Files move used f0a260c6 for the stage and
+following desktop and 9661996f for the phone. The only change between them
+was a confirmation dialog and its journey. Both include the shared image worker.
+
+| Action | Chromium before | Chromium after | WebKit before | WebKit after |
+| --- | ---: | ---: | ---: | ---: |
+| First cellular open | 3154, 3102 | 449, 448 | 3471, 3345 | 572, 579 |
+| Return | 3042, 3048 | 379, 374 | 3110, 3154 | 433, 412 |
+| All eight with Mac ready | 2543, 2501 | 75, 89 | 5551, 5687 | 95, 96 |
+| All eight without preparation | 2543, 2501 | 2468, 2485 | 5551, 5687 | 5738, 5791 |
+| Phone switches to Ledger | 413, 395 | 242, 236 | 535, 536 | 290, 302 |
+| Desktop follows to Ledger | 524, 525 | 361, 399 | 1759, 1681 | 531, 535 |
+| Largest pause after stage paint | 113, 121 | 117, 117 | 2378, 1783 | 445, 390 |
+
+Switching to Files now cancels previews just like closing the list. With Files
+present at 785b63bc, the first two prepared runs took 1109 and 92 ms in
+Chromium, 95 and 102 ms in WebKit. The 1109 ms run showed its first picture
+at 40 ms and no frame gap over 27 ms. Its cause is still unknown. That sample
+prompted the request timings above. Two instrumented runs in each engine took
+96 and 84 ms in Chromium, 105 and 84 ms in WebKit. All eight reads completed
+in 74–98 ms. The longest wait for headers was 26 ms on those first visits.

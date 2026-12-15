@@ -87,9 +87,21 @@ export function guard_page(
   let frames = 0
   let inputs_seen = 0
   let pending = false
+  // A delayed frame can mean either a stall on the page or a browser
+  // withholding paint. Sample only during the existing interaction window.
+  let timer: ReturnType<typeof setInterval> | undefined
+  let pulse = 0
+  let timer_gap = 0
+  let last = 'navigation'
+  function sample_time(at: number) {
+    timer_gap = Math.max(timer_gap, at - pulse)
+    pulse = at
+  }
   const down = new Set<number>()
   function interact(event: Event) {
     inputs_seen++
+    // No contents, attributes, typed characters or device addresses.
+    last = event.type + ' ' + ((event.target as Element | null)?.tagName ?? '')
     if (event instanceof PointerEvent) {
       if (event.type === 'pointerdown') down.add(event.pointerId)
       else down.delete(event.pointerId)
@@ -109,24 +121,37 @@ export function guard_page(
     if (previous < 0 || start < previous) previous = start
     if (pending) return
     pending = true
+    pulse = at
+    timer_gap = 0
+    timer = setInterval(() => {
+      const current = now()
+      sample_time(current)
+      if (current >= active_to && !down.size) clearInterval(timer)
+    }, 100)
     raf(tick)
   }
   function freeze(ms: number, kind: string) {
     if (!document.hidden && ms > limit.freeze_ms) {
       report('freeze', kind + ' ' + Math.round(ms) + ' ms at frame ' + frames +
-        ', inputs ' + inputs_seen + ', ' + document.readyState + ', at ' + Math.round(now()))
+        ', inputs ' + inputs_seen + ', ' + document.readyState + ', at ' + Math.round(now()) +
+        ', timer gap ' + Math.round(timer_gap) + ' ms, ' + last + ', focus ' + document.hasFocus())
     }
   }
   function tick() {
     const at = now()
+    sample_time(at)
     frames++
     if (paired) direct.sample(at)
     else held.sample(at)
     if (previous >= 0) freeze(at - previous, 'frame gap')
     previous = at
+    timer_gap = 0
     pending = at < active_to || down.size > 0
     if (pending) raf(tick)
-    else previous = -1
+    else {
+      clearInterval(timer)
+      previous = -1
+    }
   }
   const inputs = ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'wheel', 'input']
   for (const event of inputs) addEventListener(event, interact, { capture: true, passive: true })

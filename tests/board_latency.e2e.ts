@@ -15,6 +15,7 @@ import {
   landing_probe,
   picker_probe,
   picture_traffic,
+  shot_probe,
   sync_probe,
   trace_probe,
   visit_probe,
@@ -75,6 +76,7 @@ function target(board: Board) {
 
 async function pages(page: Page, count: number, bounded = true) {
   await strip_open(page)
+  if (!bounded) await page.evaluate(shot_probe)
   await page.evaluate(picker_probe, count)
   await page.locator('.pages-pill__button').tap()
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
@@ -311,6 +313,8 @@ async function measure_kept(browser: Browser, host: Host, screen: Screen) {
       for (const picker of ['kept first', 'kept return']) {
         const sample = await profiled(page, picker, () => pages(page, atlas.pages, false))
         record({ picker, board: atlas.name, ...sample })
+        expect(sample.shot_reads).toBe(atlas.pages)
+        expect(sample.shot_done_ms).toBeLessThanOrEqual(sample.all_ms!)
         expect(await rendered.evaluate((draws) => draws.count)).toBe(0)
       }
     } finally {

@@ -21,6 +21,11 @@ type Visit = {
   done?: boolean
 }
 type Picker = {
+  shot_reads?: number
+  shot_last_start_ms?: number
+  shot_head_max_ms?: number
+  shot_body_max_ms?: number
+  shot_done_ms?: number
   list_ms?: number
   first_ms?: number
   all_ms?: number
@@ -38,6 +43,7 @@ declare global {
       line_ms?: number
       visit?: Visit
       picker?: Picker
+      shots?: (sample: Picker, start: number) => () => void
       home?: Home
       long_tasks?: (heard: (ms: number) => void) => () => void
       pictures_in?: () => boolean
@@ -237,6 +243,42 @@ export function home_probe() {
   )
 }
 
+// The direct line and the browser cache do not share Resource Timing.
+// Measure the actual preview reads without cloning or consuming their bodies.
+// Install only in the on-demand tests. Keep no addresses or picture data.
+export function shot_probe() {
+  window.boardLatency.shots = (sample, start) => {
+    const plain = window.fetch
+    sample.shot_reads = 0
+    const fetch = ((input, init) => {
+      if (typeof input !== 'string' || !input.startsWith('/api/page-shots?') ||
+        !input.includes('&hash=') || (init?.method ?? 'GET') !== 'GET') {
+        return plain(input, init)
+      }
+      const sent = performance.now()
+      sample.shot_reads!++
+      sample.shot_last_start_ms = Math.round(sent - start)
+      return plain(input, init).then((response) => {
+        const head = performance.now()
+        sample.shot_head_max_ms = Math.max(sample.shot_head_max_ms ?? 0, Math.round(head - sent))
+        const blob = response.blob.bind(response)
+        response.blob = async () => {
+          const data = await blob()
+          const now = performance.now()
+          sample.shot_body_max_ms = Math.max(sample.shot_body_max_ms ?? 0, Math.round(now - head))
+          sample.shot_done_ms = Math.round(now - start)
+          return data
+        }
+        return response
+      })
+    }) as typeof window.fetch
+    window.fetch = fetch
+    return () => {
+      if (window.fetch === fetch) window.fetch = plain
+    }
+  }
+}
+
 export function picker_probe(count: number) {
   delete window.boardLatency.picker
   document.addEventListener(
@@ -244,6 +286,7 @@ export function picker_probe(count: number) {
     () => {
       const start = performance.now()
       const sample: Picker = { gap_ms: 0 }
+      const stop = window.boardLatency.shots?.(sample, start)
       let previous = start
       let previous_count = 0
       const tasks = new PerformanceObserver((list) => {
@@ -269,6 +312,7 @@ export function picker_probe(count: number) {
         if (loaded) sample.first_ms ??= elapsed
         previous_count = loaded
         if (loaded === count) {
+          stop?.()
           tasks.disconnect()
           sample.all_ms = elapsed
           window.boardLatency.picker = sample

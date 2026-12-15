@@ -12,6 +12,8 @@ function document_open() {
   let ready = false
   let scheduled: (() => void)[] = []
   const faults: string[] = []
+  const details: string[] = []
+  let pulse: (() => void) | null = null
   const turns: string[] = []
   const inputs = new Map<string, (event: object) => void>()
   const entries = new Map<string, (list: object) => void>()
@@ -46,16 +48,24 @@ function document_open() {
     TextDecoder, TextEncoder,
     document: {
       hidden: false,
+      hasFocus: () => true,
       addEventListener() {},
       querySelector: (selector: string) => selector === '.tl-canvas' || (ready && selector.includes('Pen')),
     },
     performance: { timeOrigin: 1000, now: () => now },
     console: { debug(line: string) {
+      details.push(line)
       if (line.startsWith('turn ')) turns.push(line)
       else faults.push(line.split(' ')[0]!)
     } },
     addEventListener: (name: string, fn: (event: object) => void) => inputs.set(name, fn),
     requestAnimationFrame: (fn: () => void) => scheduled.push(fn),
+    setInterval(fn: () => void) {
+      expect(pulse).toBeNull()
+      pulse = fn
+      return 1
+    },
+    clearInterval() { pulse = null },
     PerformanceObserver: class {
       static supportedEntryTypes = ['longtask']
       constructor(readonly emit: (list: object) => void) {}
@@ -66,6 +76,12 @@ function document_open() {
   runInNewContext(`(${guard_page})(${config.join(',')})`, context)
   return {
     socket: () => new window.WebSocket('ws://localhost/api/held'),
+    details,
+    pulse(ms: number) {
+      now += ms
+      pulse?.()
+    },
+    running: () => pulse !== null,
     faults, turns, peer: new Peer(), storage: new Storage() as unknown as globalThis.Storage,
     input: (type: string, timeStamp?: number) =>
       inputs.get(type)!(Object.assign(new PointerEvent(type), { timeStamp })),
@@ -233,4 +249,29 @@ test('a failed or dropped direct line cannot hide a large HTTP fallback', () => 
     page.tell('resource', { name, encodedBodySize: limits.local_bytes + 1 })
     expect(page.faults).toEqual(['bytes'])
   }
+})
+
+test('a late frame reports if the event loop could still run, and the probe rests', () => {
+  for (const ticking of [true, false]) {
+    const page = document_open()
+    expect(page.running()).toBe(false)
+    page.input('pointerdown')
+    page.input('pointerup')
+    if (ticking) for (let n = 0; n < 9; n++) page.pulse(100)
+    page.step(ticking ? 41 : 941)
+    expect(page.faults).toEqual(['freeze'])
+    expect(page.details[0]).toContain(ticking ? 'timer gap 100 ms' : 'timer gap 941 ms')
+    expect(page.details[0]).toContain('pointerup')
+    page.step(3000)
+    expect(page.running()).toBe(false)
+  }
+})
+
+test('the interaction timer stops even when the browser suspends every frame', () => {
+  const page = document_open()
+  page.input('keydown')
+  page.pulse(3000)
+  expect(page.running()).toBe(false)
+  page.step(0)
+  expect(page.faults).toEqual(['freeze'])
 })
