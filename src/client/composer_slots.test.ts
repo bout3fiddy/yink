@@ -13,7 +13,9 @@ import {
   request_returned,
   slot_get,
   slot_keep,
+  slot_phase,
   slot_release,
+  slot_set,
 } from './composer_slots'
 
 const session = 'abcdabcdabcdabcd'
@@ -161,7 +163,7 @@ for (const refuse of ['both', 'words', 'request', 'locked']) {
     local.set(draft_key(session), JSON.stringify(board))
     const set = storage.setItem
     const home = slot_get(session, moss.id)
-    home.locked = refuse === 'locked'
+    slot_set(home, { busy: refuse === 'locked' })
     storage.setItem = (key, value) => {
       if (key.includes('.to.') && (refuse === 'both' ||
         (refuse === 'words' && key.endsWith(moss.id)) ||
@@ -177,7 +179,7 @@ for (const refuse of ['both', 'words', 'request', 'locked']) {
       expect(stored(moss.id)?.text).toBe(words ? undefined : board.text)
       expect(stored(pip.id)?.pending).toEqual(request ? undefined : pending)
     } finally {
-      home.locked = false
+      slot_set(home, { busy: false })
       storage.setItem = set
     }
     board_draft_split(session, joined, moss.id)
@@ -215,4 +217,30 @@ test('migration waits when both drafts have something attached', () => {
   const home = { ...draft_empty, text: 'here', crop }
   const moved = { ...draft_empty, text: 'there', crop: { ...crop, png: 'BB' } }
   expect(message_joined(home, moved)).toBeNull()
+})
+
+test('a chat stays held through the last notification of settlement', () => {
+  const slot = slot_get(session, moss.id)
+  expect(slot_phase(slot)).toBe('editing')
+  slot_keep(slot, { ...draft_empty, pending: send_prepare('Same words') })
+  expect(slot_phase(slot)).toBe('pending')
+  slot_set(slot, { busy: true })
+  slot_keep(slot, { ...draft_empty, text: 'Same words' })
+  slot_release(slot)
+  expect(slot_phase(slot)).toBe('posting')
+  expect(slot_get(session, moss.id)).toBe(slot)
+  slot_set(slot, { busy: false })
+  slot_release(slot)
+  const reopened = slot_get(session, moss.id)
+  expect(reopened).not.toBe(slot)
+  expect(slot_phase(reopened)).toBe('editing')
+  expect(reopened.view.draft.text).toBe('Same words')
+})
+
+test('an unreadable chat cannot be replaced by a remote draft', () => {
+  const name = draft_key(session)
+  local.set(name, '{')
+  expect(slot_phase(slot_get(session, undefined))).toBe('unreadable')
+  draft_remote_apply(session, null, 'replacement')
+  expect(local.get(name)).toBe('{')
 })

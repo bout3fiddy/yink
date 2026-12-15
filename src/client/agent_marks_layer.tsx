@@ -145,7 +145,7 @@ export function AgentMarksLayer({ store }: { store: AgentMarks }) {
           aria-label={`Agent comment ${marker.n}: ${marker.text}`}
           aria-expanded={marker.key === box?.key}
           style={{ ...tint, transform: `translate(${marker.at.x}px, ${marker.at.y}px)` }}
-          onClick={() => store.open.set(marker.key === box?.key ? null : marker.key)}
+          onClick={() => store.toggle(marker.key)}
           {...own_presses}
         >
           <AgentDisc name={who.by ?? undefined} agents={who.agents} />

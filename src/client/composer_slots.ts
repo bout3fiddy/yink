@@ -52,12 +52,15 @@ export type Slot = {
   readonly chat: string | undefined
   view: SlotView
 
-  // A request of this chat is on its way: one at a time in a chat.
-  locked: boolean
-
-  // The field's words as they were when it last sent, before any agent's name was put first.
-  field_sent: string | null
   readonly watchers: Set<() => void>
+}
+
+// Busy spans the POST and its settlement. A local draft can already have
+// lost its pending request when a subscriber reads during settlement.
+export function slot_phase({ view }: Slot) {
+  if (view.busy) return 'posting'
+  if (!view.readable) return 'unreadable'
+  return view.draft.pending === null ? 'editing' : 'pending'
 }
 
 export const stores: DraftStores = {
@@ -96,7 +99,7 @@ export function slot_get(session: string, chat: string | undefined): Slot {
   assert(slots.size < slots_max, 'a page holds a few chats at once')
   const { draft, readable } = draft_initial(session, chat)
   const view = { ...view_initial, draft, readable }
-  const slot: Slot = { session, chat, view, locked: false, field_sent: null, watchers: new Set() }
+  const slot: Slot = { session, chat, view, watchers: new Set() }
   slots.set(key, slot)
   return slot
 }
@@ -109,7 +112,8 @@ function slots_idle_drop(): void {
 export function slot_release(slot: Slot): void {
   const key = slot_key(slot.session, slot.chat)
 
-  if (slot.watchers.size === 0 && !slot.locked && slots.get(key) === slot) slots.delete(key)
+  if (slot.watchers.size > 0 || slot_phase(slot) === 'posting') return
+  if (slots.get(key) === slot) slots.delete(key)
 }
 
 export function slot_set(slot: Slot, change: Partial<SlotView>): void {
@@ -129,17 +133,20 @@ export function slot_store(slot: Slot, draft: Draft): void {
 // changes on screen changes with it.
 export function slot_keep(slot: Slot, draft: Draft, also: Partial<SlotView> = {}): void {
   const kept = slot.chat === undefined ? draft : { ...draft, chat: slot.chat }
-  let stored = true
+  const saved = save_for_visit(slot, kept)
+  slot_set(slot, { ...also, draft: kept, stored: saved === 'saved' })
+}
 
+// Device storage gets one bounded attempt to reclaim space in draft_stored.
+// A POST uses slot_store directly. It cannot proceed with a volatile draft.
+function save_for_visit(slot: Slot, draft: Draft) {
   try {
-    slot_store(slot, kept)
+    slot_store(slot, draft)
+    return 'saved'
   } catch (error) {
     if (error instanceof AssertionError) throw error
-
-    stored = false
+    return 'volatile'
   }
-
-  slot_set(slot, { ...also, draft: kept, stored })
 }
 
 // The chat's message as a composer shows it, and kept as it changes.
@@ -230,7 +237,7 @@ export function draft_homes(board: Draft, joined: Joined, opening: string) {
 export function board_draft_split(session: string, joined: Joined, opening: string): void {
   const board = slot_get(session, undefined)
   const draft = board.view.draft
-  const quiet = board.view.readable && !board.locked
+  const quiet = board.view.readable && !board.view.busy
   const held = draft_written(draft) || draft.pending !== null
 
   if (!quiet || !held) return slot_release(board)
@@ -264,8 +271,15 @@ export function board_draft_split(session: string, joined: Joined, opening: stri
 // for its copy. On a failed cleanup put the destination back before publishing.
 function move_part(board: Slot, left: Draft, home: Slot, next: Draft): boolean {
   assert(board.chat === undefined && home.chat !== undefined, 'a board draft moves to a chat')
-  if (home.locked || !home.view.readable || !home.view.stored) return false
+  if (home.view.busy || !home.view.readable || !home.view.stored) return false
   const kept = { ...next, chat: home.chat }
+  if (move_saved(board, left, home, kept) !== 'moved') return false
+  slot_set(board, { draft: left, stored: true })
+  slot_set(home, { draft: kept, stored: true })
+  return true
+}
+
+function move_saved(board: Slot, left: Draft, home: Slot, kept: Draft) {
   try {
     const local = stores.local
     const strict = {
@@ -279,17 +293,17 @@ function move_part(board: Slot, left: Draft, home: Slot, next: Draft): boolean {
     draft_chat_save(home.session, strict, kept)
     try {
       draft_save(board.session, strict, left)
+      return 'moved'
     } catch (error) {
       draft_chat_save(home.session, strict, home.view.draft)
-      throw error
+      if (error instanceof AssertionError) throw error
+      return 'rolled_back'
     }
   } catch (error) {
     if (error instanceof AssertionError) throw error
-    return false
+    // A failed copy or failed rollback leaves the original intact.
+    return 'original_kept'
   }
-  slot_set(board, { draft: left, stored: true })
-  slot_set(home, { draft: kept, stored: true })
-  return true
 }
 
 // A message moved into a chat, after what the chat holds: its words after the chat's, and what

@@ -355,21 +355,24 @@ const copied_shown_ms = 1600
 // Copies the code exactly as sent. It ticks while copied; where the clipboard refuses, the
 // code is selected instead, for the iPad's own Copy.
 function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement | null> }) {
-  const [copied, copied_set] = useState(false)
+  const [phase, change] = useState<'ready' | 'pending' | 'tick' | 'selected'>('ready')
+  const copied = phase === 'tick'
   useEffect(() => {
     if (!copied) return
 
-    const timer = window.setTimeout(() => copied_set(false), copied_shown_ms)
+    const timer = window.setTimeout(() => change('ready'), copied_shown_ms)
     return () => window.clearTimeout(timer)
   }, [copied])
   const press = () => {
+    if (!copied) change('pending')
     void text_copy(text).then((done) => {
-      if (done) return copied_set(true)
+      if (done) return change('tick')
 
       const element = code.current
 
-      if (element === null) return
+      if (element === null) return change('ready')
 
+      if (!copied) change('selected')
       const range = document.createRange()
       range.selectNodeContents(element)
       window.getSelection()?.removeAllRanges()

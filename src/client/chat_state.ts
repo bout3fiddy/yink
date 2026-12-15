@@ -58,6 +58,7 @@ import {
   board_draft_split,
   slot_get,
   slot_keep,
+  slot_phase,
   slot_release,
   slot_set,
   slot_store,
@@ -153,16 +154,16 @@ const chat_unread: ChatShown = {
   thinking: {},
 }
 
+// A refresh and a shutdown both cancel the read. Only a refresh asks for a successor.
+type Reader =
+  | { phase: 'empty' | 'ended' }
+  | { phase: 'reading' | 'restarting'; stop: AbortController }
+  | { phase: 'waiting'; timer: number }
+
 export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
-  let stopped = false
-  let timer = 0
+  let reader: Reader = { phase: 'empty' }
   let since: number | null = null
   let shown: ChatShown | null = null
-
-  // One read at a time. A refresh asked for while a read is under way ends that read, which
-  // the board may be holding, and asks again.
-  let flying: AbortController | null = null
-  let again = false
   let starting = false
 
   // Whether the board answered with something new, so the next question follows at once.
@@ -170,7 +171,7 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
     const here = shown === null ? undefined : listening_key(shown.listening, shown.sleeping)
     const chat = window.document.hidden ? null : await ask(session, since, gone, here)
 
-    if (stopped || chat === null) return false
+    if (reader.phase === 'ended' || chat === null) return false
 
     // While an agent starts, the board is asked again, at the plain interval, until it joins.
     starting = 'denied' in chat && chat.starting !== null
@@ -180,7 +181,6 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
       show(chat_denied(chat))
       return false
     }
-
 
     const next = chat_news(shown, chat)
 
@@ -192,34 +192,37 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
     return true
   }
   const run = () => {
-    if (stopped) return
-
-    if (flying !== null) {
-      again = true
-      return flying.abort()
+    if (reader.phase === 'ended' || reader.phase === 'restarting') return
+    if (reader.phase === 'reading') {
+      reader = { phase: 'restarting', stop: reader.stop }
+      return reader.stop.abort()
     }
 
-    const gone = (flying = new AbortController())
+    if (reader.phase === 'waiting') window.clearTimeout(reader.timer)
+    const stop = new AbortController()
+    reader = { phase: 'reading', stop }
     const began_ms = performance.now()
-    window.clearTimeout(timer)
-    void read(gone.signal).then((news) => {
-      flying = null
+    void read(stop.signal).then((news) => {
+      if (reader.phase === 'ended') return
+      const again = reader.phase === 'restarting'
 
       // A board with no agent is read once, unless asked again or while an agent starts.
-      if (stopped || (!linked && !again && !starting)) return
+      if (!linked && !again && !starting) {
+        reader = { phase: 'empty' }
+        return
+      }
 
-      // A board that held the question, or had news, is asked again at once. One that
-      // answered at once with nothing new, or did not answer, is asked at the plain interval.
       const waited_ms = performance.now() - began_ms
       const pause_ms = again || news ? 0 : chat_poll_interval_ms - waited_ms
-      again = false
-      timer = window.setTimeout(run, Math.max(chat_poll_pause_ms, pause_ms))
+      const timer = window.setTimeout(run, Math.max(chat_poll_pause_ms, pause_ms))
+      reader = { phase: 'waiting', timer }
     })
   }
   const stop = () => {
-    stopped = true
-    window.clearTimeout(timer)
-    flying?.abort()
+    const prior = reader
+    reader = { phase: 'ended' }
+    if (prior.phase === 'waiting') window.clearTimeout(prior.timer)
+    if (prior.phase === 'reading') prior.stop.abort()
   }
   return { run, stop }
 }
@@ -341,7 +344,7 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
     }
     if (next.all !== null && follow_hub.active()) {
       const remote = follow_hub.latest()?.reads[session]
-      if (reads_ahead(next, remote)) {
+      if (read_progress(next, remote) === 'dirty') {
         follow_hub.push_read({ board: session, all: next.all, lanes: next.lanes })
       }
     }
@@ -398,10 +401,17 @@ export function answer_seen(session: string, seq: number, chat: string | null): 
 }
 
 // Whether this device holds any read mark (overall or per-lane) ahead of the host's marks.
+function read_progress(local: Reads, remote: FollowReads | undefined) {
+  if (local.all === null) return 'unread'
+  if (remote === undefined || local.all > remote.all) return 'dirty'
+  for (const [lane, mark] of Object.entries(local.lanes)) {
+    if (mark > (remote.lanes[lane] ?? 0)) return 'dirty'
+  }
+  return 'synced'
+}
+
 export function reads_ahead(local: Reads, remote: FollowReads | undefined): boolean {
-  if (local.all === null) return false
-  if (remote === undefined || local.all > remote.all) return true
-  return Object.entries(local.lanes).some(([key, mark]) => mark > (remote.lanes[key] ?? 0))
+  return read_progress(local, remote) === 'dirty'
 }
 
 // Merge synced read watermarks from the host into this device's local marks, monotonically.
@@ -447,6 +457,10 @@ function reads_store(session: string, reads: Reads): void {
 // The chat on screen, on a board with several: the one last chosen on this device, or the chat
 // it was carried on into, else the first. Null on a board with one. An agent started from this
 // device opens its chat once it joins.
+type LaneSelection =
+  | { phase: 'selected' }
+  | { phase: 'waiting'; crew: readonly string[]; at_ms: number }
+
 function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
   const [chosen, chosen_set] = useState<string | null>(() => lane_stored(session))
   const entries = thread_entries(chat.items ?? [], [], null, chat.messages, joined, chat.asked)
@@ -482,19 +496,18 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
 
     if (kept !== null && kept !== chosen) lane_keep(kept)
   }, [chosen, joined, lane_keep])
-  const awaiting = useRef<{ crew: readonly string[]; at_ms: number } | null>(null)
+  const selection = useRef<LaneSelection>({ phase: 'selected' })
   const crew = useRef(chat.crew)
   crew.current = chat.crew
   const follow = useCallback(() => {
-    awaiting.current = { crew: crew.current, at_ms: Date.now() }
+    selection.current = { phase: 'waiting', crew: crew.current, at_ms: Date.now() }
   }, [])
   useEffect(() => {
-    const waiting = awaiting.current
-
-    if (waiting === null) return
+    const waiting = selection.current
+    if (waiting.phase === 'selected') return
 
     if (Date.now() - waiting.at_ms > follow_ms_max) {
-      awaiting.current = null
+      selection.current = { phase: 'selected' }
       return
     }
 
@@ -502,7 +515,7 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
 
     if (joined_now === undefined) return
 
-    awaiting.current = null
+    selection.current = { phase: 'selected' }
     lane_set(joined_now)
   }, [chat.crew, lane_set])
   return { lane, lane_set, follow }
@@ -671,7 +684,7 @@ function use_composer(props: ComposerProps) {
   use_board_split(props, on)
   use_pending_settled(props.chat.items, slot)
   const { thumbs, ...thumbs_kept } = use_thumbs(session, thumbs_store)
-  const editable = () => !slot.locked && slot.view.readable && !slot.view.draft.pending
+  const editable = () => slot_phase(slot) === 'editing'
   const attached = (next: Draft) => slot_keep(slot, next, { refusal: null })
   const carried = composer_carried(slot, editable, attached, () => film.drop())
   const choosable = () => editable() && props.linked
@@ -702,7 +715,7 @@ function use_composer(props: ComposerProps) {
 }
 
 function composer_change(slot: Slot, text: string): void {
-  if (slot.locked || text.length > draft_typing_length_max) return
+  if (slot.view.busy || text.length > draft_typing_length_max) return
 
   slot_keep(slot, { ...slot.view.draft, text }, { refusal: null })
   follow_hub.push_draft(slot.session, slot.chat ?? null, text)
@@ -712,7 +725,7 @@ function composer_change(slot: Slot, text: string): void {
 // the words after the name go to that chat's message, after its own words where there is room,
 // else they stay in the chat they were typed in.
 function composer_carry(props: ComposerProps, slot: Slot, name: string, words: string): void {
-  if (slot.locked || words.length > draft_typing_length_max) return
+  if (slot.view.busy || words.length > draft_typing_length_max) return
 
   const known = props.chat.members.some((who) => who.label === name)
   const to = known ? composer_chat(name, props.chat.members) : undefined
@@ -721,7 +734,7 @@ function composer_carry(props: ComposerProps, slot: Slot, name: string, words: s
 
   const there = slot_get(slot.session, to)
   const held = there.view.draft.text
-  const free = there.view.readable && !there.locked
+  const free = there.view.readable && !there.view.busy
   const room = free && held.length + 2 + words.length <= draft_typing_length_max
 
   if (room) {
@@ -843,7 +856,7 @@ function use_pending_settled(items: readonly ChatItem[] | null, slot: Slot) {
   const { busy } = slot.view
   const pending = slot.view.draft.pending?.request_id ?? null
   useEffect(() => {
-    if (slot.locked || items === null || slot.view.draft.pending?.request_id !== pending) return
+    if (slot.view.busy || items === null || slot.view.draft.pending?.request_id !== pending) return
 
     if (pending !== null && items.some((item) => item.request_id === pending)) {
       slot_keep(slot, { ...slot.view.draft, pending: null, aside: undefined }, { doubt: '' })
@@ -893,7 +906,7 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   const { online, linked, session } = props
   const current = slot.view.draft
 
-  if (slot.locked || !online || !linked || current.pending !== null) return null
+  if (!online || !linked || slot_phase(slot) !== 'editing') return null
 
   // A recording or takes may be sent while a video is still on its way: they wait for it.
   if (flight.film.arriving !== null) {
@@ -931,13 +944,12 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
     return null
   }
 
-  slot.field_sent = current.text
   slot_set(slot, { draft: sending, stored: true })
   const frame = request.video && flight.film.frame_of(request.video.sha256)
   void flight.thumbs_kept.keep(request.request_id, pictures_of(request), frame)
   const film = request.video ? flight.film.film_of(request.video.sha256) : null
   void media_keep(session, request.request_id, pictures_of(request), film)
-  return composer_fly(flight, request, true)
+  return composer_fly(flight, request, { kind: 'field', text: current.text })
 }
 
 const film_waiting = {
@@ -955,9 +967,9 @@ async function composer_retry(flight: Flight) {
   const { props, slot } = flight
   const pending = slot.view.draft.pending
 
-  if (slot.locked || pending === null || !props.linked || !props.online) return
+  if (slot.view.busy || pending === null || !props.linked || !props.online) return
 
-  await composer_fly(flight, pending, false)
+  await composer_fly(flight, pending, { kind: 'retry' })
 }
 
 // The person lets the message that waits go: as far as this device knows it was never sent.
@@ -966,7 +978,7 @@ async function composer_retry(flight: Flight) {
 function composer_discard({ props, slot, thumbs_kept }: Flight): void {
   const request = slot.view.draft.pending
 
-  if (slot.locked || request === null) return
+  if (slot.view.busy || request === null) return
 
   const back = request_returned(slot.view.draft, request, request_words(props, request))
   slot_keep(slot, back, { doubt: '', refusal: null })
@@ -1006,7 +1018,7 @@ async function composer_aside(
   const { props, slot } = flight
   const current = slot.view.draft
 
-  if (slot.locked || current.pending !== null) {
+  if (slot_phase(slot) !== 'editing') {
     return { kind: 'refused', message: 'The last message is still being sent.' }
   }
 
@@ -1056,11 +1068,14 @@ function aside_told({ props, slot }: Flight, request: Send, outcome: Outcome): A
   return { kind: 'sent' }
 }
 
+// Retrying a pending request never takes the words now in the field, even when identical.
+type Origin = { kind: 'field'; text: string } | { kind: 'retry' }
+
 // One request of a chat in flight at a time. A second tap or key while it flies does nothing.
 // Another chat's message goes on its own.
-async function composer_fly(flight: Flight, request: Send, from_field: boolean) {
+async function composer_fly(flight: Flight, request: Send, origin: Origin) {
   return composer_flown(flight, request, (outcome) => {
-    composer_settle(flight, request, outcome, from_field)
+    composer_settle(flight, request, outcome, origin)
     return outcome
   })
 }
@@ -1073,14 +1088,13 @@ async function composer_flown<T>(
   request: Send,
   settle: (outcome: Outcome) => T,
 ): Promise<T> {
-  assert(!slot.locked, 'one request of a chat flies at a time')
-  slot.locked = true
+  assert(slot_phase(slot) === 'pending', 'one saved request of a chat flies at a time')
+  assert(slot.view.draft.pending?.request_id === request.request_id, 'send the saved request')
   slot_set(slot, { busy: true, refusal: null })
 
   try {
     return settle(await request_fly(props.session, request))
   } finally {
-    slot.locked = false
     slot_set(slot, { busy: false })
     slot_release(slot)
   }
@@ -1103,15 +1117,15 @@ export const unconfirmed_detail = 'No confirmation. Send again to retry the same
 // What the Mac's answer leaves. Confirmed: the request is the board's, the field is cleared of
 // the words it sent, and the sketch comes off. Refused: nothing happened, and the words go
 // back into the field. Unknown: the request waits above the field, and the field is free.
-function composer_settle(flight: Flight, request: Send, outcome: Outcome, from_field: boolean) {
+function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin: Origin) {
   const { slot, props } = flight
   const current = slot.view.draft
   assert(current.pending?.request_id === request.request_id, 'only its own request settles')
 
   if (current.aside) return aside_settle(flight, request, outcome)
 
-  const words = request.text ?? ''
-  const sent_from_field = from_field && current.text === (slot.field_sent ?? words)
+  const from_field = origin.kind === 'field'
+  const sent_from_field = from_field && current.text === origin.text
   const selection = from_field ? undefined : current.selection
 
   // The message stays the chat's it was written in.

@@ -121,7 +121,8 @@ function use_picture(
   },
 ) {
   const file = useRef<HTMLInputElement>(null)
-  const [preparing, prepare] = useState(false)
+  const [active, prepare] = useState<number | null>(null)
+  const preparing = active !== null
   // A picture may be attached while a recording is made or held: they go as one message.
   const blocked =
     !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
@@ -145,7 +146,7 @@ function use_picture(
     if (panel.room <= 0) return panel.refuse(pictures_full)
 
     const current = ++ticket.current
-    prepare(true)
+    prepare(current)
     panel.fail('')
 
     try {
@@ -165,7 +166,7 @@ function use_picture(
 
       if (ticket.current === current) panel.refuse(e.message)
     } finally {
-      prepare(false)
+      prepare((owner) => owner === current ? null : owner)
     }
   }
   const pick = () => file.current?.click()
