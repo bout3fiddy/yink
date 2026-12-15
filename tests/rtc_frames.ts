@@ -7,7 +7,7 @@ import {
 } from '../src/shared/line_parts'
 import { frame, frame_encode } from '../src/shared/relay_frames'
 
-const crate = resolve(import.meta.dir, 'fixtures/rtc_trial')
+const crate = resolve(import.meta.dir, '../native/rtc')
 const target = resolve(process.env.CARGO_TARGET_DIR ?? resolve(crate, 'target'))
 for (const command of ['test', 'build']) {
   execFileSync('cargo', [
