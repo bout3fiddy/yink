@@ -2,7 +2,7 @@
 // journeys bring their own screens. Others open an iPad, with a Mac stage when needed.
 
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import fs from 'node:fs'
@@ -121,19 +121,47 @@ export async function read_event(root: string, binding: string) {
   }
 }
 
-export function command_at(cwd: string, root: string, ...args: string[]) {
-  const result = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args, '--json'], {
+function command_options(cwd: string, root: string) {
+  return {
     cwd,
     env: { ...process.env, BOARD_DATA_DIR: root, PATH: `${root}:${process.env.PATH}` },
     timeout: command_ms,
-    encoding: 'utf8',
+    encoding: 'utf8' as const,
     maxBuffer: 1024 * 1024,
+  }
+}
+
+// Keep receiving both browsers' socket frames while timing an answer. A synchronous
+// child blocks their delivery to Playwright until it exits. Run the same command,
+// with the same deadline. Never log the arguments, binding or child output.
+export async function answer_given(root: string, file: string, event: string, text: string) {
+  const args = ['src/cli/main.ts', 'whiteboard-ack', '--binding', file, '--event', event,
+    '--state', 'updated', '--message', text, '--json']
+  const options = command_options(process.cwd(), root)
+  const output = await new Promise<string>((resolve, reject) => {
+    const start = Date.now()
+    const child = execFile(process.env.BUN ?? 'bun', args, options, (error, stdout) => {
+      if (!error) return resolve(stdout)
+      const code = error.signal ?? error.code ?? 'unknown'
+      reject(new Error(`yink whiteboard-ack failed (${code}) after ${Date.now() - start} ms`))
+    })
+    child.stdin?.end()
   })
+  return JSON.parse(output)
+}
+
+export function command_at(cwd: string, root: string, ...args: string[]) {
+  const start = Date.now()
+  const options = command_options(cwd, root)
+  const result = spawnSync(process.env.BUN ?? 'bun', ['src/cli/main.ts', ...args, '--json'], options)
 
   // Named by its subcommand only: arguments and output may hold an address or a binding.
+  if (result.error) {
+    const code = (result.error as NodeJS.ErrnoException).code ?? 'unknown'
+    throw Error(`yink ${args[0]} failed (${code}) after ${Date.now() - start} ms`)
+  }
   if (typeof result.stdout !== 'string' || result.stdout.trim() === '') {
-    const how = result.error ? 'did not finish' : `exited ${result.status}`
-    throw Error(`yink ${args[0]} ${how} and printed nothing.`)
+    throw Error(`yink ${args[0]} exited ${result.signal ?? result.status} and printed nothing.`)
   }
 
   return JSON.parse(result.stdout)

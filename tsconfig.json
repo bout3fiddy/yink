@@ -22,6 +22,7 @@
     "tests/board_child.test.ts",
     "tests/browser_queue.test.ts",
     "tests/canvas_video.e2e.ts",
+    "tests/chat_latency.e2e.ts",
     "tests/direct.e2e.ts",
     "tests/living_sketch.e2e.ts",
     "tests/pages.e2e.ts",

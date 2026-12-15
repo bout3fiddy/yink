@@ -4,7 +4,9 @@
 
 import { expect, test, type Locator, type Page } from './journey'
 import { held_watch, type Held } from './held_watch'
-import { answers, board_linked, board_pad, chat_open, chat_send, mine } from './whiteboard_board'
+import {
+  answer_given, answers, board_linked, board_pad, chat_open, chat_send, mine,
+} from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -24,7 +26,7 @@ test('an agent’s receipt and answer reach both chats as they are given', async
   const watch = (ipad: Page, stage: Page) => {
     for (const page of [ipad, stage]) watched.push({ page, held: held_watch(page, held_chat) })
   }
-  await board_linked(browser, async ({ ipad, stage, bound }) => {
+  await board_linked(browser, async ({ ipad, stage, bound, root, file, session }) => {
     expect(watched[0]?.page).toBe(ipad)
     expect(watched[1]?.page).toBe(stage)
     await chat_open(stage)
@@ -43,8 +45,8 @@ test('an agent’s receipt and answer reach both chats as they are given', async
 
       const reply = `Answer ${round}`
       const given_ms = Date.now()
-      const told = bound('ack', '--event', event.id, '--state', 'updated', '--message', reply)
-      expect(told.status).toBe('success')
+      const told = await answer_given(root, file, event.id, reply)
+      expect(told).toMatchObject({ status: 'success', session, event: event.id, state: 'updated' })
 
       for (const { page, held } of watched) {
         await expect(answers(page, reply)).toBeVisible()
