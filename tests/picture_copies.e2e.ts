@@ -2,7 +2,9 @@
 // screenshots cost an iPad hundreds of megabytes of graphics memory, and its canvas went blank,
 // the instruments with it, until a reload. Run in the iPad's own engine as well as Chromium.
 
-import { expect, test, type Page } from './journey'
+import { expect, test, type Page, type Response } from './journey'
+import { png_decode } from '../src/server/png_scale'
+import { path_picture } from '../src/shared/board_picture'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
@@ -14,42 +16,43 @@ test.use({ trace: 'off' })
 
 const picture = { width: 2880, height: 1800 }
 
-// The pictures the page has, once each has loaded: the width it asked for, the width it was
-// given, and which colour lies in each quarter. While a sharper copy loads, the one before it
-// stays shown, and both are here.
-async function loaded(page: Page) {
+// WebKit can stall for a second even copying four pixels to a fresh canvas.
+// Check the decoded dimensions in the actual page. Read the same four pixels
+// from that image's response on the runner, without requesting another copy.
+function watch_pictures(page: Page) {
+  const served = new Map<string, Response>()
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname === path_picture && response.ok()) {
+      served.set(response.url(), response)
+    }
+  })
   const images = page.locator('.tl-shape[data-shape-type="image"] img')
-  return images.evaluateAll((elements) =>
-    elements.map((element) => {
+  return async () => {
+    const shown = await images.evaluateAll((elements) => elements.map((element) => {
       const image = element as HTMLImageElement
       const { naturalWidth: width, naturalHeight: height } = image
-
-      if (!image.complete || width === 0) return 'loading'
-
-      // Copy the same four source pixels without allocating and reading
-      // back a 20 MB canvas on the screen whose responsiveness we measure.
-      const canvas = document.createElement('canvas')
-      canvas.width = 4
-      canvas.height = 1
-      const context = canvas.getContext('2d', { willReadFrequently: true })!
-      for (let index = 0; index < 4; index++) {
-        const left = Math.floor((index % 2 === 0 ? 0.25 : 0.75) * width)
-        const top = Math.floor((index < 2 ? 0.25 : 0.75) * height)
-        context.drawImage(image, left, top, 1, 1, index, 0, 1, 1)
+      if (!image.complete || width === 0) return null
+      return { src: image.currentSrc || image.src, width, height }
+    }))
+    return Promise.all(shown.map(async (image) => {
+      if (!image) return 'loading'
+      const { src, width, height } = image
+      const response = served.get(src)
+      if (!response) return 'missing picture response'
+      const picture = png_decode(await response.body())
+      if (!picture || picture.width !== width || picture.height !== height) {
+        throw new Error('The board and browser disagree on the picture size')
       }
-      const pixels = context.getImageData(0, 0, 4, 1).data
-      const corners = [0, 4, 8, 12].map((offset) => {
-        const r = pixels[offset]!
-        const b = pixels[offset + 2]!
+      const at = (x: number, y: number) => {
+        const offset = (Math.floor(y * height) * width + Math.floor(x * width)) * 4
+        const r = picture.rgba[offset]!
+        const b = picture.rgba[offset + 2]!
         return r > 180 && b < 90 ? 'red' : b > 160 && r < 90 ? 'blue' : 'paper'
-      })
-      return {
-        asked: new URL(image.src).searchParams.get('w'),
-        width,
-        corners,
       }
-    }),
-  )
+      const corners = [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)]
+      return { asked: new URL(src).searchParams.get('w'), width, corners }
+    }))
+  }
 }
 
 // Brings the view to the picture, drawn `drawn_px` wide on the screen, once the picture the
@@ -69,6 +72,7 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
   browser,
 }) => {
   await board_linked(browser, async ({ ipad, bound, root }) => {
+    const loaded = watch_pictures(ipad)
     const design = path.join(root, 'design.png')
     fs.writeFileSync(design, screen_quarters(picture.width, picture.height))
     const kept = bound('picture', '--file', design)
@@ -87,7 +91,7 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
     await drawn_at(ipad, 150)
     const small = String(2 ** Math.ceil(Math.log2(150 * scale)))
     await expect
-      .poll(() => loaded(ipad))
+      .poll(loaded)
       .toEqual([{ asked: small, width: Number(small), corners: quarters }])
 
     // Closer, the page asks again once the zoom settles, for a copy as wide as is drawn.
@@ -95,12 +99,12 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
     const closer = 2 ** Math.ceil(Math.log2(900 * scale))
     const wanted = closer < picture.width ? String(closer) : null
     const width = closer < picture.width ? closer : picture.width
-    await expect.poll(() => loaded(ipad)).toEqual([{ asked: wanted, width, corners: quarters }])
+    await expect.poll(loaded).toEqual([{ asked: wanted, width, corners: quarters }])
 
     // At its own size or larger, the picture itself.
     await drawn_at(ipad, picture.width)
     await expect
-      .poll(() => loaded(ipad))
+      .poll(loaded)
       .toEqual([{ asked: null, width: picture.width, corners: quarters }])
   })
 })
