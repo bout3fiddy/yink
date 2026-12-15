@@ -42,8 +42,7 @@ const SocketWithHeaders = WebSocket as unknown as new (url: string, o: SocketOpt
 type Fetching = {
   readonly abort: AbortController
   readonly pieces: Uint8Array[]
-  done: boolean
-  cancelled: boolean
+  phase: 'receiving' | 'complete' | 'cancelled'
   wake: (() => void) | null
 }
 
@@ -105,7 +104,7 @@ export class RelayCarrier {
       case 'fetch_done': {
         const f = this.fetches.get(a.id)
         if (f === undefined) return
-        f.done = true
+        f.phase = 'complete'
         wake(f)
         return
       }
@@ -146,11 +145,11 @@ export class RelayCarrier {
     const f: Fetching = {
       abort: new AbortController(),
       pieces: [],
-      done: !sent,
-      cancelled: false,
+      phase: sent ? 'receiving' : 'complete',
       wake: null,
     }
     this.fetches.set(id, f)
+    const cancelled = (): boolean => f.phase === 'cancelled'
 
     const declared = length_declared(headers)
     const body = sent ? this.body_stream(id, f, declared) : null
@@ -165,7 +164,7 @@ export class RelayCarrier {
         decompress: false,
         signal: f.abort.signal,
       })
-      if (f.cancelled) return
+      if (cancelled()) return
       this.act(this.core.local_head(id, response.status, response.headers))
 
       if (response.body !== null) {
@@ -174,8 +173,8 @@ export class RelayCarrier {
           const read = await reader.read()
           if (read.done) break
           for (let at = 0; at < read.value.length; at += piece_bytes_max) {
-            while (!this.core.can_send(id) && !f.cancelled) await asleep(f)
-            if (f.cancelled) return void reader.cancel().catch(() => {})
+            while (!this.core.can_send(id) && !cancelled()) await asleep(f)
+            if (cancelled()) return void reader.cancel().catch(() => {})
             this.act(this.core.local_piece(id, read.value.subarray(at, at + piece_bytes_max)))
           }
         }
@@ -183,16 +182,16 @@ export class RelayCarrier {
 
       // Let go of before the far side is told: telling it may end the line under this.
       this.fetch_done(id, f)
-      if (!f.cancelled) this.act(this.core.local_end(id))
+      if (!cancelled()) this.act(this.core.local_end(id))
     } catch {
       this.fetch_done(id, f)
-      if (!f.cancelled) this.act(this.core.local_failed(id))
+      if (!cancelled()) this.act(this.core.local_failed(id))
     } finally {
       this.fetch_done(id, f)
       // An answer that ended before its request's body did: the rest of the body is not
       // waited for, and the connection it was being sent on is not used again half-written.
-      if (!f.done && !f.cancelled) {
-        f.cancelled = true
+      if (f.phase === 'receiving') {
+        f.phase = 'cancelled'
         f.abort.abort()
         wake(f)
       }
@@ -208,7 +207,7 @@ export class RelayCarrier {
     const old = this.fetches.get(id)
     if (old === undefined) return
     this.fetches.delete(id)
-    old.cancelled = true
+    old.phase = 'cancelled'
     old.abort.abort()
     wake(old)
     assert(!this.fetches.has(id), 'a forgotten fetch is gone')
@@ -232,8 +231,8 @@ export class RelayCarrier {
     return new ReadableStream<Uint8Array>(
       {
         pull: async (controller) => {
-          while (f.pieces.length === 0 && !f.done && !f.cancelled) await asleep(f)
-          if (f.cancelled) return controller.error(new Error('cancelled'))
+          while (f.pieces.length === 0 && f.phase === 'receiving') await asleep(f)
+          if (f.phase === 'cancelled') return controller.error(new Error('cancelled'))
           const piece = f.pieces.shift()
           if (piece === undefined && (declared === null || read === declared)) {
             return controller.close()

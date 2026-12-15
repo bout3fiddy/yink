@@ -37,18 +37,17 @@ export type VisitorAction =
 
 type Http = {
   kind: 'http'
-  answering: boolean
-  uploading: boolean
+  response: 'waiting' | 'body'
+  request: 'uploading' | 'sent'
   send_credit: number // pieces this side may still send the computer
   recv_room: number // pieces the computer may still send here
 }
 
 type Live = {
   kind: 'live'
-  open: boolean
+  phase: 'connecting' | 'open' | 'text' | 'binary'
   parts: Uint8Array[]
   part_bytes: number
-  binary: boolean
 }
 
 export type Opened = { readonly id: number; readonly actions: VisitorAction[] }
@@ -79,8 +78,8 @@ export class VisitorCore {
     const id = this.id_take()
     this.streams.set(id, {
       kind: 'http',
-      answering: false,
-      uploading: body,
+      response: 'waiting',
+      request: body ? 'uploading' : 'sent',
       send_credit: window_pieces,
       recv_room: window_pieces,
     })
@@ -97,7 +96,7 @@ export class VisitorCore {
     if (this.streams.size >= streams_max) return null
 
     const id = this.id_take()
-    this.streams.set(id, { kind: 'live', open: false, parts: [], part_bytes: 0, binary: false })
+    this.streams.set(id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
     assert(this.streams.size <= streams_max, 'the streams are few')
     return { id, actions: [line({ type: frame.ws_open, id, path, headers })] }
   }
@@ -115,7 +114,7 @@ export class VisitorCore {
   // A piece of a request's body, read after a pull.
   piece(id: number, bytes: Uint8Array): VisitorAction[] {
     const stream = this.streams.get(id)
-    if (stream?.kind !== 'http' || !stream.uploading) return []
+    if (stream?.kind !== 'http' || stream.request !== 'uploading') return []
     assert(bytes.length > 0 && bytes.length <= piece_bytes_max, 'the caller cuts pieces')
     assert(stream.send_credit > 0, 'a piece is read only when the computer has room for it')
     stream.send_credit -= 1
@@ -127,8 +126,8 @@ export class VisitorCore {
   // The request's body is all sent.
   done(id: number): VisitorAction[] {
     const stream = this.streams.get(id)
-    if (stream?.kind !== 'http' || !stream.uploading) return []
-    stream.uploading = false
+    if (stream?.kind !== 'http' || stream.request !== 'uploading') return []
+    stream.request = 'sent'
     assert(this.streams.get(id) === stream, 'a body ends on its own stream')
     return [line({ type: frame.end, id })]
   }
@@ -140,7 +139,7 @@ export class VisitorCore {
     if (stream === undefined) return []
     this.streams.delete(id)
     assert(!this.streams.has(id), 'a stream given up is gone')
-    if (stream.kind === 'live' && stream.open) {
+    if (stream.kind === 'live' && stream.phase !== 'connecting') {
       const sent = close_code_ok(code) ? code : 1001
       return [line({ type: frame.ws_close, id, code: sent, reason: reason_cut(reason) })]
     }
@@ -161,7 +160,7 @@ export class VisitorCore {
   say(id: number, data: string | Uint8Array): VisitorAction[] {
     const stream = this.streams.get(id)
     assert(typeof data === 'string' || data instanceof Uint8Array, 'a message is text or bytes')
-    if (stream?.kind !== 'live' || !stream.open) return []
+    if (stream?.kind !== 'live' || stream.phase === 'connecting') return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
     if (bytes.length > live_message_bytes_max) {
@@ -215,15 +214,17 @@ export class VisitorCore {
     assert(stream.send_credit >= 0 && stream.send_credit <= window_pieces, 'credit fits too')
     switch (f.type) {
       case frame.response:
-        if (stream.answering) return this.leave('a second answer')
-        stream.answering = true
+        if (stream.response === 'body') return this.leave('a second answer')
+        stream.response = 'body'
         return [{ kind: 'head', id, status: f.status, headers: f.headers }]
       case frame.body:
-        if (!stream.answering || stream.recv_room < 1) return this.leave('a piece without room')
+        if (stream.response !== 'body' || stream.recv_room < 1) {
+          return this.leave('a piece without room')
+        }
         stream.recv_room -= 1
         return [{ kind: 'piece', id, bytes: f.bytes }]
       case frame.end:
-        if (!stream.answering) return this.leave('an end without an answer')
+        if (stream.response !== 'body') return this.leave('an end without an answer')
         this.streams.delete(id)
         return [{ kind: 'end', id }]
       case frame.abort:
@@ -233,7 +234,7 @@ export class VisitorCore {
         if (stream.send_credit + f.pieces > window_pieces) return this.leave('too much room')
         const was = stream.send_credit
         stream.send_credit += f.pieces
-        return was === 0 && stream.uploading ? [{ kind: 'pull', id }] : []
+        return was === 0 && stream.request === 'uploading' ? [{ kind: 'pull', id }] : []
       }
     }
     return this.leave('a frame not for a request')
@@ -245,15 +246,16 @@ export class VisitorCore {
     assert(stream.parts.length > 0 || stream.part_bytes === 0, 'no bytes are held without parts')
     switch (f.type) {
       case frame.ws_accept:
-        if (stream.open) return this.leave('a second accept')
-        stream.open = true
+        if (stream.phase !== 'connecting') return this.leave('a second accept')
+        stream.phase = 'open'
         return [{ kind: 'accept', id, protocol: f.protocol }]
       case frame.ws_data: {
-        if (!stream.open) return this.leave('live data before accept')
-        if (stream.parts.length > 0 && stream.binary !== f.binary) {
+        if (stream.phase === 'connecting') return this.leave('live data before accept')
+        const part = f.binary ? 'binary' : 'text'
+        if (stream.phase !== 'open' && stream.phase !== part) {
           return this.leave('a message changed kind')
         }
-        stream.binary = f.binary
+        stream.phase = f.more ? part : 'open'
         stream.part_bytes += f.bytes.length
         if (stream.part_bytes > live_message_bytes_max) return this.leave('a message too large')
         stream.parts.push(f.bytes)

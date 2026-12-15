@@ -57,7 +57,6 @@ export class DirectRoad {
   private state: DirectState = { at: 'idle' }
   private failures = 0
   private opened_ms = 0
-  private resting = false
   private again: Promise<void> | null = null
   private readonly turned = new Set<() => void>()
   // Whether the live connection was last made by the handshake server, for want of a line.
@@ -169,7 +168,11 @@ export class DirectRoad {
   }
 
   // Whether anything has asked for the line since the page was last told to rest it.
-  private wanted = false
+  private demand: 'asleep' | 'wanted' | 'draining' = 'asleep'
+
+  private get wanted() {
+    return this.demand === 'wanted'
+  }
 
   // The page is in sight again, or the network is back: a line blocked is tried at once.
   // A line that looks open may have gone while the page slept: it is asked, and lost at once
@@ -184,18 +187,18 @@ export class DirectRoad {
   // The page has a nearer road now: the line closes once nothing is on it, and is not met for
   // again until something asks for it.
   rest(): void {
-    this.wanted = false
-    if (this.resting) return
-    this.resting = true
-    void this.rested()
+    if (this.demand === 'draining') return
+    this.demand = 'draining'
+    void this.rested(this.line)
   }
 
-  private async rested(): Promise<void> {
-    while (!this.wanted && this.line !== null && this.line.streams_open > 0) {
+  private async rested(line: PageLine | null): Promise<void> {
+    while (!this.wanted && line && this.line === line && line.streams_open > 0) {
       await this.deps.wait(rest_look_ms)
     }
-    this.resting = false
-    if (!this.wanted && this.line !== null) this.close?.()
+    if (this.demand !== 'draining') return
+    this.demand = 'asleep'
+    if (line && this.line === line) this.close?.()
   }
 
   // A request of the page's: down the line when it is the board's own, by the handshake server
@@ -209,7 +212,7 @@ export class DirectRoad {
 
     if (path === null) return this.deps.fetch(input, init)
 
-    this.wanted = true
+    this.demand = 'wanted'
     const asked = input instanceof Request ? new Request(input, init) : null
     const signal = asked?.signal ?? init?.signal ?? null
     const line = await given_up(this.ready(), signal)
@@ -233,7 +236,7 @@ export class DirectRoad {
       // A line lost under a read: once more, on a new one. A write is the page's to send again.
       const reads = request.method === 'GET' || request.method === 'HEAD'
       if (!reads || request.signal.aborted || !line.ended) throw error
-      const anew = await this.ready()
+      const anew = await given_up(this.ready(), request.signal)
       if (typeof anew === 'string') throw error
       return anew.fetch(request)
     }
@@ -243,7 +246,7 @@ export class DirectRoad {
   // that cannot be met is given the address all the same: its connection fails, and is tried
   // again by its keeper.
   async socket(href: string): Promise<string> {
-    this.wanted = true
+    this.demand = 'wanted'
     const line = await this.ready()
     this.live_waits = typeof line === 'string' && !this.open
     return href

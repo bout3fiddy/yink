@@ -254,6 +254,9 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
   await tick()
   expect(line.streams_open).toBe(streams_max)
 
+  // The cancelled waiter was first. It must not consume the next vacancy.
+  const gone = new AbortController()
+  const given_up = line.fetch(new Request(`${at}/api/given-up`, { signal: gone.signal }))
   const order: string[] = []
   const waited = ['first', 'second'].map((name) =>
     line.fetch(new Request(`${at}/api/${name}`)).then((answer) => {
@@ -261,8 +264,6 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
       return answer.status
     }),
   )
-  const gone = new AbortController()
-  const given_up = line.fetch(new Request(`${at}/api/given-up`, { signal: gone.signal }))
   await tick()
   // Nothing of those waiting has crossed, and one given up while it waits never does.
   expect(seen).toHaveLength(streams_max)
@@ -272,6 +273,8 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
   board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
   respond(seen[0]!.id, 204, [], new Uint8Array(0))
   expect((await asked[0]!).status).toBe(204)
+  await tick()
+  expect(seen.some(one => one.path === '/api/first')).toBe(true)
   expect(await waited[0]!).toBe(204)
   expect(await waited[1]!).toBe(204)
   expect(order).toEqual(['first', 'second'])

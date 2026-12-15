@@ -51,7 +51,7 @@ export class GzipSocket {
   onclose: Told | null = null
   onerror: Told | null = null
   private readonly inbox: SyncInbox
-  private released = false
+  private phase: 'open' | 'draining' | 'released' = 'open'
 
   constructor(private readonly raw: RawSocket, bounds?: GzipBounds) {
     assert(raw.readyState === 0, 'a socket is read from its start')
@@ -65,9 +65,16 @@ export class GzipSocket {
     raw.onmessage = ({ data }: MessageEvent) => {
       if (typeof data === 'string') return this.inbox.receive(data)
       if (data instanceof ArrayBuffer) return this.inbox.receive(new Uint8Array(data))
-      if (!this.released) this.refuse('a message neither text nor bytes')
+      if (this.phase === 'open') this.refuse('a message neither text nor bytes')
     }
-    raw.onclose = (event: CloseEvent) => this.inbox.close(() => this.tell('close', event))
+    raw.onclose = (event: CloseEvent) => {
+      if (this.phase !== 'open') return
+      this.phase = 'draining'
+      this.inbox.close(() => {
+        this.tell('close', event)
+        this.phase = 'released'
+      })
+    }
     raw.onerror = (event: Event) => this.inbox.receive(() => this.tell('error', event))
   }
 
@@ -80,14 +87,14 @@ export class GzipSocket {
   }
 
   close(code?: number, reason?: string): void {
-    this.released = true
+    this.phase = 'released'
     this.inbox.stop()
     this.raw.close(code, reason)
   }
 
   // What a handler throws is its own, as with a browser's socket: the next is told all the same.
   private tell(name: 'open' | 'message' | 'close' | 'error', event: unknown): void {
-    if (this.released) return
+    if (this.phase === 'released') return
     try {
       this[`on${name}`]?.(event)
     } catch (error) {
@@ -97,7 +104,7 @@ export class GzipSocket {
 
   // The connection is over from this side. The sync library is told so, and makes another.
   private refuse(reason: string): void {
-    assert(!this.released, 'a socket is refused once')
+    assert(this.phase !== 'released', 'a socket is refused once')
     const told = this.onclose
     this.close(gzip_refused_code, reason.slice(0, 120))
     console.warn(`The board's connection is let go for ${reason}, and made again.`)

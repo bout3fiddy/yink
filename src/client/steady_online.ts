@@ -9,12 +9,13 @@ import { useEffect, useState } from 'react'
 export const offline_settle_ms = 1200
 
 export function use_steady_online(connected: boolean): boolean {
-  const [lost, lost_set] = useState(!connected)
+  const [shown, show] = useState<'online' | 'offline'>(connected ? 'online' : 'offline')
   useEffect(() => {
-    if (connected) return lost_set(false)
+    if (connected) return show('online')
 
-    const timer = window.setTimeout(() => lost_set(true), offline_settle_ms)
+    const timer = window.setTimeout(() => show('offline'), offline_settle_ms)
     return () => window.clearTimeout(timer)
   }, [connected])
-  return connected || !lost
+  const phase = connected ? 'online' : shown === 'online' ? 'grace' : 'offline'
+  return phase !== 'offline'
 }
