@@ -112,7 +112,9 @@ async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   expect(sample.message_ms).toBeDefined()
   if (screen === 'paired') expect(sample.live_bytes).toBeGreaterThan(0)
   if (stage && bounded && !baseline) expect(sample.after_gap_ms).toBeLessThan(stage_gap_ms_max)
-  return bounded ? sample : { ...sample, ...(await page.evaluate(picture_traffic)) }
+  if (bounded) return sample
+  const pictures = await page.evaluate(picture_traffic, undefined)
+  return { ...sample, ...pictures }
 }
 
 // A screen of its own, opened at its role's home, with the probes in place.
