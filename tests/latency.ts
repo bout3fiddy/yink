@@ -1,9 +1,12 @@
 // Run only the requested journeys. This module is used by Bun and by Playwright as a reporter.
 // No application entry point imports the probes. The report contains timings and fixture names.
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { FullConfig, Reporter, TestCase, TestResult } from '@playwright/test/reporter'
+import type {
+  FullConfig, FullResult, Reporter, TestCase, TestResult,
+} from '@playwright/test/reporter'
 
 const cases = {
   reopen: 'a phone reopens a board after idle close',
@@ -123,7 +126,19 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
   return rows
 }
 
-type Report = { profile: boolean; samples: Sample[]; failures: unknown[] }
+type Report = {
+  profile: boolean
+  samples: Sample[]
+  failures: unknown[]
+  // The original reports predate the run status and bundle stamp.
+  status?: string
+  bundle?: string
+}
+
+// The production entry names the content-hashed scripts and styles.
+function bundle_stamp() {
+  return createHash('sha256').update(readFileSync('dist/index.html')).digest('hex')
+}
 
 // Use nearest ranks. Expose both the sample count and maximum, and withhold
 // p95 until at least one observation would fall above it.
@@ -139,8 +154,10 @@ export function distribution(values: number[]) {
 
 export function latency_groups(reports: Report[]) {
   const groups = new Map<string, number[]>()
-  for (const { profile, failures, samples } of reports) {
-    if (profile !== false || failures.length || !samples.length) {
+  for (const { profile, failures, samples, status, bundle } of reports) {
+    if (bundle !== reports[0]?.bundle) throw new Error('Different application bundles')
+    const incomplete = status !== undefined && status !== 'passed'
+    if (incomplete || profile !== false || failures.length || !samples.length) {
       throw new Error('Use complete, passing, unprofiled runs of the same build')
     }
     const seen = new Set<string>()
@@ -177,10 +194,12 @@ export default class Latency implements Reporter {
   private rows: Sample[] = []
   private failures: { name: string; engine: string; samples: Sample[] }[] = []
   private directory = ''
+  private bundle = ''
   private invalid = false
 
   onBegin(config: FullConfig) {
     this.directory = config.projects[0]!.outputDir
+    this.bundle = bundle_stamp()
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
@@ -200,10 +219,16 @@ export default class Latency implements Reporter {
     }
   }
 
-  async onEnd() {
+  async onEnd(result: FullResult) {
     mkdirSync(this.directory, { recursive: true })
     const file = join(this.directory, 'latency.json')
+    if (this.bundle !== bundle_stamp()) {
+      this.invalid = true
+      console.error('Application bundle changed during the benchmark')
+    }
     const report = {
+      status: this.invalid || !this.rows.length ? 'failed' : result.status,
+      bundle: this.bundle,
       profile: process.env.BOARD_PROFILE === '1',
       samples: this.rows,
       failures: this.failures,

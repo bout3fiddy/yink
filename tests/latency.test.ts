@@ -227,3 +227,16 @@ test('old reports separate repeats, engines and revisits and refuse incomplete r
     expect(() => latency_groups([run, { ...run, ...change }])).toThrow()
   }
 })
+
+test('interrupted runs and different application bundles cannot share a percentile', () => {
+  const values = { stage_ms: 20 }
+  const sample = { scenario: 'stage follow atlas', engine: 'webkit', repeat: 1, values }
+  const run = { profile: false, failures: [], samples: [sample], bundle: 'a', status: 'passed' }
+  for (const status of ['interrupted', 'timedout', 'failed']) {
+    const partial = { ...run, status }
+    expect(() => latency_groups([partial])).toThrow()
+  }
+  const other = { ...run, bundle: 'b' }
+  expect(() => latency_groups([run, other])).toThrow()
+  expect(latency_groups([run, run]).get('webkit,stage follow atlas,stage_ms')).toEqual([20, 20])
+})
