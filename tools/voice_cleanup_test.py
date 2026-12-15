@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import os
+import zipfile
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hear
 import voice_cleanup as vc
 
 
@@ -188,6 +192,87 @@ class VocabularyTest(unittest.TestCase):
             "acc4ecca1f00000c",
         )
         self.assertIsNone(vc.session_from_path("/tmp/other/said.webm"))
+
+
+class SpeechStateTest(unittest.TestCase):
+    def test_idle_only_after_last_listener_leaves(self):
+        with patch.object(hear.time, "monotonic", return_value=0) as clock:
+            audience = hear.Audience()
+            audience.join()
+            audience.join()
+            audience.leave()
+            clock.return_value = hear.IDLE_S + 1
+            self.assertEqual(audience.phase(), "serving")
+            audience.leave()
+            clock.return_value += hear.IDLE_S
+            self.assertEqual(audience.phase(), "waiting")
+            clock.return_value += 1
+            self.assertEqual(audience.phase(), "expired")
+
+    def test_lost_ear_reconnects_once_and_reuses_the_successor(self):
+        lost, fresh = Mock(), Mock()
+        lost.makefile.return_value = io.StringIO("")
+        fresh.makefile.return_value = io.StringIO("first\nsecond\n")
+        with patch.object(hear, "reach", side_effect=[lost, fresh]) as reach:
+            listener = hear.Listener()
+            self.assertEqual(listener.ask("a"), "first")
+            self.assertEqual(listener.ask("b"), "second")
+            lost.close.assert_called_once()
+            self.assertEqual(reach.call_count, 2)
+
+    def test_late_partial_cannot_reopen_a_finished_recording(self):
+        records = {}
+        self.assertIsNone(hear.voice_progress(records, "one-shot", True, 0))
+        first = hear.voice_progress(records, "a", False, 0)
+        first.start = 500
+        first.words.append("hello")
+        self.assertIs(hear.voice_progress(records, "a", True, 1), first)
+        records["a"] = hear.Completed(1)
+        self.assertIsInstance(hear.voice_progress(records, "a", False, 901), hear.Completed)
+        after = hear.voice_progress(records, "a", False, 902)
+        self.assertEqual((after.start, after.words), (0, []))
+
+    def test_model_only_promoted_when_verified_and_complete(self):
+        for result in ("corrupt", "missing", "ready"):
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as zipped:
+                names = vc.MODEL_FILES[1:] if result == "missing" else vc.MODEL_FILES
+                for name in names:
+                    zipped.writestr("tagger/" + name, b"example")
+            content = archive.getvalue()
+            digest = "wrong" if result == "corrupt" else hashlib.sha256(content).hexdigest()
+            with (
+                self.subTest(result=result),
+                tempfile.TemporaryDirectory() as home,
+                patch.object(vc, "yink_env", return_value=None),
+                patch.object(vc, "MODEL_SHA256", digest),
+                patch.object(vc.urllib.request, "urlopen", return_value=io.BytesIO(content)) as get,
+                patch("sys.stderr", io.StringIO()),
+            ):
+                target = Path(home) / "cleanup-v3"
+                found = vc.ensure_cleanup_model(home, quiet=True)
+                if result == "ready":
+                    self.assertEqual(found, target)
+                    self.assertEqual(vc.ensure_cleanup_model(home, quiet=True), target)
+                else:
+                    self.assertIsNone(found)
+                    self.assertFalse(target.exists())
+                get.assert_called_once()
+                self.assertEqual(list(Path(home).glob("cleanup-v3-dl-*")), [])
+
+    def test_board_expiry_and_capacity_rebuild_just_the_requested_vocabulary(self):
+        cache = vc.BoardVocabCache(ttl_s=10)
+        cache.capacity = 2
+        with patch.object(vc.time, "monotonic", return_value=0) as clock:
+            first = cache.get(["alpha"], {}, "a")
+            clock.return_value = 9
+            self.assertIs(cache.get([], {}, "a"), first)
+            clock.return_value = 10
+            updated = cache.get(["beta"], {}, "a")
+            self.assertIsNot(updated, first)
+            cache.get([], {}, "b")
+            cache.get([], {}, "c")
+            self.assertIsNot(cache.get([], {}, "a"), updated)
 
 
 class LiveModelTest(unittest.TestCase):
