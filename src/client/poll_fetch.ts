@@ -10,36 +10,54 @@ const waiting_max = 32
 
 export class Polls {
   private active = 0
-  private readonly waiting = new Set<() => void>()
+  private media = false
+  private readonly waiting = new Set<{ media: boolean; wake: () => void }>()
 
-  async run(signal: AbortSignal | null | undefined, read: () => Promise<Response>) {
+  run(signal: AbortSignal | null | undefined, read: () => Promise<Response>) {
+    return this.slot(signal, async () => complete(await read(), signal), false)
+  }
+
+  // Never occupy both places with stalled photos or video decodes. A
+  // waiting chat or Follow can pass a picture that cannot start yet.
+  private take(media: boolean) {
+    if (this.active >= active_max || (media && this.media)) return false
+    this.active++
+    if (media) this.media = true
+    return true
+  }
+
+  async slot<T>(signal: AbortSignal | null | undefined, read: () => Promise<T>, media: boolean) {
     signal?.throwIfAborted()
-    if (this.active < active_max) this.active++
-    else await this.turn(signal)
+    if (!this.take(media)) await this.turn(signal, media)
     try {
       signal?.throwIfAborted()
-      return await complete(await read(), signal)
+      return await read()
     } finally {
       assert(this.active > 0 && this.active <= active_max, 'a read gives up its place')
-      const next = this.waiting.values().next()
-      if (next.done) this.active--
-      else next.value()
+      this.active--
+      if (media) this.media = false
+      for (const next of this.waiting) {
+        if (!this.take(next.media)) continue
+        next.wake()
+        break
+      }
     }
   }
 
-  private turn(signal?: AbortSignal | null): Promise<void> {
+  private turn(signal: AbortSignal | null | undefined, media: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.waiting.size >= waiting_max) return reject(new TypeError('Too many waiting reads'))
       const abort = () => {
-        this.waiting.delete(wake)
+        this.waiting.delete(entry)
         reject(signal?.reason)
       }
       const wake = () => {
-        this.waiting.delete(wake)
+        this.waiting.delete(entry)
         signal?.removeEventListener('abort', abort)
         resolve()
       }
-      this.waiting.add(wake)
+      const entry = { media, wake }
+      this.waiting.add(entry)
       signal?.addEventListener('abort', abort, { once: true })
     })
   }
@@ -78,6 +96,12 @@ async function complete(response: Response, signal?: AbortSignal | null): Promis
 }
 
 const polls = new Polls()
+
+// A local chat body and two slow images can tie up three connections even
+// when each queue respects its own bound. A media read ends at load or abort.
+export function media_slot<T>(signal: AbortSignal, read: () => Promise<T>) {
+  return polls.slot(signal, read, true)
+}
 
 export async function poll_fetch(
   path: string,

@@ -1,5 +1,6 @@
 // One burst of screenshots must leave connections for the rest of the board. A list and
 // a canvas each own their reads. Identical concurrent requests share one slot and promise.
+import { media_slot } from './poll_fetch'
 import { after_paint, preview_turn } from './after_paint'
 import { pictures_count_max } from '../shared/board_picture'
 import { assert } from '../shared/assert'
@@ -21,6 +22,7 @@ export class PictureReads<T = string> {
     private readonly load: Load<T>,
     private readonly limit = 4,
     private readonly yield_slot?: (run: () => void) => void,
+    private readonly protocol = globalThis.location?.protocol,
   ) {
     assert(limit >= 1 && limit <= 6, 'bounded picture concurrency')
   }
@@ -82,7 +84,9 @@ export class PictureReads<T = string> {
       else release()
     }
     const signal = this.gone.signal
-    const load = typeof next.src === 'string' ? this.load(next.src, signal) : next.src(signal)
+    const { src } = next
+    const read = () => typeof src === 'string' ? this.load(src, signal) : src(signal)
+    const load = this.protocol === 'http:' ? media_slot(signal, read) : read()
     void load.then(finish, () => finish(null))
   }
 }
@@ -138,10 +142,10 @@ export function canvas_reads(
   // turn. Give those reads a frame on both engines. HTTPS has a media worker.
   if (protocol === 'http:') {
     const yield_slot = (run: () => void) => preview_turn(run, paint, time)
-    return new PictureReads(load, safari ? 2 : 3, yield_slot)
+    return new PictureReads(load, safari ? 2 : 3, yield_slot, protocol)
   }
   // A paired phone still asks its worker for each picture and video range.
   // Two photos and a video could stay open together for a second while an
   // export requested another pair. Hold the same two slots across both uses.
-  return new PictureReads(load, 2)
+  return new PictureReads(load, 2, undefined, protocol)
 }

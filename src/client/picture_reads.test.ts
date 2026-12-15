@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { canvas_reads, PictureReads, picture_load } from './picture_reads'
 import { picture_fetch } from './page_shots'
-import { VirtualTime } from '../simulation/virtual_time'
+import { poll_fetch } from './poll_fetch'
+import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { preview_turn } from './after_paint'
 
 for (const kind of ['picture', 'page-shots']) {
@@ -181,6 +182,10 @@ for (const safari of [false, true]) {
     const late = frames.splice(0)
     const until = clock.now_ms() + 500
     for (let i = 0; i < slots; i++) expect(clock.run_next(until)).toBe(true)
+    // Handoffs can wake together. The second local file still waits
+    // for the first transfer, even if it is already in cache.
+    expect(starts).toEqual(urls.slice(0, slots + 1))
+    await microtasks_drain()
     expect(starts).toEqual(urls.slice(0, 2 * slots))
     for (const frame of late) frame()
     expect(starts).toHaveLength(2 * slots)
@@ -224,3 +229,97 @@ for (const hidden of [true, false]) {
     })
   }
 }
+
+// A real stage stalled with the first chat body and two pictures outstanding.
+// Mix the queues in both orders. The phone's direct line has its own budget.
+for (const safari of [false, true]) {
+  const name = safari ? 'WebKit' : 'Chromium'
+  test(name + ' shares local chat, photos, stills and the page list through the body', async () => {
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'location')
+    Object.defineProperty(globalThis, 'location', {
+      configurable: true, value: new URL('http://localhost/s/default'),
+    })
+    const starts: string[] = []
+    const photos = Promise.withResolvers<string>()
+    const release = Promise.withResolvers<void>()
+    const load = (name: string) => {
+      starts.push(name)
+      return photos.promise
+    }
+    const chat = () => poll_fetch('/api/whiteboard/chat', {}, async () => {
+      starts.push('chat')
+      return new Response(new ReadableStream({
+        async start(stream) {
+          await release.promise
+          stream.close()
+        },
+      }))
+    })
+    const canvas = canvas_reads('http:', safari, () => () => {}, load, new VirtualTime())
+    const grid = new PictureReads(load)
+    const phone = canvas_reads('https:', safari, undefined, load)
+    try {
+      const first = chat()
+      const picture = canvas.read('picture')
+      const video = canvas.read(() => load('video'))
+      const thumbnail = grid.read('thumbnail')
+      const paired = phone.read('paired')
+      await microtasks_drain()
+      expect(starts).toEqual(['chat', 'picture', 'paired'])
+      release.resolve()
+      await first
+      await microtasks_drain()
+      expect(starts).toEqual(['chat', 'picture', 'paired'])
+      const next = chat()
+      grid.stop()
+      await microtasks_drain()
+      expect(starts).toEqual(['chat', 'picture', 'paired', 'chat'])
+      photos.resolve('ok')
+      await Promise.all([picture, video, thumbnail, paired, next])
+      expect(starts).toEqual(['chat', 'picture', 'paired', 'chat', 'video'])
+    } finally {
+      photos.resolve('ok')
+      release.resolve()
+      canvas.stop()
+      grid.stop()
+      phone.stop()
+      if (old) Object.defineProperty(globalThis, 'location', old)
+      else Reflect.deleteProperty(globalThis, 'location')
+      await microtasks_drain()
+    }
+  })
+}
+
+test('stalled local images always leave one background slot for Follow', async () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true, value: new URL('http://localhost/s/default'),
+  })
+  const held = Promise.withResolvers<string>()
+  const started: string[] = []
+  const load = (url: string) => {
+    started.push(url)
+    return held.promise
+  }
+  const canvas = canvas_reads('http:', true, () => () => {}, load, new VirtualTime())
+  const grid = new PictureReads(load)
+  try {
+    const reads = [canvas.read('picture'), grid.read('saved')]
+    const post = poll_fetch('/api/follow', { method: 'POST' }, async () => {
+      started.push('follow')
+      return Response.json({})
+    })
+    await microtasks_drain()
+    expect(started).toEqual(['picture', 'follow'])
+    held.resolve('image')
+    await Promise.all([...reads, post])
+    expect(started).toEqual(['picture', 'follow', 'saved'])
+  } finally {
+    held.resolve('image')
+    canvas.stop()
+    grid.stop()
+    if (old) Object.defineProperty(globalThis, 'location', old)
+    else Reflect.deleteProperty(globalThis, 'location')
+    await microtasks_drain()
+  }
+})
