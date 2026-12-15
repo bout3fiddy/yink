@@ -1,8 +1,7 @@
 // One workflow opened from the Workflows tab, on the sheet an ask and a to-do open on: its
 // board, its name, its recipe in the agent's words, how its last run failed when it did, Edit
-// (and Investigate after a failure), whether it is active where it has a trigger, when it runs,
-// the chain it is in, its recent runs, each opening to its agent's steps and answer; Delete and
-// Run at its foot.
+// (and Investigate after a failure), when it runs, and its recent runs, each saying who started
+// it and opening to its agent's steps and answer; Delete and Run at its foot.
 // When opens the When sheet on the same panel; Edit and Investigate open the board's own chat
 // there, with a fresh agent (workflow_chat.tsx).
 
@@ -19,12 +18,12 @@ import { time_of } from './chat_mine'
 import { StepsList } from './chat_work'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_back, icon_done, icon_failed, icon_fold_up, icon_row_opens } from './icons'
-import { SwitchRow } from './settings_parts'
+import { OpenRow } from './settings_parts'
 import { use_media } from './use_media'
 import { WorkflowChat, type ChatWhy } from './workflow_chat'
 import { WhenChoices } from './workflow_when'
 import {
-  chain_of,
+  run_by_said,
   run_open,
   run_title,
   run_when_said,
@@ -33,13 +32,7 @@ import {
   took_said,
   when_words,
 } from './workflow_words'
-import {
-  workflow_active,
-  workflow_play,
-  workflow_remove,
-  workflow_stop,
-  use_write,
-} from './workflows_data'
+import { workflow_play, workflow_remove, workflow_stop, use_write } from './workflows_data'
 import './settings_page.css'
 import './todo_view.css'
 import './workflow_view.css'
@@ -48,7 +41,6 @@ type Props = {
   workflow: Workflow | null
   state: WorkflowState | null
   boards: readonly BoardSession[]
-  onOpen: (id: string) => void
   onClose: () => void
   onChooseBoard: (board: string) => void
 }
@@ -89,7 +81,7 @@ export function WorkflowSheet(props: Props) {
     const named = <SheetLead where={one.name} back={null} onClose={onClose} />
     return (
       <div className="ask-sheet workflow-sheet" data-place="workflow-when">
-        <WhenChoices workflow={one} state={state} sheet={{ ...sheet, lead: named }} done={back!} />
+        <WhenChoices workflow={one} sheet={{ ...sheet, lead: named }} done={back!} />
       </div>
     )
   }
@@ -127,34 +119,34 @@ function SheetLead(props: { where: string; back: (() => void) | null; onClose: (
 
 type DetailProps = Props & { one: Workflow; sheet: Sheet; onMode: (mode: Mode) => void }
 
-// A workflow in no chain says how its last run failed under its recipe, with Investigate. In a
-// chain the failure stands on its run, where Investigate is, and the chain shows where it
-// stopped.
-function Detail({ one, state, sheet, onMode, onOpen }: DetailProps) {
+function Detail({ one, state, sheet, onMode }: DetailProps) {
   assert(state !== null, 'a workflow is shown with the state it is in')
   const runs = runs_of(state, one.id)
   const now_ms = Date.now()
-  const stands = standing(one, runs, now_ms)
+  const stands = standing(runs, now_ms)
   const failed =
     stands.kind === 'failed' ? (runs.find((run) => run.outcome !== null) ?? null) : null
-  const chained = chain_of(state, one.id).length > 0
-  const told = failed !== null && !chained
   const save = use_write()
   const [asking, asking_set] = useState(false)
   const chat = (why: ChatWhy) => onMode({ kind: 'chat', why })
-  const investigate = (run: Run) => chat({ kind: 'investigate', run })
   const foot = (
-    <DetailFoot {...{ one, save, told }} open={run_open(runs)} ask={() => asking_set(true)} />
+    <DetailFoot
+      {...{ one, save, failed: failed !== null }}
+      open={run_open(runs)}
+      ask={() => asking_set(true)}
+    />
   )
   return (
     <>
       <div className="ask-sheet workflow-sheet" data-place="workflow-sheet">
         <BottomSheet {...sheet} title={one.name} foot={foot}>
           <p className="workflow-sheet__recipe">{one.recipe}</p>
-          {told && stands.kind === 'failed' && <Failure run={failed} words={stands.words} />}
+          {failed !== null && stands.kind === 'failed' && (
+            <Failure run={failed} words={stands.words} />
+          )}
           <div className="workflow-sheet__words">
-            {told && (
-              <Button kind="main" onClick={() => investigate(failed)}>
+            {failed !== null && (
+              <Button kind="main" onClick={() => chat({ kind: 'investigate', run: failed })}>
                 Investigate
               </Button>
             )}
@@ -162,14 +154,10 @@ function Detail({ one, state, sheet, onMode, onOpen }: DetailProps) {
               Edit
             </Button>
           </div>
-          <Rows {...{ one, state, save, chained }} onWhen={() => onMode({ kind: 'when' })} />
-          <Chain one={one} state={state} onOpen={onOpen} failed={failed !== null} />
-          <RecentRuns
-            runs={runs}
-            now_ms={now_ms}
-            failed={chained ? failed : null}
-            onInvestigate={investigate}
-          />
+          <div className="settings__list workflow-sheet__rows">
+            <OpenRow name="When" value={when_words(one)} onOpen={() => onMode({ kind: 'when' })} />
+          </div>
+          <RecentRuns runs={runs} now_ms={now_ms} />
           {save.error !== null && (
             <p className="todo__error" role="alert">
               {save.error}
@@ -193,48 +181,17 @@ function Detail({ one, state, sheet, onMode, onOpen }: DetailProps) {
   )
 }
 
-type RowsProps = {
-  one: Workflow
-  state: WorkflowState
-  save: ReturnType<typeof use_write>
-  chained: boolean
-  onWhen: () => void
-}
-
-// Whether it is active, a switch, where it has a trigger to pause (a manual one has none); when
-// it runs, a row that opens the When sheet, its chevron shown in a chain as the designs have it.
-function Rows({ one, state, save, chained, onWhen }: RowsProps) {
-  return (
-    <div className="settings__list workflow-sheet__rows">
-      {one.trigger.kind !== 'manual' && (
-        <SwitchRow
-          className="settings__row"
-          on={one.active}
-          onToggle={() => save.run(() => workflow_active(one.id, !one.active))}
-        >
-          <span className="settings__row-name">Active</span>
-        </SwitchRow>
-      )}
-      <Button kind="row" className="settings__row" onClick={onWhen}>
-        <span className="settings__row-name">When</span>
-        <span className="settings__row-value">{when_words(one, state)}</span>
-        {chained && <span className="settings__row-end">{icon_row_opens}</span>}
-      </Button>
-    </div>
-  )
-}
-
 type FootProps = {
   one: Workflow
   open: Run | null
-  told: boolean
+  failed: boolean
   save: ReturnType<typeof use_write>
   ask: () => void
 }
 
-// Delete on the left; on the right Run, or Stop while a run is open. Where the failure is told
-// under the recipe, Investigate is the one to take there, and Run a plain word.
-function DetailFoot({ one, open, told, save, ask }: FootProps) {
+// Delete on the left; on the right Run, or Stop while a run is open. After a failure
+// Investigate is the one to take, and Run a plain word.
+function DetailFoot({ one, open, failed, save, ask }: FootProps) {
   return (
     <div className="sheet-foot">
       <Button kind="danger" disabled={save.busy} onClick={ask}>
@@ -250,7 +207,7 @@ function DetailFoot({ one, open, told, save, ask }: FootProps) {
         </Button>
       ) : (
         <Button
-          kind={told ? 'action' : 'main'}
+          kind={failed ? 'action' : 'main'}
           disabled={save.busy}
           onClick={() => save.run(() => workflow_play(one.id))}
         >
@@ -272,71 +229,8 @@ function Failure({ run, words }: { run: Run; words: string }) {
   )
 }
 
-type ChainProps = {
-  one: Workflow
-  state: WorkflowState
-  failed: boolean
-  onOpen: (id: string) => void
-}
-
-// The workflows of its chain in order, this one marked, each other one opening its own sheet.
-// Where this one failed, those after it are grey: their runs did not come.
-function Chain({ one, state, failed, onOpen }: ChainProps) {
-  const chain = chain_of(state, one.id)
-
-  if (chain.length === 0) return null
-
-  const here = chain.findIndex((link) => link.id === one.id)
-  return (
-    <section className="workflow-sheet__part" aria-label="Chain">
-      <h3 className="workflow-sheet__label">Chain</h3>
-      <ol className="workflow-sheet__chain">
-        {chain.map((link, at) =>
-          link.id === one.id ? (
-            <li
-              key={link.id}
-              className="workflow-sheet__link"
-              data-here={failed ? 'failed' : 'here'}
-            >
-              <span className="workflow-sheet__ring" aria-hidden="true" />
-              <span className="workflow-sheet__link-name">{link.name}</span>
-              <span className="workflow-sheet__link-note">
-                {failed ? 'Failed here' : 'This one'}
-              </span>
-            </li>
-          ) : (
-            <li key={link.id}>
-              <Button
-                kind="row"
-                className="workflow-sheet__link-open"
-                data-after={(failed && at > here) || undefined}
-                onClick={() => onOpen(link.id)}
-              >
-                <span className="workflow-sheet__ring" aria-hidden="true" />
-                <span className="workflow-sheet__link-name">{link.name}</span>
-                <span className="settings__row-end" aria-hidden="true">
-                  {icon_row_opens}
-                </span>
-              </Button>
-            </li>
-          ),
-        )}
-      </ol>
-    </section>
-  )
-}
-
-type RunsProps = {
-  runs: readonly Run[]
-  now_ms: number
-
-  // The run that failed, where Investigate stands on its row.
-  failed: Run | null
-  onInvestigate: (run: Run) => void
-}
-
 // The runs kept, newest first, each opening to its agent's steps and the answer it gave.
-function RecentRuns({ runs, now_ms, failed, onInvestigate }: RunsProps) {
+function RecentRuns({ runs, now_ms }: { runs: readonly Run[]; now_ms: number }) {
   const [open_id, open_set] = useState<string | null>(null)
 
   if (runs.length === 0) {
@@ -359,7 +253,6 @@ function RecentRuns({ runs, now_ms, failed, onInvestigate }: RunsProps) {
             now_ms={now_ms}
             open={open_id === run.id}
             onToggle={() => open_set(open_id === run.id ? null : run.id)}
-            onInvestigate={run.id === failed?.id ? () => onInvestigate(run) : null}
           />
         ))}
       </ul>
@@ -367,56 +260,41 @@ function RecentRuns({ runs, now_ms, failed, onInvestigate }: RunsProps) {
   )
 }
 
-type RunProps = {
-  run: Run
-  now_ms: number
-  open: boolean
-  onToggle: () => void
-  onInvestigate: (() => void) | null
-}
+type RunProps = { run: Run; now_ms: number; open: boolean; onToggle: () => void }
 
 const run_marks = { done: icon_done, failed: icon_failed } as const
 
-function RunRow({ run, now_ms, open, onToggle, onInvestigate }: RunProps) {
+// A run: how it ended, its title, when it started and who started it, and how long it took.
+function RunRow({ run, now_ms, open, onToggle }: RunProps) {
   const outcome = run.outcome
   const kind = outcome?.outcome ?? 'running'
   const took = outcome === null ? null : took_said(run.started_at_ms, outcome.ended_at_ms)
   const mark = kind === 'done' || kind === 'failed' ? run_marks[kind] : <span />
   return (
     <li className="workflow-sheet__run" data-outcome={kind}>
-      <div className="workflow-sheet__run-line">
-        <Button
-          kind="row"
-          className="workflow-sheet__run-open"
-          aria-expanded={open}
-          onClick={onToggle}
-        >
-          <span className="workflow-sheet__run-mark" aria-hidden="true">
-            {mark}
+      <Button
+        kind="row"
+        className="workflow-sheet__run-open"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <span className="workflow-sheet__run-mark" aria-hidden="true">
+          {mark}
+        </span>
+        <span className="workflow-sheet__run-body">
+          <span className="workflow-sheet__run-title">{run_title(run)}</span>
+          <span className="workflow-sheet__run-when">
+            <span>{run_when_said(run.started_at_ms, now_ms)}</span>
+            <span className="workflow-sheet__run-by">{run_by_said(run.by)}</span>
           </span>
-          <span className="workflow-sheet__run-body">
-            <span className="workflow-sheet__run-title">{run_title(run)}</span>
-            <span className="workflow-sheet__run-when">
-              {run_when_said(run.started_at_ms, now_ms)}
-            </span>
-          </span>
-          {took !== null && onInvestigate === null && (
-            <span className="workflow-sheet__run-took">{took}</span>
-          )}
-          {!open && (
-            <span className="workflow-sheet__run-caret" aria-hidden="true">
-              {icon_row_opens}
-            </span>
-          )}
-        </Button>
-        {onInvestigate !== null && (
-          <span className="workflow-sheet__investigate">
-            <Button kind="action" onClick={onInvestigate}>
-              Investigate
-            </Button>
+        </span>
+        {took !== null && <span className="workflow-sheet__run-took">{took}</span>}
+        {!open && (
+          <span className="workflow-sheet__run-caret" aria-hidden="true">
+            {icon_row_opens}
           </span>
         )}
-      </div>
+      </Button>
       {open && <RunLog run={run} onFold={onToggle} />}
     </li>
   )

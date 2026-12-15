@@ -177,7 +177,6 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           workflow={flow.selected}
           state={flow.snapshot.state}
           boards={list}
-          onOpen={flow.open}
           onClose={flow.close}
           onChooseBoard={onChoose}
         />

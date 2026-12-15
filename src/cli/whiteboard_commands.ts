@@ -97,14 +97,12 @@ export type BoardFlags = Partial<
     | 'replace'
     | 'requested-by'
     | 'recipe'
-    | 'after'
     | 'days'
     | 'id'
-    | 'run'
-    | 'active',
+    | 'run',
     string
   >
-> & { readonly stream?: boolean; readonly dry_run?: boolean; readonly manual?: boolean }
+> & { readonly stream?: boolean; readonly dry_run?: boolean; readonly no_schedule?: boolean }
 const usage = (command: string, message: string) =>
   failure('usage_error', message, { action: 'fix_usage', command: `yink ${command} --help` })
 

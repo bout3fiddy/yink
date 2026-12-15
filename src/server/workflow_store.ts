@@ -1,11 +1,12 @@
-// The workflows on the host (shared/workflows.ts), kept in `workflows.state`, and the trigger
-// reader that turns the board event stream and the clock into runs. A damaged file is kept to
+// The workflows on the host (shared/workflows.ts), kept in `workflows.state`: plays and the clock
+// start runs, and a reader of the board event stream ends them. A damaged file is kept to
 // be looked at and never written over: the workflows answer that they cannot be read.
 //
 // A run starts once: it is written `starting` with its request id before its request is
 // queued; after a crash it is queued again with the same id, and the board's replay returns
-// the first receipt. The reader saves its cursor, and a schedule its next due time, with the
-// runs they decided, in one write. Nothing starts while the flag is off (formal/Workflows.tla).
+// the first receipt. The reader saves its cursor with the runs it ended, and a schedule its
+// next due time with the run it decided, in one write. Nothing starts while the flag is off
+// (formal/Workflows.tla).
 
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -21,6 +22,7 @@ import {
   stream_consume,
   type Decisions,
 } from '../shared/workflow_runs'
+import type { Schedule } from '../shared/workflow_schedule'
 import { schedule_after, type Weekday, type ZoneOffset } from '../shared/workflow_schedule'
 import {
   workflow_add,
@@ -31,20 +33,17 @@ import {
   workflow_runs_max,
   workflows_board_removed,
   workflows_empty,
-  workflows_following,
   workflows_state_bytes_max,
   workflows_state_valid,
   type Run,
-  type Trigger,
+  type RunBy,
   type Workflow,
-  type WorkflowAddInput,
   type WorkflowChange,
-  type WorkflowEdit,
   type WorkflowState,
 } from '../shared/workflows'
 import type { BoardStream } from './board_stream'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
-import { StorageError, type Disk } from './storage'
+import type { Disk } from './storage'
 
 const file: StateFile<WorkflowState> = {
   name: 'workflows.state',
@@ -53,10 +52,23 @@ const file: StateFile<WorkflowState> = {
   valid: workflows_state_valid,
 }
 
-// A trigger as an asker gives it: a schedule's next due time is the host's to work out.
-export type TriggerAsked =
-  | Exclude<Trigger, { kind: 'schedule' }>
-  | { readonly kind: 'schedule'; readonly days: readonly Weekday[]; readonly minute: number }
+// A schedule as an asker gives it: its next due time is the host's to work out.
+export type ScheduleAsked = { readonly days: readonly Weekday[]; readonly minute: number }
+
+// A workflow as an asker adds it, and what a change may ask: its words, and its schedule
+// switched on (given), changed, or off (null).
+export type WorkflowAsked = {
+  readonly name: string
+  readonly board: string
+  readonly recipe: string
+  readonly schedule: ScheduleAsked | null
+}
+
+export type WorkflowEditAsked = {
+  readonly name?: string
+  readonly recipe?: string
+  readonly schedule?: ScheduleAsked | null
+}
 
 // How a run's request stands in its board's journal.
 export type JournalRead = RunOutcome | 'open' | 'missing'
@@ -85,44 +97,18 @@ export function workflows_read(disk: Disk): WorkflowState {
   return state
 }
 
-// The workflows of other boards that follow one on `board`, read from the file. A file that
-// cannot be read follows nothing: the board's removal does not wait on it.
-export function workflows_following_read(disk: Disk, board: string): readonly Workflow[] {
-  assert(board_id_pattern.test(board), 'a board is named by its id')
-
-  try {
-    const following =
-      disk.read(file.name) === null ? [] : workflows_following(workflows_read(disk), board)
-    assert(
-      following.every((w) => w.board !== board),
-      'a follower is on another board',
-    )
-    return following
-  } catch (error) {
-    if (error instanceof StorageError) return []
-
-    throw error
-  }
-}
-
-// A board removed takes its workflows and runs. Refused, with the followers named, while a
-// workflow of another board follows one of them. Works whether the workflows are open or not.
-export function workflows_board_remove(disk: Disk, board: string): readonly Workflow[] {
+// A board removed takes its workflows and runs, whether the workflows are open or not.
+export function workflows_board_remove(disk: Disk, board: string): void {
   assert(board_id_pattern.test(board), 'a board removed is named by its id')
 
-  if (disk.read(file.name) === null) return []
+  if (disk.read(file.name) === null) return
 
   const state = workflows_read(disk)
-  const following = workflows_following(state, board)
-
-  if (following.length > 0) return following
-
   const next = workflows_board_removed(state, board)
 
   if (next !== state) state_file_write(disk, file, next)
 
   assert(!next.workflows.some((w) => w.board === board), 'the board has no workflow left')
-  return []
 }
 
 export class Workflows {
@@ -177,28 +163,29 @@ export class Workflows {
     return change
   }
 
-  private trigger_of(asked: TriggerAsked): Trigger {
-    assert(['manual', 'after', 'schedule'].includes(asked.kind), 'a trigger is of a known kind')
+  private schedule_of(asked: ScheduleAsked | null): Schedule | null {
+    if (asked === null) return null
 
-    if (asked.kind !== 'schedule') return asked
-
-    const due_ms = schedule_after(asked.days, asked.minute, this.ports.now_ms(), this.ports.zone)
-    assert(due_ms > this.ports.now_ms() - 1, 'a schedule is first due after now')
-    return { ...asked, due_ms }
+    const now_ms = this.ports.now_ms()
+    const due_ms = schedule_after(asked.days, asked.minute, now_ms, this.ports.zone)
+    assert(due_ms > now_ms, 'a schedule is first due after now')
+    assert(asked.days.length > 0, 'a schedule names its days')
+    return { days: asked.days, minute: asked.minute, due_ms }
   }
 
-  add(input: Omit<WorkflowAddInput, 'id' | 'trigger'> & { trigger: TriggerAsked }) {
+  add(input: WorkflowAsked) {
     const { id } = this.ports.ids()
     assert(workflow_id_pattern.test(id), 'a workflow id is sixteen hex digits')
     assert(board_id_pattern.test(input.board), 'a workflow is added to a board')
-    const added = { ...input, id, trigger: this.trigger_of(input.trigger) }
+    const added = { ...input, id, schedule: this.schedule_of(input.schedule) }
     return this.commit(workflow_add(this.read(), added, this.ports.now_ms()))
   }
 
-  change(id: string, edit: Omit<WorkflowEdit, 'trigger'> & { trigger?: TriggerAsked }) {
+  change(id: string, edit: WorkflowEditAsked) {
     assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
-    const trigger = edit.trigger === undefined ? undefined : this.trigger_of(edit.trigger)
-    const change = this.commit(workflow_change(this.read(), id, { ...edit, trigger }))
+    const asked = edit.schedule
+    const schedule = asked === undefined ? undefined : this.schedule_of(asked)
+    const change = this.commit(workflow_change(this.read(), id, { ...edit, schedule }))
     assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
     return change
   }
@@ -210,11 +197,13 @@ export class Workflows {
     return change
   }
 
-  // Play: one run for each key. Played again with the same key, it is the same run.
-  play(workflow: string, key: string): WorkflowChange {
+  // Play, by the person or an agent: one run for each key. Played again with the same key, by
+  // whoever, it is the same run.
+  play(workflow: string, key: string, by: RunBy): WorkflowChange {
     assert(key.length > 0, 'Play names its key')
     assert(workflow_id_pattern.test(workflow), 'Play names a workflow by its id')
-    const decision = { ...this.ports.ids(), workflow, cause: `play:${key}`, chain: [], input: null }
+    assert(by.kind !== 'schedule', 'a play is by the person or an agent')
+    const decision = { ...this.ports.ids(), workflow, cause: `play:${key}`, by }
     const change = this.commit(run_decide(this.read(), decision, this.ports.now_ms()))
 
     if (!change.ok || change.run === undefined) return change
@@ -262,7 +251,7 @@ export class Workflows {
       return
     }
 
-    const queued = this.ports.start(run, workflow, workflow_request_text(workflow, run.input))
+    const queued = this.ports.start(run, workflow, workflow_request_text(workflow))
     const state = this.read()
     const now = state.runs.find((r) => r.id === run.id)
 
@@ -326,7 +315,7 @@ export class Workflows {
     let state = this.read()
     assert(read.entries[0]!.seq > state.cursor, 'only what is past the cursor is read')
 
-    for (const entry of read.entries) state = stream_consume(state, entry, this.ports.ids).state
+    for (const entry of read.entries) state = stream_consume(state, entry)
 
     assert(state.cursor === read.entries.at(-1)!.seq, 'the cursor moves past what was read')
     this.save(state)
@@ -371,7 +360,10 @@ export class Workflows {
             ended_at_ms: now_ms,
           }
         : read
-    this.decided(run_end(this.read(), run.id, outcome, now_ms, this.ports.ids))
+    const ended = run_end(this.read(), run.id, outcome)
+
+    if (ended !== this.read()) this.save(ended)
+
     assert(this.read().runs.find((r) => r.id === run.id)?.phase !== 'started', 'it is settled')
   }
 }

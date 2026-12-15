@@ -893,7 +893,11 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   expect((await run('feature-on', '--name', 'workflows')).status).toBe('success')
   const port = await disposable_port()
   expect(await run('start', '--no-open', '--port', String(port))).toMatchObject({ port })
-  const board = (await run('session-create', '--name', 'Notes')).session.id
+  const file = path.join(dir, 'agent')
+  const link = ['whiteboard-link', '--protocol', protocol, '--owner', 'w1', '--out', file]
+  const linked = await run(...link)
+  expect(linked.code).toBe('linked')
+  const board = String(linked.session)
   const name = ['--name', 'Tidy the notes', '--recipe', 'Sort the notes by topic.']
   expect((await run('workflow-add', ...name)).code).toBe('usage_error')
   const bad = ['--board', board, '--at', '9am']
@@ -901,19 +905,23 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   const added = await run('workflow-add', ...name, '--board', board, '--at', '09:00')
   expect(added).toMatchObject({ code: 'workflow_added', workflow: { name: 'Tidy the notes' } })
   const id = added.workflow.id
-  const after = ['--name', 'Then', '--recipe', 'Say so.', '--board', board, '--after', id]
-  const then = (await run('workflow-add', ...after)).workflow.id
-  expect((await run('workflow-remove', '--id', id)).code).toBe('followed')
   const changed = await run('workflow-change', '--id', id, '--days', 'weekdays', '--at', '18:30')
-  expect(changed.workflow.trigger).toMatchObject({ kind: 'schedule', days: [1, 2, 3, 4, 5] })
-  const listed = await cli(dir, 'workflow-list')
-  expect(listed.stdout).toContain('Weekdays 6:30 pm')
-  expect(listed.stdout).toContain('After Tidy the notes')
-  const played = await run('workflow-play', '--id', then, '--key', 'once')
-  expect((await run('workflow-play', '--id', then, '--key', 'once')).run.id).toBe(played.run.id)
+  expect(changed.workflow.schedule).toMatchObject({ days: [1, 2, 3, 4, 5], minute: 1110 })
+  expect((await cli(dir, 'workflow-list')).stdout).toContain('Manual and Weekdays 6:30 pm')
+  const off = await run('workflow-change', '--id', id, '--no-schedule')
+  expect(off.workflow.schedule).toBeNull()
+  expect((await run('workflow-change', '--id', id, '--after', id)).code).toBe('usage_error')
+
+  // The person plays it; the agent's play with the same key is the same run, and its own key
+  // is a run named as the agent's.
+  const played = await run('workflow-play', '--id', id, '--key', 'once')
+  expect(played.run.by).toEqual({ kind: 'person' })
+  const by_agent = ['workflow-play', '--binding', file, '--id', id]
+  expect((await run(...by_agent, '--key', 'once')).run.id).toBe(played.run.id)
+  const agent_run = (await run(...by_agent, '--key', 'agent')).run
+  expect(agent_run.by.kind).toBe('agent')
   expect((await run('workflow-stop', '--run', played.run.id)).code).toBe('workflow_stopped')
   expect((await run('workflow-stop', '--run', played.run.id)).code).toBe('ended')
-  expect((await run('workflow-remove', '--id', then)).code).toBe('workflow_removed')
   expect((await run('workflow-remove', '--id', id)).code).toBe('workflow_removed')
   expect((await run('workflow-list')).workflows).toEqual([])
 }, 60_000)

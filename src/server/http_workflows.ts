@@ -1,8 +1,8 @@
 // The `/api/workflows` route, behind the flag `workflows`. GET reads the workflows and their
 // runs, or with `?after=<seq>` the board event stream past a cursor. POST adds a workflow,
-// changes one (its words, trigger, or whether it is active), removes one, plays one, or stops a
-// run. An agent, by its board binding, writes and plays its own board's workflows only; the
-// person may do any.
+// changes one (its words, or its schedule on, changed or off), removes one, plays one, or stops
+// a run. An agent, by its board binding, writes and plays its own board's workflows only, and a
+// run it plays is named as its; the person may do any.
 
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -24,7 +24,7 @@ import { body_read, body_discard, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { bound_agent } from './http_todos'
 import { StorageError } from './storage'
-import type { TriggerAsked } from './workflow_store'
+import type { ScheduleAsked } from './workflow_store'
 
 export type WorkflowsContext = {
   readonly registry: BoardRegistry
@@ -34,11 +34,8 @@ export type WorkflowsContext = {
 const refusal_status: Record<WorkflowRefusal, number> = {
   not_found: 404,
   invalid: 400,
-  cycle: 409,
-  too_deep: 409,
   list_full: 409,
   runs_full: 429,
-  followed: 409,
 }
 
 export const stream_read_max = 64
@@ -101,55 +98,45 @@ function change_response(change: WorkflowChange): Response {
   return json_no_store({ ...(run && { run }), ...(workflow && { workflow }), state: change.state })
 }
 
-// A trigger as asked: manual, after a workflow, or a schedule's days and time of day.
-export function trigger_read(value: unknown): TriggerAsked | null {
-  const t = value as Record<string, unknown> | null | undefined
+// A schedule as asked: its days and time of day, or null for none.
+export function schedule_read(value: unknown): ScheduleAsked | null | undefined {
+  const t = value as Record<string, unknown> | null
 
-  if (t === undefined || t === null) return { kind: 'manual' }
+  if (t === null) return null
 
-  if (typeof t !== 'object') return null
+  if (typeof t !== 'object') return undefined
 
-  if (t.kind === 'manual') return { kind: 'manual' }
-
-  if (t.kind === 'schedule') {
-    const { days, minute } = t
-    const days_sorted = Array.isArray(days) ? [...new Set(days)].sort() : null
-    const valid = schedule_days_valid(days_sorted) && schedule_minute_valid(minute)
-    assert(!valid || days_sorted.length <= 7, 'a week has seven days')
-    return valid ? { kind: 'schedule', days: days_sorted, minute } : null
-  }
-
-  const up = t.workflow
-  const after = t.kind === 'after' && typeof up === 'string' && workflow_id_pattern.test(up)
-  assert(!after || up !== undefined, 'a workflow followed is named')
-  return after ? { kind: 'after', workflow: up } : null
+  const { days, minute } = t
+  const days_sorted = Array.isArray(days) ? [...new Set(days)].sort() : null
+  const valid = schedule_days_valid(days_sorted) && schedule_minute_valid(minute)
+  assert(!valid || days_sorted.length <= 7, 'a week has seven days')
+  assert(!valid || Number.isInteger(minute), 'a time of day is in whole minutes')
+  return valid ? { days: days_sorted, minute } : undefined
 }
 
-type Asker = { readonly board: string | null }
+// The person, or an agent by its board and its name.
+type Asker = { readonly board: string | null; readonly who: string | null }
 
-// The words, trigger and activity an add or a change asks for; a refusal for any malformed.
+// The words and schedule an add or a change asks for; a refusal for any malformed. Left out, a
+// change keeps it, and an add has no schedule.
 function fields_read(input: Record<string, unknown>, adding: boolean) {
   const name = input.name === undefined && !adding ? undefined : workflow_name_clean(input.name)
   const recipe =
     input.recipe === undefined && !adding ? undefined : workflow_recipe_clean(input.recipe)
-  const trigger = input.trigger === undefined && !adding ? undefined : trigger_read(input.trigger)
-  const active = input.active === undefined ? undefined : input.active
+  const asked = input.schedule === undefined && adding ? null : input.schedule
+  const schedule = asked === undefined ? undefined : schedule_read(asked)
   assert(typeof input === 'object' && input !== null, 'fields are read from an object')
 
   if (name === null) return json_error(400, 'invalid_name', 'Give the workflow a short name.')
 
   if (recipe === null) return json_error(400, 'invalid_recipe', 'Give a recipe in plain words.')
 
-  if (trigger === null) {
-    return json_error(400, 'invalid_trigger', 'A trigger is manual, schedule or after.')
-  }
-
-  if (active !== undefined && typeof active !== 'boolean') {
-    return json_error(400, 'invalid_active', 'Active is true or false.')
+  if (asked !== undefined && schedule === undefined) {
+    return json_error(400, 'invalid_schedule', 'A schedule has days 0 to 6 and a minute of day.')
   }
 
   assert(!adding || (name !== undefined && recipe !== undefined), 'an add has its words')
-  return { name, recipe, trigger, active }
+  return { name, recipe, schedule }
 }
 
 function post_add(input: Record<string, unknown>, asker: Asker, registry: BoardRegistry) {
@@ -163,9 +150,9 @@ function post_add(input: Record<string, unknown>, asker: Asker, registry: BoardR
     return json_error(400, 'invalid_board', 'Name the board the workflow runs on.')
   }
 
-  const { name, recipe, trigger, active } = fields
-  assert(name !== undefined && recipe !== undefined && trigger !== undefined, 'all asked')
-  const added = { name, board, recipe, trigger, active: active ?? true }
+  const { name, recipe, schedule } = fields
+  assert(name !== undefined && recipe !== undefined && schedule !== undefined, 'all asked')
+  const added = { name, board, recipe, schedule }
   return change_response(registry.workflows().add(added))
 }
 
@@ -221,7 +208,9 @@ function post_named(input: Record<string, unknown>, asker: Asker, registry: Boar
     return json_error(400, 'invalid_key', 'Play with a key: the same key is the same run.')
   }
 
-  return change_response(workflows.play(id, key))
+  const by =
+    asker.who === null ? { kind: 'person' as const } : { kind: 'agent' as const, name: asker.who }
+  return change_response(workflows.play(id, key, by))
 }
 
 async function workflows_post(request: Request, url: URL, context: WorkflowsContext) {
@@ -241,7 +230,7 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
   }
 
-  const asker = { board: agent?.board ?? null }
+  const asker = { board: agent?.board ?? null, who: agent?.who ?? null }
   assert(request.method === 'POST', 'only a write comes here')
   assert(agent === null || asker.board === agent.board, 'an agent asks for its own board')
 

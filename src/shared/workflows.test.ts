@@ -1,5 +1,5 @@
-// Workflows and triggers, as pure state: a trigger that closes a cycle or makes a chain too long
-// is refused, and the trigger reader starts a follower once, only after a run ended done.
+// Workflows as pure state: a play's key is one run whoever plays it, the reader ends a run from
+// its request's end once, and a change keeps what it leaves out.
 
 import { expect, test } from 'bun:test'
 import type { StreamEntry } from './board_stream'
@@ -7,79 +7,27 @@ import type { RunOutcome, RunOutcomeKind } from './run_outcome'
 import { run_decide, stream_consume } from './workflow_runs'
 import {
   workflow_add,
-  workflow_chain_max,
+  workflow_change,
   workflow_remove,
   workflow_request_text,
-  workflow_change,
+  workflows_board_removed,
   workflows_empty,
-  type Trigger,
+  type RunBy,
   type WorkflowState,
 } from './workflows'
 
 const board = 'aaaaaaaaaaaaaaa1'
 const wid = (n: number) => n.toString(16).padStart(16, '0')
 const rid = (n: number) => `0190a000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`
+const you: RunBy = { kind: 'person' }
+const agent: RunBy = { kind: 'agent', name: 'Claude' }
 
-function added(state: WorkflowState, n: number, trigger: Trigger = { kind: 'manual' }) {
-  const id = wid(n)
-  const change = workflow_add(
-    state,
-    { id, name: `W${n}`, board, recipe: 'Do it.', trigger, active: true },
-    1,
-  )
+function added(state: WorkflowState, n: number) {
+  const input = { id: wid(n), name: `W${n}`, board, recipe: 'Do it.', schedule: null }
+  const change = workflow_add(state, input, 1)
   if (!change.ok) throw new Error(change.code)
   return change.state
 }
-
-const after = (n: number): Trigger => ({ kind: 'after', workflow: wid(n) })
-
-test('a trigger that would close a cycle is refused, and so is following itself', () => {
-  let state = added(workflows_empty(), 1)
-  state = added(state, 2, after(1))
-  state = added(state, 3, after(2))
-  expect(workflow_change(state, wid(1), { trigger: after(3) })).toMatchObject({
-    ok: false,
-    code: 'cycle',
-  })
-  expect(workflow_change(state, wid(2), { trigger: after(2) })).toMatchObject({
-    ok: false,
-    code: 'cycle',
-  })
-  expect(workflow_change(state, wid(3), { trigger: after(1) }).ok).toBe(true)
-  const own = workflow_add(
-    state,
-    { id: wid(9), name: 'self', board, recipe: 'x', trigger: after(9), active: true },
-    2,
-  )
-  expect(own).toMatchObject({ ok: false, code: 'not_found' })
-})
-
-test('a chain past its bound is refused, added or retriggered', () => {
-  let state = added(workflows_empty(), 1)
-  for (let n = 2; n <= workflow_chain_max + 1; n++) state = added(state, n, after(n - 1))
-  const deeper = workflow_add(
-    state,
-    {
-      id: wid(50),
-      name: 'deep',
-      board,
-      recipe: 'x',
-      trigger: after(workflow_chain_max + 1),
-      active: true,
-    },
-    2,
-  )
-  expect(deeper).toMatchObject({ ok: false, code: 'too_deep' })
-  const lone = added(state, 60)
-  const moved = workflow_change(lone, wid(60), { trigger: after(workflow_chain_max + 1) })
-  expect(moved).toMatchObject({ ok: false, code: 'too_deep' })
-})
-
-test('a workflow another follows cannot be removed', () => {
-  const state = added(added(workflows_empty(), 1), 2, after(1))
-  expect(workflow_remove(state, wid(1))).toMatchObject({ ok: false, code: 'followed' })
-  expect(workflow_remove(state, wid(2)).ok).toBe(true)
-})
 
 const outcome = (kind: RunOutcomeKind): RunOutcome => ({
   outcome: kind,
@@ -99,73 +47,65 @@ const ended = (seq: number, request_id: string, kind: RunOutcomeKind): StreamEnt
   outcome: outcome(kind),
 })
 
+const play = (n: number, key: string, by: RunBy) => ({
+  id: wid(100 + n),
+  workflow: wid(1),
+  request_id: rid(n),
+  cause: `play:${key}`,
+  by,
+})
+
 function played(): WorkflowState {
-  const state = added(added(workflows_empty(), 1), 2, after(1))
-  const decision = {
-    id: wid(100),
-    workflow: wid(1),
-    request_id: rid(1),
-    cause: 'play:k',
-    chain: [],
-    input: null,
-  }
-  const change = run_decide(state, decision, 3)
+  const change = run_decide(added(workflows_empty(), 1), play(1, 'k', you), 3)
   if (!change.ok) throw new Error(change.code)
   return change.state
 }
 
-let counter = 200
-const ids = () => ({ id: wid(++counter), request_id: rid(counter) })
-
-test('a run ended done starts its follower once, with the output as its input', () => {
-  const consumed = stream_consume(played(), ended(7, rid(1), 'done'), ids)
-  expect(consumed.decided.length).toBe(1)
-  expect(consumed.state.cursor).toBe(7)
-  const follower = consumed.state.runs.find((r) => r.id === consumed.decided[0])!
-  expect(follower).toMatchObject({ workflow: wid(2), phase: 'starting', chain: [wid(1)] })
-  expect(follower.input).toBe('Three new issues.')
-  expect(consumed.state.runs[0]).toMatchObject({ phase: 'ended', outcome: outcome('done') })
-
-  // The same end read again, as by a reader whose cursor was lost, decides nothing more.
-  const again = stream_consume({ ...consumed.state, cursor: 6 }, ended(7, rid(1), 'done'), ids)
-  expect(again.decided).toEqual([])
-  expect(again.state.runs.length).toBe(2)
-})
-
-test('a run that failed or was stopped starts nothing', () => {
-  for (const kind of ['failed', 'stopped'] as const) {
-    const consumed = stream_consume(played(), ended(7, rid(1), kind), ids)
-    expect(consumed.decided).toEqual([])
-    expect(consumed.state.runs.length).toBe(1)
-    expect(consumed.state.runs[0]!.outcome!.outcome).toBe(kind)
-  }
-})
-
-test('Play with the same key is the same run', () => {
+test('a key played again, by the person or an agent, is the same run', () => {
   const state = played()
-  const decision = {
-    id: wid(101),
-    workflow: wid(1),
-    request_id: rid(2),
-    cause: 'play:k',
-    chain: [],
-    input: null,
-  }
-  const again = run_decide(state, decision, 4)
-  expect(again.ok && again.run.id).toBe(wid(100))
+  const again = run_decide(state, play(2, 'k', agent), 4)
+  expect(again.ok && again.run.id).toBe(wid(101))
   expect(again.ok && again.state).toBe(state)
+  const other = run_decide(state, play(3, 'other', agent), 4)
+  expect(other.ok && other.run).toMatchObject({ by: agent, phase: 'starting' })
 })
 
-test('the request is the recipe, and what the run before reported fits beside it', () => {
-  const state = added(workflows_empty(), 1)
-  const text = workflow_request_text(state.workflows[0]!, 'y'.repeat(9000))
-  expect(text.startsWith('Run the workflow W1 once')).toBe(true)
-  expect([...text].length).toBeLessThanOrEqual(4000)
+test('the reader ends a run once from its request end, and moves its cursor with it', () => {
+  for (const kind of ['done', 'failed', 'stopped'] as const) {
+    const consumed = stream_consume(played(), ended(7, rid(1), kind))
+    expect(consumed.cursor).toBe(7)
+    expect(consumed.runs[0]).toMatchObject({ phase: 'ended', outcome: outcome(kind) })
+
+    // The same end read again, as by a reader whose cursor was lost, changes no outcome.
+    const again = stream_consume({ ...consumed, cursor: 6 }, ended(7, rid(1), 'failed'))
+    expect(again.runs[0]!.outcome).toEqual(outcome(kind))
+    expect(again.runs.length).toBe(1)
+  }
 })
 
-test('a change keeps what it leaves out, even when given as undefined', () => {
+test('the request is the recipe, run once', () => {
   const state = added(workflows_empty(), 1)
-  const change = workflow_change(state, wid(1), { name: undefined, active: false })
-  expect(change).toMatchObject({ ok: true, workflow: { id: wid(1), active: false } })
-  expect(change.ok && change.workflow?.name).toBe(state.workflows[0]!.name)
+  const text = workflow_request_text(state.workflows[0]!)
+  expect(text).toBe('Run the workflow W1 once, on your own, and report back.\n\nDo it.')
+})
+
+test('a change keeps what it leaves out; a schedule is switched on and off', () => {
+  const state = added(workflows_empty(), 1)
+  const change = workflow_change(state, wid(1), { name: undefined, recipe: 'Do more.' })
+  expect(change).toMatchObject({ ok: true, workflow: { name: 'W1', recipe: 'Do more.' } })
+  const schedule = { days: [1, 5] as const, minute: 540, due_ms: 9 }
+  const on = workflow_change(state, wid(1), { schedule })
+  expect(on).toMatchObject({ ok: true, workflow: { schedule } })
+  const off = on.ok ? workflow_change(on.state, wid(1), { schedule: null }) : on
+  expect(off).toMatchObject({ ok: true, workflow: { schedule: null } })
+})
+
+test('a workflow removed keeps its open runs; a board removed takes all of its own', () => {
+  const state = played()
+  const removed = workflow_remove(state, wid(1))
+  expect(removed.ok && removed.state.runs.length).toBe(1)
+  const gone = workflows_board_removed(state, board)
+  expect(gone.workflows).toEqual([])
+  expect(gone.runs).toEqual([])
+  expect(workflow_remove(state, wid(9))).toMatchObject({ ok: false, code: 'not_found' })
 })

@@ -67,12 +67,7 @@ import { board_summary, type BoardSummary } from './board_summary'
 import { FollowStore } from './follow_store'
 import { TodoStore } from './todo_store'
 import { BoardStream } from './board_stream'
-import {
-  workflows_board_remove,
-  workflows_following_read,
-  type Workflows,
-} from './workflow_store'
-import type { Workflow } from '../shared/workflows'
+import { workflows_board_remove, type Workflows } from './workflow_store'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
@@ -1168,7 +1163,7 @@ export class BoardRegistry {
     )
   }
 
-  remove(id: string): 'removed' | 'not_found' | 'busy' | { following: readonly Workflow[] } {
+  remove(id: string): 'removed' | 'not_found' | 'busy' {
 
     // Retry the previous cleanup before recording another. One durable slot bounds recovery.
     const retry = this.pending === id
@@ -1176,11 +1171,6 @@ export class BoardRegistry {
     if (!retry && this.find(id) === null) return 'not_found'
 
     if (this.boards.get(id)?.native.idle() === false) return 'busy'
-
-    // A board a workflow of another board follows stays, and the followers are named.
-    const following = workflows_following_read(this.environment.disk, id)
-
-    if (following.length > 0) return { following }
 
     this.cleanup()
 

@@ -42,8 +42,8 @@ const option_session = { session: { type: 'string' } } as const
 const string_option = { type: 'string' } as const
 const bound = { ...options_common, binding: string_option }
 const workflow_fields = {
-  ...bound, name: string_option, recipe: string_option, after: string_option,
-  at: string_option, days: string_option, active: string_option, manual: { type: 'boolean' },
+  ...bound, name: string_option, recipe: string_option, at: string_option,
+  days: string_option, 'no-schedule': { type: 'boolean' },
 } as const
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
@@ -325,7 +325,7 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     no_open: values['no-open'] === true,
     ...(values.stream === true && { stream: true }),
     ...(values['dry-run'] === true && { dry_run: true }),
-    ...(values.manual === true && { manual: true }),
+    ...(values['no-schedule'] === true && { no_schedule: true }),
     ...(values.loose === true && { loose: true }),
     ...(values.top === true && { top: true }),
     out: typeof values.out === 'string' ? values.out : null,

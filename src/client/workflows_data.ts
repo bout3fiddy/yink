@@ -8,7 +8,6 @@ import {
   path_workflows,
   workflows_state_valid,
   type Run,
-  type Trigger,
   type WorkflowState,
 } from '../shared/workflows'
 import { page_write } from './page_generation'
@@ -161,15 +160,7 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
 
 // What the page asks of a workflow. Play takes a key of its own each press: the same key would
 // be the same run.
-export type TriggerAsked =
-  | { readonly kind: 'manual' }
-  | { readonly kind: 'after'; readonly workflow: string }
-  | { readonly kind: 'schedule'; readonly days: readonly number[]; readonly minute: number }
-
-export const trigger_asked = (trigger: Trigger): TriggerAsked =>
-  trigger.kind === 'schedule'
-    ? { kind: 'schedule', days: trigger.days, minute: trigger.minute }
-    : trigger
+export type ScheduleAsked = { readonly days: readonly number[]; readonly minute: number }
 
 export const workflow_play = (id: string) =>
   workflow_post({ action: 'play', id, key: crypto.randomUUID() })
@@ -180,11 +171,9 @@ export const workflow_stop = async (run: string) => {
   return stopped
 }
 
-export const workflow_active = (id: string, active: boolean) =>
-  workflow_post({ action: 'change', id, active })
-
-export const workflow_trigger = (id: string, trigger: TriggerAsked) =>
-  workflow_post({ action: 'change', id, trigger })
+// The schedule on, as asked, or off: played by hand alone.
+export const workflow_schedule = (id: string, schedule: ScheduleAsked | null) =>
+  workflow_post({ action: 'change', id, schedule })
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 

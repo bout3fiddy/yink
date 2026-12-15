@@ -1,8 +1,7 @@
-// When a workflow runs, on the panel its sheet stands on: one of three, the chosen one ticked.
-// Manual, run with Play; on a schedule, some days of the week at a time of day, on the Mac's
-// clock; or after another workflow finishes, with what it found. Done saves the choice, and a
-// refusal (a chain that would loop, or grow too long) is said here. Nothing else is offered: a
-// trigger in the person's own words would run an agent's code on the Mac (formal/Workflows.md).
+// When a workflow runs, on the panel its sheet stands on. It is always played by hand, with Play
+// on Home: that row is on and stays on. A schedule can be switched on too, some days of the week
+// at a time of day on the Mac's clock, and off again. Done saves it, and a refusal is said here.
+// Nothing else starts a workflow (formal/Workflows.md).
 
 import { useState, type ReactNode } from 'react'
 import {
@@ -10,18 +9,13 @@ import {
   schedule_minute_read,
   type Weekday,
 } from '../shared/workflow_schedule'
-import type { Workflow, WorkflowState } from '../shared/workflows'
+import type { Workflow } from '../shared/workflows'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
-import { icon_check_small, icon_row_opens } from './icons'
-import {
-  followable,
-  minute_text,
-  schedule_hint,
-  trigger_chosen,
-  type WhenChoice,
-} from './workflow_words'
-import { use_write, workflow_trigger } from './workflows_data'
+import { icon_check_small } from './icons'
+import { SwitchRow } from './settings_parts'
+import { minute_text, schedule_chosen, schedule_hint } from './workflow_words'
+import { use_write, workflow_schedule } from './workflows_data'
 
 type Sheet = {
   open: boolean
@@ -31,7 +25,7 @@ type Sheet = {
   pull: boolean
 }
 
-type Props = { workflow: Workflow; state: WorkflowState; sheet: Sheet; done: () => void }
+type Props = { workflow: Workflow; sheet: Sheet; done: () => void }
 
 // Monday first, as a week is said.
 const week: readonly { day: Weekday; name: string; said: string }[] = [
@@ -44,20 +38,22 @@ const week: readonly { day: Weekday; name: string; said: string }[] = [
   { day: 0, name: 'Sun', said: 'Sunday' },
 ]
 
-export function WhenChoices({ workflow, state, sheet, done }: Props) {
-  const t = workflow.trigger
-  const [choice, choice_set] = useState<WhenChoice>(t.kind)
-  const [days, days_set] = useState<number[]>(t.kind === 'schedule' ? [...t.days] : [1, 2, 3, 4, 5])
-  const [time, time_set] = useState(t.kind === 'schedule' ? minute_text(t.minute) : '09:00')
-  const [after, after_set] = useState<string | null>(t.kind === 'after' ? t.workflow : null)
-  const save = use_write()
-  const chosen = trigger_chosen(choice, days, time, after)
+export function WhenChoices({ workflow, sheet, done }: Props) {
+  const kept = workflow.schedule
+  const [on, on_set] = useState(kept !== null)
+  const [days, days_set] = useState<number[]>(kept === null ? [1, 2, 3, 4, 5] : [...kept.days])
+  const [time, time_set] = useState(kept === null ? '09:00' : minute_text(kept.minute))
   const [missing, missing_set] = useState<string | null>(null)
+  const save = use_write()
   const finish = () => {
+    if (!on) return save.run(() => workflow_schedule(workflow.id, null), done)
+
+    const chosen = schedule_chosen(days, time)
+
     if ('missing' in chosen) return missing_set(chosen.missing)
 
     missing_set(null)
-    save.run(() => workflow_trigger(workflow.id, chosen), done)
+    save.run(() => workflow_schedule(workflow.id, chosen), done)
   }
   const foot = (
     <div className="sheet-foot">
@@ -66,31 +62,27 @@ export function WhenChoices({ workflow, state, sheet, done }: Props) {
       </Button>
     </div>
   )
-  const said = schedule_shown(days, time)
   const error = missing ?? save.error
   return (
     <BottomSheet {...sheet} title="When" foot={foot}>
-      <div className="workflow-when" role="radiogroup" aria-label="When">
-        <Choice
-          name="Manual"
-          hint="Play on Home"
-          chosen={choice === 'manual'}
-          onChoose={() => choice_set('manual')}
-        />
-        <Choice
-          name="On a schedule"
-          hint={said}
-          chosen={choice === 'schedule'}
-          onChoose={() => choice_set('schedule')}
-        />
-        {choice === 'schedule' && <Schedule {...{ days, days_set, time, time_set }} />}
-        <Choice
-          name="After another workflow"
-          hint="When it finishes"
-          chosen={choice === 'after'}
-          onChoose={() => choice_set('after')}
-        />
-        {choice === 'after' && <After {...{ workflow, state, after, after_set }} />}
+      <div className="workflow-when">
+        <div className="workflow-when__always" role="group" aria-label="Manual">
+          <span className="workflow-when__words">
+            <span className="workflow-when__name">Manual</span>
+            <span className="workflow-when__hint">Play on Home</span>
+          </span>
+          <span className="settings__row-end" data-tick="true">
+            {icon_check_small}
+            <span className="visually-hidden">On, always</span>
+          </span>
+        </div>
+        <SwitchRow className="workflow-when__choice" on={on} onToggle={() => on_set(!on)}>
+          <span className="workflow-when__words">
+            <span className="workflow-when__name">On a schedule</span>
+            {!on && <span className="workflow-when__hint">Some days, at a time</span>}
+          </span>
+        </SwitchRow>
+        {on && <Schedule {...{ days, days_set, time, time_set }} />}
       </div>
       {error !== null && (
         <p className="todo__error" role="alert">
@@ -101,39 +93,6 @@ export function WhenChoices({ workflow, state, sheet, done }: Props) {
   )
 }
 
-// The schedule as its hint says it, "Fridays at 6 pm", while the days and time make one.
-function schedule_shown(days: readonly number[], time: string): string {
-  const minute = schedule_minute_read(time)
-  const sorted = [...days].sort((a, b) => a - b) as Weekday[]
-
-  if (minute === null || !schedule_days_valid(sorted)) return 'Some days, at a time'
-
-  return schedule_hint(sorted, minute)
-}
-
-type ChoiceProps = { name: string; hint: string; chosen: boolean; onChoose: () => void }
-
-// A choice: its name, a line under it while it is not the one chosen, and the tick where it is.
-function Choice({ name, hint, chosen, onChoose }: ChoiceProps) {
-  return (
-    <Button
-      kind="row"
-      role="radio"
-      aria-checked={chosen}
-      className="workflow-when__choice"
-      onClick={onChoose}
-    >
-      <span className="workflow-when__words">
-        <span className="workflow-when__name">{name}</span>
-        {!chosen && <span className="workflow-when__hint">{hint}</span>}
-      </span>
-      <span className="settings__row-end" data-tick="true">
-        {chosen && icon_check_small}
-      </span>
-    </Button>
-  )
-}
-
 type ScheduleProps = {
   days: readonly number[]
   days_set: (days: number[]) => void
@@ -141,7 +100,7 @@ type ScheduleProps = {
   time_set: (time: string) => void
 }
 
-// The days, each pressed in or out, and the time of day in a field.
+// The days, each pressed in or out, the time of day in a field, and the schedule said whole.
 function Schedule({ days, days_set, time, time_set }: ScheduleProps) {
   const toggle = (day: number) =>
     days_set(days.includes(day) ? days.filter((one) => one !== day) : [...days, day])
@@ -170,60 +129,17 @@ function Schedule({ days, days_set, time, time_set }: ScheduleProps) {
           onChange={(event) => time_set(event.target.value)}
         />
       </label>
+      <p className="workflow-when__note">{schedule_shown(days, time)}</p>
     </div>
   )
 }
 
-type AfterProps = {
-  workflow: Workflow
-  state: WorkflowState
-  after: string | null
-  after_set: (id: string) => void
-}
+// The schedule as it will run, "Fridays at 6 pm", while the days and time make one.
+function schedule_shown(days: readonly number[], time: string): string {
+  const minute = schedule_minute_read(time)
+  const sorted = [...days].sort((a, b) => a - b) as Weekday[]
 
-// The workflow it follows, in a well that opens the list of those it may follow.
-function After({ workflow, state, after, after_set }: AfterProps) {
-  const [picking, picking_set] = useState(after === null)
-  const others = followable(state, workflow.id)
-  const up = state.workflows.find((one) => one.id === after)
+  if (minute === null || !schedule_days_valid(sorted)) return 'Choose the days and a time.'
 
-  if (others.length === 0) {
-    return <p className="workflow-when__note">Make another workflow first: this one follows it.</p>
-  }
-
-  return (
-    <div className="workflow-when__more">
-      <div className="workflow-when__well">
-        <Button kind="row" aria-expanded={picking} onClick={() => picking_set(!picking)}>
-          <span className="workflow-when__name">{up?.name ?? 'Choose a workflow'}</span>
-          {up !== undefined && <span className="workflow-when__hint">finishes</span>}
-          <span className="settings__row-end" aria-hidden="true">
-            {icon_row_opens}
-          </span>
-        </Button>
-      </div>
-      {picking && (
-        <div className="workflow-when__pick" role="radiogroup" aria-label="Follows">
-          {others.map((one) => (
-            <Button
-              key={one.id}
-              kind="row"
-              role="radio"
-              aria-checked={one.id === after}
-              onClick={() => {
-                after_set(one.id)
-                picking_set(false)
-              }}
-            >
-              <span className="workflow-when__name">{one.name}</span>
-              <span className="settings__row-end" data-tick="true">
-                {one.id === after && icon_check_small}
-              </span>
-            </Button>
-          ))}
-        </div>
-      )}
-      <p className="workflow-when__note">What it found comes to this one.</p>
-    </div>
-  )
+  return schedule_hint(sorted, minute)
 }

@@ -1,5 +1,5 @@
-// The `/api/workflows` route: not there while the flag is off; on, a workflow is added, a
-// follower refused when it would close a cycle, and Play queues one request on the board.
+// The `/api/workflows` route: not there while the flag is off; on, a workflow is added, its
+// schedule switched on and off, and Play queues one request on the board for each key.
 
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -71,24 +71,30 @@ test('off, the route is not there and nothing of the workflows is written', asyn
   expect(env.disk.read('stream.state')).toBeNull()
 })
 
-test('on, a workflow is added, a cycle refused, and Play queues one request', async () => {
+test('on, a workflow is added, its schedule switched, and Play queues one request', async () => {
   const { origin } = await setup(true)
-  const add = (name: string, trigger: unknown) =>
-    post(origin, { action: 'add', name, board: 'default', recipe: `Do ${name}.`, trigger })
-  const first = await (await add('Read', { kind: 'manual' })).json()
-  const second = await (await add('Draw', { kind: 'after', workflow: first.workflow.id })).json()
-  expect(second.workflow.trigger).toEqual({ kind: 'after', workflow: first.workflow.id })
-  const cycle = await post(origin, {
-    action: 'change',
-    id: first.workflow.id,
-    trigger: { kind: 'after', workflow: second.workflow.id },
-  })
-  expect(cycle.status).toBe(409)
-  expect(await cycle.json()).toMatchObject({ code: 'cycle' })
+  const add = (name: string, schedule?: unknown) =>
+    post(origin, { action: 'add', name, board: 'default', recipe: `Do ${name}.`, schedule })
+  const first = await (await add('Read')).json()
+  expect(first.workflow.schedule).toBeNull()
+  const change = (schedule: unknown) =>
+    post(origin, { action: 'change', id: first.workflow.id, schedule })
+  const on = await (await change({ days: [5, 1], minute: 540 })).json()
+  expect(on.workflow.schedule).toMatchObject({ days: [1, 5], minute: 540 })
+  expect((await (await change(null)).json()).workflow.schedule).toBeNull()
+  const bad = await change({ days: [9], minute: 540 })
+  expect(bad.status).toBe(400)
+  expect(await bad.json()).toMatchObject({ code: 'invalid_schedule' })
+  const after = await add('Draw', { kind: 'after', workflow: first.workflow.id })
+  expect(after.status).toBe(400)
 
   const play = { action: 'play', id: first.workflow.id, key: 'monday' }
   const ran = await (await post(origin, play)).json()
-  expect(ran.run).toMatchObject({ phase: 'started', workflow: first.workflow.id })
+  expect(ran.run).toMatchObject({
+    phase: 'started',
+    workflow: first.workflow.id,
+    by: { kind: 'person' },
+  })
   expect((await (await post(origin, play)).json()).run.id).toBe(ran.run.id)
   const lookup = registry!.board('default')
   expect(lookup.kind === 'board' && lookup.board.events.chat().events.length).toBe(1)

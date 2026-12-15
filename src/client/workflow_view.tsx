@@ -1,8 +1,8 @@
 // The Workflows tab, on Home (every board's) and on a project's page (its boards'), behind the
-// flag `workflows`: a line for each active workflow, with its board and where it stands, when
-// it runs, its two weeks in bars, how many runs this week, Play (or Stop while a run is open),
-// and its sheet opened from the line; the paused folded under them into one line. On a phone
-// and an iPad held upright, a line says the same over two or three lines. See formal/Workflows.md.
+// flag `workflows`: a line for each workflow, with its board and where it stands, when it runs
+// (by hand, or on its schedule too), its two weeks in bars, how many runs this week, Play (or
+// Stop while a run is open), and its sheet opened from the line. On a phone and an iPad held
+// upright, a line says the same over two or three lines. See formal/Workflows.md.
 
 import { useState } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -13,7 +13,6 @@ import { Button } from './button'
 import { TodoTabs, use_todo_page, type TodoPageState } from './todo_view'
 import { StopButton } from './chat_work'
 import { icon_offline, icon_play, icon_row_opens } from './icons'
-import { Fold } from './motion'
 import { ask_side_query } from './ask_sheet'
 import { use_media } from './use_media'
 import {
@@ -67,9 +66,6 @@ export function workflows_shown(
   return boards === null ? [...all] : all.filter((one) => boards.has(one.board))
 }
 
-export const workflows_active_count = (workflows: readonly Workflow[]) =>
-  workflows.filter((one) => one.active).length
-
 // A page's to-dos and workflows, whose sheets stand in one place: opening one puts away the
 // other, and the ask open, as `close_ask` does.
 export function use_page_views(
@@ -103,7 +99,7 @@ export function PageTabs({ todo, flow, workflows }: TabsProps) {
       count={todo.open_count}
       onTab={todo.set_tab}
       todo={todo.enabled}
-      workflows={flow.enabled ? workflows_active_count(workflows) : null}
+      workflows={flow.enabled ? workflows.length : null}
     />
   )
 }
@@ -118,7 +114,6 @@ type ViewProps = {
 }
 
 export function WorkflowsView({ page, workflows, boards, project }: ViewProps) {
-  const [paused_open, paused_open_set] = useState(false)
   const side = use_media(ask_side_query)
   const { state, loaded, offline } = page.snapshot
 
@@ -130,53 +125,27 @@ export function WorkflowsView({ page, workflows, boards, project }: ViewProps) {
 
   const now_ms = Date.now()
   const names = new Map(boards.map((board) => [board.id, board_label(board)]))
-  const active = workflows.filter((one) => one.active)
-  const paused = workflows.filter((one) => !one.active)
-  const row = (workflow: Workflow) => (
-    <WorkflowRow
-      key={workflow.id}
-      {...{ workflow, state, now_ms, project }}
-      board={names.get(workflow.board) ?? 'A board'}
-      selected={page.selected?.id === workflow.id}
-      onOpen={() => page.open(workflow.id)}
-    />
-  )
   return (
-    <div
+    <section
       className="workflows"
+      aria-label="Workflows"
       data-place="workflows"
       data-project={project !== null || undefined}
       data-sheet={(side && page.selected !== null) || undefined}
     >
-      <section aria-label="Active">
-        <Heads />
-        {active.length === 0 ? (
-          <p className="home__none">Every workflow here is paused.</p>
-        ) : (
-          <ul className="workflows__list">{active.map(row)}</ul>
-        )}
-      </section>
-      {paused.length > 0 && (
-        <div className="workflows__paused">
-          <Button
-            kind="quiet"
-            className="work__more"
-            aria-expanded={paused_open}
-            onClick={() => paused_open_set(!paused_open)}
-          >
-            <span className="workflows__fold" data-open={paused_open || undefined} aria-hidden>
-              {icon_row_opens}
-            </span>
-            {paused.length} paused
-          </Button>
-          <Fold open={paused_open}>
-            <ul className="workflows__list" aria-label="Paused">
-              {paused.map(row)}
-            </ul>
-          </Fold>
-        </div>
-      )}
-    </div>
+      <Heads />
+      <ul className="workflows__list">
+        {workflows.map((workflow) => (
+          <WorkflowRow
+            key={workflow.id}
+            {...{ workflow, state, now_ms, project }}
+            board={names.get(workflow.board) ?? 'A board'}
+            selected={page.selected?.id === workflow.id}
+            onOpen={() => page.open(workflow.id)}
+          />
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -184,7 +153,7 @@ export function WorkflowsView({ page, workflows, boards, project }: ViewProps) {
 function Heads() {
   return (
     <div className="workflows__heads">
-      <h2 className="workflows__head">Active</h2>
+      <span className="workflows__col" aria-hidden="true" />
       <span className="workflows__col workflows__col-when" aria-hidden="true">
         When
       </span>
@@ -214,9 +183,9 @@ type RowProps = {
 // says how the workflow stands.
 function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen }: RowProps) {
   const runs = runs_of(state, workflow.id)
-  const stands = standing(workflow, runs, now_ms)
+  const stands = standing(runs, now_ms)
   const week = runs_this_week(runs, now_ms)
-  const when = when_words(workflow, state)
+  const when = when_words(workflow)
   const stand_shown = project !== null || stands.kind !== 'done' ? stand_said(stands) : null
   const count = count_said(project === null ? week : runs.length, project !== null)
   const named = [workflow.name, board, stand_said(stands) ?? when, `${runs_said(week)} this week`]
@@ -258,13 +227,7 @@ function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen
 }
 
 const stand_said = (stands: Standing): string | null =>
-  stands.kind === 'running'
-    ? 'Running'
-    : stands.kind === 'paused'
-      ? 'Paused'
-      : stands.kind === 'none'
-        ? null
-        : stands.words
+  stands.kind === 'running' ? 'Running' : stands.kind === 'none' ? null : stands.words
 
 function StandWords({ stands }: { stands: Standing }) {
   const said = stand_said(stands)

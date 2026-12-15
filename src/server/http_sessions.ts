@@ -237,12 +237,6 @@ export async function session_delete_route(request: Request, registry: BoardRegi
 
   if (result === 'busy') return json_error(409, 'board_busy', 'An edit is in progress. Retry.')
 
-  if (typeof result === 'object') {
-    const names = result.following.map((w) => w.name).join(', ')
-    const message = `Workflows of another board follow one of this board's: ${names}.`
-    return json_error(409, 'board_followed', message)
-  }
-
   assert(result === 'removed', 'cleanup completed before the acknowledgement')
   assert(registry.board_open(id) === null, 'the deleted room is closed')
   return json_no_store({ deleted: id })

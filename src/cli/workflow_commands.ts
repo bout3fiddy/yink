@@ -95,15 +95,12 @@ function refused(answer: Answer, command: string, fallback: string): Outcome {
   return failure(code, message, { action: 'fix_usage', command: `yink ${command} --help` })
 }
 
-export function when_said(workflow: Workflow, state: WorkflowState): string {
-  const trigger = workflow.trigger
-
-  if (trigger.kind === 'manual') return 'Manual'
-
-  if (trigger.kind === 'schedule') return schedule_said(trigger.days, trigger.minute)
-
-  const up = state.workflows.find((w) => w.id === trigger.workflow)
-  return `After ${up?.name ?? 'a removed workflow'}`
+// Played by hand always; its schedule too when it has one.
+export function when_said(workflow: Workflow): string {
+  const schedule = workflow.schedule
+  return schedule === null
+    ? 'Manual'
+    : `Manual and ${schedule_said(schedule.days, schedule.minute)}`
 }
 
 function run_said(run: Run | undefined): string {
@@ -114,9 +111,7 @@ function run_said(run: Run | undefined): string {
 
 function line_of(workflow: Workflow, state: WorkflowState): string {
   const last = state.runs.filter((r) => r.workflow === workflow.id).at(-1)
-  const paused = workflow.active ? '' : '  paused'
-  const when = when_said(workflow, state)
-  return `  ${workflow.name}  (${when}, ${run_said(last)}${paused})  ${workflow.id}`
+  return `  ${workflow.name}  (${when_said(workflow)}, ${run_said(last)})  ${workflow.id}`
 }
 
 export async function workflow_list(options: Options): Promise<Outcome> {
@@ -134,32 +129,27 @@ export async function workflow_list(options: Options): Promise<Outcome> {
   const board = options.board
   const shown = state.workflows.filter((w) => board === undefined || w.board === board)
   const lines = [`${shown.length} workflows:`, ...shown.map((w) => line_of(w, state))]
-  const quiet = shown.map((w) => `${w.id}\t${w.active ? 'active' : 'paused'}\t${w.name}`)
+  const quiet = shown.map(
+    (w) => `${w.id}\t${w.schedule === null ? 'manual' : 'scheduled'}\t${w.name}`,
+  )
   const runs = state.runs.filter((r) => shown.some((w) => w.id === r.workflow))
   return success('workflows', lines.join('\n'), quiet.join('\n'), { workflows: shown, runs })
 }
 
-// The trigger the options ask for: --manual, --after <id>, or --at <HH:MM> with --days. Null
-// when none is asked; a usage failure when one is malformed.
-function trigger_of(options: Options, command: string): Record<string, unknown> | null | Outcome {
-  const asked = [options.manual === true, options.after !== undefined, options.at !== undefined]
-
-  if (asked.filter(Boolean).length > 1) {
-    return usage(command, 'Pass one of --manual, --after or --at.')
-  }
-
-  if (options.manual === true) return { kind: 'manual' }
-
-  if (options.after !== undefined) {
-    if (!workflow_id_pattern.test(options.after)) {
-      return usage(command, '--after takes a workflow id from workflow-list.')
-    }
-
-    return { kind: 'after', workflow: options.after }
+// The schedule the options ask for: --at <HH:MM> with --days, or --no-schedule to switch it
+// off. Undefined when neither is asked; a usage failure when one is malformed.
+function schedule_of(
+  options: Options,
+  command: string,
+): Record<string, unknown> | null | undefined | Outcome {
+  if (options.no_schedule === true) {
+    return options.at === undefined && options.days === undefined
+      ? null
+      : usage(command, 'Pass --no-schedule, or --at with --days, not both.')
   }
 
   if (options.at === undefined) {
-    return options.days === undefined ? null : usage(command, 'Pass --at with --days.')
+    return options.days === undefined ? undefined : usage(command, 'Pass --at with --days.')
   }
 
   const minute = schedule_minute_read(options.at)
@@ -169,31 +159,21 @@ function trigger_of(options: Options, command: string): Record<string, unknown> 
 
   if (days === null) return usage(command, '--days takes daily, weekdays or names like mon,thu.')
 
-  return { kind: 'schedule', days, minute }
+  return { days, minute }
 }
 
-function active_of(options: Options, command: string): boolean | undefined | Outcome {
-  if (options.active === undefined) return undefined
-
-  if (options.active === 'yes' || options.active === 'no') return options.active === 'yes'
-
-  return usage(command, '--active takes yes or no.')
-}
-
-// The fields an add or a change sends: its words, trigger and whether it is active.
+// The fields an add or a change sends: its words and its schedule.
 function fields_of(options: Options, command: string): Record<string, unknown> | Outcome {
-  const trigger = trigger_of(options, command)
-  const active = active_of(options, command)
+  const schedule = schedule_of(options, command)
 
-  if (trigger !== null && 'kind' in trigger && trigger.kind === 'failure') return trigger as Outcome
-
-  if (typeof active === 'object') return active
+  if (schedule !== null && schedule !== undefined && schedule.kind === 'failure') {
+    return schedule as Outcome
+  }
 
   return {
     ...(options.name !== null && { name: options.name }),
     ...(options.recipe !== undefined && { recipe: options.recipe }),
-    ...(trigger !== null && { trigger }),
-    ...(active !== undefined && { active }),
+    ...(schedule !== undefined && { schedule }),
   }
 }
 
@@ -257,7 +237,7 @@ export async function workflow_change(options: Options): Promise<Outcome> {
   if ('kind' in fields) return fields as Outcome
 
   if (Object.keys(fields).length === 0) {
-    return usage(command, 'Pass what to change: --name, --recipe, a trigger or --active.')
+    return usage(command, 'Pass what to change: --name, --recipe, --at, or --no-schedule.')
   }
 
   const answer = await post(options, command, { action: 'change', id, ...fields })

@@ -1,6 +1,7 @@
-// Workflows end to end on simulated disks: Play queues one request on the board, a run ended
-// done starts its follower with its output, a failed or stopped one starts nothing, and a
-// restart or crash between any two writes starts nothing twice. See formal/Workflows.md.
+// Workflows end to end on simulated disks: a play, by the person or an agent, queues one
+// request on the board for each key, its end is the run's outcome, a schedule runs once per due
+// time, and a restart or crash between any two writes starts nothing twice.
+// See formal/Workflows.md.
 
 import { expect, test } from 'bun:test'
 import { assert } from '../shared/assert'
@@ -20,22 +21,23 @@ import { Workflows } from './workflow_store'
 const board = 'default'
 const settle = () => Bun.sleep(0)
 
+const you = { kind: 'person' } as const
+const agent = { kind: 'agent', name: 'Claude' } as const
+
 function workflows_two(registry: BoardRegistry) {
   const workflows = registry.workflows()
   const first = workflows.add({
     name: 'Read issues',
     board,
     recipe: 'List new issues.',
-    trigger: { kind: 'manual' },
-    active: true,
+    schedule: null,
   })
   assert(first.ok && first.workflow !== undefined, 'the first is added')
   const second = workflows.add({
     name: 'Draw them',
     board,
     recipe: 'Draw the issues.',
-    trigger: { kind: 'after', workflow: first.workflow.id },
-    active: true,
+    schedule: null,
   })
   assert(second.ok && second.workflow !== undefined, 'the second is added')
   return { workflows, first: first.workflow.id, second: second.workflow.id }
@@ -67,25 +69,24 @@ function agent_ends(
 const run_of = (state: WorkflowState, workflow: string) =>
   state.runs.filter((r) => r.workflow === workflow)
 
-test('Play runs once per key, done starts its follower, a restart starts nothing', async () => {
+test('a play runs once per key, whoever plays it, and a restart starts nothing', async () => {
   const env = registry_environment_simulated(new VirtualTime())
   const registry = BoardRegistry.open(env)
   const { workflows, first, second } = workflows_two(registry)
-  const played = workflows.play(first, 'monday')
+  const played = workflows.play(first, 'monday', you)
   assert(played.ok && played.run !== undefined, 'Play is taken')
-  expect(played.run.phase).toBe('started')
-  expect(workflows.play(first, 'monday')).toMatchObject({ ok: true, run: { id: played.run.id } })
+  expect(played.run).toMatchObject({ phase: 'started', by: you })
+  expect(workflows.play(first, 'monday', agent)).toMatchObject({ run: { id: played.run.id } })
   expect(requests(registry).length).toBe(1)
   expect(requests(registry)[0]!.text).toStartWith('Run the workflow Read issues once')
 
+  // An agent's play, as from its own run, is named as the agent's.
+  const next = workflows.play(second, 'after-read', agent)
+  expect(next).toMatchObject({ ok: true, run: { by: agent, phase: 'started' } })
   agent_ends(registry, played.run.request_id, 'updated')
   await settle()
   const after = workflows.read()
   expect(run_of(after, first)[0]).toMatchObject({ phase: 'ended', outcome: { outcome: 'done' } })
-  const follower = run_of(after, second)
-  expect(follower.length).toBe(1)
-  expect(follower[0]).toMatchObject({ phase: 'started', input: 'Three new issues.' })
-  expect(requests(registry).at(-1)!.text).toContain('Three new issues.')
 
   // A restart reads the same cursor and the same runs: nothing starts again.
   const again = BoardRegistry.open(env)
@@ -94,24 +95,18 @@ test('Play runs once per key, done starts its follower, a restart starts nothing
   expect(state.cursor).toBe(after.cursor)
   expect(again.workflows().read().runs.length).toBe(2)
   expect(requests(again).length).toBe(2)
-
-  agent_ends(again, follower[0]!.request_id, 'failed')
-  await settle()
-  expect(run_of(again.workflows().read(), second)[0]!.outcome!.outcome).toBe('failed')
-  expect(again.workflows().read().runs.length).toBe(2)
 })
 
-test('a run failed or stopped starts nothing after it', async () => {
+test('a run ended failed or stopped takes that outcome', async () => {
   for (const end of ['failed', 'stop'] as const) {
     const registry = BoardRegistry.open(registry_environment_simulated(new VirtualTime()))
-    const { workflows, first, second } = workflows_two(registry)
-    const played = workflows.play(first, 'k')
+    const { workflows, first } = workflows_two(registry)
+    const played = workflows.play(first, 'k', you)
     assert(played.ok && played.run !== undefined, 'Play is taken')
     agent_ends(registry, played.run.request_id, end)
     await settle()
     const outcome = run_of(workflows.read(), first)[0]!.outcome!.outcome
     expect(outcome).toBe(end === 'stop' ? 'stopped' : 'failed')
-    expect(run_of(workflows.read(), second)).toEqual([])
     expect(requests(registry).length).toBe(1)
   }
 })
@@ -119,8 +114,8 @@ test('a run failed or stopped starts nothing after it', async () => {
 test('an end the stream missed in a crash is caught up after a restart', async () => {
   const env = registry_environment_simulated(new VirtualTime())
   const registry = BoardRegistry.open(env)
-  const { workflows, first, second } = workflows_two(registry)
-  const played = workflows.play(first, 'k')
+  const { workflows, first } = workflows_two(registry)
+  const played = workflows.play(first, 'k', you)
   assert(played.ok && played.run !== undefined, 'Play is taken')
 
   // The journal keeps the answer; the process dies before the stream notes it.
@@ -136,8 +131,7 @@ test('an end the stream missed in a crash is caught up after a restart', async (
   const again = BoardRegistry.open(env)
   again.workflows()
   await settle()
-  expect(run_of(again.workflows().read(), second).length).toBe(1)
-  expect(requests(again).filter((e) => e.text?.startsWith('Run the workflow Draw')).length).toBe(1)
+  expect(run_of(again.workflows().read(), first)[0]!.outcome!.outcome).toBe('done')
 })
 
 // Ids are counted across restarts, as fresh random ones never repeat.
@@ -178,93 +172,50 @@ function bench(disk: SimulatedDisk, time: VirtualTime, on = () => true) {
   return { events, workflows }
 }
 
-for (const crash of ['before the request', 'after the request', 'before the cursor']) {
-  test(`a follower decided starts once with a crash ${crash}`, () => {
+function one(host: ReturnType<typeof bench>, name = 'A') {
+  const added = host.workflows.add({ name, board, recipe: name.toLowerCase(), schedule: null })
+  assert(added.ok && added.workflow !== undefined, 'added')
+  return added.workflow.id
+}
+
+for (const crash of ['before the run', 'at the request', 'before it is started']) {
+  test(`a play retried starts once with a crash ${crash}`, () => {
     const disk = new SimulatedDisk()
     const time = new VirtualTime()
     const host = bench(disk, time)
-    const a = host.workflows.add({
-      name: 'A',
-      board,
-      recipe: 'a',
-      trigger: { kind: 'manual' },
-      active: true,
-    })
-    assert(a.ok && a.workflow !== undefined, 'added')
-    host.workflows.add({
-      name: 'B',
-      board,
-      recipe: 'b',
-      trigger: { kind: 'after', workflow: a.workflow.id },
-      active: true,
-    })
-    const played = host.workflows.play(a.workflow.id, 'k')
-    assert(played.ok && played.run !== undefined, 'played')
-    expect(played.run.outcome).toBeNull()
-    const event = host.events.chat().events[0]!
-    host.events.poll()
-    host.events.ack(event.id, 'received')
-    host.events.ack(event.id, 'updated', 'Done.')
-
-    let writes = 0
+    const a = one(host)
+    let runs_written = 0
     disk.on_write = (name) => {
-      writes++
-      if (crash === 'after the request' && name === 'events.state') throw new SimulatedCrash()
-      if (crash === 'before the request' && name === 'workflows.state' && writes === 1) {
-        disk.write_fault_armed = true
-      }
+      if (name === 'workflows.state') runs_written++
+      if (crash === 'at the request' && name === 'events.state') throw new SimulatedCrash()
+      if (crash === 'before it is started' && runs_written === 2) throw new SimulatedCrash()
     }
-    if (crash === 'before the cursor') disk.write_fault_armed = true
-    // A journal that cannot tell whether it was written ends the process too (an assertion).
-    expect(() => host.workflows.pump()).toThrow()
+    if (crash === 'before the run') disk.write_fault_armed = true
+    expect(() => host.workflows.play(a, 'k', agent)).toThrow()
     disk.on_write = () => undefined
     disk.revive()
 
+    // The agent plays again with the same key, after the host starts again.
     const again = bench(disk, time)
     again.workflows.recover()
+    const played = again.workflows.play(a, 'k', agent)
+    assert(played.ok && played.run !== undefined, 'played')
     again.workflows.recover()
     const runs = again.workflows.read().runs
-    const followers = runs.filter((r) => r.cause === `run:${played.run!.id}`)
-    expect(followers.length).toBe(1)
-    expect(followers[0]!.phase).toBe('started')
-    const asked = again.events
-      .chat()
-      .events.filter((e) => e.request_id === followers[0]!.request_id)
+    expect(runs.length).toBe(1)
+    expect(runs[0]).toMatchObject({ phase: 'started', by: agent })
+    const asked = again.events.chat().events.filter((e) => e.request_id === runs[0]!.request_id)
     expect(asked.length).toBe(1)
   })
 }
 
-// Seeded: Plays, agents ending runs every way, pumps, and crashes at any write, then restart.
-// No run is queued twice, nothing follows a run that did not end done, and once the host
-// keeps running every done run in a chain has its follower.
-function chain_bench(disk: SimulatedDisk, time: VirtualTime) {
+// Seeded: plays by the person and an agent, agents ending runs every way, pumps, and crashes
+// at any write, then restart. No run is queued twice, and one key is one run.
+function pair_bench(disk: SimulatedDisk, time: VirtualTime) {
   const host = bench(disk, time)
   const read = host.workflows.read()
-  if (read.workflows.length > 0) return { ...host, first: read.workflows[0]!.id }
-  const a = host.workflows.add({
-    name: 'A',
-    board,
-    recipe: 'a',
-    trigger: { kind: 'manual' },
-    active: true,
-  })
-  assert(a.ok && a.workflow !== undefined, 'added')
-  const b = host.workflows.add({
-    name: 'B',
-    board,
-    recipe: 'b',
-    trigger: { kind: 'after', workflow: a.workflow.id },
-    active: true,
-  })
-  assert(b.ok && b.workflow !== undefined, 'added')
-  host.workflows.add({
-    name: 'C',
-    board,
-    recipe: 'c',
-    trigger: { kind: 'after', workflow: b.workflow.id },
-    active: true,
-  })
-  return { ...host, first: a.workflow.id }
+  if (read.workflows.length > 0) return { ...host, ids: read.workflows.map((w) => w.id) }
+  return { ...host, ids: [one(host, 'A'), one(host, 'B')] }
 }
 
 function agent_step(events: BoardEvents, prng: Prng, now_ms: number) {
@@ -281,12 +232,6 @@ function agent_step(events: BoardEvents, prng: Prng, now_ms: number) {
 function invariants(state: WorkflowState, events: BoardEvents) {
   const causes = state.runs.map((r) => `${r.workflow} ${r.cause}`)
   expect(new Set(causes).size).toBe(causes.length)
-  for (const run of state.runs) {
-    expect(run.chain).not.toContain(run.workflow)
-    if (!run.cause.startsWith('run:')) continue
-    const up = state.runs.find((r) => `run:${r.id}` === run.cause)
-    if (up !== undefined) expect(up.outcome?.outcome).toBe('done')
-  }
   for (const event of events.chat().events) {
     expect(state.runs.filter((r) => r.request_id === event.request_id).length).toBe(1)
   }
@@ -298,13 +243,15 @@ for (let seed = 1; seed <= 24; seed++) {
     const disk = new SimulatedDisk()
     disk.dies_on_fault = true
     const time = new VirtualTime()
-    let host = chain_bench(disk, time)
+    let host = pair_bench(disk, time)
     for (let step = 0; step < 40; step++) {
       time.run_next(time.now_ms() + 1000)
       const roll = prng.below(10)
       if (roll === 0) disk.write_fault_armed = true
       try {
-        if (roll < 3) host.workflows.play(host.first, `k${prng.below(4)}`)
+        const who = prng.below(2) === 0 ? you : agent
+        const id = host.ids[prng.below(2)]!
+        if (roll < 3) host.workflows.play(id, `k${prng.below(4)}`, who)
         else if (roll < 7) agent_step(host.events, prng, time.now_ms())
         else host.workflows.pump()
       } catch (error) {
@@ -312,32 +259,14 @@ for (let seed = 1; seed <= 24; seed++) {
       }
       if (disk.dead || disk.write_fault_armed) {
         disk.revive()
-        host = chain_bench(disk, time)
+        host = pair_bench(disk, time)
         host.workflows.recover()
       }
       invariants(host.workflows.read(), host.events)
     }
     host.workflows.recover()
-    const state = host.workflows.read()
-    invariants(state, host.events)
-    for (const run of state.runs) {
-      const follows = state.workflows.some(
-        (w) => w.trigger.kind === 'after' && w.trigger.workflow === run.workflow,
-      )
-      if (run.outcome?.outcome !== 'done' || !follows) continue
-      expect(state.runs.some((r) => r.cause === `run:${run.id}`)).toBe(true)
-    }
+    invariants(host.workflows.read(), host.events)
   })
-}
-
-function chain_two(host: ReturnType<typeof bench>) {
-  const a = host.workflows.add({ name: 'A', board, recipe: 'a', trigger: { kind: 'manual' },
-    active: true })
-  assert(a.ok && a.workflow !== undefined, 'added')
-  const b = host.workflows.add({ name: 'B', board, recipe: 'b',
-    trigger: { kind: 'after', workflow: a.workflow.id }, active: true })
-  assert(b.ok && b.workflow !== undefined, 'added')
-  return { a: a.workflow.id, b: b.workflow.id }
 }
 
 function answer(events: BoardEvents, request_id: string, message = 'Done.') {
@@ -349,25 +278,59 @@ function answer(events: BoardEvents, request_id: string, message = 'Done.') {
 
 test('switched off while running, nothing more starts; switched on, it does', () => {
   let on = true
-  const host = bench(new SimulatedDisk(), new VirtualTime(), () => on)
-  const { a, b } = chain_two(host)
-  const played = host.workflows.play(a, 'k')
-  assert(played.ok && played.run !== undefined, 'played')
+  const time = new VirtualTime()
+  const host = bench(new SimulatedDisk(), time, () => on)
+  const added = host.workflows.add({
+    name: 'Daily',
+    board,
+    recipe: 'd',
+    schedule: { days: [0, 1, 2, 3, 4, 5, 6], minute: 0 },
+  })
+  assert(added.ok && added.workflow !== undefined, 'added')
   on = false
-  answer(host.events, played.run.request_id)
+  time.run_next(time.now_ms() + 25 * 60 * 60_000)
   host.workflows.pump()
-  expect(host.workflows.read().runs.filter((r) => r.workflow === b)).toEqual([])
-  expect(host.events.chat().events.length).toBe(1)
+  expect(host.workflows.read().runs).toEqual([])
+  expect(host.events.chat().events.length).toBe(0)
   on = true
   host.workflows.pump()
-  expect(host.workflows.read().runs.find((r) => r.workflow === b)?.phase).toBe('started')
-  expect(host.events.chat().events.length).toBe(2)
+  expect(host.workflows.read().runs).toMatchObject([{ phase: 'started', by: { kind: 'schedule' } }])
+  expect(host.events.chat().events.length).toBe(1)
+})
+
+test('a scheduled workflow runs once per due time, and can still be played', () => {
+  const time = new VirtualTime()
+  const host = bench(new SimulatedDisk(), time)
+  const added = host.workflows.add({
+    name: 'Daily',
+    board,
+    recipe: 'd',
+    schedule: { days: [0, 1, 2, 3, 4, 5, 6], minute: 0 },
+  })
+  assert(added.ok && added.workflow !== undefined, 'added')
+  const id = added.workflow.id
+  expect(host.workflows.play(id, 'now', you)).toMatchObject({ run: { by: you } })
+
+  // Three days pass with the host off: one run, and the next due time is ahead.
+  time.run_next(time.now_ms() + 3 * 24 * 60 * 60_000)
+  host.workflows.pump()
+  host.workflows.pump()
+  const runs = host.workflows.read().runs.filter((r) => r.by.kind === 'schedule')
+  expect(runs.length).toBe(1)
+  const schedule = host.workflows.read().workflows[0]!.schedule!
+  expect(schedule.due_ms).toBeGreaterThan(time.now_ms())
+
+  // Switched off, it is played by hand only.
+  expect(host.workflows.change(id, { schedule: null })).toMatchObject({ ok: true })
+  time.run_next(time.now_ms() + 3 * 24 * 60 * 60_000)
+  host.workflows.pump()
+  expect(host.workflows.read().runs.length).toBe(2)
 })
 
 test('a run is marked as the workflow in the chat, not as the person', () => {
   const host = bench(new SimulatedDisk(), new VirtualTime())
-  const { a } = chain_two(host)
-  host.workflows.play(a, 'k')
+  const a = one(host)
+  host.workflows.play(a, 'k', you)
   const event = host.events.chat().events[0]!
   expect(event.workflow).toEqual({ id: a, name: 'A' })
 
@@ -378,16 +341,14 @@ test('a run is marked as the workflow in the chat, not as the person', () => {
   expect(chat_item_valid({ ...item, workflow: { id: a } })).toBe(false)
 })
 
-test('Stop ends a run stopped, and nothing follows it', () => {
+test('Stop ends a run stopped', () => {
   const host = bench(new SimulatedDisk(), new VirtualTime())
-  const { a, b } = chain_two(host)
-  const played = host.workflows.play(a, 'k')
+  const a = one(host)
+  const played = host.workflows.play(a, 'k', you)
   assert(played.ok && played.run !== undefined, 'played')
   expect(host.workflows.stop(played.run.id)).toMatchObject({ id: played.run.id })
   host.workflows.pump()
-  const runs = host.workflows.read().runs
-  expect(runs[0]!.outcome?.outcome).toBe('stopped')
-  expect(runs.filter((r) => r.workflow === b)).toEqual([])
+  expect(host.workflows.read().runs[0]!.outcome?.outcome).toBe('stopped')
   expect(host.workflows.stop(played.run.id)).toBe('ended')
 })
 
@@ -395,8 +356,8 @@ test('a damaged stream begins again, and open runs are read from the journal', (
   const disk = new SimulatedDisk()
   const time = new VirtualTime()
   const host = bench(disk, time)
-  const { a, b } = chain_two(host)
-  const played = host.workflows.play(a, 'k')
+  const a = one(host)
+  const played = host.workflows.play(a, 'k', you)
   assert(played.ok && played.run !== undefined, 'played')
 
   // The answer is in the journal, but the stream file it went to is damaged before it is read.
@@ -409,31 +370,22 @@ test('a damaged stream begins again, and open runs are read from the journal', (
 
   const again = bench(disk, time)
   again.workflows.recover()
-  const runs = again.workflows.read().runs
-  expect(runs.find((r) => r.workflow === a)?.outcome?.outcome).toBe('done')
-  const followed = runs.find((r) => r.workflow === b)
-  expect(followed).toMatchObject({ phase: 'started', input: 'Two found.' })
+  const run = again.workflows.read().runs[0]
+  expect(run).toMatchObject({ phase: 'ended', outcome: { outcome: 'done', output: 'Two found.' } })
 })
 
-test('a board removed takes its workflows; one another board follows is refused', async () => {
+test('a board removed takes its workflows and their runs', async () => {
   const env = registry_environment_simulated(new VirtualTime())
   const registry = BoardRegistry.open(env)
-  const made = [registry.create('Reading'), registry.create('Writing')]
-  const [reading, writing] = made.map((m) => (m.kind === 'created' ? m.session.id : ''))
+  const made = registry.create('Reading')
+  const reading = made.kind === 'created' ? made.session.id : ''
   const workflows = registry.workflows()
-  const read = workflows.add({ name: 'Read', board: reading!, recipe: 'Read.',
-    trigger: { kind: 'manual' }, active: true })
+  const read = workflows.add({ name: 'Read', board: reading, recipe: 'Read.', schedule: null })
   assert(read.ok && read.workflow !== undefined, 'added')
-  const write = workflows.add({ name: 'Write', board: writing!, recipe: 'Write.',
-    trigger: { kind: 'after', workflow: read.workflow.id }, active: true })
-  assert(write.ok && write.workflow !== undefined, 'added')
-  workflows.play(read.workflow.id, 'k')
+  workflows.play(read.workflow.id, 'k', you)
   await settle()
 
-  expect(registry.remove(reading!)).toEqual({ following: [write.workflow] })
-  expect(registry.find(reading!)).not.toBeNull()
-  expect(workflows.remove(write.workflow.id).ok).toBe(true)
-  expect(registry.remove(reading!)).toBe('removed')
+  expect(registry.remove(reading)).toBe('removed')
   const left = registry.workflows().read()
   expect(left.workflows).toEqual([])
   expect(left.runs).toEqual([])

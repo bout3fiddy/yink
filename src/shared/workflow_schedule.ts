@@ -14,7 +14,6 @@ assert(day_ms === minutes_in_day * 60_000, 'a day is its minutes')
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
 export type Schedule = {
-  readonly kind: 'schedule'
   readonly days: readonly Weekday[]
   readonly minute: number
   readonly due_ms: number

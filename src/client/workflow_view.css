@@ -35,13 +35,6 @@
   padding: 0 0 10px 12px;
 }
 
-.workflows__head {
-  margin: 0;
-  color: var(--ink);
-  font: var(--text-body);
-  font-weight: 600;
-}
-
 .workflows__col {
   color: var(--lead);
   font: var(--text-small);
@@ -172,23 +165,6 @@
   display: grid;
   place-items: center;
   color: var(--lead);
-}
-
-.workflows__paused {
-  margin: 8px 0 0 12px;
-}
-
-/* The paused fold's caret points the way it opens: along while folded, down once open. */
-.workflows__fold {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  transition: rotate var(--quick) var(--ease);
-}
-
-.workflows__fold[data-open] {
-  rotate: 90deg;
 }
 
 /* Empty, its line kept whole to its last word. */
@@ -451,7 +427,6 @@
   font: var(--text-label);
 }
 
-.workflow-sheet__chain,
 .workflow-sheet__runs {
   display: flex;
   flex-direction: column;
@@ -460,89 +435,10 @@
   list-style: none;
 }
 
-.workflow-sheet__link,
-.workflow-sheet__link-open {
+.workflow-sheet__run-open {
+  align-items: flex-start;
   width: calc(100% + 24px);
   margin: 0 -12px;
-}
-
-.workflow-sheet__link {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  box-sizing: border-box;
-  min-height: var(--control);
-  padding: 4px 12px;
-  color: var(--ink);
-  font: var(--text-body);
-}
-
-/* A link of the chain is a ring; this one is filled, in rose where its run failed. */
-.workflow-sheet__ring {
-  flex: none;
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border: var(--stroke) solid var(--ink);
-  border-radius: 50%;
-}
-
-.workflow-sheet__link[data-here] .workflow-sheet__ring {
-  border-color: var(--green);
-  background: var(--green);
-}
-
-.workflow-sheet__link[data-here='failed'] .workflow-sheet__ring {
-  border-color: var(--rose);
-  background: var(--rose);
-}
-
-.workflow-sheet__link-name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.workflow-sheet__link[data-here] .workflow-sheet__link-name {
-  font-weight: 600;
-}
-
-.workflow-sheet__link-note {
-  color: var(--lead);
-  font: var(--text-small);
-}
-
-.workflow-sheet__link[data-here='failed'] .workflow-sheet__link-note {
-  color: var(--rose);
-}
-
-/* After the link that failed, the rest did not run: grey. */
-.workflow-sheet__link-open[data-after] {
-  color: var(--lead);
-}
-
-.workflow-sheet__link-open[data-after] .workflow-sheet__ring {
-  border-color: var(--ink-quiet);
-}
-
-/* A run's line, and Investigate at its right where it is the run that failed. */
-.workflow-sheet__run-line {
-  display: flex;
-  align-items: flex-start;
-  margin: 0 -12px;
-}
-
-.workflow-sheet__run-open {
-  flex: 1;
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.workflow-sheet__investigate {
-  display: flex;
-  align-items: center;
-  min-height: var(--row);
-  padding-right: 12px;
 }
 
 .workflow-sheet__run-mark {
@@ -586,6 +482,13 @@
 .workflow-sheet__run[data-outcome='stopped'] .workflow-sheet__run-title {
   color: var(--lead);
   font-weight: 400;
+}
+
+/* When it started, and who started it: the person, an agent, or the schedule. */
+.workflow-sheet__run-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
 }
 
 .workflow-sheet__run-when,
@@ -679,11 +582,20 @@
   min-height: 320px;
 }
 
-/* The When sheet (workflow_when.tsx): three choices, each a name and a line under it. */
+/* The When sheet (workflow_when.tsx): Manual, always on and ticked, then the schedule's switch
+   and, while it is on, its days and time. */
 .workflow-when {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.workflow-when__always {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: var(--row);
 }
 
 .workflow-when__choice {
@@ -740,18 +652,6 @@
 
 .workflow-when__time input {
   width: auto;
-}
-
-/* The workflow it follows, in a well. */
-.workflow-when__well {
-  border-radius: var(--corner-m);
-  corner-shape: var(--corner);
-  background: var(--blotter);
-}
-
-.workflow-when__pick {
-  display: flex;
-  flex-direction: column;
 }
 
 .workflow-when__note {

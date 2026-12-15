@@ -1,4 +1,4 @@
-// How runs move: decided, started, refused, ended, and what an end or a due time decides. Pure;
+// How runs move: decided, started, refused, ended, and what a due time decides. Pure;
 // the host's reader (server/workflow_store.ts) saves each result in one write.
 
 import { assert } from './assert'
@@ -7,12 +7,10 @@ import type { RunOutcome } from './run_outcome'
 import { request_id_pattern } from './whiteboard'
 import { schedule_after, type ZoneOffset } from './workflow_schedule'
 import {
-  workflow_chain_max,
   workflow_runs_max,
-  workflows_count_max,
   workflows_state_valid,
   type Run,
-  type Workflow,
+  type RunBy,
   type WorkflowRefusal,
   type WorkflowState,
 } from './workflows'
@@ -22,11 +20,11 @@ export type RunDecision = {
   readonly workflow: string
   readonly request_id: string
   readonly cause: string
-  readonly chain: readonly string[]
-  readonly input: string | null
+  readonly by: RunBy
 }
 
 // A run is written as starting before its request is queued. The oldest ended runs make room.
+// A cause decided already, a play's key given again by whoever, is the run it made.
 type Decided =
   | { readonly ok: true; readonly state: WorkflowState; readonly run: Run }
   | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
@@ -39,6 +37,11 @@ const decline = (code: WorkflowRefusal, message: string): Decided => ({
 
 export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: number): Decided {
   assert(request_id_pattern.test(decision.request_id), 'a run has a replay key')
+  assert(/^(play|due):/u.test(decision.cause), 'a run is caused by a play or a due time')
+  assert(
+    (decision.by.kind === 'schedule') === decision.cause.startsWith('due:'),
+    'only the schedule starts a run on a due time',
+  )
   const workflow = state.workflows.find((w) => w.id === decision.workflow)
 
   if (workflow === undefined) return decline('not_found', 'No such workflow.')
@@ -46,10 +49,6 @@ export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: 
   const prior = state.runs.find((r) => r.workflow === workflow.id && r.cause === decision.cause)
 
   if (prior !== undefined) return { ok: true, state, run: prior }
-
-  if (decision.chain.includes(workflow.id)) return decline('cycle', 'A chain never runs again.')
-
-  if (decision.chain.length > workflow_chain_max) return decline('too_deep', 'The chain is long.')
 
   const runs = state.runs.slice()
 
@@ -115,64 +114,36 @@ export type Decisions = {
   readonly decided: readonly string[]
 }
 
-// A run of ours ended: it takes its outcome, and, ended done, decides each active workflow that
-// follows it, with its output as their input. Ended already, nothing changes.
-export function run_end(
-  state: WorkflowState,
-  id: string,
-  outcome: RunOutcome,
-  at_ms: number,
-  ids: Ids,
-): Decisions {
+// A run of ours ended: it takes its outcome. Ended already, nothing changes.
+export function run_end(state: WorkflowState, id: string, outcome: RunOutcome): WorkflowState {
   const run = state.runs.find((r) => r.id === id)
   assert(run !== undefined, 'an end is of a kept run')
 
-  if (run.phase === 'ended') return { state, decided: [] }
+  if (run.phase === 'ended') return state
 
-  let next = run_set(state, run.id, { phase: 'ended', outcome })
-  const decided: string[] = []
-
-  if (outcome.outcome !== 'done' || run.chain.length + 1 > workflow_chain_max) {
-    return { state: next, decided }
-  }
-
-  const chain = [...run.chain, run.workflow]
-  const follows = (w: Workflow) =>
-    w.active && w.trigger.kind === 'after' && w.trigger.workflow === run.workflow
-
-  for (const follower of next.workflows.filter(follows)) {
-    const made = { ...ids(), workflow: follower.id, cause: `run:${run.id}`, chain }
-    const result = run_decide(next, { ...made, input: outcome.output }, at_ms)
-
-    if (!result.ok) continue
-
-    next = result.state
-    decided.push(result.run.id)
-  }
-
-  assert(decided.length <= workflows_count_max, 'an end decides at most each workflow once')
-  assert(next.runs.find((r) => r.id === id)?.phase === 'ended', 'the run has ended')
-  return { state: next, decided }
+  const next = run_set(state, run.id, { phase: 'ended', outcome })
+  assert(next.runs.find((r) => r.id === id)?.outcome === outcome, 'the run has ended')
+  return next
 }
 
-// The trigger reader consumes one entry of the stream: the end of a run of ours is that run's
-// end. The cursor moves in the same state, which is saved in one write.
-export function stream_consume(state: WorkflowState, entry: StreamEntry, ids: Ids): Decisions {
+// The reader consumes one entry of the stream: the end of a run of ours is that run's end. The
+// cursor moves in the same state, which is saved in one write.
+export function stream_consume(state: WorkflowState, entry: StreamEntry): WorkflowState {
   assert(entry.seq > state.cursor, 'an entry is consumed once, in order')
   const moved = { ...state, version: state.version + 1, cursor: entry.seq }
   const run = state.runs.find((r) => r.request_id === entry.request_id && r.board === entry.board)
 
-  if (entry.kind !== 'request_ended' || run === undefined) return { state: moved, decided: [] }
+  if (entry.kind !== 'request_ended' || run === undefined) return moved
 
   assert(entry.outcome !== null, 'an end carries its outcome')
-  const ended = run_end(moved, run.id, entry.outcome, entry.at_ms, ids)
-  assert(ended.state.cursor === entry.seq, 'the cursor moves with what was decided')
+  const ended = run_end(moved, run.id, entry.outcome)
+  assert(ended.cursor === entry.seq, 'the cursor moves with the end')
   return ended
 }
 
 // Each scheduled workflow due by now decides one run, and its due time moves past now in the
-// same state: a time missed while the host was off runs once. A paused one, or one past the
-// run bound, only moves on.
+// same state: a time missed while the host was off runs once. One past the run bound only moves
+// on.
 export function schedule_fire(
   state: WorkflowState,
   now_ms: number,
@@ -184,24 +155,23 @@ export function schedule_fire(
   const decided: string[] = []
 
   for (const workflow of state.workflows) {
-    const trigger = workflow.trigger
+    const schedule = workflow.schedule
 
-    if (trigger.kind !== 'schedule' || trigger.due_ms > now_ms) continue
+    if (schedule === null || schedule.due_ms > now_ms) continue
 
-    const decision = { ...ids(), workflow: workflow.id, cause: `due:${trigger.due_ms}` }
-    const made = workflow.active
-      ? run_decide(next, { ...decision, chain: [], input: null }, now_ms)
-      : null
+    const cause = `due:${schedule.due_ms}`
+    const decision = { ...ids(), workflow: workflow.id, cause, by: { kind: 'schedule' } as const }
+    const made = run_decide(next, decision, now_ms)
 
-    if (made?.ok) {
+    if (made.ok) {
       next = made.state
       decided.push(made.run.id)
     }
 
-    const due_ms = schedule_after(trigger.days, trigger.minute, now_ms, zone)
-    const moved = { ...trigger, due_ms }
+    const due_ms = schedule_after(schedule.days, schedule.minute, now_ms, zone)
+    const moved = { ...schedule, due_ms }
     const workflows = next.workflows.map((w) =>
-      w.id === workflow.id ? { ...w, trigger: moved } : w,
+      w.id === workflow.id ? { ...w, schedule: moved } : w,
     )
     next = { ...next, version: next.version + 1, workflows }
   }

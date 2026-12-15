@@ -1,7 +1,7 @@
 // What the Workflows tab and a workflow's sheet say of the workflows and their runs, worked out
-// from the state the computer keeps (shared/workflows.ts) and the time now: its trigger in
-// words, where it stands, its two weeks in bars, how many it ran this week, and each run's
-// title, time and length. Pure, so each is tested on its own (workflow_words.test.ts).
+// from the state the computer keeps (shared/workflows.ts) and the time now: when it runs, where
+// it stands, its two weeks in bars, how many it ran this week, and each run's title, time,
+// length and who started it. Pure, so each is tested on its own (workflow_words.test.ts).
 
 import { assert } from '../shared/assert'
 import type { AgentMessage, AskedItem, ChatItem } from '../shared/board_chat'
@@ -11,13 +11,7 @@ import {
   schedule_said,
   type Weekday,
 } from '../shared/workflow_schedule'
-import {
-  workflow_above,
-  workflow_chain_max,
-  type Run,
-  type Workflow,
-  type WorkflowState,
-} from '../shared/workflows'
+import type { Run, RunBy, Workflow, WorkflowState } from '../shared/workflows'
 
 const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
@@ -37,16 +31,15 @@ export function run_open(runs: readonly Run[]): Run | null {
   return runs.find((run) => run.phase !== 'ended') ?? null
 }
 
-// The trigger in words, as the list and the When row say it.
-export function when_words(workflow: Workflow, state: WorkflowState): string {
-  const trigger = workflow.trigger
+// When it runs, as the list and the When row say it: by hand, or on its schedule too.
+export function when_words(workflow: Workflow): string {
+  const schedule = workflow.schedule
+  return schedule === null ? 'Manual' : schedule_said(schedule.days, schedule.minute)
+}
 
-  if (trigger.kind === 'manual') return 'Manual'
-
-  if (trigger.kind === 'schedule') return schedule_said(trigger.days, trigger.minute)
-
-  const up = state.workflows.find((one) => one.id === trigger.workflow)
-  return up === undefined ? 'After a workflow that is gone' : `After ${up.name}`
+// Who started a run: the person, an agent by its name, or the schedule.
+export function run_by_said(by: RunBy): string {
+  return by.kind === 'person' ? 'You' : by.kind === 'agent' ? by.name : 'Schedule'
 }
 
 // A schedule as a choice's hint says it, with the time joined by "at": "Fridays at 6 pm".
@@ -128,17 +121,14 @@ export function run_title(run: Run): string {
 
 export type Standing =
   | { readonly kind: 'running' }
-  | { readonly kind: 'paused' }
   | { readonly kind: 'failed'; readonly words: string }
   | { readonly kind: 'done'; readonly words: string }
   | { readonly kind: 'none' }
 
-// Where a workflow stands, as its row says under its name: running while a run is open, paused,
-// failed when its last run did, else what its last run did and when.
-export function standing(workflow: Workflow, runs: readonly Run[], now_ms: number): Standing {
+// Where a workflow stands, as its row says under its name: running while a run is open, failed
+// when its last run did, else what its last run did and when.
+export function standing(runs: readonly Run[], now_ms: number): Standing {
   if (run_open(runs) !== null) return { kind: 'running' }
-
-  if (!workflow.active) return { kind: 'paused' }
 
   const last = runs.find((run) => run.outcome !== null)
 
@@ -185,59 +175,13 @@ export function runs_this_week(runs: readonly Run[], now_ms: number): number {
 
 export const runs_said = (count: number) => (count === 1 ? '1 run' : `${count} runs`)
 
-// The workflows a chain holds, in order: those above this one, farthest first, this one, then
-// those that follow it, as deep as a chain goes. Empty for a workflow in no chain.
-export function chain_of(state: WorkflowState, id: string): Workflow[] {
-  const known = (one: string) => state.workflows.find((w) => w.id === one)
-  const above = workflow_above(state, id)
-    .map(known)
-    .filter((w): w is Workflow => w !== undefined)
-    .reverse()
-  const below: Workflow[] = []
-  let level = [id]
+export type ScheduleChosen = { readonly days: readonly Weekday[]; readonly minute: number }
 
-  for (let depth = 0; depth < workflow_chain_max && level.length > 0; depth++) {
-    const next = state.workflows.filter(
-      (w) => w.trigger.kind === 'after' && level.includes(w.trigger.workflow),
-    )
-    below.push(...next.filter((w) => !below.includes(w)))
-    level = next.map((w) => w.id)
-  }
-
-  const self = known(id)
-
-  if (self === undefined || (above.length === 0 && below.length === 0)) return []
-
-  return [...above, self, ...below]
-}
-
-// The workflows this one may follow: any other, but those that follow it.
-export function followable(state: WorkflowState, id: string): Workflow[] {
-  return state.workflows.filter((w) => w.id !== id && !workflow_above(state, w.id).includes(id))
-}
-
-export type WhenChoice = 'manual' | 'schedule' | 'after'
-
-export type TriggerChosen =
-  | { readonly kind: 'manual' }
-  | { readonly kind: 'after'; readonly workflow: string }
-  | { readonly kind: 'schedule'; readonly days: readonly Weekday[]; readonly minute: number }
-
-// The trigger the When sheet asks for, or what is missing for it, in words.
-export function trigger_chosen(
-  choice: WhenChoice,
+// The schedule the When sheet asks for, or what is missing for it, in words.
+export function schedule_chosen(
   days: readonly number[],
   time: string,
-  after: string | null,
-): TriggerChosen | { readonly missing: string } {
-  if (choice === 'manual') return { kind: 'manual' }
-
-  if (choice === 'after') {
-    return after === null
-      ? { missing: 'Choose the workflow it follows.' }
-      : { kind: 'after', workflow: after }
-  }
-
+): ScheduleChosen | { readonly missing: string } {
   const sorted = [...new Set(days)].sort((a, b) => a - b)
   const minute = schedule_minute_read(time)
 
@@ -245,7 +189,7 @@ export function trigger_chosen(
 
   if (minute === null) return { missing: 'Choose a time of day.' }
 
-  return { kind: 'schedule', days: sorted, minute }
+  return { days: sorted, minute }
 }
 
 // A time of day as the time field holds it, on a 24 hour clock: "09:00".

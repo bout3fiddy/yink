@@ -56,7 +56,7 @@ const pans = (page: Page) =>
 test('workflows show on Home when on, and switched off nothing of them is there', async ({
   browser,
 }) => {
-  await board_pad(browser, async ({ ipad, cli, bound, session, origin }) => {
+  await board_pad(browser, async ({ ipad, cli, bound, file, session, origin }) => {
     expect(cli('feature-on', '--name', 'workflows')).toMatchObject({ code: 'feature_on' })
     await ipad.setViewportSize(ipad_landscape)
     await ipad.goto(`${origin}/draw`)
@@ -67,23 +67,15 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await shot(ipad, '0-empty-ipad-wide')
 
     const asked = asker(ipad)
-    const add = async (name: string, trigger: unknown, active = true) => {
+    const add = async (name: string, schedule: unknown) => {
       const recipe = `${name}: do it and report back in one line.`
-      const added = await asked('POST', {
-        action: 'add',
-        name,
-        board: session,
-        recipe,
-        trigger,
-        active,
-      })
+      const added = await asked('POST', { action: 'add', name, board: session, recipe, schedule })
       expect(added.status).toBe(200)
       return added.body.workflow.id as string
     }
-    const links = await add(long_name, { kind: 'schedule', days: [5], minute: 18 * 60 })
-    const release = await add('Release check', { kind: 'manual' })
-    await add('Log workout', { kind: 'after', workflow: release })
-    await add('Old digest', { kind: 'manual' }, false)
+    const links = await add(long_name, { days: [5], minute: 18 * 60 })
+    const release = await add('Release check', null)
+    await add('Log workout', null)
 
     // A run of the first fails, having said two steps on the way.
     const played = await asked('POST', { action: 'play', id: links, key: 'first' })
@@ -102,13 +94,31 @@ test('workflows show on Home when on, and switched off nothing of them is there'
         ?.outcome?.outcome
     await expect.poll(ended, { timeout: navigation_ms }).toBe('failed')
 
-    // The list: active lines with Play, the paused folded, the long name kept to its line.
-    const active = home.getByRole('region', { name: 'Active' })
-    const row = active.getByRole('listitem').filter({ hasText: long_name })
+    // An agent plays another, by its binding: the run is said to be the agent's.
+    const by_agent = command_bound(cli, file)('workflow-play', '--id', release)
+    expect(by_agent).toMatchObject({ code: 'workflow_played' })
+    const [agent_event] = bound('poll').events
+    for (const state of ['received', 'updated']) {
+      const said = ['--state', state, ...(state === 'updated' ? ['--message', 'All green'] : [])]
+      expect(bound('ack', '--event', agent_event.id, ...said).status).toBe('success')
+    }
+    const agent_run = async () =>
+      (await asked('GET')).body.runs.find((run: { workflow: string }) => run.workflow === release)
+    await expect.poll(async () => (await agent_run())?.outcome?.outcome).toBe('done')
+    const agent = (await agent_run()).by
+    expect(agent.kind).toBe('agent')
+
+    // The list: a line each with Play, the long name kept to its line.
+    const list = home.getByRole('region', { name: 'Workflows' })
+    const row = list.getByRole('listitem').filter({ hasText: long_name })
     await expect(row).toContainText('Failed', { timeout: navigation_ms })
-    await expect(active.getByRole('listitem')).toHaveCount(3)
-    await expect(active.getByRole('button', { name: 'Run Release check' })).toBeVisible()
-    await expect(home.getByRole('button', { name: '1 paused' })).toBeVisible()
+    await expect(list.getByRole('listitem')).toHaveCount(3)
+    await expect(list.getByRole('button', { name: 'Run Release check' })).toBeVisible()
+    await expect(row).toContainText('Fridays 6 pm')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Log workout' })).toContainText(
+      'Manual',
+    )
+    await expect(home).not.toContainText('paused')
     await expect(tab).toHaveText('Workflows3')
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
@@ -124,41 +134,49 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     const log = runs.getByRole('group', { name: 'Work log' })
     await expect(log).toContainText('Connection refused on port 4321')
     await expect(log).toContainText('Looked for the preview host')
+    await expect(runs.getByRole('listitem').first()).toContainText('You')
+    await expect(sheet.getByRole('switch')).toHaveCount(0)
+    await expect(sheet).not.toContainText('Chain')
     await shot(ipad, '2-failed-sheet-ipad-wide')
 
-    // When: exactly three choices; the schedule chosen; changed to Manual and saved.
+    // When: Manual is always on; the schedule is switched off and saved, then on again.
     await sheet.getByRole('button', { name: /^When/ }).click()
     const when = ipad.getByRole('group', { name: 'When' })
-    const choices = when.getByRole('radiogroup', { name: 'When' }).getByRole('radio')
-    await expect(choices).toHaveText([/^Manual/, /^On a schedule/, /^After another workflow/])
-    await expect(when.getByRole('radio', { name: /On a schedule/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    const manual = when.getByRole('group', { name: 'Manual' })
+    await expect(manual).toContainText('Play on Home')
+    await expect(manual).toContainText('On, always')
+    const scheduled = when.getByRole('switch', { name: /On a schedule/ })
+    await expect(scheduled).toHaveAttribute('aria-checked', 'true')
     await expect(when.getByRole('button', { name: 'Friday' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    await expect(when.getByRole('radio', { name: /^Manual/ })).toContainText('Play on Home')
+    await expect(when).toContainText('Fridays at 6 pm')
     await expect(when).toContainText(long_name)
     await expect(when.getByRole('button', { name: 'Back' })).toHaveCount(0)
     await expect(when.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
-    await expect(when).not.toContainText('In your own words')
-    await expect(when).not.toContainText('After a merge')
+    await expect(when.getByRole('radio')).toHaveCount(0)
+    for (const gone of ['After another workflow', 'In your own words', 'After a merge']) {
+      await expect(when).not.toContainText(gone)
+    }
     await shot(ipad, '3-when-ipad-wide')
-    await when.getByRole('radio', { name: /After another workflow/ }).click()
-    await expect(when.getByRole('radiogroup', { name: 'Follows' })).toBeVisible()
-    await expect(when.getByRole('radio', { name: /On a schedule/ })).toContainText(
-      'Fridays at 6 pm',
-    )
-    await shot(ipad, '3b-when-after-ipad-wide')
-    await when.getByRole('radio', { name: /^Manual/ }).click()
+    const schedule = async () =>
+      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === links)
+        ?.schedule
+    await scheduled.click()
+    await expect(scheduled).toHaveAttribute('aria-checked', 'false')
+    await expect(when.getByRole('group', { name: 'Days' })).toHaveCount(0)
+    await shot(ipad, '3b-when-off-ipad-wide')
     await when.getByRole('button', { name: 'Done' }).click()
-    const trigger = async () =>
-      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === links)?.trigger
-        .kind
-    await expect.poll(trigger).toBe('manual')
+    await expect.poll(schedule).toBeNull()
     await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Manual')
+    await sheet.getByRole('button', { name: /^When/ }).click()
+    await expect(scheduled).toHaveAttribute('aria-checked', 'false')
+    await scheduled.click()
+    await expect(when).toContainText('Weekdays at 9 am')
+    await when.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(schedule).toMatchObject({ days: [1, 2, 3, 4, 5], minute: 9 * 60 })
+    await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Weekdays 9 am')
 
     // Edit opens a new conversation in the sheet: one plain line for the agent in its composer,
     // and nothing of the board's earlier talk, the workflow's run among it.
@@ -185,8 +203,12 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
     await shot(ipad, '6-list-phone')
-    await active.getByRole('button', { name: /^Release check/ }).click()
-    await expect(ipad.getByRole('group', { name: 'Release check' })).toBeVisible()
+    // The run the agent started says so, by the agent's name.
+    await list.getByRole('button', { name: /^Release check/ }).click()
+    const release_sheet = ipad.getByRole('group', { name: 'Release check' })
+    await expect(release_sheet.getByRole('region', { name: 'Recent runs' })).toContainText(
+      agent.name,
+    )
     await shot(ipad, '7-sheet-phone')
     await ipad.getByRole('button', { name: 'Close' }).click()
 
@@ -199,16 +221,16 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await shot(ipad, '7c-investigate-phone')
     await ipad.getByRole('button', { name: 'Close' }).click()
 
-    // The run waits on Home to be checked, named by its workflow, and its sheet says the
+    // The latest run waits on Home to be checked, named by its workflow, and its sheet says the
     // workflow asked, not the person.
     await home.getByRole('tab', { name: 'Overview' }).click()
     const now = home.getByRole('region', { name: 'Now' })
-    await expect(now).toContainText(long_name, { timeout: navigation_ms })
+    await expect(now).toContainText('Release check', { timeout: navigation_ms })
     await expect(now).not.toContainText('Run the workflow')
-    await now.getByText(long_name).click()
+    await now.getByText('Release check').click()
     const asked_sheet = ipad.locator('.ask-sheet:has([data-place="workflow-mark"])')
     await expect(asked_sheet.locator('[data-place="workflow-mark"]')).toContainText(
-      `Workflow ${long_name}`,
+      'Workflow Release check',
     )
     await expect(asked_sheet).not.toContainText('Why did')
     await shot(ipad, '7b-ask-phone')
@@ -219,7 +241,7 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveCount(0)
     await expect(ipad.locator('[data-place^="workflow"]')).toHaveCount(0)
-    await expect(home).not.toContainText(long_name)
+    await expect(home).not.toContainText('Release check')
     await expect(home).not.toContainText('Run the workflow')
     expect((await asked('GET')).status).toBe(404)
     expect(cli('feature-list').features).toContainEqual(
@@ -245,3 +267,9 @@ async function name_within(page: Page, row: ReturnType<Page['locator']>) {
     })
   await expect.poll(fits).toBe(true)
 }
+
+// A workflow command as a bound agent gives it, through its binding.
+const command_bound =
+  (cli: (...args: string[]) => any, file: string) =>
+  (action: string, ...args: string[]) =>
+    cli(action, '--binding', file, ...args)
