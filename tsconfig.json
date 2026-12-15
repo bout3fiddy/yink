@@ -23,7 +23,12 @@
     "tests/browser_queue.test.ts",
     "tests/canvas_video.e2e.ts",
     "tests/direct.e2e.ts",
+    "tests/living_sketch.e2e.ts",
+    "tests/pages.e2e.ts",
     "tests/paired_open.e2e.ts",
-    "tests/real_setup.e2e.ts"
+    "tests/phone.e2e.ts",
+    "tests/real_setup.e2e.ts",
+    "tests/render.e2e.ts",
+    "tests/talk.e2e.ts"
   ]
 }

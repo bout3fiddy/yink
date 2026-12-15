@@ -691,11 +691,11 @@ async function pinch_game(phone: Page, id: TLShapeId) {
     for (const x of [190, 145]) {
       const centre = { x, y: 330 }
       const paper = await editor.evaluate((e, { id, centre }) => {
-        const mark = e.getShapePageBounds(id)!.center
+        const mark = e.getShapePageBounds(id as TLShapeId)!.center
         e.setCamera({ x: 95 - mark.x, y: 165 - mark.y, z: 2 }, { force: true })
         const { x, y } = e.screenToPage(centre)
         return { x, y }
-      }, { id, centre })
+      }, { id: String(id), centre })
       await camera_rested(phone)
       const points = (d: number) => [{ x: x - d, y: 330, id: 1 }, { x: x + d, y: 330, id: 2 }]
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(75) })

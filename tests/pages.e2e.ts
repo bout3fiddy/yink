@@ -134,7 +134,7 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     await expect(await pill(other)).toHaveAccessibleName('Pages, page 2 of 3')
     const back = (await canvas_editor(other)).evaluate(
       (editor, id) => editor.getPageShapeIds(id as never).size,
-      third,
+      String(third),
     )
     expect(await back).toBe(1)
     await phone.close()

@@ -110,7 +110,10 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
     const named = bound('render', '--shapes', [wrapped, line, rectangle].join(','), '--out', out)
     expect(named.code, named.message).toBe('render_saved')
     const shapes = new Map((named.shapes as Shape[]).map((shape) => [shape.id, shape]))
-    const [text, one, rect] = [wrapped!, line!, rectangle!].map((id) => shapes.get(id)!)
+    const text = shapes.get(wrapped!)
+    const one = shapes.get(line!)
+    const rect = shapes.get(rectangle!)
+    if (!text || !one || !rect) throw new Error('Missing a requested shape in the render')
 
     // Sharp for a box this small, and the picture is the box at that scale.
     expect(named.scale).toBe(2)

@@ -128,7 +128,7 @@ async function message_field(page: Page) {
   const input = field(page)
   const plate = await box(page.locator('.chat__plate'))
   const voice = page.locator('.chat__plate .chat__voice')
-  expect(await input.evaluate((one) => [one.localName, one.contentEditable])).toEqual([
+  expect(await input.evaluate((one: HTMLElement) => [one.localName, one.contentEditable])).toEqual([
     'div',
     'plaintext-only',
   ])
@@ -1109,7 +1109,7 @@ async function list_reads_across(page: Page, size: string) {
     expect(Math.abs(line.height - 48), size).toBeLessThan(1)
     expect(sheet.x + sheet.width - (time.x + time.width), size).toBeLessThanOrEqual(24)
     const disc = row.locator('.chat__disc')
-    const sized = await disc.evaluate((one) => [one.offsetWidth, one.offsetHeight])
+    const sized = await disc.evaluate((one: HTMLElement) => [one.offsetWidth, one.offsetHeight])
     expect(sized, size).toEqual([36, 36])
   }
 }

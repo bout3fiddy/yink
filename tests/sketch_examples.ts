@@ -90,7 +90,8 @@ export function bells() {
     const pitch = hz + ' Hz'
     ;(roles[pitch] ??= []).push(key)
   })
-  return { adds, roles, action: 'Listen', controls: Object.keys(roles), writable: [], source: music }
+  const writable: string[] = []
+  return { adds, roles, action: 'Listen', controls: Object.keys(roles), writable, source: music }
 }
 
 const supper = `
