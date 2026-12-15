@@ -398,17 +398,14 @@ export async function shot_checked(page: Page, file: string) {
 // as long as an agent works never rests, so it is not waited on. What a finger holds is left
 // out of the check: it lies over the rest on purpose.
 async function settled(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .getAnimations()
-          .some(
-            (animation) =>
-              animation.playState === "running" &&
-              animation.effect?.getTiming().iterations !== Infinity,
-          ),
+  await page.waitForFunction(
+    () =>
+      !document.getAnimations().some(
+        (animation) =>
+          animation.playState === "running" &&
+          animation.effect?.getTiming().iterations !== Infinity,
       ),
-    )
-    .toBe(false);
+    undefined,
+    { timeout: 15_000 },
+  );
 }

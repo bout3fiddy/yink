@@ -16,5 +16,8 @@ export async function strip_open(page: Page) {
 
   // It comes out sideways: what is measured next is measured where it comes to rest.
   const row = page.locator('.headline')
-  await expect.poll(() => row.evaluate((one) => one.getAnimations().length)).toBe(0)
+  await expect.poll(() => row.evaluate(async (one) => {
+    await Promise.allSettled(one.getAnimations().map((motion) => motion.finished))
+    return one.isConnected && one.getAnimations().length === 0
+  })).toBe(true)
 }

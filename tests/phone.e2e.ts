@@ -24,6 +24,7 @@ import {
   command,
   field,
   ipad_portrait,
+  panel_arrived,
   phases,
   rail_new,
   rail_rest,
@@ -213,13 +214,7 @@ function buttons_shown(list: Locator) {
 
 // The drawer's top, once it has come to rest.
 async function rested_top(page: Page) {
-  await expect
-    .poll(() =>
-      drawer(page).evaluate((element) =>
-        element.getAnimations().every((animation) => animation.playState === 'finished'),
-      ),
-    )
-    .toBe(true)
+  await panel_arrived(drawer(page))
   return (await box(drawer(page))).y
 }
 

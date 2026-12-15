@@ -344,11 +344,15 @@ export async function chat_open(page: Page) {
 export async function panel_arrived(panel: Locator) {
   await expect
     .poll(() =>
-      panel.evaluate((element) =>
-        element.getAnimations().some((animation) => animation.playState !== 'finished'),
-      ),
+      panel.evaluate(async (element) => {
+        // A cancelled slide can be replaced while we wait. Check the current
+        // panel again before allowing a tap or moving focus.
+        await Promise.allSettled(element.getAnimations().map((motion) => motion.finished))
+        return element.isConnected &&
+          element.getAnimations().every((motion) => motion.playState === 'finished')
+      }),
     )
-    .toBe(false)
+    .toBe(true)
 }
 
 // Closes the chat if it is open: the canvas has the whole screen again.
