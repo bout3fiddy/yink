@@ -816,29 +816,40 @@ compares every page's shape IDs. No measurements run in normal tabs.
 
 ## Rust peer
 
-This is a local benchmark. The installed board continues to run werift.
-The fixture is an unpublished executable that adapts the upstream
-[webrtc-rs crate](https://docs.rs/crate/webrtc/0.21.4) to the same host as
-werift. Both use the browser's own WebRTC. No vendored stack or local patches.
-Use a Mac with Cargo, rustfmt and Clippy. From the worktree root run
+The host runs the pinned upstream [webrtc-rs crate](https://docs.rs/crate/webrtc/0.21.4)
+with one child per admitted meeting. Rust cuts and rejoins the two channels' messages.
+The page still uses browser WebRTC. Pairing, revocation, request admission, sync and
+tldraw stay in TypeScript. The same browser works with a werift host.
+
+Apple Silicon Macs and Linux x64 installs include both programs under `lib/native`.
+Other machines and unbuilt checkouts keep werift and the TypeScript picture scaler.
+If the peer fails to bind during startup, the board keeps handshake carriage.
+Build locally with `bun run build:native`. Keep the tools in the install directory
+writable only by the owner. Never point a board at an executable from a request.
+
+Use a Mac with Cargo, rustfmt and Clippy. For the on-demand cross-language suite also
+set `TLA_JAR` and `JAVA` as in [formal](../formal/README.md).
 
 ```sh
-bun run latency rtc --repeat-each=4
+bun run native:check
+BOARD_RTC=all bun run latency rtc --repeat-each=6
 bun run latency report
-BOARD_RTC=rust bun run latency away
-bun test tests/fixtures/rtc_trial.test.ts tests/latency.test.ts
-(cd native/rtc && cargo fmt --check && \
-  cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+BOARD_RTC=rust-host bun run latency away --repeat-each=3
+ROUNDS=9 bun native/png/bench.ts ts,rust
+ROUNDS=9 bun native/png/bench.ts rust,ts
 ```
 
-The latency command builds the release-mode helper only when needed. Use
-`BOARD_RTC=werift` or `BOARD_RTC=rust` to select one transport. A normal rtc
-run alternates their order across repeats. Keep a copy of
-`test-results/latency.json` before starting another run. The report hashes
-the release executable and refuses to pool timings from different Rust binaries.
-Use a separate report command per build. Linux checks the
-locked Rust crate in parallel with the other jobs. The manual
-[model check](../formal/README.md) compares every Rtc edge with the reducer.
+The latency command builds the release-mode peer when needed. The default rtc
+run alternates werift with Rust. Use `BOARD_RTC=all` for all six orders with
+`--repeat-each=6`. Select `werift`, `rust-parts` (Rust peer and TS framing) or
+`rust` (both in Rust) for a single loopback case. Use `rust-host` to bind local
+interfaces with the production network policy and no external STUN service.
+Save `test-results/latency.json` before the next run. Reports reject mixed
+application or executable hashes, interrupted runs and profiling samples.
+The reporter counts child CPU and separates codec modes. Probes run only in
+the temporary fixtures. Linux runs `sh native/check.sh` in the existing parallel
+Rust job. Model replay, mutations, generated cases, real process exchanges and
+browser comparisons stay on demand.
 
 Each batch transfers five deterministic 4,196,676-byte PNGs over the real
 paired connection on unpaced loopback. It checks each SHA-256, five visible

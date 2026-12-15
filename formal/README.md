@@ -122,10 +122,16 @@ environmental assumptions.
 
 The local Rust peer check also uses rustc (edition 2021). Rtc models one peer with two
 independent data channels. `rtc.ts` replays every labeled TLC edge, including invalid events
-and input after shutdown, against the same reducer used by the benchmark. The graph covers
+and input after shutdown, against the same reducer used by the host. The graph covers
 admission and effects. The pipe tests cover actual bytes and the browser trial measures ICE,
 transport and application latency together. Join separately models the conditions for reusing
 a paired opening. Neither model proves network liveness.
+
+PeerSlots models a two-slot device. A failed startup cannot admit a meeting.
+Revocation stops replies immediately. Closing takes away access but holds the slot
+until exit. The tests in direct.test.ts cover the larger per-device and total limits,
+including replacement while a previous child is still closing.
+Run these four models and their negative checks with `NATIVE_ONLY=1 sh formal/verify.sh`.
 
 Frames follows admitted browser parts through each Rust lane. `frames.ts` replays every edge
 against the joiner, checking both held lengths, the early Live count and each output. Four
