@@ -39,6 +39,18 @@ export const features = {
     commands: [],
     places: [],
   },
+  // An agent's thinking level is changed in the chat while it works, from the next message.
+  thinking_change: {
+    on: false,
+    asked: '2026-12-15',
+    decide_by: '2027-01-15',
+    needs: 'thinking',
+    // Its two routes are the whiteboard's (agent/thinking, thinking): each answers as one that
+    // is not there while this is off (http_agents.ts), and the chat says nothing of it.
+    routes: [],
+    commands: [],
+    places: ['thinking-dial'],
+  },
   sketches: {
     on: true,
     asked: '2026-12-13',

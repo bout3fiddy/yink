@@ -3,6 +3,7 @@ import { person_name_clean } from './multiplayer'
 import { member_label_valid } from './board_member'
 import { selection_bytes_max, selection_delivery_valid } from './chat_selection'
 import { assert } from './assert'
+import { thinking_wanted_valid, type ThinkingWanted } from './agent_models'
 import { document_hash_pattern } from './constants'
 import {
   delivery_text,
@@ -29,7 +30,13 @@ assert(
 export const stream_detached = 4403
 export const stream_busy = 4409
 
-export function request_frame(session: string, owner: string, event: BoardEvent): string {
+// `thinking` is the level the person chose for the agent, when it is not the one it works at.
+export function request_frame(
+  session: string,
+  owner: string,
+  event: BoardEvent,
+  thinking?: ThinkingWanted,
+): string {
   const { id, kind, created_at_ms, state, request_id, include_sketch } = event
   assert(kind === 'sketch_notify', 'retired kinds never wake a listener')
   assert(!event.unpolled, 'persist exposure before writing to the socket')
@@ -66,7 +73,9 @@ export function request_frame(session: string, owner: string, event: BoardEvent)
     // the project names that board, so it can be asked back there.
     asked_by: event.asked?.by.label,
     asked_from: event.asked?.board,
+    thinking,
   })
+  assert(thinking === undefined || thinking_wanted_valid(thinking), 'a level chosen is whole')
   assert(Buffer.byteLength(frame) <= stream_frame_bytes_max, 'one journal request fits a frame')
   return frame
 }
@@ -171,6 +180,8 @@ export function request_line(frame: unknown, binding: Binding): string | null {
     asked_by,
     asked_from,
     guest_name,
+    // A level the listener cannot read is let be: the request is still the agent's to take.
+    thinking: thinking_wanted_valid(value.thinking) ? value.thinking : undefined,
   })}\n`
 }
 

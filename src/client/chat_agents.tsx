@@ -408,6 +408,9 @@ const thinking_levels = {
   persistent: ['Persistent', 'Keep working on long tasks'],
 } satisfies Record<Effort | 'default', [string, string]>
 
+// A level as the chat names it.
+export const level_name = (level: Effort): string => thinking_levels[level][0]
+
 function level_choice(id: Effort | 'default') {
   const [name, about] = thinking_levels[id]
   return { id, name, about }

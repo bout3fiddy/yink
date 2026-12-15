@@ -180,6 +180,7 @@
 
 /* Who is here, and at the row's end the crew's buttons. */
 .chat__head-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;

@@ -305,6 +305,14 @@ show the family name once, such as Neon. Each level selects a specific variant, 
 Auto and use the first available level if Medium is missing. The send arrow starts the
 agent with both choices.
 
+### Thinking dial (`thinking_dial.tsx`)
+
+Beside the open chat's agent, a quiet window with a needle mark says its level. Hold and
+slide, or tap, to open a dial over the head row: levels as stations on a ruled scale, the
+chosen one green with its needle. Max and Ultra stand together under More reasoning.
+Persistent is an icon switch beside the window, moss when pressed. A level chosen takes
+effect from the next message; until then the needle is pale and the note says so.
+
 ### Table in an answer (`chat_message.tsx`)
 
 A Markdown table an agent writes. No box, fill, stripe or ornament: column names in lead over

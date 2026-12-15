@@ -14,6 +14,7 @@ import {
 } from './board_member'
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
+import type { ThinkingShown } from './agent_models'
 import { takes_named } from './take'
 import { board_name_length_max, document_hash_pattern } from './constants'
 import {
@@ -170,6 +171,9 @@ export type ChatResponse = AgentPresence & {
   // The agents of the crew as the board knows them, in its order: each with its id, and the chat
   // it carries on, by the id of the agent that began it, when it carries on one.
   readonly members?: readonly BoardMember[]
+
+  // How hard each working agent thinks, by its id, where its level can be changed.
+  readonly thinking?: Readonly<Record<string, ThinkingShown>>
 }
 
 // A short key for the names of the agents listening, which a reader sends back with a question

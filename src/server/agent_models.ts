@@ -39,6 +39,14 @@ type Listing = Thinker & { readonly apart: boolean; readonly gemini?: Gemini }
 // What a program lists, in its order, and the model it uses unless told otherwise.
 export type Listed = { readonly models: readonly Listing[]; readonly usual: string }
 
+// The levels a model at work offers: `model` is the picker's id for it, which Start and a change
+// of level are checked against.
+export type Levels = {
+  readonly model: string
+  readonly efforts: readonly Effort[]
+  readonly level?: Effort
+}
+
 export const ask_ms = 20_000
 export const fresh_ms = 60 * 60_000
 export const retry_ms = 60_000
@@ -358,6 +366,28 @@ export class ModelBook {
       one.gemini?.family === family && one.gemini?.level === effort,
     )
     return variant ? { model: variant.id, effort: undefined } : null
+  }
+
+  // The levels offered for the model an agent works with, as the picker names that model, and
+  // the level a Gemini variant is; null when the offer has no levels for it.
+  levels(agent: AgentConfig, model: string | undefined): Levels | null {
+    assert(model === undefined || model_pattern.test(model), 'a model at work is named')
+    if (!this.thinking()) return null
+    const listed = this.asked(agent).listed
+    if (listed === null) return null
+    const id = model ?? agent.model ?? listed.usual
+    const family = listed.models.find((one) => one.id === id)?.gemini
+    const offer = thinkers_offered(listed, agent.model, true)
+    const same = (one: Thinker) =>
+      one.id === id ||
+      (family !== undefined &&
+        listed.models.find((listing) => listing.id === one.id)?.gemini?.family === family.family)
+    const entry = offer.models.find(same)
+    if (entry?.efforts === undefined) return null
+    assert(entry.efforts.length > 0, 'a model with levels offers one')
+    assert(entry.efforts.every(effort_valid), 'a model offers only levels')
+    assert(family === undefined || effort_valid(family.level), 'a variant names a level')
+    return { model: entry.id, efforts: entry.efforts, ...(family && { level: family.level }) }
   }
 
   // The agent's entry, its program asked again when what is kept is out of date.

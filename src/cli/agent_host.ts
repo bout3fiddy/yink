@@ -82,6 +82,7 @@ import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
+import type { ThinkingWanted } from '../shared/agent_models'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   HostCore,
@@ -493,6 +494,9 @@ class AgentHost {
   private drawer_used_ms = 0
   private resume_id: string | null = null
   private hibernated = false
+
+  // A level the person chose that waits for the turn at work to end before it is taken up.
+  private rest_wanted = false
   private idle_checking = false
   private idle_timer: ReturnType<typeof setInterval> | null = null
 
@@ -654,6 +658,8 @@ class AgentHost {
     this.act(this.core.claude(message))
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
+
+    if (this.rest_wanted) this.engine_rest()
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
@@ -970,6 +976,7 @@ class AgentHost {
 
   // The listener runs in this process, so an agent costs one runtime, not two.
   private listen() {
+    void this.thinking_report()
     const born_ms = Date.now()
     const listener = listen_hosted(
       this.binding_file,
@@ -1013,6 +1020,8 @@ class AgentHost {
     this.note?.stop()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
+
+    this.thinking_take(request.thinking)
 
     if (this.hydrating.has(request.id)) return
 
@@ -1153,6 +1162,55 @@ class AgentHost {
     const body = JSON.stringify({ key: uuid_v7(), message })
     const answer = await api_request(port, route, body, binding_headers(binding))
     return answer.kind === 'answer' ? answer.status : null
+  }
+
+  // The model and level the person chose, from this request on. The program takes a level only
+  // as it starts, so it is ended between turns and resumed in the same session at the new one.
+  private thinking_take(wanted: ThinkingWanted | undefined) {
+    const { agent } = this.place
+
+    if (wanted === undefined) return
+
+    if (wanted.model === agent.model && wanted.effort === agent.effort) {
+      return void this.thinking_report()
+    }
+
+    this.place.agent = { ...agent, model: wanted.model, effort: wanted.effort }
+    this.place.model = wanted.model
+    this.log(`thinking at ${wanted.effort ?? wanted.model} from now on`)
+    this.engine_rest()
+  }
+
+  // The program ends quietly, to start again on the session it was in when next it is written
+  // to. One at work finishes its turn first, and one asleep wakes at the new level anyway.
+  private engine_rest() {
+    const engine = this.claude
+    const id = engine?.resume_id() ?? this.resume_id
+    this.rest_wanted = engine !== null && (this.core.busy() || id === null)
+
+    if (engine === null) return void this.thinking_report()
+
+    if (this.rest_wanted) return
+
+    assert(id !== null && !this.core.busy(), 'only a program between turns is rested')
+    this.resume_id = id
+    this.claude = null
+    this.hibernated = true
+    kill_group(engine.process.pid)
+    this.log(`resting ${this.place.agent.name} (${id}) to take up its new level`)
+    void this.thinking_report()
+  }
+
+  // The board is told how the agent thinks, so the chat shows it and offers the others.
+  private async thinking_report() {
+    const { name, model, effort } = this.place.agent
+    const body = {
+      agent: name,
+      ...(model !== undefined && { model }),
+      ...(effort !== undefined && { effort }),
+    }
+    const status = await this.host_post('thinking', body)
+    if (status !== null && status !== 200 && status !== 404) this.log(`thinking unsaid: ${status}`)
   }
 
   // The status of one of the host's own requests to the board, or null when it is unreachable.

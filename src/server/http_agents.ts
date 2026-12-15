@@ -12,7 +12,15 @@ import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
 import { agents_config_path, agents_max, agents_read, type AgentConfig } from './agents_config'
 import { ModelBook, type Listed } from './agent_models'
-import { effort_valid, model_pattern, type Effort, type Thinkers } from '../shared/agent_models'
+import {
+  effort_valid,
+  model_pattern,
+  thinking_shown_valid,
+  type Effort,
+  type Thinkers,
+  type ThinkingShown,
+  type ThinkingWanted,
+} from '../shared/agent_models'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -37,6 +45,7 @@ export type Launch = (
 // start. A board under test asks no program and keeps nothing.
 export type Models = {
   thinking?: () => boolean
+  thinking_change?: () => boolean
   ask: (agent: AgentConfig) => Promise<Listed | null>
   save: (agent: string, model: string) => boolean
   settings: (agent: AgentConfig) => string
@@ -57,7 +66,15 @@ type AgentsState = {
   starting: Map<string, Starting>
   models: ModelBook
   save: Models['save']
+  changing: () => boolean
+
+  // How each working agent thinks, as its host says, by board and member id; and the level the
+  // person chose for it that it takes up with their next message.
+  at_work: Map<string, Map<string, AtWork>>
 }
+
+type AtWork = { agent: string; model?: string; effort?: Effort; wanted?: Wanted }
+type Wanted = { effort: Effort; pick: ThinkingWanted }
 
 let state: AgentsState | null = null
 
@@ -70,7 +87,11 @@ export function agents_serve(
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
-  state = { devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save }
+  const changing = models.thinking_change ?? (() => false)
+  state = {
+    devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save,
+    changing, at_work: new Map(),
+  }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
 
@@ -467,4 +488,146 @@ function agents_configured(): readonly AgentConfig[] {
   configured = { mtime_ms, agents: Array.isArray(read) ? read : [] }
   assert(configured.agents.length <= agents_max, 'the agents set up are few')
   return configured.agents
+}
+
+// A working agent's host says how it thinks: when it joins or takes over, when it listens again
+// after the board restarts, and when it has taken up a level the person chose.
+export async function thinking_report_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  member: string,
+) {
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  if (state === null || !state.changing()) return json_error(404, 'unavailable', 'Not here.')
+
+  const { agent: name, model, effort } = (body.value ?? {}) as Record<string, unknown>
+  assert(state.agents().length <= agents_max, 'the agents set up are few')
+  const agent = state.agents().find((known) => known.name === name)
+  const named = model === undefined || (typeof model === 'string' && model_pattern.test(model))
+
+  if (agent === undefined || !named || (effort !== undefined && !effort_valid(effort))) {
+    return json_error(400, 'invalid', 'Say the agent, its model and its level.')
+  }
+
+  assert(registry.members(session).some((one) => one.id === member), 'a member reports')
+  const board = state.at_work.get(session) ?? new Map<string, AtWork>()
+  const was = board.get(member)
+  // A level chosen is let go once the agent works at it.
+  const kept = was?.wanted?.effort === effort_at(agent, model, effort) ? undefined : was?.wanted
+  board.set(member, {
+    agent: agent.name,
+    ...(model !== undefined && { model: model as string }),
+    ...(effort !== undefined && { effort: effort as Effort }),
+    ...(kept && { wanted: kept }),
+  })
+  at_work_tidy(board, registry, session)
+  state.at_work.set(session, board)
+  assert(board.get(member)?.agent === agent.name, 'the report is kept')
+  return json_no_store({ status: 'success', code: 'reported' })
+}
+
+// The level an agent works at: as it was started, else as its Gemini variant names it.
+function effort_at(agent: AgentConfig, model: unknown, effort: unknown): Effort | undefined {
+  assert(state !== null, 'agents are served')
+  if (effort_valid(effort)) return effort
+  const level = state.models.levels(agent, typeof model === 'string' ? model : undefined)?.level
+  assert(level === undefined || effort_valid(level), 'a variant names a level')
+  return level
+}
+
+// Only the board's members are kept: one that left is forgotten.
+function at_work_tidy(board: Map<string, AtWork>, registry: BoardRegistry, session: string) {
+  const ids = new Set(registry.members(session).map((member) => member.id))
+  for (const id of board.keys()) if (!ids.has(id)) board.delete(id)
+  assert(board.size <= ids.size, 'no more agents at work than members')
+}
+
+// The person chooses the level a working agent thinks at, from their next message on.
+export async function thinking_want_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  local: boolean,
+) {
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  if (state === null || !state.changing()) return json_error(404, 'unavailable', 'Not here.')
+
+  if (!agents_power(request, local)) return unpaired()
+
+  const { member, effort } = (body.value ?? {}) as Record<string, unknown>
+  const known = registry.members(session).some((one) => one.id === member)
+  const work = known ? state.at_work.get(session)?.get(member as string) : undefined
+  const agent = state.agents().find((known) => known.name === work?.agent)
+
+  if (work === undefined || agent === undefined || !effort_valid(effort)) {
+    return json_error(404, 'unknown_agent', 'That agent is not at work here.')
+  }
+
+  const levels = state.models.levels(agent, work.model)
+  assert(levels === null || levels.efforts.every(effort_valid), 'a model offers only levels')
+  const pick = levels?.efforts.includes(effort)
+    ? state.models.resolve_effort(agent, levels.model, effort)
+    : null
+
+  if (!levels || !pick) {
+    return json_error(400, 'unknown_effort', 'Choose a thinking level this model offers.')
+  }
+
+  assert(model_pattern.test(pick.model), 'the level is changed with its model')
+  const now = effort_at(agent, work.model, work.effort)
+  const same = now === effort && pick.model === (work.model ?? levels.model)
+  work.wanted = same ? undefined : { effort, pick: pick_wanted(pick) }
+  assert(work.wanted === undefined || levels.efforts.includes(work.wanted.effort), 'offered')
+  return json_no_store({ status: 'success', code: 'chosen', effort })
+}
+
+function pick_wanted(pick: { model: string; effort: Effort | undefined }): ThinkingWanted {
+  assert(model_pattern.test(pick.model), 'a level travels with its model')
+  assert(pick.effort === undefined || effort_valid(pick.effort), 'a level is a level')
+  return { model: pick.model, ...(pick.effort !== undefined && { effort: pick.effort }) }
+}
+
+// How each working agent of the board thinks, for the chat, where its level can be changed.
+export function thinking_shown(
+  registry: BoardRegistry,
+  session: string,
+): Record<string, ThinkingShown> | undefined {
+  if (state === null || !state.changing()) return undefined
+
+  const board = state.at_work.get(session)
+  if (board === undefined) return undefined
+
+  at_work_tidy(board, registry, session)
+  const shown: Record<string, ThinkingShown> = {}
+
+  for (const [member, work] of board) {
+    const agent = state.agents().find((known) => known.name === work.agent)
+    const levels = agent && state.models.levels(agent, work.model)
+    if (!agent || !levels) continue
+
+    const at = effort_at(agent, work.model, work.effort)
+    shown[member] = {
+      efforts: levels.efforts,
+      ...(at !== undefined && levels.efforts.includes(at) && { effort: at }),
+      ...(work.wanted && { wanted: work.wanted.effort }),
+    }
+    assert(thinking_shown_valid(shown[member]), 'the page is told a level it can read')
+  }
+
+  return Object.keys(shown).length > 0 ? shown : undefined
+}
+
+// What the agent taking a request is to work with, when the person chose another level.
+export function thinking_wanted(session: string, member: string): ThinkingWanted | undefined {
+  if (state === null || !state.changing()) return undefined
+  const pick = state.at_work.get(session)?.get(member)?.wanted?.pick
+  assert(pick === undefined || model_pattern.test(pick.model), 'a level travels with its model')
+  return pick
 }

@@ -665,6 +665,10 @@ export const agent_start = (
     ...(effort !== undefined && { effort }),
   })
 
+// The level a working agent thinks at from the person's next message, by the agent's id.
+export const agent_think = (session: string, member: string, effort: Effort) =>
+  agents_post(session, 'agent/thinking', { member, effort })
+
 // The models each agent set up on the Mac may work with, as its own program lists them, or
 // null when the board does not say. The board may take some seconds to ask the programs.
 export async function agent_models(session: string): Promise<Record<string, Thinkers> | null> {

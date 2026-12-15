@@ -1,0 +1,134 @@
+/* How hard the agent in the open chat thinks (thinking_dial.tsx): a window beside its name, and
+   held or tapped, a dial over the whole row, its levels laid out like stations under a needle. */
+
+.thinking {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.thinking__window {
+  gap: 6px;
+  touch-action: none;
+}
+
+.thinking__icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.thinking__window .thinking__icon {
+  color: var(--lead);
+}
+
+.thinking__needle {
+  stroke: var(--green);
+}
+
+/* Chosen, and taken up from the next message: the needle waits pale until the agent has it. */
+.thinking__window[data-pending] .thinking__needle {
+  stroke: var(--sprout-pale);
+}
+
+.thinking__persist[aria-pressed='true'] {
+  background: var(--moss);
+  color: var(--green);
+}
+
+.thinking__dial {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: 0;
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px 10px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift);
+}
+
+.thinking__ticks {
+  height: 12px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--rule) 0 1px,
+    transparent 1px 12px
+  );
+}
+
+.thinking__stations {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.thinking__run {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.thinking__run-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.thinking__station {
+  position: relative;
+  justify-content: center;
+}
+
+.thinking__station[aria-checked='true'] {
+  color: var(--green);
+}
+
+/* The needle stands over the level chosen. */
+.thinking__station::before {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  width: 2px;
+  height: 14px;
+  border-radius: var(--corner-hair);
+  background: var(--green);
+  content: '';
+  opacity: 0;
+  transform: translateX(-50%);
+}
+
+.thinking__station[aria-checked='true']::before {
+  opacity: 1;
+}
+
+.thinking__more {
+  padding-top: 2px;
+  border-top: var(--stroke-hair) solid var(--rule);
+  color: var(--lead);
+  font: var(--text-small);
+  text-align: center;
+}
+
+.thinking__note {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+/* The open chat's pill and, beside it, how hard its agent thinks. */
+.chat__switch-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}

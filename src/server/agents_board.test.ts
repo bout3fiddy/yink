@@ -29,7 +29,14 @@ import {
 import { claude_listed } from './agent_models'
 import { BoardRegistry } from './board_registry'
 import { Devices, code_pairs_max, device_code_ms } from './devices'
-import { agents_serve, device_code_route, device_pair_route, type Models } from './http_agents'
+import {
+  agents_serve,
+  device_code_route,
+  device_pair_route,
+  thinking_report_route,
+  thinking_wanted,
+  type Models,
+} from './http_agents'
 import { whiteboard_route } from './http_whiteboard'
 
 const key = '2'.repeat(64)
@@ -551,4 +558,45 @@ test("a drawer is the agent's command on a small model, with the tools drawing t
   const draw_args = agy_drawer_argv(agy)
   expect(draw_args[draw_args.indexOf('--model') + 1]).toBe('gemini-draw')
   expect(draw_args).toContain('--dangerously-skip-permissions')
+})
+
+// The level a working agent thinks at is changed from the chat, for its next message: only to a
+// level its model offers, only from a device with the power, and let go once the agent takes it.
+test('a level chosen for an agent at work waits for it, and is let go once taken', async () => {
+  let on = false
+  const listed = claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }])
+  const { registry, session, route, chat } = await board({
+    ask: async () => listed,
+    save: () => true,
+    settings: () => '',
+    thinking: () => true,
+    thinking_change: () => on,
+  })
+  const fern = member_joined(registry, session, 'Fern')
+  const report = (body: object) =>
+    thinking_report_route(post('thinking', session, body), registry, session, fern.id)
+  const want = (effort: unknown, local = true) =>
+    route(post('agent/thinking', session, { member: fern.id, effort }), local)
+
+  expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(404)
+  expect((await want('high')).status).toBe(404)
+  on = true
+  // The models are asked of the program once, and kept.
+  await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
+  expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(200)
+  expect((await report({ agent: 'Nobody' })).status).toBe(400)
+  expect((await chat()).thinking[fern.id]).toEqual({ efforts: ['low', 'high'], effort: 'low' })
+  expect(thinking_wanted(session, fern.id)).toBeUndefined()
+
+  expect((await want('high', false)).status).toBe(403)
+  expect((await want('ultra')).status).toBe(400)
+  expect((await want('high')).status).toBe(200)
+  expect((await chat()).thinking[fern.id]).toMatchObject({ effort: 'low', wanted: 'high' })
+  expect(thinking_wanted(session, fern.id)).toEqual({ model: 'opus', effort: 'high' })
+
+  // The agent takes it on its next message, and says so: nothing waits any longer.
+  expect((await report({ agent: 'Claude', model: 'opus', effort: 'high' })).status).toBe(200)
+  expect((await chat()).thinking[fern.id]).toEqual({ efforts: ['low', 'high'], effort: 'high' })
+  expect(thinking_wanted(session, fern.id)).toBeUndefined()
+  registry.close()
 })

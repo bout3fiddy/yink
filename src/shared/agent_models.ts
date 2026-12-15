@@ -97,3 +97,47 @@ function thinker_valid(value: unknown): value is Thinker {
     about.length <= thinker_about_max
   )
 }
+
+// A working agent's thinking as the chat shows it: the levels its model offers, the level it
+// thinks at (none when it was left to its program), and the one the person chose that it takes
+// up with their next message.
+export type ThinkingShown = {
+  readonly efforts: readonly Effort[]
+  readonly effort?: Effort
+  readonly wanted?: Effort
+}
+
+// What a request tells the agent that takes it, when the person chose another level: the model
+// to work with (a level of Gemini's is a model of its own) and the level, or none.
+export type ThinkingWanted = { readonly model: string; readonly effort?: Effort }
+
+export function thinking_shown_valid(value: unknown): value is ThinkingShown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+
+  const { efforts: levels, effort, wanted } = value as Record<string, unknown>
+
+  if (!Array.isArray(levels) || levels.length === 0 || levels.length > efforts.length) return false
+
+  const offered = levels.every(effort_valid) && new Set(levels).size === levels.length
+
+  if (!offered || Object.keys(value).length > 3) return false
+
+  // The level it works at and the one chosen are each among those offered.
+  for (const level of [effort, wanted]) {
+    if (level !== undefined && !levels.includes(level as Effort)) return false
+  }
+  return true
+}
+
+export function thinking_wanted_valid(value: unknown): value is ThinkingWanted {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+
+  const { model, effort } = value as Record<string, unknown>
+  const keys = Object.keys(value).length
+  return (
+    typeof model === 'string' &&
+    model_pattern.test(model) &&
+    (effort === undefined || effort_valid(effort)) &&
+    keys === 1 + Number(effort !== undefined)
+  )
+}

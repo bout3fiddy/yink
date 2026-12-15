@@ -33,6 +33,7 @@ import { ChatComposer } from './chat_composer'
 import { AnswerText } from './chat_message'
 import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
+import { ThinkingDial } from './thinking_dial'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
 import { Grow, rise_in } from './motion'
 import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
@@ -281,16 +282,19 @@ function ChatHead(props: ViewProps) {
     ) : people && (people.open || room === null) ? (
       <PeopleSwitch news={news} open={chats.open} toggle={chats.toggle} />
     ) : room === null ? null : (
-      <ChatSwitch
-        room={room}
-        rooms={rooms}
-        named={named}
-        connected={connected(room)}
-        working={working}
-        open={chats.open}
-        toggle={chats.toggle}
-        end={end}
-      />
+      <div className="chat__switch-line">
+        <ChatSwitch
+          room={room}
+          rooms={rooms}
+          named={named}
+          connected={connected(room)}
+          working={working}
+          open={chats.open}
+          toggle={chats.toggle}
+          end={end}
+        />
+        <RoomThinking {...props} here={room.here} />
+      </div>
     )
   const sheet = (close: () => void) =>
     (room !== null || people) && <HeadSheet {...props} close={close} />
@@ -314,6 +318,23 @@ function ChatHead(props: ViewProps) {
         standing && <StandingLine standing={standing} />
       )}
     </header>
+  )
+}
+
+// How hard the agent in the open chat thinks, where the person may change it while it works.
+function RoomThinking(props: ViewProps & { here: string | null }) {
+  const { chat, actions, here } = props
+  const member = chat.members.find((one) => one.label === here)
+  const thinking = member && chat.thinking[member.id]
+
+  if (!actions || !member || !thinking) return null
+
+  return (
+    <ThinkingDial
+      name={member.label}
+      thinking={thinking}
+      think={(effort) => actions.think(member.id, effort)}
+    />
   )
 }
 

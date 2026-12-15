@@ -74,6 +74,9 @@ import {
   agent_start_route,
   agents_offer,
   agents_power,
+  thinking_report_route,
+  thinking_shown,
+  thinking_want_route,
   unpaired,
 } from './http_agents'
 import {
@@ -369,8 +372,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   }
 
   if (action === 'ask') return ask_hosted(scoped, current, member)
-
   if (action === 'question') return question_route(scoped, current, member.id)
+  if (action === 'thinking') return thinking_hosted(scoped, member.id)
 
   if (action === 'wake' && wake && request.method === 'POST') {
     if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
@@ -484,7 +487,8 @@ function visitor_route(visit: ScopedRequest): Response | Promise<Response> | nul
   const early = posting && action === 'voice/early'
   const taking = early || take_page_actions.some((known) => known === action)
   const modelling = action === 'agent/models' && request.method === 'GET'
-  const agenting = modelling || (posting && (action === 'agent/start' || action === 'agent/end'))
+  const agent_posts = ['agent/start', 'agent/end', 'agent/thinking']
+  const agenting = modelling || (posting && agent_posts.includes(action))
 
   // A video is sent ahead of the message that names it, as anyone who may send one does.
   const filming = posting && action === video_action
@@ -722,8 +726,13 @@ async function check_route(request: Request, registry: BoardRegistry, session: s
 function agent_route({ request, registry, session, key, action, local }: ScopedRequest) {
   if (action === 'agent/models') return agent_models_route(request, registry, session, !!local)
 
+  assert(request.method === 'POST', 'an agent is started, changed or ended by a POST')
+
+  if (action === 'agent/thinking') {
+    return thinking_want_route(request, registry, session, local === true)
+  }
+
   assert(action === 'agent/start' || action === 'agent/end', 'only agent routes come here')
-  assert(request.method === 'POST', 'an agent is started or ended by a POST')
   return action === 'agent/start'
     ? agent_start_route(request, registry, session, local === true)
     : agent_end_route(request, registry, session, key, local === true)
@@ -1186,6 +1195,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     ...(agents.length > 0 && { crew: agents }),
     ...(members.length > 0 && { members }),
     ...agents_offer(registry, session),
+    ...thinking_now(registry, session),
     ...(asked.length > 0 && { asked: asked.map((event) => asked_shown(registry, event, read)) }),
     ...(!unchanged &&
       messages.length > 0 && {
@@ -1538,4 +1548,19 @@ async function ack_route(
   if (event_state_terminal(state) && registry.managed(session)) registry.requests_ready(session)
 
   return json_no_store({ session, event: event.id, state: event.state })
+}
+
+// The host says how its agent thinks.
+function thinking_hosted(scoped: ScopedRequest, member: string) {
+  const { request, registry, session } = scoped
+  assert(registry.members(session).some((one) => one.id === member), 'a member reports')
+  if (request.method !== 'POST') return denied(request)
+  return thinking_report_route(request, registry, session, member)
+}
+
+function thinking_now(registry: BoardRegistry, session: string) {
+  const thinking = thinking_shown(registry, session)
+  const shown = Object.keys(thinking ?? {}).length
+  assert(shown <= registry.members(session).length, 'only members are shown thinking')
+  return thinking === undefined ? {} : { thinking }
 }

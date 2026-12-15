@@ -18,6 +18,7 @@ import {
   agent_end,
   agent_models,
   agent_start,
+  agent_think,
   event_stop,
   question_choose,
   pictures_added,
@@ -66,9 +67,10 @@ import {
   type Slot,
   type SlotView,
 } from './composer_slots'
-import { member_label_valid } from '../shared/board_member'
+import { member_id_valid, member_label_valid } from '../shared/board_member'
 import type { VideoRef } from '../shared/chat_video'
-import type { Effort, Thinkers } from '../shared/agent_models'
+import { thinking_shown_valid } from '../shared/agent_models'
+import type { Effort, Thinkers, ThinkingShown } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
 import { follow_hub, follow_reads_changed, use_follow_reads_tick } from './follow_client'
@@ -97,6 +99,9 @@ export type Chat = {
   // and the chat it carries on when it carries on one another agent began.
   readonly crew: readonly string[]
   readonly members: Joined
+
+  // How hard each working agent thinks, by its id, where the person may change it.
+  readonly thinking: Readonly<Record<string, ThinkingShown>>
   readonly refresh: () => void
 }
 
@@ -145,6 +150,7 @@ const chat_unread: ChatShown = {
   starting: null,
   crew: [],
   members: [],
+  thinking: {},
 }
 
 export function chat_reader(session: string, linked: boolean, show: Show, ask = chat_read) {
@@ -238,11 +244,12 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   const starting = chat.starting ?? null
   const crew = chat.crew ?? []
   const members = chat.members ?? []
+  const thinking = thinking_read(chat.thinking)
 
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    const offer = { startable, starting, crew, members, sleeping }
+    const offer = { startable, starting, crew, members, sleeping, thinking }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
@@ -255,9 +262,23 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
     names_same(shown.startable, startable) &&
     names_same(shown.crew, crew) &&
     JSON.stringify(shown.members) === JSON.stringify(members) &&
+    JSON.stringify(shown.thinking) === JSON.stringify(thinking) &&
     shown.starting === starting
-  return same ? null : { ...shown, agents, listening, sleeping, startable, starting, crew, members }
+  const offer = { startable, starting, crew, members, thinking }
+  return same ? null : { ...shown, agents, listening, sleeping, ...offer }
 }
+
+// What the board says of each agent's thinking, keeping only what is whole.
+function thinking_read(said: unknown): Record<string, ThinkingShown> {
+  if (typeof said !== 'object' || said === null || Array.isArray(said)) return {}
+
+  const entries = Object.entries(said).slice(0, agents_thinking_max)
+  const whole = entries.filter(([id, one]) => member_id_valid(id) && thinking_shown_valid(one))
+  assert(whole.length <= agents_thinking_max, 'a few agents think on a board')
+  return Object.fromEntries(whole)
+}
+
+const agents_thinking_max = 64
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
 
@@ -586,6 +607,9 @@ export type AgentActions = {
 
   // The models each agent may work with, or null when the board does not say.
   models: () => Promise<Record<string, Thinkers> | null>
+
+  // The level a working agent thinks at from the person's next message, by its id.
+  think: (member: string, effort: Effort) => Promise<AgentOutcome>
 }
 
 export type AgentOutcome = 'done' | 'refused' | 'unpaired' | 'changed'
@@ -609,6 +633,7 @@ function use_agent_actions(session: string, refresh: () => void, follow: () => v
       end: (agent) => told(agent_end(session, agent)),
       choose: (id, key, choice) => told(question_choose(session, id, key, choice)),
       models: () => agent_models(session),
+      think: (member, effort) => told(agent_think(session, member, effort)),
     }
   }, [session, refresh, follow, revision])
 }

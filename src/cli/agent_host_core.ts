@@ -5,6 +5,7 @@
 // turn to end and has a turn of its own. Claude's steps become the request's work line; its last
 // words are the answer. A request the person stops ends the turn it is in.
 
+import type { ThinkingWanted } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { member_label_valid } from '../shared/board_member'
 import { address_set, addressed_to } from '../shared/addressed'
@@ -64,6 +65,9 @@ export type HostRequest = {
 
   // Set when a guest wrote it and the person let it through.
   guest_name?: string
+
+  // The model and level the person chose, when the agent works at another: taken up first.
+  thinking?: ThinkingWanted
 }
 
 // Said under a request whose turn went on with the person's next message.
