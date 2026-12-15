@@ -22,13 +22,24 @@ fn invalid() -> io::Error {
     io::Error::new(ErrorKind::InvalidData, "invalid peer frame")
 }
 
-fn allowed(mode: Mode, event: Event, size: usize) -> bool {
-    match (mode, event) {
-        (Mode::Frames, Event::Data(_)) => {
-            size == 1 || (WHOLE_BYTES_MIN..=WHOLE_BYTES_MAX).contains(&size)
+impl Mode {
+    fn data_size(self, size: usize) -> bool {
+        match self {
+            Self::Frames => size == 1 || (WHOLE_BYTES_MIN..=WHOLE_BYTES_MAX).contains(&size),
+            Self::Parts => (1..=PART_BYTES_MAX).contains(&size),
         }
-        (_, Event::Offer | Event::Ice | Event::Data(_)) => (1..=PART_BYTES_MAX).contains(&size),
-        (_, Event::Open(_) | Event::Close(_) | Event::Stop) => size == 0,
+    }
+
+    fn accepts_parent(self, body: &[u8]) -> bool {
+        self.data_size(body.len()) && (self == Self::Parts || body.len() > 1 || body == [3])
+    }
+}
+
+fn allowed(mode: Mode, event: Event, size: usize) -> bool {
+    match event {
+        Event::Data(_) => mode.data_size(size),
+        Event::Offer | Event::Ice => (1..=PART_BYTES_MAX).contains(&size),
+        Event::Open(_) | Event::Close(_) | Event::Stop => size == 0,
         _ => false,
     }
 }
@@ -56,6 +67,9 @@ pub fn read_mode(reader: &mut impl Read, mode: Mode) -> io::Result<(Event, Bytes
     }
     let mut body = vec![0; size];
     reader.read_exact(&mut body)?;
+    if matches!(event, Event::Data(_)) && !mode.accepts_parent(&body) {
+        return Err(invalid());
+    }
     Ok((event, body.into()))
 }
 
@@ -117,15 +131,11 @@ impl Line {
     }
 
     pub fn cut(&self, body: Bytes) -> io::Result<Parts> {
-        if !allowed(self.mode, Event::Data(Lane::Board), body.len()) {
-            return Err(invalid());
-        }
-        let framed = self.mode == Mode::Frames;
-        if framed && body.len() == 1 && body[0] != 3 {
+        if !self.mode.accepts_parent(&body) {
             return Err(invalid());
         }
         Ok(Parts {
-            mark: framed && body.len() > 1,
+            mark: self.mode == Mode::Frames && body.len() > 1,
             body,
         })
     }
