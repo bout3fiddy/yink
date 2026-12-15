@@ -279,16 +279,21 @@ export function todos_prune_expired(
 
 // Removes old completed items when the list hits its bound so fresh work is never blocked by
 // ancient history.
-function make_room(items: readonly TodoItem[]): TodoItem[] | null {
+type Room =
+  | { kind: 'full' }
+  | { kind: 'ready' | 'reclaimed'; items: readonly TodoItem[] }
+
+function make_room(items: readonly TodoItem[]): Room {
+  assert(items.length <= todos_count_max, 'the list fits before a task is added')
   assert(Array.isArray(items), 'make_room reads an item list')
-  if (items.length < todos_count_max) return [...items]
+  if (items.length < todos_count_max) return { kind: 'ready', items }
   const done_oldest = items
     .filter((item) => item.status === 'done')
     .sort((a, b) => (a.done_at_ms ?? a.updated_at_ms) - (b.done_at_ms ?? b.updated_at_ms))[0]
-  if (done_oldest === undefined) return null
+  if (done_oldest === undefined) return { kind: 'full' }
   const next = items.filter((item) => item.id !== done_oldest.id)
   assert(next.length === items.length - 1, 'make_room removes one done item')
-  return next
+  return { kind: 'reclaimed', items: next }
 }
 
 function dedupe_open(
@@ -373,7 +378,7 @@ export function todos_add(
   }
 
   const kept = make_room(state.items)
-  if (kept === null) {
+  if (kept.kind === 'full') {
     return { ok: false, code: 'list_full', message: 'The to-do list is full.' }
   }
 
@@ -393,9 +398,29 @@ export function todos_add(
     expires_at_ms: null,
     done_at_ms: null,
   }
-  const next: TodoState = { ...state, version: current.version + 1, items: [item, ...kept] }
+  const next: TodoState = { ...state, version: current.version + 1, items: [item, ...kept.items] }
   assert(todos_state_valid(next), 'added todo keeps state valid')
   return { ok: true, state: next, changed: true, item }
+}
+
+type Topic =
+  | { kind: 'eligible' | 'muted' }
+  | { kind: 'existing'; item: TodoItem }
+
+function suggestion_topic(
+  state: TodoState,
+  params: { key: string; project: string | null; board: string; now_ms: number },
+): Topic {
+  assert(params.key.length > 0, 'suggest topic key is non-empty')
+  const scoped = skip_scope_key(params.project, params.board, params.key)
+  const until = state.skipped_keys[scoped]
+  if (until !== undefined && until > params.now_ms) return { kind: 'muted' }
+  const item = state.items.find(
+    (one) => one.status !== 'done' && one.key === params.key && same_scope(one, params),
+  )
+  if (!item) return { kind: 'eligible' }
+  assert(item.key === params.key, 'the suggestion updates its own topic')
+  return { kind: 'existing', item }
 }
 
 function suggest_gate_key(
@@ -411,23 +436,16 @@ function suggest_gate_key(
     now_ms: number
   },
 ): TodoMutation | null {
-  assert(params.key.length > 0, 'suggest topic key is non-empty')
-  const scoped = skip_scope_key(params.project, params.board, params.key)
-  const until = state.skipped_keys[scoped]
-  if (until !== undefined && until > params.now_ms) {
+  const topic = suggestion_topic(state, params)
+  if (topic.kind === 'muted') {
     return {
       ok: false,
       code: 'previously_skipped',
       message: `Topic "${params.key}" was skipped recently and is muted for 30 days.`,
     }
   }
-  const existing = state.items.find(
-    (one) =>
-      (one.status === 'open' || one.status === 'suggested') &&
-      one.key === params.key &&
-      same_scope(one, params),
-  )
-  if (existing === undefined) return null
+  if (topic.kind !== 'existing') return null
+  const existing = topic.item
   const updated: TodoItem = {
     ...existing,
     title: params.title,
@@ -544,7 +562,7 @@ export function todos_suggest(
   const base = suggest_slot_base(state, board, event, input.replace ?? null)
   if ('ok' in base) return base
   const kept = make_room(base)
-  if (kept === null) {
+  if (kept.kind === 'full') {
     return { ok: false, code: 'list_full', message: 'The to-do list is full.' }
   }
   const item: TodoItem = {
@@ -563,7 +581,7 @@ export function todos_suggest(
     expires_at_ms: now_ms + todo_suggest_ttl_ms,
     done_at_ms: null,
   }
-  const next: TodoState = { ...state, version: current.version + 1, items: [item, ...kept] }
+  const next: TodoState = { ...state, version: current.version + 1, items: [item, ...kept.items] }
   assert(todos_state_valid(next), 'suggested todo keeps state valid')
   return { ok: true, state: next, changed: true, item }
 }

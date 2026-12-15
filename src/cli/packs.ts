@@ -289,20 +289,19 @@ export async function pack_get(
 function pack_place(home: string, fetched: string, place: string): boolean {
   assert(path.dirname(place) === packs_folder(home), 'a pack is kept on the shelf')
   assert(path.dirname(fetched) === packs_folder(home), 'a pack is moved within the shelf')
-  const aside = `${scratch(home)}-old`
-  const had = fs.existsSync(place)
-
-  if (had) fs.renameSync(place, aside)
+  const shelf = fs.existsSync(place)
+    ? { phase: 'replacing', backup: scratch(home) + '-old' } as const
+    : { phase: 'fresh' } as const
+  if (shelf.phase === 'replacing') fs.renameSync(place, shelf.backup)
 
   try {
     fs.renameSync(fetched, place)
   } catch {
-    if (had) fs.renameSync(aside, place)
-
+    if (shelf.phase === 'replacing') fs.renameSync(shelf.backup, place)
     return false
   }
 
-  fs.rmSync(aside, { recursive: true, force: true })
+  if (shelf.phase === 'replacing') fs.rmSync(shelf.backup, { recursive: true, force: true })
   return true
 }
 
@@ -383,15 +382,20 @@ export function packs_shown(home: string, folder: string | null): PackShown[] {
   const known = new Map((list_kept(home)?.packs ?? []).map((pack) => [pack.name, pack]))
   const names = [...new Set([...kept.keys(), ...known.keys()])].sort()
   const used = boards_using(home)
-  return names.map((name) => ({
-    name,
-    title: pack_title(kept.get(name) ?? known.get(name)!),
-    about: kept.get(name)?.about ?? known.get(name)!.about,
-    version: kept.get(name)?.version ?? null,
-    latest: known.get(name)?.latest ?? null,
-    on: given.has(name) && kept.has(name),
-    boards: kept.has(name) ? (used.get(name) ?? 0) : 0,
-  }))
+  return names.map((name) => {
+    const installed = kept.get(name)
+    const state = !installed ? 'absent' : given.has(name) ? 'assigned' : 'available'
+    const pack = installed ?? known.get(name)!
+    return {
+      name,
+      title: pack_title(pack),
+      about: pack.about,
+      version: installed?.version ?? null,
+      latest: known.get(name)?.latest ?? null,
+      on: state === 'assigned',
+      boards: state === 'absent' ? 0 : (used.get(name) ?? 0),
+    }
+  })
 }
 
 // How many boards are given each pack, from what their folders say.

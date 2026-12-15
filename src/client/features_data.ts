@@ -13,8 +13,11 @@ import { signal_within } from './signal_within'
 const path_features = '/api/features'
 const request_timeout_ms = 15_000
 
-let known: FeaturesNow | null = null
-let pending: AbortController | null = null
+type Features =
+  | { phase: 'idle'; known: FeaturesNow | null }
+  | { phase: 'reading'; known: FeaturesNow | null; owner: AbortController }
+
+let features: Features = { phase: 'idle', known: null }
 const listeners = new Set<() => void>()
 
 function features_parse(value: unknown): FeaturesNow | null {
@@ -35,8 +38,10 @@ function features_parse(value: unknown): FeaturesNow | null {
 async function features_read(): Promise<void> {
   // A read from before sleep can hold a poll slot until its deadline. Only
   // the newest request can say which switches should be on after waking.
-  pending?.abort()
-  const owner = (pending = new AbortController())
+  if (features.phase === 'reading') features.owner.abort()
+  const owner = new AbortController()
+  const known = features.known
+  features = { phase: 'reading', known, owner }
   let read: FeaturesNow | null = null
 
   try {
@@ -47,16 +52,14 @@ async function features_read(): Promise<void> {
     read = null
   }
 
-  if (owner !== pending) return
-  pending = null
+  if (owner.signal.aborted) return
 
   // What was known stands when the computer does not answer; the build's say, when none was.
   const next = read ?? known ?? features_now({})
   const same = known !== null && feature_names.every((name) => known?.[name] === next[name])
 
+  features = { phase: 'idle', known: same ? known : next }
   if (same) return
-
-  known = next
 
   for (const listener of listeners) listener()
 }
@@ -78,13 +81,13 @@ export function features_subscribe(listener: () => void): () => void {
 
     if (listeners.size === 0) {
       window.document.removeEventListener('visibilitychange', looked)
-      pending?.abort()
-      pending = null
+      if (features.phase === 'reading') features.owner.abort()
+      features = { phase: 'idle', known: features.known }
     }
   }
 }
 
 // The flagged features that are on, or null until the computer has said.
 export function use_features(): FeaturesNow | null {
-  return useSyncExternalStore(features_subscribe, () => known)
+  return useSyncExternalStore(features_subscribe, () => features.known)
 }

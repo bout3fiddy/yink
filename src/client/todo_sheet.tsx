@@ -291,20 +291,32 @@ function TodoDeleting(props: { one: TodoItem; onRun: SaveAction; done: () => voi
 }
 
 // One change saved at a time: busy while it is sent, and what went wrong said in the sheet.
-function use_save(onClose: () => void) {
-  const [busy, busy_set] = useState(false)
-  const [error, error_set] = useState<string | null>(null)
+type Save = { phase: 'ready' | 'saving' } | { phase: 'refused'; message: string }
+
+function use_save(id: string | undefined, onClose: () => void) {
+  const [save, set] = useState<Save>({ phase: 'ready' })
+  const pending = useRef<Promise<unknown> | null>(null)
+  useEffect(() => {
+    set({ phase: 'ready' })
+    return () => {
+      pending.current = null
+    }
+  }, [id])
   const run: SaveAction = (fn, close_after = false) => {
-    void (async () => {
-      busy_set(true)
-      error_set(null)
-      const res = await fn()
-      busy_set(false)
-      if (!res.ok) return error_set(res.message ?? 'Could not save.')
+    if (pending.current) return
+    const request = fn()
+    pending.current = request
+    set({ phase: 'saving' })
+    void request.then((res) => {
+      if (pending.current !== request) return
+      pending.current = null
+      if (!res.ok) return set({ phase: 'refused', message: res.message ?? 'Could not save.' })
+      set({ phase: 'ready' })
       if (close_after) onClose()
-    })()
+    })
   }
-  return { busy, error, error_set, run }
+  const error = save.phase === 'refused' ? save.message : null
+  return { busy: save.phase === 'saving', error, run }
 }
 
 type DetailProps = {
@@ -324,11 +336,10 @@ export function TodoDetailSheet(props: DetailProps) {
   const side = use_media(ask_side_query)
   const [editing, editing_set] = useState<'due' | 'project' | null>(null)
   const [asking, asking_set] = useState(false)
-  const { busy, error, error_set, run } = use_save(onClose)
+  const { busy, error, run } = use_save(item?.id, onClose)
   useEffect(() => {
     editing_set(null)
     asking_set(false)
-    error_set(null)
   }, [item?.id])
   if (one === null) return null
 

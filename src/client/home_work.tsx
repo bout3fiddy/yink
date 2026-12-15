@@ -3,7 +3,7 @@
 // has come is seen at a glance. Its pieces are those of a project's page and of an ask opened
 // too: a card, a square, the agents' discs.
 
-import { useEffect, useState, type MouseEvent, type ReactElement } from 'react'
+import { useEffect, useState, type MouseEvent, type PointerEvent, type ReactElement } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask, AskState } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -81,16 +81,20 @@ type CardProps = {
 // above between the press and its click, and WebKit gave the click to what had moved under the
 // finger, the next card down, which opened another board's ask. A click from the keyboard has
 // no press, and opens its own card.
-let pressed: (() => void) | null = null
+type Press = { phase: 'ready' } | { phase: 'pressed'; id: number; open: () => void }
+let press: Press = { phase: 'ready' }
 
 function press_opens(open: () => void) {
   return {
-    onPointerDown: () => {
-      pressed = open
+    onPointerDown: (event: PointerEvent) => {
+      press = { phase: 'pressed', id: event.pointerId, open }
+    },
+    onPointerCancel: (event: PointerEvent) => {
+      if (press.phase === 'pressed' && press.id === event.pointerId) press = { phase: 'ready' }
     },
     onClick: (event: MouseEvent) => {
-      const opened = event.detail === 0 ? open : (pressed ?? open)
-      pressed = null
+      const opened = event.detail === 0 || press.phase === 'ready' ? open : press.open
+      press = { phase: 'ready' }
       opened()
     },
   }
@@ -101,7 +105,7 @@ function press_opens(open: () => void) {
 function use_press_forgotten() {
   useEffect(() => {
     const forget = () => {
-      pressed = null
+      press = { phase: 'ready' }
     }
     document.addEventListener('pointerdown', forget, true)
     return () => document.removeEventListener('pointerdown', forget, true)
