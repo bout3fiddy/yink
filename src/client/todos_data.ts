@@ -9,6 +9,11 @@ import { held_fetch } from './held_fetch'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
+type Feed =
+  | { phase: 'loading' | 'closed'; state: null }
+  | { phase: 'current'; state: TodoState }
+  | { phase: 'offline'; state: TodoState | null }
+
 export type TodosSnapshot = {
   readonly state: TodoState | null
   readonly loaded: boolean
@@ -19,13 +24,12 @@ export type TodosSnapshot = {
 const request_timeout_ms = 15_000
 const retry_delay_ms = 3_000
 
-let snapshot: TodosSnapshot = { state: null, loaded: false, offline: false, closed: false }
+let snapshot: Feed = { phase: 'loading', state: null }
 const listeners = new Set<() => void>()
 let active_subscribers = 0
 let controller: AbortController | null = null
-let loop_token = 0
 
-function publish(next: TodosSnapshot): void {
+function publish(next: Feed): void {
   snapshot = next
   for (const listener of listeners) listener()
 }
@@ -41,38 +45,34 @@ export function todos_read(since: number | null, gone: AbortSignal) {
   return ask(path_todos + query, { cache: 'no-store', signal })
 }
 
-async function poll_loop(token: number): Promise<void> {
-  while (token === loop_token && active_subscribers > 0) {
+async function poll_loop(): Promise<void> {
+  while (active_subscribers > 0) {
     const abort = new AbortController()
     controller = abort
-    const since = snapshot.offline ? null : snapshot.state?.version ?? null
+    const since = snapshot.phase === 'current' ? snapshot.state.version : null
     try {
       const response = await todos_read(since, abort.signal)
-      if (token !== loop_token) return
+      if (abort.signal.aborted) return
       if (response.status === 404) {
-        publish({ state: null, loaded: true, offline: false, closed: true })
+        publish({ phase: 'closed', state: null })
         return
       }
-      if (!response.ok) {
-        publish({ ...snapshot, loaded: true, offline: true, closed: false })
-        await delay(retry_delay_ms, abort.signal)
+      if (response.ok) {
+        const body = (await response.json()) as Record<string, unknown>
+        if (abort.signal.aborted) return
+        if (body.unchanged !== true) {
+          const state = state_parse(body)
+          if (state) publish({ phase: 'current', state })
+        }
+        if (abort.signal.aborted) return
         continue
-      }
-      const body = (await response.json()) as Record<string, unknown>
-      if (body.unchanged === true) {
-        if (snapshot.offline) publish({ ...snapshot, offline: false })
-        continue
-      }
-      const parsed = state_parse(body)
-      if (parsed !== null) {
-        publish({ state: parsed, loaded: true, offline: false, closed: false })
       }
     } catch {
-      if (token !== loop_token) return
-      if (abort.signal.aborted) continue
-      publish({ ...snapshot, loaded: true, offline: true, closed: false })
-      await delay(retry_delay_ms, abort.signal)
+      if (abort.signal.aborted) return
     }
+    publish({ phase: 'offline', state: snapshot.state })
+    await delay(retry_delay_ms, abort.signal)
+    if (abort.signal.aborted) return
   }
 }
 
@@ -92,10 +92,9 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 function restart_poll(): void {
-  loop_token += 1
   controller?.abort()
   controller = null
-  if (active_subscribers > 0) void poll_loop(loop_token)
+  if (active_subscribers > 0) void poll_loop()
 }
 
 const on_visible = () => {
@@ -124,13 +123,17 @@ export function use_todos(enabled: boolean): TodosSnapshot & { readonly retry: (
       active_subscribers -= 1
       if (active_subscribers === 0) {
         window.document.removeEventListener('visibilitychange', on_visible)
-        loop_token += 1
-        controller?.abort()
-        controller = null
+        restart_poll()
       }
     }
   }, [enabled])
-  return { ...current, retry: restart_poll }
+  return {
+    state: current.state,
+    loaded: current.phase !== 'loading',
+    offline: current.phase === 'offline',
+    closed: current.phase === 'closed',
+    retry: restart_poll,
+  }
 }
 
 type MutationResult =
@@ -157,13 +160,13 @@ async function post_action(payload: Record<string, unknown>): Promise<MutationRe
     }
     const parsed = state_parse(body.state)
     if (parsed !== null) {
-      publish({ state: parsed, loaded: true, offline: false, closed: false })
+      publish({ phase: 'current', state: parsed })
       // Wake the long-poll with the new version.
       restart_poll()
     }
     return { ok: true, item: body.item, offer_mute: body.offer_mute === true }
   } catch {
-    publish({ ...snapshot, loaded: true, offline: true, closed: false })
+    publish({ phase: 'offline', state: snapshot.state })
     return { ok: false, message: 'Could not reach your Mac.' }
   }
 }

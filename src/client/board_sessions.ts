@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { named_read, presence_read, type BoardPresence, type BoardsNamed } from './agent_presence'
 import { page_write } from './page_generation'
 import { poll_fetch } from './poll_fetch'
+import { list_poll } from './list_poll'
+import { signal_within } from './signal_within'
 import { assert } from '../shared/assert'
 import { news_valid, type BoardNews } from '../shared/board_news'
 import {
@@ -20,7 +22,6 @@ import { board_id_pattern, type BoardSession } from '../shared/board_session'
 import {
   board_projects_count_max,
   board_sessions_count_max,
-  board_sessions_poll_interval_ms,
   path_sessions,
   path_sessions_rename,
   path_sessions_delete,
@@ -106,42 +107,18 @@ export function use_sessions(): SessionsState {
   const [failed, failed_set] = useState(false)
   // Counts merges, so a list requested before a merge is known to be older than it.
   const merges = useRef(0)
-  useEffect(() => {
-    let stopped = false
-    let timer = 0
-    let text_shown = ''
-    let shown_generation = -1
-
-    // One poll. A hidden page asks only for its first list, and catches up once shown.
-    const poll = async (): Promise<void> => {
-      const merges_before = merges.current
-      const skipped = window.document.hidden && text_shown !== ''
-      const text = skipped ? text_shown : await list_get()
-
-      if (!stopped && !skipped) {
-        const sessions = text === null ? null : sessions_parse(text)
-        failed_set(sessions === null)
-
-        const changed = text !== text_shown || shown_generation !== merges_before
-
-        if (sessions !== null && changed && merges.current === merges_before) {
-          shown_generation = merges_before
-          text_shown = text as string
-          list_set(sessions.sessions)
-          projects_set(sessions.projects)
-          arranged_set(sessions.arranged)
-          marks_set(marks_of(sessions))
-        }
-      }
-
-      if (!stopped) timer = window.setTimeout(() => void poll(), board_sessions_poll_interval_ms)
-    }
-    void poll()
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-    }
-  }, [])
+  useEffect(() => list_poll({
+    read: list_get,
+    parse: sessions_parse,
+    failed: failed_set,
+    generation: () => merges.current,
+    show: (sessions) => {
+      list_set(sessions.sessions)
+      projects_set(sessions.projects)
+      arranged_set(sessions.arranged)
+      marks_set(marks_of(sessions))
+    },
+  }), [])
 
   const merge = useCallback((session: BoardSession, created = false) => {
     assert(board_id_pattern.test(session.id), 'a merged board has a valid id')
@@ -183,12 +160,12 @@ function list_merged(
   return [...others.slice(0, index), session, ...others.slice(index)]
 }
 
-async function list_get(): Promise<string | null> {
+async function list_get(gone: AbortSignal): Promise<string | null> {
   try {
     const response = await poll_fetch(path_sessions, {
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(request_timeout_ms),
+      signal: signal_within(request_timeout_ms, gone),
     })
     return response.ok ? await response.text() : null
   } catch {

@@ -31,18 +31,25 @@ function use_devices(): [readonly Device[] | null, () => void] {
   const [devices, devices_set] = useState<readonly Device[] | null>(null)
   const [asked, asked_set] = useState(0)
   useEffect(() => {
-    let stopped = false
+    let phase: 'idle' | 'reading' | 'closed' = 'idle'
+    const closed = () => phase === 'closed'
     const read = async () => {
+      if (phase !== 'idle') return
+      phase = 'reading'
       let listed = await devices_read()
-
-      if (listed !== null && (await device_name_own(listed))) listed = await devices_read()
-
-      if (!stopped && listed !== null) devices_set(listed)
+      if (closed()) return
+      if (listed !== null && (await device_name_own(listed))) {
+        if (closed()) return
+        listed = await devices_read()
+      }
+      if (closed()) return
+      phase = 'idle'
+      if (listed !== null) devices_set(listed)
     }
     void read()
     const timer = window.setInterval(() => void read(), devices_poll_ms)
     return () => {
-      stopped = true
+      phase = 'closed'
       window.clearInterval(timer)
     }
   }, [asked])

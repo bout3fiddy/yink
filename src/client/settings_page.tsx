@@ -139,16 +139,36 @@ function use_settings(): [Settings | null, () => void] {
   return [settings, useCallback(() => asked_set((count) => count + 1), [])]
 }
 
+// A choice made while a save is in flight owns the next response. The
+// previous write can still change the Mac, so it always prompts a refresh.
+type Preference =
+  | { phase: 'choosing' | 'saving' | 'saved' }
+  | { phase: 'refused'; message: string }
+
+function use_preference(refresh: () => void) {
+  const [state, set] = useState<Preference>({ phase: 'choosing' })
+  const change = () => set({ phase: 'choosing' })
+  const save = async (path: string, value: object) => {
+    const saving = { phase: 'saving' } as const
+    set(saving)
+    const said = await write(path, value)
+    const next: Preference =
+      said === null ? { phase: 'saved' } : { phase: 'refused', message: said }
+    set(current => current === saving ? next : current)
+    refresh()
+  }
+  const refusal = state.phase === 'refused' ? state.message : null
+  return { refusal, change, save, saved: state.phase === 'saved' }
+}
+
 type AgentProps = { agent: AgentSet; onBack: () => void; onKept: () => void }
 
 // One agent: how it asks before it acts, which the person chooses here, and its model and
 // folder, which are said as its start on the Mac set them.
 function AgentPage({ agent, onBack, onKept }: AgentProps) {
-  const [refusal, refusal_set] = useState<string | null>(null)
-  const choose = async (permissions: Asks) => {
-    refusal_set(await write('/api/settings/agent', { name: agent.name, permissions }))
-    onKept()
-  }
+  const { refusal, save } = use_preference(onKept)
+  const choose = (permissions: Asks) =>
+    save('/api/settings/agent', { name: agent.name, permissions })
   return (
     <SettingsFrame title={agent.name} back="Settings" onBack={onBack}>
       <div className="settings__column" data-alone="true">
@@ -179,18 +199,15 @@ type VoiceProps = { hear: Hear | null; onBack: () => void; onKept: () => void }
 function VoicePage({ hear, onBack, onKept }: VoiceProps) {
   const [chosen, chosen_set] = useState<Hear | null>(hear)
   const [key, key_set] = useState('')
-  const [refusal, refusal_set] = useState<string | null>(null)
-  const keep = async (to: Hear, with_key?: string) => {
-    const said = await write('/api/settings/voice', { hear: to, key: with_key })
-    refusal_set(said)
-
-    if (said === null) key_set('')
-
-    onKept()
-  }
+  const { refusal, change, save, saved } = use_preference(onKept)
+  useEffect(() => {
+    if (saved) key_set('')
+  }, [saved])
+  const keep = (to: Hear, with_key?: string) =>
+    save('/api/settings/voice', { hear: to, key: with_key })
   const choose = (to: Hear) => {
     chosen_set(to)
-    refusal_set(null)
+    change()
 
     if (to === 'here') void keep(to)
   }
@@ -214,7 +231,10 @@ function VoicePage({ hear, onBack, onKept }: VoiceProps) {
               aria-label={`${hear_words[chosen]} key`}
               placeholder="Key"
               value={key}
-              onChange={(event) => key_set(event.target.value)}
+              onChange={(event) => {
+                change()
+                key_set(event.target.value)
+              }}
             />
             <Button
               kind="pill"

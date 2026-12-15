@@ -75,30 +75,38 @@ function draft_key_split(key: string): { readonly board: string; readonly chat: 
     : { board: key.slice(0, colon), chat: key.slice(colon + 1) }
 }
 
+// The watch owns the wake listener and either a timer or a request. A wake
+// waits for the old request to let go of its slot before trying again.
+type Watch = {
+  leave: () => void
+  poll:
+    | { phase: 'idle' }
+    | { phase: 'waiting'; timer: number }
+    | { phase: 'reading' | 'restarting'; owner: AbortController }
+}
+
+function delivery(next: { seq: number; writer: string | null }, seen: number, writer: string) {
+  if (next.seq <= seen) return 'stale'
+  return next.writer === writer ? 'echo' : 'remote'
+}
+
 class FollowHub {
   private readonly writer = writer_create()
-  private enabled = false
-  private since: number | null = null
+  private watch: Watch | null = null
   private state: FollowState | null = null
   private applied_place_seq = 0
   private readonly applied_draft_seq = new Map<string, number>()
-
-  private flying: AbortController | null = null
-  private timer = 0
-  private unreturned: (() => void) | null = null
-  private again = false
 
   private readonly place_listeners = new Set<PlaceListener>()
   private readonly reads_listeners = new Set<ReadsListener>()
   private readonly draft_listeners = new Set<DraftListener>()
 
   private readonly queue: FollowPatch[] = []
-  private sending = false
-  private readonly draft_timers = new Map<string, number>()
-  private readonly pending_draft_patches = new Map<string, FollowDraftPatch>()
+  private writing: FollowPatch | null = null
+  private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
 
   active(): boolean {
-    return this.enabled
+    return this.watch !== null
   }
 
   latest(): FollowState | null {
@@ -106,14 +114,13 @@ class FollowHub {
   }
 
   enable(on: boolean): void {
-    if (this.enabled === on) return
-    this.enabled = on
+    if (this.active() === on) return
     if (on) {
-      this.unreturned = on_return(() => this.poll())
+      this.watch = { leave: on_return(() => this.poll()), poll: { phase: 'idle' } }
       this.poll()
-      return
+    } else {
+      this.stop()
     }
-    this.stop()
   }
 
   on_place(listener: PlaceListener): () => void {
@@ -138,23 +145,20 @@ class FollowHub {
   }
 
   push_place(patch: Omit<FollowPlacePatch, 'kind' | 'writer'>): void {
-    if (!this.enabled) return
+    if (!this.watch) return
     this.enqueue({ kind: 'place', ...patch, writer: this.writer })
   }
 
   push_read(patch: Omit<FollowReadPatch, 'kind' | 'writer'>): void {
-    if (!this.enabled) return
+    if (!this.watch) return
     this.enqueue({ kind: 'read', ...patch, writer: this.writer })
   }
 
   push_draft(board: string, chat: string | null | undefined, text: string): void {
-    if (!this.enabled) return
+    if (!this.watch) return
     const key = follow_draft_key(board, chat)
-    const existing = this.draft_timers.get(key)
-    if (existing !== undefined) {
-      window.clearTimeout(existing)
-      this.draft_timers.delete(key)
-    }
+    const existing = this.drafts.get(key)
+    if (existing) window.clearTimeout(existing.timer)
     const patch: FollowDraftPatch = {
       kind: 'draft',
       board,
@@ -163,30 +167,28 @@ class FollowHub {
       writer: this.writer,
     }
     if (text === '') {
-      this.pending_draft_patches.delete(key)
+      this.drafts.delete(key)
       this.enqueue(patch)
       return
     }
-    this.pending_draft_patches.set(key, patch)
-    const id = window.setTimeout(() => {
-      this.draft_timers.delete(key)
-      const latest = this.pending_draft_patches.get(key)
-      this.pending_draft_patches.delete(key)
-      if (latest !== undefined && this.enabled) this.enqueue(latest)
+    const timer = window.setTimeout(() => {
+      if (this.drafts.get(key)?.patch !== patch) return
+      this.drafts.delete(key)
+      this.enqueue(patch)
     }, draft_debounce_ms)
-    this.draft_timers.set(key, id)
+    this.drafts.set(key, { timer, patch })
   }
 
   private stop(): void {
-    this.unreturned?.()
-    this.unreturned = null
-    window.clearTimeout(this.timer)
-    this.flying?.abort()
-    this.flying = null
-    this.again = false
-    for (const timer of this.draft_timers.values()) window.clearTimeout(timer)
-    this.draft_timers.clear()
-    this.pending_draft_patches.clear()
+    const watch = this.watch
+    if (!watch) return
+    this.watch = null
+    watch.leave()
+    const poll = watch.poll
+    if (poll.phase === 'waiting') window.clearTimeout(poll.timer)
+    if (poll.phase === 'reading' || poll.phase === 'restarting') poll.owner.abort()
+    for (const draft of this.drafts.values()) window.clearTimeout(draft.timer)
+    this.drafts.clear()
     this.queue.length = 0
   }
 
@@ -201,69 +203,70 @@ class FollowHub {
     }
     if (this.queue.length >= queue_max) this.queue.shift()
     this.queue.push(patch)
-    if (!this.sending) void this.drain()
+    if (!this.writing) void this.drain()
   }
 
   private async drain(): Promise<void> {
-    this.sending = true
-    try {
-      while (this.enabled && this.queue.length > 0) {
-        const patch = this.queue.shift()!
-        await this.post(patch)
+    while (this.watch && this.queue.length > 0) {
+      this.writing = this.queue.shift()!
+      try {
+        await this.post(this.writing, this.watch)
+      } finally {
+        this.writing = null
       }
-    } finally {
-      this.sending = false
     }
   }
 
-  private async post(patch: FollowPatch): Promise<void> {
+  private async post(patch: FollowPatch, watch: Watch): Promise<void> {
     try {
       const response = await follow_write(patch)
       if (!response.ok) return
       const data: unknown = await response.json()
       const state = (data as { state?: unknown } | null)?.state
-      if (follow_state_valid(state)) this.ingest(state)
+      if (watch === this.watch && follow_state_valid(state)) this.ingest(state)
     } catch {
       // Transient network errors settle on the next interaction or poll.
     }
   }
 
   private poll(): void {
-    if (!this.enabled) return
-    if (this.flying !== null) {
-      this.again = true
-      this.flying.abort()
+    const watch = this.watch
+    if (!watch) return
+    const poll = watch.poll
+    if (poll.phase === 'reading' || poll.phase === 'restarting') {
+      poll.phase = 'restarting'
+      poll.owner.abort()
       return
     }
-    const gone = (this.flying = new AbortController())
+    if (poll.phase === 'waiting') window.clearTimeout(poll.timer)
+    const owner = new AbortController()
+    watch.poll = { phase: 'reading', owner }
     const began_ms = performance.now()
-    window.clearTimeout(this.timer)
-    void this.fetch_once(gone.signal).then((news) => {
-      if (this.flying === gone) this.flying = null
-      if (!this.enabled) return
+    void this.fetch_once(owner.signal).then((news) => {
+      if (this.watch !== watch) return
       const waited_ms = performance.now() - began_ms
-      const pause_ms = this.again || news ? 0 : poll_retry_ms - waited_ms
-      this.again = false
-      this.timer = window.setTimeout(() => this.poll(), Math.max(poll_pause_ms, pause_ms))
+      const restart = watch.poll.phase === 'restarting'
+      const pause_ms = restart || news ? 0 : poll_retry_ms - waited_ms
+      const timer = window.setTimeout(() => this.poll(), Math.max(poll_pause_ms, pause_ms))
+      watch.poll = { phase: 'waiting', timer }
     })
   }
 
   private async fetch_once(gone: AbortSignal): Promise<boolean> {
-    if (window.document.hidden && this.since !== null) return false
+    const since = this.state?.version ?? null
+    if (window.document.hidden && since !== null) return false
     try {
-      const response = await follow_read(this.since, gone)
-      if (!response.ok || !this.enabled) return false
+      const response = await follow_read(since, gone)
+      if (!response.ok || gone.aborted) return false
       const payload: unknown = await response.json()
-      if (!this.enabled) return false
+      if (gone.aborted) return false
+      // An unchanged answer belongs to its request. A concurrent POST
+      // may already have advanced the version beyond it.
       if (
-        payload !== null &&
-        typeof payload === 'object' &&
-        (payload as { unchanged?: unknown }).unchanged === true &&
-        typeof (payload as { version?: unknown }).version === 'number'
-      ) {
-        this.since = (payload as { version: number }).version
-        return true
-      }
+        since !== null && payload !== null && typeof payload === 'object' &&
+        'unchanged' in payload && payload.unchanged === true &&
+        'version' in payload && payload.version === since
+      ) return true
       if (!follow_state_valid(payload)) return false
       this.ingest(payload)
       return true
@@ -273,26 +276,27 @@ class FollowHub {
   }
 
   private ingest(next: FollowState): void {
-    if (this.since !== null && next.version < this.since) return
-    const initial = this.since === null
-    this.since = next.version
+    if (this.state && next.version < this.state.version) return
+    const initial = this.state === null
     this.state = next
 
     for (const listener of this.reads_listeners) listener(next.reads)
 
     for (const [key, entry] of Object.entries(next.drafts)) {
-      if (entry.seq <= (this.applied_draft_seq.get(key) ?? 0)) continue
+      const kind = delivery(entry, this.applied_draft_seq.get(key) ?? 0, this.writer)
+      if (kind === 'stale') continue
       this.applied_draft_seq.set(key, entry.seq)
-      if (entry.writer === this.writer) continue
+      if (kind === 'echo') continue
       const { board, chat } = draft_key_split(key)
       for (const listener of this.draft_listeners) {
         listener({ board, chat, text: entry.text }, initial)
       }
     }
 
-    if (next.place.seq > this.applied_place_seq) {
+    const place = delivery(next.place, this.applied_place_seq, this.writer)
+    if (place !== 'stale') {
       this.applied_place_seq = next.place.seq
-      if (next.place.writer !== this.writer) {
+      if (place === 'remote') {
         for (const listener of this.place_listeners) listener(next.place, initial)
       }
     }

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { arrival } from './list_poll'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { LatestEntry } from '../shared/board_latest'
 import type { BoardSession } from '../shared/board_session'
@@ -101,4 +102,14 @@ test('a place is said in words, with no dot between them', () => {
   expect(place_words(list[1], 'Phone design audit')).toBe('Board UX, Phone design audit')
   expect(place_words(list[0], null)).toBe('Mechanics')
   expect(place_words(undefined, 'Page 1')).toBe('Page 1')
+})
+
+test('a merge invalidates an older poll, even across a repeated answer', () => {
+  const first = { text: 'boards', generation: 1 }
+  const next = { ...first, generation: 2 }
+  expect(arrival(null, first, 1)).toBe('changed')
+  expect(arrival(first, first, 1)).toBe('same')
+  expect(arrival(first, { ...first, text: 'old' }, 2)).toBe('superseded')
+  expect(arrival(first, next, 2)).toBe('changed')
+  expect(arrival(next, next, 2)).toBe('same')
 })

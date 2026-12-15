@@ -15,7 +15,7 @@ import {
   type LatestEntry,
 } from '../shared/board_latest'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { board_sessions_poll_interval_ms } from '../shared/constants'
+import { list_poll } from './list_poll'
 import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
 import { reads_stored } from './chat_state'
@@ -30,34 +30,7 @@ const day_ms = 24 * hour_ms
 // Null until the first answer; after that, the last one that came whole.
 export function use_latest(): HomeNews | null {
   const [latest, latest_set] = useState<HomeNews | null>(null)
-  useEffect(() => {
-    let stopped = false
-    let timer = 0
-    let shown = ''
-    const gone = new AbortController()
-
-    const poll = async (): Promise<void> => {
-      const text = window.document.hidden && shown !== '' ? null : await latest_get(gone.signal)
-
-      if (!stopped && text !== null && text !== shown) {
-        const read = latest_parse(text)
-
-        if (read !== null) {
-          shown = text
-          latest_set(read)
-        }
-      }
-
-      if (!stopped) timer = window.setTimeout(() => void poll(), board_sessions_poll_interval_ms)
-    }
-    void poll()
-    // Home left gives up its question with it.
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-      gone.abort()
-    }
-  }, [])
+  useEffect(() => list_poll({ read: latest_get, parse: latest_parse, show: latest_set }), [])
   return latest
 }
 

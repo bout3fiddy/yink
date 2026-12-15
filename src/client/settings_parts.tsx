@@ -2,9 +2,10 @@
 // is one of a few choices, a switch, and a page under Settings with its way back. Rows are
 // plain lines of a list: a name, what it is set to, and a chevron or a tick.
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { icon_back, icon_check_small, icon_row_opens } from './icons'
 import { Button } from './button'
+import { KeptWords, type Kept } from './kept_words'
 
 export function Section({ name, children }: { name: string; children: ReactNode }) {
   const id = useId()
@@ -136,22 +137,16 @@ type FieldProps = {
 export function KeptField(props: FieldProps) {
   const { label, placeholder, length_max, kept, save: keep } = props
   const [text, text_set] = useState(kept)
-  const [state, state_set] = useState<'kept' | 'typed' | string>('kept')
-  const saved = useRef(kept)
-  const latest = useRef(kept)
-  const save = useCallback(async () => {
-    const words = latest.current
-
-    if (words === saved.current) return
-
-    const refusal = await keep(words, saved.current)
-
-    if (refusal === null) saved.current = words
-
-    if (latest.current === words) state_set(refusal ?? 'kept')
-  }, [keep])
+  const [state, state_set] = useState<Kept>({ phase: 'saved' })
+  const [words] = useState(() => new KeptWords(kept))
+  const save = useCallback(() => words.save(keep, state_set), [words, keep])
+  const type = (value: string) => {
+    words.latest = value
+    text_set(value)
+    state_set({ phase: 'typed' })
+  }
   useEffect(() => {
-    if (state !== 'typed') return
+    if (state.phase !== 'typed') return
 
     const timer = window.setTimeout(() => void save(), prompt_idle_ms)
     return () => window.clearTimeout(timer)
@@ -165,11 +160,7 @@ export function KeptField(props: FieldProps) {
           placeholder={placeholder}
           maxLength={length_max}
           value={text}
-          onChange={(event) => {
-            latest.current = event.target.value
-            text_set(event.target.value)
-            state_set('typed')
-          }}
+          onChange={(event) => type(event.target.value)}
           onKeyDown={(event) => event.key === 'Enter' && void save()}
           onBlur={() => void save()}
         />
@@ -180,18 +171,18 @@ export function KeptField(props: FieldProps) {
           placeholder={placeholder}
           maxLength={length_max}
           value={text}
-          onChange={(event) => {
-            latest.current = event.target.value
-            text_set(event.target.value)
-            state_set('typed')
-          }}
+          onChange={(event) => type(event.target.value)}
           onBlur={() => void save()}
         />
       )}
       {props.shown?.(text)}
-      <p className="settings__kept" role="status" data-state={state === 'kept' ? 'kept' : 'not'}>
-        {state === 'kept' && saved.current !== kept && <>{icon_check_small} Saved</>}
-        {state !== 'kept' && state !== 'typed' && state}
+      <p
+        className="settings__kept"
+        role="status"
+        data-state={state.phase === 'saved' ? 'kept' : 'not'}
+      >
+        {state.phase === 'saved' && words.saved !== kept && <>{icon_check_small} Saved</>}
+        {state.phase === 'refused' && state.message}
       </p>
     </div>
   )
