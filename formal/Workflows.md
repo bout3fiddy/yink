@@ -1,7 +1,7 @@
 # Workflows
 
-A workflow is a recipe an agent wrote: a name, a board and words. A trigger turns something that
-happened into one run of it. A run is an ordinary request on that board, with the recipe as its
+A workflow is a recipe an agent wrote: a name, a board and words. Its trigger says what starts a
+run: someone playing it, always, and a schedule if it has one. A run is an ordinary request on that board, with the recipe as its
 note and its steps as the run's log. It runs once, on its own, and reports back. Behind the flag
 `workflows`, off.
 
@@ -29,8 +29,7 @@ handled, its cursor, and asks for what comes after it.
   next opens; boards with a run still open are opened when the workflows start.
 
 A reader resumes after a restart from the cursor it saved with its own effects, in the same
-write. That is what makes a start happen once: the trigger reader saves its cursor and the runs
-it decided on together.
+write: the workflows' reader saves its cursor and the runs it ended together.
 
 Could later be views of the stream (not changed now): the catch-up in `request_listener.ts`, the
 registry's `subscribe`/`requests_ready`/`agents_watch`, Home's latest and news
@@ -51,36 +50,36 @@ log, at most 12). It is derived from a request that has ended; the request's fie
 | `failed` retired, agent left, or the agent's own failure | failed |
 
 Interrupted counts as **failed**: stopped means a person chose to end it. An interruption is the
-host's loss; the run did not finish and nothing waits on a person. Both start nothing downstream.
+host's loss; the run did not finish and nothing waits on a person.
 
 ## Workflow and trigger
 
 `workflows.state`, one bounded file kept like the to-do store: at most 32 workflows and the last
-64 runs, and the trigger reader's cursor.
+64 runs, and the stream reader's cursor.
 
-- `manual`: Play. The asker gives a key; Play again with the same key is the same run.
-- A trigger can be changed later, checked as when it was added.
-- `after <workflow>`: when a run of that workflow ends `done`, a run starts with its output as
-  input. Refused when it would close a cycle, or make a chain longer than 4. A workflow another
-  one follows cannot be removed.
-- `schedule`: days of the week and a time of day on this computer's clock. The next due
-  time is kept with the workflow. When it is due, a run is decided in the same write that moves
-  it to the first due time after now: each due time runs at most once, and a host that was off
-  across several runs once when it starts, not once per time missed. Past the run bound the run
-  is refused and the due time still moves on ([Schedule.tla](Schedule.tla)).
-- `custom` ("In your own words"): not built. An agent's predicate would run on this computer,
-  and the only wall the app has for agent code is the browser's sandboxed frame
-  (`client/script_sandbox.ts`); `cli/script_try.ts` says itself that node:vm is no wall. It is
-  left off the When sheet until there is a safe place to run it, or it becomes data (a
-  declarative matcher over stream fields) rather than code.
+A trigger is manual, scheduled, or both. Nothing else.
 
-A workflow is active or paused. Paused, nothing starts it but Play.
+- **Manual, always.** A run starts when someone plays the workflow: the person's Play on the
+  page, or an agent's `yink workflow-play` (a camera agent later starts workflows the same way).
+  Each play gives a key, and a play again with the same key, from whoever, is the same run:
+  one run per workflow and key, across retries and restarts (OnePerKey). The run says who
+  started it: the person, the agent by its name, or the schedule.
+- **A schedule, if switched on** (off by default): days of the week and a time of day on this
+  computer's clock. A scheduled workflow can still be played at any time. The next due time is
+  kept with the workflow. When it is due, a run is decided in the same write that moves it to
+  the first due time after now: each due time runs at most once, and a host that was off
+  across several runs once when it starts, not once per time missed. Past the run bound the
+  run is refused and the due time still moves on ([Schedule.tla](Schedule.tla)). Its key is
+  the due time.
 
-A follower's cause is the run it follows: one run per upstream run and workflow, however often
-the end is read. A run is decided before it starts: written as `starting` with its own
-request id, then queued, then `started`. After a crash a `starting` run is queued again with the same id, and the board's
-replay returns the first receipt, so it starts once. A board that refuses it (full, gone) ends
-the run `failed` at once; that is its one outcome.
+There is no trigger on another workflow and none in an agent's own words. Workflows chain only
+when an agent, in one run, plays the next workflow.
+
+A run is decided before it starts: written as `starting` with its own request id, then queued,
+then `started`. After a crash a `starting` run is queued again with the same id, and the
+board's replay returns the first receipt, so it starts once (AtMostOnce). A board that refuses
+it (full, gone) ends the run `failed` at once; that is its one outcome. The stream reader ends a
+run from its request's end, and saves its cursor in the same write.
 
 ## The rest of the host
 
@@ -89,27 +88,23 @@ the run `failed` at once; that is its one outcome.
   new runs at once (StartsOnlyOn).
 - **A damaged stream.** It begins again, and the workflows rebuild their open runs from the
   boards' journals: a run whose request has ended takes its outcome from the journal.
-- **Deleting a board** removes its workflows and their runs. It is refused while a workflow
-  of another board follows one of them, and says which.
+- **Deleting a board** removes its workflows and their runs.
 - **In the chat** a run is marked as the workflow's: its name, and Workflow as who asked.
 - **Stop** stops a run's request as the person's Stop does: the run ends `stopped`.
 - **Commands.** `yink workflow-list`, `workflow-add`, `workflow-change`, `workflow-play`,
   `workflow-stop` and `workflow-remove`, flagged with the route. A bound agent speaks for its
   own board; the person, on this computer, for any. Play takes a key: the same key is the
-  same run.
+  same run, as the person's Play.
 
 ## What must stay true ([Workflows.tla](Workflows.tla))
 
 | Property | Promise |
 | --- | --- |
 | AtMostOnce | Each run is queued on its board at most once, across replay. |
-| OnePerCause | Each event the trigger reader consumes leads to at most one run. |
-| Acyclic, NoRestart | No trigger closes a cycle; a chain never starts a workflow already in it. |
-| ChainBound | A chain is never longer than its bound. |
+| OnePerKey | One run per workflow and key, whether the person or an agent plays it. |
+| SaysWho | Each run names who started it. |
 | OneOutcome, OutcomeFinal | A run that ends has one outcome event and its outcome never changes. |
-| DoneOnly | Only a `done` run starts what follows it. |
 | EndsReported | A request that ends is eventually the run's outcome. |
-| Follows | A follower that existed when its upstream ended `done` eventually starts. |
 | StartsOnlyOn | No run starts while the flag is off. |
 | OncePerDue, DueAhead | A due time decides at most one run, and the next due time is past it. |
 | MissedOnce, OnlyWhenDue | Times missed while off run once; nothing runs before it is due. |
@@ -121,6 +116,6 @@ run open: that is the agent's, not the workflow's, to settle (Stop ends it `stop
 
 The liveness properties hold for behaviours where the flag ends on.
 
-Model bounds: four workflows, one Play, four run slots, one follower per workflow, chain bound
-two, the flag switched twice. Schedule: a period of two over six ticks, three runs. The stream's eviction (`gap`) and the
-arrival events are implementation tests.
+Model bounds: two workflows, two run slots, two keys, three plays by the person or an agent,
+the flag switched twice. Schedule: a period of two over six ticks, three runs. The stream's
+eviction (`gap`) and the arrival events are implementation tests.

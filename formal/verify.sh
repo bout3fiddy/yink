@@ -175,12 +175,9 @@ mutate Wake CountEarly Evidence
 mutate Wake LateReply Final
 
 check Workflows Workflows pass
-mutate Workflows AllowCycle Acyclic
-mutate Workflows SkipDepth ChainBound
-mutate Workflows SplitCursor OnePerCause
+mutate Workflows ForgetKey OnePerKey
 mutate Workflows FreshId AtMostOnce
 mutate Workflows ForgetNoted OneOutcome
-mutate Workflows StartOnAny DoneOnly
 mutate Workflows IgnoreOff StartsOnlyOn
 
 check Schedule Schedule pass
