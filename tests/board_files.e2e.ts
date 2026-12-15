@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { board_linked } from './whiteboard_board'
+import { strip_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -62,23 +63,33 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     expect(result.suggestedFilename()).toBe('What the whiteboard forgets.pdf')
     expect(fs.readFileSync(await result.path()).equals(bytes)).toBe(true)
 
-    // In the corner: every file on the board, each with its page and its own Download.
+    // In the list of boards: Files opens the board's shared files. The picture is no file.
+    const boards = ipad.getByRole('button', { name: 'Boards', exact: true })
+    await strip_open(ipad)
+    await boards.click()
     const files = ipad.getByRole('button', { name: /^Files on this board/ })
     await files.click()
     const list = ipad.getByRole('dialog', { name: 'Files on this board' })
-    await expect(list.getByRole('listitem')).toHaveCount(2)
-    await expect(list).toContainText('Diagram')
-    await expect(list.getByRole('button', { name: 'Download Diagram' })).toBeVisible()
+    await expect(list.getByRole('listitem')).toHaveCount(1)
+    await expect(list).not.toContainText('Diagram')
+    const name = 'What the whiteboard forgets'
+    await expect(list.getByRole('button', { name: 'Show on the board: ' + name })).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('2-list.png') })
-    await list.getByRole('button', { name: 'Show on the board: Diagram' }).click()
+    await list.getByRole('button', { name: 'Show on the board: ' + name }).click()
     await expect(list).toHaveCount(0)
+    await ipad.screenshot({ path: test.info().outputPath('3-gone-to.png') })
 
-    // Off: the PDF is the plain card it was, and the corner has Chat alone.
+    // Off: the PDF is the plain card it was, and the list of boards has no Files.
     expect(cli('feature-off', '--name', 'files')).toMatchObject({
       code: 'feature_off',
     })
     await looked(ipad)
     await expect(card).toHaveCount(0)
+    if (!(await files.isVisible())) {
+      await strip_open(ipad)
+      await boards.click()
+    }
+    await expect(ipad.getByRole('complementary', { name: 'Boards' })).toBeVisible()
     await expect(files).toHaveCount(0)
     await expect(ipad.locator('.tl-shape[data-shape-type="geo"]')).toContainText(
       'What the whiteboard forgets',

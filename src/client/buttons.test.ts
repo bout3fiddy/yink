@@ -29,6 +29,8 @@ const apart = new Set([
   'talk-card__fold',
   // A page's name, set as its title, pressed to rename it.
   'pages__rename',
+  // A place among the rows of the list of boards, as Home is.
+  'rail__place',
   // Markers: they mark a place on the canvas, not an action.
   'agent-marks__marker',
   'scripts__marker',
@@ -36,7 +38,6 @@ const apart = new Set([
   'views__pill',
   'views__button',
   'chat-toggle__button',
-  'board-files__button',
   'chat__newest',
   'pages-pill__button',
   'rail-toggle',

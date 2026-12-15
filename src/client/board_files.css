@@ -1,91 +1,29 @@
-/* The files button stands in the corner beside Chat: a stone of the same height, its count hung
-   off its shoulder as Chat's is. */
+/* The board's files in a sheet: rows grouped under their page's name, as a list is lines. */
 .board-files {
-  position: relative;
-}
-
-.board-files__button {
-  display: grid;
-  position: relative;
-  place-items: center;
-  box-sizing: content-box;
-  width: var(--control);
-  height: var(--control);
-  padding: 0;
-  border: var(--frame) solid var(--sheet);
-  border-radius: var(--round);
-  background: var(--sheet);
-  box-shadow: var(--lift-near);
-  color: var(--ink);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.board-files__button[aria-expanded='true'] {
-  background: var(--moss);
-  color: var(--green);
-}
-
-.board-files__count {
-  display: grid;
-  position: absolute;
-  top: -8px;
-  right: -8px;
-  place-items: center;
-  box-sizing: border-box;
-  min-width: var(--count);
-  height: var(--count);
-  padding: 0 6px;
-  border-radius: var(--round);
-  background: var(--green);
-  color: var(--white);
-  font: var(--text-count);
-}
-
-/* The list: a panel under the button on a wide screen, risen from the foot on a phone. */
-.board-files__list {
-  position: absolute;
-  top: calc(var(--control) + 2 * var(--frame) + 8px);
-  right: 0;
-  box-sizing: border-box;
-  width: min(400px, calc(100vw - 2 * var(--edge)));
-  max-height: min(560px, 70vh);
-  padding: 16px 8px 8px;
+  max-height: min(640px, 80vh);
   overflow-y: auto;
-  border-radius: var(--corner-xl);
-  corner-shape: var(--corner);
-  background: var(--sheet);
-  box-shadow: var(--lift);
-  color: var(--ink);
   overscroll-behavior: contain;
 }
 
-.board-files__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 0 12px 8px;
-}
-
-.board-files__head h2 {
+.board-files h4 {
   margin: 0;
-  font: var(--text-heading);
-}
-
-.board-files__head span {
+  padding: 16px 0 4px;
   color: var(--lead);
-  font: var(--text-small);
+  font: var(--text-label);
 }
 
-.board-files__list ul {
+.board-files ul {
   margin: 0;
-  padding: 0;
+  padding: 8px 0 0;
   list-style: none;
 }
 
-.board-files__list .file-line {
+.board-files h4 + ul {
+  padding-top: 0;
+}
+
+.board-files .file-line {
   gap: 4px;
-  padding-right: 0;
 }
 
 .board-files__go {
@@ -93,16 +31,33 @@
   min-width: 0;
 }
 
-@media (max-width: 719px) {
-  .board-files__list {
-    position: fixed;
-    top: auto;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    width: auto;
-    max-height: 70vh;
-    padding-bottom: max(8px, env(safe-area-inset-bottom));
-    border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
-  }
+.board-files__none {
+  margin: 0;
+  padding-top: 8px;
+  color: var(--lead);
+  font: var(--text-body);
+}
+
+/* Files, a place among the rows of the list of boards: its count of new ones at the row's end. */
+.rail__count {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--count);
+  height: var(--count);
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--white);
+  font: var(--text-count);
+}
+
+button.rail__place {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
 }

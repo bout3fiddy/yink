@@ -1,43 +1,56 @@
-// Every file on the board, one press away: a button in the corner, beside Chat, with a count of
-// the files this screen has not yet seen, opening the list. Each row says what the file is and
-// which page it is on; pressing its name goes there, its icon downloads it. Where a file is seen
-// is this screen's own, kept in its storage.
+// The files shared on the board: its PDFs and videos, never the pictures pasted or drawn in. A
+// row in the list of boards opens them (`session_rail.tsx`), with a count of those this screen
+// has not yet seen; they lie in a sheet, grouped by page, each a likeness, a name, a size and
+// Download. Pressing a name goes to the file on the board. Where a file is seen is this
+// screen's own, kept in its storage.
 
 import './board_files.css'
-import { useContext, useEffect, useRef, useState } from 'react'
-import { useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { atom, useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
-import { download_for, downloadable, type Download } from './download'
+import { pdf_hash } from '../shared/artifact'
+import { download_for, type Download } from './download'
 import { FileGlyph, FileIconAction, FileLineSaid, file_title } from './file_card'
-import { icon_file_down } from './icons'
 import { PlaceGo } from './place_go'
 import { Button } from './button'
 
-type BoardFile = {
-  readonly id: TLShapeId
-  readonly file: Download
-  readonly page: string
-}
+type BoardFile = { readonly id: TLShapeId; readonly file: Download }
+type PageFiles = { readonly page: string; readonly files: readonly BoardFile[] }
 
-// A board holds at most 1,024 pictures; the seen list keeps no more than that.
+// What the open board holds, for the row in the list of boards, and whether the sheet is open.
+export type FilesNow = { readonly count: number; readonly unseen: number }
+const files_now = atom<FilesNow | null>('board files now', null)
+const files_open = atom<boolean>('board files open', false)
+
+export const use_board_files = () => useValue('board files', () => files_now.get(), [])
+export const board_files_show = () => files_open.set(true)
+
+// A board holds at most 1,024 pictures and videos; the seen list keeps no more than that.
 const seen_max = 1024
 
-function files_of(editor: Editor, session: string): BoardFile[] {
-  const files: BoardFile[] = []
+const shared_file = (shape: TLShape | undefined) =>
+  shape !== undefined && (shape.type === 'video' || pdf_hash(shape) !== null)
+
+function files_of(editor: Editor, session: string): PageFiles[] {
+  const pages: PageFiles[] = []
 
   for (const page of editor.getPages()) {
-    for (const id of editor.getPageShapeIds(page.id)) {
-      const shape = editor.getShape(id) as TLShape | undefined
+    const files: BoardFile[] = []
 
-      if (!downloadable(shape) || editor.isShapeHidden(shape!)) continue
+    for (const id of editor.getPageShapeIds(page.id)) {
+      const shape = editor.getShape(id)
+
+      if (!shared_file(shape) || editor.isShapeHidden(shape!)) continue
 
       const file = download_for(editor, session, shape!)
 
-      if (file !== null) files.push({ id, file, page: page.name })
+      if (file !== null) files.push({ id, file })
     }
+
+    if (files.length > 0) pages.push({ page: page.name, files })
   }
 
-  return files
+  return pages
 }
 
 const seen_key = (session: string) => 'yink-files-seen-' + session
@@ -51,104 +64,100 @@ function seen_read(session: string): Set<string> | null {
   }
 }
 
-function seen_write(session: string, files: readonly BoardFile[]) {
-  const srcs = files.slice(-seen_max).map(({ file }) => file.src)
-  assert(srcs.length <= seen_max, 'the seen list is bounded')
+function seen_write(session: string, srcs: readonly string[]): Set<string> {
+  const kept = srcs.slice(-seen_max)
+  assert(kept.length <= seen_max, 'the seen list is bounded')
 
   try {
-    localStorage.setItem(seen_key(session), JSON.stringify(srcs))
+    localStorage.setItem(seen_key(session), JSON.stringify(kept))
   } catch {
     // Storage refused: every file stays new until it is allowed.
   }
+
+  return new Set(kept)
 }
 
+// The open board's files: told to the list of boards, and shown in a sheet when asked for.
 export function BoardFiles({ editor, session }: { editor: Editor; session: string }) {
-  const files = useValue('board files', () => files_of(editor, session), [editor, session])
+  const pages = useValue('board files', () => files_of(editor, session), [editor, session])
+  const open = useValue('board files open', () => files_open.get(), [])
   const [seen, seen_set] = useState<Set<string> | null>(() => seen_read(session))
-  const [open, open_set] = useState(false)
-  // The first time a screen opens a board, what is there already is not news.
+  const srcs = pages.flatMap(({ files }) => files.map(({ file }) => file.src))
+  const key = srcs.join(' ')
+  // The first time a screen opens a board, what is there already is not news; once the sheet
+  // has been open, nothing in it is.
   useEffect(() => {
-    if (seen !== null || files.length === 0) return
-
-    seen_write(session, files)
-    seen_set(new Set(files.map(({ file }) => file.src)))
-  }, [seen, files, session])
+    if ((seen === null && srcs.length > 0) || open) seen_set(seen_write(session, srcs))
+  }, [seen === null, open, key, session])
+  const unseen = seen === null ? 0 : srcs.filter((src) => !seen.has(src)).length
   useEffect(() => {
-    if (!open) return
-
-    seen_write(session, files)
-    seen_set(new Set(files.map(({ file }) => file.src)))
-  }, [open, files, session])
-
-  if (files.length === 0) return null
-
-  const unseen = seen === null ? 0 : files.filter(({ file }) => !seen.has(file.src)).length
-  return (
-    <div className="board-files">
-      <button
-        type="button"
-        className="board-files__button"
-        aria-expanded={open}
-        aria-label={'Files on this board' + (unseen > 0 ? ', ' + unseen + ' new' : '')}
-        onClick={() => open_set(!open)}
-      >
-        {icon_file_down}
-        {unseen > 0 && (
-          <span className="board-files__count" aria-hidden="true">
-            {unseen > 9 ? '9+' : unseen}
-          </span>
-        )}
-      </button>
-      {open && <FilesList files={files} close={() => open_set(false)} />}
-    </div>
+    files_now.set(srcs.length === 0 ? null : { count: srcs.length, unseen })
+  }, [srcs.length, unseen])
+  useEffect(
+    () => () => {
+      files_now.set(null)
+      files_open.set(false)
+    },
+    [],
   )
+
+  if (!open) return null
+
+  return <FilesSheet pages={pages} close={() => files_open.set(false)} />
 }
 
-function FilesList({ files, close }: { files: readonly BoardFile[]; close: () => void }) {
-  const list = useRef<HTMLDivElement>(null)
+function FilesSheet({ pages, close }: { pages: readonly PageFiles[]; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
   const go = useContext(PlaceGo)
-  useEffect(() => {
-    const away = (event: PointerEvent) => {
-      const target = event.target as Element | null
-      if (!target?.closest('.board-files')) close()
-    }
-    const keys = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
-    }
-    document.addEventListener('pointerdown', away, true)
-    document.addEventListener('keydown', keys)
-    return () => {
-      document.removeEventListener('pointerdown', away, true)
-      document.removeEventListener('keydown', keys)
-    }
-  }, [close])
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+  const named = pages.length > 1
   return (
-    <div ref={list} className="board-files__list" role="dialog" aria-label="Files on this board">
-      <div className="board-files__head">
-        <h2>Files on this board</h2>
-        <span>{files.length}</span>
+    <dialog
+      ref={dialog}
+      className="rail__confirm board-files"
+      aria-label="Files on this board"
+      onCancel={close}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <h3>Files on this board</h3>
+      {pages.length === 0 && <p className="board-files__none">No files here now.</p>}
+      {pages.map(({ page, files }) => (
+        <section key={page} aria-label={named ? page : undefined}>
+          {named && <h4>{page}</h4>}
+          <ul>
+            {files.map(({ id, file }) => (
+              <li key={id} className="file-line">
+                <Button
+                  kind="row"
+                  className="board-files__go"
+                  aria-label={'Show on the board: ' + file_title(file)}
+                  onClick={() => {
+                    close()
+                    go?.({ ids: [id] })
+                  }}
+                >
+                  <FileGlyph type={file.type} small />
+                  <span className="file-line__words">
+                    <span className="file-line__name">{file_title(file)}</span>
+                    <FileLineSaid file={file} />
+                  </span>
+                </Button>
+                <FileIconAction file={file} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <div className="sheet-foot">
+        <span />
+        <Button kind="quiet" onClick={close}>
+          Done
+        </Button>
       </div>
-      <ul>
-        {files.map(({ id, file, page }) => (
-          <li key={id} className="file-line">
-            <Button
-              kind="row"
-              className="board-files__go"
-              aria-label={'Show on the board: ' + file_title(file)}
-              onClick={() => {
-                if (go?.({ ids: [id] })) close()
-              }}
-            >
-              <FileGlyph type={file.type} small />
-              <span className="file-line__words">
-                <span className="file-line__name">{file_title(file)}</span>
-                <FileLineSaid file={file} where={'on ' + page} />
-              </span>
-            </Button>
-            <FileIconAction file={file} />
-          </li>
-        ))}
-      </ul>
-    </div>
+    </dialog>
   )
 }

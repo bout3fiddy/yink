@@ -267,10 +267,10 @@ function DrawChat({
   const go = use_place_go(chat.editor, chat.viewing, close)
   return (
     <PlaceGo.Provider value={go}>
+      {flags?.files === true && chat.editor && (
+        <BoardFiles editor={chat.editor} session={chat.session} />
+      )}
       <div className="corner">
-        {flags?.files === true && chat.editor && !chat.viewing && (
-          <BoardFiles editor={chat.editor} session={chat.session} />
-        )}
         <ChatButton open={chat.viewing} {...talk} onToggle={() => setOpen(!chat.viewing)} />
       </div>
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>

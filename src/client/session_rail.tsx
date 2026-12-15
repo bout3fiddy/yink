@@ -56,6 +56,7 @@ import {
   icon_project_new,
   icon_packs,
   icon_settings,
+  icon_file_down,
   icon_step_back,
 } from './icons'
 import { NameField, ProjectSection } from './rail_projects'
@@ -82,6 +83,7 @@ import { use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
 import { Button } from './button'
+import { board_files_show, use_board_files } from './board_files'
 
 type ShellProps = {
   role: Role
@@ -404,6 +406,7 @@ function Rail(props: RailProps) {
         />
       )}
       {places && <PlaceRow to="home" here={screen === 'home'} onGo={onScreen} />}
+      {places && screen === 'board' && <FilesRow onOpen={over ? props.onClose : null} />}
       {problem !== null && (
         <p className="rail__problem" role="status">
           {problem}
@@ -428,6 +431,34 @@ function Rail(props: RailProps) {
       />
       {places && <PlacesUnder screen={screen} onGo={onScreen} />}
     </aside>
+  )
+}
+
+// The open board's files, when it has some: a place among the rows, opening them in a sheet.
+function FilesRow({ onOpen }: { onOpen: (() => void) | null }) {
+  const files = use_board_files()
+
+  if (files === null) return null
+
+  const news = files.unseen > 0 ? `, ${files.unseen} new` : ''
+  return (
+    <button
+      type="button"
+      className="rail__place"
+      aria-label={'Files on this board' + news}
+      onClick={() => {
+        onOpen?.()
+        board_files_show()
+      }}
+    >
+      {icon_file_down}
+      <span>Files</span>
+      {files.unseen > 0 && (
+        <span className="rail__count" aria-hidden="true">
+          {files.unseen > 9 ? '9+' : files.unseen}
+        </span>
+      )}
+    </button>
   )
 }
 
