@@ -266,27 +266,42 @@ export function ask_latest(asks: readonly Ask[], board: string): Ask | null {
   return latest
 }
 
+// A person may check, undo and check again before the first refusal reaches us.
+// Only the exact tap that failed may withdraw its optimistic result.
+type Tick = { readonly checked: boolean }
+type Ticks = ReadonlyMap<string, Tick>
+
+export function tick_refused(ticks: Ticks, key: string, refused: Tick): Ticks {
+  if (ticks.get(key) !== refused) return ticks
+
+  const next = new Map(ticks)
+  next.delete(key)
+  return next
+}
+
+export function review_phase(ask: Ask, tick: Tick | undefined) {
+  if (ask.state === 'attention') return 'attention'
+  if (ask.state === 'working' || tick === undefined) return 'server'
+
+  return tick.checked === (ask.state === 'done') ? 'confirmed' : 'optimistic'
+}
+
 // The person's ticks, shown at once: each ask ticked here stands as ticked until the Mac says
 // the same. A tick the Mac refused is taken back.
 export function use_ticks() {
-  const [ticks, ticks_set] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const [ticks, ticks_set] = useState<Ticks>(new Map())
   const tick = useCallback((ask: Ask, checked: boolean) => {
     assert(ask.ended_ms !== null, 'only an ended ask is ticked')
     const key = ask_key(ask)
-    ticks_set((now) => new Map(now).set(key, checked))
+    const intent = { checked }
+    ticks_set((now) => new Map(now).set(key, intent))
 
     if (checked && ask.seq !== null) answer_seen(ask.board, ask.seq, ask.chat)
 
     void event_check(ask.board, ask.id, checked)
       .catch(() => false)
       .then((done) => {
-        if (done) return
-
-        ticks_set((now) => {
-          const next = new Map(now)
-          next.delete(key)
-          return next
-        })
+        if (!done) ticks_set((now) => tick_refused(now, key, intent))
       })
   }, [])
 
@@ -295,18 +310,18 @@ export function use_ticks() {
   const ticked = useCallback(
     (asks: readonly Ask[]): Ask[] =>
       asks.map((ask) => {
-        const checked = ticks.get(ask_key(ask))
+        const intent = ticks.get(ask_key(ask))
 
-        if (checked === undefined || ask.state === 'working' || ask.state === 'attention') {
-          return ask
-        }
+        if (review_phase(ask, intent) !== 'optimistic') return ask
 
-        const state: AskState = checked ? 'done' : 'check'
-        return state === ask.state ? ask : { ...ask, state }
+        return { ...ask, state: intent?.checked ? 'done' : 'check' }
       }),
     [ticks],
   )
-  const untickable = useCallback((ask: Ask) => ticks.get(ask_key(ask)) === true, [ticks])
+  const untickable = useCallback(
+    (ask: Ask) => ask.state === 'done' && ticks.get(ask_key(ask))?.checked === true,
+    [ticks],
+  )
   return { tick, ticked, untickable }
 }
 
