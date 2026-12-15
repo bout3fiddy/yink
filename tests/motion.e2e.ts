@@ -3,7 +3,7 @@
 // answer, and a finger can pull the chat and the list of boards away. Where the reader asks
 // for stillness, nothing moves and nothing waits on motion.
 
-import { expect, test, type Page } from './journey'
+import { expect, test, type Locator, type Page } from './journey'
 import { answers, board_linked, chat_button, chat_open, chat_send } from './whiteboard_board'
 import { strip_open } from './top_strip'
 
@@ -23,6 +23,31 @@ const glides_record = () => {
 
 const glides = (page: Page) =>
   page.evaluate(() => (window as unknown as { glides: string[] }).glides.slice())
+
+// A round trip after the click can take longer than the entire animation. Sample
+// the departing element in the same turn that marks it, before it can disappear.
+async function close_with_motion(panel: Locator, close: () => Promise<void>) {
+  const sample = await panel.evaluateHandle((node) => {
+    const state = { leaving: false, moving: 0 }
+    const observer = new MutationObserver(() => {
+      if (!node.hasAttribute('data-leaving')) return
+      state.leaving = true
+      state.moving = node.getAnimations().length
+      observer.disconnect()
+    })
+    observer.observe(node, { attributeFilter: ['data-leaving'] })
+    return state
+  })
+  await close()
+  await expect(panel).toHaveCount(0)
+  const closing = await sample.jsonValue()
+  await sample.dispose()
+  expect(closing.leaving).toBe(true)
+  expect(closing.moving).toBeGreaterThan(0)
+}
+
+const drawer_width = (page: Page) =>
+  page.locator('.drawer').evaluate((one: HTMLElement) => one.offsetWidth)
 
 const drawer_state = (page: Page) =>
   page.locator('.drawer').evaluate((one) => ({
@@ -49,14 +74,10 @@ async function edge_pull(page: Page, by: number, step_ms: number) {
 test('the chat slides away when closed, and its edge pulls it away', async ({ browser }) => {
   await board_linked(browser, async ({ ipad }) => {
     await chat_open(ipad)
-    const width = await ipad.locator('.drawer').evaluate((one) => one.offsetWidth)
+    const width = await drawer_width(ipad)
 
     // Closed, it leaves rather than vanishes: still there and moving, then gone.
-    await chat_button(ipad).click()
-    const closing = await drawer_state(ipad)
-    expect(closing.leaving).toBe(true)
-    expect(closing.moving).toBeGreaterThan(0)
-    await expect(ipad.locator('.drawer')).toHaveCount(0)
+    await close_with_motion(ipad.locator('.drawer'), () => chat_button(ipad).click())
 
     // Pulled past its narrowest, it follows the finger; let go short and slowly, it goes back.
     await chat_open(ipad)
@@ -71,16 +92,16 @@ test('the chat slides away when closed, and its edge pulls it away', async ({ br
 
     // That pull was a resize to the narrowest as well. Pulled far, the chat is put away from
     // where the finger left it, and the width it had is kept, not the one the pull showed.
-    const narrowest = await ipad.locator('.drawer').evaluate((one) => one.offsetWidth)
+    const narrowest = await drawer_width(ipad)
     expect(narrowest).toBe(320)
     await ipad.getByRole('separator', { name: 'Chat width' }).press('End')
-    const widest = await ipad.locator('.drawer').evaluate((one) => one.offsetWidth)
+    const widest = await drawer_width(ipad)
     await edge_pull(ipad, widest - 320 + 140, 16)
     await ipad.mouse.up()
     await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
     await expect(ipad.locator('.drawer')).toHaveCount(0)
     await chat_open(ipad)
-    expect(await ipad.locator('.drawer').evaluate((one) => one.offsetWidth)).toBe(widest)
+    expect(await drawer_width(ipad)).toBe(widest)
   })
 })
 
@@ -125,9 +146,9 @@ test('the list of boards is pulled away to the left, and slides away', async ({ 
     // Closed from its scrim, it slides away rather than vanishing.
     await open.click()
     await expect(boards).toBeVisible()
-    await ipad.locator('.rail-scrim').click({ position: { x: 700, y: 600 } })
-    expect(await boards.evaluate((one) => one.hasAttribute('data-leaving'))).toBe(true)
-    await expect(boards).toHaveCount(0)
+    await close_with_motion(boards, () =>
+      ipad.locator('.rail-scrim').click({ position: { x: 700, y: 600 } }),
+    )
   })
 })
 
