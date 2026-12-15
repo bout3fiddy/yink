@@ -167,9 +167,13 @@
   color: var(--lead);
 }
 
-/* Empty, its line kept whole to its last word. */
+/* Empty: the hint takes the lane's width, one line on an iPad, and wraps only where it must. */
+.workflows__empty {
+  max-width: none;
+}
+
 .workflows__empty p {
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 
 /* An iPad held upright: when on the board's line, or under it, the count under them, and the

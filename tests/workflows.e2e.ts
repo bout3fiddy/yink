@@ -66,7 +66,14 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     const home = ipad.getByRole('main', { name: 'Home' })
     const tab = home.getByRole('tab', { name: /^Workflows/ })
     await tab.click()
-    await expect(home.getByRole('region', { name: 'Empty' })).toContainText('No workflows yet')
+    const empty = home.getByRole('region', { name: 'Empty' })
+    await expect(empty).toContainText('No workflows yet')
+    // The hint is one line on an iPad: it was held to 480 wide and broke in two.
+    const hint = await empty.locator('p').evaluate((p) => ({
+      height: p.getBoundingClientRect().height,
+      line: parseFloat(getComputedStyle(p).lineHeight),
+    }))
+    expect(hint.height).toBeLessThan(hint.line * 1.5)
     await shot(ipad, '0-empty-ipad-wide')
 
     const asked = asker(ipad)
