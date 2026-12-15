@@ -93,6 +93,15 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     await expect(input).toHaveAttribute('accept', 'image/*,video/*')
 
     // The Mac cannot be reached: the tile says so, Send waits, and it can be sent again.
+    const previews = await ipad.evaluateHandle(() => {
+      const read = { count: 0 }
+      const load = HTMLMediaElement.prototype.load
+      HTMLMediaElement.prototype.load = function () {
+        if (this instanceof HTMLVideoElement && this.src.startsWith('blob:')) read.count++
+        return load.call(this)
+      }
+      return read
+    })
     held.refuse(true)
     await input.setInputFiles(film)
     await expect(tile).toHaveAttribute('data-state', 'failed')
@@ -114,6 +123,8 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     // Arrived, it is held for the message with a frame of it and its length where the browser
     // can play it.
     await expect(tile).toHaveAttribute('data-state', 'kept')
+    expect(await previews.jsonValue()).toEqual({ count: 1 })
+    await previews.dispose()
     const framed = await tile.locator('.chat__film img').count()
     const label = await tile.locator('.chat__take-label').textContent()
     expect(label).toMatch(/^Video(, 0:02)?$/)

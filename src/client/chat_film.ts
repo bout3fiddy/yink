@@ -335,6 +335,7 @@ const films = new Map<string, KeptFilm>()
 type Flight = {
   chat: string | undefined
   arriving: Arriving
+  readonly look: Promise<Look>
   readonly abort: () => void
 }
 
@@ -379,6 +380,7 @@ export type FilmLanded = (session: string, chat: string | undefined, video: Vide
 // page until it arrives, fails, or is let go.
 function flight_start(session: string, chat: string | undefined, file: File, landed: FilmLanded) {
   const key = flight_key(session, chat)
+  const previous = flights.get(key)
   flight_drop(key)
   const send = video_send(session, file, (progress) => {
     if (flight_key_of(flight) === null || flight.arriving.state !== 'arriving') return
@@ -386,15 +388,19 @@ function flight_start(session: string, chat: string | undefined, file: File, lan
     flight.arriving = { ...flight.arriving, progress }
     flights_changed()
   })
-  const arriving: Arriving = { file, state: 'arriving', progress: 0, frame: null, message: '' }
-  const flight: Flight = { chat, arriving, abort: send.abort }
+  // A retry starts a new upload of the very same File. Even if the failed
+  // attempt is still drawing its poster, a second decoder has nothing to add.
+  const retry = previous?.arriving.file === file ? previous : null
+  const look = retry?.look ?? video_look(file)
+  const frame = retry?.arriving.frame ?? null
+  const arriving: Arriving = { file, state: 'arriving', progress: 0, frame, message: '' }
+  const flight: Flight = { chat, arriving, look, abort: send.abort }
   flights.set(key, flight)
 
   // As many as a page keeps arrived: the oldest on its way is let go for the newest.
   for (const old of [...flights.keys()].slice(0, -films_max)) flight_drop(old)
 
   flights_changed()
-  const look = video_look(file)
   void look.then(({ frame }) => {
     if (flight_key_of(flight) === null) return
 
