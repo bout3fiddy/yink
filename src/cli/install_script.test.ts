@@ -180,3 +180,70 @@ test('the first Yink upgrade keeps data, the service and both commands', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 20_000)
+
+test('the installer checks Node for SQLite before replacing a board', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-runtime-'))
+  try {
+    const commands = `
+      tmp=$HOME
+      rows=$tmp/rows
+      row_add 'runtime'
+      node() {
+        case "$*" in
+          *node:sqlite*DatabaseSync*:memory:*) [ "$sqlite" = yes ] ;;
+          *process.versions.node*) echo "$node_version" ;;
+          *) return 1 ;;
+        esac
+      }
+      bun_get() { printf '%s' bun >"$tmp/runtime"; }
+      runtime_get
+      cat "$tmp/runtime"
+    `
+    const probe = (node_version: string, sqlite: string, wanted = '') =>
+      run_fixture(root, commands, { node_version, sqlite, YINK_RUNTIME: wanted })
+    expect(probe('22.12.0', 'no').stdout.toString()).toBe('bun')
+    expect(probe('22.13.0', 'yes').stdout.toString()).toBe('node')
+    expect(probe('22.13.0', 'no').stdout.toString()).toBe('bun')
+    expect(probe('21.0.0', 'yes').stdout.toString()).toBe('bun')
+    expect(probe('23.0.0', 'yes', 'bun').stdout.toString()).toBe('bun')
+    const explicit = probe('22.12.0', 'no', 'node')
+    expect(explicit.exitCode).toBe(1)
+    expect(explicit.stderr.toString()).toContain('SQLite')
+    expect(probe('22.13.0', 'yes', 'node').stdout.toString()).toBe('node')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the container checks the same SQLite API before installing agents', () => {
+  const dockerfile = fs.readFileSync(path.resolve(import.meta.dir, '../../Dockerfile'), 'utf8')
+  const check = dockerfile.split('\n').find(line => line.startsWith('RUN node -e '))
+  expect(check).toBeDefined()
+  expect(check).toContain('node:sqlite')
+  expect(check).toContain('DatabaseSync')
+  expect(check).toContain(':memory:')
+  expect(fs.readFileSync(script, 'utf8')).toContain(check!.slice('RUN node -e '.length))
+  expect(dockerfile.indexOf(check!)).toBeLessThan(dockerfile.indexOf('RUN npm install'))
+})
+
+test('the installer distinguishes a required failure from a speech warning', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-rows-'))
+  try {
+    const commands = `
+      rows=$HOME/rows
+      job 'Speech' false
+      speech=$row
+      if [ "$kind" = required ]; then rows_wait; else speech_wait; fi
+      echo kept
+    `
+    const required = run_fixture(root, commands, { kind: 'required' })
+    expect(required.exitCode).toBe(1)
+    expect(required.stderr.toString()).toContain('Speech did not finish')
+    const optional = run_fixture(root, commands, { kind: 'optional' })
+    expect(optional.exitCode).toBe(0)
+    expect(optional.stdout.toString()).toContain('voice fetches them')
+    expect(optional.stdout.toString()).toContain('kept')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

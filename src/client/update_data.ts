@@ -102,16 +102,19 @@ export function use_update() {
     if (!updating || before === null) return
 
     const run = new AbortController()
-    let pending = false
+    let phase: 'waiting' | 'checking' | 'reloading' = 'waiting'
     const timer = window.setInterval(() => {
-      if (pending) return
-      pending = true
+      if (phase !== 'waiting') return
+      phase = 'checking'
       void update_read(false, run.signal).then((read) => {
-        pending = false
-        if (read === null || run.signal.aborted) return
-
-        if (read.version !== before) window.location.reload()
-        else update_set(read)
+        if (run.signal.aborted) return
+        if (read && read.version !== before) {
+          phase = 'reloading'
+          window.location.reload()
+          return
+        }
+        phase = 'waiting'
+        if (read) update_set(read)
       })
     }, updating_ask_ms)
     return () => {

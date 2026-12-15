@@ -81,9 +81,9 @@ export async function install_main(args: string[]): Promise<number> {
   const shown = folder.startsWith(os.homedir()) ? `~${folder.slice(os.homedir().length)}` : folder
   const file = agents_config_path()
 
-  const kept = fs.existsSync(file)
+  const setup = fs.existsSync(file) ? 'existing' : 'first_run'
 
-  if (!kept) {
+  if (setup === 'first_run') {
     const permissions = given ?? permissions_choose()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     const here = { ...programs_here(), transcriber: transcriber() }
@@ -98,7 +98,7 @@ export async function install_main(args: string[]): Promise<number> {
     return 1
   }
 
-  say(`  ✓ ${agents_line(agents, kept ? file : null)}`)
+  say(`  ✓ ${agents_line(agents, setup === 'existing' ? file : null)}`)
 
   for (const agent of agents) {
     const program = agent.start.split(/\s+/u)[0]!

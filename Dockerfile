@@ -7,6 +7,9 @@
 # most of it the agents' own programs.
 FROM node:22-bookworm-slim
 
+# A cached early Node 22 base may lack the board's SQLite driver.
+RUN node -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()'
+
 # What agents reach for in a person's projects, and what the board itself runs (ps, rsync).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \

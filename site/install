@@ -6,8 +6,8 @@
 # It asks its few questions first, then works without asking: each step a line of its own,
 # drawn again in place while it runs, the steps that need nothing of each other side by side.
 # What it downloads is built already, so nothing is installed or built here: it runs on Node 22
-# or newer where there is one, else on Bun, which it fetches if need be. On a Mac it keeps the
-# board running under launchd. On Linux it
+# or newer with SQLite, else on Bun, which it fetches if need be. On a Mac it keeps the board
+# running under launchd. On Linux it
 # runs the board, its agents and its ear in Docker when this user can use Docker, with their
 # home mounted at the same path, so sign-ins, projects and speech models stay theirs; without
 # Docker it runs as on a Mac, under systemd. Either way it fetches the speech models with the
@@ -160,14 +160,17 @@ rows_wait() {
     sleep 0.1
   done
   cursor_show
+  rows_result=complete
   for each in $rows_shown; do
-    if [ "$(cat "$rows/$each/state")" = fail ] && [ "${1:-}" = soft ]; then
-      soft_failed=yes
-    elif [ "$(cat "$rows/$each/state")" = fail ]; then
-      tail -n 12 "$rows/$each/log" | sed 's/^/    /' >&2
-      fail "$(cat "$rows/$each/label") did not finish. Run this again; if it fails again, the" \
-        "lines above say why."
-    fi
+    case "$(cat "$rows/$each/state"):${1:-required}" in
+      ok:*) ;;
+      fail:soft) rows_result=warning ;;
+      *)
+        tail -n 12 "$rows/$each/log" | sed 's/^/    /' >&2
+        fail "$(cat "$rows/$each/label") did not finish. Run this again; if it fails again, the" \
+          "lines above say why."
+        ;;
+    esac
   done
   rows_shown=''
   drawn=0
@@ -291,12 +294,16 @@ runtime_get() {
   node_why=''
   if [ "$wanted" != bun ] && node=$(command -v node 2>/dev/null); then
     version=$("$node" -p process.versions.node 2>/dev/null || echo 0)
-    if [ "${version%%.*}" -ge "$node_version_min" ] 2>/dev/null; then
+    # Early Node 22 builds lack SQLite or require an experimental flag.
+    if ! [ "${version%%.*}" -ge "$node_version_min" ] 2>/dev/null; then
+      node_why="Node $version is older than $node_version_min"
+    elif "$node" -e 'new (require("node:sqlite").DatabaseSync)(":memory:").close()' 2>/dev/null; then
       printf '%s' "$node" >"$tmp/runtime"
       row_put "$row" label "Node $version"
       return
+    else
+      node_why="Node $version cannot open SQLite. Update Node or use YINK_RUNTIME=bun"
     fi
-    node_why="Node $version is older than $node_version_min"
   fi
   [ "$wanted" != node ] ||
     fail "YINK_RUNTIME is node, but ${node_why:-Node is not here}."
@@ -415,7 +422,7 @@ code_place() {
 # The port the board had before, so a paired device's address still works after an update.
 port_choose() {
   port=${YINK_PORT:-${TLDRAW_SYNC_PORT:-}}
-  if [ -z "$port" ] && [ "$docker" = yes ]; then
+  if [ -z "$port" ] && [ "$install_target" = container ]; then
     port=$(docker inspect -f '{{join .Config.Cmd " "}}' "$container" 2>/dev/null |
       sed -n 's/.*--port \([0-9]*\).*/\1/p' || true)
   fi
@@ -598,12 +605,12 @@ signin() {
 
 # Whether this install runs in Docker: on Linux, when this user can use it, unless told.
 docker_choose() {
-  docker=no
+  install_target=native
   [ "$os" = linux ] || return 0
   use_docker=${YINK_DOCKER:-${TLDRAW_SYNC_DOCKER:-}}
   case $use_docker in 0 | no) return 0 ;; esac
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    docker=yes
+    install_target=container
   elif [ "$use_docker" = 1 ] || [ "$use_docker" = yes ]; then
     fail "Docker is not usable by $(id -un) here: docker info failed."
   elif command -v docker >/dev/null 2>&1; then
@@ -792,9 +799,8 @@ speech_wait() {
   [ -n "$speech" ] || return 0
   say ''
   rows_shown=" $speech"
-  soft_failed=no
   rows_wait soft
-  if [ "$soft_failed" = yes ]; then
+  if [ "$rows_result" = warning ]; then
     note 'The speech models did not all come: voice fetches them when it is first used.'
   fi
 }
@@ -833,7 +839,7 @@ main() {
   ear=no ear_quick=no
   if [ "$os" = linux ] || [ "$(uname -m)" = arm64 ]; then ear=yes; fi
   if [ "$os" = mac ] && [ "$ear" = yes ]; then ear_quick=yes; fi
-  if [ "$os" = linux ] && [ "$docker" = no ] && nvidia-smi -L >/dev/null 2>&1; then
+  if [ "$os" = linux ] && [ "$install_target" = native ] && nvidia-smi -L >/dev/null 2>&1; then
     ear_quick=yes
   fi
 
@@ -850,7 +856,10 @@ main() {
   if [ -n "$voice" ]; then install_flags="$install_flags --voice $voice"; fi
   export YINK_VOICE_KEY="$voice_key" TLDRAW_SYNC_VOICE_KEY="$voice_key"
 
-  if [ "$docker" = yes ]; then install_docker; else install_native; fi
+  case $install_target in
+    native) install_native ;;
+    container) install_docker ;;
+  esac
 }
 
 main "$@"
