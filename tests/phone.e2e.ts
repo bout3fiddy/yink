@@ -1069,7 +1069,8 @@ async function tuners_shown(page: Page) {
 }
 
 // 2026-12-15: beside the agent the tuner crowded the row and ran under the plus. It stands on
-// the sheet the held name brings up, over End, and the row has nothing of it.
+// the sheet the held name brings up, over End, and the row has nothing of it. The sheet has no
+// Cancel; a press outside it puts it away.
 test("an agent's thinking is tuned on the sheet its held name brings up, over End", async ({
   browser,
 }) => {
@@ -1086,7 +1087,10 @@ test("an agent's thinking is tuned on the sheet its held name brings up, over En
     await expect(tuner).toHaveAttribute('aria-valuetext', 'Extra high')
     const at = await box(tuner)
     expect(at.width).toBeGreaterThan(upright.width / 2)
-    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    // No Cancel, which would read as undoing the level: a press above the sheet puts it away.
+    await expect(sheet.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
+    const drawn_at = await box(sheet)
+    await page.mouse.click(upright.width / 2, drawn_at.y / 2)
     await expect(sheet).toHaveCount(0)
   })
 })
