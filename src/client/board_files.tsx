@@ -1,8 +1,8 @@
 // The files shared on the board: its PDFs and videos, never the pictures pasted or drawn in. A
 // row in the list of boards opens them (`session_rail.tsx`), on every board so it is found
 // before the first file comes, with a count of those this screen has not yet seen; they lie in
-// a sheet, grouped by page, each a likeness, a name, a size and Download. Pressing a name goes to the file on the board. Where a file is seen is this
-// screen's own, kept in its storage.
+// a sheet, grouped by page, each a likeness, a name, a size and Download. Pressing a name goes
+// to the file on the board. Where a file is seen is this screen's own, kept in its storage.
 
 import './board_files.css'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
