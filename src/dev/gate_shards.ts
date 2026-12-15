@@ -27,8 +27,9 @@ const seconds: Record<Engine, Record<string, number>> = {
     webkit_board: 8, whiteboard: 15,
   },
   webkit: {
-    agent_ask: 30, agent_host: 50, agent_presence: 17, board_latency: 5, board_pose: 50, board_script: 1,
-    canvas_editor: 4, canvas_video: 61, chat_latency: 56, chat_return: 6, chat_video: 27,
+    agent_ask: 30, agent_host: 50, agent_presence: 17, board_latency: 5, board_pose: 50,
+    board_script: 1, canvas_editor: 4, canvas_video: 61, chat_latency: 56, chat_return: 6,
+    chat_video: 27,
     direct: 32, field_hint: 7, home_settings: 16, home_work: 54, hung_reconnect: 44,
     living_sketch: 108, motion: 28, multiplayer: 30, packs: 25, paired_open: 4,
     pairing_long_name: 15, phone: 64, phone_agents: 36, picture: 43, picture_copies: 10,
