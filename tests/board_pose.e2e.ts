@@ -5,7 +5,7 @@
 // tap on the paper stops it.
 
 import { expect, test, type Page } from './journey'
-import { canvas_editor } from './canvas_editor'
+import { camera_rested, canvas_editor } from './canvas_editor'
 import {
   by_text,
   fit,
@@ -383,6 +383,26 @@ for (const on_ipad of [true, false]) {
   })
 }
 
+// A pose measured in screen pixels needs the camera it set. On the Mac an
+// incoming edit can still have a delayed fit pending. A real scroll releases
+// Follow before setting the test view. Wait for the rendered view on both screens.
+async function pose_camera(page: Page, on_ipad: boolean, x: number, y: number) {
+  const editor = await canvas_editor(page)
+  if (!on_ipad) {
+    await page.mouse.move(420, 320)
+    // As in stage_camera, the SDK can take one wheel event for the end of a gesture.
+    for (let tick = 0; tick < 3; tick++) await page.mouse.wheel(12, 16)
+    await expect(page.getByRole('button', { name: 'Recenter board' })).toBeVisible()
+  }
+  const view = { x, y, z: 1 }
+  await editor.evaluate((editor, view) => {
+    editor.setCamera(view, { immediate: true })
+  }, view)
+  await camera_rested(page)
+  expect(await editor.evaluate((editor) => editor.getCamera())).toMatchObject(view)
+  return editor
+}
+
 async function stretch_try(page: Page, scene: Json, on_ipad: boolean) {
   const target = painted(page, scene, 'Target')
   const extra = painted(page, scene, 'Extra')
@@ -396,11 +416,7 @@ async function stretch_try(page: Page, scene: Json, on_ipad: boolean) {
     })
   const body = target.locator('.tl-svg-container').first()
   await expect(painted(page, scene, 'Script')).toBeVisible()
-  await page.waitForTimeout(400)
-  const editor = await canvas_editor(page)
-  await editor.evaluate((editor) => {
-    editor.setCamera({ x: 40, y: 0, z: 1 }, { immediate: true })
-  })
+  const editor = await pose_camera(page, on_ipad, 40, 0)
   const drawn = (await body.boundingBox())!
   await tap_shape(page, scene, 'Script', on_ipad)
   await expect.poll(() => style(target)).toBe('3 1 | 0rad | opacity(0.4)')
@@ -515,11 +531,9 @@ for (const on_ipad of [true, false]) {
 async function string_try(page: Page, scene: Json, on_ipad: boolean) {
   const id = scene.records.find((record: Json) => record.meta?.name === 'string').id
   await expect(painted(page, scene, 'Script')).toBeVisible()
-  await page.waitForTimeout(400)
-  const editor = await canvas_editor(page)
-  await editor.evaluate((editor) => {
-    editor.setCamera({ x: 40, y: -100, z: 1 }, { immediate: true })
-  })
+  const editor = await pose_camera(page, on_ipad, 40, -100)
+  // The host made the line in a separate edit after placing the script.
+  await expect.poll(() => editor.evaluate((e, id) => !!e.getShape(id), id)).toBe(true)
   const shown = () =>
     editor.evaluate((editor, id) => {
       const shape = document.querySelector(`.surface .tl-shape[data-shape-id="${id}"]`)!
@@ -948,13 +962,8 @@ test("the Mac's hand pans from a drawing that is still, and a click starts it", 
     const { stage } = board
     const scene = sleeper_seed(board).read()
     await expect(painted(stage, scene, 'Extra')).toBeVisible()
-    await stage.waitForTimeout(400)
-
     // The whole drawing with room under it, where its words are.
-    const editor = await canvas_editor(stage)
-    await editor.evaluate((editor) => {
-      editor.setCamera({ x: 100, y: 0, z: 1 }, { immediate: true })
-    })
+    await pose_camera(stage, false, 100, 0)
     const view = await camera(stage)
     const from = await middle(stage, scene, 'Target')
     const drag = async (at: Point) => {
@@ -1075,12 +1084,8 @@ test('a click on the paper that puts a sheet away stops nothing', async ({ brows
     const { stage } = board
     const scene = sleeper_seed(board).read()
     await expect(painted(stage, scene, 'Extra')).toBeVisible()
-    await stage.waitForTimeout(400)
-
     // With room under the drawing, where its words are.
-    await (await canvas_editor(stage)).evaluate((editor) => {
-      editor.setCamera({ x: 100, y: 0, z: 1 }, { immediate: true })
-    })
+    await pose_camera(stage, false, 100, 0)
     await tap_shape(stage, scene, 'Extra', false)
     await expect(label(stage, 'Awake')).toBeVisible()
     const sheet = stage.locator('.corner [aria-expanded="true"]')
