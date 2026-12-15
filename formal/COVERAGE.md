@@ -18,6 +18,7 @@ corresponding check at that level. Some paths have several entries.
 | Follow navigation | PlaceTurn | home_settings | One local choice and two foreign turns. Delayed reads, echoes, refusal and close. No wall clock. |
 | Settings dot | UpdateDot | projects_nested | One check for Home and the rail through three visits, a retained list and late replies. No transport timing. |
 | Reading chat | Reading | chat_newest phone_agents | Equal-height footer swaps and resize while following or reading older messages. No browser geometry. |
+| Rust picture copies | Png | — | Every pair of axis lengths up to 16. Each source pixel is fully counted and only complete output pixels are committed. No PNG decoding, rounding, process or cache model. |
 | Local Rust peer | Rtc | paired_open | One answer, board and live lanes, invalid order and terminal shutdown. No ICE, timing or congestion model. |
 | Browser parts | Frames | paired_open | Two admitted lanes, one partial frame each, 32 early parts, ping, exact limit and overflow. No reordering or relay parser. |
 | Getting connected | Roads Opening Join | direct brief_drop hung_reconnect staged_open board_open one_canvas | Choose a route for one read or write. Retry a read once. Three ordered parts of a snapshot, a flush, loss and store confirmation. One authorized sync opening, reuse on exact match, late replies after cancellation. No WebRTC implementation or congestion model. |

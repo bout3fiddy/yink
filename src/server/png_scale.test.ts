@@ -3,7 +3,9 @@
 
 import { expect, test } from 'bun:test'
 import { crc32, deflateSync } from 'node:zlib'
-import { png_write, type PngSpec } from '../../tests/picture_file'
+import { png_write, screen_quarters, type PngSpec } from '../../tests/picture_file'
+import { picture_bytes_max } from '../shared/board_picture'
+import { picture_native, picture_reply } from './picture_native'
 import { png_decode, png_encode, png_scale, pixels_average, type Pixels } from './png_scale'
 
 // Odd sides, so that every Adam7 pass is cut short and rows end inside a byte.
@@ -122,6 +124,41 @@ test('a copy has the width asked for, the picture’s shape, and its colour chun
   // A picture no wider than the copy is never copied.
   expect(png_scale(opaque, 300)).toBeNull()
   expect(png_scale(opaque, 512)).toBeNull()
+})
+
+test('empty IDAT chunks are allowed only alongside actual pixel data', () => {
+  const png = screen_quarters(100, 100)
+  const empty = Buffer.alloc(12)
+  empty.write('IDAT', 4)
+  empty.writeUInt32BE(crc32(empty.subarray(4, 8)), 8)
+  for (const chunks of [[empty], [empty, empty]]) {
+    const damaged = Buffer.concat([png.subarray(0, 33), ...chunks, png.subarray(-12)])
+    expect(png_decode(damaged)).toBeNull()
+    expect(png_scale(damaged, 64)).toBeNull()
+  }
+  const valid = Buffer.concat([png.subarray(0, 33), empty, png.subarray(33)])
+  expect(png_scale(valid, 64)).toEqual(png_scale(png, 64))
+})
+
+test('a high bit in the picture helper signature is a different protocol', () => {
+  const reply = Buffer.alloc(16)
+  reply.write('YPG1')
+  reply[4] = 4
+  reply.writeUInt32BE(3, 5)
+  reply.writeUInt32BE(crc32(reply.subarray(13), crc32(reply.subarray(4, 5))), 9)
+  expect(picture_reply(reply)?.channels).toBe(4)
+  reply[0]! ^= 0x80
+  expect(picture_reply(reply)).toBeNull()
+})
+
+test('a missing helper or a copy too big once wrapped falls back to the board', () => {
+  const png = screen_quarters(512, 512)
+  const expected = png_scale(png, 128)
+  expect(expected).not.toBeNull()
+  const absent = picture_native(import.meta.dir + '/missing-png-binary')
+  expect(png_scale(png, 128, absent)).toEqual(expected)
+  const data = Buffer.alloc(picture_bytes_max)
+  expect(png_scale(png, 128, () => ({ channels: 3, data }))).toEqual(expected)
 })
 
 test('a picture whose pixels cannot be read gives no copy', () => {

@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames)
+      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -231,6 +231,11 @@ mutate Frames FakePing Whole
 mutate Frames MixLanes Independent
 mutate Frames AllowOverflow Bounded
 mutate Frames FreePing Limited
+
+check Png Png pass
+bun "$source_dir/png.ts"
+mutate Png LateFlush Coverage
+mutate Png LoseSpill Coverage
 
 check Rtc Rtc pass
 bun "$source_dir/rtc.ts"

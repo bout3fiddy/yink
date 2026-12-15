@@ -6,7 +6,8 @@
 
 import { crc32, deflateSync, inflateSync } from 'node:zlib'
 import { assert } from '../shared/assert'
-import { picture_edge_max, picture_pixels_max } from '../shared/board_picture'
+import { picture_bytes_max, picture_edge_max, picture_pixels_max } from '../shared/board_picture'
+import type { Scale } from './picture_native'
 
 type Header = {
   readonly width: number
@@ -48,20 +49,32 @@ const adam7 = [
 ] as const
 
 // The picture `width` pixels wide, or null when its bytes cannot be read as a PNG.
-export function png_scale(png: Uint8Array, width: number): Uint8Array | null {
+export function png_scale(png: Uint8Array, width: number, scale?: Scale): Uint8Array | null {
   assert(Number.isInteger(width) && width >= 1, 'a copy has a width')
   const parts = png_parts(png)
 
   if (parts === null || width >= parts.header.width) return null
 
+  const { header, colour_chunks } = parts
+  const height = Math.max(1, Math.round((header.height * width) / header.width))
+  const rgb = header.colour === 2 || header.colour === 6
+
+  if (scale && rgb && header.depth === 8 && !header.interlaced && !parts.transparency) {
+    const channels = header.colour === 2 ? 3 : 4
+    const copy = scale(header.width, header.height, channels, width, parts.pixels)
+    if (copy) {
+      const wrapped = png_wrap(width, height, copy.channels, copy.data, colour_chunks)
+      if (wrapped.byteLength <= picture_bytes_max) return wrapped
+    }
+  }
+
   const pixels = png_pixels(parts)
 
   if (pixels === null) return null
 
-  const height = Math.max(1, Math.round((pixels.height * width) / pixels.width))
-  const copy = png_encode(pixels_average(pixels, width, height), parts.colour_chunks)
+  const copy = png_encode(pixels_average(pixels, width, height), colour_chunks)
   assert(copy.byteLength > png_signature.length, 'a copy is a whole PNG')
-  return copy
+  return copy.byteLength <= picture_bytes_max ? copy : null
 }
 
 // What a PNG shows, or null when its bytes cannot be read as one.
@@ -141,7 +154,7 @@ function png_parts(png: Uint8Array): Parts | null {
 
     if (type === 'IEND') {
       const pixels = Buffer.concat(drawn)
-      return drawn.length === 0 ? null : { header, ...found, pixels, colour_chunks }
+      return pixels.byteLength === 0 ? null : { header, ...found, pixels, colour_chunks }
     }
 
     at = end
@@ -514,15 +527,28 @@ export function png_encode(pixels: Pixels, colour_chunks: readonly Uint8Array[] 
     above = row
   }
 
+  return png_wrap(width, height, channels, deflateSync(raw), colour_chunks)
+}
+
+// Both scalers leave the container, including the unmodified color profile, to the board.
+function png_wrap(
+  width: number,
+  height: number,
+  channels: 3 | 4,
+  pixels: Uint8Array,
+  colour_chunks: readonly Uint8Array[],
+): Uint8Array {
+  assert(width > 0 && height > 0, 'a copy covers a nonempty rectangle')
+  assert(pixels.byteLength > 0, 'a copy has compressed scanlines')
   const header = new Uint8Array(13)
   new DataView(header.buffer).setUint32(0, width)
   new DataView(header.buffer).setUint32(4, height)
-  header.set([8, opaque ? 2 : 6, 0, 0, 0], 8)
+  header.set([8, channels === 3 ? 2 : 6, 0, 0, 0], 8)
   const parts = [
     png_signature,
     chunk('IHDR', header),
     ...colour_chunks,
-    chunk('IDAT', deflateSync(raw)),
+    chunk('IDAT', pixels),
     chunk('IEND', new Uint8Array(0)),
   ]
   assert(parts.every((part) => part.byteLength > 0), 'every part of a PNG has bytes')

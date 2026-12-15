@@ -132,3 +132,9 @@ against the joiner, checking both held lengths, the early Live count and each ou
 maximum pieces and three possible endings cover a too-short frame, an exact fit and one
 byte over. The model abstracts contents and assumes ordered messages. Rtc controls admission
 after a channel closes. The separate differential checks compare actual bytes.
+
+Png follows one axis of the Rust area scaler. Each source pixel contributes to at most
+two output pixels. Check all source sizes through 16 and every non-growing target. The
+cumulative weights after every step must match the prefix of source pixels consumed.
+`png.ts` replays each labeled transition against the compiled Rust reducer. The separate
+[worker checks](../native/png/README.md) compare actual picture bytes after decoding.
