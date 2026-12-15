@@ -629,3 +629,41 @@ test("an agent's gauges reach the chat while they are switched on", async () => 
   expect((await chat()).gauges).toBeUndefined()
   registry.close()
 })
+
+// What an agent at work said of itself is kept: a board that restarts shows its sheet whole at
+// once, not when the agent next speaks; and a kept file that cannot be read is only forgotten.
+test("an agent's model, level and gauges outlive a board that restarts", async () => {
+  let text: string | null = null
+  const kept = { read: () => text, write: (said: string) => (text = said) }
+  const models: Models = {
+    ask: async () => claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }]),
+    save: () => true,
+    settings: () => '',
+    thinking: () => true,
+    thinking_change: () => true,
+    gauges: () => true,
+    kept,
+  }
+  const { registry, session, route, chat } = await board(models)
+  const fern = member_joined(registry, session, 'Fern')
+  const gauges = { model: 'claude-opus-5-5', memory: 62, plan: { left: 41, whole_at_ms: 1 } }
+  await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
+  const thinking = post('thinking', session, { agent: 'Claude', model: 'opus', effort: 'low' })
+  expect((await thinking_report_route(thinking, registry, session, fern.id)).status).toBe(200)
+  const told = post('gauges', session, gauges)
+  expect((await gauges_report_route(told, registry, session, fern.id)).status).toBe(200)
+  const before = await chat()
+
+  // The board restarts: what it held in memory is gone, and read back from what was kept.
+  agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], Date.now, models)
+  await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
+  const after = await chat()
+  expect(after.gauges).toEqual({ [fern.id]: gauges })
+  expect(after.thinking).toEqual(before.thinking)
+  expect(after.thinking[fern.id]).toMatchObject({ effort: 'low' })
+
+  text = '{ not kept whole'
+  agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], Date.now, models)
+  expect((await chat()).gauges).toEqual({ [fern.id]: {} })
+  registry.close()
+})

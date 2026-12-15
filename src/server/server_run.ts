@@ -34,7 +34,8 @@ import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
 import { direct_peers, direct_peers_forget } from './http_direct'
 import { machine_key, takeover_key } from './whiteboard_keys'
-import { disk_open, session_storage } from './storage'
+import { disk_open, envelope_decode, envelope_encode, session_storage, type Disk } from './storage'
+import type { Kept } from './agents_kept'
 
 export type ServerRunOptions = {
   readonly port: number
@@ -69,6 +70,19 @@ export async function server_run(options: ServerRunOptions): Promise<ServerRunRe
   return result
 }
 
+// What working agents said of themselves, in the data directory beside the boards.
+const agents_kept = (disk: Disk): Kept => ({
+  read: () => {
+    const bytes = disk.read('agents.state')
+    const decoded = bytes === null ? null : envelope_decode(bytes, 'agents')
+    return decoded?.ok ? new TextDecoder().decode(decoded.envelope.payload) : null
+  },
+  write: (text) => {
+    const payload = new TextEncoder().encode(text)
+    disk.write_atomic('agents.state', envelope_encode({ kind: 'agents', label: '-', payload }))
+  },
+})
+
 // The boards, the machine's key and the paired devices, from the data directory; or why not.
 type Opened =
   { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake } | { damaged: string }
@@ -100,6 +114,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
       thinking: () => feature_is_on('thinking', home),
       thinking_change: () => feature_is_on('thinking_change', home),
       gauges: () => feature_is_on('agent_gauges', home),
+      kept: agents_kept(disk),
     }
     agents_serve(devices, undefined, undefined, undefined, models)
     settings_serve(home)

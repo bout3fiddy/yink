@@ -78,6 +78,7 @@ export const file_names = [
   'takeover.key',
   'browser.pairings',
   'devices.registry',
+  'agents.state',
 ] as const
 export type FileName = (typeof file_names)[number]
 
@@ -98,6 +99,7 @@ export type EnvelopeKind =
   | 'todos'
   | 'stream'
   | 'workflows'
+  | 'agents'
 
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.
@@ -130,6 +132,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'native.generation': 36,
   'browser.pairings': 8192,
   'devices.registry': 8192,
+  'agents.state': 512 * 1024,
   'sessions.registry': registry_size_bytes_max,
   'wake.registry': 8192,
   'follow.state': 256 * 1024,
@@ -561,6 +564,8 @@ export function session_storage(root: string) {
         'browser.pairings.tmp',
         'devices.registry',
         'devices.registry.tmp',
+        'agents.state',
+        'agents.state.tmp',
         ...board_file_names,
         ...board_file_names.map((name) => `${name}.tmp`),
         'events.state-journal',

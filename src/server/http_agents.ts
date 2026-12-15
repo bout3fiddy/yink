@@ -13,6 +13,7 @@ import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
 import { agents_config_path, agents_max, agents_read, type AgentConfig } from './agents_config'
 import { ModelBook, type Listed } from './agent_models'
+import { kept_read, kept_write, type Kept } from './agents_kept'
 import {
   effort_valid,
   model_pattern,
@@ -48,6 +49,7 @@ export type Models = {
   thinking?: () => boolean
   thinking_change?: () => boolean
   gauges?: () => boolean
+  kept?: Kept
   ask: (agent: AgentConfig) => Promise<Listed | null>
   save: (agent: string, model: string) => boolean
   settings: (agent: AgentConfig) => string
@@ -77,6 +79,9 @@ type AgentsState = {
   // How much each working agent has left, as its host last said, by board and member id.
   gauging: () => boolean
   gauges: Map<string, Map<string, AgentGauges>>
+
+  // Where both are kept, so a board that restarts still shows them.
+  kept?: Kept
 }
 
 type AtWork = { agent: string; model?: string; effort?: Effort; wanted?: Wanted }
@@ -95,9 +100,10 @@ export function agents_serve(
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
   const changing = models.thinking_change ?? (() => false)
   const gauging = models.gauges ?? (() => false)
+  const { at_work, gauges } = kept_read(models.kept)
   state = {
     devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save,
-    changing, at_work: new Map(), gauging, gauges: new Map(),
+    changing, at_work, gauging, gauges, kept: models.kept,
   }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
@@ -535,6 +541,7 @@ export async function thinking_report_route(
   })
   at_work_tidy(board, registry, session)
   state.at_work.set(session, board)
+  kept_write(state.kept, state.at_work, state.gauges)
   assert(board.get(member)?.agent === agent.name, 'the report is kept')
   return json_no_store({ status: 'success', code: 'reported' })
 }
@@ -662,6 +669,7 @@ export async function gauges_report_route(
   const ids = new Set(registry.members(session).map((one) => one.id))
   for (const id of board.keys()) if (!ids.has(id)) board.delete(id)
   state.gauges.set(session, board)
+  kept_write(state.kept, state.at_work, state.gauges)
   assert(board.size <= ids.size, 'no more gauges than members')
   return json_no_store({ status: 'success', code: 'reported' })
 }
