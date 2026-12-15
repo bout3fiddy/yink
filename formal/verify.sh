@@ -5,6 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 source_dir=$PWD
 bun "$source_dir/inventory.ts"
+bun "$source_dir/states/check.ts"
 work=$(mktemp -d "${TMPDIR:-/tmp}/yink-tlc.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp ./*.tla ./*.cfg "$work/"

@@ -8,6 +8,10 @@ break the promise. Keep a counterexample small enough to reproduce.
 [The journey map](COVERAGE.md) lists the bounds, related browser tests and gaps
 for each area. Start with [Workspace](Workspace.tla) for a cross-device flow.
 
+[Control states](states/README.md) lists the operations by subsystem, including
+the ones that cross a process, browser or file boundary. Run their finite
+transition checks alone with `bun formal/states/check.ts`.
+
 ## Run by hand
 
 Use Bun with the checkout's dependencies installed, Java 21 and
