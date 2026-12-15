@@ -415,14 +415,12 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
 function use_follow(count: number, lane: string | null, answered: boolean, carrying: boolean) {
   const scroller = useRef<HTMLDivElement>(null)
   const following = useRef(true)
-  const [away, set_away] = useState(false)
-  const [fresh, set_fresh] = useState(false)
+  const [position, move] = useState<'following' | 'detached' | 'fresh'>('following')
 
   // Another conversation is read from its newest words, wherever the last one was left.
   useLayoutEffect(() => {
     following.current = true
-    set_away(false)
-    set_fresh(false)
+    move('following')
     const chat = scroller.current?.closest<HTMLElement>('.chat')
 
     if (chat) chat.dataset.reading = 'false'
@@ -442,9 +440,8 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
       else if (element.scrollTop < top - 1) following.current = false
 
       top = element.scrollTop
-      set_away(gap >= 48 && !following.current)
-
-      if (following.current) set_fresh(false)
+      if (following.current) move('following')
+      else move((was) => was === 'fresh' ? was : 'detached')
     }
     const grown = new ResizeObserver(() => {
       if (following.current) element.scrollTop = element.scrollHeight
@@ -468,7 +465,7 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     if (element && following.current) element.scrollTop = element.scrollHeight
   }, [count, lane, carrying])
   useLayoutEffect(() => {
-    if (!following.current && answered) set_fresh(true)
+    if (!following.current && answered) move('fresh')
   }, [count, lane])
   const newest = () => {
     const element = scroller.current
@@ -478,7 +475,7 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     element.scrollTo({ top: element.scrollHeight, behavior: still ? 'auto' : 'smooth' })
   }
 
-  return { scroller, away, fresh, newest }
+  return { scroller, away: position !== 'following', fresh: position === 'fresh', newest }
 }
 
 // The way back to the newest message, above the field while the reader is scrolled away from

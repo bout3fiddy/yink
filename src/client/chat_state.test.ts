@@ -102,3 +102,23 @@ test('a board sleeps only when every connected agent sleeps', () => {
   expect(presence_valid({ listening, sleeping: ['C'] })).toBe(false)
   expect(presence_valid({ listening, sleeping: ['A', 'A'] })).toBe(false)
 })
+
+test('closing a restarting reader retires its late result and its next poll', async () => {
+  await in_sight(async () => {
+    let count = 0
+    const reply = Promise.withResolvers<null>()
+    const ask: Ask = () => {
+      count++
+      return reply.promise
+    }
+    const reader = chat_reader('0123456789abcdef', true, () => { throw Error('late') }, ask)
+    reader.run()
+    reader.run()
+    reader.stop()
+    reply.resolve(null)
+    await reply.promise
+    await Promise.resolve()
+    reader.run()
+    expect(count).toBe(1)
+  })
+})

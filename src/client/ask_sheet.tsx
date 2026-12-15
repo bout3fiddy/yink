@@ -384,6 +384,8 @@ function Reply({ ask, asks, onOpen, first }: Props & { ask: Ask; first?: ChatRes
 
 const no_canvas = () => undefined
 
+type SheetTarget = { phase: 'visible' } | { phase: 'retargeting'; request: string }
+
 // Once a message sent from the sheet is a request its board's chat holds, and Home lists it as
 // an ask that can be answered in turn, the sheet turns to that ask: one an agent has taken, or
 // any on a board of one agent.
@@ -394,23 +396,21 @@ function use_turn_to_sent(
   onOpen: (ask: Ask | null) => void,
   alone: boolean,
 ) {
-  const sent = useRef<string | null>(null)
+  const target = useRef<SheetTarget>({ phase: 'visible' })
   const pending = talk.composer.pending?.request_id ?? null
   const { items } = talk.chat
   useEffect(() => {
-    if (pending !== null) sent.current = pending
+    if (pending !== null) target.current = { phase: 'retargeting', request: pending }
   }, [pending])
   useEffect(() => {
-    const id = sent.current
-
-    if (id === null || items === null) return
-
-    const item = items.find((one) => one.request_id === id)
+    const sent = target.current
+    if (sent.phase === 'visible' || items === null) return
+    const item = items.find((one) => one.request_id === sent.request)
     const next = asks.find((one) => one.board === board && one.id === item?.id)
 
     if (item === undefined || next === undefined || (next.who === null && !alone)) return
 
-    sent.current = null
+    target.current = { phase: 'visible' }
     onOpen(next)
   }, [items, asks, board, onOpen, alone])
 }

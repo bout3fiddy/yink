@@ -86,9 +86,14 @@ test('a resolved comment stays resolved on this device until the agent pins agai
   })
   const marks = new AgentMarks('board', storage)
   marks.read([], [said(1, pins('First', 'Second'))])
-  marks.open.set('1:1')
+  expect(marks.visibility('1:1')).toBe('visible')
+  marks.toggle('1:1')
+  expect(marks.visibility('1:1')).toBe('viewing')
   marks.resolve(marks.marks.get().notes[0]!)
   expect(marks.marks.get().notes.map((note) => note.text)).toEqual(['Second'])
+  expect(marks.open.get()).toBeNull()
+  expect(marks.visibility('1:1')).toBe('hidden')
+  marks.toggle('1:1')
   expect(marks.open.get()).toBeNull()
 
   // A reload reads what was resolved. Another board's page does not.

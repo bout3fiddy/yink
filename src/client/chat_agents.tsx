@@ -37,20 +37,24 @@ type StartProps = {
   carry?: { chat: string; left: string }
 }
 
+type StartFeedback =
+  | { phase: 'choosing'; last: AgentOutcome | null }
+  | { phase: 'sending' }
+  | { phase: 'joining'; name: string }
+
 // Where no agent is: the agents set up on the Mac, each to start with a press. While one
 // starts, its place says so until it joins. In an earlier chat each is added to that chat.
 export function AgentsStart({ startable, starting, actions, carry }: StartProps) {
-  const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
-  const [pressed, pressed_set] = useState<string | null>(null)
-  const joining = starting ?? (outcome === 'done' ? pressed : null)
+  const [step, tell] = useState<StartFeedback>({ phase: 'choosing', last: null })
+  const joining = starting ?? (step.phase === 'joining' ? step.name : null)
   assert(startable.length > 0 || joining !== null, 'a start offers an agent')
   const press: Press = {
-    busy: pressed !== null && outcome === null,
-    told: outcome_text(outcome),
+    busy: step.phase === 'sending',
+    told: step.phase === 'choosing' ? outcome_text(step.last) : null,
     start: async (name, model, effort) => {
-      pressed_set(name)
-      outcome_set(null)
-      outcome_set(await actions.start(name, carry?.chat, model, effort))
+      tell({ phase: 'sending' })
+      const last = await actions.start(name, carry?.chat, model, effort)
+      tell(last === 'done' ? { phase: 'joining', name } : { phase: 'choosing', last })
     },
   }
 

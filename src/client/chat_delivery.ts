@@ -750,15 +750,23 @@ type FirstChat = {
 }
 let first_chat: FirstChat | null = null
 
+// The last cancellation ends sharing immediately, before fetch settles.
+// A successor can take the slot while the old promise still has callbacks.
+function first_phase(read: FirstChat) {
+  if (first_chat !== read) return 'retired'
+  return read.stop.signal.aborted ? 'aborted' : 'shared'
+}
+
 function first_read(session: string): FirstChat {
-  if (first_chat?.session === session && !first_chat.stop.signal.aborted) return first_chat
+  if (first_chat?.session === session && first_phase(first_chat) === 'shared') return first_chat
 
   const stop = new AbortController()
   const result = chat_request(session, null, stop.signal).finally(() => {
-    if (first_chat?.stop === stop) first_chat = null
+    if (first_phase(read) !== 'retired') first_chat = null
   })
-  first_chat = { session, stop, readers: 0, result }
-  return first_chat
+  const read = { session, stop, readers: 0, result }
+  first_chat = read
+  return read
 }
 
 // The board's chat. `since` is the change count last seen: an answer with no items means
@@ -777,6 +785,7 @@ export async function chat_fetch(
   read.readers++
   return new Promise((resolve, reject) => {
     const leave = () => {
+      assert(read.readers > 0, 'each reader leaves at most once')
       if (--read.readers === 0) read.stop.abort()
       reject(gone.reason)
     }

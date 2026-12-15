@@ -106,7 +106,8 @@ export function StepsList({ steps, time_of }: Pick<StepsProps, 'steps' | 'time_o
 // In the tray it is a stone set in the tray's corner; on a line of the thread, where nothing
 // holds a stone, it is `edged`.
 export function StopButton({ stop, edged = false }: { stop: () => void; edged?: boolean }) {
-  const [pressed, pressed_set] = useState(false)
+  const [phase, change] = useState<'active' | 'stopping'>('active')
+  const pressed = phase === 'stopping'
   return (
     <Button
       kind={edged ? 'stop-edged' : 'stop'}
@@ -116,7 +117,7 @@ export function StopButton({ stop, edged = false }: { stop: () => void; edged?: 
       disabled={pressed}
       onClick={(event) => {
         event.stopPropagation()
-        pressed_set(true)
+        change('stopping')
         stop()
       }}
       onKeyDown={(event) => event.stopPropagation()}

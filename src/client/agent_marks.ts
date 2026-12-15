@@ -163,7 +163,17 @@ export class AgentMarks {
 
     if (JSON.stringify(marks) !== JSON.stringify(this.marks.get())) this.marks.set(marks)
 
-    if (!marks.notes.some((note) => note.key === this.open.get())) this.open.set(null)
+    const open = this.open.get()
+    if (open !== null && this.visibility(open) === 'hidden') this.open.set(null)
+  }
+
+  visibility(key: string) {
+    if (!this.marks.get().notes.some((note) => note.key === key)) return 'hidden'
+    return this.open.get() === key ? 'viewing' : 'visible'
+  }
+
+  toggle(key: string): void {
+    this.open.set(this.visibility(key) === 'visible' ? key : null)
   }
 
   // Read and done with, on this device.
