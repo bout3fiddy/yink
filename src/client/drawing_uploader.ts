@@ -18,7 +18,7 @@ import type { Time, TimerHandle } from '../shared/time'
 export type UploaderIO = {
   readonly time: Time
   records(): readonly DocumentRecord[]
-  render(): Promise<Uint8Array | null>
+  render(signal: AbortSignal): Promise<Uint8Array | null>
   upload(hash: string, bytes: Uint8Array): Promise<boolean>
 
   // Resolves when rendering would cost the person nothing they would see. The drawing is
@@ -30,61 +30,63 @@ export type DrawingUploader = { change_notify(): void; stop(): void }
 
 type Outcome = 'uploaded' | 'nothing_to_draw' | 'changed_meanwhile' | 'failed'
 
+type Upload =
+  | { phase: 'idle' | 'quiet' | 'stopped' }
+  | { phase: 'scheduled'; timer: TimerHandle }
+  | { phase: 'rendering'; job: AbortController }
+
 export function drawing_uploader_create(
   io: UploaderIO,
   initial_image_hash?: string,
 ): DrawingUploader {
-  let timer: TimerHandle | null = null
-  let rendering = false
-  let changed = false
+  let state: Upload = { phase: 'idle' }
   let attempts_count = 0
-  let stopped = false
 
-  function timer_restart(delay_ms: number): void {
-    assert(!stopped, 'uploader is running')
-    assert(!rendering, 'no timer is armed while rendering')
-    if (timer !== null) io.time.timeout_clear(timer)
-    timer = io.time.timeout_set(() => {
-      timer = null
-      void cycle()
+  function schedule(delay_ms: number): void {
+    assert(state.phase === 'idle' || state.phase === 'scheduled', 'one render at a time')
+    if (state.phase === 'scheduled') io.time.timeout_clear(state.timer)
+    const timer = io.time.timeout_set(() => {
+      if (state.phase === 'scheduled' && state.timer === timer) void cycle()
     }, delay_ms)
+    state = { phase: 'scheduled', timer }
   }
 
+  const stopped = (): boolean => state.phase === 'stopped'
   async function cycle(): Promise<void> {
-    assert(!rendering, 'one render at a time')
-    rendering = true
+    state = { phase: 'quiet' }
     if (io.quiet) await io.quiet()
-    if (stopped) return
+    if (stopped()) return
 
-    changed = false
-    const outcome = await attempt(io, initial_image_hash, () => stopped || changed)
+    // Edits during quiet are part of this job. Edits after it begins belong
+    // to the next job, even when Undo restores the same document hash.
+    const job = new AbortController()
+    state = { phase: 'rendering', job }
+    const outcome = await attempt(io, initial_image_hash, job.signal)
     initial_image_hash = undefined
-    rendering = false
-    if (stopped) return
+    if (stopped()) return
 
-    if (changed || outcome === 'changed_meanwhile') {
-      // The drawing moved on while this one was being rendered: render the newer one.
-      timer_restart(render_delay_ms)
-    } else {
-      if (outcome === 'failed') {
-        attempts_count += 1
-        if (attempts_count < upload_attempts_count_max) timer_restart(upload_retry_delay_ms)
-      }
+    state = { phase: 'idle' }
+    if (job.signal.aborted || outcome === 'changed_meanwhile') {
+      schedule(render_delay_ms)
+    } else if (outcome === 'failed') {
+      attempts_count += 1
+      if (attempts_count < upload_attempts_count_max) schedule(upload_retry_delay_ms)
     }
     assert(attempts_count <= upload_attempts_count_max, 'retries are bounded')
   }
 
   return {
     change_notify() {
-      if (stopped) return
-      changed = true
+      if (state.phase === 'stopped') return
       attempts_count = 0
-      if (!rendering) timer_restart(render_delay_ms)
+      if (state.phase === 'rendering') return state.job.abort()
+      if (state.phase !== 'quiet') schedule(render_delay_ms)
     },
     stop() {
-      stopped = true
-      if (timer !== null) io.time.timeout_clear(timer)
-      timer = null
+      const was = state
+      state = { phase: 'stopped' }
+      if (was.phase === 'scheduled') io.time.timeout_clear(was.timer)
+      if (was.phase === 'rendering') was.job.abort()
     },
   }
 }
@@ -94,7 +96,7 @@ export function drawing_uploader_create(
 async function attempt(
   io: UploaderIO,
   initial_image_hash: string | undefined,
-  invalidated: () => boolean,
+  signal: AbortSignal,
 ): Promise<Outcome> {
   const records = io.records()
   if (shapes_count(records) === 0) return 'nothing_to_draw'
@@ -106,12 +108,12 @@ async function attempt(
 
   let bytes: Uint8Array | null
   try {
-    bytes = await io.render()
+    bytes = await io.render(signal)
   } catch {
     return 'failed'
   }
   // An edit and Undo during rendering can restore the hash without restoring the pixels.
-  if (invalidated()) return 'changed_meanwhile'
+  if (signal.aborted) return 'changed_meanwhile'
   if (bytes === null) return 'failed'
   if (document_hash(io.records()) !== hash) return 'changed_meanwhile'
 

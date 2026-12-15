@@ -27,8 +27,8 @@ export type PageQuiet = {
 export function page_quiet_start(quiet_ms: number, wait_ms_max: number): PageQuiet {
   assert(quiet_ms >= 0 && wait_ms_max >= quiet_ms, 'the wait is bounded by at least the quiet')
   let touched_ms = performance.now()
-  let timer = 0
-  let idle = 0
+  type Wake = { phase: 'delay' | 'idle'; id: number }
+  let wake: Wake | null = null
   let waiting: (() => void) | null = null
   const touched = () => (touched_ms = performance.now())
   const options = { capture: true, passive: true }
@@ -36,11 +36,9 @@ export function page_quiet_start(quiet_ms: number, wait_ms_max: number): PageQui
   for (const name of touch_names) window.addEventListener(name, touched, options)
 
   const settle = () => {
-    window.clearTimeout(timer)
-
-    if (idle !== 0) window.cancelIdleCallback(idle)
-
-    idle = 0
+    if (wake?.phase === 'delay') window.clearTimeout(wake.id)
+    if (wake?.phase === 'idle') window.cancelIdleCallback(wake.id)
+    wake = null
     const resolve = waiting
     waiting = null
     resolve?.()
@@ -59,14 +57,20 @@ export function page_quiet_start(quiet_ms: number, wait_ms_max: number): PageQui
         if (document.hidden || left_ms <= 0) return settle()
 
         if (quiet_in_ms > 0) {
-          timer = window.setTimeout(check, Math.min(quiet_in_ms, left_ms))
+          const id = window.setTimeout(check, Math.min(quiet_in_ms, left_ms))
+          wake = { phase: 'delay', id }
           return
         }
 
         // WebKit has no spare moments to offer.
         if (typeof window.requestIdleCallback !== 'function') return settle()
 
-        idle = window.requestIdleCallback(settle, { timeout: idle_wait_ms_max })
+        const timeout = Math.min(left_ms, idle_wait_ms_max)
+        const ready = () => {
+          if (touched_ms + quiet_ms > performance.now()) return check()
+          settle()
+        }
+        wake = { phase: 'idle', id: window.requestIdleCallback(ready, { timeout }) }
       }
       check()
     })

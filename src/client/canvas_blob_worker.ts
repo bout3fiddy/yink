@@ -73,25 +73,29 @@ export type BlobWorker = {
   alpha(source: ImageBitmap): Promise<Blob | null>
 }
 
-let shared: BlobWorker | null | undefined
+type Encoder =
+  | { phase: 'cold' | 'unsupported' }
+  | { phase: 'available'; worker: BlobWorker }
+let shared: Encoder = { phase: 'cold' }
 
 // One encoder per document. A worker that cannot start leaves both callers
 // with their browser path, as does a worker missing a particular codec.
 export function blob_worker_start(prepare = false): BlobWorker | null {
-  if (shared !== undefined) return shared
-  shared = null
+  if (shared.phase === 'available') return shared.worker
+  if (shared.phase === 'unsupported') return null
+  shared = { phase: 'unsupported' }
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return null
 
   const source = new Blob([canvas_worker_script(prepare)], { type: 'text/javascript' })
   const url = URL.createObjectURL(source)
   try {
-    shared = canvas_encoder(new Worker(url))
+    shared = { phase: 'available', worker: canvas_encoder(new Worker(url)) }
   } catch {
     return null
   } finally {
     URL.revokeObjectURL(url)
   }
-  return shared
+  return shared.worker
 }
 
 export function canvas_encoder(
@@ -101,15 +105,15 @@ export function canvas_encoder(
 ): BlobWorker {
   const waiting = new Map<number, Answer>()
   let last = 0
-  let stopped = false
+  let phase: 'serving' | 'stopped' = 'serving'
   worker.onmessage = ({ data: [id, blob] }: MessageEvent<[number, Blob | null]>) => {
     waiting.get(id)?.(blob)
   }
   // A timed-out job may still own decoded pixels. Retire that worker
   // before falling back, or old jobs could outlive the queue limit.
   const stop = () => {
-    if (stopped) return
-    stopped = true
+    if (phase === 'stopped') return
+    phase = 'stopped'
     worker.terminate()
     for (const resolve of waiting.values()) resolve(null)
   }
@@ -130,7 +134,7 @@ export function canvas_encoder(
   }
 
   function send(job: Job): Promise<Blob | null> {
-    if (stopped || waiting.size >= blobs_waiting_max) return Promise.resolve(null)
+    if (phase === 'stopped' || waiting.size >= blobs_waiting_max) return Promise.resolve(null)
     const id = ++last
     return new Promise((resolve) => {
       const finish = (blob: Blob | null) => {

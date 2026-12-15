@@ -28,17 +28,22 @@ export function stage_lent_install(): void {
   const search = query.toString()
   history.replaceState(history.state, '', location.pathname + (search === '' ? '' : `?${search}`))
 
-  let timer: ReturnType<typeof setTimeout> | null = null
+  type Lease = { phase: 'lent'; timer: ReturnType<typeof setTimeout> } | { phase: 'kept' }
+  let lease: Lease
   const wait = () => {
-    if (timer !== null) clearTimeout(timer)
-    timer = setTimeout(() => window.close(), stage_lent_idle_ms)
+    if (lease?.phase === 'lent') clearTimeout(lease.timer)
+    const timer = setTimeout(() => {
+      if (lease.phase === 'lent' && lease.timer === timer) window.close()
+    }, stage_lent_idle_ms)
+    lease = { phase: 'lent', timer }
   }
   const kept = (event: Event) => {
-    if (!event.isTrusted || timer === null) return
-
-    clearTimeout(timer)
-    timer = null
+    if (!event.isTrusted || lease.phase === 'kept') return
+    clearTimeout(lease.timer)
+    lease = { phase: 'kept' }
     used = null
+    window.removeEventListener('pointerdown', kept, true)
+    window.removeEventListener('keydown', kept, true)
   }
   assert(used === null, 'a page is lent once')
   used = wait

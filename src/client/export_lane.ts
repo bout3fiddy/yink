@@ -3,32 +3,48 @@
 import { react, type TLStore } from 'tldraw'
 import { assert } from '../shared/assert'
 
-type Lane = { last: Promise<void>; waiting: number }
+// Membership in the map is ownership of the one running export. The
+// remaining slots hold cancellable waiters in order.
+type Lane = Set<() => void>
 const lanes = new WeakMap<object, Lane>()
 const exports_max = 3
+
+function queue(lane: Lane, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      if (lane.delete(begin)) reject(signal?.reason)
+    }
+    const begin = () => {
+      signal?.removeEventListener('abort', cancel)
+      assert(lane.delete(begin), 'only a waiting export can begin')
+      resolve()
+    }
+    lane.add(begin)
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
+}
 
 export async function export_lane<T>(
   run: () => Promise<T>,
   editor: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const lane = lanes.get(editor) ?? { last: Promise.resolve(), waiting: 0 }
-  if (lane.waiting >= exports_max) throw new Error('All drawing exports are busy.')
-
-  const ahead = lane.waiting > 0 ? lane.last : null
-  let release = () => {}
-  lane.last = new Promise<void>((done) => (release = done))
-  lane.waiting++
-  lanes.set(editor, lane)
+  signal?.throwIfAborted()
+  let lane = lanes.get(editor)
+  if (lane) {
+    if (lane.size + 1 >= exports_max) throw new Error('All drawing exports are busy.')
+    await queue(lane, signal)
+  } else {
+    lane = new Set()
+    lanes.set(editor, lane)
+  }
   try {
-    if (ahead) await ahead
     signal?.throwIfAborted()
     return await run()
   } finally {
-    assert(lane.waiting > 0, 'each export leaves once')
-    lane.waiting--
-    if (lane.waiting === 0) lanes.delete(editor)
-    release()
+    const next = lane.values().next().value
+    if (next) next()
+    else lanes.delete(editor)
   }
 }
 

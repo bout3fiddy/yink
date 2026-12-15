@@ -39,7 +39,8 @@ export function use_stage_preview(
   failed: (reason: string) => void,
 ) {
   const painted = use_first_paint(editor)
-  const [url, set_url] = useState('')
+  type Preview = { phase: 'opening' } | { phase: 'showing'; session: string; url: string }
+  const [preview, show] = useState<Preview>({ phase: 'opening' })
 
   useEffect(() => {
     if (painted) return
@@ -71,7 +72,7 @@ export function use_stage_preview(
 
       preview_cache.remember(session, current, image)
       object_url = URL.createObjectURL(image)
-      set_url(object_url)
+      show({ phase: 'showing', session, url: object_url })
     }
 
     // A missing preview never delays or restarts the authoritative socket.
@@ -93,7 +94,8 @@ export function use_stage_preview(
     }
   }, [session, painted, hash, failed])
 
-  return painted ? '' : url
+  if (painted || preview.phase === 'opening' || preview.session !== session) return ''
+  return preview.url
 }
 
 export function OpenFailure({ text }: { text: string }) {

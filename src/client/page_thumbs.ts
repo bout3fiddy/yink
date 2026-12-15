@@ -39,13 +39,12 @@ export class PageThumbs {
   private everything = true
   private revision = 0
   private readonly rendering = new Set<AbortController>()
-  private running = false
+  private phase: 'idle' | 'drawing' | 'disposed' = 'idle'
   private list = new AbortController()
   private keeper: AbortController | null = null
   private readonly failed = new Map<string, string>()
   private readonly incomplete = new Set<string>()
   private uploading = 0
-  private disposed = false
   private readonly stop: () => void
   private readonly changed = new Set<() => void>()
 
@@ -111,18 +110,20 @@ export class PageThumbs {
   // The board may have evicted a picture between listing and fetching it. A late error for
   // a previous address never invalidates its replacement.
   missing(id: string, url: string) {
-    if (this.disposed || url.startsWith('blob:') || this.shots.get().get(id) !== url) return
+    if (this.phase === 'disposed' || url.startsWith('blob:')) return
+    if (this.shots.get().get(id) !== url) return
     this.failed.set(id, url)
     this.dirty.add(id)
     this.start()
   }
 
   private start() {
-    if (this.running || this.disposed || !this.lists_open) return
+    if (this.phase !== 'idle' || !this.lists_open) return
     const { signal } = this.list
-    this.running = true
+    this.phase = 'drawing'
     void this.drain(signal).finally(() => {
-      this.running = false
+      if (this.phase === 'disposed') return
+      this.phase = 'idle'
       if (signal.aborted) this.start()
     })
   }
@@ -157,13 +158,14 @@ export class PageThumbs {
     void run()
     return () => {
       controller.abort()
+      if (this.keeper !== controller) return
       this.keeper = null
       this.settle()
     }
   }
 
   dispose() {
-    this.disposed = true
+    this.phase = 'disposed'
     this.list.abort()
     this.keeper?.abort()
     this.stop()
@@ -251,7 +253,7 @@ export class PageThumbs {
       signal.removeEventListener('abort', stop)
       this.rendering.delete(drawing)
     }
-    if (this.disposed || !this.editor.getPage(page)) return null
+    if (this.phase === 'disposed' || !this.editor.getPage(page)) return null
     // An edit and Undo can restore the hash after we captured intermediate pixels.
     if (before !== this.revision || (signal.aborted && !blob)) {
       this.dirty.add(id)
@@ -283,7 +285,7 @@ export class PageThumbs {
   }
 
   private shot_set(id: string, url: string | null, pages: readonly string[]) {
-    if (this.disposed) {
+    if (this.phase === 'disposed') {
       url_let_go(url)
       return
     }
