@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react'
 import type { BoardProject } from '../shared/board_project'
+import { button_taps } from './contacts'
 import { icon_boards, icon_home } from './icons'
 import { path_home, place_path, type Place } from './home_place'
 import { motion_ease, motion_ms } from './motion'
@@ -83,6 +84,7 @@ type StripProps = {
 export function TopStrip({ toggle, open, title, project, rail, ...moves }: StripProps) {
   const root = useRef<HTMLDivElement>(null)
   use_unfurl(root, open)
+  useLayoutEffect(() => button_taps(root.current!), [])
   return (
     <div ref={root} className="title title--strip" data-folded={!open}>
       {open ? (

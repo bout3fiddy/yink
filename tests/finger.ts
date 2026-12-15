@@ -1,7 +1,7 @@
 // A finger on a control, as the browser feels one: down at its middle, still, and up again.
 // Playwright's own tap is down and up at once, and its mouse is no finger.
 
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 export async function finger_hold(page: Page, control: Locator, held_ms: number, end = 'touchEnd') {
   const box = (await control.boundingBox())!
@@ -77,3 +77,34 @@ export async function finger_draw(page: Page, from: { x: number; y: number }, dy
 // An iPad that has met its Pencil: a finger beside the pen draws nothing, and holding nothing it
 // runs the drawings (`src/client/finger.ts`). For a context's or a page's init script.
 export const pencil_owned = () => localStorage.setItem('tldraw-sync.pencil', 'yes')
+
+// Chromium sometimes sends both pointer events after a drag but omits the
+// compatibility click. Reproduce it for each control that follows a drag.
+// Deliver a real touch to the button before lifting, and count every click.
+export async function finger_after_drag(page: Page, control: Locator) {
+  await expect(control).toBeEnabled()
+  const box = (await control.boundingBox())!
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  expect(await control.evaluate((button, { x, y }) =>
+    document.elementFromPoint(x, y)?.closest('button') === button, point)).toBe(true)
+  const events = await control.evaluateHandle((button) => {
+    const seen: string[] = []
+    button.addEventListener('touchend', (event) => event.preventDefault(), {
+      once: true, passive: false,
+    })
+    for (const name of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+      button.addEventListener(name, () => seen.push(name))
+    }
+    return seen
+  })
+  const client = await page.context().newCDPSession(page)
+  try {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    await page.waitForFunction((seen) => seen.length > 0, events, { timeout: 5000 })
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(() => events.jsonValue()).toEqual(['pointerdown', 'pointerup', 'click'])
+  } finally {
+    await client.detach()
+    await events.dispose()
+  }
+}

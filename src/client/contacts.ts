@@ -248,3 +248,34 @@ export function contacts_listen(listener: ContactsListener): () => void {
 export function contact_still(serial: number): boolean {
   return state.live.some((one) => one.serial === serial && one.alone && !one.moved)
 }
+
+// Chromium can deliver both pointer events to a button after drawing or
+// cropping, then omit the compatibility click. Complete a single touch on
+// its original button at lift and suppress the duplicate browser action.
+// Keep native mouse, keyboard and Pencil clicks.
+export function button_taps(root: HTMLElement) {
+  let pressed: HTMLButtonElement | null = null
+  const stop = contacts_listen({
+    began: () => { pressed = null },
+    ended: ({ contact, tap, x, y }) => {
+      if (!tap || contact.type !== 'touch' || !contact.primary || contact.button !== 0) return
+      if (!(contact.target instanceof Element)) return
+      const button = contact.target.closest('button')
+      if (!button || !root.contains(button) || button.disabled) return
+      if (button === document.elementFromPoint(x, y)?.closest('button')) pressed = button
+    },
+  })
+  const lift = (event: TouchEvent) => {
+    const button = pressed
+    pressed = null
+    if (!button || !event.cancelable || event.touches.length) return
+    if (!(event.target instanceof Node) || !button.contains(event.target)) return
+    event.preventDefault()
+    button.click()
+  }
+  root.addEventListener('touchend', lift, { passive: false })
+  return () => {
+    root.removeEventListener('touchend', lift)
+    stop()
+  }
+}

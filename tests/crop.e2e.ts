@@ -1,3 +1,4 @@
+import { finger_after_drag } from './finger'
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -139,40 +140,6 @@ async function begin(page: Page) {
   await expect(page.getByRole('dialog', { name: 'Crop an area' })).toBeVisible()
 }
 
-// Playwright's Chromium tap sends down and up concurrently. After rotating
-// and dragging, wait for the real touch to land on Attach before lifting.
-// The rejected crop stays on screen, so we can also check its actual click.
-async function attach_large_crop(page: Page) {
-  const attach = page.getByRole('button', { name: 'Attach', exact: true })
-  await expect(attach).toBeEnabled()
-  const box = (await attach.boundingBox())!
-  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  expect(await attach.evaluate((button, { x, y }) =>
-    document.elementFromPoint(x, y)?.closest('button') === button, point)).toBe(true)
-  const events = await attach.evaluateHandle((button) => {
-    const seen: string[] = []
-    // On Linux both pointer events reached Attach yet the browser omitted
-    // the click after a drag. Reproduce the missing compatibility click.
-    button.addEventListener('touchend', (event) => event.preventDefault(), {
-      once: true, passive: false,
-    })
-    for (const name of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
-      button.addEventListener(name, () => seen.push(name))
-    }
-    return seen
-  })
-  const client = await page.context().newCDPSession(page)
-  try {
-    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
-    await page.waitForFunction((seen) => seen.length > 0, events, { timeout: 5000 })
-    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await expect.poll(() => events.jsonValue()).toEqual(['pointerdown', 'pointerup', 'click'])
-  } finally {
-    await client.detach()
-    await events.dispose()
-  }
-}
-
 async function cancel_and_rotate(page: Page) {
   await begin(page)
   await drag(page, 200, 180, 160, 140, 4)
@@ -187,7 +154,7 @@ async function cancel_and_rotate(page: Page) {
   // The action bar is centred on the changing dimensions. The last raw
   // pointer sample must be on screen before the browser targets Attach.
   await expect(page.locator('.crop output')).toHaveText('1600 × 100')
-  await attach_large_crop(page)
+  await finger_after_drag(page, page.getByRole('button', { name: 'Attach', exact: true }))
   await expect(page.locator('.crop output')).toContainText('smaller area')
   await page.getByRole('button', { name: 'Cancel', exact: true }).tap()
   await expect(field(page)).toBeFocused()

@@ -15,7 +15,7 @@ import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
 import { port_free } from './board_child'
 import { editor_canvas } from './canvas_editor'
-import { finger_draw, pencil_owned } from './finger'
+import { finger_after_drag, finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
 
 // The protocol a host names when it links and polls, as the command line takes it.
@@ -378,11 +378,15 @@ export async function phone_after_play(phone: Page) {
   const pen = phone.getByRole('button', { name: 'Pen', exact: true })
   await pen.tap()
   await expect(pen).toHaveAttribute('aria-pressed', 'true')
+  const menu = phone.getByRole('button', { name: 'Menu', exact: true })
   if (phone.context().browser()?.browserType().name() === 'chromium') {
     await finger_draw(phone, { x: 190, y: 490 }, -90)
     await expect(phone.locator('.tl-shape[data-shape-type="draw"]')).toHaveCount(1)
+    await finger_after_drag(phone, menu)
+    await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
+    await phone.keyboard.press('Escape')
   }
-  await phone.getByRole('button', { name: 'Menu' }).tap()
+  await menu.tap()
   await expect(phone.getByRole('button', { name: 'Boards' })).toBeVisible()
 }
 
