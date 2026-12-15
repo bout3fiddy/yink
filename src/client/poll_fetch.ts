@@ -1,4 +1,4 @@
-// A background read owns its response until the last byte, including over HTTPS.
+// A background request owns its response until the last byte, including over HTTPS.
 // A failed Wi-Fi connection leaves even quick reads waiting. Over plain HTTP two
 // windows used every connection just finding out whether the computer was back.
 // Keep room for a foreground request in each.
@@ -79,9 +79,13 @@ async function complete(response: Response, signal?: AbortSignal | null): Promis
 
 const polls = new Polls()
 
-export async function poll_fetch(path: string, init: RequestInit): Promise<Response> {
+export async function poll_fetch(
+  path: string,
+  init: RequestInit,
+  send: (path: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<Response> {
   if (typeof location === 'undefined' || location.protocol !== 'http:') {
-    return complete(await fetch(path, init), init.signal)
+    return complete(await send(path, init), init.signal)
   }
-  return polls.run(init.signal, () => fetch(path, init))
+  return polls.run(init.signal, () => send(path, init))
 }

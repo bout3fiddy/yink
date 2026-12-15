@@ -1,11 +1,51 @@
 import { expect, test } from 'bun:test'
 import { held_answer_bytes_max } from '../shared/held'
-import { follow_read } from './follow_client'
+import { follow_read, follow_write } from './follow_client'
 import { features_subscribe } from './features_data'
 import { multiplayer_me } from './multiplayer_data'
-import { Polls } from './poll_fetch'
+import { poll_fetch, Polls } from './poll_fetch'
 import { chat_fetch } from './chat_delivery'
 import { todos_read } from './todos_data'
+
+test('a stalled Follow write and a wake-up read leave the third HTTP slot free', async () => {
+  const before = globalThis.fetch
+  const address = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const sent: string[] = []
+  const body = Promise.withResolvers<void>()
+  const patch = { kind: 'read', board: 'default', writer: 'tab_first', all: 0 } as const
+  const send = async (input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push((init?.method ?? 'GET') + ' ' + input)
+    if (init?.method !== 'POST') return Response.json({ ok: true })
+    expect(JSON.parse(String(init.body))).toEqual(patch)
+    return new Response(new ReadableStream({
+      async start(controller) {
+        await body.promise
+        controller.enqueue(new TextEncoder().encode('{"version":4}'))
+        controller.close()
+      },
+    }))
+  }
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true, value: new URL('http://localhost/draw'),
+  })
+  globalThis.fetch = Object.assign(send, { preconnect: before.preconnect })
+  try {
+    const update = follow_write(patch)
+    const flags = poll_fetch('/api/features', {})
+    const chat = poll_fetch('/api/whiteboard/chat', {})
+    expect(sent).toEqual(['POST /api/follow', 'GET /api/features'])
+    await flags
+    expect((await chat).ok).toBe(true)
+    expect(sent.at(-1)).toBe('GET /api/whiteboard/chat')
+    body.resolve()
+    expect(await (await update).json()).toEqual({ version: 4 })
+  } finally {
+    body.resolve()
+    globalThis.fetch = before
+    if (address) Object.defineProperty(globalThis, 'location', address)
+    else Reflect.deleteProperty(globalThis, 'location')
+  }
+})
 
 test('a waking page releases its stalled feature read before taking another slot', () => {
   const before = globalThis.fetch

@@ -49,6 +49,18 @@ export function follow_read(since: number | null, gone: AbortSignal) {
   return ask(path_follow + query, { cache: 'no-store', signal })
 }
 
+// A read mark may still be on the wire when a sleeping device returns.
+// Count it with the polls, keeping the generation header on the write.
+export function follow_write(patch: FollowPatch): Promise<Response> {
+  return poll_fetch(path_follow, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(patch),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(request_timeout_ms),
+  }, page_write)
+}
+
 function writer_create(): string {
   const bytes = new Uint8Array(8)
   globalThis.crypto?.getRandomValues(bytes)
@@ -206,13 +218,7 @@ class FollowHub {
 
   private async post(patch: FollowPatch): Promise<void> {
     try {
-      const response = await page_write(path_follow, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(patch),
-        cache: 'no-store',
-        signal: AbortSignal.timeout(request_timeout_ms),
-      })
+      const response = await follow_write(patch)
       if (!response.ok) return
       const data: unknown = await response.json()
       const state = (data as { state?: unknown } | null)?.state
