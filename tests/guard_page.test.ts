@@ -128,8 +128,13 @@ test('the byte budget counts API bodies and leaves the application bundle out', 
 
 test('one frame loop catches a stall late in a drag, and long tasks work independently', () => {
   const cold = document_open()
+  cold.step(0)
   cold.step(limits.freeze_ms + 1)
   expect(cold.faults).toEqual(['freeze'])
+  const early = document_open()
+  early.input('pointerdown')
+  early.step(limits.freeze_ms + 1)
+  expect(early.faults).toEqual(['freeze'])
   const page = document_open()
   page.input('pointerdown')
   for (let i = 0; i < 4; i++) page.step(limits.freeze_ms)

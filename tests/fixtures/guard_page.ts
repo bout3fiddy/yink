@@ -74,9 +74,12 @@ export function guard_page(
   const mounted = 'button[aria-label="Pen"], [aria-controls="stage-pair"]'
   let active_to = -1
   let previous = -1
+  let frames = 0
+  let inputs_seen = 0
   let pending = false
   const down = new Set<number>()
   function interact(event: Event) {
+    inputs_seen++
     if (event instanceof PointerEvent) {
       if (event.type === 'pointerdown') down.add(event.pointerId)
       else down.delete(event.pointerId)
@@ -87,27 +90,32 @@ export function guard_page(
     }
     arm()
   }
-  function arm() {
+  function arm(first = false) {
     const at = now()
     active_to = at + 2500
+    // Installing the script is not a painted frame. Start at the first
+    // animation frame or earlier if a visit, socket or input starts work.
+    if (previous < 0 && !first) previous = at
     if (pending) return
     pending = true
-    previous = at
     raf(tick)
   }
   function freeze(ms: number, kind: string) {
     if (!document.hidden && ms > limit.freeze_ms) {
-      report('freeze', kind + ' ' + Math.round(ms) + ' ms')
+      report('freeze', kind + ' ' + Math.round(ms) + ' ms at frame ' + frames +
+        ', inputs ' + inputs_seen + ', ' + document.readyState + ', at ' + Math.round(now()))
     }
   }
   function tick() {
     const at = now()
+    frames++
     if (paired) direct.sample(at)
     else held.sample(at)
     if (previous >= 0) freeze(at - previous, 'frame gap')
     previous = at
     pending = at < active_to || down.size > 0
     if (pending) raf(tick)
+    else previous = -1
   }
   const inputs = ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'wheel', 'input']
   for (const event of inputs) addEventListener(event, interact, { capture: true, passive: true })
@@ -174,7 +182,7 @@ export function guard_page(
   })
   // Home has no drawing socket. A paired page opens its first one on the direct
   // line, outside the browser's WebSocket API. Watch both from the first paint.
-  arm()
+  arm(true)
 
   if (typeof RTCPeerConnection === 'undefined') return
   const create = RTCPeerConnection.prototype.createDataChannel
