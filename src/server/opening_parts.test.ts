@@ -304,3 +304,20 @@ test('a fresh phone gets the complete kept or newest page before background page
     expect(Object.assign({}, opening.diff, ...later.map((one) => one.data.diff))).toEqual(diff)
   }
 })
+
+test('a script can look up, move to or edit any shape immediately on opening', () => {
+  const second = { id: 'page:two', typeName: 'page', index: 'a2' }
+  for (const meta of [{}, document.meta]) {
+    const diff = diff_of(
+      ['document:document', ['put', { ...document, meta }]],
+      ['page:page', ['put', { ...page, index: 'a1' }]],
+      [second.id, ['put', second]],
+      shape('first', { index: 'a1' }),
+      shape('target', { meta: winter, index: 'a2' }),
+      shape('last', { index: 'a3' }),
+      shape('look', { parent: second.id, meta: { script: { source: 'look' } } }),
+    )
+    const message = { type: 'connect', hydrationType: 'wipe_all', serverClock: 3, diff }
+    expect(opening_parts(JSON.stringify(message), 'newest')).toBeNull()
+  }
+})

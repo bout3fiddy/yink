@@ -138,6 +138,10 @@ function opening_read(diff: OpenDiff, kept?: string): Read | null {
     const type = field(record, 'typeName')
 
     if (type === 'shape') {
+      // A script can read or edit targets anywhere in the document as soon as it
+      // starts. No page of such a drawing is independent of the other pages.
+      const meta = (record as { meta?: { script?: unknown } }).meta
+      if (meta?.script) return null
       shapes.push({ id, parent: field(record, 'parentId'), index: field(record, 'index') })
       ties.push([id, field(record, 'parentId')])
       if (effect) {
