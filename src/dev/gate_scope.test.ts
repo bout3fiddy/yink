@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { board_speed_needed, gate_scope } from './gate_scope'
-import { unit_groups } from './gate_unit'
+import { quick_files, unit_groups } from './gate_unit'
 
 test('words and the gate’s own scripts ask for the unit tests alone', () => {
   expect(gate_scope(['AGENTS.md'])).toBe('unit')
@@ -42,4 +42,16 @@ test('every test belongs to one process, including tests in new directories', ()
   const [cli, rest] = unit_groups(all)
   expect(cli).toEqual(files.slice(0, 2).map((file) => './' + file))
   expect(rest).toEqual(files.slice(2).map((file) => './' + file))
+})
+
+test('the first result moves tests forward exactly once, including new files in the rest', () => {
+  const files = [...quick_files, 'tests/new.test.ts', 'src/client/another.spec.ts', 'main.ts']
+  const full = unit_groups(files).flat().sort()
+  const early = quick_files.map((file) => './' + file)
+  const rest = unit_groups(files, 'remaining').flat()
+  expect([...early, ...rest].sort()).toEqual(full)
+  expect(rest).toEqual(['./tests/new.test.ts', './src/client/another.spec.ts'])
+  expect(early).toContain('./tests/transitions.test.ts')
+  expect(early).toContain('./tests/services.test.ts')
+  expect(() => unit_groups(files.slice(1), 'remaining')).toThrow('Missing')
 })

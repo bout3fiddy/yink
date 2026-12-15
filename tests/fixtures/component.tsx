@@ -1,0 +1,51 @@
+// Browser entry for the component journeys. Only the surrounding screen and
+// the board's responses are fixtures. The controls own their normal state.
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import 'tldraw/tldraw.css'
+import { AskSheet } from '../../src/client/ask_sheet'
+import { ChatDrawer } from '../../src/client/chat_drawer'
+import { ChatPane } from '../../src/client/chat_pane'
+import { use_board_chat } from '../../src/client/chat_state'
+import { draft_empty, draft_save, send_prepare } from '../../src/client/chat_delivery'
+import { NowPart } from '../../src/client/home_work'
+import type { Ask } from '../../src/shared/board_asks'
+import { asks, session } from './component_data'
+import '../../src/client/home_page.css'
+import '../../src/client/styles.css'
+
+function Home() {
+  const [shown, show] = useState(asks)
+  const [ask, open] = useState<Ask | null>(null)
+  const tick = (done: Ask) => show((cards) => cards.filter((one) => one.id !== done.id))
+  const cards = { asks: shown, list: [], onOpen: open, onTick: tick }
+  return (
+    <>
+      <main className="home">
+        <NowPart {...cards} agents={[]} onAgent={() => {}} />
+      </main>
+      <AskSheet {...cards} ask={ask} untickable={() => false} onChoose={() => {}} />
+    </>
+  )
+}
+
+function Chat() {
+  const talk = use_board_chat({ session, linked: true, online: true, editor: null, viewing: true })
+  return (
+    <div className="board" data-chat="true">
+      <ChatDrawer role="draw" open half onClose={() => {}}>
+        <ChatPane {...talk} title="Bay" role="draw" linked online onOpenCanvas={() => {}} />
+      </ChatDrawer>
+    </div>
+  )
+}
+
+if (location.hash === '#waiting') {
+  // A saved unconfirmed message, restored through the ordinary draft reader.
+  const voice = { session, type: 'audio/webm', seconds: 2, audio: 'GkXfowAAAAAAAAAA' } as const
+  const pending = send_prepare('', undefined, undefined, voice)
+  const stores = { local: localStorage, tab: sessionStorage }
+  draft_save(session, stores, { ...draft_empty, pending })
+}
+
+createRoot(document.getElementById('root')!).render(location.hash === '#chat' ? <Chat /> : <Home />)
