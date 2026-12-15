@@ -154,12 +154,27 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
     const viewer = ipad.getByRole('dialog', { name: 'Video' })
     await expect(viewer).toBeVisible()
     const player = viewer.locator('video')
-    await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.controls && !v.muted)).toBe(true)
-    expect(await player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(1)
+    await expect
+      .poll(() => player.evaluate((v: HTMLVideoElement) => v.controls && !v.muted))
+      .toBe(true)
+
+    // A busy runner can inspect a correctly started film after the still's one-second
+    // mark. Read where playback actually began. Chromium may have no H.264 decoder.
+    if (browserName === 'webkit') {
+      await expect
+        .poll(() => player.evaluate((v: HTMLVideoElement) => !v.paused && v.played.length > 0))
+        .toBe(true)
+    }
+    const start = await player.evaluate((v: HTMLVideoElement) => {
+      const played = v.played
+      const seconds = played.length > 0 ? played.start(0) : v.currentTime
+      return { seconds, fragment: new URL(v.src).hash }
+    })
+    expect(start.fragment).toBe('')
+    expect(start.seconds).toBeLessThan(1)
     expect(await ipad.evaluate(() => document.fullscreenElement)).toBeNull()
 
     if (browserName === 'webkit') {
-      await expect.poll(() => player.evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true)
       await player_return(ipad, at)
     } else {
       await viewer.getByRole('button', { name: 'Close' }).tap()
