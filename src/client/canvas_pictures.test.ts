@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { picture_png } from './canvas_pictures'
-import { picture_draft } from './picture_attach'
+import { picture_draft, picture_resizer } from './picture_attach'
 
 for (const path of ['canvas', 'chat']) {
   test(path + ' refuses an overlarge source before asking for a full decode', async () => {
@@ -29,3 +29,25 @@ for (const path of ['canvas', 'chat']) {
     }
   })
 }
+
+test('smaller encodes stay on the native path after the first fallback for this file', async () => {
+  let workers = 0
+  let native = 0
+  const blob = new Blob()
+  const paint = async () => {
+    native++
+    return blob
+  }
+  const encoder = {
+    picture: async () => (++workers === 1 ? null : blob),
+    blob: async () => null,
+  }
+  const resize = picture_resizer(blob, paint, encoder)
+  for (const width of [400, 200, 100]) await resize({ width, height: width })
+  expect(workers).toBe(1)
+  expect(native).toBe(3)
+  // The next file can still use the worker, even in the same visit.
+  await picture_resizer(blob, paint, encoder)({ width: 100, height: 100 })
+  expect(workers).toBe(2)
+  expect(native).toBe(3)
+})

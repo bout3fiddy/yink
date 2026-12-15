@@ -4,7 +4,7 @@
 // sent is remembered by one frame of it, kept apart under its request's id.
 
 import { useCallback, useRef, useState } from 'react'
-import { bytes_base64, resized_png } from './picture_attach'
+import { bytes_base64, picture_resizer } from './picture_attach'
 import { assert } from '../shared/assert'
 import {
   pictures_count_max,
@@ -95,12 +95,12 @@ function thumbs_stored(storage: () => Store, session: string): Thumbs {
 
 async function thumb_of(picture: CropDraft): Promise<string | null> {
   const bytes = Uint8Array.from(atob(picture.png), (c) => c.charCodeAt(0))
-  const file = new Blob([bytes], { type: 'image/png' })
+  const resize = picture_resizer(new Blob([bytes], { type: 'image/png' }))
   for (const edge of thumb_edges) {
     const scale = Math.min(1, edge / Math.max(picture.width, picture.height))
     const width = Math.max(1, Math.round(picture.width * scale))
     const height = Math.max(1, Math.round(picture.height * scale))
-    const blob = await resized_png(file, { width, height })
+    const blob = await resize({ width, height })
     const url = 'data:image/png;base64,' + bytes_base64(new Uint8Array(await blob.arrayBuffer()))
     if (preview_valid(url)) return url
   }

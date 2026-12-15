@@ -16,7 +16,9 @@ import {
 import { board_query } from '../shared/board_session'
 import { picture_shrink } from '../shared/picture_fit'
 import { page_write } from './page_generation'
-import { bytes_base64, picture_measure, PictureError, resized_png } from './picture_attach'
+import {
+  bytes_base64, native_png, picture_measure, PictureError, picture_resizer,
+} from './picture_attach'
 
 // What a pad can hold decoded and draw again without strain.
 const edge_max = 4096
@@ -63,7 +65,10 @@ async function decoded(file: Blob): Promise<HTMLImageElement> {
 export async function picture_png(file: Blob): Promise<Uint8Array> {
   const source = await picture_measure(file)
   let original: Promise<HTMLImageElement> | undefined
-  const fallback = () => (original ??= decoded(file))
+  const resize = picture_resizer(file, async (size) => {
+    original ??= decoded(file)
+    return native_png(file, size, await original)
+  })
   let shrink = 1
 
   for (let attempt = 0; attempt < attempts_max; attempt++) {
@@ -71,7 +76,7 @@ export async function picture_png(file: Blob): Promise<Uint8Array> {
 
     if (size === null) throw unreadable()
 
-    const blob = await resized_png(file, size, fallback)
+    const blob = await resize(size)
     const png = new Uint8Array(await blob.arrayBuffer())
 
     if (png.byteLength <= picture_bytes_max) return png

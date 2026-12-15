@@ -73,20 +73,30 @@ export async function picture_measure(file: Blob): Promise<{ width: number; heig
 // Device images, their chat tiles and pasted board pictures all pay for
 // the same first draw. Keep the original file on this device. The native
 // fallback also handles SVG files that a worker cannot decode.
-export async function resized_png(
+type Size = { width: number; height: number }
+export function picture_resizer(
   file: Blob,
-  size: { width: number; height: number },
-  fallback?: () => Promise<HTMLImageElement>,
+  native = (size: Size) => native_png(file, size),
+  worker = blob_worker_start(),
+) {
+  return async (size: Size) => {
+    const made = await worker?.picture(file, size)
+    if (made) return made
+    worker = null
+    return native(size)
+  }
+}
+
+export async function native_png(
+  file: Blob,
+  { width, height }: Size,
+  decoded?: HTMLImageElement,
 ): Promise<Blob> {
-  const { width, height } = size
-  const made = await blob_worker_start()?.picture(file, { width, height })
-  if (made) return made
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   let bitmap: ImageBitmap | undefined
   try {
-    const decoded = fallback ? await fallback() : null
     if (!decoded) bitmap = await createImageBitmap(file)
     const context = canvas.getContext('2d')
     if (!context) throw unreadable()
@@ -107,6 +117,7 @@ export async function picture_draft(file: Blob, session: string): Promise<CropDr
   if (!file.type.startsWith('image/')) throw new PictureError('Choose a picture.')
 
   const source = await picture_measure(file)
+  const resize = picture_resizer(file)
   let shrink = 1
 
   for (let attempt = 0; attempt < attempts_max; attempt++) {
@@ -114,7 +125,7 @@ export async function picture_draft(file: Blob, session: string): Promise<CropDr
 
     if (size === null) throw new PictureError('This picture is too narrow to send whole.')
 
-    const blob = await resized_png(file, size)
+    const blob = await resize(size)
     const pixels = png_pixels_only(new Uint8Array(await blob.arrayBuffer()))
     if (pixels === null) throw unreadable()
 
