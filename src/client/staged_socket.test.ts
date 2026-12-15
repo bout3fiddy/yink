@@ -628,3 +628,37 @@ for (const outcome of ['close', 'throw', 'applied', 'offline']) {
     socket.close()
   })
 }
+
+for (const during of ['opening', 'batch']) {
+  for (const outcome of ['close', 'offline', 'restart']) {
+    test('cancel ' + outcome + ' in ' + during + ' leaves no queued frames', () => {
+      const turns = new Set<() => void>()
+      const inner = new ClientSocket(() => {}, () => {})
+      const staged = new StagedSocket(inner, (run) => {
+        turns.add(run)
+        return () => { turns.delete(run) }
+      }, { set() {} })
+      staged.watch(() => true)
+      inner.status_set('online')
+      staged.onReceiveMessage((one) => {
+        const open = (one as { type: string }).type === 'connect'
+        if ((during === 'opening') !== open) return
+        if (outcome === 'offline') inner.status_set('offline')
+        else if (outcome === 'close') staged.close()
+        else staged.restart()
+      })
+      inner.message_deliver({
+        type: 'connect', hydrationType: 'wipe_all', serverClock: 1, parts: 1, diff: {},
+      })
+      if (during === 'batch') {
+        inner.message_deliver({ type: 'custom', data: { part: 0, diff: { id: ['put', {}] } } })
+        for (let i = 0; i <= turns_before_rest; i++) {
+          const run = turns.values().next().value!
+          turns.delete(run)
+          run()
+        }
+      }
+      expect(turns.size).toBe(0)
+    })
+  }
+}

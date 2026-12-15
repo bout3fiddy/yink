@@ -73,6 +73,7 @@ export class StagedSocket implements Socket {
 
   private last = ''
   private has: ((id: string) => boolean) | null = null
+  private visit = 0
   private call_off = () => {}
   private looks = 0
   private waited = 0
@@ -182,6 +183,7 @@ export class StagedSocket implements Socket {
 
   // Stops pacing and lets waiting batches go. The store stays partial until it is confirmed.
   private halt(): void {
+    this.visit++
     this.join?.stop()
     this.call_off()
     this.call_off = () => {}
@@ -246,6 +248,7 @@ export class StagedSocket implements Socket {
 
   private open(message: Message): void {
     this.halt()
+    const visit = this.visit
     const { parts, front, ...opening } = message
     this.front = null
     const plain = message.hydrationType === 'wipe_all' && typeof message.serverClock === 'number'
@@ -255,7 +258,7 @@ export class StagedSocket implements Socket {
     if (!staged) {
       // A whole drawing replaces whatever the store had. A reconnection's changes do not.
       this.tell(opening)
-      if (plain) this.confirmed()
+      if (plain && this.visit === visit) this.confirmed()
       return
     }
 
@@ -269,7 +272,12 @@ export class StagedSocket implements Socket {
     this.waited = 0
     this.looks = 0
     this.tell(opening)
-    this.call_off = this.later(this.step)
+    this.schedule(visit)
+  }
+
+  // The listener can leave, disconnect, or start a different opening during tell().
+  private schedule(visit: number): void {
+    if (this.visit === visit) this.call_off = this.later(() => this.step(visit))
   }
 
   private confirmed(): void {
@@ -280,7 +288,8 @@ export class StagedSocket implements Socket {
   }
 
   // One batch a turn, then a look each turn until the store holds the last record.
-  private readonly step = (): void => {
+  private step(visit: number): void {
+    if (visit !== this.visit) return
     const [batch, ...rest] = this.rest
     const told = this.due === 0 && batch === undefined
     assert(this.partial, 'steps belong to a staged opening')
@@ -292,8 +301,8 @@ export class StagedSocket implements Socket {
       this.rest = rest
       if (this.due === 0 && !rest.length) this.phase = 'applying'
       this.last = Object.keys(batch).at(-1) ?? this.last
-      this.tell({ type: 'data', data: [{ type: 'patch', diff: batch, serverClock: this.clock }] })
       this.looks = 0
+      this.tell({ type: 'data', data: [{ type: 'patch', diff: batch, serverClock: this.clock }] })
     } else if (told && this.phase === 'applying' && this.has?.(this.last) === true) {
       return this.confirmed()
     } else if (++this.looks > looks_max) {
@@ -302,6 +311,6 @@ export class StagedSocket implements Socket {
       return this.inner.restart()
     }
 
-    this.call_off = this.later(this.step)
+    this.schedule(visit)
   }
 }
