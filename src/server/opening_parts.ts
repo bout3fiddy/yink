@@ -195,17 +195,20 @@ export function opening_split(diff: OpenDiff, kept?: string): OpeningSplit | nul
   // Whole sets to a batch, in the order the drawing gave them.
   const rest: Record<string, DiffOp>[] = []
   let batch: Record<string, DiffOp> = {}
+  let records = 0
 
   for (const set of later.values()) {
     Object.assign(batch, set)
+    records += Object.keys(set).length
 
-    if (Object.keys(batch).length >= batch_records) {
+    if (records >= batch_records) {
       rest.push(batch)
       batch = {}
+      records = 0
     }
   }
 
-  if (Object.keys(batch).length > 0) rest.push(batch)
+  if (records > 0) rest.push(batch)
 
   assert(!read.front || Object.hasOwn(first, read.front), 'the chosen page opens with its shapes')
   let sent = Object.keys(first).length

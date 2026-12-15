@@ -63,8 +63,13 @@ export class StagedSocket implements Socket {
   // told: the drawing is whole once every batch is told and the store has that record.
   // Only an opening split by page can be framed before the store is whole.
   front: string | null = null
-  private partial = false
-  private hurried = false
+  private phase: 'whole' | 'prefetch' | 'hurry' | 'applying' | 'abandoned' = 'whole'
+  private expected = 0
+
+  private get partial(): boolean {
+    return this.phase !== 'whole'
+  }
+
   private last = ''
   private has: ((id: string) => boolean) | null = null
   private call_off = () => {}
@@ -134,7 +139,8 @@ export class StagedSocket implements Socket {
   // Everything still waiting, now: the page is about to show another view.
   finish(): void {
     assert(this.rest.length === 0 || this.partial, 'batches belong to a staged opening')
-    this.hurried = this.partial
+    if (this.phase !== 'prefetch' && this.phase !== 'hurry') return
+    this.phase = this.due ? 'hurry' : 'applying'
 
     if (this.rest.length === 0) return
 
@@ -164,6 +170,7 @@ export class StagedSocket implements Socket {
     this.call_off = () => {}
     this.rest = []
     this.due = 0
+    if (this.partial) this.phase = 'abandoned'
     assert(this.rest.length === 0, 'nothing waits after a halt')
   }
 
@@ -203,11 +210,19 @@ export class StagedSocket implements Socket {
     // One that is not due belongs to a connection this page has let go of.
     if (this.due === 0) return true
 
+    // A replacement or repeated batch can leave the last record present even
+    // though an entire earlier page is absent. Resume with a full snapshot.
+    if (data.part !== this.expected || Array.isArray(diff) || !Object.keys(diff).length) {
+      this.halt()
+      this.inner.restart()
+      return true
+    }
+    this.expected++
     this.due -= 1
     this.rest = [...this.rest, diff as OpenDiff]
     assert(this.partial, 'a batch that is due belongs to a staged opening')
 
-    if (this.hurried) this.finish()
+    if (this.phase === 'hurry') this.finish()
 
     return true
   }
@@ -229,8 +244,8 @@ export class StagedSocket implements Socket {
 
     this.front = typeof front === 'string' ? front : null
     this.whole.set(false)
-    this.partial = true
-    this.hurried = false
+    this.phase = 'prefetch'
+    this.expected = 0
     this.due = parts as number
     this.last = ''
     this.clock = message.serverClock as number
@@ -241,7 +256,7 @@ export class StagedSocket implements Socket {
   }
 
   private confirmed(): void {
-    this.partial = false
+    this.phase = 'whole'
     this.whole.set(true)
     assert(this.rest.length === 0, 'a whole drawing has nothing waiting')
   }
@@ -257,14 +272,15 @@ export class StagedSocket implements Socket {
       this.waited += 1
     } else if (batch !== undefined) {
       this.rest = rest
+      if (this.due === 0 && !rest.length) this.phase = 'applying'
       this.last = Object.keys(batch).at(-1) ?? this.last
       this.tell({ type: 'data', data: [{ type: 'patch', diff: batch, serverClock: this.clock }] })
       this.looks = 0
-    } else if (told && this.has?.(this.last) === true) {
+    } else if (told && this.phase === 'applying' && this.has?.(this.last) === true) {
       return this.confirmed()
     } else if (++this.looks > looks_max) {
       // A batch never came, or its last record was removed as it did. Ask for everything.
-      this.looks = 0
+      this.halt()
       return this.inner.restart()
     }
 
