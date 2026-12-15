@@ -18,13 +18,16 @@ import {
 // No stream credit is retained: the terminal journal ACK advances the wake cursor.
 const unseen = new Set<string>()
 
+type Dispatch =
+  | { phase: 'reserved' | 'active' | 'retiring' }
+  | { phase: 'scheduled'; timer: TimerHandle }
+  | { phase: 'blocked'; fault: string }
+
 type Slot = {
   saved: WakeRecord
   cancel: AbortController
-  timer: TimerHandle | null
   detach: () => void
-  working: boolean
-  fault: string | null
+  state: Dispatch
 }
 
 type Environment = {
@@ -160,9 +163,7 @@ export class BoardWake {
       saved,
       detach,
       cancel: new AbortController(),
-      timer: null,
-      working: false,
-      fault: null,
+      state: { phase: 'reserved' },
     }
     this.slots.set(wake_lane(saved), slot)
     assert(this.slots.size <= wake_slots, 'each registration owns one bounded slot')
@@ -179,7 +180,8 @@ export class BoardWake {
       enabled: !!slot,
       oldest_pending: pending ? { event: pending.id, created_at_ms: pending.created_at_ms } : null,
       last_success_ms: slot?.saved.last_success_ms ?? null,
-      last_error: slot?.fault ?? slot?.saved.last_error ?? null,
+      last_error:
+        slot?.state.phase === 'blocked' ? slot.state.fault : slot?.saved.last_error ?? null,
     }
   }
 
@@ -190,8 +192,9 @@ export class BoardWake {
 
     // Before returning the listener slot, retire any possible dispatch via the normal journal.
     // A lost disable response is harmless: repeating it cannot create another terminal ACK.
+    if (slot.state.phase === 'scheduled') this.env.time.timeout_clear(slot.state.timer)
+    slot.state = { phase: 'blocked', fault: 'disable_incomplete' }
     slot.cancel.abort()
-    slot.fault = 'disable_incomplete'
     const id = slot.saved.attempt
     const event = id && board.events.outstanding(member).find((item) => item.id === id)
 
@@ -235,8 +238,8 @@ export class BoardWake {
     this.slots.delete(wake_lane(slot.saved))
     slot.detach()
 
-    if (slot.timer) this.env.time.timeout_clear(slot.timer)
-
+    if (slot.state.phase === 'scheduled') this.env.time.timeout_clear(slot.state.timer)
+    slot.state = { phase: 'retiring' }
     slot.cancel.abort()
     assert(
       !this.owns(slot.saved.session, slot.saved.member),
@@ -255,7 +258,7 @@ export class BoardWake {
   }
 
   private schedule(slot: Slot) {
-    if (slot.working || slot.timer || slot.fault || slot.cancel.signal.aborted) return
+    if (slot.state.phase !== 'reserved' || slot.cancel.signal.aborted) return
 
     const { last_error, tries } = slot.saved
     assert(!this.closed, 'shutdown cannot schedule a new dispatch')
@@ -266,25 +269,26 @@ export class BoardWake {
     if (last_error && !retry && !slot.saved.attempt) return
 
     const delay_ms = retry ? 1000 * 2 ** (tries - 1) : 0
-    slot.timer = this.env.time.timeout_set(() => {
-      slot.timer = null
-
+    const timer = this.env.time.timeout_set(() => {
       if (slot.cancel.signal.aborted) return
 
-      assert(!slot.working, 'a timer cannot overlap a dispatch for the same receiver')
-      slot.working = true
+      assert(slot.state.phase === 'scheduled', 'a timer cannot overlap another dispatch')
+      assert(slot.state.timer === timer, 'only the outstanding timer may begin dispatch')
+      slot.state = { phase: 'active' }
       const flight = this.dispatch(slot)
         .catch((error) => {
           if (error instanceof AssertionError) this.env.on_fatal(error)
-          else slot.fault = 'storage_or_transport_failure'
+          else slot.state = { phase: 'blocked', fault: 'storage_or_transport_failure' }
         })
         .finally(() => {
           this.flights.delete(flight)
-          slot.working = false
+          // A retry can already own a new timer by the time the old flight drains.
+          if (slot.state.phase === 'active') slot.state = { phase: 'reserved' }
         })
       this.flights.set(flight, slot)
       return flight
     }, delay_ms)
+    slot.state = { phase: 'scheduled', timer }
   }
 
   private room(slot: Slot) {
@@ -304,7 +308,7 @@ export class BoardWake {
 
     if (lookup.kind === 'board') return lookup.board
 
-    slot.fault = `board_${lookup.kind}`
+    slot.state = { phase: 'blocked', fault: `board_${lookup.kind}` }
     return null
   }
 
@@ -314,7 +318,7 @@ export class BoardWake {
 
     if (!board) return
 
-    if (slot.saved.attempt && !this.recover_attempt(slot, board)) return
+    if (slot.saved.attempt && this.recover_attempt(slot, board) === 'uncertain') return
 
     const member = slot.saved.member ?? 'initial'
     const event = board.events.eligible(member)[0]
@@ -334,7 +338,7 @@ export class BoardWake {
 
     if (result.kind === 'contended') {
       assert(slot.saved.attempt === null, 'a losing consumer sent no bytes')
-      slot.working = false
+      slot.state = { phase: 'reserved' }
       return this.schedule(slot)
     }
 
@@ -346,7 +350,7 @@ export class BoardWake {
     // Stop can win while the receiver is writing. The reply then belongs
     // to an ended request, even if the bounded journal has since retired it.
     if (slot.saved.attempt && this.ended(slot, current)) {
-      slot.working = false
+      slot.state = { phase: 'reserved' }
       return this.schedule(slot)
     }
 
@@ -367,7 +371,7 @@ export class BoardWake {
     }
 
     // Yield between committed events. While send awaited, further Sends coalesced in the journal.
-    slot.working = false
+    slot.state = { phase: 'reserved' }
     if (result.kind !== 'uncertain') this.schedule(slot)
   }
 
@@ -377,7 +381,7 @@ export class BoardWake {
 
     if (!active) return null
 
-    assert(slot.working && !slot.saved.attempt, 'only a new dispatch can prepare delivery')
+    assert(slot.state.phase === 'active' && !slot.saved.attempt, 'only a new dispatch prepares')
     const next = active.events.eligible(member)[0]
 
     if (!next?.unpolled || next.id !== id) return null
@@ -410,7 +414,7 @@ export class BoardWake {
     return true
   }
 
-  private recover_attempt(slot: Slot, board: Board) {
+  private recover_attempt(slot: Slot, board: Board): 'not_started' | 'settled' | 'uncertain' {
     const event = board.events.chat().events.find((item) => item.id === slot.saved.attempt)
     const member = slot.saved.member ?? 'initial'
 
@@ -418,15 +422,15 @@ export class BoardWake {
 
       // Intent alone sent nothing. Another consumer may already have claimed the request.
       this.save(slot, { ...slot.saved, attempt: null, tries: 0, last_error: null })
-      return true
+      return 'not_started'
     }
 
-    if (this.ended(slot, board)) return true
+    if (this.ended(slot, board)) return 'settled'
 
     if (slot.saved.last_error === null) {
       this.save(slot, { ...slot.saved, last_error: 'uncertain:restart' })
     }
-    return false
+    return 'uncertain'
   }
 
   private succeeded(slot: Slot, last_success_ms: number) {

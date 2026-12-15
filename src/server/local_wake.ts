@@ -96,12 +96,11 @@ export function receiver_send(
   return new Promise((resolve, reject) => {
     const bytes = Buffer.allocUnsafe(wake_frame_bytes_max)
     let size = 0
-    let started = false
-    let done = false
+    let phase: 'connecting' | 'preparing' | 'sent' | 'finished' = 'connecting'
     const finish = (result: WakeResult | Error) => {
-      if (done) return
+      if (phase === 'finished') return
 
-      done = true
+      phase = 'finished'
       clearTimeout(timer)
       signal.removeEventListener('abort', stop)
       socket.destroy()
@@ -109,11 +108,12 @@ export function receiver_send(
       if (result instanceof Error) reject(result)
       else resolve(result)
     }
-    const stop = () => finish(started ? { kind: 'uncertain', reason: 'transport' } : unavailable)
+    const stop = () =>
+      finish(phase === 'sent' ? { kind: 'uncertain', reason: 'transport' } : unavailable)
     const timer = setTimeout(stop, deadline_ms)
     socket.on('error', stop).on('close', stop)
     socket.on('data', (chunk: Buffer) => {
-      if (!started || size + chunk.length > bytes.length) {
+      if (phase !== 'sent' || size + chunk.length > bytes.length) {
         return finish({ kind: 'uncertain', reason: 'output' })
       }
 
@@ -125,14 +125,17 @@ export function receiver_send(
     if (signal.aborted) return stop()
 
     socket.connect(endpoint, () => {
-      if (done) return
+      if (phase !== 'connecting') return
+
+      phase = 'preparing'
 
       try {
         const frame = prepare()
 
         if (frame === null) return finish({ kind: 'contended' })
 
-        started = true
+        if (signal.aborted) return stop()
+        phase = 'sent'
         socket.write(frame)
       } catch (error) {
         finish(error instanceof Error ? error : Error('Wake preparation failed.'))

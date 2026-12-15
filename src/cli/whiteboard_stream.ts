@@ -18,6 +18,9 @@ import { binding_headers } from './whiteboard_scope'
 export const draft_pace_ms = 150
 
 type Chunks = AsyncIterable<Uint8Array | string>
+type Publication =
+  | { phase: 'receiving' | 'dirty' }
+  | { phase: 'writing' | 'draining'; done: Promise<unknown> }
 
 export async function answer_stream(
   port: number,
@@ -38,16 +41,18 @@ export async function answer_stream(
   await tell('working')
   let text = ''
   let shown = ''
-  let flying: Promise<unknown> | null = null
+  const stream: { current: Publication } = { current: { phase: 'receiving' } }
   const show = () => {
-    const draft = text.trimEnd()
+    if (stream.current.phase !== 'dirty') return
 
-    if (flying !== null || draft === shown || draft === '' || !reply_text_valid(draft)) return
+    const draft = text.trimEnd()
+    if (draft === shown || draft === '' || !reply_text_valid(draft)) return
 
     shown = draft
-    flying = tell('working', { draft }).finally(() => {
-      flying = null
+    const done = tell('working', { draft }).finally(() => {
+      stream.current = { phase: text.trimEnd() === shown ? 'receiving' : 'dirty' }
     })
+    stream.current = { phase: 'writing', done }
   }
   const pace = setInterval(show, draft_pace_ms)
   const decoder = new TextDecoder('utf-8')
@@ -55,12 +60,16 @@ export async function answer_stream(
   try {
     for await (const chunk of input) {
       text += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+      if (stream.current.phase === 'receiving') stream.current.phase = 'dirty'
     }
   } finally {
     clearInterval(pace)
   }
 
-  await flying
+  if (stream.current.phase === 'writing') {
+    stream.current.phase = 'draining'
+    await stream.current.done
+  }
   const message = (text + decoder.decode()).trim()
 
   if (message === '' || !reply_text_valid(message)) {
