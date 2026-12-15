@@ -87,6 +87,16 @@ function staying_spawn(
   return born
 }
 
+type Transcriber =
+  | { phase: 'cold' }
+  | { phase: 'idle'; child: ChildProcess; timer: ReturnType<typeof setTimeout> }
+  | {
+      phase: 'busy' | 'killed'
+      child: ChildProcess
+      timer: ReturnType<typeof setTimeout>
+      done: (words: string | null) => void
+    }
+
 // A transcriber that stays: started on first recording and shed after a quiet stretch, so idle
 // agents keep no relay processes alive while an active conversation still reuses one process.
 export function hearer_staying(
@@ -96,56 +106,48 @@ export function hearer_staying(
 ): Hearer {
   assert(path.isAbsolute(program), 'the transcriber is named whole')
   assert(idle_ms > 0, 'transcriber idle timeout is positive')
-  let child: ChildProcess | null = null
-  let idle_timer: ReturnType<typeof setTimeout> | null = null
-  let waiting: ((words: string | null) => void) | null = null
+  let state: Transcriber = { phase: 'cold' }
   let turn: Promise<unknown> = Promise.resolve()
-  const clear_idle = () => {
-    if (idle_timer !== null) clearTimeout(idle_timer)
-    idle_timer = null
+  const closed = (child: ChildProcess) => {
+    if (state.phase === 'cold' || state.child !== child) return
+    clearTimeout(state.timer)
+    if (state.phase !== 'idle') state.done(null)
+    state = { phase: 'cold' }
   }
-  const shed = () => {
-    clear_idle()
-    if (waiting !== null || child === null) return
-    const stale = child
-    child = null
-    stale.kill('SIGTERM')
+  const settle = (child: ChildProcess, words: string | null) => {
+    if (state.phase !== 'busy' || state.child !== child) return
+    clearTimeout(state.timer)
+    state.done(words)
+    if (signal.aborted) {
+      state = { phase: 'cold' }
+      return
+    }
+    const timer = setTimeout(() => {
+      if (state.phase !== 'idle' || state.child !== child) return
+      state = { phase: 'cold' }
+      child.kill('SIGTERM')
+    }, idle_ms)
+    timer.unref()
+    state = { phase: 'idle', child, timer }
   }
-  const settle = (words: string | null) => {
-    waiting?.(words)
-    waiting = null
-    clear_idle()
-    if (child === null || signal.aborted) return
-    idle_timer = setTimeout(shed, idle_ms)
-    idle_timer.unref()
-  }
-  const open = () =>
-    staying_spawn(
-      program,
-      signal,
-      (born, words) => {
-        if (child === born) settle(words)
-      },
-      (born) => {
-        if (child !== born) return
-        child = null
-        clear_idle()
-        settle(null)
-      },
-    )
   const hear = (file: string) =>
-    new Promise<string | null>((resolve) => {
-      clear_idle()
-      const running = (child ??= open())
-      const late = setTimeout(() => running.kill('SIGKILL'), transcriber_timeout_ms)
-      waiting = (words) => {
-        clearTimeout(late)
-        resolve(words)
-      }
-      running.stdin!.write(`${file}\n`)
+    new Promise<string | null>((done) => {
+      assert(state.phase === 'cold' || state.phase === 'idle', 'one recording at a time')
+      if (state.phase === 'idle') clearTimeout(state.timer)
+      const child = state.phase === 'idle'
+        ? state.child : staying_spawn(program, signal, settle, closed)
+      const timer = setTimeout(() => {
+        if (state.phase !== 'busy' || state.child !== child) return
+        state.phase = 'killed'
+        child.kill('SIGKILL')
+      }, transcriber_timeout_ms)
+      state = { phase: 'busy', child, timer, done }
+      child.stdin!.write(`${file}\n`)
     })
 
-  signal.addEventListener('abort', clear_idle, { once: true })
+  signal.addEventListener('abort', () => {
+    if (state.phase === 'idle') closed(state.child)
+  }, { once: true })
 
   return (file) => {
     assert(path.isAbsolute(file) && !file.includes('\n'), 'the recording is named on one line')

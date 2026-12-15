@@ -9,6 +9,7 @@
 // chat is, so a press records as it lands.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { atom, useValue } from 'tldraw'
 import { AssertionError } from '../shared/assert'
 import { voice_peak_max, voice_peaks_max } from '../shared/chat_voice'
 import type { ChatProps } from './chat_pane'
@@ -32,26 +33,26 @@ export type Voice = ReturnType<typeof use_voice>
 const no_levels: readonly number[] = []
 const insecure_text = 'Voice needs a secure link. Open this board over https, or on the computer.'
 
-type Phase = 'idle' | 'starting' | 'recording' | 'paused'
+type Capture =
+  | { phase: 'idle' | 'starting' }
+  | { phase: 'recording' | 'paused'; held: Recording }
 
 // One recording at a time, from the press that starts it to the end that keeps it or
 // throws it away. The row opens with the press: its bars move once the microphone has opened
 // and sound is being recorded.
 function use_recorder({ composer, composer_props }: ChatProps) {
-  const [phase, phase_set] = useState<Phase>('idle')
+  const [owner] = useState(() => atom<Capture>('chat recorder', { phase: 'idle' }))
+  const { phase } = useValue(owner)
   const [trouble, trouble_set] = useState('')
   const [dead, dead_set] = useState(false)
-  const recording = useRef<Recording | null>(null)
   const finish = useRef<(then?: () => void) => void>(() => undefined)
-
-  // Counts the starts and the endings: a microphone that opens after its recording was
-  // ended or thrown away finds the count moved on, and is closed.
-  const turn = useRef(0)
+  const recording = () => {
+    const current = owner.get()
+    return 'held' in current ? current.held : null
+  }
   const ended = () => {
-    const held = recording.current
-    recording.current = null
-    turn.current += 1
-    phase_set('idle')
+    const held = recording()
+    owner.set({ phase: 'idle' })
     dead_set(false)
     return held
   }
@@ -65,32 +66,39 @@ function use_recorder({ composer, composer_props }: ChatProps) {
     else then?.()
   }
   const start = async () => {
-    const mine = (turn.current += 1)
-    phase_set('starting')
+    if (owner.get().phase !== 'idle') return
+    const mine: Capture = { phase: 'starting' }
+    owner.set(mine)
     trouble_set('')
 
     try {
-      const begun = await voice_record(composer_props.session, () => finish.current())
-
-      if (turn.current !== mine) return begun.cancel()
-
-      recording.current = begun
-      phase_set('recording')
+      let begun: Recording | null = null
+      begun = await voice_record(composer_props.session, () => {
+        if (begun && recording() === begun) finish.current()
+      })
+      // A late microphone belongs to the press that requested it.
+      if (owner.get() !== mine) return begun.cancel()
+      owner.set({ phase: 'recording', held: begun })
     } catch (error) {
       if (error instanceof AssertionError || !(error instanceof VoiceError)) throw error
-
-      if (turn.current !== mine) return
-
-      phase_set('idle')
+      if (owner.get() !== mine) return
+      owner.set({ phase: 'idle' })
       trouble_set(error.message)
     }
   }
+  const toggle = () => {
+    const current = owner.get()
+    if (!('held' in current)) return
+    const pause = current.phase === 'recording'
+    current.held[pause ? 'pause' : 'resume']()
+    owner.set({ phase: pause ? 'paused' : 'recording', held: current.held })
+  }
   const discard = () => ended()?.cancel()
 
-  use_watched(phase !== 'idle', () => dead_set(recording.current?.dead() ?? false))
+  use_watched(phase !== 'idle', () => dead_set(recording()?.dead() ?? false))
   useEffect(() => discard, [])
   const said = trouble || (dead ? dead_text : null)
-  const state = { phase, phase_set, said, trouble_set, recording }
+  const state = { phase, toggle, said, trouble_set, recording }
   return { ...state, start, discard, finish: (then: () => void) => finish.current(then) }
 }
 
@@ -112,8 +120,7 @@ export function use_voice(props: ChatProps) {
     if (phase !== 'recording' && phase !== 'paused') return
 
     // The same press holds the recording where it is, and goes on with it.
-    recording.current?.[phase === 'recording' ? 'pause' : 'resume']()
-    recorder.phase_set(phase === 'recording' ? 'paused' : 'recording')
+    recorder.toggle()
   }
 
   // The microphone is asked for as a press that will start a recording comes down.
@@ -132,8 +139,8 @@ export function use_voice(props: ChatProps) {
     // A recording of the message that waits goes with that message, which comes back to the
     // field without it.
     remove: () => composer.without(() => composer.voice_set(undefined)),
-    levels: () => recording.current?.levels ?? no_levels,
-    pauses: () => recording.current?.pauses ?? no_levels,
+    levels: () => recording()?.levels ?? no_levels,
+    pauses: () => recording()?.pauses ?? no_levels,
     caption: recorder.said,
   }
 }

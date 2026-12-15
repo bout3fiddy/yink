@@ -126,6 +126,15 @@ function piece_placed(take: TakeKept, p: Piece, bytes: Uint8Array, hearing: bool
   return { ...take, length_ms: Math.max(take.length_ms, p.end_ms), phrases }
 }
 
+// An event may copy the words only after Stop and the last pending phrase.
+function transcript_phase(take: TakeKept) {
+  assert(take.phrases.length <= take_phrases_max, 'a take holds bounded phrases')
+  if (!take.stopped) return 'recording'
+  const pending = take.phrases.some((p) => p.state === 'open' || p.state === 'closed')
+  assert(take.length_ms >= 0, 'a stopped take has its final duration')
+  return pending ? 'waiting' : 'settled'
+}
+
 // A phrase with one more piece. Sound is kept from a phrase's first piece or not at all: the
 // first holds what makes the rest a recording.
 function phrase_grown(prior: Kept | null, p: Piece, bytes: Uint8Array, hearing: boolean) {
@@ -238,6 +247,14 @@ function takes_read(bytes: Uint8Array | null): TakeKept[] {
   return takes as TakeKept[]
 }
 
+// A partial answer arriving after the whole was offered must preserve that
+// offer. The words are still provisional until the exact whole is answered.
+type Delivery = {
+  phase: 'provisional' | 'whole_offered'
+  pieces: number
+  interim?: string
+}
+
 export class BoardTakes {
   // Read from disk the first time a take is asked about: most boards never hold one.
   private takes: readonly TakeKept[] | null = null
@@ -245,9 +262,7 @@ export class BoardTakes {
   // Not durable: the listener's words so far for phrases still waiting, how much of each it
   // has heard, which it was given as whole, when it last asked, and who is waiting to be told
   // of a change.
-  private readonly interim = new Map<string, string>()
-  private readonly heard_pieces = new Map<string, number>()
-  private readonly given_whole = new Set<string>()
+  private readonly delivered = new Map<string, Delivery>()
   private hearer_seen_ms = Number.NEGATIVE_INFINITY
   private readonly watchers = new Set<() => void>()
 
@@ -285,8 +300,8 @@ export class BoardTakes {
       ),
     )
 
-    for (const kept of [this.interim, this.heard_pieces, this.given_whole]) {
-      for (const name of [...kept.keys()]) if (!waiting.has(name)) kept.delete(name)
+    for (const name of this.delivered.keys()) {
+      if (!waiting.has(name)) this.delivered.delete(name)
     }
 
     for (const id of [...this.pieced_ms.keys()]) {
@@ -384,7 +399,7 @@ export class BoardTakes {
     if (take === undefined) return null
 
     const phrases = take.phrases.map((phrase) => {
-      const interim = this.interim.get(key(take.id, phrase.n))
+      const interim = this.delivered.get(key(take.id, phrase.n))?.interim
       return { ...quiet(phrase), ...(interim !== undefined && { interim }) }
     })
     const { page, length_ms, stopped } = take
@@ -399,9 +414,7 @@ export class BoardTakes {
   said(id: string): string | null {
     const take = this.load().find((candidate) => candidate.id === id)
 
-    if (take === undefined || !take.stopped) return null
-
-    if (take.phrases.some((p) => p.state === 'open' || p.state === 'closed')) return null
+    if (take === undefined || transcript_phase(take) !== 'settled') return null
 
     const worded = take.phrases.every((p) => p.state !== 'heard' || p.text !== undefined)
     assert(worded, 'a phrase heard has its words')
@@ -414,7 +427,8 @@ export class BoardTakes {
     const now_ms = this.time.now_ms()
     const recording = this.load().filter((take) => {
       const since_ms = now_ms - (this.pieced_ms.get(take.id) ?? Number.NEGATIVE_INFINITY)
-      return !take.stopped && since_ms <= take_live_quiet_ms
+      const phase = take.stopped ? 'stopped' : since_ms <= take_live_quiet_ms ? 'live' : 'quiet'
+      return phase === 'live'
     })
     const newest = recording.at(-1)
     const take = newest === undefined ? null : this.view(newest.id)
@@ -449,7 +463,9 @@ export class BoardTakes {
 
     for (const take of this.load()) {
       for (const phrase of take.phrases) {
-        const heard = this.heard_pieces.get(key(take.id, phrase.n)) ?? 0
+        const name = key(take.id, phrase.n)
+        const prior = this.delivered.get(name)
+        const heard = prior?.pieces ?? 0
         const whole = phrase.state === 'closed'
 
         if (phrase.audio.length === 0 || (!whole && phrase.audio.length <= heard)) continue
@@ -460,7 +476,9 @@ export class BoardTakes {
         const bytes = new Uint8Array(Buffer.concat(sound))
         const pieces = phrase.audio.length
 
-        if (whole) this.given_whole.add(key(take.id, phrase.n))
+        if (whole) {
+          this.delivered.set(name, { ...prior, phase: 'whole_offered', pieces: heard })
+        }
 
         return { take: take.id, phrase: phrase.n, pieces, whole, type: phrase.type, bytes }
       }
@@ -501,7 +519,9 @@ export class BoardTakes {
     const words = phrase_words(raw)
     assert(phrase.state === 'open' || phrase.state === 'closed', 'a waiting phrase is heard')
 
-    if (whole && this.given_whole.has(key(id, n)) && pieces === phrase.audio.length) {
+    const name = key(id, n)
+    const prior = this.delivered.get(name)
+    if (whole && prior?.phase === 'whole_offered' && pieces === phrase.audio.length) {
       assert(phrase.state === 'closed', 'only a phrase that has ended is given as whole')
       const settled: Kept = {
         ...phrase,
@@ -514,9 +534,8 @@ export class BoardTakes {
       return 'kept'
     }
 
-    this.heard_pieces.set(key(id, n), pieces)
-
-    if (words !== null) this.interim.set(key(id, n), words)
+    const phase = prior?.phase ?? 'provisional'
+    this.delivered.set(name, { phase, pieces, interim: words ?? prior?.interim })
 
     this.changed()
     return 'kept'

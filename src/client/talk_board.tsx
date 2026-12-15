@@ -130,26 +130,26 @@ function words_shared(before: string, now: string): string {
 
 // The listener's guess at the phrase being said, and the words of it that have stood: one for
 // each take, wherever its words are shown.
-type Guess = { n: number; firm: string; text: string }
+type Guess = { take: string; n: number; firm: string; text: string }
 const guesses = new WeakMap<TakeShown, Guess>()
 
 // The phrase being said, once anything of it has been heard.
 export function now_row(take: TakeShown): Row | null {
-  const current = take.view_now()?.phrases[take.said.get().length]
-
-  if (current?.interim === undefined) return null
-
-  const guess = guesses.get(take) ?? { n: 0, firm: '', text: '' }
-  guesses.set(take, guess)
-
-  if (guess.n !== current.n) Object.assign(guess, { n: current.n, firm: '', text: '' })
-
-  if (guess.text !== current.interim) {
-    guess.firm = words_shared(guess.text, current.interim)
-    guess.text = current.interim
+  const view = take.view_now()
+  const current = view?.phrases[take.said.get().length]
+  if (!view || current?.interim === undefined) {
+    guesses.delete(take)
+    return null
   }
 
-  return row_of(current, true, guess.firm)
+  // A screen can watch several takes whose first phrase has the same number.
+  const prior = guesses.get(take)
+  const same = prior?.take === view.id && prior.n === current.n
+  const text = current.interim
+  if (same && prior.text === text) return row_of(current, true, prior.firm)
+  const firm = same ? words_shared(prior.text, text) : ''
+  guesses.set(take, { take: view.id, n: current.n, text, firm })
+  return row_of(current, true, firm)
 }
 
 // Only what was said with nothing drawn that this screen shows: the rest is on its thread.
