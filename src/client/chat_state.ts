@@ -560,13 +560,23 @@ type BoardChatProps = {
   online: boolean
   editor: Editor | null
   viewing: boolean
+  first?: ChatResponse
 }
 
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
 // stays current on the tabs, and a message in flight settles even after the chat is left.
 export function use_board_chat(props: BoardChatProps) {
   const { session, linked, viewing } = props
-  const chat = use_chat(session, linked, viewing)
+  const live = use_chat(session, linked, viewing)
+  // Home has read the conversation to show an answer. Use that same
+  // response until the chat's own reader answers, never after a refusal.
+  const first = useMemo(() => {
+    if (props.first?.session !== session) return null
+    return chat_news(null, props.first)
+  }, [session, props.first])
+  const chat = first && live.items === null && !live.denied
+    ? { ...first, refresh: live.refresh }
+    : live
   const joined = chat.members
   const { lane, lane_set, follow } = use_chat_lane(session, chat, joined)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)

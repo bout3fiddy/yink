@@ -123,12 +123,18 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   const other = host.poll('Second').filter((one) => one.text === '@Second Check the sea wall height')
   expect(other).toHaveLength(1)
   await page.goBack()
+  // The sheet has the conversation. A stalled status read must not hide a
+  // local recording or prevent removing it while the link is being checked.
+  const statuses = new RegExp('/api/status\\?session=' + host.session + '$')
+  const checking = await hold(page, statuses)
   await card(page).tap()
   await expect(panel).toBeVisible()
+  const status = await checking()
   await send.abort('failed')
   await expect(remove).toBeEnabled({ timeout: action_ms })
   await remove.tap()
   await expect(remove).toHaveCount(0)
+  await status.continue()
   await field(page).fill('Use the north pier')
   await expect(send_button(page)).toBeEnabled()
   await field(page).fill('')
@@ -143,7 +149,14 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
 async function hold(page: Page, path: RegExp) {
   let accept!: (route: Route) => void
   const held = new Promise<Route>((resolve) => { accept = resolve })
-  await page.route(path, accept, { times: 1 })
+  // Keep interception active until teardown. Removing the last route can
+  // release other requests still being held when this one finishes.
+  let first = true
+  await page.route(path, (route) => {
+    if (!first) return route.fallback()
+    first = false
+    accept(route)
+  })
   return () => soon(held, navigation_ms)
 }
 

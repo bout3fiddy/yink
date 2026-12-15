@@ -8,7 +8,7 @@
 
 import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Ask } from '../shared/board_asks'
-import type { ChatItem } from '../shared/board_chat'
+import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_of } from '../shared/board_news'
 import type { BoardSession } from '../shared/board_session'
 import { BottomSheet } from './bottom_sheet'
@@ -68,7 +68,8 @@ function AskPanel(props: Props) {
   if (ask !== null) kept.current = ask
 
   const shown = ask === null ? null : (asks.find((one) => same(one, ask)) ?? ask)
-  const item = use_item(shown)
+  const loaded = use_item(shown)
+  const item = loaded?.item ?? null
   const side = use_media(ask_side_query)
   const reply = use_features()?.ask_reply === true
   const one = shown ?? kept.current
@@ -76,6 +77,7 @@ function AskPanel(props: Props) {
   if (one === null) return null
 
   const board = list.find((each) => each.id === one.board)
+  const lane = `${one.board} ${one.who ?? ''}`
   const at_work = item !== null && item.reply === null && one.state === 'working'
   const go = board === undefined ? null : go_to_board(props, one.board)
   return (
@@ -89,7 +91,7 @@ function AskPanel(props: Props) {
         foot={
           reply ? (
             <div className="ask-sheet__foot" data-reply="true">
-              {ask !== null && <Reply key={`${one.board} ${one.who ?? ''}`} {...props} ask={one} />}
+              {ask && <Reply key={lane} {...props} ask={one} first={loaded?.response} />}
             </div>
           ) : (
             <Foot {...props} ask={one} />
@@ -167,7 +169,7 @@ function follow_open(event: MouseEvent<HTMLDivElement>) {
 
 // The answer may arrive in the sheet before Home knows it ended. Take its place and chat
 // from the same response as the words. Reading leaves the person's Checked action separate.
-type SheetItem = { board: string; item: ChatItem; chat: string | null }
+type SheetItem = { board: string; item: ChatItem; chat: string | null; response: ChatResponse }
 
 function use_answer_seen(shown: SheetItem | null) {
   useEffect(() => {
@@ -187,7 +189,7 @@ function use_answer_seen(shown: SheetItem | null) {
 // The request as its board's chat has it, once read; null until then, or when the board has no
 // agent to chat with now. Until it is answered the board is asked to hold each question until
 // the chat changes, so its steps arrive as the chat's do.
-function use_item(ask: Ask | null): ChatItem | null {
+function use_item(ask: Ask | null): SheetItem | null {
   const [loaded, item_set] = useState<SheetItem | null>(null)
   const board = ask?.board ?? null
   const id = ask?.id ?? null
@@ -219,7 +221,7 @@ function use_item(ask: Ask | null): ChatItem | null {
         if (found === undefined) continue
 
         const chat_id = found && chat_of(chat.members ?? [], found.claim, found.text)
-        item_set(found && { board, item: found, chat: chat_id })
+        item_set(found && { board, item: found, chat: chat_id, response: chat })
 
         if (found === null || found.reply !== null) return
 
@@ -234,7 +236,7 @@ function use_item(ask: Ask | null): ChatItem | null {
   }, [board, id, state])
   const shown = loaded?.board === board && loaded.item.id === id ? loaded : null
   use_answer_seen(shown)
-  return shown?.item ?? null
+  return shown
 }
 
 // A held question ends when the chat changes or its time runs out; this many are asked at most
@@ -349,17 +351,21 @@ function Words(props: Props & { ask: Ask }) {
 // turns it; with the agent gone from the board, nothing is sent to another in its place. An ask
 // no agent has taken yet is answered as its chat would send it, to the board's one agent; on a
 // board of several, there is no telling which, and the chat is the place for it.
-function Reply({ ask, asks, onOpen }: Props & { ask: Ask }) {
+function Reply({ ask, asks, onOpen, first }: Props & { ask: Ask; first?: ChatResponse }) {
   const { who } = ask
   useState(() => who !== null && chat_lane_keep(ask.board, who))
   const linked = use_linked(ask.board)
   const chat = { session: ask.board, linked, online: true, editor: null, viewing: false }
-  const talk = use_board_chat(chat)
+  const talk = use_board_chat({ ...chat, first })
   const only = talk.joined.length === 1 ? talk.joined[0]!.label : null
   const to = talk.lane ?? only
   use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)
 
   if (talk.chat.items === null) return null
+
+  // The sheet already knows whose reply it is. Let a person discard a
+  // waiting message even if status stalls. A new send still needs the link.
+  if (!linked && !talk.composer.pending) return null
 
   if (who === null && (only === null || to !== only)) return null
 
