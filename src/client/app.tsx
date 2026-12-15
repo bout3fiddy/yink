@@ -141,11 +141,16 @@ function use_place_open(place: Place, leave: () => void): boolean {
 // address says it, and back and forward move between them as they do between pages.
 function use_address(role: Role, initial: string | null) {
   const [board, set] = useState(initial)
+  const [place, place_set] = useState(() => place_named(window.location.search))
+  // Back and Follow may name the same place again. Its open card still owns
+  // its first answer. Remember the address even before React renders the turn.
+  const here = useRef(initial ?? place)
   const board_set = useCallback((next: string | null) => {
-    held_turn(next)
+    const screen = next ?? place_named(window.location.search)
+    if (screen !== here.current) held_turn(next)
+    here.current = screen
     set(next)
   }, [])
-  const [place, place_set] = useState(() => place_named(window.location.search))
 
   // Back and forward move between boards and places as they do between pages.
   useEffect(() => {
@@ -198,10 +203,7 @@ function use_address(role: Role, initial: string | null) {
   }, [])
 
   // Home, in place of an address that names nowhere: back does not return to it.
-  const leave = useCallback(() => {
-    window.history.replaceState(null, '', place_path('home', window.location.search))
-    place_set('home')
-  }, [])
+  const leave = useCallback(() => follow_go('home'), [follow_go])
 
   const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
   return { board, board_set, place, choose, go, open, follow_board, follow_go }

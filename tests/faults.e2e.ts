@@ -272,9 +272,16 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const titles = page.locator('.work__card[data-state="check"] .work__title')
   await expect(titles).toHaveText([newer, tapped, older])
   news.asks = [ask, after]
+  const first = await hold(page, chat)
   await tap_during_update(page, card(page), list, news)
   const opened = page.locator('.ask-sheet [role="group"]').first()
   await expect(opened).toHaveAccessibleName(tapped, { timeout: action_ms })
+  // Follow or Back can name Home again. The same open card still owns its
+  // first read, even if the answer hasn't arrived when the address repeats.
+  const answer = await first()
+  await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
+  await answer.continue()
+  expect((await soon(answer.request().response()))?.ok()).toBe(true)
   await expect(sheet(page)).toContainText('Done with ' + tapped, { timeout: action_ms })
   const followed = /\/api\/follow\?since=/
   await expect.poll(() => watching(chat) && watching(followed)).toBe(true)
