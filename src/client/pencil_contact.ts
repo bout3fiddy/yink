@@ -4,6 +4,12 @@ import { getPointerInfo, setPointerCapture, type Editor, type TLEventInfo } from
 // hand. While pinching the editor ignores pen-up, so the draw tool can stay in the old stroke.
 // Send drawing pen-downs only to the canvas tool. Finger pairs still reach the pinch recognizer;
 // movement, capture release, completion and the “draw start” mark stay with tldraw.
+function stroke_phase(editor: Editor): 'drawing' | 'pending' | 'idle' {
+  if (editor.isIn('draw.drawing')) return 'drawing'
+  if (editor.isIn('draw.blank_press')) return 'pending'
+  return 'idle'
+}
+
 export function pencil_contact_install(editor: Editor): () => void {
   const container = editor.getContainer()
   const down = (event: PointerEvent) => {
@@ -23,7 +29,7 @@ export function pencil_contact_install(editor: Editor): () => void {
     event.stopPropagation()
 
     // A new primary tip cannot continue a previous contact whose release never arrived.
-    if (editor.isIn('draw.drawing')) editor.complete()
+    if (stroke_phase(editor) === 'drawing') editor.complete()
 
     setPointerCapture(canvas, event)
     editor.dispatch({
@@ -52,7 +58,7 @@ export function pencil_chat_boundary(editor: Editor, drawer: HTMLElement, board:
 
     if (event.point.x < edge_x) return
 
-    if (editor.isIn('draw.drawing') || editor.isIn('draw.blank_press')) editor.complete()
+    if (stroke_phase(editor) !== 'idle') editor.complete()
   }
 
   // Rotation, the keyboard, docking the rail or dragging the divider changes the footprint.

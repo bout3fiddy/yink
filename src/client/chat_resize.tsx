@@ -116,7 +116,7 @@ const drawer_of = (edge: HTMLElement) => {
 function edge_move(
   event: PointerEvent<HTMLDivElement>,
   start: Drag,
-  end: boolean,
+  phase: 'preview' | 'commit',
   max: number,
   shown: Shown,
   close: () => void,
@@ -127,7 +127,7 @@ function edge_move(
   // How far past the narrowest the finger has taken the chat.
   const away = width_min_px - wanted
 
-  if (!end) {
+  if (phase === 'preview') {
     // The speed is the moves', not the lift's, which comes where the last move left the finger.
     start.pull = pull_move(start.pull, event.clientX, event.timeStamp)
     shown.preview(next)
@@ -159,7 +159,7 @@ function use_edge_events(
     preview(null)
     pull_show(drawer_of(edge), null)
   }
-  const track = (event: PointerEvent<HTMLDivElement>, end: boolean) => {
+  const track = (event: PointerEvent<HTMLDivElement>, phase: 'preview' | 'commit') => {
     const start = drag.current
 
     if (start?.id !== event.pointerId) return
@@ -169,9 +169,9 @@ function use_edge_events(
     // A rotation or software keyboard may hide the edge mid-gesture.
     if (!event.currentTarget.offsetWidth) return cancel(event.currentTarget)
 
-    if (end) drag.current = null
+    if (phase === 'commit') drag.current = null
 
-    edge_move(event, start, end, max, { preview, commit }, close)
+    edge_move(event, start, phase, max, { preview, commit }, close)
   }
 
   return {
@@ -189,8 +189,8 @@ function use_edge_events(
         pull: pull_start(event.clientX, event.timeStamp),
       }
     },
-    onPointerMove: (event: PointerEvent<HTMLDivElement>) => track(event, false),
-    onPointerUp: (event: PointerEvent<HTMLDivElement>) => track(event, true),
+    onPointerMove: (event: PointerEvent<HTMLDivElement>) => track(event, 'preview'),
+    onPointerUp: (event: PointerEvent<HTMLDivElement>) => track(event, 'commit'),
     onLostPointerCapture: (event: PointerEvent<HTMLDivElement>) => {
       if (drag.current?.id === event.pointerId) cancel(event.currentTarget)
     },

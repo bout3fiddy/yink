@@ -83,3 +83,13 @@ test('where it may not be held every press is a tap, and keys always tap', () =>
   expect(press.tapped(click)).toBe(true)
   expect(seen).toEqual(['sure', 'held'])
 })
+
+test('a different finger lifting cannot release the held button', () => {
+  const { press, seen } = button()
+  press.down(at(10))
+  jest.advanceTimersByTime(hold_sure_ms)
+  press.end(at(10, 0, 2))
+  jest.advanceTimersByTime(hold_ms)
+  expect(seen).toEqual(['sure', 'held'])
+  expect(press.tapped(click)).toBeFalse()
+})

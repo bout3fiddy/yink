@@ -27,7 +27,13 @@ const slide_px = 6
 // How far past either end the gauge gives, as a fraction of a level, before it stops.
 const give = 0.3
 
-type Drag = { x: number; from: number; slid: boolean; passed: number }
+type Drag = {
+  id: number
+  phase: 'press' | 'sliding'
+  x: number
+  from: number
+  passed: number
+}
 
 export function ThinkingDial({ name, thinking, think }: DialProps) {
   const levels = thinking.efforts
@@ -125,25 +131,28 @@ function tuner_handlers(
   const place_at = (held: Drag, x: number) =>
     Math.min(last + give, Math.max(-give, held.from + (x - held.x) / station_px))
   const nearest = (place: number) => Math.min(last, Math.max(0, Math.round(place)))
-  const end = () => {
+  const end = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id !== event.pointerId) return
     drag.current = null
     tuning_set(null)
   }
 
   return {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
+      if (event.button !== 0 || !event.isPrimary || drag.current) return
 
       click_wake()
-      drag.current = { x: event.clientX, from: rest, slid: false, passed: rest }
+      drag.current = {
+        id: event.pointerId, phase: 'press', x: event.clientX, from: rest, passed: rest,
+      }
       event.currentTarget.setPointerCapture(event.pointerId)
     },
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
       const held = drag.current
-      if (held === null) return
+      if (held?.id !== event.pointerId) return
 
-      if (Math.abs(event.clientX - held.x) > slide_px) held.slid = true
-      if (!held.slid) return
+      if (Math.abs(event.clientX - held.x) > slide_px) held.phase = 'sliding'
+      if (held.phase === 'press') return
 
       const place = place_at(held, event.clientX)
       tuning_set(place)
@@ -156,13 +165,15 @@ function tuner_handlers(
     },
     onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
       const held = drag.current
-      end()
-      if (held === null || !held.slid) return
+      if (held?.id !== event.pointerId) return
+      end(event)
+      if (held.phase === 'press') return
 
       const index = nearest(place_at(held, event.clientX))
       if (index !== rest) settle(index)
     },
     onPointerCancel: end,
+    onLostPointerCapture: end,
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
       const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key]
       if (step === undefined) return

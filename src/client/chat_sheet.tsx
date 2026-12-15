@@ -49,7 +49,10 @@ type Props = {
   close: () => void
 }
 
-type Drag = { id: number; y: number; top: number; height: number; pull: Pull; moved: boolean }
+type Drag = {
+  id: number; y: number; top: number; height: number; pull: Pull
+  phase: 'testing' | 'dragging'
+}
 
 type Go = (after: SheetRest | 'away') => void
 
@@ -81,7 +84,7 @@ function drag_begin(drawer: HTMLElement, id: number, y: number, at_ms: number): 
     top: drawer.getBoundingClientRect().top - board.top,
     height: board.height,
     pull: pull_start(y, at_ms),
-    moved: false,
+    phase: 'testing',
   }
 }
 
@@ -91,7 +94,7 @@ const drag_top = (drag: Drag, y: number) =>
 
 // The sheet under a finger at `y`, following it.
 function drag_follow(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) {
-  drag.moved = true
+  drag.phase = 'dragging'
   drag.pull = pull_move(drag.pull, y, at_ms)
   drawer.setAttribute('data-pulling', 'true')
   drawer.style.top = `${drag_top(drag, y)}px`
@@ -100,7 +103,7 @@ function drag_follow(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) 
 // The finger lifted at `y`: where the sheet goes. Put away, it slides off downward from where
 // the finger left it; else it glides to its rest.
 function drag_end(drawer: HTMLElement, drag: Drag, y: number, at_ms: number) {
-  assert(drag.moved, 'a sheet is let go once it has followed a finger')
+  assert(drag.phase === 'dragging', 'a sheet is let go once it has followed a finger')
   const still = at_ms - drag.pull.at_ms > rest_ms
   const after = sheet_after(drag_top(drag, y), drag.height, still ? 0 : drag.pull.speed)
 
@@ -144,14 +147,14 @@ function use_grip_drag(rest: SheetRest, go: Go) {
     const drawer = drawer_of(event.currentTarget)
 
     if (!end) {
-      if (!start.moved && Math.abs(event.clientY - start.y) < press_slop_px) return
+      if (start.phase === 'testing' && Math.abs(event.clientY - start.y) < press_slop_px) return
 
       return drag_follow(drawer, start, event.clientY, event.timeStamp)
     }
 
     drag.current = null
 
-    if (!start.moved) return go(rest === 'half' ? 'full' : 'half')
+    if (start.phase === 'testing') return go(rest === 'half' ? 'full' : 'half')
 
     go(drag_end(drawer, start, event.clientY, event.timeStamp))
   }
@@ -251,7 +254,7 @@ class BodyFinger {
 
     const { clientY: y, timeStamp: at_ms } = event
 
-    if (!press.drag.moved) drag_follow(this.drawer, press.drag, y, at_ms)
+    if (press.drag.phase === 'testing') drag_follow(this.drawer, press.drag, y, at_ms)
 
     this.sheet.go()(drag_end(this.drawer, press.drag, y, at_ms))
   }

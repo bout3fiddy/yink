@@ -19,6 +19,7 @@ import { sketch_read } from '../shared/living_sketch'
 import { pencil_quiet_ms } from './block_scroll'
 import { downloadable } from './download'
 import { tap_slop_px } from './contacts'
+import { holding, join, lift, type Gesture } from './gesture'
 
 // Long enough to tell a hold from the start of a drag, short of the iPad's own long press.
 export const finger_hold_ms = 300
@@ -40,7 +41,6 @@ type Press = {
   at_ms: number
   speed: Point
   timer: number
-  panning: boolean
 }
 
 function shape_in_sketch(editor: Editor, shape: TLShape): boolean {
@@ -109,14 +109,8 @@ export function finger_board_install(editor: Editor): () => void {
 }
 
 class FingerBoard {
-  private press: Press | null = null
+  private owner: Gesture<Press> = { phase: 'free' }
   private pen_at_ms = Number.NEGATIVE_INFINITY
-
-  // Pointers kept from the canvas until each lifts: the one moving the board, and a second touch.
-  private readonly kept = new Set<number>()
-
-  // A held pointer handed to the select tool, whose cancel the canvas would not pass on.
-  private handed: number | null = null
 
   constructor(
     private readonly editor: Editor,
@@ -131,7 +125,11 @@ class FingerBoard {
     // The second finger can land on a game control beside the canvas. Its pointer stays
     // there, but the touch reaches the canvas to pinch. Stop panning with the first finger.
     this.canvas.addEventListener('touchstart', (event) => {
-      if (event.touches.length > 1 && this.press?.down.pointerType === 'touch') this.press_drop()
+      const owner = this.owner
+      if (event.touches.length < 2) return
+      if ('press' in owner && owner.press.down.pointerType === 'touch') {
+        this.change(join(owner))
+      }
     }, { ...options, passive: true })
     on('pointerdown', this.down)
     on('pointermove', this.move)
@@ -166,9 +164,7 @@ class FingerBoard {
 
   private reset() {
     this.pinch_end()
-    this.press_drop()
-    this.kept.clear()
-    this.handed = null
+    this.change({ phase: 'free' })
   }
 
   // On iPad (once a Pencil has been seen), only the Pencil selects; fingers only pan and run
@@ -185,16 +181,14 @@ class FingerBoard {
 
     // A second finger beside a kept one: the two are the pinch's, and the board stops following.
     // A new primary touch proves an earlier lift was lost, so start fresh instead of swallowing it.
-    if (this.kept.size > 0) {
+    if (this.owner.phase !== 'free') {
       if (event.pointerType === 'touch' && !event.isPrimary) {
-        this.kept.add(event.pointerId)
-        this.press_drop()
+        this.change(join(this.owner, event.pointerId))
         event.stopPropagation()
         return
       }
 
-      this.press_drop()
-      this.kept.clear()
+      this.change({ phase: 'free' })
     }
 
     if (!this.mine(event)) return
@@ -205,15 +199,12 @@ class FingerBoard {
     const camera = { ...this.editor.getCamera() }
     const at = { x, y }
     const speed = { x: 0, y: 0 }
-    const still = { timer: 0, panning: false }
-    const press: Press = { pointer, down: event, from: at, camera, at, at_ms, speed, ...still }
+    const press: Press = { pointer, down: event, from: at, camera, at, at_ms, speed, timer: 0 }
+    this.owner = { phase: 'press', press }
 
     if (this.can_select(event.pointerType)) {
       press.timer = window.setTimeout(() => this.hand(press), finger_hold_ms)
     }
-
-    this.press = press
-    this.kept.add(pointer)
 
     // The pointer's moves come to the canvas even once what it began on is gone from under it.
     setPointerCapture(this.canvas, event)
@@ -247,14 +238,19 @@ class FingerBoard {
   private move = (event: PointerEvent) => {
     if (event.pointerType === 'pen' && event.buttons !== 0) this.pen_at_ms = event.timeStamp
 
-    if (!this.kept.has(event.pointerId)) return
+    const owner = this.owner
+    if (owner.phase === 'free' || owner.phase === 'select') return
+    if ('pointers' in owner) {
+      if (owner.pointers.has(event.pointerId)) event.stopPropagation()
+      return
+    }
+    const { press } = owner
+    if (event.pointerId !== press.pointer) return
 
     event.stopPropagation()
-    const press = this.press
-
-    if (press === null || event.pointerId !== press.pointer) return
-
-    if (this.editor.getCurrentToolId() !== 'select') return this.press_drop()
+    if (this.editor.getCurrentToolId() !== 'select') {
+      return this.change({ phase: 'draining', pointers: new Set([press.pointer]) })
+    }
 
     const at = { x: event.clientX, y: event.clientY }
     const elapsed_ms = Math.max(1, event.timeStamp - press.at_ms)
@@ -265,14 +261,9 @@ class FingerBoard {
     press.at = at
     press.at_ms = event.timeStamp
 
-    if (!press.panning && Math.hypot(at.x - press.from.x, at.y - press.from.y) <= tap_slop_px) {
-      return
-    }
-
-    window.clearTimeout(press.timer)
-
-    if (!press.panning) {
-      press.panning = true
+    if (owner.phase === 'press') {
+      if (Math.hypot(at.x - press.from.x, at.y - press.from.y) <= tap_slop_px) return
+      this.change({ phase: 'pan', press })
       this.editor.setCursor({ type: 'grabbing', rotation: 0 })
     }
 
@@ -285,20 +276,21 @@ class FingerBoard {
   private lift = (event: PointerEvent, up: boolean) => {
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
 
-    if (event.pointerId === this.handed) return this.handed_lift(event, up)
+    const owner = this.owner
+    const next = lift(owner, event.pointerId)
+    if (owner === next) return
 
-    if (!this.kept.delete(event.pointerId)) return
-
+    // A normal lift reaches the select tool through the canvas.
+    if (owner.phase === 'select' && up) {
+      this.owner = next
+      return
+    }
     event.stopPropagation()
-    const press = this.press
-
-    if (press === null || press.pointer !== event.pointerId) return
-
-    this.press_drop()
-
-    if (!up) return
-
-    if (!press.panning) return this.tapped(press)
+    this.change(next)
+    if (!up || !('press' in owner)) return
+    const { press } = owner
+    if (owner.phase === 'press') return this.tapped(press)
+    if (owner.phase !== 'pan') return
 
     // Touch flicks glide on as a thrown board does; Pencil and mouse stop cleanly where lifted.
     if (press.down.pointerType === 'touch') {
@@ -311,6 +303,7 @@ class FingerBoard {
 
   // Held still: from here the press is the select tool's, from where it rests.
   private hand(press: Press) {
+    if (!holding(this.owner, press)) return
     const hit = shape_at_tap(this.editor, this.editor.screenToPage(press.at))
     if (press.down.pointerType !== 'pen' && downloadable(hit)) return
     const sketch_running =
@@ -322,32 +315,29 @@ class FingerBoard {
       shape_in_sketch(this.editor, hit)
     if (in_running) return
     if (
-      this.press !== press ||
-      press.panning ||
       this.editor.getCurrentToolId() !== 'select' ||
       !this.can_select(press.down.pointerType)
     ) {
       return
     }
 
-    this.press = null
-    this.kept.delete(press.pointer)
-    this.handed = press.pointer
+    this.change({ phase: 'select', press })
     const info = getPointerInfo(this.editor, press.down)
     const point = { x: press.at.x, y: press.at.y, z: press.down.pressure }
     const down = { type: 'pointer', target: 'canvas', name: 'pointer_down' } as const
     this.editor.dispatch({ ...down, ...info, point })
   }
 
-  // The canvas tells the select tool of the lift, but not of a cancel of a press it never saw.
-  private handed_lift(event: PointerEvent, up: boolean) {
-    this.handed = null
-
-    if (up) return
-
-    event.stopPropagation()
+  // Release the previous owner's resources exactly once, including a selection
+  // whose original pointerdown never reached the native canvas.
+  private change(next: Gesture<Press>) {
+    const owner = this.owner
+    this.owner = next
+    if (owner.phase === 'press') window.clearTimeout(owner.press.timer)
+    if (owner.phase === 'pan') this.editor.setCursor({ type: 'default', rotation: 0 })
+    if (owner.phase !== 'select') return
     this.editor.interrupt()
-    const info = { ...getPointerInfo(this.editor, event), button: 0 }
+    const info = { ...getPointerInfo(this.editor, owner.press.down), button: 0 }
     this.editor.dispatch({ type: 'pointer', target: 'canvas', name: 'pointer_up', ...info })
   }
 
@@ -379,15 +369,5 @@ class FingerBoard {
 
     const target = editor.getOutermostSelectableShape(hit)
     editor.run(() => editor.select(target.id), { history: 'ignore' })
-  }
-
-  private press_drop() {
-    if (this.press !== null) {
-      window.clearTimeout(this.press.timer)
-
-      if (this.press.panning) this.editor.setCursor({ type: 'default', rotation: 0 })
-    }
-
-    this.press = null
   }
 }

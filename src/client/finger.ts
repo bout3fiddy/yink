@@ -33,19 +33,24 @@ function keep(key: string): void {
 // Whether this device has had a Pencil on its board. A browser that keeps nothing has not.
 export const pencil_seen = () => kept(pencil_key)
 
-// A finger takes the tools: a touch screen whose board has not met a Pencil.
-export const finger_is_pen = (editor: Editor) =>
-  touch_screen() && !editor.getInstanceState().isPenMode
+// The device remembers Pencil mode. Tool changes route input immediately
+// without writing a second copy of the active tool.
+function finger_route(editor: Editor): 'pencil' | 'mouse' | 'board' | 'tool' | 'other' {
+  if (!touch_screen()) return 'mouse'
+  if (editor.getInstanceState().isPenMode) return 'pencil'
+  const tool = editor.getCurrentToolId()
+  if (tool === 'select') return 'board'
+  if (tool === 'draw' || tool === 'eraser' || tool === 'lasso') return 'tool'
+  return 'other'
+}
 
-// A finger that holds nothing, where it is the pen: it moves the board, holds to choose or move
-// shapes, and runs the board's drawings.
-export const finger_uses_board = (editor: Editor) =>
-  finger_is_pen(editor) && editor.getCurrentToolId() === 'select'
+export function finger_is_pen(editor: Editor): boolean {
+  const route = finger_route(editor)
+  return route !== 'pencil' && route !== 'mouse'
+}
 
-// A finger holding the pen, eraser, or lasso, where it is the pen: it draws, erases, or
-// circles, and nothing else on the board takes it.
-export const finger_holds_tool = (editor: Editor) =>
-  finger_is_pen(editor) && ['draw', 'eraser', 'lasso'].includes(editor.getCurrentToolId())
+export const finger_uses_board = (editor: Editor) => finger_route(editor) === 'board'
+export const finger_holds_tool = (editor: Editor) => finger_route(editor) === 'tool'
 
 // Whether a contact is free for the drawing's own controls, as a tap or a drag on them: the
 // Mac's hand, a finger while the Pencil holds the tools, or a finger holding nothing where it is

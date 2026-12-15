@@ -64,8 +64,10 @@ export function pull_listen(
 
 // One finger on a node that can be pulled away: pressed, then pulling or let go.
 class Finger {
-  private press: { id: number; x: number; y: number; pull: Pull | null } | null = null
-  private pulled = false
+  private state:
+    | { phase: 'idle' | 'consumed' }
+    | { phase: 'testing'; id: number; x: number; y: number }
+    | { phase: 'pulling'; id: number; x: number; pull: Pull } = { phase: 'idle' }
 
   constructor(
     private readonly node: HTMLElement,
@@ -79,30 +81,26 @@ class Finger {
   }
 
   down(event: PointerEvent) {
-    if (this.press !== null || !event.isPrimary || event.pointerType === 'mouse') return
+    if ('id' in this.state || !event.isPrimary || event.pointerType === 'mouse') return
 
-    this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, pull: null }
-    this.pulled = false
+    this.state = { phase: 'testing', id: event.pointerId, x: event.clientX, y: event.clientY }
   }
 
   move(event: PointerEvent) {
-    const press = this.press
+    let press = this.state
+    if (!('id' in press) || press.id !== event.pointerId) return
 
-    if (press?.id !== event.pointerId) return
-
-    if (press.pull === null) {
+    if (press.phase === 'testing') {
       const side = this.along(event, press)
       const up = Math.abs(event.clientY - press.y)
-
       if (this.held() || side < -pull_slop_px || up > pull_slop_px * 2) {
-        this.press = null
+        this.state = { phase: 'idle' }
         return
       }
-
       if (side < pull_slop_px || side < up * 1.2) return
-
-      press.pull = pull_start(this.way * event.clientX, event.timeStamp)
-      this.pulled = true
+      const pull = pull_start(this.way * event.clientX, event.timeStamp)
+      press = { phase: 'pulling', id: press.id, x: press.x, pull }
+      this.state = press
       this.hold(event.pointerId)
     }
 
@@ -111,31 +109,29 @@ class Finger {
   }
 
   up(event: PointerEvent) {
-    const press = this.press
-
-    if (press?.id !== event.pointerId) return
-
-    this.press = null
-
-    if (press.pull === null) return
-
-    if (pull_away(this.along(event, press) - pull_slop_px, press.pull.speed)) return this.away()
-
-    pull_show(this.node, null)
+    this.finish(event, true)
   }
 
   cancel(event: PointerEvent) {
-    if (this.press?.id !== event.pointerId) return
+    this.finish(event, false)
+  }
 
-    this.press = null
+  private finish(event: PointerEvent, commit: boolean) {
+    const press = this.state
+    if (!('id' in press) || press.id !== event.pointerId) return
+    this.state = { phase: 'idle' }
+    if (press.phase !== 'pulling') return
+
+    this.state = { phase: 'consumed' }
+    const distance = this.along(event, press) - pull_slop_px
+    if (commit && pull_away(distance, press.pull.speed)) return this.away()
     pull_show(this.node, null)
   }
 
-  // A pull ends in no click on what it started on.
   click(event: Event) {
-    if (!this.pulled) return
+    if (this.state.phase !== 'consumed') return
 
-    this.pulled = false
+    this.state = { phase: 'idle' }
     event.preventDefault()
     event.stopPropagation()
   }

@@ -31,70 +31,62 @@ export type Hold = {
 
 type Pressed = { readonly pointer: number; readonly x: number; readonly y: number }
 
+type HoldState =
+  | { phase: 'idle' | 'consumed' }
+  | { phase: 'press' | 'preview'; from: Pressed; timers: ReturnType<typeof setTimeout>[] }
+
 export class PressHold {
-  private pressed: Pressed | null = null
-  private timers: ReturnType<typeof setTimeout>[] = []
-  private sure = false
-  private spent = false
+  private state: HoldState = { phase: 'idle' }
 
   // `hold` is asked for each time, so a button may give its newest.
   constructor(private readonly hold: () => Hold) {}
 
   down({ pointerId, clientX, clientY, button }: PointerDown): void {
-    if (this.pressed !== null) return
-
-    this.spent = false
-
+    if ('from' in this.state) return
+    this.state = { phase: 'idle' }
     if (button !== 0 || !this.hold().able()) return
 
-    assert(this.timers.length === 0 && !this.sure, 'one press is timed at a time')
-    this.pressed = { pointer: pointerId, x: clientX, y: clientY }
-    const surely = () => {
-      this.sure = true
+    const from = { pointer: pointerId, x: clientX, y: clientY }
+    const preview = () => {
+      if (this.state.phase !== 'press' || this.state.from !== from) return
+      this.state.phase = 'preview'
       this.hold().sure()
     }
-    this.timers = [setTimeout(surely, hold_sure_ms), setTimeout(() => this.finish(), hold_ms)]
+    const finish = () => {
+      if (this.state.phase !== 'preview' || this.state.from !== from) return
+      this.clear('consumed')
+      this.hold().held()
+    }
+    const timers = [setTimeout(preview, hold_sure_ms), setTimeout(finish, hold_ms)]
+    this.state = { phase: 'press', from, timers }
   }
 
   move({ pointerId, clientX, clientY }: PointerAt): void {
-    const from = this.pressed
-
-    if (from === null || from.pointer !== pointerId) return
-
+    if (!('from' in this.state) || this.state.from.pointer !== pointerId) return
+    const { from } = this.state
     if (Math.hypot(clientX - from.x, clientY - from.y) > stray_px) this.end()
   }
 
-  // The press is over, or is no hold any more.
-  end = (): void => {
-    if (this.pressed === null) return
+  end = (event?: Pick<PointerEvent, 'pointerId'>): void => {
+    if (!('from' in this.state)) return
+    if (event && event.pointerId !== this.state.from.pointer) return
 
-    const was_sure = this.sure
-    this.clear()
-    assert(this.pressed === null, 'an ended press is forgotten')
-
-    if (was_sure) this.hold().let_go()
+    const preview = this.state.phase === 'preview'
+    this.clear('idle')
+    if (preview) this.hold().let_go()
   }
 
-  // Whether a click is a tap: not the end of a hold. One with no pointer behind it always is.
+  // A keyboard click always reaches the action.
   tapped(event: { detail: number }): boolean {
-    const tap = event.detail === 0 || !this.spent
-    this.spent = false
-    return tap
+    const consumed = this.state.phase === 'consumed'
+    if (consumed) this.state = { phase: 'idle' }
+    return event.detail === 0 || !consumed
   }
 
-  private finish(): void {
-    assert(this.pressed !== null && this.sure, 'a hold is a press that was sure')
-    this.clear()
-    this.spent = true
-    this.hold().held()
-  }
-
-  private clear(): void {
-    for (const timer of this.timers) clearTimeout(timer)
-
-    this.timers = []
-    this.pressed = null
-    this.sure = false
+  private clear(phase: 'idle' | 'consumed'): void {
+    assert('timers' in this.state, 'only a live press can finish')
+    for (const timer of this.state.timers) clearTimeout(timer)
+    this.state = { phase }
   }
 }
 
