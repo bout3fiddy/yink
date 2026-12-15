@@ -914,3 +914,46 @@ large loopback throughput gain did not carry over to board opens.
 | --- | ---: | ---: |
 | Chromium | 353 → 333 | 152 → 140 |
 | WebKit | 450 → 441 | 176 → 171 |
+
+### Installed peer and picture worker, 16 December 2026
+
+On the Mac, six batches in all six orders with `BOARD_RTC=all` and the same bundle.
+Each row has 30 transfers and six samples of total host CPU. Edit, ink and transfer
+times are p50 / p95 in ms. CPU is the median ms for five edits and downloads.
+A capture listener starts the fetch at pointer down to remove the race between two
+Playwright commands. Every stroke still has to land inside its own verified transfer.
+
+| Phone browser | Host | Commit | Ink | Transfer | Mbit/s | CPU ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium | werift | 103 / 129 | 16 / 23 | 123 / 140 | 273 | 1090 |
+| Chromium | Rust, TS framing | 2.8 / 6.5 | 13 / 18 | 57 / 71 | 582 | 350 |
+| Chromium | Rust, Rust framing | 2.5 / 6.5 | 11 / 26 | 57 / 69 | 588 | 340 |
+| WebKit | werift | 136 / 164 | 8 / 10 | 146 / 175 | 228 | 1360 |
+| WebKit | Rust, TS framing | 9 / 11 | 8 / 11 | 80 / 86 | 420 | 550 |
+| WebKit | Rust, Rust framing | 10 / 12 | 8 / 10 | 82 / 93 | 409 | 530 |
+
+Most of the gain comes from scheduling the two channels in the peer. Rust framing
+takes one host pipe write instead of five for a maximum-sized piece. Host CPU
+fell a little further in both browsers. WebKit transfers were 2 ms slower at the
+median than with TS framing. Chromium ink p95 varied across runs, so don't assume
+faster local drawing. Both codecs use the same browser framing and stream limits.
+
+On a previously paired line, compare `BOARD_RTC=werift` and `BOARD_RTC=rust-host`
+with `bun run latency away --repeat-each=3`. Medians from tap to first target
+shape in ms on the simulated 4 Mbit/s, 70 ms RTT line were close.
+
+| Browser | First, werift → native | Return, werift → native |
+| --- | ---: | ---: |
+| Chromium | 346 → 344 | 148 → 150 |
+| WebKit | 442 → 433 | 165 → 164 |
+
+This measures local interfaces and a browser traffic shaper. It excludes pairing,
+real carrier loss and NAT traversal. The first visit still transfers 200,586 live
+bytes and the return transfers 262. Reducing the first payload remains useful.
+
+[Picture copies](../native/png/README.md) include worker dispatch and IPC. Two runs
+in opposite order, nine warm misses each, produced the same decoded hashes. At
+2732 × 2048 down to width 512, the medians went from 48–55 to 26–32 ms. For filtered
+1920 × 1080 alpha down to 1024 they went from 36–40 to 18–19 ms. At 1280 × 720
+with random noise down to 512 they went from 23 to 19 ms. Small images stay on
+the TS scaler to avoid startup cost.

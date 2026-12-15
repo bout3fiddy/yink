@@ -14,7 +14,7 @@ fn add(sum: &mut Sum, pixel: Sum, weight: u64) {
 fn row<const N: usize>(source: &[u8], across: &[Span], sums: &mut [Sum], weight: u64) {
     assert_eq!(source.len(), across.len() * N);
     assert!((1..=8192).contains(&weight));
-    for (p, x) in source.chunks_exact(N).zip(across) {
+    for (p, x) in source.as_chunks::<N>().0.iter().zip(across) {
         let a = if N == 4 { u64::from(p[3]) } else { 255 };
         let pixel = [
             u64::from(p[0]) * a,
@@ -35,9 +35,9 @@ fn finish(sums: &mut [Sum], area: u64, out: &mut Vec<[u8; 4]>) {
     for sum in sums {
         let alpha = sum[3];
         let mut pixel = [0; 4];
-        if alpha > 0 {
+        if let Some(opacity) = std::num::NonZeroU64::new(alpha) {
             for c in 0..3 {
-                pixel[c] = ((sum[c] + alpha / 2) / alpha) as u8;
+                pixel[c] = ((sum[c] + alpha / 2) / opacity) as u8;
             }
             pixel[3] = ((alpha + area / 2) / area) as u8;
         }
