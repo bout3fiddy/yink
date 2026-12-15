@@ -3,7 +3,7 @@
 // thumbnail. Apply the absolute budgets to the candidate and to ordinary journeys.
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from './journey'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -18,6 +18,7 @@ import {
   trace_probe,
   visit_probe,
 } from './fixtures/latency_probe'
+import { canvas_editor } from './canvas_editor'
 import { held_watch, type Held } from './held_watch'
 import { strip_open } from './top_strip'
 
@@ -83,7 +84,7 @@ async function pages(page: Page, count: number, bounded = true) {
 }
 
 // Real boards are observed, not bounded, and watched for longer after the drawing.
-type Way = { after_ms?: number; from_home?: boolean; bounded?: boolean }
+type Way = { after_ms?: number; from_home?: boolean; bounded?: boolean; require_upload?: boolean }
 
 async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   const { after_ms, from_home = false, bounded = true } = way
@@ -95,7 +96,9 @@ async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
     await page.getByRole('button', { name: 'Boards', exact: true }).click()
     link = page.locator('.rail__link[href="' + href + '"]')
   }
-  await page.evaluate(visit_probe, { shape: target(board), stage, session: board.id, after_ms })
+  await page.evaluate(visit_probe, {
+    shape: target(board), stage, session: board.id, after_ms, require_upload: way.require_upload,
+  })
   if (stage) await link.click()
   else await link.tap()
   await page.waitForFunction(() => window.boardLatency.visit?.done, undefined, { timeout: 15_000 })
@@ -189,6 +192,7 @@ async function profiled<T>(page: Page, label: string, run: () => Promise<T>): Pr
       }
       return own.boardTrace.read(own.boardTraceFrom)
     })
+    writeFileSync(test.info().outputPath(label + '.gaps.json'), JSON.stringify(stalls))
     console.log('trace', label, JSON.stringify(stalls))
     return result
   }
@@ -211,7 +215,7 @@ async function profiled<T>(page: Page, label: string, run: () => Promise<T>): Pr
   }
   const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 25)
   console.log('profile', label, top.map(([where, ms]) => Math.round(ms) + ' ' + where).join('\n  '))
-  await test.info().attach(label + '.cpuprofile', { body: JSON.stringify(profile) })
+  writeFileSync(test.info().outputPath(label + '.cpuprofile'), JSON.stringify(profile))
   return result
 }
 
@@ -234,7 +238,10 @@ async function measure_real(browser: Browser, host: Host, screen: Screen) {
   try {
     for (const [step, board] of [['first', atlas], ['first', ledger], ['return', atlas]] as const) {
       const sample = await profiled(page, step + '-' + board!.name, () =>
-        visit(page, screen, board!, way),
+        visit(page, screen, board!, {
+          ...way,
+          require_upload: screen === 'stage' && step === 'first',
+        }),
       )
       record({ step, board: board!.name, ...sample })
     }
@@ -279,9 +286,20 @@ async function measure_kept(browser: Browser, host: Host, screen: Screen) {
     const { page, record, close } = await screen_open(browser, host, screen)
     try {
       await visit(page, screen, atlas, { after_ms: 1500, bounded: false })
+      const editor = await canvas_editor(page)
+      const rendered = await editor.evaluateHandle((editor) => {
+        const draws = { count: 0 }
+        const original = editor.toImage.bind(editor)
+        editor.toImage = (...args) => {
+          draws.count++
+          return original(...args)
+        }
+        return draws
+      })
       for (const picker of ['kept first', 'kept return']) {
         const sample = await profiled(page, picker, () => pages(page, atlas.pages, false))
         record({ picker, board: atlas.name, ...sample })
+        expect(await rendered.evaluate((draws) => draws.count)).toBe(0)
       }
     } finally {
       await close()
@@ -508,6 +526,25 @@ if (real_benchmark) {
         await phone.close()
         await stage.close()
       }
+    }, true)
+  })
+}
+
+if (real_benchmark) {
+  test('a dense stage image matches native export', async ({ page }) => {
+    await with_host(async (host) => {
+      const ledger = host.boards.find((one) => one.name === 'ledger')!
+      const upload = page.waitForResponse((response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/api/drawing.png',
+      )
+      await page.goto(host.local + '/s/' + ledger.id)
+      expect((await upload).ok()).toBe(true)
+      await page.screenshot({ path: test.info().outputPath('overview.png') })
+      const { preview_pixels } = await import('./fixtures/latency_pixels')
+      const pixels = await preview_pixels(page, ledger.id)
+      console.log('stage', JSON.stringify(pixels))
+      expect(pixels.ink).toBeGreaterThan(0)
+      expect(pixels.different).toBe(0)
     }, true)
   })
 }

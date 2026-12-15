@@ -478,3 +478,29 @@ test('the page pictures reject foreign writes and a device the owner forgot', as
     board.close()
   }
 })
+
+test('forgetting a device while a drawing is being rendered protects the reply', async () => {
+  const host = await listener(handshake)
+  const token = paired()
+  const headers = { origin: handshake, cookie: `__Host-tldraw-sync-device=${token}` }
+  try {
+    const found = host.registry.board(host.id)
+    if (found.kind !== 'board') throw new Error('Missing board')
+    const { board } = found
+    const hash = board.document_state().hash
+    let finish = () => {}
+    let started = () => {}
+    const waiting = new Promise<void>((done) => (started = done))
+    board.image_get = () => new Promise((resolve) => {
+      finish = () => resolve({ kind: 'image', bytes: new Uint8Array([5]), document_hash: hash })
+      started()
+    })
+    const reply = host.call('/api/drawing.png?session=' + host.id, { headers })
+    await waiting
+    expect(devices.forget_one(devices.id_of(token))).toBe(true)
+    finish()
+    await refused(await reply)
+  } finally {
+    host.close()
+  }
+})

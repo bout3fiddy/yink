@@ -152,3 +152,16 @@ test('a stage left while waiting for quiet renders nothing', async () => {
   expect(board.renders_count()).toBe(0)
   expect(board.uploads).toEqual([])
 })
+
+test('draw and undo inside an export discard the intermediate drawing', async () => {
+  const board = setup({ upload_succeeds: true })
+  board.draw()
+  await board.run_for(render_delay_ms + render_ms / 2)
+  board.draw()
+  board.records.pop()
+  board.uploader.change_notify()
+  await board.run_for(render_ms)
+  expect(board.uploads).toEqual([])
+  await board.run_for(render_delay_ms + render_ms)
+  expect(board.uploads).toEqual([document_hash(board.records)])
+})

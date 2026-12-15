@@ -12,11 +12,13 @@ const cases = {
   stage: 'real boards on stage',
   follow: 'desktop follows a phone between real boards',
   local: 'real boards on local',
+  pixels: 'dense stage image matches native export',
 }
 const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
 const help = [
-  'bun run latency [away|pages|switch|stage|follow|local|all] [--profile]',
+  'bun run latency [away|pages|switch|stage|follow|local|pixels|all] [--profile]',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
+  'Use --profile with switch, pages, stage or local to inspect slow renders.',
   'Times are in milliseconds. JSON and any profiles are under test-results/.',
 ].join('\n')
 
@@ -101,6 +103,7 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
 
 export default class Latency implements Reporter {
   private rows: Sample[] = []
+  private failures: { name: string; engine: string; samples: Sample[] }[] = []
   private directory = ''
   private invalid = false
 
@@ -109,10 +112,14 @@ export default class Latency implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
-    if (result.status !== 'passed') return
+    if (result.status === 'skipped') return
     const engine = test.parent.project()!.name
     try {
       const rows = latency_rows(result.stdout.join(''), engine, test.repeatEachIndex + 1)
+      if (result.status !== 'passed') {
+        this.failures.push({ name: test.title, engine, samples: rows })
+        return
+      }
       if (!rows.length) throw new Error('No latency samples for ' + test.title)
       this.rows.push(...rows)
     } catch (error) {
@@ -124,14 +131,21 @@ export default class Latency implements Reporter {
   async onEnd() {
     mkdirSync(this.directory, { recursive: true })
     const file = join(this.directory, 'latency.json')
-    const report = { profile: process.env.BOARD_PROFILE === '1', samples: this.rows }
+    const report = {
+      profile: process.env.BOARD_PROFILE === '1',
+      samples: this.rows,
+      failures: this.failures,
+    }
     writeFileSync(file, JSON.stringify(report, null, 2) + '\n')
     console.log('Timing report ' + file)
     for (const { scenario, engine, repeat, values } of this.rows) {
       const { ready_ms, sync_ms, to_message_ms, to_paint_ms, first_ms, all_ms, stage_ms } = values
       const tag = [engine, repeat, scenario].join(' ')
       if (ready_ms !== undefined) {
-        const gap = Math.max(Number(values.before_gap_ms), Number(values.after_gap_ms ?? 0))
+        const gap =
+          values.after_gap_ms === undefined
+            ? values.before_gap_ms
+            : Math.max(Number(values.before_gap_ms), Number(values.after_gap_ms))
         console.log(
           tag,
           'to socket + message + paint',
@@ -142,14 +156,14 @@ export default class Latency implements Reporter {
           to_paint_ms,
           '=',
           ready_ms,
-          'ms, max frame gap',
+          values.after_gap_ms === undefined ? 'ms, gap before paint' : 'ms, max frame gap',
           gap,
           'ms',
         )
       } else if (first_ms !== undefined) console.log(tag, 'first', first_ms, 'all', all_ms, 'ms')
       else if (stage_ms !== undefined) console.log(tag, 'desktop', stage_ms, 'ms')
     }
-    if (this.invalid) return { status: 'failed' as const }
+    if (this.invalid || !this.rows.length) return { status: 'failed' as const }
   }
 }
 

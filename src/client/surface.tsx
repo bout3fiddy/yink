@@ -19,6 +19,7 @@ import {
   react,
   ShapeUtil,
   Tldraw,
+  tlenv,
   useEditor,
   useValue,
   type Editor,
@@ -250,10 +251,15 @@ function StageCanvas(props: React.ComponentProps<typeof DefaultCanvas>) {
   useEffect(() => {
     if (!ready) startTransition(() => set_ready(true))
   }, [ready])
-  const pending = ready ? {} : {
-    hold: true, className: (props.className ?? '') + ' surface__pending',
-  }
-  return <DefaultCanvas {...props} {...pending} />
+  const dense = useValue(
+    'dense overview',
+    () =>
+      tlenv.isSafari && editor.getCurrentPageShapeIds().size >= 400 && editor.getZoomLevel() < 0.3,
+    [editor],
+  )
+  const pending = ready ? {} : { hold: true }
+  const state = !ready ? ' surface__pending' : dense ? ' surface__dense' : ''
+  return <DefaultCanvas {...props} {...pending} className={(props.className ?? '') + state} />
 }
 
 const stage_components: TLComponents = { ...surface_components, Canvas: StageCanvas }

@@ -27,6 +27,7 @@ import {
 } from './stage_follow'
 import { page_quiet_start } from './page_quiet'
 import { export_lane } from './export_lane'
+import { preview_draw } from './preview_layers'
 import { page_thumbs_for } from './page_thumbs'
 import { preview_cache } from './stage_preview_cache'
 import { render_start } from './stage_render'
@@ -418,6 +419,6 @@ export async function canvas_image(
     pixelRatio: pixel_ratio,
     ...(reach && { bounds: reach }),
   }
-  const image = await export_lane(() => editor.toImage(ids, options), editor, signal)
+  const image = await export_lane(() => preview_draw(editor, ids, options), editor, signal)
   return new Uint8Array(await image.blob.arrayBuffer())
 }

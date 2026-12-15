@@ -482,6 +482,12 @@ button {
   --tl-color-background: var(--vellum);
 }
 
+/* When the stage fits a page full of notes, WebKit otherwise paints every glyph again
+   for each screenshot, export and control. Keep the drawing in its own moving layer. */
+.surface__dense .tl-shapes {
+  will-change: transform;
+}
+
 /* Fade only the grid, never the scene or the stage PNG. */
 .surface .tl-grid {
   opacity: clamp(0, var(--tl-zoom, 1), 1);

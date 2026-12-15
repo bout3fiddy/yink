@@ -17,6 +17,7 @@
 import { atom, Box, type Editor, type TLPageId, type TLRecord } from 'tldraw'
 import { assert } from '../shared/assert'
 import { export_lane } from './export_lane'
+import { preview_draw } from './preview_layers'
 import { page_shots_io, type PageShotsIO } from './page_shots'
 
 // The picture's longest side, in device pixels: a tile is about 224 points across, twice that
@@ -36,6 +37,7 @@ export class PageThumbs {
   readonly shots = atom<Shots>('page shots', new Map())
   private readonly dirty = new Set<string>()
   private everything = true
+  private revision = 0
   private running = false
   private list = new AbortController()
   private keeper: AbortController | null = null
@@ -127,8 +129,10 @@ export class PageThumbs {
           continue
         }
         const { id, hash } = due
+        const before = this.revision
         const blob = await this.render(id, hash, signal)
         if (signal.aborted) return
+        if (before !== this.revision) continue
         if (!blob || !(await this.shared.give(id, hash, blob, signal))) refused.set(id, hash)
       }
     }
@@ -213,9 +217,11 @@ export class PageThumbs {
   // consumes a newer edit, replaces a newer picture or publishes for a departed editor.
   private async render(id: string, hash: string | null, signal: AbortSignal) {
     const page = id as TLPageId
+    const before = this.revision
     const blob = await this.draw(page, signal).catch(() => null)
     if (this.disposed || !this.editor.getPage(page)) return null
-    if (signal.aborted && !blob) {
+    // An edit and Undo can restore the hash after we captured intermediate pixels.
+    if (before !== this.revision || (signal.aborted && !blob)) {
       this.dirty.add(id)
       return null
     }
@@ -299,7 +305,7 @@ export class PageThumbs {
           background: false,
           signal,
         }
-        const image = await editor.toImage(ids, options)
+        const image = await preview_draw(editor, ids, options)
         return image.blob
       },
       editor,
@@ -314,6 +320,7 @@ export class PageThumbs {
     updated: Record<string, [TLRecord, TLRecord]>
     removed: Record<string, TLRecord>
   }) {
+    this.revision++
     const touched = [
       ...Object.values(changes.added),
       ...Object.values(changes.updated).flatMap(([from, to]) => [from, to]),

@@ -109,7 +109,7 @@ function offered_read(body: unknown): ReadonlyMap<string, string> | null {
 
 // A mutable preview is private to the open list. This single read goes through the
 // page's own transport, so an image element cannot retry it on another road.
-export async function picture_fetch(src: string, gone: AbortSignal): Promise<string | null> {
+export async function picture_fetch(src: string, gone: AbortSignal): Promise<Blob | null> {
   const signal = signal_within(offered_wait_ms_max, gone)
   const response = await fetch(src, { signal, cache: 'no-store' })
   if (!response.ok || response.headers.get('content-type') !== 'image/png') {
@@ -118,5 +118,5 @@ export async function picture_fetch(src: string, gone: AbortSignal): Promise<str
   }
   const blob = await response.blob()
   if (blob.size > page_shot_bytes_max || signal.aborted) return null
-  return URL.createObjectURL(blob)
+  return blob
 }

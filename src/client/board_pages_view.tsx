@@ -421,7 +421,7 @@ type ItemProps = {
   here: boolean
   shot: string | null | undefined
   missing: (url: string) => void
-  reads: PictureReads
+  reads: PictureReads<Blob>
   whole: boolean
   press: () => void
 
@@ -440,13 +440,11 @@ function PagePicture({ shot, missing, reads }: ItemProps) {
     if (!shot || local) return
     let gone = false
     let kept: string | null = null
-    void reads.read(shot).then((url) => {
-      if (gone) {
-        if (url) URL.revokeObjectURL(url)
-      } else if (url) {
-        kept = url
-        set_file({ path: shot, url })
-      } else missing(shot)
+    void reads.read(shot).then((blob) => {
+      if (gone) return
+      if (!blob) return missing(shot)
+      kept = URL.createObjectURL(blob)
+      set_file({ path: shot, url: kept })
     })
     return () => {
       gone = true
@@ -644,7 +642,7 @@ function PageNaming({ page, done, cancel }: NamingProps) {
 function use_shots(editor: Editor, session: string, listed: readonly PageListed[]) {
   const items = useRef<HTMLUListElement>(null)
   const reads = useMemo(() => new PictureReads(picture_fetch), [editor])
-  useEffect(() => () => reads.stop(), [reads])
+  useEffect(() => reads.mount(), [reads])
   const thumbs = useMemo(() => page_thumbs_for(editor, session), [editor, session])
   const shots = useValue('page shots', () => thumbs.shots.get(), [thumbs])
   const order = listed.map((page) => page.id)

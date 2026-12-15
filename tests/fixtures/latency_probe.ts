@@ -131,11 +131,13 @@ export function visit_probe({
   stage,
   session,
   after_ms = stage ? 1500 : 500,
+  require_upload = false,
 }: {
   shape: string
   stage: boolean
   session: string
   after_ms?: number
+  require_upload?: boolean
 }) {
   const state = window.boardLatency
   delete state.visit
@@ -200,7 +202,7 @@ export function visit_probe({
         // stall, so a stage is watched until the image is sent, or long enough to see that
         // none is due: a board whose image is current sends none.
         const since_ms = row.ready_ms === undefined ? 0 : elapsed - row.ready_ms
-        const sent = row.upload_ms !== undefined || since_ms >= 4000
+        const sent = row.upload_ms !== undefined || (!require_upload && since_ms >= 4000)
         if (row.ready_ms !== undefined && since_ms >= after_ms && (!stage || sent)) {
           row.done = true
           uploads.disconnect()

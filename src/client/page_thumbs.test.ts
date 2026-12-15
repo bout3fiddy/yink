@@ -315,3 +315,27 @@ test('a concurrent edit also invalidates a local draw when no hashes are shared'
   expect(drawn).toEqual([page, page])
   expect(uploads).toEqual([])
 })
+
+for (const mode of ['list', 'keeper']) {
+  test(mode + ' rejects intermediate pixels after an edit and undo', async () => {
+    const { thumbs, hold, release, edit, current, uploads, drawn } = pictures()
+    hold(true)
+    const stop = mode === 'list' ? thumbs.open([page]) : thumbs.board_keep(async () => {})
+    await turns()
+    current.set(page, hash_b)
+    edit()
+    current.set(page, hash_a)
+    edit()
+    release()
+    await turns()
+    expect(uploads).toEqual([])
+    expect(thumbs.shots.get().size).toBe(0)
+    expect(drawn).toEqual([page, page])
+    hold(false)
+    release()
+    await turns()
+    expect(uploads).toEqual([page + hash_a])
+    stop()
+    thumbs.dispose()
+  })
+}

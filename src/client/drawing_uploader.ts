@@ -57,7 +57,7 @@ export function drawing_uploader_create(
     if (stopped) return
 
     changed = false
-    const outcome = await attempt(io, initial_image_hash, () => stopped)
+    const outcome = await attempt(io, initial_image_hash, () => stopped || changed)
     initial_image_hash = undefined
     rendering = false
     if (stopped) return
@@ -94,7 +94,7 @@ export function drawing_uploader_create(
 async function attempt(
   io: UploaderIO,
   initial_image_hash: string | undefined,
-  stopped: () => boolean,
+  invalidated: () => boolean,
 ): Promise<Outcome> {
   const records = io.records()
   if (shapes_count(records) === 0) return 'nothing_to_draw'
@@ -110,7 +110,9 @@ async function attempt(
   } catch {
     return 'failed'
   }
-  if (stopped() || bytes === null) return 'failed'
+  // An edit and Undo during rendering can restore the hash without restoring the pixels.
+  if (invalidated()) return 'changed_meanwhile'
+  if (bytes === null) return 'failed'
   if (document_hash(io.records()) !== hash) return 'changed_meanwhile'
 
   try {

@@ -1267,9 +1267,11 @@ function stage_preview(board: Board, request: Request): Response {
   return new Response(null, { status: 204, headers })
 }
 
-async function image_get(board: Board): Promise<Response> {
+async function image_get(board: Board, owner: () => boolean): Promise<Response> {
   assert(document_hash_pattern.test(board.document_state().hash), 'a board has a hash')
-  return image_response(await board.image_get())
+  const image = await board.image_get()
+  if (!owner()) return json_error(403, 'unpaired', 'Pair this device again.')
+  return image_response(image)
 }
 
 function image_response(result: ImageResult): Response {
@@ -1305,7 +1307,7 @@ function drawing_route(
   id: string,
   owner: () => boolean,
 ): Response | Promise<Response> {
-  if (request.method === 'GET') return board_with(registry, id, (board) => image_get(board))
+  if (request.method === 'GET') return board_with(registry, id, (board) => image_get(board, owner))
   if (request.method !== 'PUT') return text(405, 'Use GET to fetch the drawing.')
 
   const hash = url.searchParams.get('document_hash') ?? ''
