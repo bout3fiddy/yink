@@ -359,6 +359,41 @@ test.describe('the docs', () => {
   test.describe('on a computer', () => {
     test.use({ viewport: { width: 1440, height: 900 } })
 
+    test('a paused documentation film stays paused after scrolling back', async ({ page }) => {
+      // Observe play requests, including in browsers without a decoder for this clip.
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await page.addInitScript(() => {
+        const video = HTMLVideoElement.prototype
+        Object.defineProperty(video, 'paused', {
+          get() { return this.dataset.requested !== 'playing' },
+        })
+        video.play = async function () { this.dataset.requested = 'playing' }
+        video.pause = function () { this.dataset.requested = 'paused' }
+      })
+      const errors: string[] = []
+      const server = await open(page, 'interactive', errors)
+      const films = page.locator('.shot video')
+      const first = films.first()
+      try {
+        await first.scrollIntoViewIfNeeded()
+        await expect(first).toHaveAttribute('data-requested', 'playing')
+        await first.click()
+        await expect(first).toHaveAttribute('data-requested', 'paused')
+        await films.last().scrollIntoViewIfNeeded()
+        await expect(films.last()).toHaveAttribute('data-requested', 'playing')
+        await expect(first).not.toBeInViewport()
+        await first.scrollIntoViewIfNeeded()
+        // The last film pausing establishes that the same observer saw the return.
+        await expect(films.last()).toHaveAttribute('data-requested', 'paused')
+        await expect(first).toHaveAttribute('data-requested', 'paused')
+        await first.click()
+        await expect(first).toHaveAttribute('data-requested', 'playing')
+        expect(errors).toEqual([])
+      } finally {
+        await server.close()
+      }
+    })
+
     test('a search finds a page by its words and goes to it', async ({ page }) => {
       const errors: string[] = []
       const reads = index_reads(page)

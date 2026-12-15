@@ -34,12 +34,16 @@ import { view_render_expect, view_render_install } from './view_render_batches'
 const fit_margin_px = 40
 const fit_margin_width_px = 1180
 
+type Demo = { phase: 'loading' } | { phase: 'failed' } | { phase: 'ready'; store: TLStore }
+
 export function DemoPage({ name }: { name: string }) {
-  const [opened, opened_set] = useState<TLStore | 'failed' | null>(null)
+  const [opened, opened_set] = useState<Demo>({ phase: 'loading' })
   useEffect(() => {
     let current = true
     const open = (board: DemoBoard | null) => {
-      if (current) opened_set((board && demo_store(board)) ?? 'failed')
+      if (!current) return
+      const store = board && demo_store(board)
+      opened_set(store ? { phase: 'ready', store } : { phase: 'failed' })
     }
     demo_board_fetch(name, window.location.href).then(open, () => open(null))
     return () => {
@@ -47,11 +51,11 @@ export function DemoPage({ name }: { name: string }) {
     }
   }, [name])
 
-  if (opened === null) return <Notice text="Opening the board" />
+  if (opened.phase === 'loading') return <Notice text="Opening the board" />
 
-  if (opened === 'failed') return <Notice text="This board could not be opened." />
+  if (opened.phase === 'failed') return <Notice text="This board could not be opened." />
 
-  return <DemoBoardView name={name} store={opened} />
+  return <DemoBoardView name={name} store={opened.store} />
 }
 
 // The drawing in a store of its own, or null when tldraw refuses a record of it.
@@ -123,12 +127,13 @@ function demo_mount(editor: Editor, views: NativeViewChoice): () => void {
 // is moved: a landing page lays a framed board out at the size it shows it, which a turned phone
 // or a resized window changes.
 function demo_fit_follow(editor: Editor): () => void {
-  let fitted = demo_fit(editor)
+  const fit = () => demo_fit(editor) ?? ('detached' as const)
+  let fitted = fit()
   const resize = () => {
+    if (fitted === 'detached') return
     const camera = editor.getCamera()
-    const kept =
-      fitted !== null && camera.x === fitted.x && camera.y === fitted.y && camera.z === fitted.z
-    if (kept) fitted = demo_fit(editor)
+    const kept = camera.x === fitted.x && camera.y === fitted.y && camera.z === fitted.z
+    fitted = kept ? fit() : 'detached'
   }
   window.addEventListener('resize', resize)
   return () => window.removeEventListener('resize', resize)
