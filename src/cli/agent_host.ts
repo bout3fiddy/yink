@@ -1027,7 +1027,9 @@ class AgentHost {
   // The listener runs in this process, so an agent costs one runtime, not two.
   private listen() {
     void this.thinking_report()
-    // What its program said while it chose its name, before the board knew it, is told now.
+    // What its program said while it chose its name, before the board knew it, is told now,
+    // and told again each time it listens anew, as a board that restarted has forgotten it.
+    this.gauges_told = ''
     void this.gauges_report()
     const born_ms = Date.now()
     const listener = listen_hosted(
