@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { board_speed_needed, gate_scope } from './gate_scope'
+import { unit_groups } from './gate_unit'
 
 test('words and the gate’s own scripts ask for the unit tests alone', () => {
   expect(gate_scope(['AGENTS.md'])).toBe('unit')
@@ -30,4 +31,15 @@ test('only app inputs require a speed comparison on branches', () => {
     'src/relay/peer.ts', 'vite.config.ts', 'public/sw.js', 'bun.lock']) {
     expect(board_speed_needed(['README.md', file])).toBe(true)
   }
+})
+
+test('every test belongs to one process, including tests in new directories', () => {
+  const files = [
+    'src/cli/cli.test.ts', 'tests/guards.test.ts', 'src/client/chat_message.test.tsx',
+    'src/server/direct_simulation.test.ts', 'new/code.spec.js', 'test/new_test.mjs',
+  ]
+  const all = [...files, 'tests/pages.e2e.ts', 'src/server/http_latest.ts', 'tools/test.py']
+  const [cli, rest] = unit_groups(all)
+  expect(cli).toEqual(files.slice(0, 2).map((file) => './' + file))
+  expect(rest).toEqual(files.slice(2).map((file) => './' + file))
 })
