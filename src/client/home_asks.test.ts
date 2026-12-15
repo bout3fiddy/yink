@@ -14,6 +14,8 @@ import {
   boards_asks,
   day_words,
   project_rows,
+  review_phase,
+  tick_refused,
   took_words,
 } from './home_asks'
 
@@ -197,4 +199,22 @@ test('Home folds only the messages echoed into the same turn', () => {
   const next = { ...ask(board_a, 'attention', 11), turn }
   const queued = ask(board_a, 'working', 12)
   expect(asks_at_work([queued, next, { ...first, turn }])).toEqual([queued, next])
+})
+
+test('a late refusal cannot erase a later tick even if both taps chose checked', () => {
+  const stale = { checked: true }
+  const last = { checked: true }
+  const ticks = new Map([['a', last], ['b', stale]])
+  expect(tick_refused(ticks, 'a', stale)).toBe(ticks)
+  expect([...tick_refused(ticks, 'a', last)]).toEqual([['b', stale]])
+})
+
+test('an optimistic review defers to a question and to the confirmed answer', () => {
+  const intent = { checked: true }
+  const answer = ask(board_a, 'check', 1)
+  expect(review_phase(answer, undefined)).toBe('server')
+  expect(review_phase(answer, intent)).toBe('optimistic')
+  expect(review_phase({ ...answer, state: 'done' }, intent)).toBe('confirmed')
+  expect(review_phase(ask(board_a, 'attention', 1), intent)).toBe('attention')
+  expect(review_phase(ask(board_a, 'working', 1), intent)).toBe('server')
 })
