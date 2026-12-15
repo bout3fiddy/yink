@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { VirtualTime, microtasks_drain } from '../src/simulation/virtual_time'
 import { chat_reader } from '../src/client/chat_state'
-import { exception_check, held_questions, limits, network_events, requests, type Check } from './guards'
+import {
+  exception_check, held_questions, limits, network_events, request_scope, requests, type Check,
+} from './guards'
 
 const url = (path: string) => new URL(path, 'http://localhost')
 const polls = ['/api/follow?since=0', '/api/whiteboard/chat?session=default&wait=1',
@@ -220,5 +222,20 @@ test('a refresh and a board switch during a stalled chat leave no work behind', 
   } finally {
     if (previous) Object.defineProperty(globalThis, 'window', previous)
     else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
+
+test('only embedded reads stay off the network in offline and origin checks', () => {
+  for (const origin of ['http://localhost:7123', 'https://board.example']) {
+    const scope = (at: string, method = 'GET') => request_scope(new URL(at), origin, method)
+    expect(scope('blob:' + origin + '/preview')).toBe('embedded')
+    expect(scope('data:image/png;base64,AA==')).toBe('embedded')
+    expect(scope('blob:' + origin + '/preview', 'POST')).toBe('board')
+    expect(scope(origin + '/api/status')).toBe('board')
+    expect(scope(origin + '/api/page-shots', 'PUT')).toBe('board')
+    expect(scope('https://board.example.other/api/status')).toBe('external')
+    expect(scope('blob:https://board.example.other/picture')).toBe('external')
+    expect(scope('blob:http://localhost:71230/picture')).toBe('external')
+    expect(scope('blob:null/picture')).toBe('external')
   }
 })

@@ -8,6 +8,7 @@
 // Run: bun run build && npx playwright test tests/native_views.e2e.ts
 
 import { expect, test, type Locator, type Page } from './journey'
+import { request_scope } from './guards'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -59,7 +60,6 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
   const ipad = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
   await ipad.addInitScript(pencil_owned)
   const asked: string[] = []
-  ipad.on('request', (request) => asked.push(`${request.method()} ${request.url()}`))
 
   for (const page of [stage, ipad]) {
     page.setDefaultTimeout(action_ms)
@@ -72,6 +72,11 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     const listed = command(native, 'session-list').sessions as { id: string; stage_url: string }[]
     const stage_url = listed.find((board) => board.id === session)!.stage_url
     const origin = new URL(stage_url).origin
+    ipad.on('request', (request) => {
+      const url = new URL(request.url())
+      if (request_scope(url, origin, request.method()) === 'embedded') return
+      asked.push(`${request.method()} ${url.href}`)
+    })
     const hash = () => command(native, 'status', '--session', session).document_hash as string
     let house: Shape | null = null
     let sun: Shape | null = null
@@ -94,6 +99,16 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
       await soon(ipad.context().setOffline(true))
 
       try {
+        // A local preview can finish loading while the person chooses a view.
+        // Chromium reports even this offline read as a request.
+        await ipad.evaluate(async () => {
+          const preview = URL.createObjectURL(new Blob(['local']))
+          try {
+            if ((await (await fetch(preview)).text()) !== 'local') throw Error('local read')
+          } finally {
+            URL.revokeObjectURL(preview)
+          }
+        })
         await views_open(ipad)
         await radio(ipad, 'WINTER').click()
         await views_close(ipad)

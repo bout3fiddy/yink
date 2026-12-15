@@ -13,6 +13,16 @@ export const limits = {
   paired_bytes: 384 * 1024,
 }
 
+// Chromium reports reads of in-memory PNGs as requests, even offline.
+// Only a GET of local data or this origin's blob is an embedded resource.
+// A host with the same prefix and a foreign blob are still external.
+export function request_scope(url: URL, origin: string, method: string) {
+  if (method === 'GET' && url.protocol === 'data:') return 'embedded'
+  if (url.origin !== origin) return 'external'
+  if (method === 'GET' && url.protocol === 'blob:') return 'embedded'
+  return 'board'
+}
+
 export type Check = 'requests' | 'lifetime' | 'freeze' | 'bytes'
 export type Report = (check: Check, detail: string) => void
 export type Exception = { check: Check; reason: string }

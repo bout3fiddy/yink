@@ -8,6 +8,7 @@
 // Run: bun run build && npx playwright test tests/chat_typography.e2e.ts
 
 import { expect, test, type Page } from './journey'
+import { request_scope } from './guards'
 import {
   action_ms,
   board_linked,
@@ -77,10 +78,8 @@ test('answers are set for reading, at every chat width, and stay text', async ({
 
     for (const page of [ipad, stage]) {
       page.on('request', (request) => {
-        // A preview blob belongs to its creator. A different host can share
-        // our address prefix. Let the URL parser decide both cases.
         const url = new URL(request.url())
-        if (url.protocol !== 'data:' && url.origin !== origin) elsewhere.push(url.href)
+        if (request_scope(url, origin, request.method()) === 'external') elsewhere.push(url.href)
       })
       page.on('dialog', async (dialog) => {
         dialogs.push(dialog.message())
