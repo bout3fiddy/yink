@@ -21,6 +21,7 @@ import { commands, help_commands, help_top, type Command } from './help'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
 import { command_refusal, feature_list, feature_switched } from './feature_commands'
 import { todo_add, todo_list, todo_suggest } from './todo_commands'
+import { workflow_command, workflow_commands, type WorkflowCommand } from './workflow_commands'
 import { pack_fetch, pack_given, pack_list, pack_removed } from './pack_commands'
 import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
@@ -40,6 +41,10 @@ const option_session = { session: { type: 'string' } } as const
 
 const string_option = { type: 'string' } as const
 const bound = { ...options_common, binding: string_option }
+const workflow_fields = {
+  ...bound, name: string_option, recipe: string_option, after: string_option,
+  at: string_option, days: string_option, active: string_option, manual: { type: 'boolean' },
+} as const
 const selection = { ...options_common, owner: string_option, target: string_option }
 const options_by_command = {
   'whiteboard-wake': { ...bound, receiver: string_option },
@@ -176,6 +181,12 @@ const options_by_command = {
     'requested-by': string_option,
   },
   'session-rename': { ...options_common, ...option_session, name: { type: 'string' } },
+  'workflow-list': { ...bound, board: string_option },
+  'workflow-add': { ...workflow_fields, board: string_option },
+  'workflow-change': { ...workflow_fields, id: string_option },
+  'workflow-play': { ...bound, id: string_option, key: string_option },
+  'workflow-stop': { ...bound, run: string_option },
+  'workflow-remove': { ...bound, id: string_option },
 } as const
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -303,7 +314,9 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     return { outcome: usage_error(message, help_command) }
   }
 
-  if (command.startsWith('whiteboard-') || command.startsWith('todo-')) paths_resolve(values)
+  if (['whiteboard-', 'todo-', 'workflow-'].some((p) => command.startsWith(p))) {
+    paths_resolve(values)
+  }
 
   const options: Options = {
     ...(action ? { wake_action: action } : {}),
@@ -312,6 +325,7 @@ function arguments_parse(command: Parsable, rest: string[]): Parsed {
     no_open: values['no-open'] === true,
     ...(values.stream === true && { stream: true }),
     ...(values['dry-run'] === true && { dry_run: true }),
+    ...(values.manual === true && { manual: true }),
     ...(values.loose === true && { loose: true }),
     ...(values.top === true && { top: true }),
     out: typeof values.out === 'string' ? values.out : null,
@@ -347,6 +361,10 @@ async function command_open(command: Command, options: Options): Promise<Outcome
   if (command === 'feature-on') return feature_switched(options, true)
 
   if (command === 'feature-off') return feature_switched(options, false)
+
+  if (workflow_commands.includes(command as WorkflowCommand)) {
+    return workflow_command(command as WorkflowCommand, options)
+  }
 
   if (command === 'todo-list') return todo_list(options)
 

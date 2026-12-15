@@ -4,6 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { assert } from '../shared/assert'
+import { run_outcome_of } from '../shared/run_outcome'
 import type { BoardEvent } from '../shared/whiteboard'
 import type { WorkflowState } from '../shared/workflows'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
@@ -25,6 +26,7 @@ function workflows_two(registry: BoardRegistry) {
     board,
     recipe: 'List new issues.',
     trigger: { kind: 'manual' },
+    active: true,
   })
   assert(first.ok && first.workflow !== undefined, 'the first is added')
   const second = workflows.add({
@@ -32,6 +34,7 @@ function workflows_two(registry: BoardRegistry) {
     board,
     recipe: 'Draw the issues.',
     trigger: { kind: 'after', workflow: first.workflow.id },
+    active: true,
   })
   assert(second.ok && second.workflow !== undefined, 'the second is added')
   return { workflows, first: first.workflow.id, second: second.workflow.id }
@@ -141,23 +144,29 @@ let n = 0
 
 // The workflows on one board's journal, with nothing between them but the disk: each write can
 // be the last before a crash.
-function bench(disk: SimulatedDisk, time: VirtualTime) {
+function bench(disk: SimulatedDisk, time: VirtualTime, on = () => true) {
   const events = BoardEvents.open(disk)
   const stream = new BoardStream(disk)
   stream.open(time.now_ms())
   events.observed_by((list) => stream.observe(board, list, time.now_ms()))
+  const find = (request_id: string) => events.chat().events.find((e) => e.request_id === request_id)
   const workflows = new Workflows(disk, stream, {
-    start: (_, request_id, text) => {
+    start: (run, workflow, text) => {
       const id = `00000000-0000-4000-8000-${(++n).toString(16).padStart(12, '0')}`
-      const made = events.queue('sketch_notify', 'a'.repeat(16), time.now_ms(), id, {
-        request_id,
-        text,
-        include_sketch: false,
-      })
+      const mark = { id: workflow.id, name: workflow.name }
+      const request = { request_id: run.request_id, text, include_sketch: false, workflow: mark }
+      const made = events.queue('sketch_notify', 'a'.repeat(16), time.now_ms(), id, request)
       return typeof made === 'string' && made !== 'expired' ? made : 'queued'
     },
-    open: () => stream.observe(board, events.chat().events, time.now_ms()),
+    stop: (_, request_id) => void events.stop(find(request_id)!.id, time.now_ms()),
+    journal: (_, request_id) => {
+      const event = find(request_id)
+      return event === undefined ? 'missing' : (run_outcome_of(event, time.now_ms()) ?? 'open')
+    },
+    open: () => void stream.observe(board, events.chat().events, time.now_ms()),
+    on,
     now_ms: () => time.now_ms(),
+    zone: () => 0,
     ids: () => {
       const k = (++n).toString(16).padStart(12, '0')
       const t = time.now_ms().toString(16).padStart(12, '0')
@@ -173,13 +182,20 @@ for (const crash of ['before the request', 'after the request', 'before the curs
     const disk = new SimulatedDisk()
     const time = new VirtualTime()
     const host = bench(disk, time)
-    const a = host.workflows.add({ name: 'A', board, recipe: 'a', trigger: { kind: 'manual' } })
+    const a = host.workflows.add({
+      name: 'A',
+      board,
+      recipe: 'a',
+      trigger: { kind: 'manual' },
+      active: true,
+    })
     assert(a.ok && a.workflow !== undefined, 'added')
     host.workflows.add({
       name: 'B',
       board,
       recipe: 'b',
       trigger: { kind: 'after', workflow: a.workflow.id },
+      active: true,
     })
     const played = host.workflows.play(a.workflow.id, 'k')
     assert(played.ok && played.run !== undefined, 'played')
@@ -224,13 +240,20 @@ function chain_bench(disk: SimulatedDisk, time: VirtualTime) {
   const host = bench(disk, time)
   const read = host.workflows.read()
   if (read.workflows.length > 0) return { ...host, first: read.workflows[0]!.id }
-  const a = host.workflows.add({ name: 'A', board, recipe: 'a', trigger: { kind: 'manual' } })
+  const a = host.workflows.add({
+    name: 'A',
+    board,
+    recipe: 'a',
+    trigger: { kind: 'manual' },
+    active: true,
+  })
   assert(a.ok && a.workflow !== undefined, 'added')
   const b = host.workflows.add({
     name: 'B',
     board,
     recipe: 'b',
     trigger: { kind: 'after', workflow: a.workflow.id },
+    active: true,
   })
   assert(b.ok && b.workflow !== undefined, 'added')
   host.workflows.add({
@@ -238,6 +261,7 @@ function chain_bench(disk: SimulatedDisk, time: VirtualTime) {
     board,
     recipe: 'c',
     trigger: { kind: 'after', workflow: b.workflow.id },
+    active: true,
   })
   return { ...host, first: a.workflow.id }
 }
@@ -304,3 +328,105 @@ for (let seed = 1; seed <= 24; seed++) {
     }
   })
 }
+
+function chain_two(host: ReturnType<typeof bench>) {
+  const a = host.workflows.add({ name: 'A', board, recipe: 'a', trigger: { kind: 'manual' },
+    active: true })
+  assert(a.ok && a.workflow !== undefined, 'added')
+  const b = host.workflows.add({ name: 'B', board, recipe: 'b',
+    trigger: { kind: 'after', workflow: a.workflow.id }, active: true })
+  assert(b.ok && b.workflow !== undefined, 'added')
+  return { a: a.workflow.id, b: b.workflow.id }
+}
+
+function answer(events: BoardEvents, request_id: string, message = 'Done.') {
+  events.poll()
+  const event = events.chat().events.find((e) => e.request_id === request_id)!
+  events.ack(event.id, 'received')
+  events.ack(event.id, 'updated', message)
+}
+
+test('switched off while running, nothing more starts; switched on, it does', () => {
+  let on = true
+  const host = bench(new SimulatedDisk(), new VirtualTime(), () => on)
+  const { a, b } = chain_two(host)
+  const played = host.workflows.play(a, 'k')
+  assert(played.ok && played.run !== undefined, 'played')
+  on = false
+  answer(host.events, played.run.request_id)
+  host.workflows.pump()
+  expect(host.workflows.read().runs.filter((r) => r.workflow === b)).toEqual([])
+  expect(host.events.chat().events.length).toBe(1)
+  on = true
+  host.workflows.pump()
+  expect(host.workflows.read().runs.find((r) => r.workflow === b)?.phase).toBe('started')
+  expect(host.events.chat().events.length).toBe(2)
+})
+
+test('a run is marked as the workflow in the chat, not as the person', () => {
+  const host = bench(new SimulatedDisk(), new VirtualTime())
+  const { a } = chain_two(host)
+  host.workflows.play(a, 'k')
+  expect(host.events.chat().events[0]!.workflow).toEqual({ id: a, name: 'A' })
+})
+
+test('Stop ends a run stopped, and nothing follows it', () => {
+  const host = bench(new SimulatedDisk(), new VirtualTime())
+  const { a, b } = chain_two(host)
+  const played = host.workflows.play(a, 'k')
+  assert(played.ok && played.run !== undefined, 'played')
+  expect(host.workflows.stop(played.run.id)).toMatchObject({ id: played.run.id })
+  host.workflows.pump()
+  const runs = host.workflows.read().runs
+  expect(runs[0]!.outcome?.outcome).toBe('stopped')
+  expect(runs.filter((r) => r.workflow === b)).toEqual([])
+  expect(host.workflows.stop(played.run.id)).toBe('ended')
+})
+
+test('a damaged stream begins again, and open runs are read from the journal', () => {
+  const disk = new SimulatedDisk()
+  const time = new VirtualTime()
+  const host = bench(disk, time)
+  const { a, b } = chain_two(host)
+  const played = host.workflows.play(a, 'k')
+  assert(played.ok && played.run !== undefined, 'played')
+
+  // The answer is in the journal, but the stream file it went to is damaged before it is read.
+  disk.on_write = (name) => {
+    if (name === 'stream.state') throw new SimulatedCrash()
+  }
+  expect(() => answer(host.events, played.run!.request_id, 'Two found.')).toThrow()
+  disk.on_write = () => undefined
+  disk.write_atomic('stream.state', new TextEncoder().encode('damaged'))
+
+  const again = bench(disk, time)
+  again.workflows.recover()
+  const runs = again.workflows.read().runs
+  expect(runs.find((r) => r.workflow === a)?.outcome?.outcome).toBe('done')
+  const followed = runs.find((r) => r.workflow === b)
+  expect(followed).toMatchObject({ phase: 'started', input: 'Two found.' })
+})
+
+test('a board removed takes its workflows; one another board follows is refused', async () => {
+  const env = registry_environment_simulated(new VirtualTime())
+  const registry = BoardRegistry.open(env)
+  const made = [registry.create('Reading'), registry.create('Writing')]
+  const [reading, writing] = made.map((m) => (m.kind === 'created' ? m.session.id : ''))
+  const workflows = registry.workflows()
+  const read = workflows.add({ name: 'Read', board: reading!, recipe: 'Read.',
+    trigger: { kind: 'manual' }, active: true })
+  assert(read.ok && read.workflow !== undefined, 'added')
+  const write = workflows.add({ name: 'Write', board: writing!, recipe: 'Write.',
+    trigger: { kind: 'after', workflow: read.workflow.id }, active: true })
+  assert(write.ok && write.workflow !== undefined, 'added')
+  workflows.play(read.workflow.id, 'k')
+  await settle()
+
+  expect(registry.remove(reading!)).toEqual({ following: [write.workflow] })
+  expect(registry.find(reading!)).not.toBeNull()
+  expect(workflows.remove(write.workflow.id).ok).toBe(true)
+  expect(registry.remove(reading!)).toBe('removed')
+  const left = registry.workflows().read()
+  expect(left.workflows).toEqual([])
+  expect(left.runs).toEqual([])
+})

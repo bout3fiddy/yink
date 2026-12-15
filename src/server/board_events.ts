@@ -33,6 +33,7 @@ import {
   type WorkStep,
   retired_message,
   stopped_message,
+  workflow_mark_valid,
   question_valid,
   type Question,
   type EventRequest,
@@ -97,6 +98,7 @@ const event_keys = new Set([
   'request_id',
   'text',
   'guest_name',
+  'workflow',
   'approval',
   'turn',
   'page',
@@ -1373,6 +1375,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
     ...(request.text === undefined ? {} : { text: request.text }),
     ...(context?.approval && { approval: context.approval }),
     ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
+    ...(request.workflow === undefined ? {} : { workflow: request.workflow }),
     ...(request.page === undefined ? {} : { page: request.page }),
     ...(request.page_name === undefined ? {} : { page_name: request.page_name }),
     ...(request.include_sketch === undefined ? {} : { include_sketch: request.include_sketch }),
@@ -1625,6 +1628,7 @@ function event_valid(value: unknown): value is BoardEvent {
     (e.turn === undefined || turn_valid(e.turn)) &&
     approval_valid(e) &&
     (e.guest_name === undefined || person_name_clean(e.guest_name) === e.guest_name) &&
+    (e.workflow === undefined || (workflow_mark_valid(e.workflow) && !e.guest_name)) &&
     (e.include_sketch === undefined ||
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&
     (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&

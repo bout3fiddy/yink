@@ -79,12 +79,12 @@ test('on, a workflow is added, a cycle refused, and Play queues one request', as
   const second = await (await add('Draw', { kind: 'after', workflow: first.workflow.id })).json()
   expect(second.workflow.trigger).toEqual({ kind: 'after', workflow: first.workflow.id })
   const cycle = await post(origin, {
-    action: 'trigger',
+    action: 'change',
     id: first.workflow.id,
     trigger: { kind: 'after', workflow: second.workflow.id },
   })
   expect(cycle.status).toBe(409)
-  expect(await cycle.json()).toMatchObject({ error: 'cycle' })
+  expect(await cycle.json()).toMatchObject({ code: 'cycle' })
 
   const play = { action: 'play', id: first.workflow.id, key: 'monday' }
   const ran = await (await post(origin, play)).json()

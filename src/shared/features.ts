@@ -139,7 +139,14 @@ export const features = {
     decide_by: '2027-01-15',
     needs: null,
     routes: ['/api/workflows'],
-    commands: [],
+    commands: [
+      'workflow-list',
+      'workflow-add',
+      'workflow-change',
+      'workflow-play',
+      'workflow-stop',
+      'workflow-remove',
+    ],
     places: [],
   },
 } as const satisfies Record<string, Flag>

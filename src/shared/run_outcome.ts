@@ -9,6 +9,8 @@ import { assert } from './assert'
 import {
   event_state_terminal,
   message_length_max,
+  text_code_points_max,
+  work_steps_max,
   work_steps_valid,
   type BoardEvent,
   type WorkStep,
@@ -21,6 +23,9 @@ export type RunOutcomeKind = (typeof run_outcomes)[number]
 export const run_output_code_points_max = 1000
 export const run_steps_max = 12
 export const run_title_code_points_max = 80
+
+assert(run_steps_max <= work_steps_max, 'the steps kept are some of those a request keeps')
+assert(run_output_code_points_max * 2 <= text_code_points_max, 'what a run passes on leaves room')
 
 export type RunOutcome = {
   readonly outcome: RunOutcomeKind
@@ -61,7 +66,7 @@ export function run_outcome_of(event: BoardEvent, now_ms: number): RunOutcome | 
   return result
 }
 
-export const run_outcome_valid = (value: unknown): value is RunOutcome => {
+export function run_outcome_valid(value: unknown): value is RunOutcome {
   const o = value as Partial<RunOutcome> | null
 
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return false

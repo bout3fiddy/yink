@@ -19,6 +19,8 @@ export type StreamKind = (typeof stream_kinds)[number]
 export const stream_entries_max = 128
 export const stream_bytes_max = 4 * 1024 * 1024
 
+assert(stream_entries_max >= 2 * events_count_max, 'the stream holds a whole journal said twice')
+
 export type StreamEntry = {
   readonly seq: number
   readonly at_ms: number
@@ -146,7 +148,7 @@ export function stream_after(state: StreamState, cursor: number, count: number):
   return { entries, gap: cursor + 1 < oldest, next_seq: state.next_seq }
 }
 
-const entry_valid = (value: unknown): value is StreamEntry => {
+function entry_valid(value: unknown): value is StreamEntry {
   const e = value as Partial<StreamEntry> | null
 
   if (e === null || typeof e !== 'object' || Array.isArray(e)) return false
@@ -168,7 +170,7 @@ const entry_valid = (value: unknown): value is StreamEntry => {
   )
 }
 
-const noted_valid = (value: unknown): boolean => {
+function noted_valid(value: unknown): boolean {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
 
   const boards = Object.entries(value as Record<string, unknown>)
@@ -183,7 +185,7 @@ const noted_valid = (value: unknown): boolean => {
   )
 }
 
-export const stream_state_valid = (value: unknown): value is StreamState => {
+export function stream_state_valid(value: unknown): value is StreamState {
   const s = value as Partial<StreamState> | null
 
   if (s === null || typeof s !== 'object' || Array.isArray(s)) return false

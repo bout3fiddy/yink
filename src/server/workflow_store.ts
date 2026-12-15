@@ -1,36 +1,50 @@
 // The workflows on the host (shared/workflows.ts), kept in `workflows.state`, and the trigger
-// reader that turns the board event stream into runs. A damaged file is kept to be looked at
-// and never written over: the workflows answer that they cannot be read.
+// reader that turns the board event stream and the clock into runs. A damaged file is kept to
+// be looked at and never written over: the workflows answer that they cannot be read.
 //
 // A run starts once: it is written `starting` with its request id before its request is
 // queued; after a crash it is queued again with the same id, and the board's replay returns
-// the first receipt. The reader saves its cursor with the runs it decided, in one write.
+// the first receipt. The reader saves its cursor, and a schedule its next due time, with the
+// runs they decided, in one write. Nothing starts while the flag is off (formal/Workflows.tla).
 
 import { assert } from '../shared/assert'
+import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
+import type { RunOutcome } from '../shared/run_outcome'
+import { request_id_pattern } from '../shared/whiteboard'
 import {
   run_decide,
+  run_end,
   run_refused,
   run_started,
+  schedule_fire,
   stream_consume,
+  type Decisions,
+} from '../shared/workflow_runs'
+import { schedule_after, type Weekday, type ZoneOffset } from '../shared/workflow_schedule'
+import {
   workflow_add,
-  workflow_remove,
-  workflow_retrigger,
+  workflow_change,
   workflow_id_pattern,
+  workflow_remove,
   workflow_request_text,
+  workflow_runs_max,
+  workflows_board_removed,
   workflows_empty,
+  workflows_following,
   workflows_state_bytes_max,
   workflows_state_valid,
   type Run,
   type Trigger,
+  type Workflow,
   type WorkflowAddInput,
   type WorkflowChange,
+  type WorkflowEdit,
   type WorkflowState,
 } from '../shared/workflows'
-import { board_id_pattern } from '../shared/board_session'
 import type { BoardStream } from './board_stream'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
-import type { Disk } from './storage'
+import { StorageError, type Disk } from './storage'
 
 const file: StateFile<WorkflowState> = {
   name: 'workflows.state',
@@ -39,13 +53,76 @@ const file: StateFile<WorkflowState> = {
   valid: workflows_state_valid,
 }
 
+// A trigger as an asker gives it: a schedule's next due time is the host's to work out.
+export type TriggerAsked =
+  | Exclude<Trigger, { kind: 'schedule' }>
+  | { readonly kind: 'schedule'; readonly days: readonly Weekday[]; readonly minute: number }
+
+// How a run's request stands in its board's journal.
+export type JournalRead = RunOutcome | 'open' | 'missing'
+
 // What the host does for the workflows: queue a run's request on its board ('queued', or why
-// not), open a board so its journal is noted, and give the time and fresh ids.
+// not), stop it, read how it stands, open a board so its journal is noted, say whether the flag
+// is on, and give the time, the zone and fresh ids.
 export type WorkflowPorts = {
-  readonly start: (board: string, request_id: string, text: string) => 'queued' | string
+  readonly start: (run: Run, workflow: Workflow, text: string) => 'queued' | string
+  readonly stop: (board: string, request_id: string) => void
+  readonly journal: (board: string, request_id: string) => JournalRead
   readonly open: (board: string) => void
+  readonly on: () => boolean
   readonly now_ms: () => number
+  readonly zone: ZoneOffset
   readonly ids: () => { id: string; request_id: string }
+}
+
+export function workflows_read(disk: Disk): WorkflowState {
+  const state = state_file_read(disk, file) ?? workflows_empty()
+  assert(workflows_state_valid(state), 'the workflows read are valid')
+  assert(
+    state.runs.every((r) => r.phase !== 'ended' || r.outcome !== null),
+    'ends have outcomes',
+  )
+  return state
+}
+
+// The workflows of other boards that follow one on `board`, read from the file. A file that
+// cannot be read follows nothing: the board's removal does not wait on it.
+export function workflows_following_read(disk: Disk, board: string): readonly Workflow[] {
+  assert(board_id_pattern.test(board), 'a board is named by its id')
+
+  try {
+    const following =
+      disk.read(file.name) === null ? [] : workflows_following(workflows_read(disk), board)
+    assert(
+      following.every((w) => w.board !== board),
+      'a follower is on another board',
+    )
+    return following
+  } catch (error) {
+    if (error instanceof StorageError) return []
+
+    throw error
+  }
+}
+
+// A board removed takes its workflows and runs. Refused, with the followers named, while a
+// workflow of another board follows one of them. Works whether the workflows are open or not.
+export function workflows_board_remove(disk: Disk, board: string): readonly Workflow[] {
+  assert(board_id_pattern.test(board), 'a board removed is named by its id')
+
+  if (disk.read(file.name) === null) return []
+
+  const state = workflows_read(disk)
+  const following = workflows_following(state, board)
+
+  if (following.length > 0) return following
+
+  const next = workflows_board_removed(state, board)
+
+  if (next !== state) state_file_write(disk, file, next)
+
+  assert(!next.workflows.some((w) => w.board === board), 'the board has no workflow left')
+  return []
 }
 
 export class Workflows {
@@ -63,10 +140,17 @@ export class Workflows {
   }
 
   read(): WorkflowState {
-    if (this.state === null) this.state = state_file_read(this.disk, file) ?? workflows_empty()
+    if (this.state === null) this.state = workflows_read(this.disk)
 
     assert(workflows_state_valid(this.state), 'the workflows in memory are valid')
+    assert(this.state.version >= 0 && this.state.cursor >= 0, 'counts never go below nothing')
     return this.state
+  }
+
+  // What another part of the host changed on disk (a board removed) is read again.
+  forget(): void {
+    assert(!this.pumping, 'the workflows are not read again while they run')
+    this.state = null
   }
 
   private save(next: WorkflowState): void {
@@ -85,23 +169,37 @@ export class Workflows {
   }
 
   private commit(change: WorkflowChange): WorkflowChange {
+    assert(change.ok || change.message.endsWith('.'), 'a refusal says why in a sentence')
+
     if (change.ok && change.state !== this.read()) this.save(change.state)
 
     assert(!change.ok || this.read() === change.state, 'a change is durable before it is told')
     return change
   }
 
-  add(input: Omit<WorkflowAddInput, 'id'>): WorkflowChange {
+  private trigger_of(asked: TriggerAsked): Trigger {
+    assert(['manual', 'after', 'schedule'].includes(asked.kind), 'a trigger is of a known kind')
+
+    if (asked.kind !== 'schedule') return asked
+
+    const due_ms = schedule_after(asked.days, asked.minute, this.ports.now_ms(), this.ports.zone)
+    assert(due_ms > this.ports.now_ms() - 1, 'a schedule is first due after now')
+    return { ...asked, due_ms }
+  }
+
+  add(input: Omit<WorkflowAddInput, 'id' | 'trigger'> & { trigger: TriggerAsked }) {
     const { id } = this.ports.ids()
     assert(workflow_id_pattern.test(id), 'a workflow id is sixteen hex digits')
     assert(board_id_pattern.test(input.board), 'a workflow is added to a board')
-    return this.commit(workflow_add(this.read(), { ...input, id }, this.ports.now_ms()))
+    const added = { ...input, id, trigger: this.trigger_of(input.trigger) }
+    return this.commit(workflow_add(this.read(), added, this.ports.now_ms()))
   }
 
-  retrigger(id: string, trigger: Trigger): WorkflowChange {
+  change(id: string, edit: Omit<WorkflowEdit, 'trigger'> & { trigger?: TriggerAsked }) {
     assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
-    const change = this.commit(workflow_retrigger(this.read(), id, trigger))
-    assert(!change.ok || change.workflow?.trigger === trigger, 'the trigger is the one asked')
+    const trigger = edit.trigger === undefined ? undefined : this.trigger_of(edit.trigger)
+    const change = this.commit(workflow_change(this.read(), id, { ...edit, trigger }))
+    assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
     return change
   }
 
@@ -127,10 +225,26 @@ export class Workflows {
     return { ok: true, state: this.read(), run }
   }
 
+  // Stop: the run's request is stopped as the person's Stop does; its end comes on the stream.
+  stop(run_id: string): Run | 'not_found' | 'ended' {
+    assert(workflow_id_pattern.test(run_id), 'a run is named by its id')
+    const run = this.read().runs.find((r) => r.id === run_id)
+
+    if (run === undefined) return 'not_found'
+
+    if (run.phase !== 'started') return 'ended'
+
+    assert(request_id_pattern.test(run.request_id), 'a started run has its request')
+    this.ports.stop(run.board, run.request_id)
+    return run
+  }
+
   // Queues each run decided and not yet started. Its request id makes a second try a replay.
   private starts(): void {
+    if (!this.ports.on()) return
+
     const waiting = this.read().runs.filter((r) => r.phase === 'starting')
-    assert(waiting.length <= this.read().runs.length, 'only kept runs start')
+    assert(waiting.length <= workflow_runs_max, 'what waits to start is bounded')
 
     for (const run of waiting) this.start(run)
 
@@ -148,8 +262,7 @@ export class Workflows {
       return
     }
 
-    const text = workflow_request_text(workflow, run.input)
-    const queued = this.ports.start(run.board, run.request_id, text)
+    const queued = this.ports.start(run, workflow, workflow_request_text(workflow, run.input))
     const state = this.read()
     const now = state.runs.find((r) => r.id === run.id)
 
@@ -162,9 +275,12 @@ export class Workflows {
     assert(this.read().runs.find((r) => r.id === run.id)?.phase !== 'starting', 'a run moved on')
   }
 
-  // Reads what the stream holds past the cursor, decides, and starts. Never runs inside itself:
-  // a start that queues a request is noted by the stream, which asks again after.
+  // Reads what the stream holds past the cursor, fires what is due, and starts. Never runs
+  // inside itself: a start that queues a request is noted by the stream, which asks again after.
+  // Nothing at all while the flag is off.
   pump(): void {
+    if (!this.ports.on()) return
+
     if (this.pumping) {
       this.again = true
       return
@@ -177,6 +293,9 @@ export class Workflows {
         assert(round <= stream_entries_max, 'a pump settles')
         this.again = false
         this.consume()
+        this.decided(
+          schedule_fire(this.read(), this.ports.now_ms(), this.ports.ids, this.ports.zone),
+        )
         this.starts()
       }
 
@@ -184,6 +303,17 @@ export class Workflows {
     } finally {
       this.pumping = false
     }
+  }
+
+  private decided(decisions: Decisions): void {
+    assert(
+      decisions.decided.every((id) => decisions.state.runs.some((r) => r.id === id)),
+      'each run decided is in the state decided',
+    )
+
+    if (decisions.state !== this.read()) this.save(decisions.state)
+
+    assert(this.read() === decisions.state, 'what was decided is durable before it starts')
   }
 
   private consume(): void {
@@ -202,19 +332,46 @@ export class Workflows {
     this.save(state)
   }
 
-  // After a start: each board with a run still open is opened, so an end noted in its journal
-  // but not yet in the stream is caught up; then the reader goes on from its cursor.
+  // After a start, or a stream that began again: each open run is read from its board's
+  // journal. One that ended there takes that end, as the stream would have given it, and one
+  // whose request is gone failed. Then the reader goes on from its cursor.
   recover(): void {
+    if (!this.ports.on()) return
+
     const open = this.read().runs.filter((r) => r.phase === 'started')
     assert(
       open.every((r) => r.outcome === null),
       'an open run has no outcome yet',
     )
+
     const boards = new Set(open.map((r) => r.board))
+    assert(boards.size <= open.length, 'each board opened has an open run')
 
     for (const board of boards) this.ports.open(board)
 
-    assert(boards.size <= open.length, 'a board is opened once')
+    for (const run of open) this.settle(run)
+
     this.pump()
+  }
+
+  private settle(run: Run): void {
+    assert(run.phase === 'started' && run.outcome === null, 'only an open run is settled')
+    const read = this.ports.journal(run.board, run.request_id)
+    const now_ms = this.ports.now_ms()
+
+    if (read === 'open') return
+
+    const outcome: RunOutcome =
+      read === 'missing'
+        ? {
+            outcome: 'failed',
+            title: null,
+            output: 'Its request was let go of.',
+            steps: [],
+            ended_at_ms: now_ms,
+          }
+        : read
+    this.decided(run_end(this.read(), run.id, outcome, now_ms, this.ports.ids))
+    assert(this.read().runs.find((r) => r.id === run.id)?.phase !== 'started', 'it is settled')
   }
 }

@@ -92,6 +92,9 @@ export type BoardEvent = {
   // The guest who wrote it, when the person let a guest's words through to the agent.
   guest_name?: string
 
+  // The workflow whose run it is (shared/workflows.ts): the chat names it, not the person.
+  workflow?: WorkflowMark
+
   // Journal only. The originating guest draft and exact owner decision.
   approval?: { readonly draft: string; readonly digest: string }
 
@@ -133,6 +136,23 @@ export type BoardEvent = {
   asked?: Asked
 }
 
+export type WorkflowMark = { readonly id: string; readonly name: string }
+
+export const workflow_mark_valid = (value: unknown): value is WorkflowMark => {
+  const mark = value as Partial<WorkflowMark> | null
+  return (
+    !!mark &&
+    typeof mark === 'object' &&
+    Object.keys(mark).length === 2 &&
+    typeof mark.id === 'string' &&
+    /^[0-9a-f]{16}$/.test(mark.id) &&
+    typeof mark.name === 'string' &&
+    mark.name.trim() !== '' &&
+    [...mark.name].length <= 60 &&
+    request_text_valid(mark.name)
+  )
+}
+
 // `board` is the asker's board when that is another board of the same project: the request
 // waits on the board of the agent asked, and `by` is a member of `board`, not of this one.
 export type Asked = {
@@ -172,6 +192,7 @@ export type EventRequest = Pick<
   | 'request_id'
   | 'text'
   | 'guest_name'
+  | 'workflow'
   | 'page'
   | 'page_name'
   | 'include_sketch'

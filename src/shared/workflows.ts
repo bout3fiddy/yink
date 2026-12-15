@@ -9,8 +9,8 @@
 import { assert } from './assert'
 import { board_id_pattern } from './board_session'
 import { run_outcome_valid, type RunOutcome } from './run_outcome'
-import type { StreamEntry } from './board_stream'
 import { request_id_pattern, request_text_valid, text_code_points_max } from './whiteboard'
+import { schedule_days_valid, schedule_minute_valid, type Schedule } from './workflow_schedule'
 
 export const path_workflows = '/api/workflows'
 
@@ -25,8 +25,19 @@ export const workflows_body_bytes_max = 16 * 1024
 export const workflow_id_pattern = /^[0-9a-f]{16}$/u
 export const workflow_key_pattern = /^[0-9a-zA-Z_-]{1,64}$/u
 
+assert(workflow_chain_max < workflows_count_max, 'a whole chain fits in the list')
+assert(workflow_runs_max >= workflows_count_max, 'every workflow can have a run open at once')
+assert(
+  workflow_recipe_code_points_max + workflow_name_code_points_max + 200 <= text_code_points_max,
+  'a recipe and its name fit one request',
+)
+assert(
+  workflows_body_bytes_max >= 4 * (workflow_recipe_code_points_max + workflow_name_code_points_max),
+  'a request to add the longest workflow fits its body',
+)
+
 export type Trigger =
-  { readonly kind: 'manual' } | { readonly kind: 'after'; readonly workflow: string }
+  { readonly kind: 'manual' } | { readonly kind: 'after'; readonly workflow: string } | Schedule
 
 export type Workflow = {
   readonly id: string
@@ -34,6 +45,9 @@ export type Workflow = {
   readonly board: string
   readonly recipe: string
   readonly trigger: Trigger
+
+  // Paused, nothing starts it but Play.
+  readonly active: boolean
   readonly created_at_ms: number
 }
 
@@ -92,18 +106,20 @@ const refused = (code: WorkflowRefusal, message: string): WorkflowChange => ({
 
 const code_points = (text: string) => [...text].length
 
-export const workflow_name_clean = (value: unknown): string | null => {
+export function workflow_name_clean(value: unknown): string | null {
   if (typeof value !== 'string') return null
 
   const name = value.replace(/\s+/gu, ' ').trim()
+  assert(!/\s\s|\n/u.test(name), 'a name is one line, singly spaced')
   const fits = name !== '' && code_points(name) <= workflow_name_code_points_max
   return fits && request_text_valid(name) ? name : null
 }
 
-export const workflow_recipe_clean = (value: unknown): string | null => {
+export function workflow_recipe_clean(value: unknown): string | null {
   if (typeof value !== 'string') return null
 
   const recipe = value.trim()
+  assert(recipe.length <= value.length, 'cleaning only takes away')
   const fits = recipe !== '' && code_points(recipe) <= workflow_recipe_code_points_max
   return fits && request_text_valid(recipe) ? recipe : null
 }
@@ -147,6 +163,7 @@ export type WorkflowAddInput = {
   readonly board: string
   readonly recipe: string
   readonly trigger: Trigger
+  readonly active: boolean
 }
 
 // A trigger is refused when it would close a cycle or make a chain longer than its bound.
@@ -157,7 +174,7 @@ function trigger_refusal(
 ): WorkflowChange | null {
   assert(workflow_id_pattern.test(id), 'a trigger is for a workflow named by its id')
 
-  if (trigger.kind === 'manual') return null
+  if (trigger.kind !== 'after') return null
 
   const up = trigger.workflow
 
@@ -178,6 +195,7 @@ function trigger_refusal(
     )
   }
 
+  assert(above.length < workflow_chain_max, 'a chain that fits leaves room for this one')
   return null
 }
 
@@ -209,21 +227,32 @@ export function workflow_add(
   return { ok: true, state: next, workflow }
 }
 
-// A workflow's trigger changed: refused, as when added, if it closes a cycle or runs too deep.
-export function workflow_retrigger(state: WorkflowState, id: string, trigger: Trigger) {
+export type WorkflowEdit = {
+  readonly name?: string
+  readonly recipe?: string
+  readonly trigger?: Trigger
+  readonly active?: boolean
+}
+
+// A workflow changed: its words, whether it is active, or its trigger, which is refused, as
+// when added, if it closes a cycle or makes a chain too long.
+export function workflow_change(state: WorkflowState, id: string, edit: WorkflowEdit) {
   const prior = state.workflows.find((w) => w.id === id)
 
   if (prior === undefined) return refused('not_found', 'No such workflow.')
 
-  const refusal = trigger_refusal(state, id, trigger)
+  const refusal = edit.trigger === undefined ? null : trigger_refusal(state, id, edit.trigger)
 
   if (refusal !== null) return refusal
 
-  const workflows = state.workflows.map((w) => (w.id === id ? { ...w, trigger } : w))
+  // What is left out, or given as undefined, stays as it was.
+  const given = Object.entries(edit).filter(([, value]) => value !== undefined)
+  const workflow: Workflow = { ...prior, ...Object.fromEntries(given) }
+  const workflows = state.workflows.map((w) => (w.id === id ? workflow : w))
   const next = { ...state, version: state.version + 1, workflows }
-  assert(workflows_state_valid(next), 'a changed trigger keeps the state valid')
+  assert(workflows_state_valid(next), 'a changed workflow keeps the state valid')
   assert(!workflow_above(next, id).includes(id), 'no cycle is made')
-  return { ok: true as const, state: next, workflow: { ...prior, trigger } }
+  return { ok: true as const, state: next, workflow }
 }
 
 export function workflow_remove(state: WorkflowState, id: string): WorkflowChange {
@@ -239,7 +268,40 @@ export function workflow_remove(state: WorkflowState, id: string): WorkflowChang
 
   const workflows = state.workflows.filter((w) => w.id !== id)
   assert(workflows.length === state.workflows.length - 1, 'one workflow goes')
-  return { ok: true, state: { ...state, version: state.version + 1, workflows } }
+  const runs = state.runs.filter((r) => r.workflow !== id || r.phase !== 'ended')
+  return { ok: true, state: { ...state, version: state.version + 1, workflows, runs } }
+}
+
+// The workflows of other boards that follow one on `board`: a board they follow is not removed.
+export function workflows_following(state: WorkflowState, board: string): Workflow[] {
+  assert(board_id_pattern.test(board), 'a board is named by its id')
+  const here = new Set(state.workflows.filter((w) => w.board === board).map((w) => w.id))
+  const following = state.workflows.filter(
+    (w) => w.board !== board && w.trigger.kind === 'after' && here.has(w.trigger.workflow),
+  )
+  assert(following.length <= state.workflows.length, 'followers are among the workflows')
+  return following
+}
+
+// A board removed takes its workflows and their runs with it.
+export function workflows_board_removed(state: WorkflowState, board: string): WorkflowState {
+  assert(board_id_pattern.test(board), 'a board removed is named by its id')
+  assert(workflows_following(state, board).length === 0, 'nothing elsewhere follows the board')
+  const workflows = state.workflows.filter((w) => w.board !== board)
+  const runs = state.runs.filter((r) => r.board !== board)
+  const ids_left = new Set(workflows.map((w) => w.id))
+
+  if (workflows.length === state.workflows.length && runs.length === state.runs.length) {
+    return state
+  }
+
+  const next = { ...state, version: state.version + 1, workflows, runs }
+  assert(workflows_state_valid(next), 'the workflows left are valid')
+  assert(
+    workflows.every((w) => w.trigger.kind !== 'after' || ids_left.has(w.trigger.workflow)),
+    'no workflow left follows one gone',
+  )
+  return next
 }
 
 // The request a run asks of its board: the recipe, and what the run before it reported.
@@ -247,6 +309,8 @@ export function workflow_request_text(workflow: Workflow, input: string | null):
   const head = `Run the workflow ${workflow.name} once, on your own, and report back.`
   const body = `${head}\n\n${workflow.recipe}`
   const room = text_code_points_max - code_points(body) - 40
+  assert(workflow_recipe_clean(workflow.recipe) === workflow.recipe, 'the recipe is clean')
+  assert(code_points(body) <= text_code_points_max, 'the longest recipe fits a request')
 
   if (input === null || input.trim() === '' || room <= 0) return body
 
@@ -257,146 +321,21 @@ export function workflow_request_text(workflow: Workflow, input: string | null):
   return text
 }
 
-export type RunDecision = {
-  readonly id: string
-  readonly workflow: string
-  readonly request_id: string
-  readonly cause: string
-  readonly chain: readonly string[]
-  readonly input: string | null
-}
-
-// A run is written as starting before its request is queued. The oldest ended runs make room.
-type Decided =
-  | { readonly ok: true; readonly state: WorkflowState; readonly run: Run }
-  | { readonly ok: false; readonly code: WorkflowRefusal; readonly message: string }
-
-const decline = (code: WorkflowRefusal, message: string): Decided => ({ ok: false, code, message })
-
-export function run_decide(state: WorkflowState, decision: RunDecision, now_ms: number): Decided {
-  assert(request_id_pattern.test(decision.request_id), 'a run has a replay key')
-  const workflow = state.workflows.find((w) => w.id === decision.workflow)
-
-  if (workflow === undefined) return decline('not_found', 'No such workflow.')
-
-  const prior = state.runs.find((r) => r.workflow === workflow.id && r.cause === decision.cause)
-
-  if (prior !== undefined) return { ok: true, state, run: prior }
-
-  if (decision.chain.includes(workflow.id)) return decline('cycle', 'A chain never runs again.')
-
-  if (decision.chain.length > workflow_chain_max) return decline('too_deep', 'The chain is long.')
-
-  const runs = state.runs.slice()
-
-  if (runs.length >= workflow_runs_max) {
-    const index = runs.findIndex((r) => r.phase === 'ended')
-
-    if (index < 0) return decline('runs_full', `At most ${workflow_runs_max} runs at once.`)
-
-    runs.splice(index, 1)
-  }
-
-  const run: Run = {
-    ...decision,
-    board: workflow.board,
-    phase: 'starting',
-    started_at_ms: now_ms,
-    outcome: null,
-  }
-  const next = { ...state, version: state.version + 1, runs: [...runs, run] }
-  assert(workflows_state_valid(next), 'a decided run keeps the state valid')
-  return { ok: true, state: next, run }
-}
-
-function run_set(state: WorkflowState, id: string, change: Partial<Run>): WorkflowState {
-  const prior = state.runs.find((r) => r.id === id)
-  assert(prior !== undefined, 'a run changed is kept')
-  assert(prior.phase !== 'ended', 'an ended run is final')
-  const runs = state.runs.map((r) => (r.id === id ? { ...r, ...change } : r))
-  return { ...state, version: state.version + 1, runs }
-}
-
-export function run_started(state: WorkflowState, id: string): WorkflowState {
-  const run = state.runs.find((r) => r.id === id)
-  assert(run !== undefined, 'a run started is kept')
-
-  if (run.phase !== 'starting') return state
-
-  const next = run_set(state, id, { phase: 'started' })
-  assert(next.runs.length === state.runs.length, 'starting keeps every run')
-  return next
-}
-
-// The board refused the request (full, gone): the run ends failed, its one outcome.
-export function run_refused(state: WorkflowState, id: string, why: string, now_ms: number) {
-  assert(why.length > 0, 'a refusal says why')
-  assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a refusal is placed in time')
-  const outcome: RunOutcome = {
-    outcome: 'failed',
-    title: null,
-    output: [...why].slice(0, 200).join(''),
-    steps: [],
-    ended_at_ms: now_ms,
-  }
-  return run_set(state, id, { phase: 'ended', outcome })
-}
-
-export type Consumed = {
-  readonly state: WorkflowState
-
-  // The ids of the runs this entry decided, to be queued.
-  readonly decided: readonly string[]
-}
-
-// The trigger reader consumes one entry of the stream: the run it ends, if it is one of ours,
-// takes its outcome, and a run ended done decides each workflow that follows it. The cursor
-// moves in the same state, which is saved in one write.
-export function stream_consume(
-  state: WorkflowState,
-  entry: StreamEntry,
-  ids: () => { id: string; request_id: string },
-): Consumed {
-  assert(entry.seq > state.cursor, 'an entry is consumed once, in order')
-  const moved = { ...state, version: state.version + 1, cursor: entry.seq }
-  const run = state.runs.find((r) => r.request_id === entry.request_id && r.board === entry.board)
-
-  if (entry.kind !== 'request_ended' || run === undefined || run.phase === 'ended') {
-    return { state: moved, decided: [] }
-  }
-
-  assert(entry.outcome !== null, 'an end carries its outcome')
-  let next = run_set(moved, run.id, { phase: 'ended', outcome: entry.outcome })
-  const decided: string[] = []
-
-  if (entry.outcome.outcome !== 'done' || run.chain.length + 1 > workflow_chain_max) {
-    return { state: next, decided }
-  }
-
-  const chain = [...run.chain, run.workflow]
-  const follows = (w: Workflow) => w.trigger.kind === 'after' && w.trigger.workflow === run.workflow
-
-  for (const follower of next.workflows.filter(follows)) {
-    const made = { ...ids(), workflow: follower.id, cause: `run:${run.id}`, chain }
-    const result = run_decide(next, { ...made, input: entry.outcome.output }, entry.at_ms)
-
-    if (!result.ok) continue
-
-    next = result.state
-    decided.push(result.run.id)
-  }
-
-  assert(decided.length <= workflows_count_max, 'an end decides at most each workflow once')
-  assert(next.cursor === entry.seq, 'the cursor moves with what was decided')
-  return { state: next, decided }
-}
-
-const trigger_valid = (value: unknown): value is Trigger => {
+function trigger_valid(value: unknown): value is Trigger {
   const t = value as Record<string, unknown> | null
 
   if (t === null || typeof t !== 'object') return false
 
   if (t.kind === 'manual') return Object.keys(t).length === 1
+
+  if (t.kind === 'schedule') {
+    return (
+      Object.keys(t).length === 4 &&
+      schedule_days_valid(t.days) &&
+      schedule_minute_valid(t.minute) &&
+      Number.isSafeInteger(t.due_ms)
+    )
+  }
 
   return (
     t.kind === 'after' &&
@@ -406,7 +345,7 @@ const trigger_valid = (value: unknown): value is Trigger => {
   )
 }
 
-const workflow_valid = (value: unknown): value is Workflow => {
+function workflow_valid(value: unknown): value is Workflow {
   const w = value as Partial<Workflow> | null
 
   if (w === null || typeof w !== 'object') return false
@@ -419,11 +358,12 @@ const workflow_valid = (value: unknown): value is Workflow => {
     board_id_pattern.test(w.board) &&
     workflow_recipe_clean(w.recipe) === w.recipe &&
     trigger_valid(w.trigger) &&
+    typeof w.active === 'boolean' &&
     Number.isSafeInteger(w.created_at_ms)
   )
 }
 
-const run_valid = (value: unknown): value is Run => {
+function run_valid(value: unknown): value is Run {
   const r = value as Partial<Run> | null
 
   if (r === null || typeof r !== 'object') return false
@@ -447,7 +387,7 @@ const run_valid = (value: unknown): value is Run => {
   )
 }
 
-export const workflows_state_valid = (value: unknown): value is WorkflowState => {
+export function workflows_state_valid(value: unknown): value is WorkflowState {
   const s = value as Partial<WorkflowState> | null
 
   if (s === null || typeof s !== 'object') return false

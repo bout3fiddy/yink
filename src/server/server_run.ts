@@ -123,7 +123,10 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
 function workflows_open(registry: BoardRegistry, home: string): void {
   assert(path.isAbsolute(home), 'the switches are read from a definite place')
 
-  if (!feature_is_on('workflows', home)) return
+  // Asked before each start, so a switch off holds from the next one, with nothing restarted.
+  registry.workflows_on = () => feature_is_on('workflows', home)
+
+  if (!registry.workflows_on()) return
 
   try {
     registry.workflows()

@@ -885,3 +885,35 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
   )
   expect(fs.existsSync(out)).toBe(false)
 }, 60_000)
+
+test('workflow commands are off with their flag, and add, play, stop and remove on', async () => {
+  const dir = directory_create()
+  const run = async (...args: string[]) => (await cli(dir, ...args, '--json')).json
+  expect((await run('workflow-list')).code).toBe('feature_off')
+  expect((await run('feature-on', '--name', 'workflows')).status).toBe('success')
+  const port = await disposable_port()
+  expect(await run('start', '--no-open', '--port', String(port))).toMatchObject({ port })
+  const board = (await run('session-create', '--name', 'Notes')).session.id
+  const name = ['--name', 'Tidy the notes', '--recipe', 'Sort the notes by topic.']
+  expect((await run('workflow-add', ...name)).code).toBe('usage_error')
+  const bad = ['--board', board, '--at', '9am']
+  expect((await run('workflow-add', ...name, ...bad)).code).toBe('usage_error')
+  const added = await run('workflow-add', ...name, '--board', board, '--at', '09:00')
+  expect(added).toMatchObject({ code: 'workflow_added', workflow: { name: 'Tidy the notes' } })
+  const id = added.workflow.id
+  const after = ['--name', 'Then', '--recipe', 'Say so.', '--board', board, '--after', id]
+  const then = (await run('workflow-add', ...after)).workflow.id
+  expect((await run('workflow-remove', '--id', id)).code).toBe('followed')
+  const changed = await run('workflow-change', '--id', id, '--days', 'weekdays', '--at', '18:30')
+  expect(changed.workflow.trigger).toMatchObject({ kind: 'schedule', days: [1, 2, 3, 4, 5] })
+  const listed = await cli(dir, 'workflow-list')
+  expect(listed.stdout).toContain('Weekdays 6:30 pm')
+  expect(listed.stdout).toContain('After Tidy the notes')
+  const played = await run('workflow-play', '--id', then, '--key', 'once')
+  expect((await run('workflow-play', '--id', then, '--key', 'once')).run.id).toBe(played.run.id)
+  expect((await run('workflow-stop', '--run', played.run.id)).code).toBe('workflow_stopped')
+  expect((await run('workflow-stop', '--run', played.run.id)).code).toBe('ended')
+  expect((await run('workflow-remove', '--id', then)).code).toBe('workflow_removed')
+  expect((await run('workflow-remove', '--id', id)).code).toBe('workflow_removed')
+  expect((await run('workflow-list')).workflows).toEqual([])
+}, 60_000)

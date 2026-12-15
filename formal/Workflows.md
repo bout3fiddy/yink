@@ -77,8 +77,8 @@ host's loss; the run did not finish and nothing waits on a person. Both start no
 A workflow is active or paused. Paused, nothing starts it but Play.
 
 A follower's cause is the run it follows: one run per upstream run and workflow, however often
-the end is read. A run is decided before it starts: written as `starting` with its own request id, then queued,
-then `started`. After a crash a `starting` run is queued again with the same id, and the board's
+the end is read. A run is decided before it starts: written as `starting` with its own
+request id, then queued, then `started`. After a crash a `starting` run is queued again with the same id, and the board's
 replay returns the first receipt, so it starts once. A board that refuses it (full, gone) ends
 the run `failed` at once; that is its one outcome.
 
@@ -93,6 +93,10 @@ the run `failed` at once; that is its one outcome.
   of another board follows one of them, and says which.
 - **In the chat** a run is marked as the workflow's: its name, and Workflow as who asked.
 - **Stop** stops a run's request as the person's Stop does: the run ends `stopped`.
+- **Commands.** `yink workflow-list`, `workflow-add`, `workflow-change`, `workflow-play`,
+  `workflow-stop` and `workflow-remove`, flagged with the route. A bound agent speaks for its
+  own board; the person, on this computer, for any. Play takes a key: the same key is the
+  same run.
 
 ## What must stay true ([Workflows.tla](Workflows.tla))
 
@@ -118,4 +122,5 @@ run open: that is the agent's, not the workflow's, to settle (Stop ends it `stop
 The liveness properties hold for behaviours where the flag ends on.
 
 Model bounds: four workflows, one Play, four run slots, one follower per workflow, chain bound
-two, the flag switched twice. Schedule: a period of two over six ticks, three runs. The stream's eviction (`gap`) and the arrival events are implementation tests.
+two, the flag switched twice. Schedule: a period of two over six ticks, three runs. The stream's eviction (`gap`) and the
+arrival events are implementation tests.

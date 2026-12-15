@@ -4,14 +4,13 @@
 import { expect, test } from 'bun:test'
 import type { StreamEntry } from './board_stream'
 import type { RunOutcome, RunOutcomeKind } from './run_outcome'
+import { run_decide, stream_consume } from './workflow_runs'
 import {
-  run_decide,
-  stream_consume,
   workflow_add,
   workflow_chain_max,
   workflow_remove,
   workflow_request_text,
-  workflow_retrigger,
+  workflow_change,
   workflows_empty,
   type Trigger,
   type WorkflowState,
@@ -23,7 +22,11 @@ const rid = (n: number) => `0190a000-0000-7000-8000-${n.toString(16).padStart(12
 
 function added(state: WorkflowState, n: number, trigger: Trigger = { kind: 'manual' }) {
   const id = wid(n)
-  const change = workflow_add(state, { id, name: `W${n}`, board, recipe: 'Do it.', trigger }, 1)
+  const change = workflow_add(
+    state,
+    { id, name: `W${n}`, board, recipe: 'Do it.', trigger, active: true },
+    1,
+  )
   if (!change.ok) throw new Error(change.code)
   return change.state
 }
@@ -34,12 +37,18 @@ test('a trigger that would close a cycle is refused, and so is following itself'
   let state = added(workflows_empty(), 1)
   state = added(state, 2, after(1))
   state = added(state, 3, after(2))
-  expect(workflow_retrigger(state, wid(1), after(3))).toMatchObject({ ok: false, code: 'cycle' })
-  expect(workflow_retrigger(state, wid(2), after(2))).toMatchObject({ ok: false, code: 'cycle' })
-  expect(workflow_retrigger(state, wid(3), after(1)).ok).toBe(true)
+  expect(workflow_change(state, wid(1), { trigger: after(3) })).toMatchObject({
+    ok: false,
+    code: 'cycle',
+  })
+  expect(workflow_change(state, wid(2), { trigger: after(2) })).toMatchObject({
+    ok: false,
+    code: 'cycle',
+  })
+  expect(workflow_change(state, wid(3), { trigger: after(1) }).ok).toBe(true)
   const own = workflow_add(
     state,
-    { id: wid(9), name: 'self', board, recipe: 'x', trigger: after(9) },
+    { id: wid(9), name: 'self', board, recipe: 'x', trigger: after(9), active: true },
     2,
   )
   expect(own).toMatchObject({ ok: false, code: 'not_found' })
@@ -56,12 +65,13 @@ test('a chain past its bound is refused, added or retriggered', () => {
       board,
       recipe: 'x',
       trigger: after(workflow_chain_max + 1),
+      active: true,
     },
     2,
   )
   expect(deeper).toMatchObject({ ok: false, code: 'too_deep' })
   const lone = added(state, 60)
-  const moved = workflow_retrigger(lone, wid(60), after(workflow_chain_max + 1))
+  const moved = workflow_change(lone, wid(60), { trigger: after(workflow_chain_max + 1) })
   expect(moved).toMatchObject({ ok: false, code: 'too_deep' })
 })
 
@@ -151,4 +161,11 @@ test('the request is the recipe, and what the run before reported fits beside it
   const text = workflow_request_text(state.workflows[0]!, 'y'.repeat(9000))
   expect(text.startsWith('Run the workflow W1 once')).toBe(true)
   expect([...text].length).toBeLessThanOrEqual(4000)
+})
+
+test('a change keeps what it leaves out, even when given as undefined', () => {
+  const state = added(workflows_empty(), 1)
+  const change = workflow_change(state, wid(1), { name: undefined, active: false })
+  expect(change).toMatchObject({ ok: true, workflow: { id: wid(1), active: false } })
+  expect(change.ok && change.workflow?.name).toBe(state.workflows[0]!.name)
 })

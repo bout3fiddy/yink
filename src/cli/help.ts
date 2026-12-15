@@ -111,6 +111,12 @@ export const commands = [
   'todo-list',
   'todo-suggest',
   'todo-add',
+  'workflow-list',
+  'workflow-add',
+  'workflow-change',
+  'workflow-play',
+  'workflow-stop',
+  'workflow-remove',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',
@@ -330,6 +336,12 @@ Usage: yink <command> [options]
   todo-list       List open and suggested to-dos across projects
   todo-suggest    Suggest a human-only follow-up (capped and auto-clearing)
   todo-add        Add a to-do directly (person, or agent with --requested-by)
+  workflow-list   List workflows, when each runs, and how its last run ended
+  workflow-add    Add a workflow: a recipe a board's agent runs, and when
+  workflow-change Change a workflow's name, recipe, trigger or whether it is active
+  workflow-play   Run a workflow now
+  workflow-stop   Stop a workflow's run
+  workflow-remove Remove a workflow and its ended runs
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake        Route requests to a named local Unix-socket receiver
@@ -983,6 +995,27 @@ muted for 30 days.`,
     [--key <topic>] [--json]
 Add a to-do directly to the open list. Bound agents must pass --requested-by naming the human
 request event that asked for the reminder; unasked follow-ups must use todo-suggest.`,
+  'workflow-list': `Usage: yink workflow-list [--binding <file>] [--board <id>] [--json]
+List the workflows, when each runs, and how its last run ended. --json adds the runs.`,
+  'workflow-add': `Usage: yink workflow-add (--binding <file> | --board <id>) --name <words>
+    --recipe <what to do> [--manual | --after <workflow-id> | --at <HH:MM> [--days <days>]]
+    [--active yes|no] [--json]
+Add a workflow: a recipe the board's agent runs as a request marked with the workflow's name.
+It runs when played (--manual, the default), when another workflow's run ends done (--after),
+or on a schedule on this computer's clock (--at 09:00, --days daily, weekdays, weekends or
+names like mon,thu; daily when left out). A bound agent adds to its own board only. A chain of
+workflows is at most 4 deep and never loops. --active no adds it paused.`,
+  'workflow-change': `Usage: yink workflow-change [--binding <file>] --id <workflow-id>
+    [--name <words>] [--recipe <what to do>] [--manual | --after <id> | --at <HH:MM>
+    [--days <days>]] [--active yes|no] [--json]
+Change a workflow. Only what is passed changes. A paused workflow runs only when played.`,
+  'workflow-play': `Usage: yink workflow-play [--binding <file>] --id <workflow-id> [--key <key>]
+    [--json]
+Run a workflow now. The same --key is the same run, so a retried play starts it once.`,
+  'workflow-stop': `Usage: yink workflow-stop [--binding <file>] --run <run-id> [--json]
+Stop a run. It ends stopped, and nothing that follows it starts.`,
+  'workflow-remove': `Usage: yink workflow-remove [--binding <file>] --id <workflow-id> [--json]
+Remove a workflow and its ended runs. Refused while another workflow follows it.`,
   'whiteboard-show': `Usage: yink whiteboard-show --binding <file> --file <path>
     [--lines <from>-<to>] [--rows <n>] [--language <name>] [--x=<n> --y=<n>] [--page <page:id>]
     --json
