@@ -20,6 +20,25 @@ function guest_poll_watch() {
   const schedule = window.setInterval.bind(window)
   const clear = window.clearInterval.bind(window)
   const live = new Map<number, () => void>()
+  // The sync adapter keeps its offline handler across socket drops and removes
+  // it only on disposal. A server-initiated socket close alone proves nothing.
+  const offline = new Set<EventListenerOrEventListenerObject>()
+  let connected = false
+  window.addEventListener = new Proxy(window.addEventListener, {
+    apply(add, receiver, args) {
+      if (args[0] === 'offline') {
+        connected = true
+        offline.add(args[1])
+      }
+      return Reflect.apply(add, receiver, args)
+    },
+  })
+  window.removeEventListener = new Proxy(window.removeEventListener, {
+    apply(remove, receiver, args) {
+      if (args[0] === 'offline') offline.delete(args[1])
+      return Reflect.apply(remove, receiver, args)
+    },
+  })
   let watched = false
   let reads = 0
   window.setInterval = ((task: TimerHandler, delay?: number, ...args: unknown[]) => {
@@ -46,7 +65,7 @@ function guest_poll_watch() {
     tickRoom() {
       const before = reads
       for (const tick of live.values()) tick()
-      return { watched, active: live.size, requests: reads - before }
+      return { watched, active: live.size, requests: reads - before, connected, hooks: offline.size }
     },
   })
 }
@@ -282,7 +301,7 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
         const room = window as typeof window & { tickRoom(): object }
         return room.tickRoom()
       })
-      expect(ended).toEqual({ watched: true, active: 0, requests: 0 })
+      expect(ended).toEqual({ watched: true, active: 0, requests: 0, connected: true, hooks: 0 })
     } finally {
       await guest_ctx.close()
     }
