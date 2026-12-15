@@ -162,6 +162,7 @@ export function SessionShell(props: ShellProps) {
     <Rail
       node={presence.ref}
       leaving={presence.props}
+      shown={shown}
       {...shared}
       docked={docked}
       wide={wide}
@@ -341,6 +342,7 @@ type RailProps = {
   // The list itself, and what it carries while it leaves.
   node: RefObject<HTMLElement>
   leaving: object
+  shown: boolean
   role: Role
   sessions: SessionsState
   active: string | null
@@ -426,7 +428,7 @@ function Rail(props: RailProps) {
         onProblem={problem_set}
         onRising={rising_set}
       />
-      {places && <PlacesUnder screen={screen} onGo={onScreen} />}
+      {places && <PlacesUnder screen={screen} onGo={onScreen} shown={props.shown} />}
     </aside>
   )
 }
@@ -435,8 +437,11 @@ type Fixed = 'home' | 'packs' | 'settings'
 
 // The places under the boards: what the computer keeps for them, and how it is set up.
 // A dot on Settings says a newer release waits for the Mac.
-function PlacesUnder({ screen, onGo }: { screen: Screen; onGo: (to: Fixed) => void }) {
-  const waits = use_update_waiting()
+type PlacesProps = { screen: Screen; onGo: (to: Fixed) => void; shown: boolean }
+
+function PlacesUnder({ screen, onGo, shown }: PlacesProps) {
+  // The drawer remains mounted through its exit animation. End the read at close.
+  const waits = use_update_waiting(shown)
   const flags = use_features()
   return (
     <>

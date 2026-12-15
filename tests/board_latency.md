@@ -335,3 +335,15 @@ The follow case switches back while a preview may be running. It caught an old c
 read 338 ms after the turn. Unit tests cover the same transition for every board-scoped
 held route during opening, reconnect and a late callback. Follow itself stays subscribed.
 Keep the freeze, lifetime, request and byte guards on when collecting these numbers.
+
+The same follow test exposed a second pending read. The Settings dot could still be
+asking for an update 274 ms after leaving. Closing the drawer now ends that question
+even while the closing animation keeps it mounted. Settings releases its reads too.
+
+For Ledger, measure the mix of shapes before preparing text. The table above includes
+preparation of every eligible short label. In a separate trial without that work on
+mixed pages, switching took 241 ms in Chromium and 291 ms in WebKit. From the phone's
+tap to Ledger on the following desktop, the original 579086dc took 524–525 ms in
+Chromium and 1681–1759 ms in WebKit. The trial took 325 ms and 536 ms respectively.
+The batch remains for pages where at least 200 short visible labels make up at least
+half of the first 768 shapes. Rerun both `switch` and `follow` after changing that rule.

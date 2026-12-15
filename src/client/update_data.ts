@@ -2,8 +2,10 @@
 // http_update.ts). While it updates the board stops and starts again on the new version; the
 // page asks until the board answers with that version, then loads it.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { page_write, reply_unused } from './page_generation'
+import { poll_fetch } from './poll_fetch'
+import { signal_within } from './signal_within'
 
 export type UpdateState = 'idle' | 'updating' | 'done' | 'failed'
 export type Update = {
@@ -33,12 +35,17 @@ function update_parse(value: Partial<Update> | null): Update | null {
   return whole ? ({ from: null, words: null, ...value } as Update) : null
 }
 
-export async function update_read(fresh = false): Promise<Update | null> {
+export async function update_read(fresh: boolean, gone: AbortSignal): Promise<Update | null> {
   try {
-    const signal = AbortSignal.timeout(request_timeout_ms)
+    const signal = signal_within(request_timeout_ms, gone)
     const path = fresh ? `${path_update}?fresh=1` : path_update
-    const response = await fetch(path, { cache: 'no-store', signal })
-    return response.ok ? update_parse((await response.json()) as Partial<Update>) : null
+    const response = await poll_fetch(path, { cache: 'no-store', signal })
+    if (!response.ok) {
+      reply_unused(response)
+      return null
+    }
+    const result = await response.json()
+    return signal.aborted ? null : update_parse(result)
   } catch {
     return null
   }
@@ -75,13 +82,16 @@ export function use_update() {
   const [update, update_set] = useState<Update | null>(null)
   const [refusal, refusal_set] = useState<string | null>(null)
 
-  useEffect(() => {
-    let live = true
-    void update_read(true).then((read) => {
-      if (live) update_set(read)
+  const screen = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    const here = new AbortController()
+    screen.current = here
+    void update_read(true, here.signal).then((read) => {
+      if (!here.signal.aborted) update_set(read)
     })
     return () => {
-      live = false
+      here.abort()
+      screen.current = null
     }
   }, [])
 
@@ -91,43 +101,54 @@ export function use_update() {
   useEffect(() => {
     if (!updating || before === null) return
 
+    const run = new AbortController()
+    let pending = false
     const timer = window.setInterval(() => {
-      void update_read().then((read) => {
-        if (read === null) return
+      if (pending) return
+      pending = true
+      void update_read(false, run.signal).then((read) => {
+        pending = false
+        if (read === null || run.signal.aborted) return
 
         if (read.version !== before) window.location.reload()
         else update_set(read)
       })
     }, updating_ask_ms)
-    return () => window.clearInterval(timer)
+    return () => {
+      run.abort()
+      window.clearInterval(timer)
+    }
   }, [updating, before])
 
   const start = useCallback(async () => {
+    const here = screen.current
+    if (!here) return
     refusal_set(null)
     const said = await update_start()
+    if (here.signal.aborted) return
 
     if (said !== null) {
       refusal_set(said)
       return
     }
 
-    const read = await update_read()
+    const read = await update_read(false, here.signal)
+    if (here.signal.aborted) return
     update_set((now) => read ?? (now === null ? now : { ...now, state: 'updating' }))
   }, [])
   return { update, refusal, start }
 }
 
 // Whether a dot on Settings says an update waits: asked once as the page opens.
-export function use_update_waiting(): boolean {
+export function use_update_waiting(shown = true): boolean {
   const [waits, waits_set] = useState(false)
-  useEffect(() => {
-    let live = true
-    void update_read().then((read) => {
-      if (live) waits_set(update_waits(read))
+  useLayoutEffect(() => {
+    if (!shown) return
+    const here = new AbortController()
+    void update_read(false, here.signal).then((read) => {
+      if (!here.signal.aborted) waits_set(update_waits(read))
     })
-    return () => {
-      live = false
-    }
-  }, [])
+    return () => here.abort()
+  }, [shown])
   return waits
 }

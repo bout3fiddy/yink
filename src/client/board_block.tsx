@@ -21,6 +21,7 @@ import {
   unsafe__withoutCapture,
   useColorMode,
   useValue,
+  type Editor,
   type SvgExportContext,
   type TLGeometryOpts,
   type TLTextShape,
@@ -60,6 +61,25 @@ type FaceProps = {
   view: View | null
 }
 
+export function short_labels(editor: Editor, parent: TLTextShape['parentId']) {
+  const ids = editor.getSortedChildIdsForParent(parent)
+  if (ids.length < 200) return []
+  const candidates = ids.slice(0, 768)
+  const labels: TLTextShape[] = []
+  for (const id of candidates) {
+    const shape = editor.getShape<TLTextShape>(id)
+    if (shape?.type !== 'text' || editor.isShapeHidden(shape)) continue
+    const { richText } = shape.props
+    const paragraph = richText.content[0] as { content?: { text?: unknown }[] } | null
+    if (richText.content.length !== 1 || paragraph?.content?.length !== 1) continue
+    const text = paragraph.content[0]?.text
+    if (typeof text !== 'string' || text.length > 128) continue
+    labels.push(shape)
+  }
+  // On mixed pages the other shapes force repeated layouts of the prepared labels.
+  return labels.length >= 200 && labels.length * 2 >= candidates.length ? labels : []
+}
+
 export class SurfaceText extends TextShapeUtil {
   private readonly prepared = new Set<string>()
 
@@ -85,17 +105,8 @@ export class SurfaceText extends TextShapeUtil {
       prepareText?: (html: string, opts: Options) => void
     }
     if (!measure.prepareText) return
-    const ids = editor.getSortedChildIdsForParent(first.parentId)
-    if (ids.length < 200) return
-
-    for (const id of ids.slice(0, 768)) {
-      const shape = editor.getShape<TLTextShape>(id)
-      if (shape?.type !== 'text' || editor.isShapeHidden(shape)) continue
+    for (const shape of short_labels(editor, first.parentId)) {
       const { richText, w, autoSize } = shape.props
-      const paragraph = richText.content[0] as { content?: { text?: unknown }[] } | null
-      if (richText.content.length !== 1 || paragraph?.content?.length !== 1) continue
-      const text = paragraph.content[0]?.text
-      if (typeof text !== 'string' || text.length > 128) continue
       const dv = getDisplayValues(this, shape)
       const html = renderHtmlFromRichTextForMeasurement(editor, richText)
       measure.prepareText(html, {
