@@ -13,6 +13,7 @@
 // to be in the store, the next connection asks for the whole drawing again.
 
 import type { TLPersistentClientSocket } from '@tldraw/sync-core'
+import type { SyncJoin } from './sync_join'
 import { assert } from '../shared/assert'
 
 type OpenDiff = Readonly<Record<string, unknown>>
@@ -81,6 +82,7 @@ export class StagedSocket implements Socket {
     private readonly inner: Socket,
     private readonly later: Later,
     private readonly whole: { set(value: boolean): void },
+    private readonly join?: SyncJoin,
   ) {
     assert(typeof later === 'function', 'batches are paced by the page')
     const unheard = inner.onReceiveMessage((message) => this.receive(message as Message))
@@ -113,6 +115,9 @@ export class StagedSocket implements Socket {
     const partial = asked.type === 'connect' && this.partial
     assert(asked !== null && typeof asked === 'object', 'a message is an object')
 
+    const sent = this.join?.send(asked)
+    if (sent === 'sent') return
+    if (sent === 'restart') return this.inner.restart()
     if (partial) this.halt()
 
     this.inner.sendMessage(partial ? { ...asked, lastServerClock: clock_unreached } : message)
@@ -166,6 +171,7 @@ export class StagedSocket implements Socket {
 
   // Stops pacing and lets waiting batches go. The store stays partial until it is confirmed.
   private halt(): void {
+    this.join?.stop()
     this.call_off()
     this.call_off = () => {}
     this.rest = []
@@ -177,7 +183,7 @@ export class StagedSocket implements Socket {
   private receive(message: Message): void {
     assert(message !== null && typeof message === 'object', 'the board sends objects')
 
-    if (message.type === 'connect') return this.open(message)
+    if (message.type === 'connect') return this.open(this.join?.read(message) ?? message)
 
     if (this.batch_read(message)) return
 

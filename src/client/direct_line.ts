@@ -21,9 +21,11 @@ import {
 import { Lanes, type Lane } from '../shared/line_lanes'
 import { headers_crossing, piece_bytes_max, type Header } from '../shared/relay_frames'
 import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
+import { join_take } from './sync_join'
 import { SyncInbox } from './sync_inbox'
 
 export type PageLineDeps = {
+  readonly join?: boolean
   // One message for the computer, and the channel it goes by (shared/line_lanes.ts). Called
   // only until the line is dropped.
   readonly send: (part: Uint8Array, lane: Lane) => void
@@ -245,6 +247,10 @@ export class PageLine {
     const packed = url.pathname === path_sync &&
       url.searchParams.get(sync_gzip_param) !== '1' && typeof DecompressionStream === 'function'
     if (packed) headers.push([sync_encoding_header, 'gzip'])
+    if (this.deps.join && url.pathname === path_sync && !list.length) {
+      const offer = join_take(url)
+      if (offer) headers.push(offer)
+    }
     const opened = this.over ? null : this.core.live(url.pathname + url.search, headers)
     const socket = new DirectSocket(href, {
       packed,

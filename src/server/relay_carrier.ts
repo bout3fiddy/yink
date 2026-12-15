@@ -4,6 +4,8 @@
 // handshake (relay_client.ts), or a device's own channel straight to this computer (direct.ts): the
 // listener treats both as from elsewhere, and checks the device again.
 
+import { join_header } from '../shared/sync_join'
+import { join_read } from './sync_join'
 import { sync_gzip } from './sync_gzip'
 import { assert, AssertionError } from '../shared/assert'
 import { path_sync } from '../shared/constants'
@@ -20,6 +22,7 @@ import {
 import { RelayClientCore, type ClientAction } from './relay_client_core'
 
 export type CarrierOptions = {
+  readonly direct?: boolean
   // The relay listener, http://127.0.0.1:<port>.
   readonly local: string
   // A frame for the far side of the line. Called only while the line is up.
@@ -255,7 +258,8 @@ export class RelayCarrier {
     this.live_forget(id)
     assert(!this.lives.has(id), 'a live connection opens once')
     assert(path.startsWith('/') && !path.startsWith('//'), 'a path stays at the listener')
-    const stamped = this.head(headers)
+    const early = this.options.direct ? join_read(path, headers) : null
+    const stamped = this.head(headers.filter(([key]) => key !== join_header))
     const asked = stamped.find(([name]) => name === 'sec-websocket-protocol')?.[1]
     const protocols = asked?.split(',').map((one) => one.trim()).filter(Boolean) ?? []
     const packed = path.split('?')[0] === path_sync &&
@@ -278,7 +282,11 @@ export class RelayCarrier {
     live.binaryType = 'arraybuffer'
     this.lives.set(id, live)
     assert(this.lives.get(id) === live, 'the connection is kept by its stream')
-    live.onopen = () => this.act(this.core.ws_opened(id, live.protocol || null))
+    live.onopen = () => {
+      if (this.lives.get(id) !== live) return
+      this.act(this.core.ws_opened(id, live.protocol || null))
+      if (early && this.lives.get(id) === live) live.send(early)
+    }
     live.onmessage = (event) => {
       const data = event.data
       const sent = typeof data === 'string' ? sync_message(data, packed) : new Uint8Array(data)

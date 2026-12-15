@@ -41,7 +41,7 @@ export type Met =
   // the rest.
   | { readonly unmet: 'off' | 'now' }
 
-type Answer = { id: string; answer: RTCSessionDescriptionInit; live?: unknown }
+type Answer = { id: string; answer: RTCSessionDescriptionInit; live?: unknown; join?: unknown }
 
 export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met> {
   const started_ms = deps.now_ms()
@@ -108,7 +108,8 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
 
   const live = await live_opened(peer, channel, deps, met.live === true)
   if (live === 'lost') return give_up({ unmet: 'now' })
-  return line_on(peer, channel, live, deps, ended, deps.now_ms() - started_ms)
+  const elapsed = deps.now_ms() - started_ms
+  return line_on(peer, channel, live, deps, ended, elapsed, met.join === 1)
 }
 
 // A fast peer may finish during setRemoteDescription.
@@ -172,6 +173,7 @@ function line_on(
   deps: MeetDeps,
   ended: () => void,
   took_ms: number,
+  join: boolean,
 ): Met {
   assert(channel.readyState === 'open', 'a line is made on an open channel')
   assert(second === null || second.label === lane_label.live, 'the second channel is named so')
@@ -192,6 +194,7 @@ function line_on(
     ended()
   }
   const line = new PageLine({
+    join,
     send: (part, lane) => {
       // A channel closing under a send is the line ending: said by its own event.
       const by = lane === 'live' ? live_channel() : channel

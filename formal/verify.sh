@@ -187,6 +187,10 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check Join Join pass
+mutate Join EarlyReply Admitted
+mutate Join RepeatJoin Single
+mutate Join SkipMatch Matching
 mutate Opening EarlyWhole Complete
 mutate Opening ResumePartial Reconnect
 mutate Opening SkipFlush Ordered

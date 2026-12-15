@@ -72,7 +72,7 @@ export async function direct_route(
     if ('full' in met) {
       return json_error(429, 'pages_full', 'This device has a line for every page it may have.')
     }
-    return answered(met)
+    return answered({ ...met, join: 1 })
   }
 
   const id = typeof said.id === 'string' ? said.id : ''

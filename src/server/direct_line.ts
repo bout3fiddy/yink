@@ -59,6 +59,7 @@ export class DirectLine {
     assert(options.origin.startsWith('https://'), 'a line has the origin of its page')
     this.heard_ms = options.now_ms()
     this.carrier = new RelayCarrier({
+      direct: true,
       local: options.local,
       send: (bytes) => {
         if (this.over) return

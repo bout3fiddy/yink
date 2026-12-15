@@ -5,6 +5,7 @@ import { useSync } from '@tldraw/sync'
 import { useEffect, useMemo, useRef } from 'react'
 import {
   atom,
+  useTLSchemaFromUtils,
   CollaboratorBrushOverlayUtil,
   CollaboratorHintOverlayUtil,
   CollaboratorScribbleOverlayUtil,
@@ -22,6 +23,7 @@ import type { TLPersistentClientSocket } from '@tldraw/sync-core'
 import { after_paint } from './after_paint'
 import { reconnect_watch } from './reconnect_watch'
 import { render_heard } from './stage_render'
+import { SyncJoin } from './sync_join'
 import { StagedSocket } from './staged_socket'
 import { gzip_adapter, gzip_asked, gzip_wanted } from './gzip_socket'
 import { page_id_pattern } from '../shared/take'
@@ -41,10 +43,11 @@ import { road_socket, road_turned } from './roads'
 type Socket = TLPersistentClientSocket<object, object> & { _setNewSocket(ws: WebSocket): void }
 type Adapter = new (uri: () => Promise<string>) => Socket
 const gzip = gzip_wanted()
-const ClientWebSocketAdapter = gzip_adapter(
-  (sync_core as unknown as { ClientWebSocketAdapter: Adapter }).ClientWebSocketAdapter,
-  gzip,
-)
+const sdk = sync_core as unknown as {
+  ClientWebSocketAdapter: Adapter
+  getTlsyncProtocolVersion?: () => number
+}
+const ClientWebSocketAdapter = gzip_adapter(sdk.ClientWebSocketAdapter, gzip)
 
 // Fonts and icons are served by the Mac, so the board works with no internet connection.
 export const asset_urls = getAssetUrlsByImport()
@@ -133,22 +136,25 @@ function first_address(address: URL, screen: Role | 'guest', session: string) {
   return first
 }
 
+function board_uri(role: Role, session: string) {
+  const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  const url = new URL(path_sync, `${protocol}://${window.location.host}`)
+  url.search = `role=${role}&${board_query(session)}`
+  if (page_generation) url.searchParams.set('generation', page_generation)
+  return gzip_asked(url, gzip).href
+}
+
 // One board session's room. The sync library adds its own `sessionId` for this connection.
 export function use_board_store(screen: Role | 'guest', session: string) {
   const role = screen === 'guest' ? 'draw' : screen
-  const uri = useMemo(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const url = new URL(path_sync, `${protocol}://${window.location.host}`)
-    url.search = `role=${role}&${board_query(session)}`
-    if (page_generation) url.searchParams.set('generation', page_generation)
-    return gzip_asked(url, gzip).href
-  }, [role, session])
+  const uri = board_uri(role, session)
   // The stage tells a connected pen apart from another stage by this name.
   // Nobody is named on this board. With a current user the canvas would write a record of
   // them into the drawing each time a page opened, and the drawing is only what was drawn.
   const { reads, asset_store } = use_canvas_media(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
+  const schema = useTLSchemaFromUtils({})
   const socket = useRef<StagedSocket | null>(null)
   const loading = useMemo<BoardLoading>(
     () => ({
@@ -179,18 +185,23 @@ export function use_board_store(screen: Role | 'guest', session: string) {
         return road_socket(href)
       })
 
-      const staged = watched(new StagedSocket(plain, after_paint, loading.whole))
+      const join = screen === 'draw' && gzip && sdk.getTlsyncProtocolVersion
+        ? new SyncJoin(first, schema.serialize(), sdk.getTlsyncProtocolVersion())
+        : undefined
+      const staged = watched(new StagedSocket(plain, after_paint, loading.whole, join))
       socket.current = staged
       loading.finish = () => staged.finish()
       return staged
     }
-  }, [uri, role, loading, session, screen])
+  }, [uri, role, loading, session, screen, schema])
   // The board speaks to a stage over this connection only to ask it to render something.
   const heard = useMemo(
     () => (data: unknown) => (role === 'stage' ? render_heard(session, data) : undefined),
     [role, session],
   )
-  const board = useSync({ connect, assets: asset_store, users, onCustomMessageReceived: heard })
+  const board = useSync({
+    schema, connect, assets: asset_store, users, onCustomMessageReceived: heard,
+  })
   const store = board.status === 'synced-remote' ? board.store : null
 
   // Known before the canvas first renders: what it mounts asks whether the drawing is whole.
