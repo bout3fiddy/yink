@@ -21,6 +21,7 @@ runs:
       env:
         BASELINE: ${{ inputs.baseline }}
       run: |
+        source .github/actions/chromium/ubuntu.sh
         bun run build --logLevel warn &
         app=$!
         if [[ -n "$BASELINE" ]]; then

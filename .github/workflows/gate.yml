@@ -280,6 +280,7 @@ jobs:
       - name: ffmpeg
         if: steps.tools.outputs.ffmpeg != 'false'
         run: |
+          source .github/actions/chromium/ubuntu.sh
           if ! ls ~/ffmpeg-debs/*.deb >/dev/null 2>&1; then
             mkdir -p ~/ffmpeg-debs
             sudo apt-get update -q
