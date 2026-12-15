@@ -230,6 +230,10 @@ test('a bar escaped or in code stays in its cell, and no cell is dropped', () =>
   expect(block.rows.map((row) => row.length)).toEqual([2, 2])
 })
 
+test('a cell is broken by <br>, but not one written as code', () => {
+  expect(row_cells('| a<br>b<BR />c | `<br>` |')).toEqual(['a\nb\nc', '`<br>`'])
+})
+
 test('a table of too many columns stays as written', () => {
   const row = `|${' a |'.repeat(table_columns_max + 1)}`
   const text = `${row}\n|${'---|'.repeat(table_columns_max + 1)}`

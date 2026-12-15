@@ -13,6 +13,7 @@ export type TableCells = {
 // More columns than this are not read as a table: the lines stay as written.
 export const table_columns_max = 24
 
+const break_pattern = /^<br ?\/?>/i
 const rule_pattern = /^ *\|?(?: *:?-+:? *\|)+ *(?::?-+:? *)?$/
 
 // A table opens with a row that starts with a bar, over the rule of dashes under its head.
@@ -80,6 +81,10 @@ export function row_cells(line: string): string[] {
 
       cell += run
       index = end
+    } else if (char === '<' && code === '' && break_pattern.test(text.slice(index, index + 6))) {
+      // `<br>` is how a cell is given a second line.
+      cell += '\n'
+      index = text.indexOf('>', index) + 1
     } else if (char === '|' && code === '') {
       cells.push(cell.trim())
       cell = ''

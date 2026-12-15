@@ -141,6 +141,34 @@ const six_columns = [
   '| Marrakesh | £160 | £60 | 24° and sunny | None | Taxis |',
 ].join('\n')
 
+const prose = [
+  '| Way | What it is good at | What it costs |',
+  '|---|---|---|',
+  '| Trace | Keeps the shape of the photograph you gave it | A few seconds of my time |',
+  '| Freehand | Draws it the way you would have drawn it | Less exact than a trace |',
+  '',
+  '| Page | Lines |',
+  '|---|--:|',
+  '| https://developer.apple.com/documentation/webkit/wkwebview/configuration | 3 |',
+].join('\n')
+
+test('wordy columns and long addresses fit without swiping', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    await chat_send(ipad, 'Compare them')
+    await sketch_open(ipad)
+    say(bound, 1, prose)
+    await chat_open(ipad)
+    const tables = messages(ipad).locator('.chat-table')
+    await expect(tables).toHaveCount(2)
+
+    for (const table of await tables.all()) {
+      expect(await table.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(
+        0,
+      )
+    }
+  })
+})
+
 test('a table is lines and columns, and only itself swipes', async ({ browser }, info) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await chat_send(ipad, 'Compare them')

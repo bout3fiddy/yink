@@ -303,7 +303,7 @@
   font: var(--text-label);
 }
 
-.chat-table tbody th {
+.chat-table tbody th:not(:only-child) {
   font-weight: 700;
 }
 
@@ -312,12 +312,23 @@
 }
 
 .chat-table div[data-short='true'] {
-  white-space: nowrap;
+  white-space: pre;
 }
 
+/* Narrow enough that three columns of prose still fit a phone. */
 .chat-table div[data-short='false'] {
-  min-width: 9em;
+  min-width: 6em;
   white-space: pre-wrap;
+}
+
+/* A name from code breaks anywhere rather than widen its column. An address is cut in its
+   middle: a column has no width of its own to measure it against, so it is given one. */
+.chat-table code {
+  overflow-wrap: anywhere;
+}
+
+.chat-table .chat-text__link[data-address='true'] {
+  max-width: 12em;
 }
 
 :where(:root:not([data-pressed])) .chat-table:focus-visible {

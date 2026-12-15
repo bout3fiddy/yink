@@ -599,7 +599,7 @@
   overflow-x: hidden;
 }
 
-.ask-sheet__answer :is(pre, table) {
+.ask-sheet__answer pre {
   max-width: 100%;
   overflow-x: auto;
 }
