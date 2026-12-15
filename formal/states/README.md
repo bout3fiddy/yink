@@ -29,6 +29,14 @@ request. The outstanding interrupt belongs to one turn.
 | [Installation](install.ts) | 5 | Setup and updates |
 | [Site](site.ts) | 7 | Demo, landing page and documentation |
 
+## Runtime owners
+
+Look up an ID in the [service](service.md), [network service](network_service.md),
+[chat, media and voice](composer.md), [interface](interface.md) or
+[architecture](architecture.md) map. The checker requires one owner row per ID.
+The tables describe decisions across layers. The application uses local types,
+resources and guards so it can also enforce identity, timing and data constraints.
+
 The IDs follow the audit at `7cb9aaa6`. Q02, F07, F14, G01, G10 and P14
 were already explicit or derived. The remaining 269 entries each describe
 one operation. Other operations can proceed independently. A terminal
