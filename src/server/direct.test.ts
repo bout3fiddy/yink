@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createTLSchema } from '@tldraw/tlschema'
 import { RTCPeerConnection, type RTCDataChannel } from 'werift'
 import { PageLine } from '../client/direct_line'
-import { line_ping, parts_cut } from '../shared/line_parts'
+import { line_ping, line_pong, parts_cut, whole_bytes_max } from '../shared/line_parts'
 import { frame, frame_encode } from '../shared/relay_frames'
 import { time_real } from '../shared/time'
 import { png_noise } from '../simulation/png_noise'
@@ -1295,3 +1295,29 @@ for (const stage of ['load', 'offer', 'answer', 'local', 'candidate']) {
     expect(peers.size).toBe(0)
   })
 }
+
+test('both host codecs deliver the same relay frames, keepalives and terminal errors', () => {
+  for (const whole_frames of [false, true]) {
+    const heard: Uint8Array[] = []
+    const errors: string[] = []
+    const line = new DirectLine({
+      local: 'http://127.0.0.1:1', device: 'ab'.repeat(32), origin: handshake, whole_frames,
+      send: (part) => heard.push(part),
+      drop: (message) => errors.push(message),
+      now_ms: () => 10,
+    })
+    for (const size of [1, 16_378, 16_379, whole_bytes_max - 5]) {
+      // Stray pieces of a stream that is over are ignored, even when its bytes look like a ping.
+      const bytes = frame_encode({ type: frame.body, id: 1, bytes: new Uint8Array(size).fill(2) })
+      for (const part of whole_frames ? [bytes] : parts_cut(bytes)) line.heard(part)
+      expect(line.ended).toBe(false)
+    }
+    line.heard(line_ping)
+    expect(heard).toEqual([line_pong])
+    line.heard(new Uint8Array(whole_bytes_max + 1))
+    expect(line.ended).toBe(true)
+    line.heard(line_ping)
+    expect(heard).toHaveLength(1)
+    expect(errors).toHaveLength(1)
+  }
+})

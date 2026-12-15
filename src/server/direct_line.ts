@@ -12,6 +12,7 @@ import {
   line_silent_ms_max,
   line_word,
   parts_cut,
+  whole_bytes_max,
 } from '../shared/line_parts'
 import { Lanes, type Lane } from '../shared/line_lanes'
 import { device_cookie, streams_max, type Header } from '../shared/relay_frames'
@@ -23,6 +24,8 @@ export type LineOptions = {
   readonly origin: string
   // The paired device at the far end: its token, as its cookie holds it.
   readonly device: string
+  // Only an installed host codec can supply whole frames. This never comes from the page.
+  readonly whole_frames?: boolean
   // One message for the far end, and the channel it goes by (shared/line_lanes.ts).
   readonly send: (part: Uint8Array, lane: Lane) => void
   // The line is over from this side: the channel is to be closed.
@@ -65,6 +68,7 @@ export class DirectLine {
         if (this.over) return
         // The page alone opens streams: this side answers on the channel one was opened on.
         const lane = this.lanes.sent(bytes, false)
+        if (options.whole_frames) return options.send(bytes, lane)
         for (const part of parts_cut(bytes)) options.send(part, lane)
       },
       left: (reason) => this.end(reason),
@@ -99,11 +103,12 @@ export class DirectLine {
     if (word === 'ping') return this.options.send(line_pong, 'board')
     if (word === 'pong') return this.end('a pong from a page')
 
-    const whole = this.joiners[lane].take(part)
+    const whole = this.options.whole_frames ? part : this.joiners[lane].take(part)
 
     if (whole === null) return
     if (!(whole instanceof Uint8Array)) return this.end(whole.refused)
 
+    if (whole.length < 5 || whole.length > whole_bytes_max) return this.end('a frame size')
     this.lanes.heard(whole, lane)
     this.carrier.heard(whole)
   }

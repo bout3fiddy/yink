@@ -10,7 +10,7 @@
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
-import { part_bytes_max } from '../shared/line_parts'
+import { part_bytes_max, whole_bytes_max } from '../shared/line_parts'
 import { DirectLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -45,6 +45,7 @@ type Channel = {
 }
 
 type Connection = {
+  readonly whole_frames?: boolean
   readonly localDescription: { type: string; sdp: string } | null
   readonly connectionState: string
   setRemoteDescription(description: { type: 'offer'; sdp: string }): Promise<void>
@@ -107,7 +108,7 @@ type Peer = {
 
 type Channels =
   | { phase: 'waiting'; live: null }
-  | { phase: 'buffering'; live: Channel; early: Uint8Array[] }
+  | { phase: 'buffering'; live: Channel; early: Uint8Array[]; bytes: number }
   | { phase: 'attached'; live: Channel | null; line: DirectLine }
 
 // `live`: this computer takes a second channel for a line's live connections
@@ -439,6 +440,7 @@ export class DirectPeers {
       local,
       origin,
       device: peer.device,
+      whole_frames: peer.connection.whole_frames === true,
       send: (part, lane) => {
         // A channel may refuse what it is given, as one whose far side said it takes only
         // small messages: the line ends, and nothing of it reaches whoever was sending.
@@ -490,7 +492,7 @@ export class DirectPeers {
     const before = peer.channels
     if (before.live !== null) return channel.close()
     if (before.phase === 'attached') before.live = channel
-    else peer.channels = { phase: 'buffering', live: channel, early: [] }
+    else peer.channels = { phase: 'buffering', live: channel, early: [], bytes: 0 }
     assert(peer.channels.live === channel, 'one second channel owns the live traffic')
     channel.onMessage.subscribe((data) => {
       const current = peer.channels
@@ -498,7 +500,11 @@ export class DirectPeers {
       if (typeof data === 'string') return this.close(peer, 'text on the line')
       const part = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       if (current.phase === 'attached') return this.live_heard(peer, part)
-      if (current.early.length >= early_parts_max || part.length > part_bytes_max) {
+      // A host codec counts original parts before joining. Bound our own queue independently.
+      const limit = peer.connection.whole_frames ? whole_bytes_max : part_bytes_max
+      current.bytes += part.length
+      if (part.length > limit || current.early.length >= early_parts_max ||
+          current.bytes > early_parts_max * part_bytes_max) {
         return this.close(peer, 'much said before the line')
       }
       current.early.push(part.slice())
