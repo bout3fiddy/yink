@@ -8,10 +8,13 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { child_stop } from './board_child'
 import { canvas_editor } from './canvas_editor'
-import { landing_probe, sync_probe, visit_probe } from './fixtures/latency_probe'
+import {
+  frame_gap_probe, landing_probe, sync_probe, visit_probe,
+} from './fixtures/latency_probe'
 import { profiled } from './fixtures/latency_profile'
 import { phone_line } from './fixtures/phone_line'
 import { archive_illustrate } from './fixtures/real_media'
+import { limits } from './guards'
 import { expect, test as journey } from './journey'
 import { strip_open } from './top_strip'
 import { draw, pen_take } from './whiteboard_board'
@@ -204,3 +207,36 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
     await phone.close()
   }
 })
+
+// Long individual notes can cost more to paint than hundreds of short
+// labels. Observe each upload and the worst frame while nobody is drawing.
+if (process.env.BOARD_LATENCY === '1') {
+  test('the Mac prepares an illustrated archive at rest', async ({ host, page }) => {
+    const archive = host.boards.find((one) => one.name === 'archive')!
+    const uploaded = new Map<string, string>()
+    const started = Date.now()
+    const done = new Promise<void>((resolve) => {
+      page.on('response', (response) => {
+        if (!response.ok() || response.request().method() !== 'PUT') return
+        const url = new URL(response.url())
+        if (url.pathname !== '/api/page-shots') return
+        const id = url.searchParams.get('page')
+        if (id && url.searchParams.get('session') === archive.id) uploaded.set(id, url.href)
+        if (uploaded.size === archive.pages) resolve()
+      })
+    })
+    await page.addInitScript(landing_probe)
+    await page.goto(host.local + '/s/' + archive.id)
+    await expect(page.locator('.surface .board-video__play')).toBeVisible()
+    await page.evaluate(frame_gap_probe)
+    await profiled(page, 'archive-keeper', () => done)
+    const gap_ms = await page.evaluate(() => window.boardLatency.frame_gap_ms!)
+    const kept_by_mac_ms = Date.now() - started
+    const { thumbnail_pixels } = await import('./fixtures/latency_pixels')
+    const pixels = await thumbnail_pixels(page, uploaded.get('page:page')!)
+    console.log('stage', JSON.stringify({ board: 'archive', kept_by_mac_ms, gap_ms, ...pixels }))
+    expect(pixels.ink).toBeGreaterThan(0)
+    expect(pixels.different).toBe(0)
+    expect(gap_ms).toBeLessThanOrEqual(limits.freeze_ms)
+  })
+}

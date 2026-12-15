@@ -5,6 +5,7 @@ Start in a worktree with dependencies installed. Pick one symptom or run the set
 ```sh
 bun run latency away
 bun run latency setup --profile --project=webkit
+bun run latency keeper --profile --project=webkit
 bun run latency pages --project=webkit
 bun run latency switch --profile --project=chromium
 bun run latency stage --profile --project=webkit
@@ -21,6 +22,7 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | Symptom | Run | Read first |
 | --- | --- | --- |
 | A phone waits away from home | `away` | `live_bytes`, `sync_ms`, `to_message_ms`, `to_paint_ms` |
+| The Mac stalls while idle | `keeper` | `gap_ms`, `kept_by_mac_ms`, `archive-keeper.gaps.json` |
 | Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
 | The list shows empty cards | `pages` | `kept_by_mac_ms`, `list_ms`, `first_ms`, `all_ms` |
 | Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
@@ -66,7 +68,8 @@ across six visits in a separate Playwright request trace. The gate includes othe
 
 The stage's first visit also waits for its image upload. A return can reuse a current image.
 
-Use `--profile` on away, setup, switch, local, stage or pages to locate the cost. Chromium writes
+Use `--profile` on away, setup, keeper, switch, local, stage or pages to locate the cost.
+Chromium writes
 `.cpuprofile` files for the DevTools Performance panel. WebKit writes `.gaps.json` with the
 slow calls inside each gap. Calls can nest, so their times overlap. Profiled builds are
 unminified and instrumented. Compare speeds with the regular build on the same machine.
@@ -482,3 +485,39 @@ and at each yield, before asking the browser to load the image and before the
 final canvas draw. On the local production build the paired fixture's largest
 opening gaps were 87 ms in Chromium and 168 ms in WebKit. Future ordinary
 runs print the phase times and both gaps, without storing the pairing URL.
+
+## Long notes on a page with few shapes
+
+A hosted Mac measured a 4221 ms gap after the phone's stroke on the illustrated
+archive. In a separate diagnostic both visits, with and without idle page
+preparation, finished before the first long page could be rasterized. Those visits
+cannot identify what caused that particular gap.
+
+`bun run latency keeper` leaves the desktop open until all ten uploads finish.
+Nine pages each hold 120 long paragraphs. Only the front page has short labels,
+two pictures and a video. The test measures every frame after the illustrated page
+appears. It then compares a stored transparent thumbnail with the same editor's
+native rendering. The usual 900 ms pause limit applies even though this visit has
+no input. This case runs only on demand. On WebKit, use `--profile` to see which
+canvas operation occupied a slow frame. Nested calls overlap.
+
+In the first production build (0eb586d9), idle preparation took 5060 ms in Chromium
+and 29780 ms in WebKit. Their longest gaps were 36 and 3682 ms. A separate WebKit
+profile found nine long reads. One spent 3513 ms inside `getImageData`. The shape
+count alone missed these pages. WebKit now counts long text too. A new edit stops
+ongoing renders, conversions and loads even before a store listener gets a frame.
+
+In the first check with layers for long notes, the longest gaps were 33 and 404 ms.
+A pixel check on the next visit found zero differences in either 480 × 295 image.
+The gaps were 33 and 428 ms. With cancellation during loading, the final check
+took 5083 and 29541 ms with gaps of 30 and 355 ms and no differing pixels.
+Preparing the WebKit archive still took about 30 s.
+
+## Intermittent waits in a prepared list
+
+Of five fresh Chromium lists at 0eb586d9, four showed all eight pictures in 80–87 ms.
+One showed the first at 44 ms but took 1119 ms for the last. All reads started by 51 ms.
+One wait for response headers took 1041 ms. The last body arrived by 1105 ms and
+the longest frame gap was 27 ms. The header and body maxima can be different reads.
+WebKit took 77–95 ms for all eight in five visits. A separate 20-open diagnostic in
+one Chromium session did not reproduce the delay. Its cause is still open.

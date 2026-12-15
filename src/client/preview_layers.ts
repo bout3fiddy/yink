@@ -2,42 +2,50 @@
 // notes this blocked the next tap for over a second. Draw flat pages in bounded layers
 // in the same order, sharing one canvas. A frame, hierarchy or other custom rendering
 // may depend on siblings or draw a separate background. Leave those to the SDK.
-import { FileHelpers, PngHelpers, tlenv, type Box, type Editor, type TLShapeId } from 'tldraw'
+import { PngHelpers, tlenv, type Box, type Editor, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
+import { time_real, type Time } from '../shared/time'
 import { preview_turn } from './after_paint'
 import { image_edge_pixels_max } from '../shared/constants'
 
-// A few hundred shapes already finish in a fraction of a second. Only layer
-// pages dense enough that paying for several font loads buys back a long stall.
-const layer_threshold = 800
-const layers_max = 4
+// The first read of 120 long notes can cost more than a thousand short
+// labels. Count text beyond a short label, including text on boxes and arrows.
+const dense_shapes = 800
+const long_text = 48_000
+const layers_max = 12
 const plain = new Set(['geo', 'text', 'arrow', 'line', 'draw', 'image'])
 
-export function flat_page(editor: Editor, ids: TLShapeId[]): boolean {
-  if (ids.length < layer_threshold) return false
+export function preview_layers(editor: Editor, ids: TLShapeId[]): number {
+  if (ids.length < 2) return 0
   const parent = editor.getShape(ids[0]!)?.parentId
-  if (!parent?.startsWith('page:')) return false
+  if (!parent?.startsWith('page:')) return 0
   const ordered = editor.getSortedChildIdsForParent(parent)
-  if (ordered.length !== ids.length) return false
+  if (ordered.length !== ids.length) return 0
   const wanted = new Set(ids)
+  let letters = 0
   for (const id of ordered) {
     const shape = editor.getShape(id)
     if (!wanted.has(id) || !shape || !plain.has(shape.type) || editor.isShapeHidden(shape)) {
-      return false
+      return 0
     }
-    if (editor.getSortedChildIdsForParent(id).length) return false
+    if (editor.getSortedChildIdsForParent(id).length) return 0
+    if (letters < long_text) {
+      const length = editor.getShapeUtil(shape).getText(shape)?.length ?? 0
+      letters += Math.max(0, length - 512)
+    }
   }
-  return true
+  if (letters >= long_text) return layers_max
+  return ids.length >= dense_shapes ? 4 : 0
 }
 
 // Read the SDK's finished SVG once, while it is still mounted. Keep its exact
 // stacking order, viewport, shared styles and font definitions in every layer.
 // Only the first layer paints the background.
-function layers_of(svg: SVGSVGElement) {
+function layers_of(svg: SVGSVGElement, limit: number) {
   const all = Array.from(svg.children)
   const shared = all.filter((el) => el.localName === 'defs' || el.localName === 'style')
   const shapes = all.filter((el) => !shared.includes(el))
-  const count = Math.ceil(shapes.length / layers_max)
+  const count = Math.ceil(shapes.length / limit)
   const serializer = new XMLSerializer()
   const layers: string[] = []
   for (let first = 0; first < shapes.length; first += count) {
@@ -63,13 +71,12 @@ type Options = {
 }
 
 export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Options) {
-  if (!tlenv.isSafari || options.bounds || !flat_page(editor, ids)) {
-    return editor.toImage(ids, options)
-  }
+  const limit = tlenv.isSafari && !options.bounds ? preview_layers(editor, ids) : 0
+  if (!limit) return editor.toImage(ids, options)
   const image = await editor.getSvgElement(ids, options)
   options.signal?.throwIfAborted()
   if (!image) throw new Error('Empty image')
-  const layers = layers_of(image.svg)
+  const layers = layers_of(image.svg, limit)
   if (!layers.length) throw new Error('Empty drawing')
   // The uploader and list both discard a result on any intervening document
   // change, even an edit followed by Undo.
@@ -83,9 +90,7 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
   const context = canvas.getContext('2d')!
   context.imageSmoothingQuality = 'high'
   try {
-    const images = await Promise.all(layers.map(load_svg))
-    // As in the SDK, let WebKit load the embedded fonts. All layers share one wait.
-    await new Promise((done) => setTimeout(done, 250))
+    const images = await preview_images(layers, options.signal)
     for (const part of images) {
       options.signal?.throwIfAborted()
       context.drawImage(part, 0, 0, canvas.width, canvas.height)
@@ -104,15 +109,67 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
   }
 }
 
-async function load_svg(svg: string) {
-  const image = new Image()
-  image.crossOrigin = 'anonymous'
-  const source = new Blob([svg], { type: 'image/svg+xml' })
-  const data = await FileHelpers.blobToDataUrl(source)
-  await new Promise<void>((done, fail) => {
-    image.onload = () => done()
-    image.onerror = fail
-    image.src = data
+function layer_make() {
+  return { reader: new FileReader(), image: new Image() }
+}
+
+// One lifetime for all the layers, including their conversion, image loads
+// and WebKit's shared font wait. A single failure frees the other images too.
+const layer_wait_ms_max = 20_000
+const fonts_ms = 250
+
+export function preview_images(
+  layers: string[],
+  signal?: AbortSignal,
+  make = layer_make,
+  time: Time = time_real,
+): Promise<HTMLImageElement[]> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted()
+    assert(layers.length > 0 && layers.length <= layers_max, 'a bounded preview')
+    const parts = layers.map(() => make())
+    let remaining = parts.length
+    let ended = false
+    const stop = () => finish(false)
+    let timer = time.timeout_set(stop, layer_wait_ms_max)
+    signal?.addEventListener('abort', stop)
+    function finish(loaded: boolean) {
+      if (ended) return
+      ended = true
+      time.timeout_clear(timer)
+      signal?.removeEventListener('abort', stop)
+      for (const { reader, image } of parts) {
+        reader.onload = reader.onerror = reader.onabort = null
+        image.onload = image.onerror = null
+        if (!loaded) {
+          reader.abort()
+          image.removeAttribute('src')
+        }
+      }
+      if (loaded) resolve(parts.map(({ image }) => image))
+      else reject(signal?.reason ?? new Error('Could not load preview'))
+    }
+    try {
+      for (const [index, { reader, image }] of parts.entries()) {
+        if (ended) return
+        reader.onerror = reader.onabort = image.onerror = stop
+        reader.onload = () => {
+          if (ended) return
+          if (typeof reader.result !== 'string') return stop()
+          image.src = reader.result
+        }
+        image.crossOrigin = 'anonymous'
+        image.onload = () => {
+          if (ended) return
+          image.onload = null
+          if (--remaining > 0) return
+          time.timeout_clear(timer)
+          timer = time.timeout_set(() => finish(true), fonts_ms)
+        }
+        reader.readAsDataURL(new Blob([layers[index]!], { type: 'image/svg+xml' }))
+      }
+    } catch {
+      stop()
+    }
   })
-  return image
 }

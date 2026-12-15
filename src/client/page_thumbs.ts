@@ -38,6 +38,7 @@ export class PageThumbs {
   private readonly dirty = new Set<string>()
   private everything = true
   private revision = 0
+  private readonly rendering = new Set<AbortController>()
   private running = false
   private list = new AbortController()
   private keeper: AbortController | null = null
@@ -57,7 +58,12 @@ export class PageThumbs {
     private readonly now_ms = () => performance.now(),
     private readonly shared: PageShotsIO | null = null,
   ) {
-    const edits_stop = preview_changes(editor.store, () => this.revision++)
+    const edits_stop = preview_changes(editor.store, () => {
+      this.revision++
+      // Any change already invalidates the pixels, even an edit followed
+      // by Undo. Release the export lane at its next yield.
+      for (const drawing of this.rendering) drawing.abort()
+    })
     const stop = editor.store.listen(({ changes }) => this.heard(changes), {
       scope: 'document',
     })
@@ -223,7 +229,18 @@ export class PageThumbs {
   private async render(id: string, hash: string | null, signal: AbortSignal) {
     const page = id as TLPageId
     const before = this.revision
-    const blob = await this.draw(page, signal).catch(() => null)
+    if (signal.aborted) return null
+    const drawing = new AbortController()
+    const stop = () => drawing.abort()
+    this.rendering.add(drawing)
+    signal.addEventListener('abort', stop)
+    let blob: Blob | null
+    try {
+      blob = await this.draw(page, drawing.signal).catch(() => null)
+    } finally {
+      signal.removeEventListener('abort', stop)
+      this.rendering.delete(drawing)
+    }
     if (this.disposed || !this.editor.getPage(page)) return null
     // An edit and Undo can restore the hash after we captured intermediate pixels.
     if (before !== this.revision || (signal.aborted && !blob)) {

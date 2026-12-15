@@ -442,3 +442,30 @@ test('one store frame cannot publish an added then removed shape', async () => {
     }
   }
 })
+
+for (const mode of ['list', 'keeper']) {
+  for (const kind of ['shape', 'asset', 'binding', 'document']) {
+    test(mode + ' stops rendering at the first ' + kind + ' edit', async () => {
+      const { thumbs, hold, release, edit, signals, uploads, current } = pictures()
+      hold(true)
+      const stop = mode === 'list' ? thumbs.open([page]) : thumbs.board_keep(async () => {})
+      try {
+        await turns()
+        const drawing = signals[0]!
+        expect(drawing.aborted).toBe(false)
+        current.set(page, hash_b)
+        edit(kind)
+        expect(drawing.aborted).toBe(true)
+        hold(false)
+        release()
+        await turns()
+        expect(uploads).toEqual([page + hash_b])
+        expect(signals).toHaveLength(2)
+      } finally {
+        stop()
+        release()
+        thumbs.dispose()
+      }
+    })
+  }
+}

@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test'
 import type { Editor, TLShapeId } from 'tldraw'
-import { flat_page } from './preview_layers'
+import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
+import { export_lane } from './export_lane'
+import { preview_images, preview_layers } from './preview_layers'
 
 const ids = Array.from({ length: 1057 }, (_, index) => ('shape:' + index) as TLShapeId)
 function drawing(type = 'text', hidden = false, children = false) {
   return {
     getShape: () => ({ type, parentId: 'page:a' }),
+    getShapeUtil: () => ({ getText: () => '' }),
     isShapeHidden: () => hidden,
     getSortedChildIdsForParent: (id: string) =>
       id === 'page:a' ? ids : children ? ['shape:nested'] : [],
@@ -13,15 +16,115 @@ function drawing(type = 'text', hidden = false, children = false) {
 }
 
 test('one complete flat page may use layers in any record insertion order', () => {
-  expect(flat_page(drawing(), ids.slice().reverse())).toBe(true)
+  expect(preview_layers(drawing(), ids.slice().reverse())).toBe(4)
 })
 
 test('custom rendering, hierarchy, incomplete sets and hidden shapes keep native export', () => {
   for (const type of ['frame', 'group', 'video', 'future']) {
-    expect(flat_page(drawing(type), ids)).toBe(false)
+    expect(preview_layers(drawing(type), ids)).toBe(0)
   }
-  expect(flat_page(drawing('text', true), ids)).toBe(false)
-  expect(flat_page(drawing('text', false, true), ids)).toBe(false)
-  expect(flat_page(drawing(), ids.slice(1))).toBe(false)
-  expect(flat_page(drawing(), ids.slice(1, 3))).toBe(false)
+  expect(preview_layers(drawing('text', true), ids)).toBe(0)
+  expect(preview_layers(drawing('text', false, true), ids)).toBe(0)
+  expect(preview_layers(drawing(), ids.slice(1))).toBe(0)
+  expect(preview_layers(drawing(), ids.slice(1, 3))).toBe(0)
+})
+
+for (const type of ['text', 'geo', 'arrow']) {
+  test(type + ' can carry a page of long notes on few shapes', () => {
+    const notes = ids.slice(0, 120)
+    const editor = drawing(type)
+    editor.getSortedChildIdsForParent = (id) => id === 'page:a' ? notes : []
+    let characters = 80
+    editor.getShapeUtil = (() => ({
+      getText: () => 'x'.repeat(characters),
+    })) as unknown as Editor['getShapeUtil']
+    expect(preview_layers(editor, notes)).toBe(0)
+    characters = 1750
+    expect(preview_layers(editor, notes)).toBeGreaterThan(4)
+    expect(preview_layers(editor, notes.slice(1))).toBe(0)
+  })
+}
+
+function fake_layer() {
+  const reader = {
+    result: 'data:image/svg+xml;base64,YQ==',
+    onload: null as null | (() => void),
+    onerror: null as null | (() => void),
+    onabort: null as null | (() => void),
+    aborted: false,
+    readAsDataURL() {},
+    abort() { this.aborted = true },
+  }
+  const sources: string[] = []
+  const image = {
+    onload: null as null | (() => void),
+    onerror: null as null | (() => void),
+    set src(value: string) { sources.push(value) },
+    removed: false,
+    removeAttribute(key: string) { this.removed = key === 'src' },
+  }
+  return { reader, image, sources }
+}
+
+function loading() {
+  const layers = [fake_layer(), fake_layer()]
+  let index = 0
+  const make = () => layers[index++] as unknown as { image: HTMLImageElement; reader: FileReader }
+  const time = new VirtualTime()
+  const controller = new AbortController()
+  const run = () => preview_images(['a', 'b'], controller.signal, make, time)
+  return { layers, time, controller, run }
+}
+
+for (const stage of ['conversion', 'image', 'fonts', 'failure', 'stalled']) {
+  test('an interrupted layer releases every sibling and the lane during ' + stage, async () => {
+    const { layers, time, controller, run } = loading()
+    const editor = {}
+    let result = 'pending'
+    const first = export_lane(run, editor).then(() => result = 'drawn', () => result = 'stopped')
+    let next = false
+    const second = export_lane(async () => { next = true }, editor)
+    const late = layers[0]!.reader.onload!
+    if (stage !== 'conversion') {
+      for (const layer of layers) layer.reader.onload!()
+      await microtasks_drain()
+    }
+    if (stage === 'fonts') {
+      for (const layer of layers) layer.image.onload!()
+      await microtasks_drain()
+    }
+    expect(next).toBe(false)
+    if (stage === 'failure') layers[0]!.image.onerror!()
+    else if (stage === 'stalled') time.run_next(time.now_ms() + 60_000)
+    else controller.abort()
+    late()
+    await microtasks_drain()
+    expect(result).toBe('stopped')
+    expect(next).toBe(true)
+    await Promise.all([first, second])
+    for (const { reader, image, sources } of layers) {
+      expect(reader.onload).toBeNull()
+      expect(image.onload).toBeNull()
+      expect(image.onerror).toBeNull()
+      expect(image.removed).toBe(true)
+      if (stage === 'conversion') {
+        expect(reader.aborted).toBe(true)
+        expect(sources).toEqual([])
+      }
+    }
+    expect(time.run_next(time.now_ms() + 60_000)).toBe(false)
+  })
+}
+
+test('layers share a single font wait and keep the original paint order', async () => {
+  const { layers, run, time } = loading()
+  const result = run()
+  for (const layer of layers) layer.reader.onload!()
+  await microtasks_drain()
+  for (const layer of [...layers].reverse()) layer.image.onload!()
+  await microtasks_drain()
+  expect(time.run_next(time.now_ms() + 249)).toBe(false)
+  expect(time.run_next(time.now_ms() + 1)).toBe(true)
+  expect(await result).toEqual(layers.map(({ image }) => image as unknown as HTMLImageElement))
+  expect(time.run_next(time.now_ms() + 60_000)).toBe(false)
 })
