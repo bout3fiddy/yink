@@ -487,6 +487,15 @@ abort in 5 ms. Home and the docked list now share one check. The existing
 `projects_nested` journey holds the first body open and checks both cancellation
 and replacement without a delay. Keep the 250 ms lifetime guard on every route.
 
+On the same trip into Packs, a busy WebKit page could keep a read through
+the next render. With the update route held for 920 ms and a 330 ms synthetic
+render, the outgoing check signalled abort after 335 ms. With a signal per
+visit it aborted in 2 ms, before the next screen created its first element.
+The experiment also caught a held to-do read. Both release at the turn now.
+Use `use_visit` for reads on a screen, `use_visible_visit` when hiding a
+control must also end its reads. The guard checks every journey. The project
+journey checks the event order directly without introducing a busy render.
+
 The board measures the mix of shapes before preparing text. Preparing every eligible
 short label took 369–393 ms to switch to Ledger in Chromium and 317 ms in WebKit.
 The batch remains for pages where at least 200 short visible labels make up at least

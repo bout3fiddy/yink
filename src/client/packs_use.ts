@@ -1,7 +1,8 @@
 // The packs as a page shows them, kept up with the computer: read at once from what it keeps,
 // then again once it has read the list, and after each thing asked of it.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { use_visit } from './visit'
 import type { PackShown } from '../shared/pack'
 import * as data from './packs_data'
 
@@ -42,21 +43,17 @@ export function use_packs(session: string | null): PacksAsked {
     return typeof answer !== 'string'
   }
 
-  useEffect(() => {
-    let stopped = false
-    void data.packs_read(session).then(async (kept) => {
-      if (!stopped) taken(null, kept)
+  use_visit((gone) => {
+    void data.packs_read(session, gone).then(async (kept) => {
+      if (gone.aborted) return
+      taken(null, kept)
 
       const checked = await data.packs_check(session)
-
-      if (stopped) return
+      if (gone.aborted) return
 
       taken(null, checked)
       seen_set((was) => ({ ...was, checking: false }))
     })
-    return () => {
-      stopped = true
-    }
   }, [session])
 
   const worked = async (name: string, work: () => Promise<void>) => {

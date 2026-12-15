@@ -5,7 +5,8 @@
 
 import { assert } from '../shared/assert'
 import type { PackShown } from '../shared/pack'
-import { page_write } from './page_generation'
+import { page_write, reply_unused } from './page_generation'
+import { signal_within } from './signal_within'
 
 export type Packs = { readonly packs: readonly PackShown[]; readonly checked_ms: number | null }
 
@@ -17,11 +18,15 @@ const unanswered = 'The computer did not answer.'
 type Answer = Promise<Packs | string>
 
 // `session` is the board whose packs are asked after, or null for the computer's alone.
-async function ask(pathname: string, session: string | null, body: object | null): Answer {
+async function ask(
+  pathname: string, session: string | null, body: object | null, gone?: AbortSignal,
+): Answer {
   assert(pathname.startsWith('/api/packs'), 'packs are asked of this computer')
   const board = session === null ? '' : `?session=${encodeURIComponent(session)}`
   const address = `${pathname}${board}`
-  const signal = AbortSignal.timeout(request_timeout_ms)
+  const signal = gone
+    ? signal_within(request_timeout_ms, gone)
+    : AbortSignal.timeout(request_timeout_ms)
 
   try {
     const response = await (body === null
@@ -32,6 +37,10 @@ async function ask(pathname: string, session: string | null, body: object | null
           body: JSON.stringify(body),
           signal,
         }))
+    if (signal.aborted) {
+      reply_unused(response)
+      return unanswered
+    }
     const said = (await response.json().catch(() => null)) as Partial<Packs> | null
 
     if (response.ok && Array.isArray(said?.packs)) return said as Packs
@@ -43,7 +52,8 @@ async function ask(pathname: string, session: string | null, body: object | null
   }
 }
 
-export const packs_read = (session: string | null) => ask('/api/packs', session, null)
+export const packs_read = (session: string | null, gone: AbortSignal) =>
+  ask('/api/packs', session, null, gone)
 export const packs_check = (session: string | null) => ask('/api/packs/check', session, {})
 export const pack_get = (session: string | null, name: string) =>
   ask('/api/packs/get', session, { name })

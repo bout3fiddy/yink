@@ -7,6 +7,16 @@ export async function hold_update(page: Page) {
     const original = window.fetch
     let cancelled = false
     let reads = 0
+    const board = location.pathname
+    const create = document.createElement
+    let before_render: boolean | null = null
+    document.createElement = function (name: string, options?: ElementCreationOptions) {
+      if (location.pathname !== board) {
+        before_render = cancelled
+        document.createElement = create
+      }
+      return create.call(document, name, options)
+    }
     window.fetch = async (input, init) => {
       if (String(input) !== '/api/update') return original.call(window, input, init)
       reads++
@@ -15,6 +25,6 @@ export async function hold_update(page: Page) {
         cancel() { cancelled = true },
       }))
     }
-    return () => ({ cancelled, reads })
+    return () => ({ cancelled, reads, before_render })
   })
 }

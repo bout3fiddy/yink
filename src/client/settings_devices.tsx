@@ -3,6 +3,7 @@
 // link opens nothing. Pairing shows a code to scan, good for a few minutes, and its link to copy.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { use_visit } from './visit'
 import { ConfirmDelete } from './confirm_delete'
 import { ago_words } from './home_latest'
 import { icon_check_small, icon_computer, icon_copy, icon_phone, icon_tablet } from './icons'
@@ -30,17 +31,17 @@ const devices_poll_ms = 5000
 function use_devices(): [readonly Device[] | null, () => void] {
   const [devices, devices_set] = useState<readonly Device[] | null>(null)
   const [asked, asked_set] = useState(0)
-  useEffect(() => {
+  use_visit((gone) => {
     let phase: 'idle' | 'reading' | 'closed' = 'idle'
     const closed = () => phase === 'closed'
     const read = async () => {
       if (phase !== 'idle') return
       phase = 'reading'
-      let listed = await devices_read()
+      let listed = await devices_read(gone)
       if (closed()) return
       if (listed !== null && (await device_name_own(listed))) {
         if (closed()) return
-        listed = await devices_read()
+        listed = await devices_read(gone)
       }
       if (closed()) return
       phase = 'idle'

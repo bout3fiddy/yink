@@ -88,7 +88,6 @@ import { TopStrip, use_strip } from './top_strip_view'
 import { Button } from './button'
 
 type ShellProps = {
-  visit: string
   role: Role
   sessions: SessionsState
   active: string | null
@@ -164,7 +163,7 @@ export function SessionShell(props: ShellProps) {
   const waiting = use_waiting(sessions, active)
   const places = role === 'draw' && !(empty && sessions.projects.length === 0)
   const dot = role === 'draw' && (screen === 'home' || (places && shown))
-  const waits = use_update_waiting(dot ? props.visit : null)
+  const waits = use_update_waiting(dot)
   const onOpen = () => open_set(true)
   const opener = narrow ? { toggle, rail: rail_id, open, waiting, onOpen } : null
   const rail = presence.mounted && (

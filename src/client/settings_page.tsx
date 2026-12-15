@@ -3,6 +3,7 @@
 // what a thing is set to and opens the few choices for it. The only field is the prompt's.
 
 import { useCallback, useEffect, useState } from 'react'
+import { use_visit } from './visit'
 import { icon_check_small, icon_copy, icon_update } from './icons'
 import {
   asks_words,
@@ -131,14 +132,10 @@ function NameSection({ profile }: { profile: ReturnType<typeof use_profile_name>
 function use_settings(): [Settings | null, () => void] {
   const [settings, settings_set] = useState<Settings | null>(null)
   const [asked, asked_set] = useState(0)
-  useEffect(() => {
-    let stopped = false
-    void settings_read().then((read) => {
-      if (!stopped && read !== null) settings_set(read)
+  use_visit((gone) => {
+    void settings_read(gone).then((read) => {
+      if (!gone.aborted && read !== null) settings_set(read)
     })
-    return () => {
-      stopped = true
-    }
   }, [asked])
   return [settings, useCallback(() => asked_set((count) => count + 1), [])]
 }

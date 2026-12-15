@@ -19,6 +19,7 @@ import { DrawPage } from './draw_page'
 import { feature_of_place } from '../shared/features'
 import { use_features } from './features_data'
 import { held_turn } from './held_fetch'
+import { Visit } from './visit'
 import { follow_board_chosen, follow_place_chosen, use_follow_sync } from './follow_bindings'
 import { HomePage } from './home_page'
 import { place_named, place_path, place_project, type Place, type Screen } from './home_place'
@@ -74,9 +75,8 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const filed = session === null ? null : project_of(sessions.projects, session.id)
   use_app_title(screen, session, filed, opened)
 
-  return (
+  const shell = (
     <SessionShell
-      visit={board ?? place}
       role={role}
       sessions={sessions}
       active={active}
@@ -106,6 +106,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
       <LineNotice />
     </SessionShell>
   )
+  return <Visit.Provider value={address.visit}>{shell}</Visit.Provider>
 }
 
 // The tab's title, said plainly: the place, the project a board is in, then the app.
@@ -153,12 +154,17 @@ function use_address(role: Role, initial: string | null) {
   const [place, place_set] = useState(() => place_named(window.location.search))
   // Back and Follow may name the same place again. Its open card still owns
   // its first answer. Remember the address even before React renders the turn.
-  const here = useRef({ board: initial, place })
+  const [visit, visit_set] = useState(() => new AbortController())
+  const here = useRef({ board: initial, place, visit })
   const board_set = useCallback((next: string | null) => {
     const prior = here.current
     const place = next === null ? place_named(window.location.search) : prior.place
-    if (next !== prior.board || place !== prior.place) held_turn(next)
-    here.current = { board: next, place }
+    if (next === prior.board && place === prior.place) return
+    const visit = new AbortController()
+    here.current = { board: next, place, visit }
+    prior.visit.abort()
+    held_turn(next)
+    visit_set(visit)
     set(next)
   }, [])
 
@@ -205,7 +211,10 @@ function use_address(role: Role, initial: string | null) {
   const leave = useCallback(() => follow_go('home'), [follow_go])
 
   const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
-  return { board, board_set, place, choose, go, open, follow_board, follow_go, settings_entry }
+  return {
+    board, board_set, place, choose, go, open, follow_board, follow_go, settings_entry,
+    visit: visit.signal,
+  }
 }
 
 function guest_code_from_url(): string | null {

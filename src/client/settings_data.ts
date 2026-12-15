@@ -6,6 +6,7 @@
 import qrcode from 'qrcode-generator'
 import { assert } from '../shared/assert'
 import { page_write, reply_unused } from './page_generation'
+import { signal_within } from './signal_within'
 
 export type Asks = 'ask' | 'auto' | 'never-ask'
 export type Hear = 'here' | 'openai' | 'groq'
@@ -46,11 +47,16 @@ export const board_prompt_length_max = 8000
 const request_timeout_ms = 15_000
 const device_name_unknown = 'Device'
 
-async function read(path: string): Promise<unknown> {
+async function read(path: string, gone: AbortSignal): Promise<unknown> {
   try {
-    const signal = AbortSignal.timeout(request_timeout_ms)
+    const signal = signal_within(request_timeout_ms, gone)
     const response = await fetch(path, { cache: 'no-store', signal })
-    return response.ok ? ((await response.json()) as unknown) : null
+    if (!response.ok || signal.aborted) {
+      reply_unused(response)
+      return null
+    }
+    const result: unknown = await response.json()
+    return signal.aborted ? null : result
   } catch {
     return null
   }
@@ -78,8 +84,8 @@ export async function write(path: string, body: object): Promise<string | null> 
   }
 }
 
-export async function settings_read(): Promise<Settings | null> {
-  const value = (await read('/api/settings')) as Partial<Settings> | null
+export async function settings_read(gone: AbortSignal): Promise<Settings | null> {
+  const value = (await read('/api/settings', gone)) as Partial<Settings> | null
 
   if (value === null || typeof value.prompt !== 'string' || !Array.isArray(value.agents)) {
     return null
@@ -88,14 +94,16 @@ export async function settings_read(): Promise<Settings | null> {
   return typeof value.version === 'string' && value.voice ? (value as Settings) : null
 }
 
-export async function devices_read(): Promise<readonly Device[] | null> {
-  const value = (await read('/api/devices')) as { devices?: unknown } | null
+export async function devices_read(gone: AbortSignal): Promise<readonly Device[] | null> {
+  const value = (await read('/api/devices', gone)) as { devices?: unknown } | null
   return Array.isArray(value?.devices) ? (value.devices as Device[]) : null
 }
 
-export async function board_prompt_read(session: string): Promise<string | null> {
+export async function board_prompt_read(
+  session: string, gone: AbortSignal,
+): Promise<string | null> {
   const address = `/api/board/prompt?session=${encodeURIComponent(session)}`
-  const value = (await read(address)) as { text?: unknown } | null
+  const value = (await read(address, gone)) as { text?: unknown } | null
   return typeof value?.text === 'string' ? value.text : null
 }
 

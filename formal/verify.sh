@@ -187,6 +187,11 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check Visit Visit pass
+mutate Visit WaitForPaint Synchronous
+mutate Visit DoubleClose Once
+mutate Visit StartLate NoLate
+
 check PlaceTurn PlaceTurn pass
 mutate PlaceTurn DeliverEarly Local
 mutate PlaceTurn LoseNewer Latest

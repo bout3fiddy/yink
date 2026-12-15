@@ -2,7 +2,8 @@
 // long-poll loop while mounted and `todos` is switched on, so Home and Project pages stay in
 // sync across iPad, phone, and Mac. Never polls when the `todos` flag is off.
 
-import { useEffect, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
+import { use_visit } from './visit'
 import { path_todos, todos_state_valid, type TodoItem, type TodoState } from '../shared/todos'
 import { page_write } from './page_generation'
 import { held_fetch } from './held_fetch'
@@ -112,7 +113,7 @@ function subscribe(listener: () => void): () => void {
 
 export function use_todos(enabled: boolean): TodosSnapshot & { readonly retry: () => void } {
   const current = useSyncExternalStore(subscribe, () => snapshot)
-  useEffect(() => {
+  use_visit(() => {
     if (!enabled) return
     active_subscribers += 1
     if (active_subscribers === 1) {

@@ -3,7 +3,8 @@
 // hidden page does not ask. Which answers are unread stays this device's own knowledge, read
 // from the marks its chats keep.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { use_visit } from './visit'
 import { assert } from '../shared/assert'
 import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
 import { ask_days_valid, asks_valid, type Ask, type AskDays } from '../shared/board_asks'
@@ -30,7 +31,7 @@ const day_ms = 24 * hour_ms
 // Null until the first answer; after that, the last one that came whole.
 export function use_latest(): HomeNews | null {
   const [latest, latest_set] = useState<HomeNews | null>(null)
-  useEffect(() => list_poll({ read: latest_get, parse: latest_parse, show: latest_set }), [])
+  use_visit(() => list_poll({ read: latest_get, parse: latest_parse, show: latest_set }), [])
   return latest
 }
 

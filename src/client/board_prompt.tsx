@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { board_prompt_length_max, board_prompt_read, board_prompt_write } from './settings_data'
+import { use_visit } from './visit'
 import { Button } from './button'
 import { KeptField } from './settings_parts'
 import './settings_page.css'
@@ -20,14 +21,10 @@ export function BoardPrompt({ session, onClose }: Props) {
     element?.showModal()
     return () => element?.close()
   }, [])
-  useEffect(() => {
-    let stopped = false
-    void board_prompt_read(session.id).then((text) => {
-      if (!stopped) kept_set(text ?? '')
+  use_visit((gone) => {
+    void board_prompt_read(session.id, gone).then((text) => {
+      if (!gone.aborted) kept_set(text ?? '')
     })
-    return () => {
-      stopped = true
-    }
   }, [session.id])
   return (
     <dialog

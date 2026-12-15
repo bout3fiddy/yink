@@ -2,7 +2,8 @@
 // http_update.ts). While it updates the board stops and starts again on the new version; the
 // page asks until the board answers with that version, then loads it.
 
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useRef, useState } from 'react'
+import { use_visit, use_visible_visit } from './visit'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
@@ -82,15 +83,13 @@ export function use_update() {
   const [update, update_set] = useState<Update | null>(null)
   const [refusal, refusal_set] = useState<string | null>(null)
 
-  const screen = useRef<AbortController | null>(null)
-  useLayoutEffect(() => {
-    const here = new AbortController()
+  const screen = useRef<AbortSignal | null>(null)
+  use_visible_visit((here) => {
     screen.current = here
-    void update_read(true, here.signal).then((read) => {
-      if (!here.signal.aborted) update_set(read)
+    void update_read(true, here).then((read) => {
+      if (!here.aborted) update_set(read)
     })
     return () => {
-      here.abort()
       screen.current = null
     }
   }, [])
@@ -98,16 +97,15 @@ export function use_update() {
   const updating = update?.state === 'updating'
   const before = update?.version ?? null
 
-  useEffect(() => {
+  use_visit((run) => {
     if (!updating || before === null) return
 
-    const run = new AbortController()
     let phase: 'waiting' | 'checking' | 'reloading' = 'waiting'
     const timer = window.setInterval(() => {
       if (phase !== 'waiting') return
       phase = 'checking'
-      void update_read(false, run.signal).then((read) => {
-        if (run.signal.aborted) return
+      void update_read(false, run).then((read) => {
+        if (run.aborted) return
         if (read && read.version !== before) {
           phase = 'reloading'
           window.location.reload()
@@ -117,10 +115,7 @@ export function use_update() {
         if (read) update_set(read)
       })
     }, updating_ask_ms)
-    return () => {
-      run.abort()
-      window.clearInterval(timer)
-    }
+    return () => window.clearInterval(timer)
   }, [updating, before])
 
   const start = useCallback(async () => {
@@ -128,15 +123,15 @@ export function use_update() {
     if (!here) return
     refusal_set(null)
     const said = await update_start()
-    if (here.signal.aborted) return
+    if (here.aborted) return
 
     if (said !== null) {
       refusal_set(said)
       return
     }
 
-    const read = await update_read(false, here.signal)
-    if (here.signal.aborted) return
+    const read = await update_read(false, here)
+    if (here.aborted) return
     update_set((now) => read ?? (now === null ? now : { ...now, state: 'updating' }))
   }, [])
   return { update, refusal, start }
@@ -146,20 +141,18 @@ export function use_update() {
 // while either stays visible. A pending read belongs only to its current visit.
 export const UpdateWaiting = createContext(false)
 
-export function use_update_waiting(visit: string | null): boolean {
+export function use_update_waiting(shown: boolean): boolean {
   const [known, known_set] = useState<boolean | null>(null)
-  useLayoutEffect(() => {
-    if (visit === null) {
+  use_visible_visit((here) => {
+    if (!shown) {
       known_set(null)
       return
     }
     if (known !== null) return
 
-    const here = new AbortController()
-    void update_read(false, here.signal).then((read) => {
-      if (!here.signal.aborted && read !== null) known_set(update_waits(read))
+    void update_read(false, here).then((read) => {
+      if (!here.aborted && read !== null) known_set(update_waits(read))
     })
-    return () => here.abort()
-  }, [visit, known])
+  }, [shown, known])
   return known ?? false
 }

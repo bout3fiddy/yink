@@ -105,7 +105,9 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(list.getByRole('region', { name: 'Work' })).toHaveCount(0)
   await expect(list.getByRole('link', { name: 'Senior four' })).toBeVisible()
   await shot_checked(page, 'standing.png')
-  expect.soft(await update.evaluate((state) => state())).toEqual({ cancelled: true, reads: 2 })
+  expect(await update.evaluate((state) => state())).toEqual({
+    cancelled: true, reads: 2, before_render: true,
+  })
 
   // The plus's menu opens between the header and the rows, which stay in the list under it:
   // it once took the list's whole height and pushed every board out.
