@@ -12,6 +12,7 @@ fn main() -> io::Result<()> {
         for action in line?.split_whitespace() {
             let event = match action {
                 "Offer" => Offer,
+                "Answer" => Answer,
                 "Ice" => Ice,
                 "Open(1)" => Open(Board),
                 "Open(2)" => Open(Live),

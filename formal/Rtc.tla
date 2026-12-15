@@ -1,8 +1,8 @@
 ------------------------------- MODULE Rtc -------------------------------
-\* One fixture process. Offer includes completion of the answer. Other events
-\* queue while that call runs. A failed operation or full queue means Stop.
+\* One process. The answer can fail, time out or lose its owner while gathering.
+\* Failure, cancellation and queue overload all mean Stop. Only a live owner can publish.
 EXTENDS Naturals
-CONSTANTS EarlyData, Reopen, RepeatAnswer, EchoClose
+CONSTANTS EarlyData, Reopen, RepeatAnswer, EchoClose, LateAnswer
 VARIABLES phase, lanes, effect, fault
 vars == <<phase, lanes, effect, fault>>
 Init == /\ phase = "New" /\ lanes = <<"Waiting", "Waiting">>
@@ -10,10 +10,15 @@ Init == /\ phase = "New" /\ lanes = <<"Waiting", "Waiting">>
 Stop == /\ phase' = "Done" /\ effect' = "Stop"
         /\ UNCHANGED <<lanes, fault>>
 Offer == IF phase = "New" \/ RepeatAnswer
-         THEN /\ phase' = "Active" /\ effect' = "Answer"
+         THEN /\ phase' = "Gathering" /\ effect' = "Gather"
               /\ fault' = IF phase = "New" THEN "None" ELSE "Twice"
               /\ UNCHANGED lanes
          ELSE Stop
+Answer == IF phase = "Gathering" \/ LateAnswer
+          THEN /\ phase' = "Active" /\ effect' = "Answer"
+               /\ fault' = IF phase = "Gathering" THEN "None" ELSE "Stale"
+               /\ UNCHANGED lanes
+          ELSE Stop
 Ice == IF phase = "Active"
        THEN /\ effect' = "Ice" /\ UNCHANGED <<phase, lanes, fault>>
        ELSE Stop
@@ -36,12 +41,13 @@ Callback(i) == IF phase = "Active" /\ lanes[i] = "Closed"
                     /\ fault' = IF EchoClose THEN "Duplicate" ELSE "None"
                     /\ UNCHANGED <<phase, lanes>>
                ELSE Close(i)
-Next == Offer \/ Ice \/ Stop \/
+Next == Offer \/ Answer \/ Ice \/ Stop \/
         (\E i \in 1..2: Open(i) \/ Data(i) \/ Close(i) \/ Callback(i))
 Spec == Init /\ [][Next]_vars
 Admitted == fault # "Late"
 Unique == fault # "Reused"
 SingleClose == fault # "Duplicate"
 Once == fault # "Twice"
+Owned == fault # "Stale"
 Terminal == phase = "Done" => effect = "Stop"
 ===========================================================================

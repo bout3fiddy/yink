@@ -10,7 +10,7 @@ const actions = new Set<string>()
 assert.equal(paths.size, 1)
 for (const [from, path] of paths) {
   const edges = outgoing.get(from)!
-  assert.equal(new Set(edges.map((edge) => edge.action)).size, 11)
+  assert.equal(new Set(edges.map((edge) => edge.action)).size, 12)
   for (const { action, to } of edges) {
     actions.add(action)
     const next = [...path, action]
@@ -26,7 +26,7 @@ for (const [from, path] of paths) {
     }
   }
 }
-assert.equal(actions.size, 11)
+assert.equal(actions.size, 12)
 assert.equal(paths.size, states.size)
 execFileSync('rustc', [
   '--edition=2021', '--cfg', 'rtc_model', import.meta.dir + '/rtc.rs', '-o', 'check_rtc',
