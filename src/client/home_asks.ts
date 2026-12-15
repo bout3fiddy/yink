@@ -38,11 +38,42 @@ export function asks_listed(asks: readonly Ask[], list: readonly BoardSession[])
   return asks.filter((ask) => listed.has(ask.board))
 }
 
+// An agent works on one thing at a time. The person's messages to it while it works stay open
+// until its turn ends, when the newest answers them all (carried_message): they are one piece of
+// work, as the agent is one at work. Each agent's open asks are told as one, the one asking the
+// person something first, else its newest; asks no agent has yet stay apart.
+export function asks_at_work(asks: readonly Ask[]): Ask[] {
+  const open = (ask: Ask) => ask.state === 'working' || ask.state === 'attention'
+  const first = new Map<string, Ask>()
+
+  for (const ask of asks) {
+    if (!open(ask) || ask.who === null) continue
+
+    const key = `${ask.board} ${ask.who}`
+    const was = first.get(key)
+    const rank = (one: Ask) => (one.state === 'attention' ? 1 : 0)
+    const ahead =
+      was === undefined ||
+      rank(ask) > rank(was) ||
+      (rank(ask) === rank(was) && ask.at_ms > was.at_ms)
+
+    if (ahead) first.set(key, ask)
+  }
+
+  const kept = asks.filter(
+    (ask) => !open(ask) || ask.who === null || first.get(`${ask.board} ${ask.who}`) === ask,
+  )
+  assert(kept.length <= asks.length, 'asks are only folded')
+  assert(kept.every((ask) => asks.includes(ask)), 'no ask is made')
+  return kept
+}
+
 export type Now = { readonly working: readonly Ask[]; readonly check: readonly Ask[] }
 
 // What is going on now: the asks at work, and those that wait on the person, the ones that need
 // their attention first. Newest first in each.
-export function asks_now(asks: readonly Ask[]): Now {
+export function asks_now(asks_all: readonly Ask[]): Now {
+  const asks = asks_at_work(asks_all)
   const now = {
     working: asks.filter((ask) => ask.state === 'working'),
     check: [
@@ -136,7 +167,7 @@ export function project_rows(
 ): ProjectRow[] {
   const of = (boards: readonly BoardSession[]) => {
     const ids = new Set(boards.map((one) => one.id))
-    return asks.filter((ask) => ids.has(ask.board))
+    return asks_at_work(asks.filter((ask) => ids.has(ask.board)))
   }
   const rows: ProjectRow[] = projects_in(projects, null).map((project) => {
     const boards = boards_in(project, list, projects)

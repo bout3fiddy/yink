@@ -6,6 +6,7 @@ import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import {
   ask_item_read,
   ask_latest,
+  asks_at_work,
   asks_now,
   asks_squares,
   asks_who,
@@ -105,6 +106,44 @@ test('a row for each project at the top holds the boards within it; the rest are
     [null, [board_c]],
   ])
   expect(rows.map((row) => row.asks.length)).toEqual([1, 1])
+})
+
+// Home said 7 working on a project's row while its page said 2 agents working: Thistle and
+// Juniper had each been sent more messages while they worked, and each message was counted.
+test('an agent sent more messages while it works counts as one at work, as its page says', () => {
+  const by = (who: string | null, state: AskState, at_ms: number, board = board_a): Ask => ({
+    ...ask(board, state, at_ms),
+    who,
+  })
+  const thistle = [
+    by('Thistle', 'working', 10),
+    by('Thistle', 'working', 11),
+    by('Thistle', 'working', 12),
+    by('Thistle', 'working', 13),
+  ]
+  const juniper = [
+    by('Juniper', 'working', 20),
+    by('Juniper', 'attention', 21),
+    by('Juniper', 'working', 22),
+  ]
+  const elsewhere = by('Thistle', 'working', 30, board_b)
+  const waiting = [by(null, 'working', 40), by(null, 'working', 41)]
+  const done = [by('Thistle', 'done', 5), by('Thistle', 'check', 6)]
+  const asks = [...thistle, ...juniper, elsewhere, ...waiting, ...done]
+  const boards = [board_a, board_b]
+  const top: BoardProject = { id: 'a'.repeat(16), name: 'Top', created_at_ms: 0, boards }
+  const [row] = project_rows(asks, list, [top], [board_c])
+  const at_work = (some: readonly Ask[]) =>
+    some.filter((one) => one.state === 'working' || one.state === 'attention')
+  // Thistle on each board, Juniper asking something, and the two no agent has taken yet.
+  expect(at_work(row!.asks)).toEqual([thistle[3]!, juniper[1]!, elsewhere, ...waiting])
+  expect(row!.asks.filter((one) => !at_work([one]).length)).toEqual(done)
+  const now = asks_now(asks)
+  expect(now.working).toEqual([thistle[3]!, elsewhere, ...waiting])
+  expect(now.check).toEqual([juniper[1]!, done[1]!])
+  const { busy } = boards_asks(list, asks, 100)
+  expect(busy.map((one) => one.working.length)).toEqual([3, 1])
+  expect(asks_at_work(asks_at_work(asks))).toEqual(asks_at_work(asks))
 })
 
 test('a project’s boards come busiest first, and the quiet apart', () => {
