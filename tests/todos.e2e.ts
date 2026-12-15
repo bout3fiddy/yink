@@ -66,7 +66,8 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
       await ipad.goto(`${origin}/draw`)
 
-      await expect(ipad.getByRole('tablist')).toHaveCount(0)
+      // Another feature's tab may stand; none of the to-dos' does.
+      await expect(ipad.getByRole('tab', { name: /^To do/ })).toHaveCount(0)
       const status_off = await ipad.evaluate(async () => {
         const answer = await fetch('/api/todos')
         await answer.body?.cancel()
@@ -222,6 +223,6 @@ test('todos flag off shows nothing; flag on runs full Home, Project, detail, emp
       // Switch off again -> tabs vanish cleanly on next visibility event.
       expect(cli('feature-off', '--name', 'todos')).toMatchObject({ code: 'feature_off' })
       await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-      await expect(ipad.getByRole('tablist')).toHaveCount(0)
+      await expect(ipad.getByRole('tab', { name: /^To do/ })).toHaveCount(0)
   })
 })
