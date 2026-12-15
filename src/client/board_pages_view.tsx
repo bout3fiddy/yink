@@ -39,7 +39,6 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import {
-  kept_page,
   page_beside,
   page_day,
   page_key,
@@ -49,6 +48,7 @@ import {
   type PageListed,
 } from './board_pages'
 import { page_name_clean, page_name_length_max, pages_max } from '../shared/page_name'
+import { pen_page } from './first_page'
 import { board_loading } from './board_loading'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_pages, icon_plus_page, icon_rename_small } from './icons'
@@ -79,7 +79,7 @@ export function page_opening_install(
   storage: () => Store | null = () => window.localStorage,
 ): () => void {
   const listed = pages_listed(editor.getPages(), started_ms)
-  const front = board_loading(editor.store)?.front() ?? kept_page(storage, session)
+  const front = pen_page(editor.store, session, storage)
   const opening = page_opening(listed, front) as TLPageId
 
   if (opening !== editor.getCurrentPageId()) editor.setCurrentPage(opening)

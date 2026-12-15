@@ -2,7 +2,7 @@
 
 import { getAssetUrlsByImport } from '@tldraw/assets/imports.vite'
 import { useSync } from '@tldraw/sync'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   atom,
   useTLSchemaFromUtils,
@@ -27,6 +27,7 @@ import { SyncJoin } from './sync_join'
 import { StagedSocket } from './staged_socket'
 import { gzip_adapter, gzip_asked, gzip_wanted } from './gzip_socket'
 import { page_id_pattern } from '../shared/take'
+import { prepare_page } from './first_page'
 import { kept_page } from './board_pages'
 import { page_generation } from './page_generation'
 import { assert } from '../shared/assert'
@@ -148,9 +149,7 @@ function board_uri(role: Role, session: string) {
 export function use_board_store(screen: Role | 'guest', session: string) {
   const role = screen === 'guest' ? 'draw' : screen
   const uri = board_uri(role, session)
-  // The stage tells a connected pen apart from another stage by this name.
-  // Nobody is named on this board. With a current user the canvas would write a record of
-  // them into the drawing each time a page opened, and the drawing is only what was drawn.
+  // With a current user the canvas would write a record of them on every opening.
   const { reads, asset_store } = use_canvas_media(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
@@ -202,14 +201,16 @@ export function use_board_store(screen: Role | 'guest', session: string) {
   const board = useSync({
     schema, connect, assets: asset_store, users, onCustomMessageReceived: heard,
   })
+  // What the canvas mounts asks whether the drawing is whole.
   const store = board.status === 'synced-remote' ? board.store : null
-
-  // Known before the canvas first renders: what it mounts asks whether the drawing is whole.
   if (store !== null) {
     loadings.set(store, loading)
     media_reads.set(store, reads)
   }
 
+  useLayoutEffect(() => {
+    if (store) prepare_page(store, screen, session)
+  }, [store, screen, session])
   useEffect(() => {
     if (store !== null) socket.current?.watch((id) => store.has(id as TLRecord['id']))
   }, [store])

@@ -101,7 +101,7 @@ type Sample = { scenario: string; engine: string; repeat: number; values: Data }
 function phases(values: Data, prefix = '') {
   const sync = values[prefix + 'sync_ms']
   const message = values[prefix + 'message_ms']
-  const ready = values[prefix ? 'stage_ms' : 'ready_ms']
+  const ready = values[prefix ? prefix + 'ms' : 'ready_ms']
   if (
     typeof sync !== 'number' || typeof message !== 'number' || typeof ready !== 'number' ||
     sync < 0 || message < sync || ready < message
@@ -133,7 +133,9 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
     if (!match) continue
     const values: Data = JSON.parse(match[2]!)
     if ('ready_ms' in values) phases(values)
-    if ('stage_sync_ms' in values || 'stage_message_ms' in values) phases(values, 'stage_')
+    for (const prefix of ['stage_', 'draw_']) {
+      if (prefix + 'sync_ms' in values || prefix + 'message_ms' in values) phases(values, prefix)
+    }
     const label = [
       match[1],
       values.adapter,
@@ -284,6 +286,14 @@ export default class Latency implements Reporter {
           gap,
           'ms',
         )
+        for (const prefix of ['stage_', 'draw_']) {
+          if (values[prefix + 'to_paint_ms'] === undefined) continue
+          console.log(
+            tag, prefix.slice(0, -1), 'to socket + message + paint',
+            values[prefix + 'sync_ms'], '+', values[prefix + 'to_message_ms'], '+',
+            values[prefix + 'to_paint_ms'], '=', values[prefix + 'ms'], 'ms',
+          )
+        }
       } else if (first_ms !== undefined) console.log(tag, 'first', first_ms, 'all', all_ms, 'ms')
       else if (stage_ms !== undefined) {
         const { phone_ms, stage_gap_ms, gap_ms, gap_at_ms } = values

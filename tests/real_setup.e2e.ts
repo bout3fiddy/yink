@@ -12,6 +12,9 @@ import {
   frame_gap_probe, landing_probe, sync_probe, visit_probe,
 } from './fixtures/latency_probe'
 import { profiled } from './fixtures/latency_profile'
+import {
+  archive_labels, desktop_install, desktop_sample, desktop_start,
+} from './fixtures/latency_setup'
 import { phone_line } from './fixtures/phone_line'
 import { archive_illustrate } from './fixtures/real_media'
 import { limits } from './guards'
@@ -102,6 +105,10 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   await strip_open(phone)
   await phone.getByRole('button', { name: 'Boards', exact: true }).tap()
   await phone.evaluate(visit_probe, { shape, stage: false, session: board.id })
+  await Promise.all(desktop.map((page) => page.evaluate(desktop_start, board.id)))
+  const labels = board.name === 'archive'
+    ? await Promise.all([...desktop, phone].map((page) => page.evaluateHandle(archive_labels)))
+    : []
   // Move on as soon as the drawing arrives. The previous board's watches would
   // otherwise finish before the next switch, hiding a leak.
   await phone.locator(`.rail__link[href="/s/${board.id}/draw"]`).tap()
@@ -125,14 +132,26 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   const delays = shown.map((time) => Math.round(time! - tap))
   const { sync_ms, message_ms, ready_ms, before_gap_ms } = sample
   const visit = { step, board: board.name, sync_ms, message_ms, ready_ms, before_gap_ms }
-  console.log('paired', JSON.stringify({ ...visit, stage_ms: delays[0], draw_ms: delays[1] }))
+  const [stage, draw] = await Promise.all(desktop.map((page) => page.evaluate(desktop_sample, tap)))
+  console.log('paired', JSON.stringify({
+    ...visit, stage_ms: delays[0], draw_ms: delays[1],
+    stage_sync_ms: stage!.sync, stage_message_ms: stage!.message, stage_gap_ms: stage!.gap,
+    draw_sync_ms: draw!.sync, draw_message_ms: draw!.message, draw_gap_ms: draw!.gap,
+  }))
+  if (labels.length) {
+    const counts = await Promise.all(labels.map((label) => label.evaluate((stop) => stop())))
+    await Promise.all(labels.map((label) => label.dispose()))
+    console.log('Archive layouts in presentation, drawing, phone', JSON.stringify(counts))
+    for (const count of counts) expect(count.shown).toBeGreaterThan(0)
+    expect(counts.map((count) => count.hidden)).toEqual([0, 0, 0])
+  }
   expect(Math.min(...delays)).toBeGreaterThanOrEqual(0)
   expect(Math.max(...delays)).toBeLessThan(2000)
   expect(sample.message_ms).toBeDefined()
   expect(sample.live_bytes).toBeGreaterThan(0)
   if (board.name === 'archive') {
     const bytes = sample.live_bytes + sample.board_bytes
-    console.log('Illustrated board to first drawing frame', bytes, 'bytes in', sample.ready_ms, 'ms')
+    console.log('Illustrated board to first frame', bytes, 'bytes in', sample.ready_ms, 'ms')
   }
 }
 
@@ -218,6 +237,7 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
     await expect(board.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
     const held = slow_media ? await phone.evaluateHandle(delay_media) : null
     const desktop = [stage, board]
+    await Promise.all(desktop.map(desktop_install))
     const boards = chromium ? ['small', 'dense', 'page', 'small', 'archive'] : ['small', 'archive']
     for (const [index, name] of boards.entries()) {
       const step = (slow_media ? 'media-' : 'setup-') + (index + 1)

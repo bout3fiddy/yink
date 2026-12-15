@@ -45,6 +45,10 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 `all` runs away, pages, switch, stage and follow. `local` uses HTTP on the phone.
 Use `setup` for two desktops and the phone on the same board. In its JSON,
 `stage_ms` and `draw_ms` are the two desktops measured from the phone's press.
+For each, add the three intervals ending at its socket, first reply and
+visible drawing. For the pen window these are `draw_sync_ms`,
+`draw_to_message_ms` and `draw_to_paint_ms`. Replace `draw_` with `stage_` for
+the presentation. Both frame gaps cover the switch until all screens report.
 Each board turn has a distinct step number. The final segment opens Pages on
 a board with photos and video, dismisses it and draws on the phone.
 `media` repeats that setup with a 900 ms delay on just the phone's media
@@ -552,6 +556,22 @@ a video. On a Mac runner we saw a 2190 ms switch and three slow reads together.
 The later change at 33ff8dd7 shares media slots across pictures, paused video
 and exported frames. Locally the stage followed to that archive in 177 ms in
 Chromium and 347 ms in WebKit. Those times are on different hardware from CI.
+
+## The wrong page can cost a layout
+
+A later Mac run on b204abfa took 2,268 ms to follow to the archive on the
+stage, 1,065 ms on the pen desktop and 1,422 ms on the phone. The job had
+no breakdown for the desktops. In both local browsers we found 120 layouts
+of long notes from the oldest page on the stage before the first label on
+the newest page. Each pen laid out two of the old notes. The SDK chose its
+default page before our mount callback could turn to the one to show.
+
+The owner's store now selects its local page before the editor measures it.
+The same probe counted zero hidden notes on all three screens in each
+browser. It stops at the visible label so idle preview work remains free.
+Run `bun run latency setup` to see the per-window intervals and counts.
+The ordinary journey keeps its two-second limit. No timing probes run on a
+person's board.
 
 ## Locating two WebKit pauses
 

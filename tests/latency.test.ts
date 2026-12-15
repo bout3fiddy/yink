@@ -193,6 +193,20 @@ test('the same board visited twice retains both desktop times on each visit', ()
   expect(rows[1]!.values).toMatchObject({ stage_ms: 104, draw_ms: 154, to_paint_ms: 60 })
 })
 
+test('the setup reporter separates drawing and presentation after the same tap', () => {
+  const setup = {
+    stage_sync_ms: 45, stage_message_ms: 200, stage_ms: 850,
+    draw_sync_ms: 40, draw_message_ms: 90, draw_ms: 220,
+  }
+  const read = (sample: typeof setup) =>
+    latency_rows('paired ' + JSON.stringify(sample), 'webkit', 1)[0]!.values
+  expect(read(setup)).toMatchObject({
+    stage_to_message_ms: 155, stage_to_paint_ms: 650,
+    draw_to_message_ms: 50, draw_to_paint_ms: 130,
+  })
+  expect(() => read({ ...setup, draw_message_ms: 250 })).toThrow()
+})
+
 test('preview profiling adds small calls and releases inherited and own methods', async () => {
   const inherited = { getText: () => 'a label' }
   const shapes = [Object.create(inherited), Object.create(inherited), Object.create(inherited)]

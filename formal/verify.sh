@@ -187,6 +187,11 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check FirstPage FirstPage pass
+mutate FirstPage LayOutFirst Visible
+mutate FirstPage UseBookmark Visible
+mutate FirstPage ResetTurn Local
+
 check Visit Visit pass
 mutate Visit WaitForPaint Synchronous
 mutate Visit DoubleClose Once
