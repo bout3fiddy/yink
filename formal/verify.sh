@@ -174,6 +174,14 @@ mutate Wake SendFirst Fenced
 mutate Wake CountEarly Evidence
 mutate Wake LateReply Final
 
+check Workflows Workflows pass
+mutate Workflows AllowCycle Acyclic
+mutate Workflows SkipDepth ChainBound
+mutate Workflows SplitCursor OnePerCause
+mutate Workflows FreshId AtMostOnce
+mutate Workflows ForgetNoted OneOutcome
+mutate Workflows StartOnAny DoneOnly
+
 check Packs Packs pass
 mutate Packs TellDisabled Gate
 mutate Packs SkipUpdate Replace
