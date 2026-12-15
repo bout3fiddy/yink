@@ -27,6 +27,7 @@ import {
   reference_pieces,
   slip_leaves,
   type Block,
+  type Cell,
   type Inline,
   type Leaf,
   type ListItem,
@@ -157,11 +158,49 @@ function BlockView({ block }: { block: Block }) {
       return <ListView ordered={block.ordered} items={block.items} />
     case 'code':
       return <CodeBlock language={block.language} text={block.text} />
+    case 'table':
+      return <TableBlock block={block} />
     case 'rule':
       return <hr className="chat-text__rule" />
     default:
       return unreachable(block)
   }
+}
+
+// A cell of few words keeps to one line; a longer one wraps, never to a sliver.
+const short_length_max = 16
+
+// A table in an answer: lines, not boxes. Wider than the thread, it swipes sideways by itself,
+// and then takes the keyboard focus, as code does.
+function TableBlock({ block }: { block: Extract<Block, { kind: 'table' }> }) {
+  const { head, rows, align } = block
+  assert(head.length === align.length, 'each column is aligned or not')
+  const scroller = use_sideways_scroll<HTMLDivElement>()
+  const cell = (Tag: 'th' | 'td', one: Cell, column: number, scope?: 'col' | 'row') => (
+    <Tag key={column} scope={scope} style={{ textAlign: align[column] ?? undefined }}>
+      <div data-short={one.length <= short_length_max}>
+        <InlineList content={one.content} />
+      </div>
+    </Tag>
+  )
+  return (
+    <div className="chat-table" ref={scroller} onKeyDown={keys_kept}>
+      <table>
+        <thead>
+          <tr>{head.map((one, column) => cell('th', one, column, 'col'))}</tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              {row.map((one, column) =>
+                column === 0 ? cell('th', one, column, 'row') : cell('td', one, column),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 // The gutter is as wide as the widest marker, so wrapped lines align with the words.
@@ -287,7 +326,7 @@ function Breakable({ text }: { text: string }) {
 // well, at its top right beside the first line, one press copies the whole of it.
 function CodeBlock({ language, text }: { language: string | null; text: string }) {
   const tokens = useMemo(() => code_tokens(text, language), [text, language])
-  const scroller = use_code_scroll()
+  const scroller = use_sideways_scroll<HTMLPreElement>()
   return (
     <div className="chat-code">
       <pre className="chat-code__scroll" ref={scroller} onKeyDown={keys_kept}>
@@ -349,8 +388,8 @@ function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement
   )
 }
 
-function use_code_scroll() {
-  const scroller = useRef<HTMLPreElement>(null)
+function use_sideways_scroll<Scrolled extends HTMLElement>() {
+  const scroller = useRef<Scrolled>(null)
   useEffect(() => {
     const element = scroller.current
 

@@ -124,6 +124,57 @@ test('answers are set for reading, at every chat width, and stay text', async ({
   })
 })
 
+const two_columns = [
+  'Here is what I do while you draw.',
+  '',
+  '| You draw | Meanwhile, I |',
+  '|---|---|',
+  '| A winding road | Write the physics for it |',
+  '| A small rectangle | See a car and set it driving, then keep it on the road |',
+  '| `src/a_very_long_folder_name/and_a_longer_file_name_than_any_column.ts` | Read it |',
+].join('\n')
+
+const six_columns = [
+  '| City | Flights | Hotel a night | Weather in May | Visa for us | Getting about |',
+  '|:---|---:|---:|---|---|---|',
+  '| Lisbon | £120 | £85 | 18° and mild | None | Trams and walking |',
+  '| Marrakesh | £160 | £60 | 24° and sunny | None | Taxis |',
+].join('\n')
+
+test('a table is lines and columns, and only itself swipes', async ({ browser }, info) => {
+  await board_linked(browser, async ({ ipad, bound }) => {
+    await chat_send(ipad, 'Compare them')
+    await sketch_open(ipad)
+    say(bound, 1, two_columns)
+    say(bound, 2, six_columns)
+    await chat_open(ipad)
+    const tables = messages(ipad).locator('.chat-table')
+    await expect(tables).toHaveCount(2)
+    await expect(tables.first().getByRole('rowheader')).toHaveCount(3)
+
+    const sizes = [ipad_landscape, { width: 820, height: 1180 }, { width: 390, height: 844 }]
+
+    for (const size of sizes) {
+      await ipad.setViewportSize(size)
+      await chat_open_if_shut(ipad)
+      await expect(tables.nth(1)).toBeVisible()
+      // The chat itself never pans sideways; a table too wide for it does.
+      const overflow = await messages(ipad).evaluate((log) => log.scrollWidth - log.clientWidth)
+      expect(overflow).toBeLessThanOrEqual(0)
+      const wide = await tables.nth(1).evaluate((box) => box.scrollWidth - box.clientWidth)
+
+      if (size.width === 390) expect(wide).toBeGreaterThan(0)
+
+      const path = info.outputPath(`table-${size.width}.png`)
+      await ipad.screenshot({ path, animations: 'disabled' })
+    }
+  })
+})
+
+async function chat_open_if_shut(page: Page) {
+  if (!(await messages(page).isVisible())) await chat_open(page)
+}
+
 type Measured = {
   overflow_px: number
   measure_px: number

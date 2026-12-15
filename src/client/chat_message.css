@@ -266,6 +266,71 @@
   }
 }
 
+/* A table in an answer. No box, fill or stripe: the column names in lead over a firm line, a
+   rule between rows. It scrolls sideways by itself, cut hard at the edge, never the chat. */
+.chat-table {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+}
+
+.chat-table table {
+  width: 100%;
+  border-collapse: collapse;
+  overflow-wrap: break-word;
+}
+
+.chat-table th,
+.chat-table td {
+  padding: 10px 12px 10px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.chat-table th:last-child,
+.chat-table td:last-child {
+  padding-right: 0;
+}
+
+.chat-table thead th {
+  padding-top: 0;
+  padding-bottom: 6px;
+  border-bottom: var(--stroke-hair) solid var(--ink-quiet);
+  color: var(--lead);
+  font: var(--text-label);
+}
+
+.chat-table tbody th {
+  font-weight: 700;
+}
+
+.chat-table tbody tr + tr > * {
+  border-top: var(--stroke-hair) solid var(--rule);
+}
+
+.chat-table div[data-short='true'] {
+  white-space: nowrap;
+}
+
+.chat-table div[data-short='false'] {
+  min-width: 9em;
+  white-space: pre-wrap;
+}
+
+:where(:root:not([data-pressed])) .chat-table:focus-visible {
+  outline: var(--stroke-firm) solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .chat-table thead th {
+    border-bottom-color: CanvasText;
+  }
+}
+
 /* Comments pinned to shapes, as sent: the canvas's own numbered squares, each with its words. */
 .chat__comments {
   display: grid;

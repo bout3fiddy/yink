@@ -16,6 +16,7 @@ import {
   type Inline,
   type Leaf,
 } from './chat_markup'
+import { row_cells, table_columns_max } from './chat_table_cells'
 import { reference_test } from './chat_reference'
 
 const references = (text: string) =>
@@ -33,6 +34,10 @@ const block_leaves = (blocks: readonly Block[]): Leaf[] =>
     if (block.kind === 'list') return block.items.flatMap((item) => leaves_of(item.content))
 
     if (block.kind === 'code' || block.kind === 'rule') return []
+
+    if (block.kind === 'table') {
+      return [block.head, ...block.rows].flat().flatMap((one) => leaves_of(one.content))
+    }
 
     return leaves_of(block.content)
   })
@@ -200,13 +205,35 @@ test('fenced code keeps its exact text and indentation, even when cut off', () =
   expect(odd[0]).toEqual({ kind: 'code', language: null, text: 'x' })
 })
 
-test('a table keeps its columns, as code with no language', () => {
-  const table = '| key | value |\n| --- | --- |\n| a | 1 |'
-  expect(markup_blocks(`Here:\n\n${table}\n\nEnd.`)[1]).toEqual({
-    kind: 'code',
-    language: null,
-    text: table,
+const cell = (text: string) => ({
+  content: [{ kind: 'text' as const, text }],
+  length: text.length,
+})
+
+test('a table is read as columns and rows of words', () => {
+  const table = '| key | value |\n| :-- | --: |\n| a | 1 |'
+  expect(markup_blocks(`Here:\n${table}\n\nEnd.`)[1]).toEqual({
+    kind: 'table',
+    head: [cell('key'), cell('value')],
+    rows: [[cell('a'), cell('1')]],
+    align: ['left', 'right'],
   })
+})
+
+test('a bar escaped or in code stays in its cell, and no cell is dropped', () => {
+  expect(row_cells('| a \\| b | `x | y` | |')).toEqual(['a | b', '`x | y`', ''])
+  const block = markup_blocks('| a |\n|---|\n| 1 | 2 |\n| |')[0]
+
+  if (block?.kind !== 'table') throw new Error('not a table')
+
+  expect(block.head.map((one) => one.length)).toEqual([1, 0])
+  expect(block.rows.map((row) => row.length)).toEqual([2, 2])
+})
+
+test('a table of too many columns stays as written', () => {
+  const row = `|${' a |'.repeat(table_columns_max + 1)}`
+  const text = `${row}\n|${'---|'.repeat(table_columns_max + 1)}`
+  expect(markup_blocks(text)[0]).toEqual({ kind: 'code', language: null, text })
 })
 
 test('unclosed or stray marks stay as written', () => {

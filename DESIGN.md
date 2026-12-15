@@ -305,6 +305,12 @@ show the family name once, such as Neon. Each level selects a specific variant, 
 Auto and use the first available level if Medium is missing. The send arrow starts the
 agent with both choices.
 
+### Table in an answer (`chat_message.tsx`)
+
+A Markdown table an agent writes. No box, fill, stripe or ornament: column names in lead over
+one `--ink-quiet` line, a `--rule` between rows, the first column strong, the agent's words at
+`--text-agent`. Wider than the thread, it swipes sideways by itself, cut hard at the edge.
+
 ### Smaller parts
 
 - **Icons** (`icons.tsx`): Phosphor at its regular weight, imported one by one, beside a few

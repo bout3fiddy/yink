@@ -5,6 +5,7 @@
 
 import { assert } from '../shared/assert'
 import { reference_test } from './chat_reference'
+import { table_cells, table_end, table_starts, type Align } from './chat_table_cells'
 
 // No valid message is longer (16 KiB of UTF-8, at most as many UTF-16 units). Longer text is
 // shown as written, unparsed, rather than parsed at a cost nobody planned for.
@@ -45,6 +46,15 @@ export type Block =
   | { readonly kind: 'list'; readonly ordered: boolean; readonly items: readonly ListItem[] }
   | { readonly kind: 'code'; readonly language: string | null; readonly text: string }
   | { readonly kind: 'rule' }
+  | {
+      readonly kind: 'table'
+      readonly head: readonly Cell[]
+      readonly rows: readonly (readonly Cell[])[]
+      readonly align: readonly Align[]
+    }
+
+// A cell's words, and how many characters of them are read.
+export type Cell = { readonly content: readonly Inline[]; readonly length: number }
 
 assert(inline_span_length_max < markup_length_max, 'a span is shorter than a message')
 assert(reference_length_max < inline_span_length_max, 'a reference fits in a span')
@@ -55,7 +65,6 @@ const heading_pattern = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/
 const rule_pattern = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/
 const quote_pattern = /^ {0,3}> ?(.*)$/
 const list_pattern = /^( *)([-*+•]|\d{1,3}[.)])[ \t]+(\S.*)$/
-const table_rule_pattern = /^ *\|?(?: *:?-{3,}:? *\|)+ *(?::?-{3,}:? *)?$/
 const language_pattern = /^[a-z0-9][a-z0-9+#.-]*$/
 
 // The blocks of a message, in order. Blank lines separate blocks and are not kept.
@@ -242,21 +251,28 @@ function list_ordered(line: string): boolean | null {
   return /\d/.test(match[2] ?? '')
 }
 
-// A table keeps its columns as written, in fixed-width type, like code with no language.
-function table_starts(lines: readonly string[], start: number): boolean {
-  const head = lines[start] ?? ''
-  const rule = lines[start + 1] ?? ''
-  return head.trimStart().startsWith('|') && rule.includes('|') && table_rule_pattern.test(rule)
-}
-
+// A table too wide to read as one keeps its lines as written, like code with no language.
 function table_collect(lines: readonly string[], start: number, out: Block[]): number {
-  let index = start
+  const end = table_end(lines, start)
+  const source = lines.slice(start, end)
+  const cells = table_cells(source)
 
-  while (index < lines.length && (lines[index] ?? '').trimStart().startsWith('|')) index += 1
+  if (cells === null) {
+    out.push({ kind: 'code', language: null, text: source.join('\n') })
+    return end
+  }
 
-  assert(index >= start + 2, 'a table has a head and a rule')
-  out.push({ kind: 'code', language: null, text: lines.slice(start, index).join('\n') })
-  return index
+  const read = (text: string): Cell => {
+    const content = inline_parse(text)
+    return { content, length: inline_length(content) }
+  }
+  out.push({
+    kind: 'table',
+    head: cells.head.map(read),
+    rows: cells.rows.map((row) => row.map(read)),
+    align: cells.align,
+  })
+  return end
 }
 
 function paragraph_collect(lines: readonly string[], start: number, out: Block[]): number {
@@ -265,7 +281,7 @@ function paragraph_collect(lines: readonly string[], start: number, out: Block[]
   while (index < lines.length) {
     const line = lines[index] ?? ''
 
-    if (line.trim() === '' || block_opens(line)) break
+    if (line.trim() === '' || block_opens(line) || table_starts(lines, index)) break
 
     index += 1
   }
