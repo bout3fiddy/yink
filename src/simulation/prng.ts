@@ -25,6 +25,12 @@ export class Prng {
     return this.next_u32() / 0x1_0000_0000
   }
 
+  // below(256) takes the high byte of one word. Take exactly the same
+  // sequence without converting every byte of a simulated upload to a fraction.
+  fill_bytes(bytes: Uint8Array): void {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = this.next_u32() >>> 24
+  }
+
   // An integer in [0, bound).
   below(bound: number): number {
     assert(Number.isInteger(bound), 'bound is an integer')

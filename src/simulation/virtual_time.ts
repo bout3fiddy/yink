@@ -109,7 +109,7 @@ export function globals_install(time: VirtualTime, prng: Prng): () => void {
   crypto.getRandomValues = (<T extends ArrayBufferView | null>(array: T): T => {
     if (array !== null) {
       const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength)
-      for (let index = 0; index < bytes.length; index += 1) bytes[index] = prng.below(256)
+      prng.fill_bytes(bytes)
     }
     return array
   }) as typeof crypto.getRandomValues

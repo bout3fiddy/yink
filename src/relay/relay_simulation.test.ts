@@ -218,7 +218,7 @@ class World {
     const s = this.served.get(id)!
     s.done = true
     const body = joined(s.body)
-    expect(hash(body)).toBe(hash(s.visitor.body))
+    expect(Buffer.compare(body, s.visitor.body)).toBe(0)
     s.answer = answer_for(s.visitor.path, body)
     const page = s.visitor.asked === 'page' || s.visitor.paged
     const type = page ? 'text/html; charset=utf-8' : 'application/octet-stream'
@@ -434,7 +434,7 @@ function may_enter(v: Visitor, app_said: boolean): boolean {
 function answer_check(v: Visitor): void {
   expect(v.head).toBe(200)
   // The answer is the one made for this visitor's own path and body, and no other.
-  expect(hash(joined(v.got))).toBe(hash(answer_for(v.path, v.body)))
+  expect(Buffer.compare(joined(v.got), answer_for(v.path, v.body))).toBe(0)
 }
 
 function run(seed: number) {
@@ -470,7 +470,7 @@ test('the handshake server lets in exactly whom it should; each answer comes who
 
 function bytes_random(prng: Prng, length: number): Uint8Array {
   const bytes = new Uint8Array(length)
-  for (let i = 0; i < length; i++) bytes[i] = prng.below(256)
+  prng.fill_bytes(bytes)
   return bytes
 }
 
