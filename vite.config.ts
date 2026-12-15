@@ -121,6 +121,15 @@ const reads_taking_turns = `    const turn = () => new Promise((resolve) => setT
 // the image waits before painting. Dismissing Pages during that wait used to
 // leave a two-second layout of a page of long notes on the drawing thread.
 const image_file = '/@tldraw/editor/dist-esm/lib/exports/getSvgAsImage.mjs'
+// The SDK preloads a PNG a second time for transparent hit testing. An
+// anonymous CORS request cannot reuse the same-origin image the canvas
+// just decoded in WebKit. The URL of a board picture always starts here.
+const alpha_file = '/tldraw/dist-esm/lib/shapes/image/ImageAlphaCache.mjs'
+const alpha_same_image = () =>
+  source_changed('alpha-same-image', alpha_file, [
+    '  img.crossOrigin = "anonymous";',
+    '  if (!url.startsWith("/api/picture?")) img.crossOrigin = "anonymous";',
+  ])
 const editor_file = '/@tldraw/editor/dist-esm/lib/editor/Editor.mjs'
 const image_signal = () =>
   source_changed('image-signal', editor_file, [
@@ -254,6 +263,7 @@ export default defineConfig({
     rich_text_schema_kept(),
     labels_kept(),
     stage_shapes(),
+    alpha_same_image(),
     image_signal(),
     image_cancel(),
     sync_at_screen_pace(),

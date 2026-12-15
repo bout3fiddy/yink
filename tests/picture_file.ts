@@ -15,7 +15,12 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 // An 8-bit RGB PNG. `pixel` is asked for every pixel, row by row.
-export function png_make(width: number, height: number, pixel: (x: number, y: number) => Rgb) {
+export function png_make(
+  width: number,
+  height: number,
+  pixel: (x: number, y: number) => Rgb,
+  transparent?: Rgb,
+) {
   const stride = width * 3 + 1
   const raw = Buffer.alloc(stride * height)
 
@@ -36,6 +41,7 @@ export function png_make(width: number, height: number, pixel: (x: number, y: nu
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
+    ...(transparent ? [chunk('tRNS', Buffer.from(transparent.flatMap((c) => [0, c])))] : []),
     chunk('IDAT', deflateSync(raw)),
     chunk('IEND', Buffer.alloc(0)),
   ])
@@ -47,12 +53,14 @@ export const paper: Rgb = [250, 250, 248]
 
 // A screen in quarters: red top left, blue bottom right, paper elsewhere. Flat colour, as an
 // interface mostly is, so it compresses as a screenshot does.
-export function screen_quarters(width: number, height: number) {
+export function screen_quarters(width: number, height: number, hole = false) {
+  const clear: Rgb = [0, 0, 0]
   return png_make(width, height, (x, y) => {
+    if (hole && Math.abs(x / width - 0.5) < 0.1 && Math.abs(y / height - 0.5) < 0.1) return clear
     const left = x < width / 2
     const top = y < height / 2
     return left && top ? red : !left && !top ? blue : paper
-  })
+  }, hole ? clear : undefined)
 }
 
 // Every pixel unlike its neighbours: a picture no encoder can make small.

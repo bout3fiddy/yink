@@ -82,7 +82,12 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
   await board_linked(browser, async ({ ipad, bound, root }) => {
     const loaded = await watch_pictures(ipad)
     const design = path.join(root, 'design.png')
-    fs.writeFileSync(design, screen_quarters(picture.width, picture.height))
+    fs.writeFileSync(design, screen_quarters(picture.width, picture.height, true))
+    const reads: string[] = []
+    ipad.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname === path_picture) reads.push(url.searchParams.get('w') ?? 'original')
+    })
     const kept = bound('picture', '--file', design)
     expect(kept).toMatchObject({ code: 'picture_kept', ...picture })
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
@@ -101,6 +106,19 @@ test('a picture is fetched at the width it is drawn, and sharper as the view com
     await expect
       .poll(loaded)
       .toEqual([{ asked: small, width: Number(small), corners: quarters }])
+
+    // The alpha mask lets a tap pass through the clear middle. It must not
+    // need a second download of the original before the first zoom.
+    const editor = await canvas_editor(ipad)
+    await expect.poll(() => editor.evaluate((editor) => {
+      const [shape] = editor.getCurrentPageShapes()
+      const box = editor.getShapePageBounds(shape!)!
+      const at = (part: number) => editor.isPointInShape(shape!, {
+        x: box.x + box.w * part, y: box.y + box.h * part,
+      })
+      return [at(0.25), at(0.5), at(0.75)]
+    })).toEqual([true, false, true])
+    expect(new Set(reads).size).toBe(reads.length)
 
     // Closer, the page asks again once the zoom settles, for a copy as wide as is drawn.
     await drawn_at(ipad, 900)
