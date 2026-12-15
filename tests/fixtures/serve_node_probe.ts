@@ -3,6 +3,9 @@
 
 import net from 'node:net'
 import { serve_node } from '../../src/runtime/serve_node'
+import { relay_upload } from './relay_upload'
+
+await relay_upload()
 
 const idle_ms = 300
 const body_bytes_max = 1024

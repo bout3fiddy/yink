@@ -163,10 +163,11 @@ export class RelayCarrier {
         method,
         headers: headers_local(this.head(headers), sent ? declared : null),
         body,
+        duplex: 'half',
         redirect: 'manual',
         decompress: false,
         signal: f.abort.signal,
-      })
+      } as RequestInit)
       if (cancelled()) return
       this.act(this.core.local_head(id, response.status, response.headers))
 
