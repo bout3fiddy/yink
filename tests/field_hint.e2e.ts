@@ -28,7 +28,7 @@ test('the message field names no agent, so the keyboard never takes it for a pho
     for (const name of ['Agent', 'Phone']) {
       await chat_choose(ipad, name)
       await expect(field).toHaveAttribute('aria-placeholder', 'Message')
-      expect(await told()).not.toMatch(/phone|Untitled/i)
+      expect(await told()).not.toMatch(/phone|Scratch pad/i)
     }
 
     await ipad.screenshot({ path: info.outputPath('phone-lane.png') })

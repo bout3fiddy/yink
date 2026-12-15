@@ -173,7 +173,7 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
     await sketch_open(ipad)
     await strip_open(ipad)
     await ipad.getByRole('button', { name: 'Boards' }).click()
-    await ipad.getByRole('link', { name: /Untitled|Board/ }).first().click()
+    await ipad.getByRole('link', { name: /Scratch pad|Board/ }).first().click()
     await expect(stage).toHaveURL(new RegExp(`/s/${session}$`))
 
     expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
