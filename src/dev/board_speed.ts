@@ -8,6 +8,9 @@ import { resolve } from 'node:path'
 // Each measurement names its journey and one JSON row from tests/board_latency.e2e.ts.
 // Compare the same pass of the same board. In particular a warm preview can hide a stall.
 const probes = [
+  ['board latency on paired', 'paired', 'shell_ms'],
+  ['board latency on local', 'local', 'shell_ms'],
+  ['board latency on stage', 'stage', 'shell_ms'],
   ['board latency on paired', 'paired first book', 'ready_ms'],
   ['board latency on paired', 'paired first archive', 'ready_ms'],
   ['board latency on paired', 'paired first archive', 'live_bytes'],

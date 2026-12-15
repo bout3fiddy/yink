@@ -5,6 +5,8 @@ import { compare } from './board_speed'
 // the gate even if Playwright reported success (e.g. the benchmark wasn't enabled).
 const sample = `Running 7 tests using 1 worker
 paired {"shell_ms":120}
+local {"shell_ms":175}
+stage {"shell_ms":210}
 paired {"pass":"first","board":"book","ready_ms":160}
 paired {"picker":"first","first_ms":600,"all_ms":1722}
 paired {"picker":"return","first_ms":22,"all_ms":72}
@@ -62,6 +64,17 @@ test('a repeated increase in bytes, frame gap or connection wait fails the gate'
     'stage first dense after_gap_ms',
     'two windows both queued_ms',
     'quick switches after four switches queued_ms',
+  ])
+})
+
+test('opening a new document is timed separately from later frame gaps', () => {
+  const results = compare((revision) => {
+    if (revision === 'main') return sample
+    return sample.replace('shell_ms":120', 'shell_ms":500')
+      .replace('shell_ms":175', 'shell_ms":600').replace('shell_ms":210', 'shell_ms":780')
+  })
+  expect(results.filter((row) => row.failed).map((row) => row.name)).toEqual([
+    'paired shell_ms', 'local shell_ms', 'stage shell_ms',
   ])
 })
 
