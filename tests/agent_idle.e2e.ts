@@ -7,6 +7,7 @@
 // Run: bun run build && bunx playwright test tests/agent_idle.e2e.ts
 
 import { expect, test, type Page } from './journey'
+import { host_pids, hosts_started, hosts_stop } from './agent_processes'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -40,13 +41,6 @@ async function wake(page: Page) {
   await expect(badge).toHaveAttribute('data-agent-status', 'awake')
   await expect(bubble).not.toHaveAttribute('data-sleeping')
 }
-
-// The hosts for a board, by pid.
-const hosts = (session: string) =>
-  spawnSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
-    .stdout.split('\n')
-    .filter((line) => line.includes(' agent-host ') && line.includes(session))
-    .map((line) => line.trim().split(/\s+/)[0])
 
 function count_procs(pattern: string): number {
   const out = spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' }).stdout
@@ -103,7 +97,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     spawnSync('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8' })
       .stdout.split('\n')
       .filter((line) => line.includes('fake_claude.ts') && line.includes(root)).length
-  const host_procs = () => count_procs(root)
+  const host_procs = () => count_procs(root) + host_pids(root).length
 
   try {
     await start_disposable(root)
@@ -148,7 +142,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     command(root, 'session-move', '--session', session, '--project', project)
     await page.goto(`http://127.0.0.1:${port}/draw`)
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
-    await expect.poll(() => hosts(session).length, { timeout: joined_ms }).toBe(0)
+    await expect.poll(() => host_pids(root, session).length, { timeout: joined_ms }).toBe(0)
     const discs = page.locator('.home__disc[data-agent-status="sleeping"]')
     await expect(discs.first()).toHaveAccessibleName('Pip, sleeping')
     await page.getByRole('button', { name: 'Fold Coast' }).click()
@@ -167,7 +161,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
       answers(page, `Resumed: ${session_id} (session ${session_id}).`),
     ).toBeVisible({ timeout: joined_ms })
     expect(fake_procs()).toBeGreaterThanOrEqual(1)
-    expect(hosts(session)).toHaveLength(1)
+    expect(host_pids(root, session)).toHaveLength(1)
 
     // 5. Live child-job guard: a background job vetoes hibernation even after closing the board.
     await field(page).fill('bg: run watcher')
@@ -182,7 +176,7 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await expect.poll(host_procs, { timeout: joined_ms }).toBe(0)
   } finally {
     await context.close()
-    spawnSync('pkill', ['-f', root])
+    hosts_stop(root)
     command(root, 'stop')
     for (const k of env_keys) {
       if (saved[k] === undefined) delete process.env[k]
@@ -260,7 +254,7 @@ test('a long-dormant agent outside the keep floor retires cleanly while a kept a
     expect(members_of(s2)).toBe(1)
   } finally {
     await context.close()
-    spawnSync('pkill', ['-f', root])
+    hosts_stop(root)
     command(root, 'stop')
     for (const k of env_keys) {
       if (saved[k] === undefined) delete process.env[k]
@@ -309,7 +303,6 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
 
   const context = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
   const page = await context.newPage()
-  let session = ''
   const fake_procs = () =>
     spawnSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' })
       .stdout.split('\n')
@@ -318,7 +311,7 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
   try {
     await start_disposable(root)
     const created = command(root, 'session-create', '--name', 'Asleep')
-    session = String(created.session.id)
+    const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
     const board_url = `http://127.0.0.1:${port}/s/${session}/draw`
 
@@ -327,8 +320,9 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
     await page.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
     const named = (await chat_pill(page).textContent()) ?? ''
-    const first = hosts(session)
+    const first = host_pids(root, session)
     expect(first).toHaveLength(1)
+    expect(hosts_started(root, session)).toEqual(first)
 
     await field(page).fill('resume?')
     await send_button(page).click()
@@ -339,7 +333,7 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
     // Quiet and closed: it sleeps, and nothing of it runs, neither thinker nor host. Its record
     // is beside its binding, and it is still a member of the board.
     await page.goto('about:blank')
-    await expect.poll(() => hosts(session).length, { timeout: joined_ms }).toBe(0)
+    await expect.poll(() => host_pids(root, session).length, { timeout: joined_ms }).toBe(0)
     expect(fake_procs()).toBe(0)
     const asleep = fs.readdirSync(path.join(root, 'agents')).filter((n) => n.endsWith('.sleep'))
     expect(asleep).toHaveLength(1)
@@ -356,16 +350,16 @@ test('a sleeping agent has no process, and wakes on a new host with its name and
     await expect(
       answers(page, `Resumed: ${session_id} (session ${session_id}).`),
     ).toBeVisible({ timeout: joined_ms })
-    const woken = hosts(session)
+    const woken = host_pids(root, session)
     expect(woken).toHaveLength(1)
     expect(woken[0]).not.toBe(first[0])
+    expect(hosts_started(root, session).sort()).toEqual([...first, ...woken].sort())
     expect(fs.readdirSync(path.join(root, 'agents')).filter((n) => n.endsWith('.sleep'))).toEqual(
       [],
     )
   } finally {
     await context.close()
-    spawnSync('pkill', ['-f', root])
-    if (session !== '') for (const pid of hosts(session)) spawnSync('kill', [pid!])
+    hosts_stop(root)
     command(root, 'stop')
     for (const k of env_keys) {
       if (saved[k] === undefined) delete process.env[k]

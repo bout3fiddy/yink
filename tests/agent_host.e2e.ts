@@ -10,6 +10,7 @@
 // Run: bun run build && npx playwright test tests/agent_host.e2e.ts
 
 import { expect, test, type Page } from './journey'
+import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -126,7 +127,7 @@ function agent_board() {
   const cleanup = () => {
     // A listener left reconnecting to this board, once stopped, is ended with it; its host
     // goes with it.
-    spawnSync('pkill', ['-f', root])
+    hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = config_before

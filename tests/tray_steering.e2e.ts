@@ -8,10 +8,10 @@
 // Run: bun run build && bunx playwright test tests/tray_steering.e2e.ts
 
 import { expect, test } from './journey'
+import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import {
   action_ms,
   answers,
@@ -114,7 +114,7 @@ test('messages steering one busy agent stand as one row in the tray, with one St
   } finally {
     await context.close()
     // The agent's host and listener go with the board.
-    spawnSync('pkill', ['-f', root])
+    hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = config_before

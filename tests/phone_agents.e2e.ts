@@ -12,10 +12,10 @@
 // Run: bun run build && npx playwright test tests/phone_agents.e2e.ts
 
 import { expect, test, type Locator, type Page } from './journey'
+import { hosts_stop } from './agent_processes'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import {
   action_ms,
   answers,
@@ -224,7 +224,7 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host
     // goes with it.
-    spawnSync('pkill', ['-f', root])
+    hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = config_before
@@ -368,7 +368,7 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host
     // goes with it.
-    spawnSync('pkill', ['-f', root])
+    hosts_stop(root)
     command(root, 'stop')
     if (config_before === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = config_before
