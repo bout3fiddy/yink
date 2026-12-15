@@ -2,6 +2,7 @@ import type { Editor } from 'tldraw'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { arm_ink } from './fixtures/rtc_load'
 import { dirname, join } from 'node:path'
 import { distribution, latency_groups, latency_rows } from './latency'
 import {
@@ -283,8 +284,8 @@ test('interrupted runs and different application bundles cannot share a percenti
 
 test('never pool two transports, count CPU once per batch, and keep wire units', () => {
   const values = ['werift', 'rust'].flatMap((adapter) => [
-    { adapter, ack_ms: 8, goodput_mbps: 80, transfer_ms: 20 },
-    { adapter, ack_ms: 7, goodput_mbps: 81, transfer_ms: 21 },
+    { adapter, ink_ms: 5, ack_ms: 8, goodput_mbps: 80, transfer_ms: 20 },
+    { adapter, ink_ms: 11, ack_ms: 7, goodput_mbps: 81, transfer_ms: 21 },
     { adapter, cpu_ms: 14 },
   ])
   const output = values.map((value) => 'paired ' + JSON.stringify(value)).join('\n')
@@ -293,7 +294,47 @@ test('never pool two transports, count CPU once per batch, and keep wire units',
   for (const adapter of ['werift', 'rust']) {
     const key = 'webkit,paired ' + adapter
     expect(groups.get(key + ',cpu_ms')).toEqual([14])
+    expect(groups.get(key + ',ink_ms')).toEqual([5, 11])
     expect(groups.get(key + ',ack_ms')).toEqual([8, 7])
     expect(groups.get(key + ',goodput_mbps')).toEqual([80, 81])
+  }
+})
+
+test('a Rust rebuild cannot silently pool two different peers behind one browser bundle', () => {
+  const values = { adapter: 'rust', ack_ms: 20 }
+  const sample = { scenario: 'paired rust', engine: 'webkit', repeat: 1, values }
+  const old = { profile: false, failures: [], samples: [sample], bundle: 'same' }
+  const run = { ...old, rust: 'first' }
+  expect(() => latency_groups([run, { ...run, rust: 'second' }])).toThrow('Rust')
+  expect(() => latency_groups([old, run])).toThrow('Rust')
+  expect(latency_groups([run, run]).get('webkit,paired rust,ack_ms')).toEqual([20, 20])
+})
+
+test('ink starts at dispatch on the page clock and waits for a new nonempty path', () => {
+  for (const timeStamp of [90, 817207131541]) {
+    const trial = { edits: [], ink: { id: 'old', ms: 1 } }
+    let down = (_event: { timeStamp: number }) => {}
+    let next = () => {}
+    let now = 100
+    let visible = false
+    const shapes = [{ dataset: { shapeId: 'old' }, querySelector: () => true }]
+    const globals = {
+      window: {
+        transportTrial: trial,
+        addEventListener: (_: string, start: typeof down) => { down = start },
+      },
+      document: { querySelectorAll: () => shapes },
+      performance: { now: () => now },
+      requestAnimationFrame: (frame: () => void) => { next = frame },
+    }
+    runInNewContext('(' + arm_ink.toString() + ')()', globals)
+    down({ timeStamp })
+    shapes.push({ dataset: { shapeId: 'new' }, querySelector: () => visible })
+    next()
+    expect(trial.ink).toBeUndefined()
+    visible = true
+    now += 16
+    next()
+    expect(trial.ink).toEqual({ id: 'new', ms: 16 })
   }
 })

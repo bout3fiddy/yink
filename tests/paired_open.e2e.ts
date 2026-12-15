@@ -300,9 +300,10 @@ async function loaded_batch(browser: Browser, adapter: string) {
       expect(await page.evaluate(() => window.transportTrial.edits.length)).toBe(5)
       await expect(page.locator('.surface .tl-shape[data-shape-type="draw"]')).toHaveCount(5)
       expect(cpu).toBeGreaterThanOrEqual(0)
-      for (const { transfer_ms, ack_ms } of rows) {
+      for (const { transfer_ms, ack_ms, ink_ms } of rows) {
         const goodput_mbps = 8 * host.picture.bytes / transfer_ms / 1000
-        console.log('paired', JSON.stringify({ adapter, transfer_ms, ack_ms, goodput_mbps }))
+        const sample = { adapter, transfer_ms, ack_ms, ink_ms, goodput_mbps }
+        console.log('paired', JSON.stringify(sample))
       }
       console.log('paired', JSON.stringify({ adapter, cpu_ms: cpu, bytes: host.picture.bytes }))
     } finally {
