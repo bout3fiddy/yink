@@ -74,13 +74,13 @@ export function command(root: string, ...args: string[]) {
 // Anything on the machine may take the port between the two: then another is picked.
 export async function start_disposable(root: string, cwd = process.cwd()) {
   const start = (port: number) =>
-    command_at(cwd, root, 'start', '--no-open', '--port', String(port))
+    command_async(cwd, root, 'start', '--no-open', '--port', String(port))
   let port = await port_free()
-  let started = start(port)
+  let started = await start(port)
 
   for (let tries = 1; tries < 3 && started.code === 'port_busy'; tries += 1) {
     port = await port_free()
-    started = start(port)
+    started = await start(port)
   }
 
   expect(started.status, `${started.code}: ${brief(started.message)}`).toBe('success')
@@ -135,15 +135,21 @@ function command_options(cwd: string, root: string) {
 // child blocks their delivery to Playwright until it exits. Run the same command,
 // with the same deadline. Never log the arguments, binding or child output.
 export async function answer_given(root: string, file: string, event: string, text: string) {
-  const args = ['src/cli/main.ts', 'whiteboard-ack', '--binding', file, '--event', event,
-    '--state', 'updated', '--message', text, '--json']
-  const options = command_options(process.cwd(), root)
+  return command_async(process.cwd(), root, 'whiteboard-ack', '--binding', file,
+    '--event', event, '--state', 'updated', '--message', text)
+}
+
+async function command_async(cwd: string, root: string, command: string, ...rest: string[]) {
+  const args = ['src/cli/main.ts', command, ...rest, '--json']
+  const options = command_options(cwd, root)
   const output = await new Promise<string>((resolve, reject) => {
     const start = Date.now()
     const child = execFile(process.env.BUN ?? 'bun', args, options, (error, stdout) => {
       if (!error) return resolve(stdout)
+      // Losing the port race is a normal JSON result from start.
+      if (command === 'start' && typeof error.code === 'number' && stdout) return resolve(stdout)
       const code = error.signal ?? error.code ?? 'unknown'
-      reject(new Error(`yink whiteboard-ack failed (${code}) after ${Date.now() - start} ms`))
+      reject(new Error(`yink ${command} failed (${code}) after ${Date.now() - start} ms`))
     })
     child.stdin?.end()
   })
@@ -702,7 +708,6 @@ async function open_link(root: string, file: string, screens?: Screens) {
       ...(screens?.flags ?? []),
     )
   const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
-  await start_disposable(root)
   if (screens?.pairing) {
     fs.writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
     expect(link().code).toBe('stage_closed')
@@ -831,7 +836,11 @@ async function with_board(run: (open: OpenBoard) => Promise<void>) {
   try {
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
     fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
-    await run(async (screens) => {
+    // Let Playwright make the fresh pages while the board starts. A failed
+    // context or daemon must still settle before we stop it and remove its root.
+    starting = true
+    const ready = start_disposable(root)
+    const open: OpenBoard = async (screens) => {
       for (const page of [screens?.stage, screens?.ipad]) {
         if (!page) continue
         page.setDefaultTimeout(action_ms)
@@ -839,12 +848,16 @@ async function with_board(run: (open: OpenBoard) => Promise<void>) {
         page.context().setDefaultTimeout(action_ms)
         page.context().setDefaultNavigationTimeout(navigation_ms)
       }
-      starting = true
-      const host = await step('link and open a disposable board', () =>
-        open_link(root, file, screens),
-      )
+      const host = await step('link and open a disposable board', async () => {
+        await ready
+        return open_link(root, file, screens)
+      })
       return { root, file, cli, bound, ...host }
-    })
+    }
+    const results = await Promise.allSettled([ready, Promise.resolve().then(() => run(open))])
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+    }
   } finally {
     try {
       if (starting) {
