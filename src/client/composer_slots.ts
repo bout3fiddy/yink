@@ -171,10 +171,11 @@ export function use_slot(session: string, chat: string | undefined): Slot {
 export function slot_update(
   session: string,
   chat: string | undefined,
-  change: (draft: Draft) => Draft | null,
+  change: (draft: Draft, phase: ReturnType<typeof slot_phase>) => Draft | null,
 ): void {
   const slot = slot_get(session, chat)
-  const next = slot.view.readable ? change(slot.view.draft) : null
+  const phase = slot_phase(slot)
+  const next = phase !== 'unreadable' ? change(slot.view.draft, phase) : null
 
   if (next !== null) slot_keep(slot, next)
 
@@ -210,8 +211,8 @@ export function draft_remote_apply(
 
   if (text.length > draft_length_max || (chat !== null && !member_label_valid(chat))) return
 
-  slot_update(session, chat ?? undefined, (draft) =>
-    draft.pending !== null || draft.text === text ? null : { ...draft, text },
+  slot_update(session, chat ?? undefined, (draft, phase) =>
+    phase !== 'editing' || draft.text === text ? null : { ...draft, text },
   )
 }
 

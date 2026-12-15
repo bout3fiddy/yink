@@ -734,7 +734,9 @@ function composer_carry(props: ComposerProps, slot: Slot, name: string, words: s
 
   const there = slot_get(slot.session, to)
   const held = there.view.draft.text
-  const free = there.view.readable && !there.view.busy
+  // A local edit may follow an uncertain send. A remote draft may not replace it.
+  const phase = slot_phase(there)
+  const free = phase === 'editing' || phase === 'pending'
   const room = free && held.length + 2 + words.length <= draft_typing_length_max
 
   if (room) {
