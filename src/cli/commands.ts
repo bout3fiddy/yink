@@ -121,7 +121,7 @@ export async function start(options: Options): Promise<Outcome> {
   const directory = data_directory()
   let found = await board_find(directory)
   // Another start may be bringing the board up right now: give it the time a start gets.
-  if (found.kind === 'not_responding') found = await running_wait(directory, null)
+  if (found.kind === 'not_responding') found = await running_wait(directory, { phase: 'waiting' })
   if (found.kind === 'not_responding') return not_running(found)
   if (found.kind === 'running') {
     if (found.status.native_only !== true) return daemon_upgrade()
@@ -139,7 +139,7 @@ export async function start(options: Options): Promise<Outcome> {
   if (typeof port !== 'number') return port
 
   const spawned = server_spawn(port, directory)
-  const started = await running_wait(directory, spawned)
+  const started = await running_wait(directory, { phase: 'starting', spawned })
   if (started.kind !== 'running') {
     const last_line = log_tail(directory).split('\n').at(-1) ?? ''
     return failure('start_failed',
@@ -154,16 +154,19 @@ export async function start(options: Options): Promise<Outcome> {
 // Waits for the board to answer: any board, or the one just spawned.
 async function running_wait(
   directory: string,
-  spawned: { pid: number; exited: () => boolean } | null,
+  startup:
+    | { phase: 'waiting' }
+    | { phase: 'starting'; spawned: { pid: number; exited: () => boolean } },
 ): Promise<Found> {
   let found: Found = { kind: 'not_running' }
   for (let waited_ms = 0; waited_ms < start_wait_ms_max; waited_ms += poll_interval_ms) {
     found = await board_find(directory)
-    if (found.kind === 'running' && (spawned === null || found.status.pid === spawned.pid)) {
-      return found
+    if (startup.phase === 'waiting') {
+      if (found.kind !== 'not_responding') return found
+    } else {
+      if (found.kind === 'running' && found.status.pid === startup.spawned.pid) return found
+      if (startup.spawned.exited()) return { kind: 'not_running' }
     }
-    if (spawned !== null && spawned.exited()) return { kind: 'not_running' }
-    if (spawned === null && found.kind === 'not_running') return found
     await sleep(poll_interval_ms)
   }
   return found

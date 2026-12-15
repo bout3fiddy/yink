@@ -102,17 +102,24 @@ type SyncMeta = { readonly guest: GuestStamp | null }
 type Image = { document_hash: string; bytes: Uint8Array }
 type DocumentState = { clock: number; hash: string; shapes_count: number }
 type Waiter = { resolve: (result: ImageResult) => void; timer: TimerHandle }
+// The first edit sets a deadline. Rescheduling may move the timer, never the deadline.
+// After a failed flush there is still an unsaved clock but no timer to cancel.
+type Persistence =
+  | { phase: 'clean' | 'saving' | 'unsaved' | 'closed' }
+  | { phase: 'dirty'; timer: TimerHandle; deadline_ms: number }
+
 const schema = createTLSchema()
 
 export class Board {
   private readonly sessions = new Map<string, Session>()
   private readonly waiters: Waiter[] = []
   private document_state_cached: DocumentState | null = null
-  private save_timer: TimerHandle | null = null
-  private save_deadline_ms: number | null = null
+  private persistence: Persistence = { phase: 'clean' }
   private readonly clock_opened: number
   private clock_saved: number
-  private closed = false
+  private get closed() {
+    return this.persistence.phase === 'closed'
+  }
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
   readonly session: string
   readonly native: NativeScene
@@ -432,12 +439,18 @@ export class Board {
     return true
   }
 
+  private connection(session_id: string, socket: WebSocketMinimal) {
+    const current = this.sessions.get(session_id)
+    if (current === undefined) return 'absent'
+    return current.socket === socket ? 'current' : 'replaced'
+  }
+
   session_message(session_id: string, socket: WebSocketMinimal, message: string): void {
     assert(!this.closed, 'board is open')
     assert(session_id.length > 0, 'messages identify their connection')
     assert(message.length <= sync_message_size_bytes_max, 'message is bounded')
 
-    if (this.sessions.get(session_id)?.socket === socket) {
+    if (this.connection(session_id, socket) === 'current') {
       this.room.handleSocketMessage(session_id, message)
     }
   }
@@ -445,7 +458,7 @@ export class Board {
   session_close(session_id: string, socket: WebSocketMinimal): void {
     assert(session_id.length > 0, 'a close identifies its connection')
 
-    if (!this.closed && this.sessions.get(session_id)?.socket === socket) {
+    if (!this.closed && this.connection(session_id, socket) === 'current') {
       this.sessions.delete(session_id)
       this.room.handleSocketClose(session_id)
     }
@@ -847,26 +860,35 @@ export class Board {
 
     const { time } = this.environment
     const now_ms = time.now_ms()
-    this.save_deadline_ms ??= now_ms + save_delay_ms_max
-    assert(this.save_deadline_ms <= now_ms + save_delay_ms_max, 'the deadline never moves out')
+    const due = this.persistence
+    assert(due.phase !== 'saving', 'snapshot writes are synchronous')
+    const deadline_ms = due.phase === 'dirty' ? due.deadline_ms : now_ms + save_delay_ms_max
+    assert(deadline_ms <= now_ms + save_delay_ms_max, 'the deadline never moves out')
+    if (due.phase === 'dirty') time.timeout_clear(due.timer)
 
-    if (this.save_timer !== null) time.timeout_clear(this.save_timer)
-
-    const delay_ms = Math.max(0, Math.min(save_delay_ms, this.save_deadline_ms - now_ms))
+    const delay_ms = Math.max(0, Math.min(save_delay_ms, deadline_ms - now_ms))
     assert(delay_ms <= save_delay_ms, 'a save is never postponed past its delay')
-    this.save_timer = time.timeout_set(() => this.save(), delay_ms)
+    const timer = time.timeout_set(() => this.save(), delay_ms)
+    this.persistence = { phase: 'dirty', deadline_ms, timer }
   }
 
   private save(): void {
     assert(!this.closed, 'board is open')
     const { disk, time } = this.environment
 
-    if (this.save_timer !== null) time.timeout_clear(this.save_timer)
+    const due = this.persistence
+    assert(due.phase !== 'saving', 'only one snapshot write at a time')
+    if (due.phase === 'dirty') time.timeout_clear(due.timer)
 
-    this.save_timer = null
-    this.save_deadline_ms = null
-    snapshot_save(disk, this.room.getCurrentSnapshot())
-    this.clock_saved = this.room.getCurrentDocumentClock()
+    this.persistence = { phase: 'saving' }
+    try {
+      snapshot_save(disk, this.room.getCurrentSnapshot())
+      this.clock_saved = this.room.getCurrentDocumentClock()
+      this.persistence = { phase: 'clean' }
+    } catch (error) {
+      this.persistence = { phase: 'unsaved' }
+      throw error
+    }
   }
 
   close(): void {
@@ -881,12 +903,11 @@ export class Board {
 
   destroy(): void {
     assert(!this.closed, 'board is destroyed once')
-    this.closed = true
+    const due = this.persistence
+    this.persistence = { phase: 'closed' }
     const { time } = this.environment
 
-    if (this.save_timer !== null) time.timeout_clear(this.save_timer)
-
-    this.save_timer = null
+    if (due.phase === 'dirty') time.timeout_clear(due.timer)
 
     for (const waiter of this.waiters.splice(0)) {
       time.timeout_clear(waiter.timer)

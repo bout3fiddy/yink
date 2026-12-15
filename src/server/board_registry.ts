@@ -103,6 +103,14 @@ export type MoveResult =
   | { kind: 'stale' }
   | { kind: 'home' }
 
+// A place is meaningful even when the parent stays the same.
+function placement(from: string | null, to: string | null, index?: number) {
+  assert(to === null || project_id_pattern.test(to), 'the destination is a project or none')
+  assert(index === undefined || (Number.isInteger(index) && index >= 0), 'a place is counted')
+  if (index !== undefined) return { kind: 'place', index } as const
+  return { kind: from === to ? 'unchanged' : 'file' } as const
+}
+
 const file_name = 'sessions.registry'
 const attached_format = 'tldraw-sync.sessions.v5'
 const members_format = 'tldraw-sync.sessions.v7'
@@ -176,7 +184,7 @@ export class BoardRegistry {
   private readonly listeners = new Map<string, {
     notify: (detached: boolean) => void
     since_ms: number
-    sleeping: boolean
+    phase: 'awake' | 'sleeping'
   }>()
 
   // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
@@ -221,7 +229,7 @@ export class BoardRegistry {
 
     if (this.listeners.has(id)) return null
 
-    const listener = { notify, since_ms: this.now_ms(), sleeping: false }
+    const listener = { notify, since_ms: this.now_ms(), phase: 'awake' as const }
     this.listeners.set(id, listener)
     this.asleep.delete(id)
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
@@ -356,7 +364,8 @@ export class BoardRegistry {
       throw new StorageError('Invalid whiteboard machine key.')
     }
 
-    registry.prepare_rooms(generation !== null && !state.generation)
+    const opening = generation !== null && !state.generation ? 'activating' : 'reopening'
+    registry.prepare_rooms(bytes === null ? 'initializing' : opening)
 
     registry.cleanup()
 
@@ -370,7 +379,9 @@ export class BoardRegistry {
     return registry
   }
 
-  private prepare_rooms(activating: boolean): void {
+  private prepare_rooms(phase: 'initializing' | 'activating' | 'reopening'): void {
+    const activating = phase === 'activating'
+    assert((phase === 'initializing') === (this.saved === null), 'only an empty root starts')
     const env = this.environment
     assert(this.boards.size === 0, 'preflight precedes all room mutations')
     assert(!activating || this.generation !== null, 'only an explicit marker can pin a fence')
@@ -379,7 +390,7 @@ export class BoardRegistry {
       throw new StorageError('Finish pending cleanup before activation.')
     }
 
-    if (this.saved === null) {
+    if (phase === 'initializing') {
       if (!env.root_unused()) throw new StorageError('Missing registry in nonempty native root.')
 
       assert(this.sessions.length === 1, 'bootstrap lists exactly one room')
@@ -397,7 +408,7 @@ export class BoardRegistry {
     }
 
     // Pin a new fence only after every listed room passes its read-only check.
-    if (this.saved === null || activating) this.commit(this.sessions)
+    if (phase !== 'reopening') this.commit(this.sessions)
   }
 
   list(): readonly BoardSession[] {
@@ -426,16 +437,18 @@ export class BoardRegistry {
 
   sleeping(session: string, member: string): boolean {
     const id = `${session}:${member}`
-    return this.listeners.get(id)?.sleeping ?? this.asleep.has(id)
+    const listener = this.listeners.get(id)
+    return listener ? listener.phase === 'sleeping' : this.asleep.has(id)
   }
 
   listener_sleep(session: string, member: string, sleeping: boolean): void {
     const state = this.listeners.get(`${session}:${member}`)
     assert(state !== undefined, 'only a connected listener reports sleep')
 
-    if (state.sleeping === sleeping) return
+    const phase = sleeping ? 'sleeping' : 'awake'
+    if (state.phase === phase) return
 
-    state.sleeping = sleeping
+    state.phase = phase
     this.listeners_told(session)
   }
 
@@ -678,9 +691,11 @@ export class BoardRegistry {
 
     if (this.owner(session) === owner) return 'already_bound'
 
-    const cuts = recovery ? inspected.cuts : undefined
+    const handoff = recovery
+      ? { kind: 'interrupt' as const, cuts: inspected.cuts }
+      : { kind: 'preserve' as const }
     const save = () => prepare?.(revision, scoped_key(key, 'host', session, owner, revision))
-    return this.assign(session, owner, revision, leave, cuts, save)
+    return this.assign(session, owner, revision, leave, handoff, save)
   }
 
   private assign(
@@ -688,11 +703,13 @@ export class BoardRegistry {
     owner: string,
     revision: string,
     leave: string | null,
-    cuts: ReadonlyMap<string, HandoffCut> | undefined,
+    handoff: { kind: 'interrupt'; cuts: ReadonlyMap<string, HandoffCut> } | { kind: 'preserve' },
     prepare: () => void,
   ) {
     assert(this.owner(session) !== owner, 'a new term requires a change of owner')
-    assert(!cuts || cuts.size > 0, 'explicit recovery must interrupt at least one delivery')
+    if (handoff.kind === 'interrupt') {
+      assert(handoff.cuts.size > 0, 'explicit recovery must interrupt at least one delivery')
+    }
     const terms = new Map(this.terms)
     const owners = new Map(this.owners)
 
@@ -705,7 +722,7 @@ export class BoardRegistry {
 
       if (!room.board.native.idle()) return 'busy'
 
-      const cut = cuts?.get(id)
+      const cut = handoff.kind === 'interrupt' ? handoff.cuts.get(id) : undefined
 
       if (cut) {
         if (cut.change > handoff_change_max) return 'damaged'
@@ -738,7 +755,9 @@ export class BoardRegistry {
 
     assert(this.listeners.size <= board_sessions_count_max, 'remaining streams fit the budget')
 
-    for (const [id, cut] of cuts ?? []) this.boards.get(id)?.events.apply_handoff(cut)
+    if (handoff.kind === 'interrupt') {
+      for (const [id, cut] of handoff.cuts) this.boards.get(id)?.events.apply_handoff(cut)
+    }
 
     assert(this.owner(session) === owner, 'a successful attach is durable')
     assert(leave === null || this.owner(leave) === null, 'the previous assignment was released')
@@ -778,7 +797,9 @@ export class BoardRegistry {
 
     const next = this.id_unused()
 
-    if (next === null) throw new StorageError('No unused board address could be allocated.')
+    if (next.kind === 'exhausted') {
+      throw new StorageError('No unused board address could be allocated.')
+    }
 
     const { id, serial } = next
     assert(id !== this.pending, 'a new room never opens on a pending deletion')
@@ -931,13 +952,14 @@ export class BoardRegistry {
 
     if (above + project_height(this.filed, id) > project_depth_max) return { kind: 'too_deep' }
 
-    if (index !== undefined) {
+    const move = placement(from, to, index)
+    if (move.kind === 'place') {
       const there = projects_in(this.filed, to).filter((project) => project.id !== id)
 
-      if (index > there.length) return { kind: 'stale' }
+      if (move.index > there.length) return { kind: 'stale' }
 
-      this.commit_projects(project_placed_at(this.filed, id, to, index))
-    } else if (from !== to) {
+      this.commit_projects(project_placed_at(this.filed, id, to, move.index))
+    } else if (move.kind === 'file') {
       this.project_replace(project_placed(previous, to ?? undefined))
     }
 
@@ -984,15 +1006,16 @@ export class BoardRegistry {
 
     if ((current?.id ?? null) !== from) return { kind: 'stale' }
 
-    if (index !== undefined) {
+    const move = placement(from, to, index)
+    if (move.kind === 'place') {
       const loose = boards_loose(this.filed, this.sessions, this.arranged).map((one) => one.id)
       const there = to === null ? loose : this.project_find(to)!.boards
 
-      if (index > there.filter((board) => board !== session).length) return { kind: 'stale' }
+      if (move.index > there.filter((board) => board !== session).length) return { kind: 'stale' }
 
-      const placed = board_placed({ projects: this.filed, loose }, session, to, index)
+      const placed = board_placed({ projects: this.filed, loose }, session, to, move.index)
       this.commit_projects(placed.projects, placed.loose)
-    } else if (from !== to) {
+    } else if (move.kind === 'file') {
       this.commit_projects(projects_moved(this.filed, session, to))
     }
 
@@ -1082,16 +1105,19 @@ export class BoardRegistry {
   }
 
   private cleanup(): void {
-    if (this.pending === null) return
+    const retired = this.pending
+    if (retired === null) return
 
-    assert(this.find(this.pending) === null, 'cleanup only touches a retired board')
-    assert(!this.owners.has(this.pending), 'cleanup cannot affect a live binding')
-    assert(!this.boards.has(this.pending), 'no socket or timer can write during cleanup')
+    assert(this.find(retired) === null, 'cleanup only touches a retired board')
+    assert(!this.owners.has(retired), 'cleanup cannot affect a live binding')
+    assert(!this.boards.has(retired), 'no socket or timer can write during cleanup')
     // The pending slot covers each file, including a restart between renames.
-    this.follow.prune(this.pending)
-    this.todos.prune_board(this.pending)
-    this.environment.disk_remove(this.pending)
+    this.follow.prune(retired)
+    this.todos.prune_board(retired)
+    this.environment.disk_remove(retired)
+    assert(this.pending === retired, 'cleanup only clears the deletion it began with')
     this.commit(this.sessions, this.owners, null)
+    assert(this.pending === null, 'the retirement has been cleared')
   }
 
   // The open board for this id, opening it if it is listed and there is room.
@@ -1161,7 +1187,7 @@ export class BoardRegistry {
     const summary = this.summary(id)
     assert(summary !== null, 'an open board is summed up')
 
-    if (this.board_unused(id, lookup.board)) this.board_close(id, lookup.board)
+    if (this.residency(id, lookup.board) === 'candidate') this.board_close(id, lookup.board)
 
     return summary
   }
@@ -1176,9 +1202,10 @@ export class BoardRegistry {
     const failures: string[] = []
 
     for (const [id, board] of [...this.boards]) {
-      if (id === board_default_id) continue
+      const residency = this.residency(id, board)
+      if (residency === 'home') continue
 
-      if (!this.board_unused(id, board)) this.used_ms.set(id, now_ms)
+      if (residency === 'in_use') this.used_ms.set(id, now_ms)
 
       const used_ms = this.used_ms.get(id)
       assert(used_ms !== undefined && used_ms <= now_ms, 'an open board was used at a time')
@@ -1201,18 +1228,19 @@ export class BoardRegistry {
   }
 
   // Whether nothing uses an open board: no page, stage, waiter or writer, and no agent listening.
-  private board_unused(id: string, board: Board): boolean {
+  private residency(id: string, board: Board): 'home' | 'in_use' | 'candidate' {
+    if (id === board_default_id) return 'home'
     assert(this.boards.get(id) === board, 'only an open board is asked whether it is used')
     const prefix = `${id}:`
     const listened = [...this.listeners.keys()].some((lane) => lane.startsWith(prefix))
     assert(this.listeners.size <= board_sessions_count_max, 'listeners are bounded')
-    return id !== board_default_id && board.idle() && !listened
+    return board.idle() && !listened ? 'candidate' : 'in_use'
   }
 
   // Saves a board and lets it go, keeping what Home shows of it. A save that fails throws
   // before anything is let go: the board is then still open, and whole.
   private board_close(id: string, board: Board): void {
-    assert(this.board_unused(id, board), 'only a board nothing uses is closed')
+    assert(this.residency(id, board) === 'candidate', 'only a board nothing uses is closed')
     const session = this.find(id)
     assert(session !== null, 'an open board is listed')
     const summary = board_summary(board, session, this.members(id), this.now_ms())
@@ -1276,7 +1304,7 @@ export class BoardRegistry {
     assert(this.boards.size === 0, 'every board was destroyed')
   }
 
-  private id_unused(): { id: string; serial: number } | null {
+  private id_unused(): { kind: 'unused'; id: string; serial: number } | { kind: 'exhausted' } {
 
     // Even a repeated random value after restart cannot revive a bookmark or credential.
     // Pre-upgrade random ids (at most one registry full) remain reserved independently.
@@ -1292,10 +1320,10 @@ export class BoardRegistry {
       if (this.allocation.legacy.includes(id) || this.environment.disk_exists(id)) continue
 
       assert(this.find(id) === null, 'a new allocation has never been listed')
-      return { id, serial }
+      return { kind: 'unused', id, serial }
     }
 
-    return null
+    return { kind: 'exhausted' }
   }
 
   // Write first, then swap. Only a provably uncommitted write is recoverable in-process.

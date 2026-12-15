@@ -1249,11 +1249,11 @@ export class BoardEvents {
     )
     assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
-    let completed = false
+    let write: 'uncertain' | 'confirmed' = 'uncertain'
 
     try {
       this.disk.write_atomic(file, encoded, next.some((event) => !!event.approval))
-      completed = true
+      write = 'confirmed'
     } finally {
 
       // A fault after rename must not leave the old in-memory exposure available to inspect.
@@ -1266,7 +1266,7 @@ export class BoardEvents {
       }
 
       const replaced = written !== null && Buffer.from(encoded).equals(written)
-      assert(replaced === completed, 'ambiguous event commit; restart required')
+      assert(replaced === (write === 'confirmed'), 'ambiguous event commit; restart required')
     }
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
