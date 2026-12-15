@@ -46,11 +46,13 @@ const unanswerable = { code: -32601, message: 'The board cannot answer this.' }
 export class CodexBridge {
   private next_id = 1
   private readonly calls = new Map<number, Call>()
-  private thread_id: string | null = null
-  private turn_id: string | null = null
-
-  // The person's messages written before the thread was ready, in order.
-  private held: { uuid: string; text: string }[] = []
+  // A message sent before the thread opens waits, in order. Only a turn the
+  // engine announced can be interrupted, even if a start call is already outstanding.
+  private state:
+    | { phase: 'starting'; held: { uuid: string; text: string }[] }
+    | { phase: 'idle'; thread: string }
+    | { phase: 'running' | 'interrupting'; thread: string; turn: string }
+    = { phase: 'starting', held: [] }
 
   // The turn's answer so far: its latest words that are not commentary on the way.
   private words = ''
@@ -61,8 +63,10 @@ export class CodexBridge {
 
   // The active Codex thread id once started or resumed, to save before hibernation.
   session_id(): string | null {
-    assert(this.thread_id === null || this.thread_id !== '', 'a thread is named')
-    return this.thread_id
+    if (this.state.phase === 'starting') return null
+
+    assert(this.state.thread !== '', 'a thread is named')
+    return this.state.thread
   }
 
   // The handshake, written as soon as Codex starts.
@@ -107,7 +111,7 @@ export class CodexBridge {
 
     if (id !== undefined) return this.asked(id as number | string, method, params)
 
-    const other = typeof params.threadId === 'string' && params.threadId !== this.thread_id
+    const other = typeof params.threadId === 'string' && params.threadId !== this.session_id()
     return { host: other ? [] : this.noticed(method, params), codex: [] }
   }
 
@@ -119,14 +123,14 @@ export class CodexBridge {
 
   // A message goes into the turn in hand when there is one, and starts a turn when there is not.
   private said(uuid: string, text: string): string[] {
-    if (this.thread_id === null) {
-      this.held.push({ uuid, text })
+    if (this.state.phase === 'starting') {
+      this.state.held.push({ uuid, text })
       return []
     }
 
     const { effort } = this.thread
     const turn = {
-      threadId: this.thread_id,
+      threadId: this.state.thread,
       clientUserMessageId: uuid,
       input: [{ type: 'text', text, text_elements: [] }],
       ...(effort !== undefined && { effort }),
@@ -136,10 +140,10 @@ export class CodexBridge {
 
   // Stop ends the turn in hand. With none, the turn has ended already and its end is on its way.
   private interrupt(): string[] {
-    if (this.turn_id === null) return []
+    if (!('turn' in this.state)) return []
 
-    assert(this.thread_id !== null, 'a turn is in a thread')
-    const params = { threadId: this.thread_id, turnId: this.turn_id }
+    this.state.phase = 'interrupting'
+    const params = { threadId: this.state.thread, turnId: this.state.turn }
     return [this.call('interrupt', 'turn/interrupt', params)]
   }
 
@@ -173,7 +177,7 @@ export class CodexBridge {
 
     // A message Codex would not take is answered with why, as a turn that failed.
     if (typeof call === 'object' && message.error !== undefined) {
-      const ended = this.turn_id === null ? [result('error', why, true)] : []
+      const ended = 'turn' in this.state ? [] : [result('error', why, true)]
       return { host: [replay(call.uuid), ...ended], codex: [] }
     }
 
@@ -181,16 +185,17 @@ export class CodexBridge {
   }
 
   private thread_ready(id: string): string[] {
-    assert(this.thread_id === null, 'one thread for each Codex')
-    this.thread_id = id
-    const held = this.held
-    this.held = []
+    assert(this.state.phase === 'starting', 'one thread for each Codex')
+    const { held } = this.state
+    this.state = { phase: 'idle', thread: id }
     return held.flatMap(({ uuid, text }) => this.said(uuid, text))
   }
 
   private noticed(method: string, params: Message): Message[] {
     if (method === 'turn/started') {
-      this.turn_id = String((params.turn as Message).id)
+      if (this.state.phase === 'starting') return []
+      const turn = String((params.turn as Message).id)
+      this.state = { phase: 'running', thread: this.state.thread, turn }
       this.words = ''
       return []
     }
@@ -242,7 +247,7 @@ export class CodexBridge {
     const status = turn.status
     const error = (turn.error as { message?: unknown } | null)?.message
     const words = this.words !== '' ? this.words : typeof error === 'string' ? error : ''
-    this.turn_id = null
+    if (this.state.phase !== 'starting') this.state = { phase: 'idle', thread: this.state.thread }
     this.words = ''
     this.files.clear()
     return result(status === 'completed' ? 'success' : String(status), words, status === 'failed')
