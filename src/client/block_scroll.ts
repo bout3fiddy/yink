@@ -141,10 +141,12 @@ type Drag = {
 }
 
 class BlockScroll {
-  private drag: Drag | null = null
+  private motion:
+    | { phase: 'idle' }
+    | { phase: 'drag'; drag: Drag }
+    | { phase: 'gliding'; frame: number } = { phase: 'idle' }
   private pen_at_ms = Number.NEGATIVE_INFINITY
   private wheel: { block: Under | null; at_ms: number } | null = null
-  private glide_frame = 0
 
   constructor(private readonly editor: Editor) {}
 
@@ -167,9 +169,8 @@ class BlockScroll {
 
   // Ends a drag and a glide where they are.
   private rest() {
-    this.drag = null
-    cancelAnimationFrame(this.glide_frame)
-    this.glide_frame = 0
+    if (this.motion.phase === 'gliding') cancelAnimationFrame(this.motion.frame)
+    this.motion = { phase: 'idle' }
   }
 
   private down = (event: PointerEvent) => {
@@ -199,7 +200,8 @@ class BlockScroll {
     const taken =
       !this.editor.getInstanceState().isPenMode || this.editor.getCurrentToolId() === 'select'
     const { pointerId: pointer, clientY: y, timeStamp: at_ms } = event
-    this.drag = { pointer, block, taken, y, at_ms, speed_px_ms: 0 }
+    const drag = { pointer, block, taken, y, at_ms, speed_px_ms: 0 }
+    this.motion = { phase: 'drag', drag }
 
     if (taken) event.stopPropagation()
   }
@@ -208,9 +210,9 @@ class BlockScroll {
     // A Pencil that only hovers is being held, not written with: the hand may scroll.
     if (event.pointerType === 'pen' && event.buttons !== 0) this.pen_at_ms = event.timeStamp
 
-    const drag = this.drag
-
-    if (drag === null || event.pointerId !== drag.pointer) return
+    if (this.motion.phase !== 'drag') return
+    const { drag } = this.motion
+    if (event.pointerId !== drag.pointer) return
 
     // The lines follow the finger: its travel on the screen, in the text's own pixels.
     const { id, shown, unit_px } = drag.block
@@ -225,11 +227,11 @@ class BlockScroll {
   }
 
   private lift(event: PointerEvent, flick: boolean) {
-    const drag = this.drag
+    if (this.motion.phase !== 'drag') return
+    const { drag } = this.motion
+    if (event.pointerId !== drag.pointer) return
 
-    if (drag === null || event.pointerId !== drag.pointer) return
-
-    this.drag = null
+    this.motion = { phase: 'idle' }
 
     if (drag.taken) event.stopPropagation()
 
@@ -243,10 +245,11 @@ class BlockScroll {
   // Carries a flicked window on, a frame at a time, until it slows to rest or meets an end.
   // The shape is read again each frame: it may have been edited or taken away since.
   private glide(id: TLShapeId, speed_px_ms: number, at_ms: number) {
-    this.glide_frame = requestAnimationFrame((now_ms) => {
+    const frame = requestAnimationFrame((now_ms) => {
+      if (this.motion.phase !== 'gliding' || frame !== this.motion.frame) return
       const shape = this.editor.getShape(id)
       const shown = shape === undefined ? null : block_window_of(this.editor, shape)
-      this.glide_frame = 0
+      this.motion = { phase: 'idle' }
 
       if (shown === null) return
 
@@ -256,6 +259,7 @@ class BlockScroll {
 
       if (next.speed_px_ms !== 0) this.glide(id, next.speed_px_ms, now_ms)
     })
+    this.motion = { phase: 'gliding', frame }
   }
 
   private wheeled = (event: WheelEvent) => {

@@ -120,13 +120,15 @@ export class Lasso {
       this.incomplete?.(`Selected ${ids.length} of ${ids.length + omitted}. Check the marks.`)
     }
 
-    if (this.take !== null && this.listening()) {
+    const target = this.listening() ? this.take : null
+    if (target !== null) {
       // Even a long fast stroke can be delivered in just two samples.
       const first = points[0]!
-      const clear = ids.length === 0 && points.every(({ x, y }) =>
+      const tap = ids.length === 0 && points.every(({ x, y }) =>
         Math.hypot(x - first.x, y - first.y) <= tap_slop_px * min_step,
       )
-      if (!this.take.lasso(clear ? null : { ...pick, points })) {
+      const action = tap ? null : { ...pick, points }
+      if (!target.lasso(action)) {
         this.incomplete?.('Too many marks. Circle fewer at a time.')
       }
       return

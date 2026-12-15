@@ -32,22 +32,27 @@ function ink(editor: Editor, id: TLShapeId): boolean {
 }
 
 // What the rub under way touched that is not ink, and whether the lift is marking it.
-type Rub = { held: Set<TLShapeId>; lifting: boolean }
+type Rub = {
+  held: Set<TLShapeId>
+  phase: 'idle' | 'rubbing' | 'deferred' | 'ink' | 'restoring'
+}
 
 const rubs = new WeakMap<Editor, Rub>()
 
 export function eraser_ink_first_install(editor: Editor): () => void {
-  const rub: Rub = { held: new Set(), lifting: false }
+  const rub: Rub = { held: new Set(), phase: 'idle' }
   rubs.set(editor, rub)
   const stop = editor.sideEffects.registerBeforeChangeHandler(
     'instance_page_state',
     (prev, next) => {
       const marked = next.erasingShapeIds
 
-      if (rub.lifting || marked === prev.erasingShapeIds || marked.length === 0) return next
+      if (rub.phase === 'restoring' || marked === prev.erasingShapeIds) return next
+      if (marked.length === 0) return next
 
       const inked = marked.filter((id) => ink(editor, id))
 
+      rub.phase = inked.length ? 'ink' : 'deferred'
       if (inked.length === marked.length) return next
 
       for (const id of marked) if (!inked.includes(id)) rub.held.add(id)
@@ -63,25 +68,29 @@ export function eraser_ink_first_install(editor: Editor): () => void {
 
 // A press from rest starts a rub with nothing held.
 export function eraser_rub_start(editor: Editor) {
-  rubs.get(editor)?.held.clear()
+  const rub = rubs.get(editor)
+  if (!rub) return
+  rub.held.clear()
+  rub.phase = 'rubbing'
 }
 
 // Before the eraser takes what is marked at the lift: a rub that marked no ink marks all it held.
 export function eraser_rub_lift(editor: Editor) {
   const rub = rubs.get(editor)
 
-  if (rub === undefined) return
+  if (!rub || rub.phase === 'idle' || rub.phase === 'restoring') return
+  rub.phase = 'idle'
 
   const held = [...rub.held].filter((id) => editor.getShape(id) !== undefined)
   rub.held.clear()
 
   if (held.length === 0 || editor.getErasingShapeIds().length > 0) return
 
-  rub.lifting = true
+  rub.phase = 'restoring'
 
   try {
     editor.setErasingShapes(held)
   } finally {
-    rub.lifting = false
+    rub.phase = 'idle'
   }
 }

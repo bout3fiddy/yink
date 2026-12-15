@@ -126,8 +126,7 @@ type Press = {
   x: number
   y: number
   timer: number
-  taken: boolean
-  moved: boolean
+  phase: 'waiting' | 'held' | 'dragging'
 }
 
 // One press on the list: waiting to take hold, holding, or neither.
@@ -163,7 +162,7 @@ class Slide {
     const pointer = event.pointerId
     const timer = window.setTimeout(() => this.take(pointer), drag_hold_ms)
     const { clientX: x, clientY: y } = event
-    this.press = { held, pointer, x, y, timer, taken: false, moved: false }
+    this.press = { held, pointer, x, y, timer, phase: 'waiting' }
   }
 
   // The press has been held long enough: the held one lifts where it is, and any open menu
@@ -173,7 +172,7 @@ class Slide {
 
     if (press === null || press.pointer !== pointer) return
 
-    press.taken = true
+    press.phase = 'held'
     const { filing } = this.wired.current
     this.lifted = filing
     this.from = place_of(filing, press.held)
@@ -192,9 +191,9 @@ class Slide {
 
     const strayed = Math.hypot(event.clientX - press.x, event.clientY - press.y) > drag_slop_px
 
-    if (press.taken) {
+    if (press.phase !== 'waiting') {
       this.y = event.clientY
-      press.moved ||= strayed
+      if (strayed) press.phase = 'dragging'
       return
     }
 
@@ -207,12 +206,12 @@ class Slide {
   private step(): void {
     const press = this.press
 
-    if (press?.taken !== true) return
+    if (!press || press.phase === 'waiting') return
 
     const { stand } = this.wired.current
     const rising = stand !== null && this.y < this.nav.getBoundingClientRect().top
 
-    if (!rising && press.moved) this.scroll()
+    if (!rising && press.phase === 'dragging') this.scroll()
 
     this.latch(rising)
     this.frame = window.requestAnimationFrame(() => this.step())
@@ -233,7 +232,8 @@ class Slide {
   private latch(rising: boolean): void {
     const press = this.press
     const lifted = this.lifted
-    assert(press !== null && press.taken && lifted !== null, 'only a held one latches')
+    const holding = press !== null && press.phase !== 'waiting'
+    assert(holding && lifted !== null, 'only a held one latches')
     const { stand } = this.wired.current
 
     if (rising) {
@@ -304,7 +304,7 @@ class Slide {
   up(event: PointerEvent): void {
     if (this.press === null || event.pointerId !== this.press.pointer) return
 
-    this.dropped = this.press.taken
+    this.dropped = this.press.phase !== 'waiting'
     window.setTimeout(() => (this.dropped = false), 0)
     this.end(true)
   }
@@ -322,7 +322,7 @@ class Slide {
     this.spring_to(null, () => {})
     this.press = null
 
-    if (!press.taken) return
+    if (press.phase === 'waiting') return
 
     if (this.nav.hasPointerCapture(press.pointer)) this.nav.releasePointerCapture(press.pointer)
 
@@ -336,7 +336,7 @@ class Slide {
     // Kept where it latched in the same showing as it is set down, so it never shows where it
     // was in between.
     const kept = commit && shown !== null && !places_same(from, at) ? shown : null
-    const asked = commit && kept === null && !press.moved
+    const asked = commit && kept === null && press.phase === 'held'
 
     this.show(null, () => {
       if (kept !== null) this.keep(press.held, from, at, kept.filing)
@@ -359,7 +359,7 @@ class Slide {
   // browser's own; a press that was waiting to take hold is no hold. While something is held,
   // or over an open menu, the browser's menu stays away.
   context(event: Event): void {
-    if (this.press?.taken === true) return event.preventDefault()
+    if (this.press && this.press.phase !== 'waiting') return event.preventDefault()
 
     const target = event.target as Element
 
@@ -379,7 +379,7 @@ class Slide {
   still(event: Event): void {
     const click = this.dropped && event.type === 'click'
 
-    if (this.press?.taken === true || click) event.preventDefault()
+    if ((this.press && this.press.phase !== 'waiting') || click) event.preventDefault()
 
     if (click) event.stopPropagation()
   }
