@@ -198,14 +198,14 @@ export function road_send(
   headers: Record<string, string>,
   body: Blob,
   progress: (part: number) => void,
+  road = direct,
 ): { done: Promise<Sent>; abort: () => void } {
   assert(path.startsWith('/api/'), 'only the board is sent to')
 
-  if (direct === null || direct.now.at === 'off') {
+  if (road === null || road.now.at === 'off') {
     return sent_plainly(path, headers, body, progress)
   }
 
-  const road = direct
   const gone = new AbortController()
   let plainly: { abort: () => void } | null = null
   const told = (bytes: number) => progress(body.size === 0 ? 1 : bytes / body.size)

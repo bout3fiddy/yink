@@ -5,7 +5,7 @@
 
 import { crop_bytes_max, crop_draft_valid, png_header, type CropDraft } from '../shared/chat_crop'
 import { picture_shrink, picture_size } from '../shared/picture_fit'
-import { blob_worker_start } from './canvas_blob_worker'
+import { blob_worker_start, type BlobWorker } from './canvas_blob_worker'
 import { png_pixels_only } from '../shared/png'
 
 // What the page will ask a browser to decode. A screenshot is a few megabytes and a few
@@ -77,7 +77,7 @@ type Size = { width: number; height: number }
 export function picture_resizer(
   file: Blob,
   native = (size: Size) => native_png(file, size),
-  worker = blob_worker_start(),
+  worker: Pick<BlobWorker, 'picture'> | null = blob_worker_start(),
 ) {
   return async (size: Size) => {
     const made = await worker?.picture(file, size)

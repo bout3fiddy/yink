@@ -4,6 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { direct_why, found_in, found_read, why_words, blocked_words } from '../shared/direct_why'
+import { road_send } from './roads'
 import { line_fixture, tick } from './direct_line_fixture'
 import type { Met } from './direct_meet'
 import { DirectRoad, line_bound, type DirectState } from './direct_road'
@@ -202,6 +203,28 @@ test('recovery cannot reroute a refused write even if it opens in the same turn'
   expect(lines[0]!.seen).toEqual([])
   expect(handshake).toEqual([])
   expect(await text(road.fetch('/api/after'))).toBe('/api/after')
+})
+
+test('an upload refused during recovery needs a new send after the line opens', async () => {
+  const { road, state, handshake, lines } = road_fixture(blocked)
+  await failed(road.fetch('/api/a'))
+  const video = new Blob(['video'], { type: 'video/mp4' })
+  const parts: number[] = []
+  const send = () => road_send('/api/video', {}, video, (part) => parts.push(part), road)
+  state.next = 'line'
+  road.look()
+  const refused = send()
+  const dropped = send()
+  dropped.abort()
+  const results = await Promise.all([failed(refused.done), failed(dropped.done)])
+  expect(results[0]).toBeInstanceOf(TypeError)
+  expect(results[1]).toMatchObject({ name: 'AbortError' })
+  expect(parts).toEqual([])
+  expect(handshake).toEqual([])
+  expect(lines[0]!.seen).toEqual([])
+  expect((await send().done).status).toBe(200)
+  expect(lines[0]!.seen).toHaveLength(1)
+  expect(parts.at(-1)).toBe(1)
 })
 
 test('a blocked line is tried again after waits that grow, and opens when it can', async () => {

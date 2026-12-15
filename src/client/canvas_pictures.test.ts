@@ -40,7 +40,6 @@ test('smaller encodes stay on the native path after the first fallback for this 
   }
   const encoder = {
     picture: async () => (++workers === 1 ? null : blob),
-    blob: async () => null,
   }
   const resize = picture_resizer(blob, paint, encoder)
   for (const width of [400, 200, 100]) await resize({ width, height: width })
