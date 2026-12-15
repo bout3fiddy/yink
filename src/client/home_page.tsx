@@ -29,7 +29,7 @@ import { icon_boards, icon_done, icon_packs, icon_settings } from './icons'
 import './home_page.css'
 import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
-import { use_update_waiting } from './update_data'
+import { UpdateWaiting } from './update_data'
 import { Button } from './button'
 import { TodoDetailSheet } from './todo_sheet'
 import { TodoTabs, TodoView, use_todo_page } from './todo_view'
@@ -158,7 +158,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
 }
 
 function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
-  const waits = use_update_waiting()
+  const waits = useContext(UpdateWaiting)
   const flags = use_features()
   return (
     <header className="home__top">

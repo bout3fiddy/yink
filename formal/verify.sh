@@ -187,6 +187,11 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check UpdateDot UpdateDot pass
+mutate UpdateDot KeepOld Owned
+mutate UpdateDot BothAsk Shared
+mutate UpdateDot AcceptLate Current
+
 check Reading Reading pass
 mutate Reading MissSwap Visible
 mutate Reading ForceFollow Preserved

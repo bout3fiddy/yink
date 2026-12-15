@@ -480,6 +480,13 @@ The same follow test exposed a second pending read. The Settings dot could still
 asking for an update 274 ms after leaving. Closing the drawer now ends that question
 even while the closing animation keeps it mounted. Settings releases its reads too.
 
+On an iPad the drawer can turn into a docked list without closing. With a 2.5 s
+delay on the update route, Chromium kept the old request for 1,114 ms after a
+board-to-project turn. After tying the pending read to the visit it signalled
+abort in 5 ms. Home and the docked list now share one check. The existing
+`projects_nested` journey holds the first body open and checks both cancellation
+and replacement without a delay. Keep the 250 ms lifetime guard on every route.
+
 The board measures the mix of shapes before preparing text. Preparing every eligible
 short label took 369–393 ms to switch to Ledger in Chromium and 317 ms in WebKit.
 The batch remains for pages where at least 200 short visible labels make up at least

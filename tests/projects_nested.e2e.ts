@@ -17,6 +17,7 @@ import { rail_hold, rail_slide } from './rail_slide'
 import { rail_new, rail_rest } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
+import { hold_update } from './update_visit'
 
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
@@ -83,6 +84,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   // At the top, a project's projects sit under its heading, and one folded counts its boards.
   await page.goto(`http://127.0.0.1:${port}/s/${bridge}/draw`)
   await strip_open(page)
+  const update = await hold_update(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   const list = rail(page)
   const work_region = list.getByRole('region', { name: 'Work' })
@@ -103,6 +105,7 @@ test('projects hold projects, and the list stands in one, remembered and linked'
   await expect(list.getByRole('region', { name: 'Work' })).toHaveCount(0)
   await expect(list.getByRole('link', { name: 'Senior four' })).toBeVisible()
   await shot_checked(page, 'standing.png')
+  expect.soft(await update.evaluate((state) => state())).toEqual({ cancelled: true, reads: 2 })
 
   // The plus's menu opens between the header and the rows, which stay in the list under it:
   // it once took the list's whole height and pushed every board out.
@@ -131,12 +134,18 @@ test('projects hold projects, and the list stands in one, remembered and linked'
 
   // The device remembers where its list stood: the pen's own address is Home, with the list
   // beside it standing there still, and a board opens from it.
+  // Home and the docked list display the same answer.
+  let checks = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/update') checks++
+  })
   await page.goto(`http://127.0.0.1:${port}/draw`)
   await expect(page).toHaveTitle('Home, Yink')
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
   await expect(heading(page)).toHaveText('Rowing club')
   await list.getByRole('link', { name: 'Erg plan' }).click()
   await expect(page).toHaveTitle('Erg plan in Rowing club, Yink')
+  expect(checks).toBe(1)
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await list.getByRole('button', { name: 'Up to all boards' }).click()

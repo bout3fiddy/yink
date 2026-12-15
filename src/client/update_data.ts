@@ -2,7 +2,7 @@
 // http_update.ts). While it updates the board stops and starts again on the new version; the
 // page asks until the board answers with that version, then loads it.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
@@ -142,16 +142,24 @@ export function use_update() {
   return { update, refusal, start }
 }
 
-// Whether a dot on Settings says an update waits: asked once as the page opens.
-export function use_update_waiting(shown = true): boolean {
-  const [waits, waits_set] = useState(false)
+// Home and the list show the same dot. A completed answer belongs to this Mac
+// while either stays visible. A pending read belongs only to its current visit.
+export const UpdateWaiting = createContext(false)
+
+export function use_update_waiting(visit: string | null): boolean {
+  const [known, known_set] = useState<boolean | null>(null)
   useLayoutEffect(() => {
-    if (!shown) return
+    if (visit === null) {
+      known_set(null)
+      return
+    }
+    if (known !== null) return
+
     const here = new AbortController()
     void update_read(false, here.signal).then((read) => {
-      if (!here.signal.aborted) waits_set(update_waits(read))
+      if (!here.signal.aborted && read !== null) known_set(update_waits(read))
     })
     return () => here.abort()
-  }, [shown])
-  return waits
+  }, [visit, known])
+  return known ?? false
 }

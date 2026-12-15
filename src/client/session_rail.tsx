@@ -9,6 +9,7 @@
 
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -81,12 +82,13 @@ import {
 } from './home_place'
 import { use_media } from './use_media'
 import { use_features } from './features_data'
-import { use_update_waiting } from './update_data'
+import { UpdateWaiting, use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
 import { Button } from './button'
 
 type ShellProps = {
+  visit: string
   role: Role
   sessions: SessionsState
   active: string | null
@@ -160,12 +162,16 @@ export function SessionShell(props: ShellProps) {
   const shared = { role, sessions, active, stand, onStand, screen }
   const presence = use_presence<HTMLElement>(shown)
   const waiting = use_waiting(sessions, active)
+  const places = role === 'draw' && !(empty && sessions.projects.length === 0)
+  const dot = role === 'draw' && (screen === 'home' || (places && shown))
+  const waits = use_update_waiting(dot ? props.visit : null)
   const onOpen = () => open_set(true)
   const opener = narrow ? { toggle, rail: rail_id, open, waiting, onOpen } : null
   const rail = presence.mounted && (
     <Rail
       node={presence.ref}
       leaving={presence.props}
+      places={places}
       shown={shown}
       {...shared}
       docked={docked}
@@ -181,7 +187,7 @@ export function SessionShell(props: ShellProps) {
       onClose={close}
     />
   )
-  return (
+  const shell = (
     <div className="shell" data-rail={mode} data-screen={screen} data-narrow={narrow || undefined}>
       <BoardMenuContext.Provider value={menu_set}>
         <TitleSlotContext.Provider value={slot}>
@@ -205,6 +211,7 @@ export function SessionShell(props: ShellProps) {
       {rail}
     </div>
   )
+  return <UpdateWaiting.Provider value={waits}>{shell}</UpdateWaiting.Provider>
 }
 
 type KnownProps = { sessions: SessionsState; active: string | null; children: ReactNode }
@@ -357,6 +364,7 @@ type RailProps = {
   // The list itself, and what it carries while it leaves.
   node: RefObject<HTMLElement>
   leaving: object
+  places: boolean
   shown: boolean
   role: Role
   sessions: SessionsState
@@ -393,9 +401,6 @@ function Rail(props: RailProps) {
   // A board or project held above the list, to go up a level from where it stands.
   const [rising, rising_set] = useState(false)
 
-  // The pen has a Home and its Settings; the stage is the Mac's own screen and has neither.
-  const places = role === 'draw' && !empty
-
   return (
     <aside id={rail_id} ref={rail} className="rail" aria-label="Boards" {...carried}>
       {empty ? (
@@ -420,7 +425,7 @@ function Rail(props: RailProps) {
           onClose={props.onClose}
         />
       )}
-      {places && <PlaceRow to="home" here={screen === 'home'} onGo={onScreen} />}
+      {props.places && <PlaceRow to="home" here={screen === 'home'} onGo={onScreen} />}
       {problem !== null && (
         <p className="rail__problem" role="status">
           {problem}
@@ -444,7 +449,7 @@ function Rail(props: RailProps) {
         onProblem={problem_set}
         onRising={rising_set}
       />
-      {places && <PlacesUnder screen={screen} onGo={onScreen} shown={props.shown} />}
+      {props.places && <PlacesUnder screen={screen} onGo={onScreen} />}
     </aside>
   )
 }
@@ -453,11 +458,10 @@ type Fixed = 'home' | 'packs' | 'settings'
 
 // The places under the boards: what the computer keeps for them, and how it is set up.
 // A dot on Settings says a newer release waits for the Mac.
-type PlacesProps = { screen: Screen; onGo: (to: Fixed) => void; shown: boolean }
+type PlacesProps = { screen: Screen; onGo: (to: Fixed) => void }
 
-function PlacesUnder({ screen, onGo, shown }: PlacesProps) {
-  // The drawer remains mounted through its exit animation. End the read at close.
-  const waits = use_update_waiting(shown)
+function PlacesUnder({ screen, onGo }: PlacesProps) {
+  const waits = useContext(UpdateWaiting)
   const flags = use_features()
   return (
     <>

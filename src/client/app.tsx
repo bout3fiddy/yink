@@ -78,6 +78,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
 
   return (
     <SessionShell
+      visit={board ?? place}
       role={role}
       sessions={sessions}
       active={active}
