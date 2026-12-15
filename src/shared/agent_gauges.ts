@@ -71,6 +71,12 @@ export function gauges_line(read: GaugesRead, line: Line): void {
 
   if (line.type === 'result') return window_read(read, line.modelUsage)
 
+  // The model it starts with, before any turn says more.
+  if (line.type === 'system' && line.subtype === 'init') {
+    if (typeof line.model === 'string' && model_pattern.test(line.model)) read.model = line.model
+    return
+  }
+
   if (line.type === 'context_used') {
     assert(read !== null, 'gauges are read into something')
     read.context_tokens = count(line.tokens)
@@ -179,3 +185,11 @@ export function model_said(model: string): string {
   assert(words.length > 0, 'a model has a name')
   return words.join(' ')
 }
+
+// Whether a line may change the gauges enough to tell the board now: a call's usage waits for
+// the turn's end, as many come in a turn.
+export const gauges_told_now = (line: Line): boolean =>
+  line.type === 'result' ||
+  line.type === 'context_used' ||
+  line.type === 'rate_limit_event' ||
+  (line.type === 'system' && line.subtype === 'init')

@@ -403,7 +403,8 @@ test('resuming a hibernated Codex thread sends thread/resume and exposes thread 
 test("Codex's token use and plan become the gauges Claude's stream gives", () => {
   const bridge = new CodexBridge(thread)
   bridge.open()
-  bridge.codex({ id: 2, result: { thread: { id: thread_id } } })
+  const started = bridge.codex({ id: 2, result: { thread: { id: thread_id }, model: 'gpt-6.2' } })
+  expect(started.host).toEqual([{ type: 'system', subtype: 'init', model: 'gpt-6.2' }])
   const usage = bridge.codex({
     method: 'thread/tokenUsage/updated',
     params: {

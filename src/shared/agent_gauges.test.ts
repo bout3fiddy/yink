@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { gauges_line, gauges_of, gauges_valid, model_said, type GaugesRead } from './agent_gauges'
+import {
+  gauges_line,
+  gauges_of,
+  gauges_told_now,
+  gauges_valid,
+  model_said,
+  type GaugesRead,
+} from './agent_gauges'
 
 describe('agent gauges', () => {
   test('Claude says how full its memory is and how much of the plan is left', () => {
@@ -50,6 +57,18 @@ describe('agent gauges', () => {
     expect(read.context_tokens).toBe(100)
   })
 
+  test('the model is known as the program starts, before any turn ends', () => {
+    const read: GaugesRead = {}
+    const init = { type: 'system', subtype: 'init', model: 'gpt-6.2-astra' }
+    expect(gauges_told_now(init)).toBe(true)
+    gauges_line(read, init)
+    expect(gauges_of(read)).toEqual({ model: 'gpt-6.2-astra' })
+    expect(gauges_told_now({ type: 'assistant' })).toBe(false)
+  })
+
+})
+
+describe('agent gauges, whole', () => {
   test('nothing read shows nothing, and nothing is made up', () => {
     expect(gauges_of({})).toEqual({})
     expect(gauges_of({ context_tokens: 5 })).toEqual({})

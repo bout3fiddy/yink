@@ -83,7 +83,7 @@ import { effort_valid, model_pattern, type Effort } from '../shared/agent_models
 import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import type { ThinkingWanted } from '../shared/agent_models'
-import { gauges_line, gauges_of, type GaugesRead } from '../shared/agent_gauges'
+import { gauges_line, gauges_of, gauges_told_now, type GaugesRead } from '../shared/agent_gauges'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   HostCore,
@@ -701,7 +701,7 @@ class AgentHost {
     this.act(this.core.claude(message))
     gauges_line(this.gauges, message)
 
-    if (message.type === 'result') void this.gauges_report()
+    if (gauges_told_now(message)) void this.gauges_report()
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 

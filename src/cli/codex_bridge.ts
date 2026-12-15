@@ -169,9 +169,13 @@ export class CodexBridge {
     const why = typeof error === 'string' ? error : 'Codex refused.'
 
     if (call === 'thread') {
-      const thread = (message.result as { thread?: { id?: unknown } } | undefined)?.thread
+      const started = message.result as { thread?: { id?: unknown }; model?: unknown } | undefined
+      const thread = started?.thread
+      // The model it works with, as Claude's stream says it when it starts.
+      const model = typeof started?.model === 'string' ? started.model : undefined
+      const said = model === undefined ? [] : [{ type: 'system', subtype: 'init', model }]
       return typeof thread?.id === 'string'
-        ? { host: [], codex: this.thread_ready(thread.id) }
+        ? { host: said, codex: this.thread_ready(thread.id) }
         : { host: [], codex: [], failed: `Codex could not start: ${why}` }
     }
 
