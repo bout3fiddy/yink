@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { dirname, join } from 'node:path'
-import { latency_rows } from './latency'
+import { distribution, latency_groups, latency_rows } from './latency'
 import {
   frame_gap_probe, picture_traffic, preview_costs, trace_probe,
 } from './fixtures/latency_probe'
@@ -191,4 +191,39 @@ test('preview profiling adds small calls and releases inherited and own methods'
   expect(result).toMatchObject({ text_calls: 30, image_calls: 1, svg_calls: 1 })
   expect(result.image_total_ms).toBeGreaterThanOrEqual(0)
   expect(result.svg_total_ms).toBeGreaterThanOrEqual(0)
+})
+
+test('the first visit and return to the same followed board have different labels', () => {
+  const output = ['atlas', 'ledger', 'atlas'].map((followed, i) =>
+    'stage ' + JSON.stringify({ followed, stage_ms: 100 + i }),
+  )
+  const rows = latency_rows(output.join('\n'), 'webkit', 1)
+  expect(rows.map((one) => one.scenario)).toEqual([
+    'stage follow atlas', 'stage follow ledger', 'stage follow atlas return',
+  ])
+})
+
+test('p95 needs twenty independent samples and retains the worst visit', () => {
+  const times = Array.from({ length: 19 }, (_, i) => 19 - i)
+  expect(distribution(times)).toEqual({ n: 19, p50: 10, p95: null, max: 19 })
+  expect(distribution([...times, 990])).toEqual({ n: 20, p50: 10, p95: 19, max: 990 })
+  expect(() => distribution([NaN])).toThrow()
+})
+
+test('old reports separate repeats, engines and revisits and refuse incomplete runs', () => {
+  const scenario = 'stage follow atlas'
+  const sample = (engine: string, repeat: number, stage_ms: number) =>
+    ({ engine, scenario, repeat, values: { followed: 'atlas', stage_ms } })
+  const samples = [
+    sample('webkit', 1, 200), sample('webkit', 1, 80),
+    sample('webkit', 2, 220), sample('chromium', 1, 100),
+  ]
+  const run = { profile: false, failures: [], samples }
+  const all = latency_groups([run, run])
+  expect(all.get('webkit,stage follow atlas,stage_ms')).toEqual([200, 220, 200, 220])
+  expect(all.get('webkit,stage follow atlas return,stage_ms')).toEqual([80, 80])
+  expect(all.get('chromium,stage follow atlas,stage_ms')).toEqual([100, 100])
+  for (const change of [{ profile: true }, { failures: [{}] }, { samples: [] }]) {
+    expect(() => latency_groups([run, { ...run, ...change }])).toThrow()
+  }
 })

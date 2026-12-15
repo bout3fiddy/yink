@@ -5,12 +5,14 @@ import path from 'node:path'
 import { bindings_prune } from '../cli/whiteboard_file'
 import { board_default_id } from '../shared/board_session'
 import { board_sessions_count_max } from '../shared/constants'
+import { png_blank } from '../shared/png'
 import { Prng } from '../simulation/prng'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { sketch_disk, sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
+import { shots_read } from './page_shot_file'
 import { BoardEvents } from './board_events'
 import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { envelope_decode, envelope_encode, StorageError } from './storage'
@@ -577,4 +579,37 @@ test('seeded: registry faults preserve names, board identities and isolated ink'
 
     registry.close()
   }
+})
+
+test('an idle board can show its current pages after both eviction and restart', async () => {
+  const { env, registry } = fixture()
+  const id = create(registry)
+  const disk = env.disk_board(id)
+  const seed = sketch_disk([sketch_square('shape:preview', 0)])
+  disk.write_atomic('board.snapshot', seed.read('board.snapshot')!)
+  const page = 'page:page'
+  const first = room(registry, id).page_shots
+  const hash = first.hashes().get(page)!
+  expect(first.put(page, hash, png_blank())).toBe('kept')
+  later(env.time as VirtualTime, board_idle_close_ms)
+  expect(registry.boards_close_idle()).toEqual([])
+  expect(registry.board_open(id)).toBeNull()
+
+  // Home may read and immediately close it without asking for previews.
+  expect(registry.summary_read(id)).not.toBeNull()
+  const next = room(registry, id).page_shots
+  expect(next.fresh()).toEqual({ [page]: hash })
+  expect(next.get(page, hash)).toEqual(png_blank())
+  registry.close()
+  const reopened = BoardRegistry.open(env)
+  expect(room(reopened, id).page_shots.get(page, hash)).toEqual(png_blank())
+  reopened.close()
+
+  const edited = BoardRegistry.open(env)
+  const board = room(edited, id)
+  expect(shots_read({ disk, session: id }).size).toBe(1)
+  await board['room'].updateStore((store) => store.delete('shape:preview'))
+  later(env.time as VirtualTime, board_idle_close_ms)
+  edited.close()
+  expect(shots_read({ disk, session: id }).size).toBe(0)
 })

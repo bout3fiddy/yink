@@ -9,7 +9,7 @@ import { document_hash } from '../shared/document_hash'
 import type { BoardEvent } from '../shared/whiteboard'
 import { BoardEvents } from './board_events'
 import { disk_open, envelope_decode, envelope_encode, event_journal_bytes_max } from './storage'
-import { session_storage } from './storage'
+import { previews_bytes_max, session_storage } from './storage'
 
 const payload = new TextEncoder().encode('{"documents":[]}')
 const encoded = envelope_encode({ kind: 'board', label: '-', payload })
@@ -80,6 +80,10 @@ test('session cleanup never follows directory links or recursively removes unkno
     expect(() => storage.disk_remove('../')).toThrow()
     storage.disk_board(id).write_atomic('cleaned.state', encoded)
     fs.symlinkSync(original, path.join(directory, 'board.snapshot'))
+    for (const suffix of ['', '.tmp']) {
+      fs.symlinkSync(original, path.join(directory, 'pages.cache' + suffix))
+    }
+    expect(() => storage.disk_board(id).read('pages.cache')).toThrow('Invalid pages.cache')
     const unrelated = path.join(directory, 'other')
     fs.mkdirSync(unrelated)
     fs.writeFileSync(path.join(unrelated, 'board.snapshot'), 'not board data')
@@ -137,5 +141,20 @@ test('the real disk replaces a file whole and leaves no temporary file behind', 
     expect(fs.readdirSync(directory)).toEqual(['board.snapshot'])
   } finally {
     fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('saved previews are bounded before reading even on the real disk', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'board-previews-'))
+  try {
+    const disk = disk_open(root)
+    const payload = new Uint8Array(previews_bytes_max)
+    const bytes = envelope_encode({ kind: 'previews', label: '1', payload })
+    disk.write_atomic('pages.cache', bytes)
+    expect(disk.read('pages.cache')?.length).toBe(bytes.length)
+    fs.truncateSync(path.join(root, 'pages.cache'), previews_bytes_max + 257)
+    expect(() => disk.read('pages.cache')).toThrow('Invalid pages.cache')
+  } finally {
+    fs.rmSync(root, { recursive: true })
   }
 })

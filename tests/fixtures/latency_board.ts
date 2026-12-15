@@ -76,10 +76,11 @@ function envelope(records: TLRecord[]) {
 const root = process.argv[2]!
 mkdirSync(root, { mode: 0o700 })
 const disk = disk_open(root)
+let elapsed_ms = 0
 const env = {
   disk,
   ...session_storage(root),
-  time: time_real,
+  time: { ...time_real, now_ms: () => time_real.now_ms() + elapsed_ms },
   id_create: () => randomBytes(8).toString('hex'),
 }
 const registry = BoardRegistry.open(env)
@@ -160,3 +161,20 @@ console.log(
     code: devices.code(Date.now()),
   }),
 )
+
+// Only the synthetic host receives this one-shot command from its parent.
+// Advance the registry's clock after the last screen disconnects, and check
+// that the same idle sweep used by a running board really closed Atlas.
+if (process.argv[4] === 'reopen') {
+  const { board_idle_close_ms } = await import('../../src/server/board_registry')
+  const id = boards.find((board) => board.name === 'atlas')!.id
+  process.stdin.once('data', async () => {
+    const board = registry.board_open(id)
+    if (!board) throw new Error('Atlas was not prepared')
+    const until = performance.now() + 5000
+    while (!board.idle() && performance.now() < until) await Bun.sleep(10)
+    elapsed_ms += board_idle_close_ms
+    const failures = registry.boards_close_idle()
+    console.log(!registry.board_open(id) && !failures.length ? 'closed' : 'busy')
+  })
+}

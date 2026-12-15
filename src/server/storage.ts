@@ -51,6 +51,7 @@ export const board_file_names = [
   'board.snapshot',
   'drawing.image',
   'drawing.frame',
+  'pages.cache',
   'cleaned.state',
   'ideas.state',
   'events.state',
@@ -79,6 +80,7 @@ export type FileName = (typeof file_names)[number]
 export type EnvelopeKind =
   | 'board'
   | 'image'
+  | 'previews'
   | 'frame'
   | 'cleaned'
   | 'registry'
@@ -112,6 +114,9 @@ export const event_journal_bytes_max = 9 * 1024 * 1024
 // 4,096 asks a board keeps once they have ended (board_asks_kept.ts), each about 300 bytes.
 export const asks_kept_bytes_max = 2 * 1024 * 1024
 
+// At most 128 MiB of disposable page pictures across all 64 boards.
+export const previews_bytes_max = 2 * 1024 * 1024
+
 const file_size_limits: Partial<Record<FileName, number>> = {
   'events.state': event_journal_bytes_max,
   'asks.state': asks_kept_bytes_max,
@@ -123,6 +128,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'follow.state': 256 * 1024,
   'todos.state': 512 * 1024,
   'native.journal': 24 * 1024 * 1024 + header_size_bytes_max,
+  'pages.cache': previews_bytes_max + header_size_bytes_max,
   'board.snapshot': payload_size_bytes_max + header_size_bytes_max,
 }
 const newline = 0x0a

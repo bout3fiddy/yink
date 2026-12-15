@@ -1,11 +1,12 @@
 // Run only the requested journeys. This module is used by Bun and by Playwright as a reporter.
 // No application entry point imports the probes. The report contains timings and fixture names.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FullConfig, Reporter, TestCase, TestResult } from '@playwright/test/reporter'
 
 const cases = {
+  reopen: 'a phone reopens a board after idle close',
   away: 'opens a large board on',
   keeper: 'the Mac prepares an illustrated archive',
   setup: 'two desktops follow a paired phone',
@@ -17,11 +18,12 @@ const cases = {
   linked: 'paired phone with following stage',
   follow: 'desktop follows a phone between real boards',
   local: 'real boards on local',
-  pixels: 'dense stage image matches native export|pattern fills on demand',
+  pixels: 'dense stage image matches native export|pattern fills on demand|plain preview labels',
 }
 const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
 const help = [
   'bun run latency [' + [...Object.keys(cases), 'all'].join('|') + ']',
+  'bun run latency report [test-results/latency.json ...] for p50, p95 and worst times.',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
   'Use --profile to locate slow renders. It records both screens for follow and linked.',
   'Use media to add 900 ms to each picture and video request in setup.',
@@ -33,6 +35,7 @@ function run() {
   const args = process.argv.slice(2)
   if (args.includes('--help')) return console.log(help)
   const name = args[0]?.startsWith('-') ? 'all' : (args.shift() ?? 'all')
+  if (name === 'report') return report(args.length ? args : ['test-results/latency.json'])
   const pattern =
     name === 'all'
       ? usual.map((key) => cases[key]).join('|')
@@ -82,6 +85,7 @@ type Sample = { scenario: string; engine: string; repeat: number; values: Data }
 // and from its arrival to a visible drawing. A missing measurement is never a zero.
 export function latency_rows(output: string, engine: string, repeat: number): Sample[] {
   const rows: Sample[] = []
+  const followed = new Set<string>()
   const pattern =
     /^(paired|local|stage|followed|real (?:a cellular|an open) line (?:first|return)) (\{.*\})$/
   for (const line of output.split('\n')) {
@@ -104,17 +108,69 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
     }
     const label = [
       match[1],
-      values.step,
+      values.step ?? values.pass,
       values.picker && 'picker ' + values.picker,
       values.board,
       values.followed && 'follow ' + values.followed,
+      typeof values.followed === 'string' && followed.has(values.followed) && 'return',
       values.cpu_slowdown && 'cpu ' + values.cpu_slowdown + 'x',
     ]
       .filter(Boolean)
       .join(' ')
+    if (typeof values.followed === 'string') followed.add(values.followed)
     rows.push({ scenario: label, engine, repeat, values })
   }
   return rows
+}
+
+type Report = { profile: boolean; samples: Sample[]; failures: unknown[] }
+
+// Use nearest ranks. Expose both the sample count and maximum, and withhold
+// p95 until at least one observation would fall above it.
+export function distribution(values: number[]) {
+  if (!values.length || values.some((ms) => !Number.isFinite(ms))) {
+    throw new Error('Expected finite measurements')
+  }
+  const sorted = values.slice().sort((a, b) => a - b)
+  const n = sorted.length
+  const rank = (percent: number) => sorted[Math.ceil(n * percent / 100) - 1]!
+  return { n, p50: rank(50), p95: n >= 20 ? rank(95) : null, max: rank(100) }
+}
+
+export function latency_groups(reports: Report[]) {
+  const groups = new Map<string, number[]>()
+  for (const { profile, failures, samples } of reports) {
+    if (profile !== false || failures.length || !samples.length) {
+      throw new Error('Use complete, passing, unprofiled runs of the same build')
+    }
+    const seen = new Set<string>()
+    for (const { engine, scenario, repeat, values } of samples) {
+      let label = engine + ',' + scenario
+      // Older reports gave the following desktop's first and return
+      // visits the same name. Preserve the order within each repeat.
+      const key = repeat + ',' + label
+      if (values.followed && seen.has(key)) label += ' return'
+      seen.add(key)
+      for (const [measure, ms] of Object.entries(values)) {
+        if (!measure.endsWith('_ms') || typeof ms !== 'number') continue
+        const group = label + ',' + measure
+        if (!groups.has(group)) groups.set(group, [])
+        groups.get(group)!.push(ms)
+      }
+    }
+  }
+  return groups
+}
+
+function report(paths: string[]) {
+  const files = new Set(paths.map((path) => realpathSync(path)))
+  if (files.size !== paths.length) throw new Error('Repeated report file')
+  const groups = latency_groups([...files].map((path) => JSON.parse(readFileSync(path, 'utf8'))))
+  console.log('engine,visit,measure,n,p50,p95,max')
+  for (const label of [...groups.keys()].sort()) {
+    const { n, p50, p95, max } = distribution(groups.get(label)!)
+    console.log([label, n, p50, p95, max].join(','))
+  }
 }
 
 export default class Latency implements Reporter {

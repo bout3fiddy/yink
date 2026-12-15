@@ -8,9 +8,11 @@ import { time_real, type Time } from '../shared/time'
 import { preview_turn } from './after_paint'
 import { image_edge_pixels_max } from '../shared/constants'
 
-// The first read of 120 long notes can cost more than a thousand short
-// labels. Count text beyond a short label, including text on boxes and arrows.
-const dense_shapes = 800
+// A mixed 520-shape thumbnail held WebKit for half a second on its
+// first readback, independently of the size of the output bitmap.
+const dense_shapes = 180
+const shapes_per_layer = 96
+// Count text beyond a short label, including text on boxes and arrows.
 const long_text = 48_000
 const layers_max = 64
 const batch_max = 4
@@ -55,10 +57,11 @@ export function preview_layers(editor: Editor, ids: TLShapeId[]): number {
     }
   }
   if (letters >= long_text) return layers_max
-  return ids.length >= dense_shapes ? 4 : 0
+  if (ids.length < dense_shapes) return 0
+  return Math.min(layers_max, Math.ceil(ids.length / shapes_per_layer))
 }
 
-// Read the SDK's finished SVG once, while it is still mounted. Keep its exact
+// Read the SDK's finished SVG once, before React unmounts it. Keep its exact
 // stacking order, viewport, shared styles and font definitions in every layer.
 // Only the first layer paints the background.
 function* layers_of(svg: SVGSVGElement, limit: number) {
@@ -89,9 +92,10 @@ type Options = {
 }
 
 export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Options) {
+  const preview = { ...options, preview: true }
   const limit = tlenv.isSafari && !options.bounds ? preview_layers(editor, ids) : 0
-  if (!limit) return editor.toImage(ids, options)
-  const image = await editor.getSvgElement(ids, options)
+  if (!limit) return editor.toImage(ids, preview)
+  const image = await editor.getSvgElement(ids, preview)
   options.signal?.throwIfAborted()
   if (!image) throw new Error('Empty image')
   // The SDK unmounts the source on the next turn. Keep a single snapshot,

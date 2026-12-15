@@ -26,7 +26,7 @@ const label_rewritten = `  measureHtml(html, opts) {
       elm.innerHTML = html;`
 const label_kept = `  measurementLabels = new Map();
   prepareText(html, opts) {
-    if (html.length <= 256) this.prepareLabel(html, this.getMeasureStyles(opts), 768);
+    if (html.length <= 1024) this.prepareLabel(html, this.getMeasureStyles(opts), 1200);
   }
   prepareLabel(html, styles, limit = 8) {
     const labels = this.measurementLabels;
@@ -48,7 +48,7 @@ const label_kept = `  measurementLabels = new Map();
   }
   measureHtml(html, opts) {
     const styles = this.getMeasureStyles(opts);
-    const kept = html.length <= 256 && !opts.otherStyles && this.prepareLabel(html, styles);
+    const kept = html.length <= 1024 && !opts.otherStyles && this.prepareLabel(html, styles);
     const elm = kept || this.elm;
     const restoreStyles = kept ? () => {} : this.setElementStyles(elm, styles);
     try {
@@ -105,10 +105,11 @@ const reads_at_once = `    for (const el of foreignObjectChildren) {
       styleEmbedder.readRootElementStyles(el);
     }
     await styleEmbedder.fetchResources();`
-const reads_taking_turns = `    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+const reads_taking_turns = `    const labels = detach ? new PreviewLabels() : null;
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
     let turned_ms = performance.now();
     for (const el of foreignObjectChildren) {
-      styleEmbedder.readRootElementStyles(el);
+      if (!labels?.repeated(el)) styleEmbedder.readRootElementStyles(el);
       if (performance.now() - turned_ms < 8) continue;
       await background_turn();
       signal?.throwIfAborted();
@@ -360,12 +361,13 @@ const mounted_shapes = () =>
   )
 
 // The canvas and its pinned exporter yield through the same scheduler.
+const labels_import = 'import { PreviewLabels } from "/src/client/preview_labels.ts";'
 const style_import = 'import { StyleEmbedder } from "./StyleEmbedder.mjs";'
 const styles_read_in_turns = () =>
   source_changed(
     'styles-read-in-turns',
     export_file,
-    [style_import, turn_import + '\n' + style_import],
+    [style_import, [turn_import, labels_import, style_import].join('\n')],
     // A dismissed list must stop before reading styles, fetching fonts
     // or serializing a detached SVG, even if a shape was awaiting a frame.
     resumed('await Promise.resolve();'),
@@ -375,17 +377,28 @@ const styles_read_in_turns = () =>
     opts.signal?.throwIfAborted();
     if (!result.mounted()) throw new Error("The drawing has not mounted.");`,
     ],
-    ['applyChangesToForeignObjects(svg);', 'applyChangesToForeignObjects(svg, opts.signal);'],
+    // Measure against the real board first. Once the styles have been read,
+    // a preview can finish detached. A sheet appended to a live SVG would
+    // force another style pass and repaint on the entire stage.
+    ['container.removeChild(renderTarget);', 'renderTarget.remove();'],
+    [
+      'await applyChangesToForeignObjects(svg);',
+      `const detach = opts.preview ? () => renderTarget.remove() : undefined;
+    await applyChangesToForeignObjects(svg, opts.signal, detach);`,
+    ],
     resumed('await Promise.all(foreignObjectChildren.map((el) => embedMedia(el)));', 'signal'),
     resumed('const fontCss = await styleEmbedder.getFontFaceCss();', 'signal'),
     [
       'function applyChangesToForeignObjects(svg)',
-      'function applyChangesToForeignObjects(svg, signal)',
+      'function applyChangesToForeignObjects(svg, signal, detach)',
     ],
     [reads_at_once, reads_taking_turns],
     [
       'const pseudoCss = styleEmbedder.embedStyles();',
-      'const pseudoCss = await styleEmbedder.embedStyles(signal);\n    signal?.throwIfAborted();',
+      `detach?.();
+    const pseudoCss = await styleEmbedder.embedStyles(signal);
+    signal?.throwIfAborted();
+    await labels?.apply(svg, signal);`,
     ],
   )
 

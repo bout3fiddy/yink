@@ -25,6 +25,8 @@ import {
   type SvgExportContext,
   type TLGeometryOpts,
   type TLTextShape,
+  type TLGeoShape,
+  type GeoShapeUtil,
 } from 'tldraw'
 import { block_card, block_read, block_title, type Block } from '../shared/board_block'
 import {
@@ -61,31 +63,56 @@ type FaceProps = {
   view: View | null
 }
 
-export function short_labels(editor: Editor, parent: TLTextShape['parentId']) {
+// Never hand another shape's marked or unfamiliar rich text to the
+// formatter while calculating this one's bounds.
+function plain_length(rich: TLTextShape['props']['richText']): number | null {
+  if (rich.type !== 'doc' || rich.content.length !== 1) return null
+  const p = rich.content[0] as { type?: string; content?: unknown[] } | null
+  if (p?.type !== 'paragraph' || Object.keys(p).length !== 2) return null
+  if (!Array.isArray(p.content) || p.content.length !== 1) return null
+  const run = p.content[0] as { type?: string; text?: unknown } | null
+  if (run?.type !== 'text' || Object.keys(run).length !== 2) return null
+  return typeof run.text === 'string' && run.text.length > 0 ? run.text.length : null
+}
+
+const small_batch = 768
+const mixed_batch = 1200
+const mixed_letters_max = 256 * 1024
+
+// The SDK measures both the words and the cards containing them. Preparing
+// just the short words on a mixed page forced a layout after every card.
+// Only batch the larger set when it covers most of the page.
+export function label_batches(editor: Editor, parent: TLTextShape['parentId']) {
   const ids = editor.getSortedChildIdsForParent(parent)
-  if (ids.length < 200) return []
-  const candidates = ids.slice(0, 768)
-  const labels: TLTextShape[] = []
-  for (const id of candidates) {
-    const shape = editor.getShape<TLTextShape>(id)
-    if (shape?.type !== 'text' || editor.isShapeHidden(shape)) continue
-    const { richText } = shape.props
-    const paragraph = richText.content[0] as { content?: { text?: unknown }[] } | null
-    if (richText.content.length !== 1 || paragraph?.content?.length !== 1) continue
-    const text = paragraph.content[0]?.text
-    if (typeof text !== 'string' || text.length > 128) continue
-    labels.push(shape)
+  const short: TLTextShape[] = []
+  const mixed: (TLTextShape | TLGeoShape)[] = []
+  if (ids.length < 200) return { short, mixed }
+  const sample = Math.min(ids.length, small_batch)
+  const end = ids.length > mixed_batch ? sample : ids.length
+  let cards = 0
+  let letters = 0
+  for (let n = 0; n < end; n++) {
+    const shape = editor.getShape(ids[n]!)
+    if (!shape || (shape.type !== 'text' && shape.type !== 'geo')) continue
+    if (editor.isShapeHidden(shape)) continue
+    const length = plain_length(shape.props.richText)
+    if (length === null || length > 768) continue
+    if (shape.type === 'text' && n < sample && length <= 128) short.push(shape)
+    letters += length
+    if (shape.type === 'geo') cards++
+    mixed.push(shape)
   }
-  // On mixed pages the other shapes force repeated layouts of the prepared labels.
-  return labels.length >= 200 && labels.length * 2 >= candidates.length ? labels : []
+  const covered = cards >= 50 && mixed.length * 3 >= ids.length * 2
+  if (ids.length > mixed_batch || !covered || letters > mixed_letters_max) mixed.length = 0
+  if (short.length < 200 || short.length * 2 < sample) short.length = 0
+  return { short, mixed }
 }
 
 export class SurfaceText extends TextShapeUtil {
   private readonly prepared = new Set<string>()
 
-  // Lay out a dense page's short labels together. The stock measurement still
-  // reads every rectangle and tracks its own fonts. The pinned TextManager
-  // reuses the markup only for identical HTML and styles in this turn.
+  // Only share DOM elements within this turn. The stock measurement still
+  // reads the real rectangle every time and tracks changes to the font.
   override getMinDimensions(shape: TLTextShape) {
     const page = shape.parentId
     if (page.startsWith('page:') && !this.prepared.has(page)) {
@@ -105,7 +132,29 @@ export class SurfaceText extends TextShapeUtil {
       prepareText?: (html: string, opts: Options) => void
     }
     if (!measure.prepareText) return
-    for (const shape of short_labels(editor, first.parentId)) {
+    const { short, mixed } = label_batches(editor, first.parentId)
+    for (const shape of mixed.length ? mixed : short) {
+      if (shape.type === 'geo') {
+        const { richText, w, scale } = shape.props
+        const geo = editor.getShapeUtil('geo') as GeoShapeUtil
+        const dv = getDisplayValues(geo, shape)
+        const html = renderHtmlFromRichTextForMeasurement(editor, richText)
+        measure.prepareText(html, {
+          lineHeight: dv.labelLineHeight,
+          fontWeight: 'normal',
+          fontStyle: 'normal',
+          padding: '0px',
+          fontFamily: dv.labelFontFamily,
+          fontSize: dv.labelFontSize,
+          minWidth: dv.labelMinWidth,
+          maxWidth: Math.max(
+            0,
+            Math.ceil(dv.labelMinWidth + dv.labelExtraPadding),
+            Math.ceil(w / scale - dv.labelPadding * 2),
+          ),
+        })
+        continue
+      }
       const { richText, w, autoSize } = shape.props
       const dv = getDisplayValues(this, shape)
       const html = renderHtmlFromRichTextForMeasurement(editor, richText)

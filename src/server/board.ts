@@ -110,6 +110,7 @@ export class Board {
   private document_state_cached: DocumentState | null = null
   private save_timer: TimerHandle | null = null
   private save_deadline_ms: number | null = null
+  private readonly clock_opened: number
   private clock_saved: number
   private closed = false
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
@@ -119,6 +120,7 @@ export class Board {
 
   // The pictures of the pages, for the list of pages on every screen (`page_shots.ts`).
   readonly page_shots = new PageShots({
+    file: () => ({ disk: this.environment.disk, session: this.session }),
     clock: () => this.room.getCurrentDocumentClock(),
     records: () => this.document_records(),
   })
@@ -177,6 +179,7 @@ export class Board {
     this.room = new TLSocketRoom<TLRecord, SyncMeta>({ schema, storage, authorizeRecord })
     opened = true
     this.clock_saved = this.room.getCurrentDocumentClock()
+    this.clock_opened = this.clock_saved
     this.session = environment.session ?? board_default_id
     this.takes = new BoardTakes(environment.disk, environment.time)
     this.early = new VoiceEarly(() => environment.time.now_ms())
@@ -869,6 +872,7 @@ export class Board {
     if (this.room.getCurrentDocumentClock() !== this.clock_saved) this.save()
 
     assert(this.room.getCurrentDocumentClock() === this.clock_saved, 'nothing is unsaved')
+    this.page_shots.save(this.clock_saved !== this.clock_opened)
     this.destroy()
   }
 

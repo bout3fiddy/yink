@@ -2,6 +2,7 @@
 // Both revisions must make a real connection, show the requested drawing and load every
 // thumbnail. Apply the absolute budgets to the candidate and to ordinary journeys.
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from './journey'
+import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -47,18 +48,28 @@ type Screen = 'paired' | 'local' | 'stage'
 // The boards shaped like a person's own (fixtures/latency_real.ts) are made only when asked for.
 const real_names = ['atlas', 'ledger']
 
-async function with_host(run: (host: Host) => Promise<void>, real = false) {
+async function with_host(
+  run: (host: Host, evict: () => Promise<void>) => Promise<void>,
+  real = false,
+  reopen = false,
+) {
   const root = mkdtempSync(join(tmpdir(), 'board-latency-'))
   const args = ['tests/fixtures/latency_board.ts', join(root, 'boards'), real ? 'real' : '']
+  if (reopen) args.push('reopen')
   const child = spawn('bun', args, {
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['pipe', 'pipe', 'inherit'],
   })
   try {
-    const lines = createInterface({ input: child.stdout, signal: AbortSignal.timeout(20_000) })
-    const line = await lines[Symbol.asyncIterator]().next()
-    if (line.done) throw new Error('Latency host exited before startup')
-    const host: Host = JSON.parse(line.value)
-    await run(host)
+    const lines = createInterface({ input: child.stdout })
+    const [line] = await once(lines, 'line', { signal: AbortSignal.timeout(20_000) })
+    const host: Host = JSON.parse(line)
+    await run(host, async () => {
+      if (!reopen) throw new Error('This host does not close idle boards')
+      const answer = once(lines, 'line', { signal: AbortSignal.timeout(10_000) })
+      child.stdin.write('close\n')
+      const [line] = await answer
+      expect(line).toBe('closed')
+    })
   } finally {
     await child_stop(child)
     rmSync(root, { recursive: true, force: true })
@@ -236,7 +247,9 @@ async function pictures_ready(stage: Page, board: Board) {
 
 // The board keeps the pictures of the pages that the Mac draws while nobody is at it, so a
 // phone's list draws none of its own.
-async function measure_kept(browser: Browser, host: Host, screen: Screen) {
+async function measure_kept(
+  browser: Browser, host: Host, screen: Screen, evict?: () => Promise<void>,
+) {
   const atlas = host.boards.find((one) => one.name === 'atlas')!
   const mac = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   try {
@@ -246,14 +259,18 @@ async function measure_kept(browser: Browser, host: Host, screen: Screen) {
     await expect(stage.locator(target(atlas))).toBeVisible()
     await pictures_ready(stage, atlas)
     console.log(screen, JSON.stringify({ kept_by_mac_ms: Date.now() - started_ms }))
+    if (evict) {
+      await stage.close()
+      await evict()
+    }
     const { page, record, close } = await screen_open(browser, host, screen)
     try {
       await visit(page, screen, atlas, { after_ms: 1500, bounded: false })
       const editor = await canvas_editor(page)
       const rendered = await editor.evaluateHandle((editor) => {
         const draws = { count: 0 }
-        const original = editor.toImage.bind(editor)
-        editor.toImage = (...args) => {
+        const original = editor.getSvgElement.bind(editor)
+        editor.getSvgElement = (...args) => {
           draws.count++
           return original(...args)
         }
@@ -261,7 +278,7 @@ async function measure_kept(browser: Browser, host: Host, screen: Screen) {
       })
       for (const picker of ['kept first', 'kept return']) {
         const sample = await profiled(page, picker, () => pages(page, atlas.pages, false))
-        record({ picker, board: atlas.name, ...sample })
+        record({ picker: evict ? 'reopened ' + picker : picker, board: atlas.name, ...sample })
         expect(sample.shot_reads).toBe(atlas.pages)
         expect(sample.shot_done_ms).toBeLessThanOrEqual(sample.all_ms!)
         expect(await rendered.evaluate((draws) => draws.count)).toBe(0)
@@ -477,6 +494,10 @@ if (benchmark) {
 }
 
 if (real_benchmark) {
+  test('a phone reopens a board after idle close', async ({ browser }) => {
+    await with_host((host, evict) => measure_kept(browser, host, 'paired', evict), true, true)
+  })
+
   test('follow a phone with both CPUs slowed', async ({ browser, page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CPU throttling needs Chromium')
     await with_host((host) => follow(browser, page, host, 7))
@@ -528,11 +549,41 @@ if (real_benchmark) {
       expect((await upload).ok()).toBe(true)
       await pictures_ready(page, ledger)
       await page.screenshot({ path: test.info().outputPath('overview.png') })
-      const { preview_pixels } = await import('./fixtures/latency_pixels')
+      const { preview_pixels, thumbnail_pixels } = await import('./fixtures/latency_pixels')
       const pixels = await preview_pixels(page, ledger.id)
+      const editor = await canvas_editor(page)
+      const address = await editor.evaluate(async (editor, session) => {
+        const path = '/api/page-shots?session=' + session
+        const { pages } = await (await fetch(path)).json()
+        const id = editor.getCurrentPageId()
+        return path + '&page=' + encodeURIComponent(id) + '&hash=' + pages[id]
+      }, ledger.id)
+      const shot = await thumbnail_pixels(page, address)
+      console.log('stage', JSON.stringify({ step: 'thumbnail', ...shot }))
+      expect(shot.ink).toBeGreaterThan(0)
+      expect(shot.different).toBe(0)
       console.log('stage', JSON.stringify(pixels))
       expect(pixels.ink).toBeGreaterThan(0)
       expect(pixels.different).toBe(0)
+    }, true)
+  })
+}
+
+if (real_benchmark) {
+  test('plain preview labels share styles and match native export', async ({ page }) => {
+    await with_host(async (host) => {
+      const board = host.boards.find((one) => one.name === 'atlas')!
+      await page.goto(host.local + '/s/' + board.id + '/draw')
+      await expect(page.locator(target(board))).toBeVisible()
+      const { label_pixels } = await import('./fixtures/latency_pixels')
+      const result = await label_pixels(page)
+      console.log('paired', JSON.stringify(result))
+      expect(result.ink).toBeGreaterThan(0)
+      expect(result.different).toBe(0)
+      expect(result.live_preview).toBe(false)
+      expect(result.shared_size).toBeLessThan(result.native_size / 2)
+      expect(result.native_reads).toBeGreaterThan(100)
+      expect(result.shared_reads).toBeLessThan(result.native_reads / 2)
     }, true)
   })
 }

@@ -16,7 +16,7 @@ function drawing(type = 'text', hidden = false, children = false) {
 }
 
 test('one complete flat page may use layers in any record insertion order', () => {
-  expect(preview_layers(drawing(), ids.slice().reverse())).toBe(4)
+  expect(preview_layers(drawing(), ids.slice().reverse())).toBe(12)
 })
 
 test('custom rendering, hierarchy, incomplete sets and hidden shapes keep native export', () => {
@@ -212,4 +212,15 @@ test('refill a freed slot while drawing and release a late load after cancellati
   gate.resolve()
   await microtasks_drain()
   expect(active.size).toBe(0)
+})
+
+test('a medium page can stall a phone too, and larger pages bound each readback', () => {
+  for (const count of [240, 520, 1057]) {
+    const editor = drawing()
+    const shapes = ids.slice(0, count)
+    editor.getSortedChildIdsForParent = (id) => id === 'page:a' ? shapes : []
+    const layers = preview_layers(editor, shapes)
+    expect(layers).toBeGreaterThan(1)
+    expect(Math.ceil(count / layers)).toBeLessThanOrEqual(96)
+  }
 })

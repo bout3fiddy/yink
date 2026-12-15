@@ -181,6 +181,10 @@ mutate Packs NeverWithdraw Gate
 bun "$source_dir/agents.ts"
 bun "$source_dir/extensions.ts"
 
+check Previews Previews pass
+mutate Previews TrustDisk Current
+mutate Previews TrustStart Authorized
+
 check Opening Opening pass
 mutate Opening EarlyWhole Complete
 mutate Opening ResumePartial Reconnect

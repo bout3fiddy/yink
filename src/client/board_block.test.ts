@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { PageRecordType, toRichText, type Editor } from 'tldraw'
-import { short_labels } from './board_block'
+import { label_batches } from './board_block'
 
 const page = PageRecordType.createId('page')
 function labels(count: number, kind: string, short: number) {
@@ -15,7 +15,7 @@ function labels(count: number, kind: string, short: number) {
     },
     isShapeHidden: ({ id }: { id: number }) => id >= short && kind === 'hidden',
   }
-  return short_labels(editor as unknown as Editor, page)
+  return label_batches(editor as unknown as Editor, page).short
 }
 
 test('small pages stay native and dense short labels share one bounded batch', () => {
@@ -31,3 +31,48 @@ for (const kind of ['card', 'long', 'hidden']) {
     expect(labels(720, kind, 700)).toHaveLength(700)
   })
 }
+
+test('prepare long captions and card labels together only within a bounded mixed page', () => {
+  const count = 1000
+  const ids = Array.from({ length: count }, (_, n) => n)
+  const editor = {
+    getSortedChildIdsForParent: () => ids,
+    getShape: (id: number) => ({
+      id,
+      type: id % 2 ? 'geo' : 'text',
+      props: { richText: toRichText('word '.repeat(id % 2 ? 3 : 55)) },
+    }),
+    isShapeHidden: ({ id }: { id: number }) => id === 10,
+  }
+  const picked = label_batches(editor as unknown as Editor, page).mixed
+  expect(picked).toHaveLength(999)
+  expect(new Set(picked.map((one) => one.type))).toEqual(new Set(['text', 'geo']))
+  expect(label_batches({
+    ...editor, getSortedChildIdsForParent: () => ids.slice(0, 100),
+  } as unknown as Editor, page).mixed).toEqual([])
+})
+
+test('preparing any label leaves marked and unknown rich text to its own shape', () => {
+  const unknown = [
+    { type: 'future', content: [{ type: 'text', text: 'one' }] },
+    { type: 'paragraph', content: [{ type: 'future', text: 'two' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'three', marks: [{ type: 'bold' }] }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'four', attrs: { here: 1 } }] },
+  ]
+  for (const kind of ['text', 'geo']) {
+    const ids = Array.from({ length: 720 }, (_, index) => index)
+    const editor = {
+      getSortedChildIdsForParent: () => ids,
+      getShape: (id: number) => ({
+        id, type: kind,
+        props: {
+          richText: unknown[id] ? { type: 'doc', content: [unknown[id]] } : toRichText('word'),
+        },
+      }),
+      isShapeHidden: () => false,
+    } as unknown as Editor
+    const { short, mixed } = label_batches(editor, page)
+    const labels = kind === 'text' ? short : mixed
+    expect(labels).toHaveLength(720 - unknown.length)
+  }
+})
