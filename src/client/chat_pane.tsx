@@ -14,7 +14,14 @@ import { MineMessage, time_of } from './chat_mine'
 import { agent_tint } from './agent_color'
 import { Here } from './agent_presence'
 import { AgentDisc } from './agent_disc'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import {
@@ -282,7 +289,7 @@ function ChatHead(props: ViewProps) {
     ) : people && (people.open || room === null) ? (
       <PeopleSwitch news={news} open={chats.open} toggle={chats.toggle} />
     ) : room === null ? null : (
-      <div className="chat__switch-line">
+      <SwitchLine dial={room_thinking(props, room.here)}>
         <ChatSwitch
           room={room}
           rooms={rooms}
@@ -293,8 +300,7 @@ function ChatHead(props: ViewProps) {
           toggle={chats.toggle}
           end={end}
         />
-        <RoomThinking {...props} here={room.here} />
-      </div>
+      </SwitchLine>
     )
   const sheet = (close: () => void) =>
     (room !== null || people) && <HeadSheet {...props} close={close} />
@@ -321,9 +327,21 @@ function ChatHead(props: ViewProps) {
   )
 }
 
+// The open chat's pill and, beside it when it can be changed, how hard its agent thinks.
+function SwitchLine({ dial, children }: { dial: ReactNode; children: ReactNode }) {
+  if (dial === null) return children
+
+  return (
+    <div className="chat__switch-line">
+      {children}
+      {dial}
+    </div>
+  )
+}
+
 // How hard the agent in the open chat thinks, where the person may change it while it works.
-function RoomThinking(props: ViewProps & { here: string | null }) {
-  const { chat, actions, here } = props
+function room_thinking(props: ViewProps, here: string | null): ReactNode {
+  const { chat, actions } = props
   const member = chat.members.find((one) => one.label === here)
   const thinking = member && chat.thinking[member.id]
 

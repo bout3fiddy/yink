@@ -125,10 +125,19 @@
   font: var(--text-small);
 }
 
-/* The open chat's pill and, beside it, how hard its agent thinks. */
+/* The open chat's pill and the dial's window side by side. On the board's sheet the row lets
+   presses through to what lies under it but its controls, so this line does too. */
 .chat__switch-line {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.board .chat__head-row .chat__switch-line {
+  pointer-events: none;
+}
+
+.chat__switch-line > * {
+  pointer-events: auto;
 }
