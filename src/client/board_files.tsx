@@ -28,7 +28,8 @@ export const board_files_show = () => files_open.set(true)
 // A board holds at most 1,024 pictures and videos; the seen list keeps no more than that.
 const seen_max = 1024
 
-const shared_file = (shape: TLShape | undefined) =>
+// A file shared on the board: a PDF or a video. A picture is drawing, not a file.
+export const shared_file = (shape: TLShape | undefined) =>
   shape !== undefined && (shape.type === 'video' || pdf_hash(shape) !== null)
 
 function files_of(editor: Editor, session: string): PageFiles[] {
