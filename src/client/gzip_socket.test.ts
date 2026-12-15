@@ -84,13 +84,14 @@ function socket_made() {
   socket.onopen = () => told.push({ kind: 'open' })
   socket.onmessage = (event) => told.push({ kind: 'message', data: (event as Event).data })
   socket.onclose = (event) => told.push({ kind: 'close', code: (event as Event).code })
-  const fire = raw as unknown as Record<string, (event: object) => void>
+  type Handler = (event: object) => void | Promise<void>
+  const fire = raw as unknown as Record<string, Handler>
   const say = (data: unknown) => fire.onmessage!({ data })
   return { raw, socket, told, fire, say }
 }
 
-const settled = () => new Promise((done) => setTimeout(done, 20))
-
+// The first binary message starts a drain. Await that exact operation, including
+// cancellation. Under load it can finish after a fixed delay has already elapsed.
 test('every message is told in the order it came, a text one at once', async () => {
   const { raw, told, fire, say } = socket_made()
   expect(raw.binaryType).toBe('arraybuffer')
@@ -99,12 +100,12 @@ test('every message is told in the order it came, a text one at once', async () 
   expect(told).toEqual([{ kind: 'open' }, { kind: 'message', data: '{"type":"pong"}' }])
 
   const opening = JSON.stringify({ type: 'connect', notes: 'One morning. '.repeat(4000) })
-  say(buffer(zipped(opening)))
+  const draining = say(buffer(zipped(opening)))
   say('{"type":"data","n":1}')
   fire.onclose!({ code: 1001 })
   expect(told).toHaveLength(2)
 
-  await settled()
+  await draining
   expect(told.slice(2)).toEqual([
     { kind: 'message', data: opening },
     { kind: 'message', data: '{"type":"data","n":1}' },
@@ -115,9 +116,10 @@ test('every message is told in the order it came, a text one at once', async () 
 test('a refused message ends the connection, and nothing after it is told', async () => {
   const { raw, told, fire, say } = socket_made()
   fire.onopen!({})
-  say(buffer(new Uint8Array(gzipSync(Buffer.alloc(bounds.message_bytes_max + 1)))))
+  const too_big = gzipSync(Buffer.alloc(bounds.message_bytes_max + 1))
+  const draining = say(buffer(new Uint8Array(too_big)))
   say('{"type":"data"}')
-  await settled()
+  await draining
   expect(raw.closed).toBe(gzip_refused_code)
   expect(told).toEqual([{ kind: 'open' }, { kind: 'close', code: gzip_refused_code }])
   say('{"type":"data"}')
@@ -132,8 +134,9 @@ test('a connection inflates no more than its bound over its life', async () => {
   const each = Buffer.alloc(bounds.message_bytes_max - 64, 0x20)
   const message = buffer(new Uint8Array(gzipSync(each)))
   const fits = Math.floor(bounds.connection_bytes_max / each.byteLength)
-  for (let i = 0; i <= fits; i++) say(message)
-  await settled()
+  const draining = say(message)
+  for (let i = 1; i <= fits; i++) say(message)
+  await draining
   expect(raw.closed).toBe(gzip_refused_code)
   expect(told.filter((event) => event.kind === 'message')).toHaveLength(fits)
   expect(told.at(-1)).toEqual({ kind: 'close', code: gzip_refused_code })
@@ -142,21 +145,21 @@ test('a connection inflates no more than its bound over its life', async () => {
 test('a socket the library lets go of tells nothing more, even what was inflating', async () => {
   const { socket, told, fire, say } = socket_made()
   fire.onopen!({})
-  say(buffer(zipped('{"type":"connect"}'.repeat(2000))))
+  const draining = say(buffer(zipped('{"type":"connect"}'.repeat(2000))))
   socket.close()
-  await settled()
+  await draining
   expect(told).toEqual([{ kind: 'open' }])
 })
 
 test('messages held behind one inflating are bounded', async () => {
   const { raw, told, fire, say } = socket_made()
   fire.onopen!({})
-  say(buffer(zipped('{"type":"connect"}'.repeat(2000))))
+  const draining = say(buffer(zipped('{"type":"connect"}'.repeat(2000))))
   for (let i = 0; i < bounds.waiting_max; i++) say('{"type":"pong"}')
   expect(raw.closed).toBe(null)
   say('{"type":"pong"}')
   expect(raw.closed).toBe(gzip_refused_code)
-  await settled()
+  await draining
   expect(told).toEqual([{ kind: 'open' }, { kind: 'close', code: gzip_refused_code }])
 })
 
@@ -179,10 +182,10 @@ test('a page that wants gzip asks, and the library reads each socket through one
   expect(set[0]).toBeInstanceOf(GzipSocket)
 })
 
-test('pending text and binary input cannot fill the queue beyond its byte budget', () => {
+test('pending text and binary input cannot fill the queue beyond its byte budget', async () => {
   const { say, raw } = socket_made()
   const input = zipped('one')
-  say(buffer(input))
+  const draining = say(buffer(input))
   say('x'.repeat(Math.floor((bounds.message_bytes_max - input.length) / 2)))
   expect(raw.closed).toBeNull()
   say(buffer(zipped('two')))
@@ -191,6 +194,7 @@ test('pending text and binary input cannot fill the queue beyond its byte budget
   const other = socket_made()
   other.say(new ArrayBuffer(bounds.message_bytes_max + 1))
   expect(other.raw.closed).toBe(gzip_refused_code)
+  await draining
 })
 
 test('leaving a board interrupts a pending inflate', async () => {

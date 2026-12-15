@@ -115,7 +115,9 @@ export class SyncInbox {
     assert(bounds.message_bytes_max <= bounds.connection_bytes_max, 'a message fits a connection')
   }
 
-  receive(message: Message) {
+  // Only the message that starts a drain returns its completion. Later messages
+  // join that drain in order. With no pending work, text stays synchronous.
+  receive(message: Message): void | Promise<void> {
     if (this.decode.signal.aborted || this.final) return
     if (!this.queue.length && typeof message === 'string') return this.deliver(message)
     // The first item is being decoded. All others wait behind it.
@@ -125,7 +127,7 @@ export class SyncInbox {
       return this.refuse('too many bytes held')
     }
     this.queue.push(message)
-    if (this.queue.length === 1) void this.drain()
+    if (this.queue.length === 1) return this.drain()
   }
 
   close(done: () => void) {

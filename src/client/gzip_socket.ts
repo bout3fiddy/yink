@@ -63,9 +63,9 @@ export class GzipSocket {
     raw.binaryType = 'arraybuffer'
     raw.onopen = (event: Event) => this.tell('open', event)
     raw.onmessage = ({ data }: MessageEvent) => {
-      if (typeof data === 'string') this.inbox.receive(data)
-      else if (data instanceof ArrayBuffer) this.inbox.receive(new Uint8Array(data))
-      else if (!this.released) this.refuse('a message neither text nor bytes')
+      if (typeof data === 'string') return this.inbox.receive(data)
+      if (data instanceof ArrayBuffer) return this.inbox.receive(new Uint8Array(data))
+      if (!this.released) this.refuse('a message neither text nor bytes')
     }
     raw.onclose = (event: CloseEvent) => this.inbox.close(() => this.tell('close', event))
     raw.onerror = (event: Event) => this.inbox.receive(() => this.tell('error', event))

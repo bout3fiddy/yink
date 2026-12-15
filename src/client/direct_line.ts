@@ -523,7 +523,7 @@ export class DirectSocket extends EventTarget {
   }
 
   told(data: string | Uint8Array): void {
-    if (this.inbox) return this.inbox.receive(data)
+    if (this.inbox) return void this.inbox.receive(data)
     this.message(data)
   }
 

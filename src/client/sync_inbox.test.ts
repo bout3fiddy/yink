@@ -61,10 +61,10 @@ test('a local close during decompression discards pending messages', async () =>
   const heard: string[] = []
   const inbox = new SyncInbox((text) => heard.push(text), () => heard.push('failed'))
   const packed = gzipSync(notes)
-  inbox.receive(packed)
+  const draining = inbox.receive(packed)
   inbox.receive('stroke')
   inbox.stop()
-  await gzip_inflate(packed, 1_000_000)
+  await draining
   expect(heard).toEqual([])
 })
 
