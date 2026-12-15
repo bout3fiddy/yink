@@ -131,6 +131,17 @@ export const features = {
     commands: [],
     places: ['files'],
   },
+  // Agent-written recipes that run once on their own and report back: a workflow and its
+  // trigger (Play, or after another's run ended done), on the board event stream.
+  workflows: {
+    on: false,
+    asked: '2026-12-15',
+    decide_by: '2027-01-15',
+    needs: null,
+    routes: ['/api/workflows'],
+    commands: [],
+    places: [],
+  },
 } as const satisfies Record<string, Flag>
 
 export type Feature = keyof typeof features

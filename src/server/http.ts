@@ -115,6 +115,8 @@ import {
 } from './http_guest_gate'
 import { multiplayer_route } from './http_multiplayer'
 import { todos_route } from './http_todos'
+import { workflows_route } from './http_workflows'
+import { path_workflows } from '../shared/workflows'
 import { path_todos } from '../shared/todos'
 import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
@@ -655,9 +657,7 @@ function api_route(
 
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
-  if (url.pathname === path_follow || url.pathname === path_todos) {
-    return workspace_route(request, url, options)
-  }
+  if (workspace_paths.includes(url.pathname)) return workspace_route(request, url, options)
   if (url.pathname.startsWith(path_multiplayer)) {
     return route_multiplayer(request, url, server, options)
   }
@@ -698,11 +698,16 @@ function api_route(
   return board_route(request, url, id, server, options)
 }
 
+const workspace_paths = [path_follow, path_todos, path_workflows]
+
 async function workspace_route(request: Request, url: URL, options: ServerOptions) {
   const { registry, machine_key } = options
-  assert(url.pathname === path_follow || url.pathname === path_todos, 'a workspace route')
+  assert(workspace_paths.includes(url.pathname), 'a workspace route')
   try {
     if (url.pathname === path_follow) return await follow_route(request, url, registry)
+    if (url.pathname === path_workflows) {
+      return await workflows_route(request, url, { registry, machine_key })
+    }
     return await todos_route(request, url, { registry, machine_key })
   } catch (error) {
     if (error instanceof AssertionError) options.on_fatal(error)

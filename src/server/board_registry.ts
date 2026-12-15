@@ -54,12 +54,20 @@ import {
   board_sessions_count_max,
   project_depth_max,
 } from '../shared/constants'
-import { credential_pattern, owner_pattern } from '../shared/whiteboard'
+import {
+  credential_pattern,
+  events_count_max,
+  owner_pattern,
+  request_id_pattern,
+} from '../shared/whiteboard'
+import type { BoardEvent } from '../shared/whiteboard'
 import type { Time } from '../shared/time'
 import { Board } from './board'
 import { board_summary, type BoardSummary } from './board_summary'
 import { FollowStore } from './follow_store'
 import { TodoStore } from './todo_store'
+import { BoardStream } from './board_stream'
+import { Workflows } from './workflow_store'
 import { generation_valid } from '../shared/generation'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -307,7 +315,103 @@ export class BoardRegistry {
     private readonly incarnation = environment.id_create(),
     readonly follow = new FollowStore(environment.disk),
     readonly todos = new TodoStore(environment.disk),
+    readonly stream = new BoardStream(environment.disk),
   ) {}
+
+  // Behind the flag `workflows`: nothing of them is read or written until they are opened.
+  private workflows_held: Workflows | null = null
+
+  // Opens the board event stream and the workflows, once: every board's journal is noted from
+  // here on, and runs left open by a restart are taken up.
+  workflows(): Workflows {
+    if (this.workflows_held !== null) return this.workflows_held
+
+    this.stream.open(this.now_ms())
+    const workflows = new Workflows(this.environment.disk, this.stream, {
+      start: (board, request_id, text) => this.run_queue(board, request_id, text),
+      open: (board) => void this.board(board),
+      now_ms: () => this.now_ms(),
+      ids: () => ({ id: this.environment.id_create(), request_id: this.run_request_id() }),
+    })
+    workflows.read()
+    this.workflows_held = workflows
+    const listening = this.stream.listen(() => queueMicrotask(() => this.workflows_pump()))
+    assert(listening !== null, 'the workflows hear the stream')
+
+    for (const [id, board] of this.boards) this.stream_note(id, board.events.chat().events)
+
+    workflows.recover()
+    assert(this.stream.opened(), 'the stream is open with the workflows')
+    return workflows
+  }
+
+  private workflows_pump(): void {
+    assert(this.stream.opened(), 'the stream is open while the workflows read it')
+
+    try {
+      this.workflows_held?.pump()
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error
+
+      console.error(`${error.message} Workflows wait for the next change.`)
+    }
+  }
+
+  // A journal committed: the stream notes it. A write that fails is caught up when the board
+  // next opens, as a crash between the two would be.
+  private stream_note(id: string, events: readonly BoardEvent[]): void {
+    assert(events.length <= events_count_max, 'a journal noted is bounded')
+
+    try {
+      this.stream.observe(id, events, this.now_ms())
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error
+
+      console.error(`${error.message} The stream notes board ${id} when it next opens.`)
+    }
+  }
+
+  // A board opened: the stream notes its journal at each commit, and now, to catch up an end
+  // a crash kept from it.
+  private board_observed(id: string, board: Board): void {
+    assert(board.session === id, 'a board is observed under its own id')
+    assert(this.boards.get(id) === board, 'only a board held open is observed')
+    board.events.observed_by((events) => this.stream_note(id, events))
+    this.stream_note(id, board.events.chat().events)
+  }
+
+  // A run's request, in words alone, as any agent of its board would take the person's.
+  private run_queue(board: string, request_id: string, text: string): 'queued' | string {
+    assert(request_id_pattern.test(request_id), 'a run is queued by its replay key')
+    assert(this.workflows_held !== null, 'only the workflows queue runs')
+    const lookup = this.board(board)
+
+    if (lookup.kind !== 'board') return 'The board of this workflow is gone.'
+
+    const request = { request_id, text, include_sketch: false }
+    const result = lookup.board.queue_event(null, request)
+
+    // Expired: a replay of one already queued and since let go of. It happened.
+    if (result === 'expired') return 'queued'
+
+    if (typeof result === 'string') return `The board refused the run (${result}).`
+
+    assert(result.request_id === request_id, 'the run is queued by its own id')
+
+    if (result.unpolled) this.requests_ready(board)
+
+    return 'queued'
+  }
+
+  // A UUIDv7 from the board clock and the registry's ids, so a simulation replays it.
+  private run_request_id(): string {
+    const time = this.now_ms().toString(16).padStart(12, '0')
+    const random = this.environment.id_create() + this.environment.id_create()
+    const id = `${time.slice(0, 8)}-${time.slice(8)}-7${random.slice(0, 3)}-` +
+      `${'89ab'[parseInt(random[3]!, 16) % 4]}${random.slice(4, 7)}-${random.slice(7, 19)}`
+    assert(request_id_pattern.test(id), 'a run has a request id')
+    return id
+  }
 
   // The time by the boards' own clock, which a simulation keeps.
   now_ms(): number {
@@ -372,6 +476,7 @@ export class BoardRegistry {
     if (registry.find(board_default_id) !== null) {
       const board = Board.open({ time: environment.time, disk: environment.disk })
       registry.boards.set(board_default_id, board)
+      registry.board_observed(board_default_id, board)
     }
 
     assert(registry.pending === null, 'retired files are cleaned before serving')
@@ -1114,6 +1219,7 @@ export class BoardRegistry {
     // The pending slot covers each file, including a restart between renames.
     this.follow.prune(retired)
     this.todos.prune_board(retired)
+    this.stream.forget(retired)
     this.environment.disk_remove(retired)
     assert(this.pending === retired, 'cleanup only clears the deletion it began with')
     this.commit(this.sessions, this.owners, null)
@@ -1154,6 +1260,7 @@ export class BoardRegistry {
     this.boards.set(id, board)
     this.used_ms.set(id, this.now_ms())
     this.summaries.delete(id)
+    this.board_observed(id, board)
 
     if (this.rosters.has(id)) this.reconcile_needed.add(id)
 

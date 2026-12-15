@@ -1,0 +1,98 @@
+// The `/api/workflows` route: not there while the flag is off; on, a workflow is added, a
+// follower refused when it would close a cycle, and Play queues one request on the board.
+
+import { afterAll, afterEach, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { feature_switch } from '../cli/features_kept'
+import { time_real } from '../shared/time'
+import { path_workflows } from '../shared/workflows'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { BoardRegistry } from './board_registry'
+import { server_start, static_files_load } from './http'
+import { settings_serve } from './http_settings'
+import { pairing_create } from './pairing'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflows-http-'))
+const statics = path.join(root, 'static')
+fs.mkdirSync(statics)
+fs.writeFileSync(
+  path.join(statics, 'index.html'),
+  '<!doctype html><html><title>Board</title></html>',
+)
+
+let server: Awaited<ReturnType<typeof server_start>> | null = null
+let registry: BoardRegistry | null = null
+
+async function setup(on: boolean) {
+  const home = path.join(fs.mkdtempSync(path.join(root, 'run-')), 'home')
+  settings_serve(home)
+  feature_switch(home, 'workflows', on)
+  const env = registry_environment_simulated(time_real)
+  registry = BoardRegistry.open(env)
+  server = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key: 'a'.repeat(64),
+    static_files: static_files_load(statics),
+    pairing: pairing_create('test.local', 5173),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  return { origin: `http://127.0.0.1:${server.port}`, env }
+}
+
+const post = (origin: string, body: unknown) =>
+  fetch(`${origin}${path_workflows}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify(body),
+  })
+
+afterEach(() => {
+  server?.stop(true)
+  server = null
+  registry?.destroy()
+  registry = null
+  settings_serve(null)
+})
+
+afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
+
+test('off, the route is not there and nothing of the workflows is written', async () => {
+  const { origin, env } = await setup(false)
+  const response = await fetch(`${origin}${path_workflows}`)
+  expect(response.status).toBe(404)
+  expect(await response.json()).toMatchObject({ code: 'feature_off' })
+  expect(env.disk.read('workflows.state')).toBeNull()
+  expect(env.disk.read('stream.state')).toBeNull()
+})
+
+test('on, a workflow is added, a cycle refused, and Play queues one request', async () => {
+  const { origin } = await setup(true)
+  const add = (name: string, trigger: unknown) =>
+    post(origin, { action: 'add', name, board: 'default', recipe: `Do ${name}.`, trigger })
+  const first = await (await add('Read', { kind: 'manual' })).json()
+  const second = await (await add('Draw', { kind: 'after', workflow: first.workflow.id })).json()
+  expect(second.workflow.trigger).toEqual({ kind: 'after', workflow: first.workflow.id })
+  const cycle = await post(origin, {
+    action: 'trigger',
+    id: first.workflow.id,
+    trigger: { kind: 'after', workflow: second.workflow.id },
+  })
+  expect(cycle.status).toBe(409)
+  expect(await cycle.json()).toMatchObject({ error: 'cycle' })
+
+  const play = { action: 'play', id: first.workflow.id, key: 'monday' }
+  const ran = await (await post(origin, play)).json()
+  expect(ran.run).toMatchObject({ phase: 'started', workflow: first.workflow.id })
+  expect((await (await post(origin, play)).json()).run.id).toBe(ran.run.id)
+  const lookup = registry!.board('default')
+  expect(lookup.kind === 'board' && lookup.board.events.chat().events.length).toBe(1)
+
+  const stream = await (await fetch(`${origin}${path_workflows}?after=0`)).json()
+  expect(stream.entries.map((e: { kind: string }) => e.kind)).toEqual(['request_arrived'])
+})

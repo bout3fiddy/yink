@@ -1,0 +1,120 @@
+// The board event stream on the host (shared/board_stream.ts), kept in `stream.state`: in
+// memory, replaced atomically when something new is noted, never for a status line. It is off
+// until opened, and does nothing at all before: no file, no work on a journal's commit.
+//
+// What could later be views of it, each with a counter of its own today: request_listener's
+// catch-up, the registry's subscribe and requests_ready, Home's latest and news, and the
+// `since=` long-polls of the to-dos, following and takes.
+
+import { assert } from '../shared/assert'
+import { board_id_pattern } from '../shared/board_session'
+import {
+  stream_after,
+  stream_board_forget,
+  stream_bytes_max,
+  stream_empty,
+  stream_observe,
+  stream_state_valid,
+  type StreamRead,
+  type StreamState,
+} from '../shared/board_stream'
+import type { BoardEvent } from '../shared/whiteboard'
+import { state_file_read, state_file_write, type StateFile } from './state_file'
+import { StorageError, type Disk } from './storage'
+
+const file: StateFile<StreamState> = {
+  name: 'stream.state',
+  kind: 'stream',
+  bytes_max: stream_bytes_max,
+  valid: stream_state_valid,
+}
+
+export const stream_listeners_max = 8
+
+export class BoardStream {
+  private state: StreamState | null = null
+  private readonly listeners = new Set<() => void>()
+
+  constructor(private readonly disk: Disk) {
+    assert(typeof disk.read === 'function', 'the stream reads through a disk')
+    assert(typeof disk.write_atomic === 'function', 'the stream writes atomically')
+  }
+
+  opened(): boolean {
+    assert(this.listeners.size <= stream_listeners_max, 'listeners are bounded')
+    return this.state !== null
+  }
+
+  // Reads the stream, or begins it. A damaged file begins again: the stream is derived, and
+  // what it loses is what its readers had not yet read (Workflows.md).
+  open(now_ms: number): void {
+    assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'the stream begins at a time')
+    if (this.state !== null) return
+
+    let read: StreamState | null = null
+
+    try {
+      read = state_file_read(this.disk, file)
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error
+
+      console.error(`${error.message} The board event stream begins again.`)
+    }
+
+    const state = read ?? stream_empty(now_ms)
+
+    if (read === null) state_file_write(this.disk, file, state)
+
+    this.state = state
+    assert(stream_state_valid(this.state), 'the stream opened is valid')
+  }
+
+  // Notes a board's journal as it stands. Returns how many entries were added.
+  observe(board: string, events: readonly BoardEvent[], now_ms: number): number {
+    assert(board_id_pattern.test(board), 'the stream notes a board by its id')
+    if (this.state === null) return 0
+
+    const next = stream_observe(this.state, board, events, now_ms)
+
+    if (next === this.state) return 0
+
+    state_file_write(this.disk, file, next)
+    const added = next.next_seq - this.state.next_seq
+    this.state = next
+    assert(added >= 0, 'the stream only grows')
+
+    if (added > 0) for (const listener of [...this.listeners]) listener()
+
+    return added
+  }
+
+  forget(board: string): void {
+    assert(board_id_pattern.test(board), 'a board forgotten is named by its id')
+    if (this.state === null) return
+
+    const next = stream_board_forget(this.state, board)
+
+    if (next === this.state) return
+
+    state_file_write(this.disk, file, next)
+    this.state = next
+    assert(this.state.noted[board] === undefined, 'a removed board is forgotten')
+  }
+
+  after(cursor: number, count: number): StreamRead {
+    assert(Number.isSafeInteger(cursor) && cursor >= 0, 'a cursor is a number')
+    assert(this.state !== null, 'the stream is read once open')
+    return stream_after(this.state, cursor, count)
+  }
+
+  // Told each time entries are added. Null when as many listen as the stream holds.
+  listen(listener: () => void): (() => void) | null {
+    assert(typeof listener === 'function', 'a listener is told by a call')
+
+    if (this.listeners.size >= stream_listeners_max) return null
+
+    this.listeners.add(listener)
+    assert(this.listeners.size <= stream_listeners_max, 'listeners are bounded')
+    return () => void this.listeners.delete(listener)
+  }
+}

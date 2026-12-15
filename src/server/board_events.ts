@@ -1313,11 +1313,21 @@ export class BoardEvents {
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
     this.changed()
+    this.observer?.(next)
 
     for (const hash of this.videos_released) released.add(hash)
 
     this.videos_released = new Set()
     this.videos_remove([...released].filter((hash) => !kept.has(hash)))
+  }
+
+  // Told the requests after each commit, once they are durable: the board event stream.
+  private observer: ((events: readonly BoardEvent[]) => void) | null = null
+
+  observed_by(observer: (events: readonly BoardEvent[]) => void): void {
+    assert(this.observer === null, 'one observer of a journal')
+    this.observer = observer
+    assert(this.observer !== null, 'the journal is observed')
   }
 
   // The board says which videos its canvas shows, once it is open.

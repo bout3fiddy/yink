@@ -82,7 +82,7 @@ type BoundAgent = {
 }
 
 // Authenticates an agent CLI call carrying x-board-owner + Authorization + ?session=<board>.
-function bound_agent(
+export function bound_agent(
   request: Request,
   url: URL,
   registry: BoardRegistry,

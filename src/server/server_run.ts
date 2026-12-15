@@ -110,10 +110,27 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     wake.recover()
     // Agents asleep have no process: the board keeps them on and starts one when it is asked.
     new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
+    workflows_open(registry, home)
     return { registry, key, devices, wake }
   } catch (error) {
     if (!(error instanceof StorageError)) throw error
     return { damaged: error.message }
+  }
+}
+
+// The workflows take up their open runs at the start, while their flag is on. A file that
+// cannot be read is left to be looked at: the boards start all the same.
+function workflows_open(registry: BoardRegistry, home: string): void {
+  assert(path.isAbsolute(home), 'the switches are read from a definite place')
+
+  if (!feature_is_on('workflows', home)) return
+
+  try {
+    registry.workflows()
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error
+
+    console.error(`${error.message} Workflows wait until it is fixed.`)
   }
 }
 
