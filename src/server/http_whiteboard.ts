@@ -344,11 +344,12 @@ const carried_routes = new Map([
 
 // A picture handed to the board, a video it keeps to be shown, or a picture asked of its stage.
 // What a host tells the board of its agent as it changes: how it thinks, how much it has left,
-// and its helpers at work.
+// and its helpers at work; and a workflow's run it was started for, which it takes.
 const told_routes = new Map([
   ['thinking', thinking_hosted],
   ['gauges', gauges_hosted],
   ['helpers', helpers_hosted],
+  ['run', run_hosted],
 ])
 
 const posted_routes = new Map<string, typeof picture_put_route>([
@@ -1566,6 +1567,34 @@ function thinking_hosted(scoped: ScopedRequest, member: string) {
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')
   if (request.method !== 'POST') return denied(request)
   return thinking_report_route(request, registry, session, member)
+}
+
+// An agent started for a workflow's run takes it, by its request id (workflow_store.ts).
+async function run_hosted(scoped: ScopedRequest, id: string) {
+  const { request, registry, session } = scoped
+  const member = registry.members(session).find((one) => one.id === id)
+  assert(member !== undefined, 'a member takes it')
+
+  if (request.method !== 'POST') return denied(request)
+
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  const { request_id, agent } = (body.value ?? {}) as Record<string, unknown>
+  const named = typeof request_id === 'string' && request_id_pattern.test(request_id)
+
+  if (!named || typeof agent !== 'string' || agent === '' || !registry.workflows_on()) {
+    return json_error(404, 'unknown_run', 'No such run to take.')
+  }
+
+  const run = registry.workflows().read().runs.find((r) => r.request_id === request_id)
+  const taken = run?.board === session ? registry.workflows().take(request_id, member, agent) : null
+  assert(taken === null || run !== undefined, 'only a run found is taken')
+
+  if (taken !== 'taken') return json_error(409, 'not_taken', 'The run is not there to take.')
+
+  return json_no_store({ status: 'success', code: 'taken', request_id })
 }
 
 // The host says how much its agent has left.

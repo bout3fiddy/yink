@@ -25,6 +25,7 @@ import { generation_headers } from '../shared/generation'
 import {
   type Binding,
   event_state_terminal,
+  request_id_pattern,
   whiteboard_path,
   whiteboard_protocol,
 } from '../shared/whiteboard'
@@ -254,6 +255,7 @@ const host_options = {
   effort: { type: 'string' },
   adopt: { type: 'string' },
   resume: { type: 'string' },
+  take: { type: 'string' },
 } as const
 
 function host_args(args: string[]): Partial<Record<keyof typeof host_options, string>> {
@@ -277,6 +279,16 @@ export async function agent_host_main(args: string[]): Promise<number> {
   // A chat carried on is named by the id of the agent that began it.
   if (values.chat !== undefined && !member_label_valid(values.chat)) {
     return refused('usage_error: name the chat to carry on by the id of the agent that began it')
+  }
+
+  // A workflow's run this agent is started for alone, by its request id: it takes that run and
+  // nothing else, and ends once the run has.
+  if (values.take !== undefined && !request_id_pattern.test(values.take)) {
+    return refused('usage_error: name the run to take by its request id')
+  }
+
+  if (values.take !== undefined && (values.adopt !== undefined || values.chat !== undefined)) {
+    return refused('usage_error: an agent for a run begins on its own')
   }
 
   // A model chosen on a board, for this start; else the agent's own, or its program's.
@@ -320,6 +332,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
     chat: values.chat,
     model,
     adopt: adopt ?? undefined,
+    take: values.take,
   })
   return host.run()
 }
@@ -407,6 +420,9 @@ type Place = {
 
   // The place on the board this host takes over, and the session it resumes; none for a join.
   adopt: Adopt | undefined
+
+  // The workflow run it was started for alone, by its request id; none for an agent of the board.
+  take?: string
 }
 
 type Adopt = {
@@ -545,6 +561,9 @@ class AgentHost {
   // Only while all is quiet: a page note or a tidy of AGENTS.md at a time.
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
+
+  // Started for a workflow's run: whether it took it, and then whether it has been given it.
+  private run_phase: 'none' | 'taken' | 'working' = 'none'
   private note: { phase: 'tidying' | 'writing' | 'cancelled'; run: NoteRun | TidyRun } | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
@@ -601,6 +620,11 @@ class AgentHost {
     this.log(`${adopt === undefined ? 'joined' : 'took over'} as ${joined}`)
     this.name = joined
 
+    if (!(await this.run_take())) {
+      await this.leave_and_end(0, 'its run was not there to take')
+      return 0
+    }
+
     if (this.unechoed) {
       await this.say(unechoed_said(this.place.agent))
       await this.leave_and_end(1, 'its program did not echo the message that named it')
@@ -618,6 +642,26 @@ class AgentHost {
       (items) => this.chat_seen(items),
     )
     return new Promise<number>(() => {})
+  }
+
+  // Started for a workflow's run, it asks to take it before it listens: only the first agent
+  // to ask takes it (formal/Workflows.tla). True for an agent of the board.
+  private async run_take(): Promise<boolean> {
+    const { take, agent } = this.place
+    assert(this.admission.phase === 'joined', 'a run is taken by a member')
+
+    if (take === undefined) return true
+
+    const status = await this.host_post('run', { request_id: take, agent: agent.name })
+    this.log(`asked to take run ${take}: ${status ?? 'no answer'}`)
+    this.run_phase = status === 200 ? 'taken' : 'none'
+    return status === 200
+  }
+
+  // Whether the run it was started for has ended: it was given it and holds nothing now.
+  private run_done(): boolean {
+    assert(this.place.take !== undefined || this.run_phase === 'none', 'only a run agent has one')
+    return this.run_phase === 'working' && this.core.holding().length === 0 && !this.core.busy()
   }
 
   // The board's folder, made or renamed after the board, or none when it cannot be: the agent
@@ -724,6 +768,12 @@ class AgentHost {
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
     if (this.thinker.phase === 'rest_pending') this.engine_rest()
+
+    // An agent started for a run ends with it, once its answer is on the board.
+    if (this.run_done()) {
+      void Promise.all(this.acks.values()).then(() => this.leave_and_end(0, 'its run is done'))
+      return
+    }
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
@@ -1092,6 +1142,8 @@ class AgentHost {
     this.note_cancel()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
+
+    if (this.run_phase === 'taken') this.run_phase = 'working'
 
     this.thinking_take(request.thinking)
 

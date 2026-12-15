@@ -11,7 +11,9 @@ import {
   workflow_remove,
   workflow_request_text,
   workflows_board_removed,
+  workflow_thinking_valid,
   workflows_empty,
+  workflows_state_valid,
   type RunBy,
   type WorkflowState,
 } from './workflows'
@@ -117,4 +119,32 @@ test('a workflow removed keeps its open runs; a board removed takes all of its o
   expect(gone.workflows).toEqual([])
   expect(gone.runs).toEqual([])
   expect(workflow_remove(state, wid(9))).toMatchObject({ ok: false, code: 'not_found' })
+})
+
+test('a model of its own is whole or none, is kept by a change, and cleared by null', () => {
+  const opus = { agent: 'Claude', model: 'opus', effort: 'high' } as const
+  expect(workflow_thinking_valid(opus)).toBe(true)
+  expect(workflow_thinking_valid({ ...opus, effort: null })).toBe(true)
+  for (const bad of [
+    { ...opus, effort: 'loud' },
+    { ...opus, model: '--yolo' },
+    { agent: 'Claude', model: 'opus' },
+    { ...opus, extra: 1 },
+    null,
+  ]) {
+    expect(workflow_thinking_valid(bad)).toBe(false)
+  }
+
+  // A state written before workflows had a model reads as it was.
+  const before = added(workflows_empty(), 1)
+  expect(workflows_state_valid(JSON.parse(JSON.stringify(before)))).toBe(true)
+
+  const own = workflow_change(before, wid(1), { thinking: opus })
+  expect(own.ok && own.workflow?.thinking).toEqual(opus)
+  const renamed = own.ok ? workflow_change(own.state, wid(1), { name: 'Renamed' }) : own
+  expect(renamed.ok && renamed.workflow?.thinking).toEqual(opus)
+  const cleared = renamed.ok ? workflow_change(renamed.state, wid(1), { thinking: null }) : renamed
+  expect(cleared.ok && cleared.workflow?.thinking).toBeNull()
+  const broken = { ...before, workflows: [{ ...before.workflows[0], thinking: { model: 'x' } }] }
+  expect(workflows_state_valid(broken)).toBe(false)
 })

@@ -11,7 +11,13 @@ import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
-import { agents_config_path, agents_max, agents_read, type AgentConfig } from './agents_config'
+import {
+  agent_speaks,
+  agents_config_path,
+  agents_max,
+  agents_read,
+  type AgentConfig,
+} from './agents_config'
 import { ModelBook, type Listed } from './agent_models'
 import { kept_read, kept_write, type Kept } from './agents_kept'
 import {
@@ -23,6 +29,8 @@ import {
   type ThinkingShown,
   type ThinkingWanted,
 } from '../shared/agent_models'
+import { request_id_pattern } from '../shared/whiteboard'
+import type { WorkflowThinking } from '../shared/workflows'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -33,7 +41,8 @@ import { device_cookie_header, device_token } from './http_gate'
 export const starting_ms_max = 120_000
 
 // Runs the host for one agent on one board, in a new chat or carrying on the one named, with
-// the model given or its own; says when it has ended.
+// the model given or its own, or for one workflow run alone (`take`, its request id); says when
+// it has ended.
 export type Launch = (
   session: string,
   agent: string,
@@ -41,6 +50,7 @@ export type Launch = (
   model?: string,
   effort?: Effort,
   asleep?: string,
+  take?: string,
 ) => { ended: Promise<void> }
 
 // How the models an agent may work with are found, and how the one chosen is kept for its next
@@ -441,6 +451,69 @@ export const unpaired = () => {
   return json_error(403, 'unpaired', words)
 }
 
+// The model and level a workflow names, as one of this computer's agents offers them now: Claude
+// or ChatGPT, a model its program lists, and a level that model offers. With no agent named, the
+// first that offers the model. Null when not offered; unavailable on a board that starts none.
+export async function workflow_thinking_offered(
+  name: string | null,
+  model: string,
+  effort: Effort | null,
+): Promise<WorkflowThinking | null | 'unavailable'> {
+  assert(effort === null || effort_valid(effort), 'a level asked is a level')
+
+  if (state === null) return 'unavailable'
+
+  const { models } = state
+  const named = (agent: AgentConfig) => name === null || agent.name === name
+  const agents = state.agents().filter((one) => named(one) && agent_speaks(one) !== 'agy')
+  assert(agents.length <= agents_max, 'the agents set up are few')
+
+  if (agents.length === 0 || !model_pattern.test(model)) return null
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
+  await Promise.race([Promise.all(agents.map((agent) => models.offered(agent))), late])
+  clearTimeout(timer)
+
+  const offers = (agent: AgentConfig) =>
+    models.allows(agent, model) &&
+    (effort === null || models.resolve_effort(agent, model, effort) !== null)
+  const agent = agents.find(offers)
+
+  if (agent === undefined) return null
+
+  assert(agent_speaks(agent) !== 'agy', 'only Claude and ChatGPT run workflows')
+  return { agent: agent.name, model, effort }
+}
+
+// An agent started for one workflow run, at the run's model and level, to take that run alone
+// (workflow_store.ts). Says why not when the agent or its level is no longer offered.
+export function workflow_agent_launch(
+  session: string,
+  thinking: WorkflowThinking,
+  request_id: string,
+): 'launched' | string {
+  assert(request_id_pattern.test(request_id), 'an agent is started for a run by its request')
+  assert(model_pattern.test(thinking.model), 'a run names its model')
+
+  if (state === null) return 'Agents cannot be started on this board.'
+
+  const agent = state.agents().find((known) => known.name === thinking.agent)
+
+  if (agent === undefined) return `${thinking.agent} is not set up on this computer.`
+
+  const { effort } = thinking
+  const pick =
+    effort === null
+      ? { model: thinking.model, effort: undefined }
+      : state.models.resolve_effort(agent, thinking.model, effort)
+
+  if (!pick) return 'That model or level is no longer offered here.'
+
+  state.launch(session, agent.name, undefined, pick.model, pick.effort, undefined, request_id)
+  return 'launched'
+}
+
 // An agent asleep (agents_asleep.ts) is woken by a host started on its record, which carries
 // its model, thinking level and session.
 export function agent_wake(session: string, agent: string, file: string) {
@@ -457,8 +530,10 @@ function host_launch(
   model?: string,
   effort?: Effort,
   asleep?: string,
+  take?: string,
 ) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
+  assert(take === undefined || request_id_pattern.test(take), 'a run taken is named by its id')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
   assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
   assert(model === undefined || model_pattern.test(model), 'a model is named, never an option')
@@ -469,6 +544,7 @@ function host_launch(
   if (effort !== undefined) thinking.push('--effort', effort)
   assert(asleep === undefined || (chat === undefined && model === undefined), 'a record says all')
   const woken = asleep === undefined ? [] : ['--adopt', asleep]
+  if (take !== undefined) woken.push('--take', take)
   const child = spawn(
     process.execPath,
     [

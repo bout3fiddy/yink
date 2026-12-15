@@ -101,6 +101,8 @@ export type BoardFlags = Partial<
     | 'from'
     | 'until'
     | 'schedule'
+    | 'model'
+    | 'thinking'
     | 'id'
     | 'run',
     string

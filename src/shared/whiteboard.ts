@@ -134,6 +134,10 @@ export type BoardEvent = {
   // A request one agent asked another: only `to` takes it, and its answer goes back to `by`.
   // It stays out of the person's chat. `hops` counts the agents' requests that led to it.
   asked?: Asked
+
+  // A workflow's run of its own model (shared/workflows.ts): queued only once the agent started
+  // for it took it, and only that agent takes it, nor does it take anything else.
+  held_for?: BoardMember
 }
 
 export type WorkflowMark = { readonly id: string; readonly name: string }
@@ -193,6 +197,7 @@ export type EventRequest = Pick<
   | 'text'
   | 'guest_name'
   | 'workflow'
+  | 'held_for'
   | 'page'
   | 'page_name'
   | 'include_sketch'

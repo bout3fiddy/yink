@@ -88,6 +88,25 @@ board's replay returns the first receipt, so it starts once (AtMostOnce). A boar
 it (full, gone) ends the run `failed` at once; that is its one outcome. The stream reader ends a
 run from its request's end, and saves its cursor in the same write.
 
+## A model of its own
+
+A workflow may name a model and thinking level of one of this computer's agents (Claude or
+ChatGPT). Left unset, the board's agents take the run as before. Set, a fresh agent is started
+for each run, at that model and level, as Start does, and the run is its alone:
+
+- The run is decided and written `starting` as any other. The host then starts an agent for it
+  with the run's request id, instead of queuing the request.
+- The agent joins the board and asks to take the run by that id. The first ask of a run still
+  `starting`, while the flag is on, queues the request addressed to that agent, and the run is
+  `started`. Every other ask is refused and its agent ends (OneTaker). No agent already on the
+  board can take it (OwnModel), and the agent started for it takes nothing else.
+- The agent ends once its run has ended.
+- After a restart a `starting` run with its own model gets an agent started again; one started
+  before the restart may still ask, and whichever asks first takes it.
+- A run no agent took within two minutes ends `failed`, as a refused one does.
+
+Who started the run is kept as before: the start is unchanged, only who queues it is.
+
 ## The rest of the host
 
 - **The flag.** Off, the route and commands are gone and nothing starts: the host asks the
@@ -110,6 +129,7 @@ run from its request's end, and saves its cursor in the same write.
 | AtMostOnce | Each run is queued on its board at most once, across replay. |
 | OnePerKey | One run per workflow and key, whether the person or an agent plays it. |
 | SaysWho | Each run names who started it. |
+| OneTaker, OwnModel | A run of its own model is queued by one agent started for it, and no other. |
 | OneOutcome, OutcomeFinal | A run that ends has one outcome event and its outcome never changes. |
 | EndsReported | A request that ends is eventually the run's outcome. |
 | StartsOnlyOn | No run starts while the flag is off. |
@@ -125,6 +145,7 @@ run open: that is the agent's, not the workflow's, to settle (Stop ends it `stop
 The liveness properties hold for behaviours where the flag ends on.
 
 Model bounds: two workflows, two run slots, two keys, three plays by the person or an agent,
-the flag switched twice. Schedule: a period of two over six ticks, three runs, a window from
+the flag switched twice, one workflow with its own model and two agents started for a run.
+Schedule: a period of two over six ticks, three runs, a window from
 the second tick to the fourth. The stream's eviction (`gap`) and the arrival events are
 implementation tests.

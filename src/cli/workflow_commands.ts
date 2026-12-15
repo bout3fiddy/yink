@@ -1,7 +1,8 @@
 // The workflow commands: list a board's workflows and their runs, add one, change its words,
-// trigger or whether it is active, play it, stop a run, or remove it. A bound agent speaks for
-// its own board; the person, on this computer, for any.
+// trigger, whether it is active or the model it runs on, play it, stop a run, or remove it. A
+// bound agent speaks for its own board; the person, on this computer, for any.
 
+import { effort_valid, model_pattern } from '../shared/agent_models'
 import { assert } from '../shared/assert'
 import { board_id_pattern, board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
@@ -21,6 +22,7 @@ import {
   type Run,
   type Workflow,
   type WorkflowState,
+  type WorkflowThinking,
 } from '../shared/workflows'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
@@ -120,9 +122,18 @@ function run_said(run: Run | undefined): string {
   return run.outcome === null ? 'running' : run.outcome.outcome
 }
 
+// The agent, model and level its runs use, when it has its own.
+export function thinking_said(thinking: WorkflowThinking | null | undefined): string | null {
+  if (!thinking) return null
+
+  const level = thinking.effort === null ? '' : ` at ${thinking.effort}`
+  return `${thinking.agent} ${thinking.model}${level}`
+}
+
 function line_of(workflow: Workflow, state: WorkflowState): string {
   const last = state.runs.filter((r) => r.workflow === workflow.id).at(-1)
-  return `  ${workflow.name}  (${when_said(workflow)}, ${run_said(last)})  ${workflow.id}`
+  const said = [when_said(workflow), thinking_said(workflow.thinking), run_said(last)]
+  return `  ${workflow.name}  (${said.filter((one) => one !== null).join(', ')})  ${workflow.id}`
 }
 
 export async function workflow_list(options: Options): Promise<Outcome> {
@@ -189,24 +200,62 @@ function scheduled_of(options: Options, command: string): boolean | undefined | 
   return usage(command, '--schedule takes on or off.')
 }
 
-// The fields an add or a change sends: its words, its schedule, and the schedule switched.
+// --model and --thinking: the model its runs use (the board finds which agent offers it) and
+// its level, over those it has; --model none leaves its runs to the board's agents, and
+// --thinking none to the model's own level. Undefined when neither is asked.
+function thinking_of(
+  options: Options,
+  command: string,
+  prior: WorkflowThinking | null,
+): Record<string, unknown> | null | undefined | Outcome {
+  const { model, thinking } = options
+
+  if (model === undefined && thinking === undefined) return undefined
+
+  if (model === 'none') {
+    return thinking === undefined ? null : usage(command, 'A model of none takes no --thinking.')
+  }
+
+  const named = model ?? prior?.model
+
+  if (named === undefined || !model_pattern.test(named)) {
+    return usage(command, 'Pass --model with a model this computer offers, such as opus.')
+  }
+
+  const effort = thinking === undefined ? (prior?.effort ?? null) : thinking
+
+  if (effort !== 'none' && effort !== null && !effort_valid(effort)) {
+    return usage(command, '--thinking takes a level such as low, medium or high, or none.')
+  }
+
+  // A model changed is found again among the agents; only its level changed, it stays theirs.
+  const agent = model === undefined && prior !== null ? { agent: prior.agent } : {}
+  return { ...agent, model: named, effort: effort === 'none' ? null : effort }
+}
+
+// The fields an add or a change sends: its words, its schedule, the schedule switched, and
+// its model.
 function fields_of(
   options: Options,
   command: string,
-  prior: Schedule | null,
+  prior: Workflow | null,
 ): Record<string, unknown> | Outcome {
-  const schedule = schedule_of(options, command, prior)
+  const schedule = schedule_of(options, command, prior?.schedule ?? null)
   const scheduled = scheduled_of(options, command)
+  const thinking = thinking_of(options, command, prior?.thinking ?? null)
 
   if (schedule !== undefined && schedule.kind === 'failure') return schedule as Outcome
 
   if (typeof scheduled === 'object') return scheduled
+
+  if (thinking && thinking.kind === 'failure') return thinking as Outcome
 
   return {
     ...(options.name !== null && { name: options.name }),
     ...(options.recipe !== undefined && { recipe: options.recipe }),
     ...(schedule !== undefined && { schedule }),
     ...(scheduled !== undefined && { scheduled }),
+    ...(thinking !== undefined && { thinking }),
   }
 }
 
@@ -268,9 +317,9 @@ export async function workflow_change(options: Options): Promise<Outcome> {
 
   if (typeof id !== 'string') return id
 
-  const prior = await schedule_kept(options, command, id)
+  const prior = await workflow_kept(options, command, id)
 
-  if (prior !== null && 'kind' in prior) return prior
+  if (prior !== null && 'kind' in prior) return prior as Outcome
 
   const fields = fields_of(options, command, prior)
 
@@ -279,7 +328,7 @@ export async function workflow_change(options: Options): Promise<Outcome> {
   if (Object.keys(fields).length === 0) {
     return usage(
       command,
-      'Pass what to change: --name, --recipe, --at, --from, --until or --schedule.',
+      'Pass what to change: --name, --recipe, --at, --from, --until, --schedule or --model.',
     )
   }
 
@@ -292,8 +341,8 @@ export async function workflow_change(options: Options): Promise<Outcome> {
   return success('workflow_changed', `Changed: ${workflow.name}`, workflow.id, { workflow })
 }
 
-// The schedule a workflow has, for a change of some of its settings to keep the rest.
-async function schedule_kept(options: Options, command: string, id: string) {
+// The workflow as it is, for a change of some of its schedule or model to keep the rest.
+async function workflow_kept(options: Options, command: string, id: string) {
   const asked = await asked_as(options, command)
 
   if ('kind' in asked) return asked
@@ -307,7 +356,7 @@ async function schedule_kept(options: Options, command: string, id: string) {
   const state = answer.body as unknown as WorkflowState
   const workflow = state.workflows.find((w) => w.id === id)
   assert(workflow === undefined || workflow.id === id, 'the workflow found is the one named')
-  return workflow?.schedule ?? null
+  return workflow ?? null
 }
 
 export async function workflow_play(options: Options): Promise<Outcome> {

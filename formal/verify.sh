@@ -206,6 +206,8 @@ mutate Workflows ForgetKey OnePerKey
 mutate Workflows FreshId AtMostOnce
 mutate Workflows ForgetNoted OneOutcome
 mutate Workflows IgnoreOff StartsOnlyOn
+mutate Workflows TakeTaken OneTaker
+mutate Workflows BoardTakes OwnModel
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead

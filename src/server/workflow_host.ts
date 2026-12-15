@@ -8,8 +8,10 @@ import { run_outcome_of } from '../shared/run_outcome'
 import type { TimerHandle } from '../shared/time'
 import { request_id_pattern } from '../shared/whiteboard'
 import { zone_local } from '../shared/workflow_schedule'
+import type { BoardMember } from '../shared/board_member'
 import type { Run, Workflow } from '../shared/workflows'
 import type { BoardRegistry } from './board_registry'
+import { workflow_agent_launch } from './http_agents'
 import { StorageError } from './storage'
 import { Workflows, type JournalRead } from './workflow_store'
 
@@ -26,7 +28,8 @@ export class WorkflowHost {
   constructor(private readonly registry: BoardRegistry) {
     registry.stream.open(registry.now_ms())
     this.workflows = new Workflows(registry.environment_disk(), registry.stream, {
-      start: (run, workflow, text) => this.queue(run, workflow, text),
+      start: (run, workflow, text, held_for) => this.queue(run, workflow, text, held_for),
+      launch: (run, thinking) => workflow_agent_launch(run.board, thinking, run.request_id),
       stop: (board, request_id) => this.stop(board, request_id),
       journal: (board, request_id) => this.journal(board, request_id),
       open: (board) => void registry.board(board),
@@ -86,16 +89,24 @@ export class WorkflowHost {
   }
 
   // A run's request, in words alone, as any agent of its board would take the person's, marked
-  // as the workflow's so the chat names it, not the person.
-  private queue(run: Run, workflow: Workflow, text: string): 'queued' | string {
+  // as the workflow's so the chat names it, not the person; or held for the agent started for it.
+  private queue(run: Run, workflow: Workflow, text: string, held_for?: BoardMember): string {
     assert(run.board === workflow.board, 'a run is queued on its workflow board')
+    const members = this.registry.members(run.board)
+    assert(!held_for || members.some((m) => m.id === held_for.id), 'held for one of its members')
     const lookup = this.registry.board(run.board)
 
     if (lookup.kind !== 'board') return 'The board of this workflow is gone.'
 
     assert(text.length > 0 && workflow.name.length > 0, 'a run asks something, by name')
     const mark = { id: workflow.id, name: workflow.name }
-    const request = { request_id: run.request_id, text, include_sketch: false, workflow: mark }
+    const request = {
+      request_id: run.request_id,
+      text,
+      include_sketch: false,
+      workflow: mark,
+      ...(held_for && { held_for }),
+    }
     const result = lookup.board.queue_event(null, request)
 
     // Expired: a replay of one already queued and since let go of. It happened.
@@ -104,6 +115,9 @@ export class WorkflowHost {
     if (typeof result === 'string') return `The board refused the run (${result}).`
 
     assert(result.request_id === run.request_id, 'the run is queued by its own id')
+
+    // Queued before, held for another agent: this one does not take it.
+    if (held_for && result.held_for?.id !== held_for.id) return 'The run was taken already.'
 
     if (result.unpolled) this.registry.requests_ready(run.board)
 

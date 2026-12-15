@@ -920,6 +920,14 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   expect((await run('workflow-change', '--id', id, '--from', '1 May')).code).toBe('usage_error')
   expect((await run('workflow-change', '--id', id, '--after', id)).code).toBe('usage_error')
 
+  // A model is one the board's agents offer; a level needs a model, and none clears it.
+  for (const bad of [['--thinking', 'loud'], ['--thinking', 'high'], ['--model', '--x']]) {
+    expect((await run('workflow-change', '--id', id, ...bad)).code).toBe('usage_error')
+  }
+  const cleared = await run('workflow-change', '--id', id, '--model', 'none')
+  expect(cleared.workflow.thinking).toBeNull()
+  expect((await cli(dir, 'workflow-list')).stdout).not.toContain(' at ')
+
   // The person plays it; the agent's play with the same key is the same run, and its own key
   // is a run named as the agent's.
   const played = await run('workflow-play', '--id', id, '--key', 'once')

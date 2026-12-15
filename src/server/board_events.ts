@@ -125,6 +125,7 @@ const event_keys = new Set([
   'question',
   'claim',
   'asked',
+  'held_for',
 ])
 
 type StoredMessage = AgentMessage & { key: string }
@@ -231,9 +232,11 @@ function end_without_answer(event: BoardEvent, end: Ending): BoardEvent {
       return { ...failed, stopped: true, message: stopped_message, answered_at_ms: end.now_ms }
     case 'retired':
       return { ...failed, message: retired_message }
-    case 'left':
-      assert(!!unpolled && !!event.asked, 'only an unclaimed ask awaits a departed agent')
-      return { ...failed, message: `${event.asked.to.label} left the board.` }
+    case 'left': {
+      const to = event.asked?.to ?? event.held_for
+      assert(!!unpolled && !!to, 'only an unclaimed ask or run awaits a departed agent')
+      return { ...failed, message: `${to.label} left the board.` }
+    }
   }
 }
 
@@ -332,10 +335,23 @@ export class BoardEvents {
   private open_to(event: BoardEvent, member: string): boolean {
     if (event.asked) return event.asked.to.id === member
 
+    if (event.held_for) return event.held_for.id === member
+
+    // An agent started for a workflow's run takes that run alone.
+    if (this.held(member)) return false
+
     const labels = this.staff.map((m) => m.label)
     const named = addressed_to(event.text, labels)
     assert(named === null || labels.includes(named), 'a request names a current agent')
     return named === null || this.staff.find((m) => m.label === named)!.id === member
+  }
+
+  // Whether the member is an agent started for a workflow's run: a request is held for it.
+  private held(member: string): boolean {
+    assert(member.length > 0, 'a member is named')
+    const held = this.events.some((event) => event.held_for?.id === member)
+    assert(!held || this.events.length > 0, 'a member is held by a request')
+    return held
   }
 
   static open(disk: Disk, cut?: HandoffCut): BoardEvents {
@@ -463,8 +479,10 @@ export class BoardEvents {
     }
 
     // Asked of an agent that has gone, a request nobody else may take ends now, and says so.
-    const unanswerable = (event: BoardEvent) =>
-      event.unpolled === true && event.asked !== undefined && !live.has(event.asked.to.id)
+    const unanswerable = (event: BoardEvent) => {
+      const to = event.asked?.to ?? event.held_for
+      return event.unpolled === true && to !== undefined && !live.has(to.id)
+    }
 
     if (!this.events.some((event) => orphan(event) || unanswerable(event))) return
 
@@ -587,7 +605,8 @@ export class BoardEvents {
   // that is not there. A poll says nothing of who else is there: a busy one takes its own.
   eligible(member?: string, listening = false): BoardEvent[] {
     if (member === undefined) {
-      return this.outstanding().filter((e) => !e.asked && (e.unpolled || lane(e) === 'initial'))
+      const anyone = (e: BoardEvent) => !e.asked && !e.held_for
+      return this.outstanding().filter((e) => anyone(e) && (e.unpolled || lane(e) === 'initial'))
     }
 
     const held = this.outstanding(member)
@@ -596,7 +615,8 @@ export class BoardEvents {
       held.every((e) => !e.unpolled),
       'what a member holds has been shown to it',
     )
-    const idle = (m: BoardMember) => this.attending(m.id) && this.outstanding(m.id).length === 0
+    const idle = (m: BoardMember) =>
+      this.attending(m.id) && this.outstanding(m.id).length === 0 && !this.held(m.id)
     const spare = this.staff.some((m) => m.id !== member && idle(m))
     const labels = this.staff.map((m) => m.label)
     const taken: BoardEvent[] = []
@@ -604,7 +624,8 @@ export class BoardEvents {
     for (const event of this.events) {
       if (!event.unpolled || terminal(event.state) || !this.open_to(event, member)) continue
 
-      const named = event.asked !== undefined || addressed_to(event.text, labels) !== null
+      const named = event.asked !== undefined || event.held_for !== undefined ||
+        addressed_to(event.text, labels) !== null
       const unburdened = held.length + taken.length === 0
 
       if (named || unburdened || (listening && !spare)) taken.push(event)
@@ -1376,6 +1397,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
     ...(context?.approval && { approval: context.approval }),
     ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
     ...(request.workflow === undefined ? {} : { workflow: request.workflow }),
+    ...(request.held_for === undefined ? {} : { held_for: request.held_for }),
     ...(request.page === undefined ? {} : { page: request.page }),
     ...(request.page_name === undefined ? {} : { page_name: request.page_name }),
     ...(request.include_sketch === undefined ? {} : { include_sketch: request.include_sketch }),
@@ -1629,6 +1651,7 @@ function event_valid(value: unknown): value is BoardEvent {
     approval_valid(e) &&
     (e.guest_name === undefined || person_name_clean(e.guest_name) === e.guest_name) &&
     (e.workflow === undefined || (workflow_mark_valid(e.workflow) && !e.guest_name)) &&
+    (e.held_for === undefined || (member_valid(e.held_for) && !!e.workflow && !e.asked)) &&
     (e.include_sketch === undefined ||
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&
     (!e.selection || (e.kind === 'sketch_notify' && e.sketch_hash === e.selection.hash)) &&

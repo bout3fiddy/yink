@@ -2,8 +2,10 @@
 // runs, or with `?after=<seq>` the board event stream past a cursor. POST adds a workflow,
 // changes one (its words, its schedule, or the schedule on or off), removes one, plays one, or
 // stops a run. An agent, by its board binding, writes and plays its own board's workflows
-// only, and a run it plays is named as its; the person may do any.
+// only, and a run it plays is named as its; the person may do any. A workflow's model and level
+// are only those this computer's agents offer now.
 
+import { effort_valid } from '../shared/agent_models'
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
@@ -22,10 +24,12 @@ import {
   workflows_state_valid,
   type WorkflowChange,
   type WorkflowRefusal,
+  type WorkflowThinking,
 } from '../shared/workflows'
 import type { BoardRegistry } from './board_registry'
 import { body_read, body_discard, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { workflow_thinking_offered } from './http_agents'
 import { bound_agent } from './http_todos'
 import { StorageError } from './storage'
 import type { ScheduleAsked } from './workflow_store'
@@ -158,7 +162,50 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
   return { name, recipe, schedule, scheduled: scheduled as boolean | undefined }
 }
 
-function post_add(input: Record<string, unknown>, asker: Asker, registry: BoardRegistry) {
+// The model and level asked: an agent of this computer's (or the first that offers the model),
+// a model it offers and a level that model offers, or none. Null clears it; left out, a change
+// keeps it.
+async function thinking_read(
+  value: unknown,
+): Promise<WorkflowThinking | null | undefined | Response> {
+  if (value === undefined || value === null) return value
+
+  const t = value as Record<string, unknown>
+  const effort = t.effort ?? null
+  const shaped =
+    typeof t === 'object' &&
+    !Array.isArray(t) &&
+    (t.agent === undefined || typeof t.agent === 'string') &&
+    typeof t.model === 'string' &&
+    (effort === null || effort_valid(effort))
+
+  if (!shaped) {
+    return json_error(400, 'invalid_model', 'Name the agent, its model and, if any, a level.')
+  }
+
+  assert(typeof t.model === 'string', 'a model asked is named')
+  const agent = typeof t.agent === 'string' ? t.agent : null
+  const offered = await workflow_thinking_offered(agent, t.model, effort)
+
+  if (offered === 'unavailable') {
+    return json_error(400, 'unknown_model', 'No agents can be started here.')
+  }
+
+  if (offered === null) {
+    const message = 'That agent, model or level is not one this computer offers.'
+    return json_error(400, 'unknown_model', message)
+  }
+
+  assert(offered.model === t.model && offered.effort === effort, 'what is offered is as asked')
+  return offered
+}
+
+function post_add(
+  input: Record<string, unknown>,
+  asker: Asker,
+  registry: BoardRegistry,
+  thinking: WorkflowThinking | null,
+) {
   assert(asker.board === null || board_id_pattern.test(asker.board), 'an agent is of a board')
   const fields = fields_read(input, true)
   const board = asker.board ?? input.board
@@ -171,7 +218,7 @@ function post_add(input: Record<string, unknown>, asker: Asker, registry: BoardR
 
   const { name, recipe, schedule } = fields
   assert(name !== undefined && recipe !== undefined, 'the words are asked')
-  const added = { name, board, recipe, schedule: schedule ?? null }
+  const added = { name, board, recipe, schedule: schedule ?? null, thinking }
   return change_response(registry.workflows().add(added))
 }
 
@@ -198,7 +245,12 @@ function post_run(input: Record<string, unknown>, asker: Asker, registry: BoardR
   return json_no_store({ run: stopped })
 }
 
-function post_named(input: Record<string, unknown>, asker: Asker, registry: BoardRegistry) {
+function post_named(
+  input: Record<string, unknown>,
+  asker: Asker,
+  registry: BoardRegistry,
+  thinking: WorkflowThinking | null | undefined,
+) {
   assert(['remove', 'play', 'change'].includes(input.action as string), 'a named action')
   const id = input.id
   const workflows = registry.workflows()
@@ -218,7 +270,8 @@ function post_named(input: Record<string, unknown>, asker: Asker, registry: Boar
 
   if (input.action === 'change') {
     const fields = fields_read(input, false)
-    return fields instanceof Response ? fields : change_response(workflows.change(id, fields))
+    if (fields instanceof Response) return fields
+    return change_response(workflows.change(id, { ...fields, thinking }))
   }
 
   const key = input.key
@@ -253,12 +306,17 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
   assert(request.method === 'POST', 'only a write comes here')
   assert(agent === null || asker.board === agent.board, 'an agent asks for its own board')
 
-  if (input.action === 'add') return post_add(input, asker, context.registry)
+  const writes = input.action === 'add' || input.action === 'change'
+  const thinking = writes ? await thinking_read(input.thinking) : undefined
+
+  if (thinking instanceof Response) return thinking
+
+  if (input.action === 'add') return post_add(input, asker, context.registry, thinking ?? null)
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)
 
   if (['remove', 'play', 'change'].includes(input.action as string)) {
-    return post_named(input, asker, context.registry)
+    return post_named(input, asker, context.registry, thinking)
   }
 
   return json_error(400, 'invalid_action', 'An action is add, change, remove, play or stop.')

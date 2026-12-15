@@ -8,6 +8,7 @@
 
 import { assert } from './assert'
 import { board_id_pattern } from './board_session'
+import { effort_valid, model_pattern, type Effort } from './agent_models'
 import { member_label_valid } from './board_member'
 import { run_outcome_valid, type RunOutcome } from './run_outcome'
 import { request_id_pattern, request_text_valid, text_code_points_max } from './whiteboard'
@@ -49,6 +50,18 @@ export type Workflow = {
   // Played by hand always; on this schedule too when it has one.
   readonly schedule: Schedule | null
   readonly created_at_ms: number
+
+  // The model and level its runs use, each by a fresh agent of that kind started for the run;
+  // none, or null, and the board's agents take the run as they take any request.
+  readonly thinking?: WorkflowThinking | null
+}
+
+// One of this computer's agents (as agents.toml names it), a model it offers and, if chosen, a
+// level that model offers.
+export type WorkflowThinking = {
+  readonly agent: string
+  readonly model: string
+  readonly effort: Effort | null
 }
 
 export type RunPhase = 'starting' | 'started' | 'ended'
@@ -132,6 +145,7 @@ export type WorkflowAddInput = {
   readonly board: string
   readonly recipe: string
   readonly schedule: Schedule | null
+  readonly thinking?: WorkflowThinking | null
 }
 
 export function workflow_add(
@@ -142,6 +156,7 @@ export function workflow_add(
   assert(workflow_id_pattern.test(input.id), 'a new workflow has an id')
   assert(board_id_pattern.test(input.board), 'a workflow is on a board')
   assert(input.schedule === null || schedule_valid(input.schedule), 'a schedule added is whole')
+  assert(!input.thinking || workflow_thinking_valid(input.thinking), 'a model added is whole')
 
   if (state.workflows.some((w) => w.id === input.id)) return refused('invalid', 'Id in use.')
 
@@ -162,6 +177,9 @@ export type WorkflowEdit = {
 
   // A schedule: its settings, and whether it is on. Off, it keeps its settings.
   readonly schedule?: Schedule
+
+  // A model and level, or null to leave the run to the board's agents.
+  readonly thinking?: WorkflowThinking | null
 }
 
 // A workflow changed: its words, or its schedule set, switched on or switched off.
@@ -172,6 +190,7 @@ export function workflow_change(state: WorkflowState, id: string, edit: Workflow
 
   const schedule = edit.schedule
   assert(!schedule || schedule_valid(schedule), 'a schedule changed to is whole')
+  assert(!edit.thinking || workflow_thinking_valid(edit.thinking), 'a model changed to is whole')
 
   // What is left out, or given as undefined, stays as it was.
   const given = Object.entries(edit).filter(([, value]) => value !== undefined)
@@ -240,6 +259,20 @@ function schedule_valid(value: unknown): value is Schedule {
   )
 }
 
+export function workflow_thinking_valid(value: unknown): value is WorkflowThinking {
+  const t = value as Record<string, unknown> | null
+
+  if (t === null || typeof t !== 'object' || Array.isArray(t)) return false
+
+  return (
+    Object.keys(t).length === 3 &&
+    member_label_valid(t.agent) &&
+    typeof t.model === 'string' &&
+    model_pattern.test(t.model) &&
+    (t.effort === null || effort_valid(t.effort))
+  )
+}
+
 function workflow_valid(value: unknown): value is Workflow {
   const w = value as Partial<Workflow> | null
 
@@ -253,6 +286,7 @@ function workflow_valid(value: unknown): value is Workflow {
     board_id_pattern.test(w.board) &&
     workflow_recipe_clean(w.recipe) === w.recipe &&
     (w.schedule === null || schedule_valid(w.schedule)) &&
+    (w.thinking === undefined || w.thinking === null || workflow_thinking_valid(w.thinking)) &&
     Number.isSafeInteger(w.created_at_ms)
   )
 }

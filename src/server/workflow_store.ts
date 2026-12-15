@@ -7,6 +7,10 @@
 // the first receipt. The reader saves its cursor with the runs it ended, and a schedule its
 // next due time with the run it decided, in one write. Nothing starts while the flag is off
 // (formal/Workflows.tla).
+//
+// A workflow of its own model is run by an agent started for the run: it asks to take the run
+// by its request id, and the first ask queues it, held for that agent. After a restart one is
+// started again unless the request is queued already; a run no agent took in time fails.
 
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -40,7 +44,9 @@ import {
   type Workflow,
   type WorkflowChange,
   type WorkflowState,
+  type WorkflowThinking,
 } from '../shared/workflows'
+import type { BoardMember } from '../shared/board_member'
 import type { BoardStream } from './board_stream'
 import { state_file_read, state_file_write, type StateFile } from './state_file'
 import type { Disk } from './storage'
@@ -69,6 +75,7 @@ export type WorkflowAsked = {
   readonly board: string
   readonly recipe: string
   readonly schedule: ScheduleAsked | null
+  readonly thinking?: WorkflowThinking | null
 }
 
 export type WorkflowEditAsked = {
@@ -76,16 +83,22 @@ export type WorkflowEditAsked = {
   readonly recipe?: string
   readonly schedule?: ScheduleAsked
   readonly scheduled?: boolean
+  readonly thinking?: WorkflowThinking | null
 }
+
+// How long an agent started for a run has to take it: as long as Start waits for one to join.
+export const workflow_take_ms = 120_000
 
 // How a run's request stands in its board's journal.
 export type JournalRead = RunOutcome | 'open' | 'missing'
 
 // What the host does for the workflows: queue a run's request on its board ('queued', or why
-// not), stop it, read how it stands, open a board so its journal is noted, say whether the flag
-// is on, and give the time, the zone and fresh ids.
+// not), held for one agent when given; start an agent for a run ('launched', or why not); stop
+// it, read how it stands, open a board so its journal is noted, say whether the flag is on, and
+// give the time, the zone and fresh ids.
 export type WorkflowPorts = {
-  readonly start: (run: Run, workflow: Workflow, text: string) => 'queued' | string
+  readonly start: (run: Run, workflow: Workflow, text: string, held_for?: BoardMember) => string
+  readonly launch: (run: Run, thinking: WorkflowThinking) => 'launched' | string
   readonly stop: (board: string, request_id: string) => void
   readonly journal: (board: string, request_id: string) => JournalRead
   readonly open: (board: string) => void
@@ -123,6 +136,10 @@ export class Workflows {
   private state: WorkflowState | null = null
   private pumping = false
   private again = false
+
+  // When an agent was started for each run of its own model still waiting to be taken. Kept in
+  // memory: after a restart one is started again.
+  private readonly launched = new Map<string, number>()
 
   constructor(
     private readonly disk: Disk,
@@ -218,7 +235,7 @@ export class Workflows {
       return { ok: false as const, code: 'invalid' as const, message: 'Give it a schedule first.' }
     }
 
-    const words = { name: edit.name, recipe: edit.recipe }
+    const words = { name: edit.name, recipe: edit.recipe, thinking: edit.thinking }
     const change = this.commit(workflow_change(this.read(), id, { ...words, schedule }))
     assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
     return change
@@ -285,6 +302,8 @@ export class Workflows {
       return
     }
 
+    if (workflow.thinking) return this.start_own(run, workflow.thinking)
+
     const queued = this.ports.start(run, workflow, workflow_request_text(workflow))
     const state = this.read()
     const now = state.runs.find((r) => r.id === run.id)
@@ -296,6 +315,65 @@ export class Workflows {
       queued === 'queued' ? run_started(state, run.id) : run_refused(state, run.id, queued, now_ms)
     this.save(next)
     assert(this.read().runs.find((r) => r.id === run.id)?.phase !== 'starting', 'a run moved on')
+  }
+
+  // A run of its own model: queued already (by an agent started before a restart), it has
+  // started; else an agent is started for it, once while this host runs; not taken in time,
+  // or no agent can be started, it fails.
+  private start_own(run: Run, thinking: WorkflowThinking): void {
+    assert(run.phase === 'starting', 'only a decided run gets an agent')
+    const now_ms = this.ports.now_ms()
+
+    if (this.ports.journal(run.board, run.request_id) !== 'missing') {
+      this.launched.delete(run.id)
+      return this.save(run_started(this.read(), run.id))
+    }
+
+    const at_ms = this.launched.get(run.id)
+
+    if (at_ms === undefined) {
+      const launched = this.ports.launch(run, thinking)
+
+      if (launched === 'launched') return void this.launched.set(run.id, now_ms)
+
+      return this.save(run_refused(this.read(), run.id, launched, now_ms))
+    }
+
+    assert(at_ms <= now_ms, 'an agent was started in the past')
+
+    if (now_ms - at_ms < workflow_take_ms) return
+
+    this.launched.delete(run.id)
+    this.save(run_refused(this.read(), run.id, 'No agent took the run in time.', now_ms))
+  }
+
+  // An agent started for a run asks to take it, by its request id. The first ask of a run still
+  // starting queues it, held for that agent; any other is refused. Its agent must be the one
+  // the workflow names.
+  take(request_id: string, member: BoardMember, agent: string): 'taken' | 'refused' {
+    assert(request_id_pattern.test(request_id), 'a run is taken by its request id')
+    assert(member.id.length > 0 && agent.length > 0, 'a run is taken by a member, of an agent')
+
+    if (!this.ports.on()) return 'refused'
+
+    const run = this.read().runs.find((r) => r.request_id === request_id)
+    const workflow = this.read().workflows.find((w) => w.id === run?.workflow)
+
+    if (run?.phase !== 'starting' || workflow?.thinking?.agent !== agent) return 'refused'
+
+    const text = workflow_request_text(workflow)
+    const queued = this.ports.start(run, workflow, text, member)
+    const now = this.read().runs.find((r) => r.id === run.id)
+    this.launched.delete(run.id)
+
+    if (now?.phase !== 'starting') return 'refused'
+
+    const ok = queued === 'queued'
+    const now_ms = this.ports.now_ms()
+    this.save(
+      ok ? run_started(this.read(), run.id) : run_refused(this.read(), run.id, queued, now_ms),
+    )
+    return ok ? 'taken' : 'refused'
   }
 
   // Reads what the stream holds past the cursor, fires what is due, and starts. Never runs
