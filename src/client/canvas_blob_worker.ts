@@ -5,51 +5,114 @@
 // and the copy costs it little.
 
 import { assert } from '../shared/assert'
+import { time_real, type Time } from '../shared/time'
 
 // Pictures being made at once. The stage makes one at a time; many would mean a leak.
 const blobs_waiting_max = 64
 
-const worker_source = `onmessage = async ({ data: [id, bitmap, type, quality] }) => {
+// The canvas is already drawn. An attachment has no canvas yet, so the
+// worker also decodes and scales it, without a readback on the page.
+const worker_source = `onmessage = async ({ data }) => {
+  const { id, source, type, quality, size } = data
   let blob = null
+  let bitmap = null
   try {
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-    canvas.getContext('bitmaprenderer').transferFromImageBitmap(bitmap)
+    bitmap = size ? await createImageBitmap(source) : source
+    const { width, height } = size ?? bitmap
+    const canvas = new OffscreenCanvas(width, height)
+    if (size) {
+      const context = canvas.getContext('2d')
+      context.imageSmoothingQuality = 'high'
+      context.drawImage(bitmap, 0, 0, width, height)
+    } else {
+      canvas.getContext('bitmaprenderer').transferFromImageBitmap(bitmap)
+    }
     blob = await canvas.convertToBlob({ type, quality })
-  } catch {}
+  } catch {
+    // The page can use its native decoder and canvas instead.
+  } finally {
+    bitmap?.close()
+  }
   postMessage([id, blob])
 }`
 
+type Size = { width: number; height: number }
+type Job = { source: Blob | ImageBitmap; type: string; quality?: unknown; size?: Size }
+type Answer = (blob: Blob | null) => void
+const paint_wait_ms = 8_000
+
 export type BlobWorker = {
-  // The file of what the canvas shows now, or null where the worker could not make it.
   blob(canvas: HTMLCanvasElement, type?: string, quality?: unknown): Promise<Blob | null>
+  picture(source: Blob, size: Size): Promise<Blob | null>
 }
 
-// Null where a worker cannot draw.
+let shared: BlobWorker | null | undefined
+
+// One encoder per document. A worker that cannot start leaves both callers
+// with their browser path, as does a worker missing a particular codec.
 export function blob_worker_start(): BlobWorker | null {
+  if (shared !== undefined) return shared
+  shared = null
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') return null
 
-  const source = new Blob([worker_source], { type: 'text/javascript' })
-  const worker = new Worker(URL.createObjectURL(source))
-  const waiting = new Map<number, (blob: Blob | null) => void>()
-  let id_last = 0
+  const url = URL.createObjectURL(new Blob([worker_source], { type: 'text/javascript' }))
+  try {
+    shared = canvas_encoder(new Worker(url))
+  } catch {
+    return null
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+  return shared
+}
 
+export function canvas_encoder(worker: Worker, time: Time = time_real): BlobWorker {
+  const waiting = new Map<number, Answer>()
+  let last = 0
+  let stopped = false
   worker.onmessage = ({ data: [id, blob] }: MessageEvent<[number, Blob | null]>) => {
-    const resolve = waiting.get(id)
-
-    if (resolve === undefined) return
-
-    waiting.delete(id)
-    resolve(blob)
+    waiting.get(id)?.(blob)
+  }
+  // A timed-out job may still own decoded pixels. Retire that worker
+  // before falling back, or old jobs could outlive the queue limit.
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    worker.terminate()
+    for (const resolve of waiting.values()) resolve(null)
   }
 
-  const blob = async (canvas: HTMLCanvasElement, type?: string, quality?: unknown) => {
-    assert(waiting.size < blobs_waiting_max, 'pictures being made are bounded')
-    const bitmap = await createImageBitmap(canvas)
-    id_last += 1
-    const id = id_last
-    const made = new Promise<Blob | null>((resolve) => waiting.set(id, resolve))
-    worker.postMessage([id, bitmap, type ?? 'image/png', quality], [bitmap])
-    return made
+  worker.onerror = worker.onmessageerror = stop
+
+  function send(job: Job, transfer: Transferable[]): Promise<Blob | null> {
+    if (stopped || waiting.size >= blobs_waiting_max) return Promise.resolve(null)
+    const id = ++last
+    return new Promise((resolve) => {
+      const finish = (blob: Blob | null) => {
+        if (!waiting.delete(id)) return
+        time.timeout_clear(timer)
+        resolve(blob)
+      }
+      const timer = time.timeout_set(stop, paint_wait_ms)
+      waiting.set(id, finish)
+      assert(waiting.size <= blobs_waiting_max, 'pictures being made are bounded')
+      try {
+        worker.postMessage({ id, ...job }, transfer)
+      } catch {
+        finish(null)
+      }
+    })
   }
-  return { blob }
+  return {
+    blob: async (canvas, type, quality) => {
+      if (stopped) return null
+      const source = await createImageBitmap(canvas)
+      try {
+        return await send({ source, type: type ?? 'image/png', quality }, [source])
+      } finally {
+        source.close()
+      }
+    },
+    picture: (source, size) => send({ source, size, type: 'image/png' }, []),
+  }
 }

@@ -6,6 +6,7 @@ import { expect, test, type Page } from './journey'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { png_decode } from '../src/server/png_scale'
 import { crop_bytes_max } from '../src/shared/chat_crop'
 import { screen_noise, screen_quarters } from './picture_file'
 import {
@@ -34,32 +35,69 @@ async function choose(page: Page, name: string, bytes: Buffer, from_menu: boolea
   await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: bytes })
 }
 
-// Where each colour of the quartered screen ended up in the picture the agent was given.
-async function quarters(page: Page, png: string) {
-  return page.evaluate(async (base64) => {
-    const image = new Image()
-    image.src = `data:image/png;base64,${base64}`
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = image.width
-    canvas.height = image.height
-    const context = canvas.getContext('2d')!
-    context.drawImage(image, 0, 0)
-    const at = (x: number, y: number) => {
-      const [r, g, b] = context.getImageData(
-        Math.round(image.width * x),
-        Math.round(image.height * y),
-        1,
-        1,
-      ).data
-      return r! > 180 && b! < 90 ? 'red' : b! > 160 && r! < 90 ? 'blue' : 'paper'
+// Measure only the fixture. The first draw on the page paused five WebKit
+// journeys for 962–1279 ms, even for a 400 × 300 paste. A worker can take
+// that work off the page. A fallback is tested separately below.
+async function watch_pictures(page: Page) {
+  const watch = await page.evaluateHandle(() => {
+    const start = performance.now()
+    const original = window.createImageBitmap
+    const draw = CanvasRenderingContext2D.prototype.drawImage
+    let paints = 0
+    let decodes = 0
+    let gap = 0
+    let at = start
+    let frame = requestAnimationFrame(function tick() {
+      const now = performance.now()
+      gap = Math.max(gap, now - at)
+      at = now
+      frame = requestAnimationFrame(tick)
+    })
+    window.createImageBitmap = new Proxy(original, {
+      apply(target, self, args) {
+        if (args[0] instanceof Blob) decodes++
+        return Reflect.apply(target, self, args)
+      },
+    })
+    CanvasRenderingContext2D.prototype.drawImage = new Proxy(draw, {
+      apply(target, self, args) {
+        if (args[0] instanceof ImageBitmap) paints++
+        return Reflect.apply(target, self, args)
+      },
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      CanvasRenderingContext2D.prototype.drawImage = draw
+      window.createImageBitmap = original
+      const total_ms = Math.round(performance.now() - start)
+      return { paints, decodes, gap_ms: Math.round(gap), total_ms }
     }
-    return {
-      width: image.width,
-      height: image.height,
-      corners: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)],
-    }
-  }, png)
+  })
+  return async () => {
+    const sample = await watch.evaluate((read) => read())
+    await watch.dispose()
+    console.log('Attached pictures', JSON.stringify(sample))
+    expect(sample).toMatchObject({ paints: 0, decodes: 0 })
+  }
+}
+
+// Check the agent's exact PNG bytes in the runner. Reading back a second
+// canvas in the page can cost a WebKit frame while the person is typing.
+function quarters(png: Uint8Array) {
+  const image = png_decode(png)
+  if (!image) throw Error('Expected the saved picture to be a PNG')
+  const { width, height, rgba } = image
+  const at = (x: number, y: number) => {
+    const i = 4 * (Math.round(height * y) * width + Math.round(width * x))
+    const r = rgba[i]!
+    const b = rgba[i + 2]!
+    return r > 180 && b < 90 ? 'red' : b > 160 && r < 90 ? 'blue' : 'paper'
+  }
+  return {
+    width,
+    height,
+    corners: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)],
+  }
 }
 
 test('a screenshot attached on the iPad reaches the agent whole, fitted and exact', async ({
@@ -72,11 +110,13 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     await expect(ipad.getByRole('menuitem', { name: /Add a picture/ })).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('menu.png') })
     await selection_button(ipad).click()
+    const finish = await watch_pictures(ipad)
     await choose(ipad, 'IMG_0042.PNG', screen_quarters(screenshot.width, screenshot.height), true)
     const thumb = ipad.locator('.chat__take--picture img').first()
     await expect(thumb).toBeVisible()
     const label = `Inspect attachment: Picture, ${fitted.width} × ${fitted.height}`
     await expect(selection_button(ipad)).toHaveAccessibleName(label)
+    await finish()
 
     await selection_button(ipad).click()
     await ipad.screenshot({ path: test.info().outputPath('inspect.png') })
@@ -133,7 +173,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
     const png = fs.readFileSync(out)
     expect(createHash('sha256').update(png).digest('hex')).toBe(event.crop.sha256)
     expect(`data:image/png;base64,${png.toString('base64')}`).toBe(url)
-    expect(await quarters(ipad, png.toString('base64'))).toEqual({
+    expect(quarters(png)).toEqual({
       ...fitted,
       corners: ['red', 'paper', 'paper', 'blue'],
     })
@@ -148,6 +188,7 @@ test('a picture too detailed for its bytes is made smaller, and a file that is n
 }) => {
   await board_linked(browser, async ({ ipad, bound }) => {
     await chat_open(ipad)
+    const finish = await watch_pictures(ipad)
     await choose(ipad, 'noise.png', screen_noise(1400, 1000), true)
     const button = selection_button(ipad)
     await expect(ipad.locator('.chat__take--picture img')).toBeVisible({ timeout: 20_000 })
@@ -160,6 +201,7 @@ test('a picture too detailed for its bytes is made smaller, and a file that is n
     const [event] = bound('poll').events
     expect(event.crop).toMatchObject({ width, height })
     expect(event.crop.bytes).toBeLessThanOrEqual(crop_bytes_max)
+    await finish()
 
     // Bytes that only claim to be a picture attach nothing, and say so beside the choice.
     await choose(ipad, 'broken.png', Buffer.from('not a picture at all'), true)
@@ -175,6 +217,13 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
 }) => {
   await board_linked(browser, async ({ ipad, stage, bound }) => {
     await chat_open(ipad)
+    // Chromium covers the native fallback. Exercise the worker after a
+    // paste in WebKit, where drawing in the page can stall the next tap.
+    if (browser.browserType().name() === 'chromium') {
+      await ipad.evaluate(() => {
+        Object.defineProperty(window, 'OffscreenCanvas', { value: undefined, configurable: true })
+      })
+    }
     await field(ipad).fill('Pasted.')
     const bytes = screen_quarters(400, 300).toString('base64')
     // Words copied with a picture of them, as a spreadsheet copies cells, are pasted as words.
@@ -417,7 +466,7 @@ test('ten pictures go with one message and the agent saves each of them', async 
       expect(saved).toMatchObject({ status: 'success', picture: index + 1, sha256: crop.sha256 })
       const png = fs.readFileSync(out)
       expect(createHash('sha256').update(png).digest('hex')).toBe(crop.sha256)
-      expect(await quarters(ipad, png.toString('base64'))).toEqual({
+      expect(quarters(png)).toEqual({
         ...sizes[index]!,
         corners: ['red', 'paper', 'paper', 'blue'],
       })

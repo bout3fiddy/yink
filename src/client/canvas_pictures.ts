@@ -16,7 +16,7 @@ import {
 import { board_query } from '../shared/board_session'
 import { picture_shrink } from '../shared/picture_fit'
 import { page_write } from './page_generation'
-import { bytes_base64, picture_file_bytes_max, PictureError } from './picture_attach'
+import { bytes_base64, picture_file_bytes_max, PictureError, resized_png } from './picture_attach'
 
 // What a pad can hold decoded and draw again without strain.
 const edge_max = 4096
@@ -59,27 +59,6 @@ async function decoded(file: Blob): Promise<HTMLImageElement> {
   return image
 }
 
-async function drawn(image: HTMLImageElement, size: Size): Promise<Uint8Array> {
-  const canvas = document.createElement('canvas')
-  canvas.width = size.width
-  canvas.height = size.height
-  const context = canvas.getContext('2d')
-
-  if (context === null) throw unreadable()
-
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(image, 0, 0, size.width, size.height)
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-
-  // Give the pixels back at once: a pad keeps few large canvases alive.
-  canvas.width = 0
-  canvas.height = 0
-
-  if (blob === null) throw unreadable()
-
-  return new Uint8Array(await blob.arrayBuffer())
-}
-
 // The picture as a PNG the board will keep.
 export async function picture_png(file: Blob): Promise<Uint8Array> {
   if (file.size === 0 || file.size > picture_file_bytes_max) {
@@ -94,7 +73,8 @@ export async function picture_png(file: Blob): Promise<Uint8Array> {
 
     if (size === null) throw unreadable()
 
-    const png = await drawn(image, size)
+    const blob = await resized_png(file, size, image)
+    const png = new Uint8Array(await blob.arrayBuffer())
 
     if (png.byteLength <= picture_bytes_max) return png
 

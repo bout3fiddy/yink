@@ -5,6 +5,7 @@
 
 import { crop_bytes_max, crop_draft_valid, png_header, type CropDraft } from '../shared/chat_crop'
 import { picture_shrink, picture_size } from '../shared/picture_fit'
+import { blob_worker_start } from './canvas_blob_worker'
 import { png_pixels_only } from '../shared/png'
 
 // What the page will ask a browser to decode. A screenshot is a few megabytes and a few
@@ -60,29 +61,36 @@ async function measured(file: Blob): Promise<{ width: number; height: number }> 
   }
 }
 
-async function encoded(bitmap: ImageBitmap, width: number, height: number): Promise<Uint8Array> {
+// Device images, their chat tiles and pasted board pictures all pay for
+// the same first draw. Keep the original file on this device. The native
+// fallback also handles SVG files that a worker cannot decode.
+export async function resized_png(
+  file: Blob,
+  size: { width: number; height: number },
+  decoded?: HTMLImageElement,
+): Promise<Blob> {
+  const { width, height } = size
+  const made = await blob_worker_start()?.picture(file, { width, height })
+  if (made) return made
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  const context = canvas.getContext('2d')
-
-  if (context === null) throw unreadable()
-
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(bitmap, 0, 0, width, height)
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-
-  // Give the pixels back at once: a pad keeps few large canvases alive.
-  canvas.width = 0
-  canvas.height = 0
-
-  if (blob === null) throw unreadable()
-
-  const pixels = png_pixels_only(new Uint8Array(await blob.arrayBuffer()))
-
-  if (pixels === null) throw unreadable()
-
-  return pixels
+  let bitmap: ImageBitmap | undefined
+  try {
+    if (!decoded) bitmap = await createImageBitmap(file)
+    const context = canvas.getContext('2d')
+    if (!context) throw unreadable()
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(decoded ?? bitmap!, 0, 0, width, height)
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+    if (!blob) throw unreadable()
+    return blob
+  } catch {
+    throw unreadable()
+  } finally {
+    bitmap?.close()
+    canvas.width = canvas.height = 0
+  }
 }
 
 export async function picture_draft(file: Blob, session: string): Promise<CropDraft> {
@@ -104,41 +112,31 @@ export async function picture_draft(file: Blob, session: string): Promise<CropDr
     throw new PictureError('This picture is too large to read. Choose a smaller one.')
   }
 
-  let bitmap: ImageBitmap
+  let shrink = 1
 
-  try {
-    bitmap = await createImageBitmap(file)
-  } catch {
-    throw unreadable()
-  }
+  for (let attempt = 0; attempt < attempts_max; attempt++) {
+    const size = picture_size(source.width, source.height, shrink)
 
-  try {
-    let shrink = 1
+    if (size === null) throw new PictureError('This picture is too narrow to send whole.')
 
-    for (let attempt = 0; attempt < attempts_max; attempt++) {
-      const size = picture_size(bitmap.width, bitmap.height, shrink)
+    const blob = await resized_png(file, size)
+    const pixels = png_pixels_only(new Uint8Array(await blob.arrayBuffer()))
+    if (pixels === null) throw unreadable()
 
-      if (size === null) throw new PictureError('This picture is too narrow to send whole.')
-
-      const pixels = await encoded(bitmap, size.width, size.height)
-
-      if (pixels.byteLength > crop_bytes_max) {
-        shrink = picture_shrink(shrink, pixels.byteLength, crop_bytes_max)
-        continue
-      }
-
-      const draft = { session, png: bytes_base64(pixels), ...size }
-      const header = png_header(draft.png)
-
-      if (header?.width_px !== size.width || header.height_px !== size.height) throw unreadable()
-
-      if (!crop_draft_valid(draft, session)) throw unreadable()
-
-      return draft
+    if (pixels.byteLength > crop_bytes_max) {
+      shrink = picture_shrink(shrink, pixels.byteLength, crop_bytes_max)
+      continue
     }
 
-    throw new PictureError('This picture has too much detail to send. Choose a simpler one.')
-  } finally {
-    bitmap.close()
+    const draft = { session, png: bytes_base64(pixels), ...size }
+    const header = png_header(draft.png)
+
+    if (header?.width_px !== size.width || header.height_px !== size.height) throw unreadable()
+
+    if (!crop_draft_valid(draft, session)) throw unreadable()
+
+    return draft
   }
+
+  throw new PictureError('This picture has too much detail to send. Choose a simpler one.')
 }

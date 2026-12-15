@@ -4,6 +4,7 @@
 // sent is remembered by one frame of it, kept apart under its request's id.
 
 import { useCallback, useRef, useState } from 'react'
+import { bytes_base64, resized_png } from './picture_attach'
 import { assert } from '../shared/assert'
 import {
   pictures_count_max,
@@ -94,31 +95,16 @@ function thumbs_stored(storage: () => Store, session: string): Thumbs {
 
 async function thumb_of(picture: CropDraft): Promise<string | null> {
   const bytes = Uint8Array.from(atob(picture.png), (c) => c.charCodeAt(0))
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-
-  try {
-    for (const edge of thumb_edges) {
-      const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-      const context = canvas.getContext('2d')
-
-      if (context === null) return null
-
-      context.imageSmoothingQuality = 'high'
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const url = canvas.toDataURL('image/png')
-      canvas.width = 0
-      canvas.height = 0
-
-      if (preview_valid(url)) return url
-    }
-
-    return null
-  } finally {
-    bitmap.close()
+  const file = new Blob([bytes], { type: 'image/png' })
+  for (const edge of thumb_edges) {
+    const scale = Math.min(1, edge / Math.max(picture.width, picture.height))
+    const width = Math.max(1, Math.round(picture.width * scale))
+    const height = Math.max(1, Math.round(picture.height * scale))
+    const blob = await resized_png(file, { width, height })
+    const url = 'data:image/png;base64,' + bytes_base64(new Uint8Array(await blob.arrayBuffer()))
+    if (preview_valid(url)) return url
   }
+  return null
 }
 
 // All of a message's pictures, small, or nothing: a message never shows some of them.
