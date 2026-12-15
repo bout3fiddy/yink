@@ -4,6 +4,8 @@ Start in a worktree with dependencies installed. Pick one symptom or run the set
 
 ```sh
 bun run latency away
+BOARD_LINE_SWEEP=1 bun run latency away
+bun run latency rtc --repeat-each=4
 bun run latency setup --profile --project=webkit
 bun run latency media --project=webkit
 bun run latency keeper --profile --project=webkit
@@ -26,7 +28,8 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 
 | Symptom | Run | Read first |
 | --- | --- | --- |
-| A phone waits away from home | `away` | `live_bytes`, `sync_ms`, `to_message_ms`, `to_paint_ms` |
+| A phone waits away from home | `away` | `live_bytes`, `to_open_ms`, `after_open_ms`, `to_paint_ms` |
+| Edits wait behind a transfer | [rtc](#rust-peer) | `ack_ms`, `transfer_ms`, `goodput_mbps`, `cpu_ms` |
 | The Mac stalls while idle | `keeper` | `gap_ms`, `kept_by_mac_ms`, `archive-keeper.gaps.json` |
 | Picture and video requests wait together | `media` | `media-*` steps and the request guard |
 | Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
@@ -740,3 +743,73 @@ A pass can reuse up to eight detached labels keyed by HTML and styles.
 They leave the DOM between turns. Finishing, stopping or throwing retires them.
 After a production build, `bunx playwright test tests/board_open.e2e.ts`
 checks first paint, hidden markup and the last label scrolling into view.
+
+## Joining and returning on a paired line
+
+15 December 2026 on this Mac, medians of five alternating runs per build against
+`047c1701`, with the same probe. A 390 × 844 phone-sized browser already has a
+paired direct line. Tap the 1.3 MB fixture, visit the small board, then tap back.
+The stand-in delays both directions by 35 ms and paces downloads at 4 Mbit/s.
+These timings cover the tap through the first visible target shape. The test
+also waits for the full opening to finish. They exclude pairing and ICE setup.
+
+| Browser | First, ms | Return, ms | Return from socket creation to first reply, ms |
+| --- | ---: | ---: | ---: |
+| Chromium | 432 → 361 | 340 → 158 | 271 → 95 |
+| WebKit | 510 → 439 | 366 → 170 | 276 → 93 |
+
+`BOARD_LINE_SWEEP=1 bun run latency away` crosses 4 and 400 Mbit/s with 0 and
+70 ms added RTT. `to_open_ms` isolates the socket opening. `after_open_ms`
+ends at the first response. On a first visit that second interval fell from
+199 to 129 ms in Chromium and 199 to 126 in WebKit. The updated Mac can take
+the tldraw connect with an authorized stream opening. Old peers keep two steps.
+
+The tab remembers at most two complete immutable openings in memory on that
+line. A return must be admitted again. The Mac compares the exact response
+including permissions, page, schema, clock and every drawing batch. Identical
+returns dropped from 200,539 to 262 bytes received on the live channel. The
+board channel adds about 2–3 KB. First visits still take about 201 KB live.
+A changed drawing or old Mac gets the whole opening. Check both cases with
+`BOARD_LATENCY=1 bunx playwright test tests/paired_open.e2e.ts --grep 'a paired return requires'`
+after building. The regular paired journey checks the return budget and
+compares every page's shape IDs. No measurements run in normal tabs.
+
+## Rust peer
+
+This is a local benchmark. The installed board continues to run werift.
+Use a Mac with Cargo, rustfmt and Clippy. From the worktree root run
+
+```sh
+bun run latency rtc --repeat-each=4
+bun run latency report
+BOARD_RTC=rust bun run latency away
+bun test tests/fixtures/rtc_trial.test.ts tests/latency.test.ts
+(cd tests/fixtures/rtc_trial && cargo fmt --check && \
+  cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+```
+
+The latency command builds the release-mode helper only when needed. Use
+`BOARD_RTC=werift` or `BOARD_RTC=rust` to select one transport. A normal rtc
+run alternates their order across repeats. Keep a copy of
+`test-results/latency.json` before starting another run. Linux checks the
+locked Rust crate in parallel with the other jobs. The manual
+[model check](../formal/README.md) compares every Rtc edge with the reducer.
+
+Each batch transfers five deterministic 4,196,676-byte PNGs over the real
+paired connection on unpaced loopback. It checks each SHA-256, five visible
+strokes and one sync stream. A stroke's first draw insertion must be sent during
+its transfer. Time it to the matching committed client clock. CPU is cumulative
+host plus child process time per batch, excluding the browser and runner.
+
+15 December 2026, 20 strokes per browser and transport, four CPU samples.
+Nearest ranks match the reporter. Values show werift followed by Rust.
+
+| Browser | Edit p50 / p95, ms | Goodput p50, Mbit/s | Host CPU p50, ms |
+| --- | ---: | ---: | ---: |
+| Chromium | 108 / 124 → 18 / 31 | 270 → 273 | 1,080 → 820 |
+| WebKit | 116 / 140 → 20 / 24 | 256 → 233 | 1,240 → 960 |
+
+Rust reduced acknowledgement delay during a large transfer. WebKit still
+took longer to receive the image, 131 → 144 ms. The prototype uses an IPv4
+loopback peer per process with no STUN server. These results establish neither
+real cellular throughput nor deployment readiness.
