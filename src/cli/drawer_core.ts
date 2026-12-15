@@ -22,8 +22,10 @@ const hand_up = /^\s*HANDUP:?\s*/u
 
 export class DrawerCore {
   private readonly waiting: DrawerJob[] = []
-  private current: DrawerJob | null = null
-  private said: string | null = null
+  private drawing:
+    | { phase: 'idle' }
+    | { phase: 'working' | 'waiting'; job: DrawerJob; said: string | null }
+    = { phase: 'idle' }
   private readonly asks = new Map<string, { request_id: string; input: Record<string, unknown> }>()
 
   constructor(private readonly uuid: () => string) {}
@@ -38,7 +40,7 @@ export class DrawerCore {
     }
 
     this.waiting.push(job)
-    return this.current === null ? this.next() : []
+    return this.drawing.phase === 'idle' ? this.next() : []
   }
 
   // Each line the drawer's program prints, parsed.
@@ -59,6 +61,7 @@ export class DrawerCore {
     if (ask === undefined) return []
 
     this.asks.delete(key)
+    if (this.drawing.phase === 'waiting' && this.asks.size === 0) this.drawing.phase = 'working'
     const response = allow
       ? { behavior: 'allow', updatedInput: ask.input }
       : { behavior: 'deny', message: 'The person said no on the board.' }
@@ -71,37 +74,36 @@ export class DrawerCore {
 
   // The drawer has gone: everything it held is handed up.
   gone(): DrawerAction[] {
-    const held = [...(this.current === null ? [] : [this.current]), ...this.waiting]
-    this.current = null
+    const held = this.holding()
+    this.drawing = { phase: 'idle' }
     this.waiting.length = 0
     this.asks.clear()
-    return held.map((job) => ({ kind: 'handed_up', id: job.id, why: drawer_gone }))
+    return held.map((id) => ({ kind: 'handed_up', id, why: drawer_gone }))
   }
 
   holding(): readonly string[] {
-    const first = this.current === null ? [] : [this.current.id]
+    const first = this.drawing.phase === 'idle' ? [] : [this.drawing.job.id]
     return [...first, ...this.waiting.map((job) => job.id)]
   }
 
   idle(): boolean {
-    return this.current === null && this.waiting.length === 0
+    return this.drawing.phase === 'idle' && this.waiting.length === 0
   }
 
   private next(): DrawerAction[] {
-    assert(this.current === null, 'one drawing at a time')
+    assert(this.drawing.phase === 'idle', 'one drawing at a time')
     const job = this.waiting.shift()
 
     if (job === undefined) return []
 
-    this.current = job
-    this.said = null
+    this.drawing = { phase: 'working', job, said: null }
     return [{ kind: 'write', line: user_line(this.uuid(), job.text) }]
   }
 
   private stepped(message: Record<string, unknown>): DrawerAction[] {
-    const job = this.current
+    if (this.drawing.phase === 'idle') return []
 
-    if (job === null) return []
+    const { job } = this.drawing
 
     const content = (message.message as { content?: unknown } | undefined)?.content
     const blocks = Array.isArray(content) ? content : []
@@ -112,9 +114,9 @@ export class DrawerCore {
 
       const step = step_text(String(block.name), (block.input ?? {}) as Record<string, unknown>)
 
-      if (step === null || step === this.said) continue
+      if (step === null || step === this.drawing.said) continue
 
-      this.said = step
+      this.drawing.said = step
       actions.push({ kind: 'step', id: job.id, text: step })
     }
 
@@ -122,11 +124,11 @@ export class DrawerCore {
   }
 
   private ended(message: Record<string, unknown>): DrawerAction[] {
-    const job = this.current
+    if (this.drawing.phase === 'idle') return []
 
-    if (job === null) return []
+    const { job } = this.drawing
 
-    this.current = null
+    this.drawing = { phase: 'idle' }
     this.asks.clear()
     const words = typeof message.result === 'string' ? message.result : ''
     const failed = message.is_error === true || message.subtype !== 'success'
@@ -147,6 +149,7 @@ export class DrawerCore {
     const key = this.uuid()
     const input = (request.input ?? {}) as Record<string, unknown>
     this.asks.set(key, { request_id, input })
+    if (this.drawing.phase !== 'idle') this.drawing.phase = 'waiting'
     return [{ kind: 'ask', key, tool: String(request.tool_name), input }]
   }
 }

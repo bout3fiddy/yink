@@ -41,9 +41,7 @@ export class AgyBridge {
   private conversation_id: string | null = null
 
   // One turn runs in agy at a time; later messages wait here until that turn (or Stop) ends.
-  private busy = false
-  private interrupting = false
-  private interrupted_result = false
+  private phase: 'idle' | 'running' | 'interrupting' | 'settling' = 'idle'
   private readonly queued: { uuid: string; line: string }[] = []
 
   constructor(instructions: string | null, conversation_id: string | null = null) {
@@ -58,10 +56,8 @@ export class AgyBridge {
     const message = JSON.parse(line) as Message
 
     if (message.type === 'control_request') {
-      if (!this.interrupting) {
-        this.interrupting = true
-        this.interrupted_result = false
-      }
+      // A repeated Stop must remember a result already received from the old process.
+      if (this.phase !== 'settling') this.phase = 'interrupting'
       return { host: [], agy: [], interrupt: true }
     }
 
@@ -77,12 +73,12 @@ export class AgyBridge {
       message: { content: [{ type: 'text', text: told }] },
     })
 
-    if (this.busy || this.interrupting) {
+    if (this.phase !== 'idle') {
       this.queued.push({ uuid, line: sent })
       return { host: [], agy: [] }
     }
 
-    this.busy = true
+    this.phase = 'running'
     return { host: [replay(uuid)], agy: [sent] }
   }
 
@@ -105,11 +101,12 @@ export class AgyBridge {
     if (event.event !== 'result') return { host: [], agy: [] }
 
     const ended = this.ended((event.result ?? {}) as Message)
-    if (this.interrupting) {
-      this.interrupted_result = true
+    if (this.phase === 'interrupting' || this.phase === 'settling') {
+      this.phase = 'settling'
       return { host: [ended], agy: [] }
     }
 
+    this.phase = 'idle'
     const next = this.next()
     return { host: [ended, ...next.host], agy: next.agy }
   }
@@ -117,14 +114,13 @@ export class AgyBridge {
   // Called once agy has been restarted after Stop: closes any turn that died before printing a
   // result, then starts the next queued message on the fresh process.
   resumed(): Bridged {
-    assert(this.interrupting, 'resumed follows a stop')
+    assert(this.phase === 'interrupting' || this.phase === 'settling', 'resumed follows Stop')
     const host: Message[] = []
-    if (!this.interrupted_result) {
+    if (this.phase === 'interrupting') {
       host.push({ type: 'result', subtype: 'error', is_error: true, result: 'interrupted' })
     }
     this.reset_turn()
-    this.interrupting = false
-    this.interrupted_result = false
+    this.phase = 'idle'
     const next = this.next()
     return { host: [...host, ...next.host], agy: next.agy }
   }
@@ -134,7 +130,6 @@ export class AgyBridge {
     this.told = 0
     this.line = ''
     this.begun.clear()
-    this.busy = false
   }
 
   private ended(done: Message): Message {
@@ -153,11 +148,11 @@ export class AgyBridge {
   }
 
   private next(): Bridged {
-    assert(!this.busy && !this.interrupting, 'the next turn starts only when idle')
+    assert(this.phase === 'idle', 'the next turn starts only when idle')
     const waiting = this.queued.shift()
     if (waiting === undefined) return { host: [], agy: [] }
 
-    this.busy = true
+    this.phase = 'running'
     return { host: [replay(waiting.uuid)], agy: [waiting.line] }
   }
 

@@ -437,6 +437,29 @@ function person_name(): string | null {
   return profile_name_read(context_home(data_directory(), path.join(repo_root, 'data')))
 }
 
+type Admission =
+  | { phase: 'initial' | 'joining' | 'adopting' }
+  | { phase: 'naming'; choose: (name: string) => void }
+  | { phase: 'joined'; binding: Binding }
+
+// Rest waits for the current turn to finish and for a resumable session.
+// A sleeping program can be woken only with that session.
+type Thinker =
+  | { phase: 'cold'; resume: null }
+  | { phase: 'awake' | 'rest_pending'; engine: Engine; resume: string | null }
+  | { phase: 'hibernated'; resume: string }
+
+type Listening =
+  | { phase: 'detached' | 'delayed'; waited_ms: number }
+  | { phase: 'listening'; waited_ms: number; host: HostedListener }
+
+type Drawing =
+  | { phase: 'attached'; since_ms: number; answer: (answer: PortAnswer) => void }
+  | { phase: 'detached'; since_ms: number }
+
+type BriefWrite = { phase: 'writing' | 'dirty'; done: Promise<void> }
+type Question = { phase: 'posting' | 'waiting'; event: string }
+
 class AgentHost {
   private readonly log_fd: number
   private readonly binding_file: string
@@ -447,9 +470,12 @@ class AgentHost {
     person_name,
   )
   private readonly acks = new Map<string, Promise<void>>()
-  private readonly questions = new Map<string, string>()
+  private readonly questions = new Map<string, Question>()
   private readonly hydrating = new Map<string, { stopped: boolean }>()
-  private claude: Engine | null = null
+  private thinker: Thinker = { phase: 'cold', resume: null }
+  private get claude() {
+    return 'engine' in this.thinker ? this.thinker.engine : null
+  }
 
   // The drawer and the jobs the agent hands it.
   private drawer: Lane | null = null
@@ -457,16 +483,24 @@ class AgentHost {
   // Drawers started for one delegated drawing while the kept one is busy, and ended
   // with it: none stays behind.
   private readonly spares: Lane[] = []
-  private readonly drawn_waiting = new Map<string, (answer: PortAnswer) => void>()
-  private readonly drawn_loose = new Set<string>()
+  private readonly drawings = new Map<string, Drawing>()
   private port_server: http.Server | null = null
-  private readonly drawn_since = new Map<string, number>()
   private name = 'Your agent'
-  private listener: HostedListener | null = null
-  private relisten_waited_ms = 0
-  private binding: Binding | null = null
-  private named: (name: string) => void = () => {}
-  private ending = false
+  private listening: Listening = { phase: 'detached', waited_ms: 0 }
+  private admission: Admission = { phase: 'initial' }
+  private exit: 'running' | 'leaving' | 'retaining' = 'running'
+
+  private get listener() {
+    return this.listening.phase === 'listening' ? this.listening.host : null
+  }
+
+  private get binding() {
+    return this.admission.phase === 'joined' ? this.admission.binding : null
+  }
+
+  private get ending() {
+    return this.exit !== 'running'
+  }
 
   // The program never echoed the naming message: it would answer no request (HostCore).
   private unechoed = false
@@ -475,14 +509,13 @@ class AgentHost {
   private board: BoardPlace | null = null
   private pages: PageSeen[] = []
   private home: string | null = null
-  private readonly told_agent: Told = { briefed: false, pages: new Set(), packs: new Map() }
-  private brief_writing: Promise<void> | null = null
-  private brief_again = false
+  private readonly told_agent: Told = { phase: 'first', pages: new Set(), packs: new Map() }
+  private brief: BriefWrite | null = null
 
   // Only while all is quiet: a page note or a tidy of AGENTS.md at a time.
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
-  private note: NoteRun | TidyRun | null = null
+  private note: { phase: 'tidying' | 'writing' | 'cancelled'; run: NoteRun | TidyRun } | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
 
@@ -492,12 +525,7 @@ class AgentHost {
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
   private last_activity_ms = Date.now()
   private drawer_used_ms = 0
-  private resume_id: string | null = null
-  private hibernated = false
-
-  // A level the person chose that waits for the turn at work to end before it is taken up.
-  private rest_wanted = false
-  private idle_checking = false
+  private idle_phase: 'ready' | 'checking' | 'rechecking' = 'ready'
   private idle_timer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly place: Place) {
@@ -642,8 +670,7 @@ class AgentHost {
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
       read: (message) => this.claude_read(message),
     })
-    this.claude = claude
-    this.hibernated = false
+    this.thinker = { phase: 'awake', engine: claude, resume: resume ?? null }
     this.listener?.sleeping(false)
     claude.exits((code) => {
       if (this.claude === claude) void this.claude_gone(code)
@@ -653,13 +680,13 @@ class AgentHost {
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
     const id = this.claude?.resume_id() ?? null
-    if (id !== null) this.resume_id = id
+    if (id !== null && 'engine' in this.thinker) this.thinker.resume = id
 
     this.act(this.core.claude(message))
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
-    if (this.rest_wanted) this.engine_rest()
+    if (this.thinker.phase === 'rest_pending') this.engine_rest()
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
@@ -687,17 +714,21 @@ class AgentHost {
     earlier: Earlier | undefined,
     elsewhere: readonly string[],
   ): Promise<string> {
-    const naming = new Promise<string>((resolve) => (this.named = resolve))
+    assert(this.admission.phase === 'initial', 'only a new agent chooses a name')
+    const naming = Promise.withResolvers<string>()
+    this.admission = { phase: 'naming', choose: naming.resolve }
     this.act(this.core.begin(taken, title, earlier, elsewhere))
-    const timer = setTimeout(() => this.named(''), naming_wait_ms)
-    const chosen = await naming
+    const timer = setTimeout(() => naming.resolve(''), naming_wait_ms)
+    const chosen = await naming.promise
     clearTimeout(timer)
+    this.admission = { phase: 'joining' }
     this.core.naming_done()
     const usable = chosen !== '' && !taken.includes(chosen)
     return usable ? chosen : HostCore.name_fallback(taken)
   }
 
   private async join(first: string, taken: readonly string[]): Promise<string | null> {
+    assert(this.admission.phase === 'joining', 'choose a name before joining')
     const { session } = this.place
     let name = first
 
@@ -710,7 +741,7 @@ class AgentHost {
       const joined = await membership_command('join', membership_options(fields))
 
       if (joined.kind === 'success') {
-        this.binding = binding_read(this.binding_file)
+        this.admission = { phase: 'joined', binding: binding_read(this.binding_file) }
         return name
       }
 
@@ -727,6 +758,8 @@ class AgentHost {
   // The place a host on older code handed over: its binding, and its thinker's session, which
   // wakes on the next request as a hibernated one does. Null when the place is gone.
   private adopted(adopt: Adopt, members: readonly BoardMember[]): string | null {
+    assert(this.admission.phase === 'initial', 'a joined host cannot take over a second binding')
+    this.admission = { phase: 'adopting' }
     let binding: Binding
 
     try {
@@ -740,9 +773,8 @@ class AgentHost {
 
     if (binding.session !== this.place.session || member === undefined) return null
 
-    this.binding = binding
-    this.resume_id = adopt.resume
-    this.hibernated = true
+    this.admission = { phase: 'joined', binding }
+    this.thinker = { phase: 'hibernated', resume: adopt.resume }
     return member.label
   }
 
@@ -760,8 +792,7 @@ class AgentHost {
     const busy =
       stale === null ||
       !stale.core.idle() ||
-      this.drawn_waiting.size > 0 ||
-      this.drawn_loose.size > 0 ||
+      this.drawings.size > 0 ||
       this.spares.length > 0
 
     if (busy) return
@@ -880,17 +911,17 @@ class AgentHost {
 
   // The drawer answers only the agent that handed it this job.
   private drawer_ended(action: Extract<DrawerAction, { kind: 'done' | 'handed_up' }>) {
-    const waiting = this.drawn_waiting.get(action.id)
-    this.drawn_waiting.delete(action.id)
+    const drawing = this.drawings.get(action.id)
+    this.drawings.delete(action.id)
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
     this.drawer_used_ms = now
-    const since_ms = this.drawn_since.get(action.id) ?? now
-    this.drawn_since.delete(action.id)
+    const since_ms = drawing?.since_ms ?? now
     this.log(`drawer: ${action.kind} ${action.id} in ${Date.now() - since_ms} ms`)
 
-    if (this.drawn_loose.delete(action.id)) return this.loose_ended(action)
+    if (drawing?.phase === 'detached') return this.loose_ended(action)
+    const waiting = drawing?.answer
 
     if (action.kind === 'handed_up') {
       this.log(`drawer handed up ${action.id}: ${action.why}`)
@@ -964,13 +995,13 @@ class AgentHost {
 
     const id = crypto.randomUUID()
     const words = `${this.name} hands you this to draw (job ${id}):\n\n${text}`
-    if (wait) this.drawn_waiting.set(id, answer)
+    const since_ms = Date.now()
+    if (wait) this.drawings.set(id, { phase: 'attached', since_ms, answer })
     else {
-      this.drawn_loose.add(id)
+      this.drawings.set(id, { phase: 'detached', since_ms })
       answer({ code: 'handed', answer: `The drawer has it (job ${id}): go on.` })
     }
 
-    this.drawn_since.set(id, Date.now())
     this.drawer_act(drawer.core.draw({ id, text: words }), drawer)
   }
 
@@ -981,10 +1012,10 @@ class AgentHost {
     const listener = listen_hosted(
       this.binding_file,
       this.place.agent.transcriber ?? null,
-      this.hibernated,
+      this.thinker.phase === 'hibernated',
       (line) => this.request(JSON.parse(line) as HostRequest),
     )
-    this.listener = listener
+    this.listening = { phase: 'listening', host: listener, waited_ms: this.listening.waited_ms }
     const failed = (error: Error) => {
       this.log(`listener failed: ${error.stack ?? error.message}`)
       return 'listener_failed'
@@ -999,16 +1030,16 @@ class AgentHost {
   private listener_gone(gone: ListenerGone) {
     if (this.ending) return
 
-    const after_ms = relisten_after(gone, this.relisten_waited_ms)
+    const after_ms = relisten_after(gone, this.listening.waited_ms)
     const why = `listener exited ${gone.code} ${gone.reason}`.trim()
 
     if (after_ms === null) return this.end(0, `${why}: ended on the board`)
 
     this.log(`${why}: listening again in ${after_ms} ms`)
-    this.listener = null
-    this.relisten_waited_ms = after_ms
+    const delayed: Listening = { phase: 'delayed', waited_ms: after_ms }
+    this.listening = delayed
     setTimeout(() => {
-      if (!this.ending) this.listen()
+      if (this.listening === delayed && !this.ending) this.listen()
     }, after_ms)
   }
 
@@ -1017,7 +1048,7 @@ class AgentHost {
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
-    this.note?.stop()
+    this.note_cancel()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
 
@@ -1056,8 +1087,9 @@ class AgentHost {
   private act(actions: HostAction[]) {
     for (const action of actions) {
       if (action.kind === 'write') this.write(action.line)
-      else if (action.kind === 'named') this.named(action.name)
-      else if (action.kind === 'ack') this.ack_queue(action)
+      else if (action.kind === 'named') {
+        if (this.admission.phase === 'naming') this.admission.choose(action.name)
+      } else if (action.kind === 'ack') this.ack_queue(action)
       else if (action.kind === 'say') void this.said_own(action.text)
       else if (action.kind === 'unechoed') this.unechoed = true
       else void this.question_ask(action)
@@ -1065,9 +1097,8 @@ class AgentHost {
   }
 
   private write(line: string) {
-    if (this.claude === null && this.hibernated && !this.ending) {
-      const id = this.resume_id
-      assert(id !== null, 'a hibernated thinker has a saved session id')
+    if (this.thinker.phase === 'hibernated' && !this.ending) {
+      const id = this.thinker.resume
       this.log(`waking ${this.place.agent.name} (${id})`)
       this.claude_start(id)
     }
@@ -1121,10 +1152,17 @@ class AgentHost {
     if (event === undefined) return this.question_answered(action.key, false)
 
     this.questions_drop(event, 'a newer question took its place')
-    this.questions.set(action.key, event)
+    const question: Question = { phase: 'posting', event }
+    this.questions.set(action.key, question)
     const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
 
-    if (status !== 200) {
+    // A replacement or choice may arrive before the POST response.
+    if (this.questions.get(action.key) !== question) return
+
+    assert(question.phase === 'posting', 'only an outstanding question receives a status')
+
+    if (status === 200) question.phase = 'waiting'
+    else {
       this.log(`question refused ${status}`)
       this.questions.delete(action.key)
       this.question_answered(action.key, false)
@@ -1136,7 +1174,7 @@ class AgentHost {
   // never answer it, and the host never slept again.
   private questions_drop(event: string, why: string) {
     for (const [key, on] of this.questions) {
-      if (on !== event) continue
+      if (on.event !== event) continue
 
       this.questions.delete(key)
       this.log(`question ${key} dropped: ${why}`)
@@ -1185,18 +1223,18 @@ class AgentHost {
   // The program ends quietly, to start again on the session it was in when next it is written
   // to. One at work finishes its turn first, and one asleep wakes at the new level anyway.
   private engine_rest() {
-    const engine = this.claude
-    const id = engine?.resume_id() ?? this.resume_id
-    this.rest_wanted = engine !== null && (this.core.busy() || id === null)
+    const thinker = this.thinker
+    if (!('engine' in thinker)) return void this.thinking_report()
 
-    if (engine === null) return void this.thinking_report()
+    const { engine } = thinker
+    const id = engine.resume_id() ?? thinker.resume
+    if (this.core.busy() || id === null) {
+      thinker.phase = 'rest_pending'
+      return
+    }
 
-    if (this.rest_wanted) return
-
-    assert(id !== null && !this.core.busy(), 'only a program between turns is rested')
-    this.resume_id = id
-    this.claude = null
-    this.hibernated = true
+    assert(!this.core.busy(), 'only a program between turns is rested')
+    this.thinker = { phase: 'hibernated', resume: id }
     kill_group(engine.process.pid)
     this.log(`resting ${this.place.agent.name} (${id}) to take up its new level`)
     void this.thinking_report()
@@ -1239,7 +1277,8 @@ class AgentHost {
 
       const question = item.question
 
-      if (question?.chosen === undefined || this.questions.get(question.key) !== item.id) continue
+      if (question?.chosen === undefined) continue
+      if (this.questions.get(question.key)?.event !== item.id) continue
 
       this.questions.delete(question.key)
       this.question_answered(question.key, question.choices[question.chosen] === 'Allow')
@@ -1255,8 +1294,8 @@ class AgentHost {
 
     const told: string[] = []
 
-    if (!said.briefed) {
-      said.briefed = true
+    if (said.phase === 'first') {
+      said.phase = 'briefed'
       const file = path.join(board.folder, 'brief.md')
       const brief = text_read(file, brief_chars_max)
 
@@ -1302,19 +1341,20 @@ class AgentHost {
 
   // The brief, written from the board itself: one at a time, and once more if asked meanwhile.
   private async brief_write(): Promise<void> {
-    if (this.brief_writing !== null) {
-      this.brief_again = true
-      return this.brief_writing
+    if (this.brief !== null) {
+      this.brief.phase = 'dirty'
+      return this.brief.done
     }
 
-    this.brief_writing = this.brief_made()
-    await this.brief_writing
-    this.brief_writing = null
-
-    if (this.brief_again && !this.ending) {
-      this.brief_again = false
-      return this.brief_write()
+    const write: BriefWrite = { phase: 'writing', done: this.brief_made() }
+    this.brief = write
+    try {
+      await write.done
+    } finally {
+      this.brief = null
     }
+
+    if (write.phase === 'dirty' && !this.ending) return this.brief_write()
   }
 
   private async brief_made(): Promise<void> {
@@ -1349,6 +1389,14 @@ class AgentHost {
     setInterval(() => this.back_office(), 10_000).unref()
   }
 
+  // A cancelled helper still occupies the slot until its process exits.
+  private note_cancel() {
+    if (this.note === null || this.note.phase === 'cancelled') return
+
+    this.note.phase = 'cancelled'
+    this.note.run.stop()
+  }
+
   private back_office() {
     const board = this.board
     const now = Date.now()
@@ -1357,7 +1405,7 @@ class AgentHost {
     if (
       board === null ||
       this.ending ||
-      this.hibernated ||
+      this.thinker.phase === 'hibernated' ||
       this.note !== null ||
       this.core.busy() ||
       !drawers_idle
@@ -1379,7 +1427,7 @@ class AgentHost {
     if (before !== null && before !== this.tidy_failed) {
       this.notes_hour.count++
       const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title)
-      this.note = tidy
+      this.note = { phase: 'tidying', run: tidy }
       void tidy.done.then((written) => {
         this.note = null
         this.tidy_failed = written || tidy.interrupted() ? null : before
@@ -1397,7 +1445,7 @@ class AgentHost {
 
     this.notes_hour.count++
     const run = note_run(note_argv(this.place.agent), board.folder, board.title, page)
-    this.note = run
+    this.note = { phase: 'writing', run }
     void run.done.then((written) => {
       this.note = null
       this.quiet_since_ms = Date.now()
@@ -1414,8 +1462,7 @@ class AgentHost {
   private local_busy(): boolean {
     const draw_busy =
       this.lanes().some((lane) => !lane.core.idle()) ||
-      this.drawn_waiting.size > 0 ||
-      this.drawn_loose.size > 0 ||
+      this.drawings.size > 0 ||
       this.spares.length > 0
     return (
       this.core.busy() ||
@@ -1423,7 +1470,7 @@ class AgentHost {
       this.questions.size > 0 ||
       draw_busy ||
       this.note !== null ||
-      this.brief_writing !== null
+      this.brief !== null
     )
   }
 
@@ -1451,7 +1498,7 @@ class AgentHost {
   // Asleep, an agent has no process: the host leaves its record for the board (agent_sleep.ts),
   // which starts a host on it again when it is asked, and goes, keeping its place on the board.
   private sleep_now() {
-    const id = this.claude?.resume_id() ?? this.resume_id
+    const id = this.claude?.resume_id() ?? this.thinker.resume
     const binding = this.binding
     if (id === null || binding === null || this.local_busy()) return
 
@@ -1470,14 +1517,14 @@ class AgentHost {
   }
 
   private async idle_tick() {
-    if (this.ending || this.idle_checking || this.binding === null) return
+    if (this.ending || this.idle_phase !== 'ready' || this.binding === null) return
 
     if (!fs.existsSync(this.binding_file)) return this.end(0, 'binding gone')
 
     // Woken by a request another agent took, or taken over from a host of older code, and quiet
     // since: asleep again.
     const quiet_ms = Date.now() - this.last_activity_ms
-    if (this.hibernated && this.claude === null && quiet_ms >= this.idle_tick_ms) {
+    if (this.thinker.phase === 'hibernated' && quiet_ms >= this.idle_tick_ms) {
       return this.sleep_now()
     }
 
@@ -1491,14 +1538,15 @@ class AgentHost {
     const may_retire = idle_ms >= this.idle_policy.retire_idle_ms
     if ((!may_sleep && !may_retire) || this.local_busy()) return
 
-    this.idle_checking = true
+    this.idle_phase = 'checking'
     try {
       const verdict = await this.idle_verdict()
+      this.idle_phase = 'rechecking'
       if (this.ending || this.local_busy()) return
 
       const after_ms = Date.now()
       const current_id = this.claude?.resume_id() ?? null
-      if (current_id !== null) this.resume_id = current_id
+      if (current_id !== null && 'engine' in this.thinker) this.thinker.resume = current_id
 
       const decision = idle_decide(
         {
@@ -1507,7 +1555,7 @@ class AgentHost {
           local_busy: this.local_busy(),
           live_jobs: this.thinker_has_jobs(after_ms),
           has_thinker: this.claude !== null,
-          can_resume: this.resume_id !== null,
+          can_resume: this.thinker.resume !== null,
           verdict,
         },
         this.idle_policy,
@@ -1515,7 +1563,7 @@ class AgentHost {
       if (decision === 'hibernate') this.sleep_now()
       else if (decision === 'retire') await this.leave_and_end(0, 'idle retired')
     } finally {
-      this.idle_checking = false
+      this.idle_phase = 'ready'
     }
   }
 
@@ -1533,12 +1581,12 @@ class AgentHost {
   private end(code: number, why: string, binding: 'removed' | 'kept' = 'removed') {
     if (this.ending) return
 
-    this.ending = true
+    this.exit = binding === 'kept' ? 'retaining' : 'leaving'
     if (this.idle_timer !== null) clearInterval(this.idle_timer)
     this.idle_timer = null
     this.log(`ending: ${why}`)
     this.listener?.stop()
-    this.note?.stop()
+    this.note_cancel()
 
     this.port_server?.close()
     fs.rmSync(port_file(this.binding_file), { force: true })
@@ -1555,7 +1603,7 @@ class AgentHost {
       }
     }
 
-    if (binding === 'removed') fs.rmSync(this.binding_file, { force: true })
+    if (this.exit === 'leaving') fs.rmSync(this.binding_file, { force: true })
     setTimeout(() => process.exit(code), 300).unref()
   }
 }
@@ -1601,7 +1649,7 @@ type Lane = {
 const spare_ms_max = 180_000
 
 // What an agent has been told of the board and its packs so far.
-type Told = { briefed: boolean; pages: Set<string>; packs: Map<string, string> }
+type Told = { phase: 'first' | 'briefed'; pages: Set<string>; packs: Map<string, string> }
 
 type ChatSeen = {
   id: string
@@ -1614,28 +1662,31 @@ async function chat_watch(
   ended: () => boolean,
   seen: (items: readonly ChatSeen[]) => void,
 ) {
-  let since: number | null = null
+  type ChatRead = { phase: 'lookup' } | { phase: 'waiting'; since: number }
+  let read: ChatRead = { phase: 'lookup' }
 
   while (!ended()) {
     const port = await host_port(place)
     if (port === null) {
-      since = null
+      read = { phase: 'lookup' }
       await sleep(1000)
       continue
     }
 
-    const after = since === null ? '' : `&since=${since}&wait=1`
+    const after = read.phase === 'lookup' ? '' : `&since=${read.since}&wait=1`
     const url = `http://127.0.0.1:${port}${whiteboard_path}chat?${board_query(place.session)}`
 
     try {
       const response = await fetch(url + after, { signal: AbortSignal.timeout(60_000) })
       const body = (await response.json()) as { changes_count?: number; items?: ChatSeen[] | null }
 
-      if (typeof body.changes_count === 'number') since = body.changes_count
+      if (typeof body.changes_count === 'number') {
+        read = { phase: 'waiting', since: body.changes_count }
+      }
 
       if (Array.isArray(body.items)) seen(body.items)
     } catch {
-      since = null
+      read = { phase: 'lookup' }
       await sleep(1000)
     }
   }
