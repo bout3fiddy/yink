@@ -340,6 +340,14 @@ test.describe('the docs', () => {
   docs_build(built)
   test.afterAll(() => fs.rmSync(built, { recursive: true, force: true }))
 
+  function index_reads(page: Page) {
+    let count = 0
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/docs/search.json') count++
+    })
+    return () => count
+  }
+
   async function open(page: Page, slug: string, errors: string[]) {
     const server = await serve(built)
     page.on('pageerror', (error) => errors.push(String(error)))
@@ -353,6 +361,7 @@ test.describe('the docs', () => {
 
     test('a search finds a page by its words and goes to it', async ({ page }) => {
       const errors: string[] = []
+      const reads = index_reads(page)
       const server = await open(page, 'installation', errors)
 
       try {
@@ -372,6 +381,7 @@ test.describe('the docs', () => {
         await expect(found.first()).toHaveText('Environment variables')
         await page.keyboard.press('Enter')
         await expect(page).toHaveURL(/installation\.html#variables$/)
+        expect(reads()).toBe(1)
         expect(errors).toEqual([])
       } finally {
         await server.close()
@@ -384,6 +394,7 @@ test.describe('the docs', () => {
 
     test('the pages are a drawer the height of the screen, and a page closes it', async ({ page }) => {
       const errors: string[] = []
+      const reads = index_reads(page)
       const server = await open(page, 'installation', errors)
 
       try {
@@ -398,6 +409,7 @@ test.describe('the docs', () => {
         await expect(page).toHaveURL(/pairing\.html$/)
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pair a device')
         await expect(pages).not.toBeInViewport()
+        expect(reads()).toBe(0)
         expect(errors).toEqual([])
       } finally {
         await server.close()

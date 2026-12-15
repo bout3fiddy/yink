@@ -93,8 +93,8 @@ const none = search.querySelector('p')
 let index = null
 let reading = null
 
-// The index is read once, when the page is idle or the search is reached for, whichever is
-// first; the browser keeps it for the next page.
+// Read the index once when someone reaches for search. An idle fetch on
+// every page could start while WebKit was already leaving for the next one.
 function index_read() {
   reading ??= fetch('search.json')
     .then((answer) => (answer.ok ? answer.json() : []))
@@ -110,8 +110,9 @@ function index_read() {
     })
   return reading
 }
-;(window.requestIdleCallback ?? ((then) => setTimeout(then, 1200)))(() => void index_read())
-document.querySelector('.find').addEventListener('pointerenter', () => void index_read())
+const find = document.querySelector('.find')
+find.addEventListener('pointerenter', index_read)
+find.addEventListener('focus', index_read)
 
 // A hit holds every word asked for. A title that is the words counts most, then one that has
 // them as whole words, then one with a word that begins with them; a page comes before its own
@@ -199,7 +200,7 @@ function open_search() {
   else void index_read().then(show)
 }
 
-document.querySelector('.find').addEventListener('click', open_search)
+find.addEventListener('click', open_search)
 input.addEventListener('input', () => {
   if (index) show()
   else void index_read().then(show)
