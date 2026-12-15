@@ -5,7 +5,8 @@ import { document_hash_pattern } from '../shared/constants'
 import { page_hashes, page_shot_bytes_max, path_page_shots } from '../shared/page_shots'
 import { page_id_pattern } from '../shared/take'
 import { views_controls_read } from './native_views'
-import { page_write } from './page_generation'
+import { preview_put } from './preview_request'
+import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
 // How long a list waits to hear which pictures the board has before drawing its own, and how
@@ -43,7 +44,8 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
 
       try {
         const signal = signal_within(offered_wait_ms_max, gone)
-        const response = await fetch(`${path_page_shots}?${query}`, { cache: 'no-store', signal })
+        const path = `${path_page_shots}?${query}`
+        const response = await poll_fetch(path, { cache: 'no-store', signal })
         if (!response.ok) {
           await response.body?.cancel()
           return null
@@ -71,21 +73,9 @@ export function page_shots_io(editor: Editor, session: string): PageShotsIO {
     give: async (page, hash, png, gone) => {
       if (!shared()) return false
 
-      const init = {
-        method: 'PUT',
-        headers: { 'content-type': 'image/png' },
-        body: png,
-        signal: signal_within(give_wait_ms_max, gone),
-      }
-
-      // A picture the board does not take is drawn again where it is next wanted.
-      return page_write(address(page, hash), init).then(
-        async (response) => {
-          await response.body?.cancel().catch(() => undefined)
-          return response.ok
-        },
-        () => false,
-      )
+      // A refused picture is drawn again where it is next wanted.
+      const signal = signal_within(give_wait_ms_max, gone)
+      return preview_put(address(page, hash), png, signal).catch(() => false)
     },
   }
 }

@@ -99,8 +99,10 @@ const polls = new Polls()
 
 // A local chat body and two slow images can tie up three connections even
 // when each queue respects its own bound. A media read ends at load or abort.
-export function media_slot<T>(signal: AbortSignal, read: () => Promise<T>) {
-  return polls.slot(signal, read, true)
+export function media_slot<T>(
+  signal: AbortSignal, read: () => Promise<T>, protocol = globalThis.location?.protocol,
+) {
+  return protocol === 'http:' ? polls.slot(signal, read, true) : read()
 }
 
 export async function poll_fetch(

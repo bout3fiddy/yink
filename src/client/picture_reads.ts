@@ -97,7 +97,7 @@ export class PictureReads<T = string> {
     }
     const signal = frame?.signal ?? this.gone.signal
     const read = () => typeof src === 'string' ? this.load(src, signal) : src(signal)
-    const load = this.protocol === 'http:' ? media_slot(signal, read) : read()
+    const load = media_slot(signal, read, this.protocol)
     void load.then(finish, () => finish(null))
   }
 }

@@ -9,7 +9,7 @@ import {
   path_stage_preview,
 } from '../shared/constants'
 import { Notice } from './notice'
-import { page_write } from './page_generation'
+import { preview_request } from './preview_request'
 import { preview_cache } from './stage_preview_cache'
 import { Button } from './button'
 
@@ -47,14 +47,8 @@ export function use_stage_preview(
     const abort = new AbortController()
     const deadline = window.setTimeout(() => abort.abort(), 5000)
     let object_url = ''
-    const read = async () => {
-      const cached = preview_cache.candidate(session)
-      const response = await page_write(`${path_stage_preview}?${board_query(session)}`, {
-        headers: cached ? { 'if-none-match': `W/"${cached.hash}"` } : undefined,
-        cache: 'no-store',
-        signal: abort.signal,
-      })
-
+    const cached = preview_cache.candidate(session)
+    const read = async (response: Response) => {
       if (abort.signal.aborted) return
 
       if (response.status === 412) return failed('The board server changed. Reload to reconnect.')
@@ -81,7 +75,12 @@ export function use_stage_preview(
     }
 
     // A missing preview never delays or restarts the authoritative socket.
-    void read()
+    const init = {
+      headers: cached ? { 'if-none-match': `W/"${cached.hash}"` } : undefined,
+      cache: 'no-store' as const,
+      signal: abort.signal,
+    }
+    void preview_request(`${path_stage_preview}?${board_query(session)}`, init, read)
       .catch(() => {
         // Offline, aborted or unavailable: the bounded sync attempt owns recovery.
       })

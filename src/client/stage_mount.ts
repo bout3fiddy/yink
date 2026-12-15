@@ -12,7 +12,7 @@ import {
 } from '../shared/constants'
 import { assert } from '../shared/assert'
 import { blocks_reach } from './block_reach'
-import { page_write } from './page_generation'
+import { preview_put } from './preview_request'
 import { board_query } from '../shared/board_session'
 import { time_real } from '../shared/time'
 import { drawing_uploader_create } from './drawing_uploader'
@@ -339,13 +339,7 @@ function upload_start(
         const query = `document_hash=${hash}&${board_query(session)}${bounds_query}`
         const png = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' })
         preview_cache.remember(session, hash, png)
-        const response = await page_write(`${path_drawing_png}?${query}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'image/png' },
-          signal: gone.signal,
-          body: png,
-        })
-        return response.ok
+        return preview_put(`${path_drawing_png}?${query}`, png, gone.signal)
       },
     },
     image_hash,
