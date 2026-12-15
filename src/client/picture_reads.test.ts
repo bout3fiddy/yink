@@ -290,6 +290,57 @@ for (const safari of [false, true]) {
   })
 }
 
+test('a discarded video leaves the HTTP queue even while another canvas holds it', async () => {
+  const held = Promise.withResolvers<string>()
+  const photos = new PictureReads(() => held.promise, 1, undefined, 'http:')
+  const videos = new PictureReads<string>(async (url) => url, 1, undefined, 'http:')
+  const photo = photos.read('slow')
+  const results: (string | null)[] = []
+  const starts: string[] = []
+  const frame = async () => {
+    starts.push('expired')
+    return 'expired'
+  }
+  try {
+    const first = videos.read(frame).then((value) => results.push(value))
+    const next = videos.read(async () => {
+      starts.push('next')
+      return 'next'
+    })
+    videos.discard(frame)
+    await microtasks_drain()
+    expect(results).toEqual([null])
+    expect(starts).toEqual([])
+    held.resolve('slow')
+    await Promise.all([photo, first])
+    expect(await next).toBe('next')
+    expect(starts).toEqual(['next'])
+  } finally {
+    held.resolve('slow')
+    photos.stop()
+    videos.stop()
+    await microtasks_drain()
+  }
+})
+
+test('leaving the board cancels both active and waiting HTTP video frames', async () => {
+  const videos = new PictureReads<string>(async (url) => url, 2, undefined, 'http:')
+  const starts: string[] = []
+  const playing = videos.read((signal) => {
+    starts.push('playing')
+    return new Promise<null>((done) => {
+      signal.addEventListener('abort', () => done(null), { once: true })
+    })
+  })
+  const queued = videos.read(async () => {
+    starts.push('queued')
+    return 'queued'
+  })
+  videos.stop()
+  expect(await Promise.all([playing, queued])).toEqual([null, null])
+  expect(starts).toEqual(['playing'])
+})
+
 test('stalled local images always leave one background slot for Follow', async () => {
   const old = Object.getOwnPropertyDescriptor(globalThis, 'location')
   Object.defineProperty(globalThis, 'location', {

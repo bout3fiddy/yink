@@ -14,6 +14,7 @@ type Entry<T> = { src: Source<T>; done: (value: T | null) => void }
 export class PictureReads<T = string> {
   private readonly pending = new Map<Source<T>, Promise<T | null>>()
   private readonly waiting: Entry<T>[] = []
+  private readonly frames = new Map<Source<T>, AbortController>()
   private readonly gone = new AbortController()
   private active = 0
   private mounted = false
@@ -41,6 +42,8 @@ export class PictureReads<T = string> {
   // The callback identifies one element, unlike an address shared by
   // several callers. Release a queued element even if all slots are stuck.
   discard(task: Exclude<Source<T>, string>) {
+    // The local queue may have handed it to the shared HTTP queue already.
+    this.frames.get(task)?.abort()
     const index = this.waiting.findIndex((entry) => entry.src === task)
     if (index < 0) return
     const [entry] = this.waiting.splice(index, 1)
@@ -62,6 +65,8 @@ export class PictureReads<T = string> {
 
   stop() {
     this.gone.abort()
+    for (const frame of this.frames.values()) frame.abort()
+    this.frames.clear()
     for (const entry of this.waiting.splice(0)) entry.done(null)
     this.pending.clear()
   }
@@ -71,8 +76,15 @@ export class PictureReads<T = string> {
     const next = this.waiting.shift()
     if (!next) return
     this.active++
+    const { src } = next
+    // A video can expire independently of its board while waiting for HTTP.
+    const frame = this.protocol === 'http:' && typeof src !== 'string'
+      ? new AbortController()
+      : null
+    if (frame) this.frames.set(src, frame)
     const finish = (result: T | null) => {
-      this.pending.delete(next.src)
+      if (frame) this.frames.delete(src)
+      this.pending.delete(src)
       next.done(this.gone.signal.aborted ? null : result)
       // The SDK starts its own image element or export read once it gets the
       // address. Give that work a frame before releasing its slot.
@@ -83,8 +95,7 @@ export class PictureReads<T = string> {
       if (result && this.yield_slot) this.yield_slot(release)
       else release()
     }
-    const signal = this.gone.signal
-    const { src } = next
+    const signal = frame?.signal ?? this.gone.signal
     const read = () => typeof src === 'string' ? this.load(src, signal) : src(signal)
     const load = this.protocol === 'http:' ? media_slot(signal, read) : read()
     void load.then(finish, () => finish(null))
