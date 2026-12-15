@@ -15,6 +15,7 @@ import { file_type } from '../runtime/runtime'
 import { serve, type Server, type ServerSocket } from '../runtime/serve'
 import type { WebSocketMinimal } from '@tldraw/sync-core'
 import { opening_parts } from './opening_parts'
+import { resume_opening } from './sync_resume'
 import { sync_gzip } from './sync_gzip'
 import { assert, AssertionError } from '../shared/assert'
 import {
@@ -222,6 +223,7 @@ type DrawingData = {
   parts: boolean
   gzip: boolean
   front?: string
+  resume?: string
   device: string | null
   guest: GuestStamp | null
 }
@@ -402,7 +404,7 @@ type SocketSends = {
 }
 
 // What a page asked of its connection: an opening in parts, and large messages gzipped.
-type SocketAsks = { readonly parts: boolean; readonly gzip: boolean; readonly front?: string }
+type SocketAsks = Readonly<Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume'>>
 const asks_none: SocketAsks = { parts: false, gzip: false }
 
 // The three members the sync room uses. The room knows a connection by this object, so each
@@ -427,7 +429,9 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
       },
       send: (data: string) => {
         const opening = parts ? opening_parts(data, asks.front) : null
-        for (const message of opening ?? [data]) send(message)
+        const frames = opening ?? [data]
+        const messages = asks.resume ? resume_opening(frames, asks.resume) : frames
+        for (const message of messages) send(message)
       },
       close: (code?: number, reason?: string) => socket.close(code, reason),
     }
@@ -1184,7 +1188,9 @@ function sync_upgrade(
   const gzip = url.searchParams.get(sync_gzip_param) === '1'
   const stamp = guest === null ? null : { id: guest.id, name: guest.name }
   const front = guest === null ? url.searchParams.get('front') : null
+  const resume = parts && device !== null && gzip ? url.searchParams.get('resume') : null
   const data: DrawingData = {
+    ...(resume && /^(new|[a-f0-9]{64})$/.test(resume) && { resume }),
     session_id, role, board, parts, gzip, device, guest: stamp,
     ...(parts && front && front.length <= 133 && { front }),
   }

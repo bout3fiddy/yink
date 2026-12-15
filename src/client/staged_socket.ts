@@ -85,11 +85,16 @@ export class StagedSocket implements Socket {
     private readonly join?: SyncJoin,
   ) {
     assert(typeof later === 'function', 'batches are paced by the page')
-    const unheard = inner.onReceiveMessage((message) => this.receive(message as Message))
+    const receive = (msg: Message) => this.receive(msg)
+    const unheard = inner.onReceiveMessage((message) => {
+      const resume = this.join?.resume
+      if (!resume) return receive(message as Message)
+      if (!resume.receive(message as Message, receive)) this.restart()
+    })
 
     // Nothing is told to a client that is not connected: what waited is asked for again.
     const unwatched = inner.onStatusChange((event) => {
-      if (event.status !== 'online') this.halt()
+      if (event.status !== 'online') this.cancel()
     })
     this.stop = () => {
       unheard()
@@ -117,7 +122,7 @@ export class StagedSocket implements Socket {
 
     const sent = this.join?.send(asked)
     if (sent === 'sent') return
-    if (sent === 'restart') return this.inner.restart()
+    if (sent === 'restart') return this.restart()
     if (partial) this.halt()
 
     this.inner.sendMessage(partial ? { ...asked, lastServerClock: clock_unreached } : message)
@@ -131,12 +136,18 @@ export class StagedSocket implements Socket {
 
   onStatusChange: Socket['onStatusChange'] = (listener) => this.inner.onStatusChange(listener)
 
+  private cancel(): void {
+    if (this.join) this.join.resume = undefined
+    this.halt()
+  }
+
   restart(): void {
+    this.cancel()
     this.inner.restart()
   }
 
   close(): void {
-    this.halt()
+    this.cancel()
     this.stop()
     this.inner.close()
   }
@@ -263,6 +274,7 @@ export class StagedSocket implements Socket {
 
   private confirmed(): void {
     this.phase = 'whole'
+    this.join?.resume?.confirm()
     this.whole.set(true)
     assert(this.rest.length === 0, 'a whole drawing has nothing waiting')
   }

@@ -21,6 +21,7 @@ import {
 import { Lanes, type Lane } from '../shared/line_lanes'
 import { headers_crossing, piece_bytes_max, type Header } from '../shared/relay_frames'
 import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
+import { SavedOpenings } from './sync_resume'
 import { join_take } from './sync_join'
 import { SyncInbox } from './sync_inbox'
 
@@ -66,6 +67,7 @@ export const unread_ms_max = 60_000
 const waiting_max = 1024
 
 export class PageLine {
+  private readonly saved = new SavedOpenings()
   private readonly core = new VisitorCore()
   // Each channel's parts are its own: the two are not in step with each other.
   private readonly joiners = { board: new PartsJoiner(), live: new PartsJoiner() }
@@ -146,6 +148,7 @@ export class PageLine {
   end(reason: string | null = null): void {
     if (this.over) return
     this.over = true
+    this.saved.clear()
     clearInterval(this.pinger)
     this.act(this.core.line_closed())
     for (const wake of this.waiting) wake()
@@ -248,7 +251,7 @@ export class PageLine {
       url.searchParams.get(sync_gzip_param) !== '1' && typeof DecompressionStream === 'function'
     if (packed) headers.push([sync_encoding_header, 'gzip'])
     if (this.deps.join && url.pathname === path_sync && !list.length) {
-      const offer = join_take(url)
+      const offer = join_take(url, this.saved)
       if (offer) headers.push(offer)
     }
     const opened = this.over ? null : this.core.live(url.pathname + url.search, headers)

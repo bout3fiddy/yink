@@ -2,23 +2,35 @@
 // but assigns a request id only after it opens. Match the first reply to that id.
 // Each store has a random storeId. Only the exact first address of that store wins.
 import { join_chars_max, join_header, join_id } from '../shared/sync_join'
+import { Resume, type SavedOpenings } from './sync_resume'
 import type { Header } from '../shared/relay_frames'
 
 const waiting = new Map<string, SyncJoin>()
 type Message = Record<string, unknown>
 type State = 'waiting' | 'offered' | 'plain' | { id: string }
 
-export function join_take(url: URL): Header | null {
-  return waiting.get(url.href)?.take() ?? null
+export function join_take(url: URL, saved?: SavedOpenings): Header | null {
+  const visit = waiting.get(url.href)
+  const offer = visit?.take() ?? null
+  if (offer && visit && saved) visit.remember(url, saved)
+  return offer
 }
 
 export class SyncJoin {
   private state: State = 'waiting'
   private readonly href: string
+  resume: Resume | undefined
 
   constructor(url: URL, private readonly schema: object, private readonly version: number) {
     this.href = url.href
     if (waiting.size < 64) waiting.set(this.href, this)
+  }
+
+  remember(url: URL, saved: SavedOpenings): void {
+    const session = url.searchParams.get('session')
+    if (!session) return
+    this.resume = new Resume(saved, session)
+    url.searchParams.set('resume', this.resume.token)
   }
 
   take(): Header | null {
