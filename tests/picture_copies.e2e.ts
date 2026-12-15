@@ -22,22 +22,31 @@ async function loaded(page: Page) {
   return images.evaluateAll((elements) =>
     elements.map((element) => {
       const image = element as HTMLImageElement
+      const { naturalWidth: width, naturalHeight: height } = image
+
+      if (!image.complete || width === 0) return 'loading'
+
+      // Copy the same four source pixels without allocating and reading
+      // back a 20 MB canvas on the screen whose responsiveness we measure.
       const canvas = document.createElement('canvas')
-      canvas.width = image.naturalWidth
-      canvas.height = image.naturalHeight
-
-      if (!image.complete || canvas.width === 0) return 'loading'
-
-      const context = canvas.getContext('2d')!
-      context.drawImage(image, 0, 0)
-      const at = (x: number, y: number) => {
-        const [r, , b] = context.getImageData(x * canvas.width, y * canvas.height, 1, 1).data
-        return r! > 180 && b! < 90 ? 'red' : b! > 160 && r! < 90 ? 'blue' : 'paper'
+      canvas.width = 4
+      canvas.height = 1
+      const context = canvas.getContext('2d', { willReadFrequently: true })!
+      for (let index = 0; index < 4; index++) {
+        const left = Math.floor((index % 2 === 0 ? 0.25 : 0.75) * width)
+        const top = Math.floor((index < 2 ? 0.25 : 0.75) * height)
+        context.drawImage(image, left, top, 1, 1, index, 0, 1, 1)
       }
+      const pixels = context.getImageData(0, 0, 4, 1).data
+      const corners = [0, 4, 8, 12].map((offset) => {
+        const r = pixels[offset]!
+        const b = pixels[offset + 2]!
+        return r > 180 && b < 90 ? 'red' : b > 160 && r < 90 ? 'blue' : 'paper'
+      })
       return {
         asked: new URL(image.src).searchParams.get('w'),
-        width: image.naturalWidth,
-        corners: [at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)],
+        width,
+        corners,
       }
     }),
   )
