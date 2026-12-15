@@ -812,8 +812,9 @@ function sleeper_seed(board: Linked) {
     meta: { script: { source: sleeper } },
   }
   const updates = ['Target', 'Extra'].map((name, n) => {
-    const record = { ...by_text(scene, name), parentId: group.id, x: n * 200, y: 0 }
-    return { record, base_hash: scene.hashes[record.id] }
+    const shape = by_text(scene, name)
+    const record = { ...shape, parentId: group.id, x: n * 200, y: 0 }
+    return { record, base_hash: scene.hashes[shape.id] }
   })
   const written = cli.edit(scene, { adds: [group], updates })
   expect(written.code, written.message).toBe('edit_written')
