@@ -298,58 +298,58 @@ test('a stage in a hidden tab, its timers held, still renders in time', async ({
 
 const loan = { ...stage_lent_mark, idle_ms: stage_lent_idle_ms }
 
-// The stage installs its own timers before removing the agent mark. Capture the wait
-// started in that turn and its synchronous replacements. The preview cache has the
-// same two-minute delay, and must keep its own clock, as must sync and the guards.
+// Observe the browser timers underneath hidden_frames, so both a renewal and a
+// trusted touch have to cancel the actual pending close. The preview cache has
+// the same lifetime. Only watch the turn that removes the loan mark or renews it.
 function lent_clock({ name, value, idle_ms }: typeof loan) {
   const marked = () => new URLSearchParams(location.search).get(name) === value
+  if (!marked()) return
+  const timeout = window.setTimeout.bind(window)
+  const clear = window.clearTimeout.bind(window)
   const replace = history.replaceState
+  let timer: { id: number; left_ms: number; run: () => void } | null = null
+  let since: number | null = null
+  const watch = () => {
+    since = performance.now()
+    queueMicrotask(() => { since = null })
+  }
   history.replaceState = function (...args) {
     const lent = marked()
     replace.apply(this, args)
-    if (lent && !marked()) install()
+    if (lent && !marked()) watch()
   }
 
-  function install() {
-    const timeout = window.setTimeout.bind(window)
-    const clear = window.clearTimeout.bind(window)
-    let timer: { id: number; left_ms: number; run: () => void } | null = null
-    let watching = false
-    const watch = () => {
-      watching = true
-      queueMicrotask(() => { watching = false })
+  const set = (run: TimerHandler, wait_ms = 0, ...rest: unknown[]) => {
+    const id = timeout(run, wait_ms, ...rest)
+    // The stage subtracts time spent between making and scheduling the timer.
+    if (since !== null && typeof run === 'function' && wait_ms <= idle_ms &&
+      wait_ms >= idle_ms - (performance.now() - since)) {
+      since = null
+      timer = { id, left_ms: idle_ms, run: () => run(...rest) }
     }
-    const set = (run: TimerHandler, wait_ms?: number, ...rest: unknown[]) => {
-      const id = timeout(run, wait_ms, ...rest)
-      if (watching && wait_ms === idle_ms && typeof run === 'function') {
-        watching = false
-        timer = { id, left_ms: wait_ms, run: () => run(...rest) }
-      }
-      return id
-    }
-    const cancel = (id?: number) => {
-      clear(id)
-      if (timer && timer.id === id) {
-        timer = null
-        watch()
-      }
-    }
-    window.setTimeout = set as typeof window.setTimeout
-    window.clearTimeout = cancel as typeof window.clearTimeout
-    watch()
-    Object.assign(window, {
-      advanceLent(ms: number) {
-        if (!timer) return null
-        timer.left_ms -= ms
-        if (timer.left_ms > 0) return timer.left_ms
-        clear(timer.id)
-        // Run the stage's own callback in a browser task. Only the stage closes the tab.
-        timeout(timer.run, 0)
-        timer = null
-        return 0
-      },
-    })
+    return id
   }
+  const cancel = (id?: number) => {
+    clear(id)
+    if (timer && timer.id === id) {
+      timer = null
+      watch()
+    }
+  }
+  window.setTimeout = set as typeof window.setTimeout
+  window.clearTimeout = cancel as typeof window.clearTimeout
+  Object.assign(window, {
+    advanceLent(ms: number) {
+      if (!timer) return null
+      timer.left_ms -= ms
+      if (timer.left_ms > 0) return timer.left_ms
+      clear(timer.id)
+      // Let the stage's own browser task expire the timer and close the tab.
+      timeout(timer.run, 0)
+      timer = null
+      return 0
+    },
+  })
 }
 
 function advance_lent(ms: number) {
