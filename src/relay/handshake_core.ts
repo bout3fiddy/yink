@@ -21,11 +21,13 @@ import {
   streams_max,
   window_pieces,
   live_message_bytes_max,
+  live_message_take,
   close_code_ok,
   reason_cut,
   request_head_fits,
   type Frame,
   type Header,
+  type Live,
 } from '../shared/relay_frames'
 
 export type Visit = {
@@ -82,14 +84,6 @@ type Http = {
   uploading: boolean
   send_credit: number // pieces the handshake server may still send the Mac
   recv_room: number // pieces the Mac may still send the handshake server
-}
-
-type Live = {
-  kind: 'live'
-  open: boolean
-  parts: Uint8Array[]
-  part_bytes: number
-  binary: boolean
 }
 
 export const nothing_here: Refusal = { status: 404, words: 'Nothing here.' }
@@ -152,7 +146,7 @@ export class HandshakeCore {
     }
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0, 'a live connection has its id')
-      this.streams.set(id, { kind: 'live', open: true, parts: [], part_bytes: 0, binary: false })
+      this.streams.set(id, { kind: 'live', phase: 'open', parts: [], part_bytes: 0 })
       this.next_id = Math.max(this.next_id, id + 1)
     }
     this.binding = mac ? { phase: 'bound', app } : { phase: 'waiting' }
@@ -232,7 +226,7 @@ export class HandshakeCore {
     assert(!this.streams.has(id), 'a new stream has a new id')
 
     if (v.websocket) {
-      this.streams.set(id, { kind: 'live', open: false, parts: [], part_bytes: 0, binary: false })
+      this.streams.set(id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
       const open = { type: frame.ws_open, id, path: v.path, headers: v.headers } as const
       return { id, actions: [mac(open)] }
     }
@@ -276,7 +270,7 @@ export class HandshakeCore {
     const stream = this.streams.get(id)
     if (stream === undefined) return []
     this.streams.delete(id)
-    if (stream.kind === 'live' && stream.open) {
+    if (stream.kind === 'live' && stream.phase !== 'connecting') {
       return [mac({ type: frame.ws_close, id, code: code_sent(code), reason: reason_cut(reason) })]
     }
     return [mac({ type: frame.abort, id })]
@@ -294,7 +288,7 @@ export class HandshakeCore {
   // A live message from the visitor, cut into pieces for the Mac.
   visitor_live(id: number, data: string | Uint8Array): HandshakeAction[] {
     const stream = this.streams.get(id)
-    if (stream?.kind !== 'live' || !stream.open) return []
+    if (stream?.kind !== 'live' || stream.phase === 'connecting') return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
     if (bytes.length > live_message_bytes_max) return this.visitor_gone(id, 1009, 'Too large.')
@@ -385,31 +379,17 @@ export class HandshakeCore {
     const id = f.id
     switch (f.type) {
       case frame.ws_accept:
-        if (stream.open) return this.violation('a second accept')
-        stream.open = true
+        if (stream.phase !== 'connecting') return this.violation('a second accept')
+        stream.phase = 'open'
         return [{ kind: 'accept', id, protocol: f.protocol }]
       case frame.ws_data: {
-        if (!stream.open) return this.violation('live data before accept')
-        if (stream.parts.length > 0 && stream.binary !== f.binary) {
-          return this.violation('a message changed kind')
-        }
-        stream.binary = f.binary
         if (this.held_bytes() + f.bytes.length > live_held_bytes_max) {
           return this.violation('too much of its messages held')
         }
-        stream.part_bytes += f.bytes.length
-        if (stream.part_bytes > live_message_bytes_max) return this.violation('a message too large')
-        stream.parts.push(f.bytes)
-        if (f.more) return []
-        const whole = joined(stream.parts, stream.part_bytes)
-        stream.parts = []
-        stream.part_bytes = 0
-        const text = () => new TextDecoder('utf-8', { fatal: true }).decode(whole)
-        try {
-          return [{ kind: 'live', id, data: f.binary ? whole : text() }]
-        } catch {
-          return this.violation('live text is not UTF-8')
-        }
+        const message = live_message_take(stream, f)
+        if (message === null) return []
+        if ('refused' in message) return this.violation(message.refused)
+        return [{ kind: 'live', id, data: message.data }]
       }
       case frame.ws_close:
         this.streams.delete(id)
@@ -590,15 +570,3 @@ const code_sent = (code: number) =>
   close_code_ok(code) && code !== 1011 && code !== 1012 && code !== 1013 && code !== 1014
     ? code
     : 1001
-
-function joined(parts: Uint8Array[], length: number): Uint8Array {
-  if (parts.length === 1) return parts[0]!
-  const whole = new Uint8Array(length)
-  let at = 0
-  for (const part of parts) {
-    whole.set(part, at)
-    at += part.length
-  }
-  assert(at === length, 'the parts make the whole')
-  return whole
-}

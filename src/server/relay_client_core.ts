@@ -11,6 +11,7 @@ import {
   frame_encode,
   headers_crossing,
   live_message_bytes_max,
+  live_message_take,
   piece_bytes_max,
   close_code_ok,
   codes_listed_max,
@@ -20,6 +21,7 @@ import {
   window_pieces,
   type Frame,
   type Header,
+  type Live,
 } from '../shared/relay_frames'
 
 export type ClientAction =
@@ -40,14 +42,6 @@ type Http = {
   recv_room: number // pieces the handshake server may still send here
   send_credit: number // pieces this side may still send the handshake server
   answered: boolean
-}
-
-type Live = {
-  kind: 'live'
-  open: boolean
-  parts: Uint8Array[]
-  part_bytes: number
-  binary: boolean
 }
 
 export class RelayClientCore {
@@ -107,7 +101,7 @@ export class RelayClientCore {
     }
 
     if (f.type === frame.ws_open) {
-      this.streams.set(f.id, { kind: 'live', open: false, parts: [], part_bytes: 0, binary: false })
+      this.streams.set(f.id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
       assert(this.streams.size <= this.streams_cap, 'the streams are few')
       return [{ kind: 'ws_open', id: f.id, path: f.path, headers: f.headers }]
     }
@@ -147,28 +141,12 @@ export class RelayClientCore {
 
   private live_frame(f: Frame, stream: Live): ClientAction[] {
     const id = f.id
-    assert(stream.part_bytes <= live_message_bytes_max, 'a message in parts is bounded')
-    assert(stream.parts.length > 0 || stream.part_bytes === 0, 'no bytes are held without parts')
     switch (f.type) {
       case frame.ws_data: {
-        if (!stream.open) return this.leave('live data before it opened')
-        if (stream.parts.length > 0 && stream.binary !== f.binary) {
-          return this.leave('a message changed kind')
-        }
-        stream.binary = f.binary
-        stream.part_bytes += f.bytes.length
-        if (stream.part_bytes > live_message_bytes_max) return this.leave('a message too large')
-        stream.parts.push(f.bytes)
-        if (f.more) return []
-        const whole = joined(stream.parts, stream.part_bytes)
-        stream.parts = []
-        stream.part_bytes = 0
-        try {
-          const data = f.binary ? whole : new TextDecoder('utf-8', { fatal: true }).decode(whole)
-          return [{ kind: 'ws_send', id, data }]
-        } catch {
-          return this.leave('live text is not UTF-8')
-        }
+        const message = live_message_take(stream, f)
+        if (message === null) return []
+        if ('refused' in message) return this.leave(message.refused)
+        return [{ kind: 'ws_send', id, data: message.data }]
       }
       case frame.ws_close:
         this.streams.delete(id)
@@ -228,16 +206,16 @@ export class RelayClientCore {
 
   ws_opened(id: number, protocol: string | null): ClientAction[] {
     const stream = this.streams.get(id)
-    if (stream?.kind !== 'live' || stream.open) return []
+    if (stream?.kind !== 'live' || stream.phase !== 'connecting') return []
     assert(protocol === null || protocol.length > 0, 'a protocol named is not empty')
-    stream.open = true
+    stream.phase = 'open'
     assert(stream.parts.length === 0, 'nothing is heard before it opens')
     return [handshake({ type: frame.ws_accept, id, protocol })]
   }
 
   ws_message(id: number, data: string | Uint8Array): ClientAction[] {
     const stream = this.streams.get(id)
-    if (stream?.kind !== 'live' || !stream.open) return []
+    if (stream?.kind !== 'live' || stream.phase === 'connecting') return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
     // One the handshake server would refuse ends the connection here, as the handshake server
@@ -264,7 +242,7 @@ export class RelayClientCore {
     if (stream?.kind !== 'live') return []
     this.streams.delete(id)
     assert(!this.streams.has(id), 'a closed connection is gone')
-    if (!stream.open) return [handshake({ type: frame.abort, id })]
+    if (stream.phase === 'connecting') return [handshake({ type: frame.abort, id })]
     const sent = close_code_ok(code) ? code : 1001
     assert(close_code_ok(sent), 'the handshake server is told a code it accepts')
     return [handshake({ type: frame.ws_close, id, code: sent, reason: reason_cut(reason) })]
@@ -301,15 +279,3 @@ const ws_end = (id: number, code: number, reason: string): ClientAction => ({
   code,
   reason,
 })
-
-function joined(parts: Uint8Array[], length: number): Uint8Array {
-  if (parts.length === 1) return parts[0]!
-  const whole = new Uint8Array(length)
-  let at = 0
-  for (const part of parts) {
-    whole.set(part, at)
-    at += part.length
-  }
-  assert(at === length, 'the parts make the whole')
-  return whole
-}

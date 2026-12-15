@@ -14,6 +14,7 @@ import {
   frame_decode,
   frame_encode,
   live_message_bytes_max,
+  live_message_take,
   piece_bytes_max,
   reason_cut,
   request_head_fits,
@@ -21,6 +22,7 @@ import {
   window_pieces,
   type Frame,
   type Header,
+  type Live,
 } from './relay_frames'
 
 export type VisitorAction =
@@ -41,13 +43,6 @@ type Http = {
   request: 'uploading' | 'sent'
   send_credit: number // pieces this side may still send the computer
   recv_room: number // pieces the computer may still send here
-}
-
-type Live = {
-  kind: 'live'
-  phase: 'connecting' | 'open' | 'text' | 'binary'
-  parts: Uint8Array[]
-  part_bytes: number
 }
 
 export type Opened = { readonly id: number; readonly actions: VisitorAction[] }
@@ -242,33 +237,16 @@ export class VisitorCore {
 
   private live_frame(f: Frame, stream: Live): VisitorAction[] {
     const id = f.id
-    assert(stream.part_bytes <= live_message_bytes_max, 'a message in parts is bounded')
-    assert(stream.parts.length > 0 || stream.part_bytes === 0, 'no bytes are held without parts')
     switch (f.type) {
       case frame.ws_accept:
         if (stream.phase !== 'connecting') return this.leave('a second accept')
         stream.phase = 'open'
         return [{ kind: 'accept', id, protocol: f.protocol }]
       case frame.ws_data: {
-        if (stream.phase === 'connecting') return this.leave('live data before accept')
-        const part = f.binary ? 'binary' : 'text'
-        if (stream.phase !== 'open' && stream.phase !== part) {
-          return this.leave('a message changed kind')
-        }
-        stream.phase = f.more ? part : 'open'
-        stream.part_bytes += f.bytes.length
-        if (stream.part_bytes > live_message_bytes_max) return this.leave('a message too large')
-        stream.parts.push(f.bytes)
-        if (f.more) return []
-        const whole = joined(stream.parts, stream.part_bytes)
-        stream.parts = []
-        stream.part_bytes = 0
-        try {
-          const text = () => new TextDecoder('utf-8', { fatal: true }).decode(whole)
-          return [{ kind: 'live', id, data: f.binary ? whole : text() }]
-        } catch {
-          return this.leave('live text is not UTF-8')
-        }
+        const message = live_message_take(stream, f)
+        if (message === null) return []
+        if ('refused' in message) return this.leave(message.refused)
+        return [{ kind: 'live', id, data: message.data }]
       }
       case frame.ws_close:
         this.streams.delete(id)
@@ -292,15 +270,3 @@ const line = (f: Frame): VisitorAction => ({ kind: 'line', bytes: frame_encode(f
 
 // A live connection whose line was lost: the code a browser gives one that ended unsaid.
 const shut_lost = (id: number): VisitorAction => ({ kind: 'shut', id, code: 1006, reason: '' })
-
-function joined(parts: Uint8Array[], length: number): Uint8Array {
-  if (parts.length === 1) return parts[0]!
-  const whole = new Uint8Array(length)
-  let at = 0
-  for (const part of parts) {
-    whole.set(part, at)
-    at += part.length
-  }
-  assert(at === length, 'the parts make the whole')
-  return whole
-}

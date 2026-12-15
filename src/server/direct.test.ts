@@ -1296,6 +1296,22 @@ for (const stage of ['load', 'offer', 'answer', 'local', 'candidate']) {
   })
 }
 
+test('both host codecs reject an empty live continuation', () => {
+  for (const whole_frames of [false, true]) {
+    const errors: string[] = []
+    const line = new DirectLine({
+      local: 'http://127.0.0.1:1', device: 'ab'.repeat(32), origin: handshake, whole_frames,
+      send: () => { throw new Error('an invalid frame gets no reply') },
+      drop: (message) => errors.push(message),
+      now_ms: () => 10,
+    })
+    const bytes = Uint8Array.of(frame.ws_data, 0, 0, 0, 1, 2)
+    for (const part of whole_frames ? [bytes] : parts_cut(bytes)) line.heard(part)
+    expect(line.ended).toBe(true)
+    expect(errors).toEqual(['a live piece'])
+  }
+})
+
 test('both host codecs deliver the same relay frames, keepalives and terminal errors', () => {
   for (const whole_frames of [false, true]) {
     const heard: Uint8Array[] = []

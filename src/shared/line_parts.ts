@@ -50,35 +50,30 @@ export function parts_cut(whole: Uint8Array): Uint8Array[] {
 }
 
 export class PartsJoiner {
-  private partial: { pieces: Uint8Array[]; size: number } | null = null
+  // Like native/rtc/src/join.rs, keep one scratch buffer per fragmented lane.
+  // A sender may cut at any byte, so never hold an array of all the input views.
+  private scratch?: Uint8Array
+  private held = 0
 
   // The frame a part completes, null while more of it is to come, or why the part is refused.
   take(part: Uint8Array): Uint8Array | null | { refused: string } {
     assert(part instanceof Uint8Array, 'a part is bytes')
-    const size = this.partial?.size ?? 0
-    assert(size <= whole_bytes_max, 'what is held is within a frame')
+    assert(this.held <= whole_bytes_max, 'what is held is within a frame')
 
     if (part.length < 2 || part.length > part_bytes_max) return { refused: 'a part size' }
     if (part[0] !== last && part[0] !== more) return { refused: 'a part head' }
-    if (size + part.length - 1 > whole_bytes_max) return { refused: 'a frame too long' }
+    const size = this.held + part.length - 1
+    if (size > whole_bytes_max) return { refused: 'a frame too long' }
 
-    // A one-piece message needs neither an array of parts nor a partial frame.
-    if (!this.partial && part[0] === last) return part.slice(1)
-    const frame = this.partial ??= { pieces: [], size: 0 }
-    frame.pieces.push(part.subarray(1))
-    frame.size += part.length - 1
-
-    if (part[0] === more) return null
-
-    this.partial = null
-    const whole = new Uint8Array(frame.size)
-    let at = 0
-    for (const one of frame.pieces) {
-      whole.set(one, at)
-      at += one.length
+    if (this.held === 0 && part[0] === last) return part.slice(1)
+    const scratch = this.scratch ??= new Uint8Array(whole_bytes_max)
+    scratch.set(part.subarray(1), this.held)
+    if (part[0] === more) {
+      this.held = size
+      return null
     }
-    assert(at === frame.size, 'the parts make the frame')
-    assert(whole.length >= 1 && whole.length <= whole_bytes_max, 'a frame joined is bounded')
-    return whole
+    this.held = 0
+    assert(size > 0 && size <= scratch.length, 'a frame joined is bounded')
+    return scratch.slice(0, size)
   }
 }

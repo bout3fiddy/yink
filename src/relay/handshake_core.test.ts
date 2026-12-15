@@ -4,9 +4,10 @@
 
 import { expect, test } from 'bun:test'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
-import { frame, frame_encode } from '../shared/relay_frames'
+import { frame, frame_encode, live_message_pieces_max } from '../shared/relay_frames'
 import { device_cookie, frame_decode, headers_crossing } from '../shared/relay_frames'
 import type { Header } from '../shared/relay_frames'
+import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
 import { data_answer, HandshakeCore, mac_outdated, not_carried } from './handshake_core'
 import type { HandshakeAction, Visit } from './handshake_core'
 
@@ -112,6 +113,99 @@ test('a message too large for the handshake server ends its connection, never th
   expect(() => (ended = mac.ws_message(7, 'x'.repeat(17 * 1024 * 1024)))).not.toThrow()
   expect(ended.map((a) => a.kind)).toEqual(['handshake', 'ws_close'])
   expect(mac.streams_open).toBe(0)
+})
+
+// The same live frames cross a paired line and a handshake server, in both directions.
+function live_receivers(): {
+  core: RelayClientCore | VisitorCore | HandshakeCore
+  hear: (bytes: Uint8Array) => (ClientAction | VisitorAction | HandshakeAction)[]
+  give: 'ws_send' | 'live'
+  end: 'leave' | 'drop_mac'
+}[] {
+  const mac = new RelayClientCore()
+  const page = new VisitorCore()
+  const handshake = new HandshakeCore(own)
+  const id = page.live('/sync', [])!.id
+  mac.from_handshake(frame_encode({ type: frame.ws_open, id, path: '/sync', headers: [] }))
+  mac.ws_opened(id, null)
+  page.from_line(frame_encode({ type: frame.ws_accept, id, protocol: null }))
+  handshake.restore(null, [id], true, null)
+  return [
+    { core: mac, hear: (b) => mac.from_handshake(b), give: 'ws_send', end: 'leave' },
+    { core: page, hear: (b) => page.from_line(b), give: 'live', end: 'leave' },
+    { core: handshake, hear: (b) => handshake.from_mac(b, 0), give: 'live', end: 'drop_mac' },
+  ]
+}
+
+test('only a final live piece may be empty', () => {
+  for (const binary of [false, true]) {
+    const empty = { type: frame.ws_data, id: 1, binary, more: false, bytes: new Uint8Array() }
+    const wire = frame_encode(empty)
+    expect(frame_decode(wire)).toEqual(empty)
+    wire[5] = binary ? 3 : 2
+    expect(frame_decode(wire)).toEqual({ refused: 'a live piece' })
+    expect(() => frame_encode({ ...empty, more: true })).toThrow()
+    for (const { hear, core, end } of live_receivers()) {
+      expect(hear(wire).at(-1)?.kind).toBe(end)
+      expect(core.streams_open).toBe(0)
+    }
+  }
+})
+
+test('empty messages and live text cut inside a character cross whole', () => {
+  for (const { hear, give } of live_receivers()) {
+    const empty = new Uint8Array()
+    for (const binary of [true, false]) {
+      const piece = frame_encode({ type: frame.ws_data, id: 1, binary, more: false, bytes: empty })
+      expect(hear(piece)).toEqual([{ kind: give, id: 1, data: binary ? empty : '' }])
+    }
+    const text = { type: frame.ws_data, id: 1, binary: false }
+    expect(hear(frame_encode({ ...text, more: true, bytes: Uint8Array.of(0xc3) }))).toEqual([])
+    const last = frame_encode({ ...text, more: false, bytes: Uint8Array.of(0xa9) })
+    expect(hear(last)).toEqual([{ kind: give, id: 1, data: 'é' }])
+    const first = frame_encode({ ...text, more: true, bytes: Uint8Array.of(65) })
+    expect(hear(first)).toEqual([])
+    const final = frame_encode({ ...text, more: false, bytes: empty })
+    expect(hear(final)).toEqual([{ kind: give, id: 1, data: 'A' }])
+  }
+})
+
+test('a live message cannot change kind or end with incomplete text', () => {
+  const text = { type: frame.ws_data, id: 1, binary: false }
+  const first = frame_encode({ ...text, more: true, bytes: Uint8Array.of(0xc3) })
+  for (const binary of [false, true]) {
+    const last = frame_encode({ ...text, binary, more: false, bytes: Uint8Array.of(65) })
+    for (const { hear, core, end } of live_receivers()) {
+      expect(hear(first)).toEqual([])
+      expect(hear(last).at(-1)?.kind).toBe(end)
+      expect(core.streams_open).toBe(0)
+    }
+  }
+})
+
+test('a live message owns the bytes it keeps from a reused buffer', () => {
+  const data = { type: frame.ws_data, id: 1, binary: true }
+  for (const { hear, give } of live_receivers()) {
+    const piece = Buffer.from(frame_encode({ ...data, more: true, bytes: Uint8Array.of(7) }))
+    expect(hear(piece)).toEqual([])
+    piece.fill(0)
+    const last = frame_encode({ ...data, more: false, bytes: Uint8Array.of(8) })
+    expect(hear(last)).toEqual([{ kind: give, id: 1, data: Uint8Array.of(7, 8) }])
+  }
+})
+
+test('live messages count tiny pieces as well as bytes, starting anew after each end', () => {
+  const limit = live_message_pieces_max
+  const data = { type: frame.ws_data, id: 1, binary: true, bytes: Uint8Array.of(7) }
+  const more = frame_encode({ ...data, more: true })
+  const last = frame_encode({ ...data, more: false })
+  for (const { hear, core, give, end } of live_receivers()) {
+    for (let i = 1; i < limit; i++) expect(hear(more)).toEqual([])
+    expect(hear(last)).toEqual([{ kind: give, id: 1, data: new Uint8Array(limit).fill(7) }])
+    for (let i = 0; i < limit; i++) expect(hear(more)).toEqual([])
+    expect(hear(last).at(-1)?.kind).toBe(end)
+    expect(core.streams_open).toBe(0)
+  }
 })
 
 // Found in review: a Mac said the same code anew every few minutes, each time good for ten more,

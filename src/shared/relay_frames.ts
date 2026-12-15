@@ -32,6 +32,9 @@ export const path_chars_max = 8 * 1024
 export const streams_max = 64
 export const window_pieces = 8
 export const live_message_bytes_max = 16 * 1024 * 1024
+// Our largest message takes 257 pieces. Allow smaller cuts, but bound the arrays held
+// for one message even when each piece carries just one byte.
+export const live_message_pieces_max = 512
 export const devices_listed_max = 32
 export const codes_listed_max = 4
 const frame_bytes_max = 5 + Math.max(piece_bytes_max, head_bytes_max)
@@ -102,7 +105,8 @@ function payload_encode(f: Frame): Uint8Array {
       assert(f.bytes.length > 0 && f.bytes.length <= piece_bytes_max, 'a piece is bounded')
       return f.bytes
     case frame.ws_data: {
-      assert(f.bytes.length <= piece_bytes_max, 'a live piece is bounded')
+      assert(!f.more || f.bytes.length > 0, 'only a final live piece may be empty')
+      assert(f.bytes.length < piece_bytes_max, 'a live piece leaves room for its flags')
       const bytes = new Uint8Array(1 + f.bytes.length)
       bytes[0] = (f.binary ? 1 : 0) | (f.more ? 2 : 0)
       bytes.set(f.bytes, 1)
@@ -144,7 +148,9 @@ export function frame_decode(data: unknown): Frame | { refused: string } {
 
   const type = bytes[0]!
   const id = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(1)
-  const payload = bytes.subarray(5)
+  // Buffer.slice keeps the entire input alive and aliases it. Use Uint8Array.slice for
+  // the pieces we keep, even when the carrier hands us a Buffer.
+  const payload = new Uint8Array(bytes.buffer, bytes.byteOffset + 5, bytes.length - 5)
   assert(payload.length === bytes.length - 5, 'the payload is all after the head')
   assert(id >= 0 && id <= stream_id_max, 'a stream id fits four bytes')
 
@@ -167,11 +173,64 @@ export function frame_decode(data: unknown): Frame | { refused: string } {
       if (payload.length < 1 || payload[0]! > 3) return { refused: 'a live piece' }
       const binary = (payload[0]! & 1) === 1
       const more = (payload[0]! & 2) === 2
+      if (more && payload.length === 1) return { refused: 'a live piece' }
       return { type, id, binary, more, bytes: payload.slice(1) }
     }
   }
 
   return head_decode(type, id, payload)
+}
+
+export type Live = {
+  kind: 'live'
+  phase: 'connecting' | 'open' | 'text' | 'binary'
+  parts: Uint8Array[]
+  part_bytes: number
+}
+
+// All three receivers assemble a message by the same rules. A character can cross a
+// piece boundary, so decode text only after the final piece.
+export function live_message_take(
+  stream: Live,
+  f: Extract<Frame, { type: typeof frame.ws_data }>,
+): { data: string | Uint8Array } | { refused: string } | null {
+  assert(stream.part_bytes <= live_message_bytes_max, 'a message in parts is bounded')
+  assert(stream.parts.length <= live_message_pieces_max, 'the parts held are bounded')
+  assert(stream.parts.length <= stream.part_bytes, 'each held piece carries at least one byte')
+  if (stream.phase === 'connecting') return { refused: 'live data before accept' }
+  const kind = f.binary ? 'binary' : 'text'
+  if (stream.phase !== 'open' && stream.phase !== kind) return { refused: 'a message changed kind' }
+  if (stream.parts.length >= live_message_pieces_max) return { refused: 'too many live pieces' }
+  const size = stream.part_bytes + f.bytes.length
+  if (size > live_message_bytes_max) return { refused: 'a message too large' }
+
+  if (f.more) {
+    stream.phase = kind
+    stream.parts.push(f.bytes)
+    stream.part_bytes = size
+    return null
+  }
+
+  let whole = f.bytes
+  if (stream.parts.length > 0) {
+    whole = new Uint8Array(size)
+    let at = 0
+    for (const part of stream.parts) {
+      whole.set(part, at)
+      at += part.length
+    }
+    assert(at === stream.part_bytes, 'the parts make the whole prefix')
+    whole.set(f.bytes, at)
+    stream.parts = []
+    stream.part_bytes = 0
+    stream.phase = 'open'
+  }
+  if (f.binary) return { data: whole }
+  try {
+    return { data: new TextDecoder('utf-8', { fatal: true }).decode(whole) }
+  } catch {
+    return { refused: 'live text is not UTF-8' }
+  }
 }
 
 // A frame whose payload is a head: JSON, every field checked.

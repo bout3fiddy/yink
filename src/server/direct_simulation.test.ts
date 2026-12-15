@@ -11,7 +11,7 @@
 
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
-import { PartsJoiner, part_bytes_max, parts_cut } from '../shared/line_parts'
+import { PartsJoiner, part_bytes_max, parts_cut, whole_bytes_max } from '../shared/line_parts'
 import { piece_bytes_max, streams_max, window_pieces } from '../shared/relay_frames'
 import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
 import { RelayClientCore, type ClientAction } from './relay_client_core'
@@ -510,6 +510,19 @@ test('a page and its computer, on a line of their own, through every seed', () =
     expect(totals.drops).toBeGreaterThan(seeds.length / 20)
   }
 }, 120_000)
+
+test('a lane keeps the bytes of tiny parts even when the caller reuses the input', () => {
+  const joiner = new PartsJoiner()
+  const part = Uint8Array.of(1, 0)
+  const whole = bytes_of(1, whole_bytes_max, 3)
+  let joined
+  for (let i = 0; i < whole.length; i++) {
+    part[0] = i === whole.length - 1 ? 0 : 1
+    part[1] = whole[i]!
+    joined = joiner.take(part)
+  }
+  expect(joined instanceof Uint8Array && Buffer.compare(joined, whole)).toBe(0)
+})
 
 test('a frame cut into parts comes back the same, and a bad part is refused', () => {
   const prng = new Prng(7)
