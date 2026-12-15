@@ -3,9 +3,17 @@ import { useEffect, useState } from 'react'
 import { board_query } from '../shared/board_session'
 import { chat_poll_interval_ms, path_status } from '../shared/constants'
 import { signal_within } from './signal_within'
-import { poll_fetch } from './poll_fetch'
+import { board_poll } from './held_fetch'
 
 const request_timeout_ms = 5000
+
+export function linked_read(session: string, gone: AbortSignal) {
+  return board_poll(`${path_status}?${board_query(session)}`, {
+    redirect: 'error',
+    cache: 'no-store',
+    signal: signal_within(request_timeout_ms, gone),
+  })
+}
 
 export function use_linked(session: string): boolean {
   const [linked, linked_set] = useState(false)
@@ -16,11 +24,7 @@ export function use_linked(session: string): boolean {
     const poll = async () => {
       try {
         if (!document.hidden) {
-          const response = await poll_fetch(`${path_status}?${board_query(session)}`, {
-            redirect: 'error',
-            cache: 'no-store',
-            signal: signal_within(request_timeout_ms, gone.signal),
-          })
+          const response = await linked_read(session, gone.signal)
           const status = response.ok ? await response.json() : null
 
           if (!stopped && status?.session === session && typeof status.linked === 'boolean') {

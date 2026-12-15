@@ -19,8 +19,7 @@ import {
 } from '../shared/chat_crop'
 import { page_generation, page_write, reply_unused } from './page_generation'
 import { signal_within } from './signal_within'
-import { held_fetch } from './held_fetch'
-import { poll_fetch } from './poll_fetch'
+import { board_poll, held_fetch } from './held_fetch'
 import type { Editor, TLShapeId } from 'tldraw'
 import {
   selection_count_max,
@@ -796,7 +795,7 @@ async function chat_request(
   const after = since === null ? '' : `&since=${since}&wait=1${known}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
   // A held question goes with the page's others, on its one held connection (held_fetch.ts).
-  const ask = since === null ? poll_fetch : held_fetch
+  const ask = since === null ? board_poll : held_fetch
   const response = await ask(`${whiteboard_path}chat?${board_query(session)}${after}`, {
     ...fetch_options(),
     signal: gone ? signal_within(limit_ms, gone) : AbortSignal.timeout(limit_ms),

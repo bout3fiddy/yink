@@ -2,10 +2,91 @@ import { expect, test } from 'bun:test'
 import { held_answer_bytes_max } from '../shared/held'
 import { follow_read, follow_write } from './follow_client'
 import { features_subscribe } from './features_data'
-import { multiplayer_me } from './multiplayer_data'
+import { multiplayer_chat, multiplayer_me } from './multiplayer_data'
+import { linked_read } from './use_linked'
+import { held_turn } from './held_fetch'
 import { poll_fetch, Polls } from './poll_fetch'
 import { chat_fetch } from './chat_delivery'
 import { todos_read } from './todos_data'
+
+// Follow changes the address before React has unloaded the old canvas. Leave
+// the component alive and stall each plain request after its headers arrive.
+const board_reads = {
+  status: linked_read,
+  multiplayer: multiplayer_chat,
+  chat: (board: string, signal: AbortSignal) => chat_fetch(board, null, signal),
+}
+for (const [name, read] of Object.entries(board_reads)) {
+  test(name + ' gives up its body at the board turn, before React cleanup', async () => {
+    const before = globalThis.fetch
+    const owner = new AbortController()
+    const reading = Promise.withResolvers<void>()
+    let cancelled = false
+    let sent = 0
+    const stall = async () => {
+      sent++
+      return new Response(new ReadableStream<Uint8Array>({
+        pull() { reading.resolve() },
+        cancel() { cancelled = true },
+      }, { highWaterMark: 0 }))
+    }
+    globalThis.fetch = Object.assign(stall, { preconnect: before.preconnect })
+    held_turn('default')
+    try {
+      const pending = read('default', owner.signal).catch((error: Error) => error.name)
+      await reading.promise
+      held_turn('default')
+      expect(cancelled).toBe(false)
+      held_turn('other')
+      expect(cancelled).toBe(true)
+      expect(await pending).toBe('AbortError')
+      await expect(read('default', owner.signal)).rejects.toHaveProperty('name', 'AbortError')
+      expect(sent).toBe(1)
+    } finally {
+      owner.abort()
+      held_turn(null)
+      globalThis.fetch = before
+    }
+  })
+}
+
+test('a queued status read never takes a slot from the next board', async () => {
+  const before = globalThis.fetch
+  const address = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const owner = new AbortController()
+  const release = Promise.withResolvers<void>()
+  const sent: string[] = []
+  const send = async (input: RequestInfo | URL) => {
+    sent.push(String(input))
+    await release.promise
+    return Response.json({})
+  }
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true, value: new URL('http://localhost/s/default'),
+  })
+  globalThis.fetch = Object.assign(send, { preconnect: before.preconnect })
+  held_turn('default')
+  try {
+    const slots = [poll_fetch('/api/features', {}), poll_fetch('/api/sessions', {})]
+    const old = linked_read('default', owner.signal).catch((error: Error) => error.name)
+    expect(sent).toHaveLength(2)
+    const next = 'fedcba9876543210'
+    held_turn(next)
+    const current = linked_read(next, owner.signal)
+    release.resolve()
+    await Promise.all(slots)
+    expect((await current).ok).toBe(true)
+    expect(sent).toEqual(['/api/features', '/api/sessions', '/api/status?session=' + next])
+    expect(await old).toBe('AbortError')
+  } finally {
+    release.resolve()
+    owner.abort()
+    held_turn(null)
+    globalThis.fetch = before
+    if (address) Object.defineProperty(globalThis, 'location', address)
+    else Reflect.deleteProperty(globalThis, 'location')
+  }
+})
 
 test('a stalled Follow write and a wake-up read leave the third HTTP slot free', async () => {
   const before = globalThis.fetch

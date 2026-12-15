@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { page_write, reply_unused } from './page_generation'
 import { poll_fetch } from './poll_fetch'
+import { board_poll } from './held_fetch'
 import { signal_within } from './signal_within'
 import {
   path_multiplayer,
@@ -151,6 +152,12 @@ export function use_profile_name(enabled: boolean) {
   return { name, loaded, save }
 }
 
+export function multiplayer_chat(session: string, gone: AbortSignal) {
+  return board_poll(`${path_multiplayer}/chat?session=${session}`, {
+    cache: 'no-store', signal: signal_within(5000, gone),
+  })
+}
+
 function use_mp_poll(session: string, enabled: boolean) {
   const [state, set_state] = useState<BoardMultiplayerState>(empty_state)
   // An action may finish after the person has left. Its refresh belongs to this
@@ -163,10 +170,7 @@ function use_mp_poll(session: string, enabled: boolean) {
     visit.flying?.abort()
     const gone = (visit.flying = new AbortController())
     try {
-      const signal = signal_within(5000, gone.signal)
-      const res = await poll_fetch(`${path_multiplayer}/chat?session=${session}`, {
-        cache: 'no-store', signal,
-      })
+      const res = await multiplayer_chat(session, gone.signal)
       if (!res.ok || gone.signal.aborted) reply_unused(res)
       if (gone.signal.aborted) return
       if (res.status === 401 || res.status === 403) {

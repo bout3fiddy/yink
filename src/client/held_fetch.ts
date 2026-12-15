@@ -376,10 +376,16 @@ export function held_turn(next: string | null): void {
   reads.turn(next)
 }
 
+// Even a snapshot can wait for a polling slot or stop halfway through its body.
+// Retire it at the same address change as a held question, before canvas teardown.
+export function board_poll(path: string, init: RequestInit): Promise<Response> {
+  return reads.read(path, init, poll_fetch)
+}
+
 // A held read, asked as `fetch` asks it, and answered as `fetch` would answer it.
 export function held_fetch(path: string, init: RequestInit = {}): Promise<Response> {
   const socket = held_page()
-  return socket === null ? reads.read(path, init, poll_fetch) : socket.fetch(path, init)
+  return socket === null ? board_poll(path, init) : socket.fetch(path, init)
 }
 
 // The page's held connection, on a page whose requests go by the browser's own six connections.
