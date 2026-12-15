@@ -271,3 +271,14 @@ test('a wait that has grown to minutes is not sat out by someone who is back', (
   pass(2 * unanswered_first_ms)
   expect(state.restarts).toBe(restarts + 2)
 })
+
+test('visibility and online events share one wake probe and its original deadline', () => {
+  const { state, back, pass, stop } = rig()
+  back()
+  pass(alive_ms - 1)
+  back()
+  expect(state.pings).toBe(1)
+  pass(1)
+  expect(state.restarts).toBe(1)
+  stop()
+})

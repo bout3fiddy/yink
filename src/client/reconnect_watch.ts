@@ -86,9 +86,7 @@ class Watch {
   private wait_ms = stuck_first_ms
   private answer_ms = unanswered_first_ms
 
-  // Whether the board has said anything on the connection in hand.
-  private answered: boolean
-  private lost: boolean
+  private phase: 'offline' | 'awaiting' | 'answered' | 'probing' | 'refused'
 
   // One wait at a time: for a connection, for its first answer, or for a sign of life.
   private call_off: (() => void) | null = null
@@ -98,23 +96,21 @@ class Watch {
     private readonly visible: () => boolean,
     private readonly after: After,
   ) {
-    this.answered = socket.connectionStatus === 'online'
-    this.lost = socket.connectionStatus === 'offline'
-
-    if (this.lost) this.arm(this.stuck, this.wait_ms)
+    const status = socket.connectionStatus
+    this.phase = status === 'online' ? 'answered' : status === 'error' ? 'refused' : 'offline'
+    if (this.phase === 'offline') this.arm(this.stuck, this.wait_ms)
   }
 
   changed(status: Status): void {
     if (status === 'offline') {
-      if (!this.lost) this.arm(this.stuck, this.wait_ms)
+      if (this.phase !== 'offline') this.arm(this.stuck, this.wait_ms)
 
-      this.lost = true
+      this.phase = 'offline'
       return
     }
 
     this.wait_ms = stuck_first_ms
-    this.answered = false
-    this.lost = false
+    this.phase = status === 'online' ? 'awaiting' : 'refused'
     this.disarm()
 
     if (status === 'online') this.arm(this.unanswered, this.answer_ms)
@@ -123,7 +119,7 @@ class Watch {
   heard(): void {
     if (this.socket.connectionStatus !== 'online') return
 
-    this.answered = true
+    this.phase = 'answered'
     this.answer_ms = unanswered_first_ms
     this.disarm()
   }
@@ -138,7 +134,9 @@ class Watch {
 
     if (status !== 'online') return
 
-    if (!this.answered) return this.arm(this.unanswered, alive_ms)
+    if (this.phase === 'awaiting') return this.arm(this.unanswered, alive_ms)
+    if (this.phase === 'probing') return
+    this.phase = 'probing'
 
     this.arm(this.silent, alive_ms)
     this.socket.sendMessage({ type: 'ping' })
@@ -179,7 +177,7 @@ class Watch {
     const { answer_ms } = this
     assert(answer_ms >= unanswered_first_ms && answer_ms <= unanswered_max_ms, 'a bounded wait')
 
-    if (this.socket.connectionStatus !== 'online' || this.answered) return
+    if (this.socket.connectionStatus !== 'online' || this.phase !== 'awaiting') return
 
     if (!this.visible()) return this.arm(this.unanswered, answer_ms)
 
