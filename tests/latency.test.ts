@@ -283,7 +283,7 @@ test('interrupted runs and different application bundles cannot share a percenti
 })
 
 test('never pool two transports, count CPU once per batch, and keep wire units', () => {
-  const values = ['werift', 'rust'].flatMap((adapter) => [
+  const values = ['werift', 'rust', 'rust-host', 'rust-parts'].flatMap((adapter) => [
     { adapter, ink_ms: 5, ack_ms: 8, goodput_mbps: 80, transfer_ms: 20 },
     { adapter, ink_ms: 11, ack_ms: 7, goodput_mbps: 81, transfer_ms: 21 },
     { adapter, cpu_ms: 14 },
@@ -291,7 +291,7 @@ test('never pool two transports, count CPU once per batch, and keep wire units',
   const output = values.map((value) => 'paired ' + JSON.stringify(value)).join('\n')
   const samples = latency_rows(output, 'webkit', 1)
   const groups = latency_groups([{ profile: false, failures: [], samples }])
-  for (const adapter of ['werift', 'rust']) {
+  for (const adapter of ['werift', 'rust', 'rust-host', 'rust-parts']) {
     const key = 'webkit,paired ' + adapter
     expect(groups.get(key + ',cpu_ms')).toEqual([14])
     expect(groups.get(key + ',ink_ms')).toEqual([5, 11])
@@ -339,7 +339,7 @@ test('ink starts at dispatch on the page clock and waits for a new nonempty path
   }
 })
 
-test('each loaded stroke starts a fresh transfer at input even after a scheduling gap', async () => {
+test('each stroke starts a fresh transfer at input even after a scheduling gap', async () => {
   let now = 0
   let down = () => {}
   let fetches = 0

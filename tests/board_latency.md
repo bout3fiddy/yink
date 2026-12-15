@@ -827,7 +827,7 @@ bun run latency rtc --repeat-each=4
 bun run latency report
 BOARD_RTC=rust bun run latency away
 bun test tests/fixtures/rtc_trial.test.ts tests/latency.test.ts
-(cd tests/fixtures/rtc_trial && cargo fmt --check && \
+(cd native/rtc && cargo fmt --check && \
   cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 ```
 
@@ -886,7 +886,7 @@ probes (RACK-TLP) plus fair scheduling across channels, the longest of the
 There was no consistent local ink improvement.
 
 To isolate a transport regression, run `cargo test --locked link::` in
-`tests/fixtures/rtc_trial`. The two peers exchange datagrams in memory on a
+`native/rtc`. The two peers exchange datagrams in memory on a
 virtual clock. One check drops a final packet after a full part, tests both
 lanes and checks for duplicates through the subsequent timeout. The other
 queues 24 full picture parts before an edit and checks progress and order.

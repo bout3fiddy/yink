@@ -1,6 +1,6 @@
 //! Offline adapter. Each line is a shortest history followed by the edge under test.
 #![forbid(unsafe_code)]
-#[path = "../tests/fixtures/rtc_trial/src/state.rs"]
+#[path = "../native/rtc/src/state.rs"]
 mod state;
 
 use state::{Event::*, Lane::*, State};

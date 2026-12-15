@@ -19,6 +19,31 @@ export const repo_root = path.resolve(path.dirname(module_file), built ? '..' : 
 export const static_directory = path.join(repo_root, 'dist')
 export const cli_entry = built ? module_file : path.join(repo_root, 'src', 'cli', 'main.ts')
 
+// A helper is part of this installation. Never search the caller's directory or PATH.
+// A source checkout and an unsupported machine both work without a native build.
+type Helper = 'rtc' | 'png'
+export const native_target = process.platform + '-' + process.arch
+
+export function native_program(name: Helper, root = repo_root): string | undefined {
+  assert(name === 'rtc' || name === 'png', 'a known helper')
+  assert(path.isAbsolute(root), 'an installation has an absolute address')
+  try {
+    let file = fs.realpathSync(root)
+    const uid = process.getuid?.()
+    for (const piece of ['lib', 'native', native_target, 'yink-' + name]) {
+      file = path.join(file, piece)
+      const info = fs.lstatSync(file)
+      if (info.uid !== uid && info.uid !== 0) return
+      if (info.isSymbolicLink() || (info.mode & 0o022) !== 0) return
+      if (piece.startsWith('yink-') && !info.isFile()) return
+    }
+    fs.accessSync(file, fs.constants.X_OK)
+    return file
+  } catch {
+    return undefined
+  }
+}
+
 export function data_directory(): string {
   return path.resolve(process.env.BOARD_DATA_DIR ?? path.join(repo_root, 'data'))
 }

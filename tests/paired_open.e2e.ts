@@ -203,7 +203,8 @@ for (const [name, line] of profiles) {
           const sample = await profiled(page, 'away-' + pass, () =>
             board_open(page, board_named(host, 'real')),
           )
-          const adapter = process.env.BOARD_RTC === 'rust' ? 'rust' : undefined
+          const peer = process.env.BOARD_RTC
+          const adapter = peer?.startsWith('rust') ? peer : undefined
           console.log('real', name, pass, JSON.stringify({ ...sample, adapter }))
           await board_open(page, board_named(host, 'small'))
         }
@@ -278,8 +279,12 @@ if (benchmark) {
 if (process.env.BOARD_RTC_LOAD === '1') {
   test('a phone draws while downloading a full picture', async ({ browser }, info) => {
     const which = process.env.BOARD_RTC ?? 'werift'
-    const sides = which === 'both' ? ['werift', 'rust'] : [which]
-    if (info.repeatEachIndex % 2) sides.reverse()
+    const sides = which === 'all' ? ['werift', 'rust-parts', 'rust'] :
+      which === 'both' ? ['werift', 'rust'] : [which]
+    // Rotate the first peer. Six repeats give every order of three peers.
+    const first = info.repeatEachIndex % sides.length
+    sides.push(...sides.splice(0, first))
+    if (Math.floor(info.repeatEachIndex / sides.length) % 2) sides.reverse()
     for (const adapter of sides) await loaded_batch(browser, adapter)
   })
 }

@@ -101,11 +101,12 @@ async function image_file() {
 const picture = process.env.BOARD_RTC_LOAD === '1' ? await image_file() : undefined
 const devices = Devices.open(disk)
 agents_serve(devices)
-const trial = process.env.BOARD_RTC === 'rust'
-const whole = process.env.BOARD_RTC_FRAMES === '1'
-const native = () => rust_rtc(rust_binary, 'loopback', whole)
+const adapter = process.env.BOARD_RTC ?? 'werift'
+const trial = adapter.startsWith('rust')
+const mode = adapter === 'rust-host' ? 'network' : 'loopback'
+const native = () => rust_rtc(rust_binary, mode, adapter !== 'rust-parts')
 direct_peers({ stun: [], ...(trial && { rtc: native }) })
-if (trial) console.error('RTC experiment uses Rust on loopback')
+if (trial) console.error('RTC peer ' + adapter + ' on ' + mode)
 const common = {
   registry,
   machine_key: machine_key(disk),

@@ -31,7 +31,8 @@ const help = [
   'bun run latency report [test-results/latency.json ...] for p50, p95 and worst times.',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
   'Use --profile to locate slow renders. It records both screens for follow and linked.',
-  'Use rtc for both transports on a Mac with Cargo. BOARD_RTC=rust or werift selects one.',
+  'Use rtc for both transports. BOARD_RTC=all includes Rust with TS framing.',
+  'Select werift, rust, rust-parts or rust-host for one. rust-host uses local interfaces.',
   'Use media to add 900 ms to each picture and video request in setup.',
   'Use slow for the first two linked boards at 7x CPU slowdown in Chromium.',
   'Times are in milliseconds. JSON and any profiles are under test-results/.',
@@ -51,11 +52,12 @@ function run() {
   if (!pattern) throw new Error(help)
   const profile = args.includes('--profile')
   const adapter = process.env.BOARD_RTC ?? (name === 'rtc' ? 'both' : 'werift')
-  if (!['both', 'rust', 'werift'].includes(adapter)) throw new Error('Unknown RTC transport')
-  if (adapter === 'both' && name !== 'rtc') throw new Error('Use both only with rtc')
+  const modes = ['both', 'all', 'rust', 'rust-parts', 'rust-host', 'werift']
+  if (!modes.includes(adapter)) throw new Error('Unknown RTC transport')
+  if (['both', 'all'].includes(adapter) && name !== 'rtc') throw new Error('Select one peer')
   if (adapter !== 'werift') {
     const rust = spawnSync('cargo', ['build', '--locked', '--release'], {
-      cwd: 'tests/fixtures/rtc_trial', stdio: 'inherit',
+      cwd: 'native/rtc', stdio: 'inherit',
     })
     if (rust.error) throw rust.error
     if (rust.status !== 0) process.exit(rust.status ?? 1)
@@ -173,7 +175,7 @@ function bundle_stamp() {
 // A peer rebuild leaves dist unchanged. Stamp the executable outside the measurement.
 function rust_stamp() {
   const adapter = process.env.BOARD_RTC
-  if (adapter === 'rust' || adapter === 'both') {
+  if (adapter && adapter !== 'werift') {
     return createHash('sha256').update(readFileSync(rust_binary)).digest('hex')
   }
 }
@@ -194,7 +196,7 @@ export function latency_groups(reports: Report[]) {
   const groups = new Map<string, number[]>()
   const peers = new Set<string | undefined>()
   for (const { profile, failures, samples, status, bundle, rust } of reports) {
-    if (samples.some((row) => row.values.adapter === 'rust')) peers.add(rust)
+    if (samples.some((row) => String(row.values.adapter).startsWith('rust'))) peers.add(rust)
     if (peers.size > 1) throw new Error('Different Rust peers')
     if (bundle !== reports[0]?.bundle) throw new Error('Different application bundles')
     const incomplete = status !== undefined && status !== 'passed'

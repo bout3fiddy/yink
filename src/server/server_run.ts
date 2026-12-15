@@ -8,7 +8,7 @@ import path from 'node:path'
 import { binding_directory, binding_install, bindings_prune } from '../cli/whiteboard_file'
 import { feature_is_on } from '../cli/features_kept'
 import { context_home, folder_remove } from '../cli/board_context'
-import { repo_root } from '../cli/board_process'
+import { native_program, repo_root } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert, AssertionError } from '../shared/assert'
 import { time_real } from '../shared/time'
@@ -29,6 +29,7 @@ import { secure_discovery, tailnet_discovery } from './tailnet'
 import { names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
 import { handshake_keep, type HandshakeKeep } from './handshake_keep'
+import { rtc_compatible, rust_rtc } from './rtc'
 import { tally_keep } from './direct_tally'
 import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
@@ -241,7 +242,14 @@ function handshake_open(
     .recover()
     .then(() => (asked ? ways.look() : undefined))
     .catch((error: Error) => log(`way in: ${error.message.slice(0, 160)}`))
-  direct_peers({ tallied: tally_keep(options.data_directory, log), ...(asked ? { ways } : {}) })
+  const binary = native_program('rtc')
+  const native = binary && rtc_compatible(binary)
+  direct_peers({
+    tallied: tally_keep(options.data_directory, log),
+    ...(asked ? { ways } : {}),
+    ...(native && { rtc: () => rust_rtc(binary, 'network', true) }),
+  })
+  log(native ? 'direct: native peer' : 'direct: built-in peer')
   const generation = shared.registry.generation
   return handshake_keep({
     directory: options.data_directory,

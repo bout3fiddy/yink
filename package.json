@@ -11,6 +11,8 @@
     "start": "bun src/cli/main.ts serve",
     "build": "vite build",
     "build:cli": "bun build src/cli/release.ts --target=node --format=esm --minify-syntax --minify-whitespace --outfile lib/yink.mjs && bun build src/server/picture_copy_thread.ts --target=node --format=esm --minify-syntax --minify-whitespace --outfile lib/picture_copy_thread.mjs && ln -sf yink.mjs lib/tldraw-sync.mjs",
+    "build:native": "sh native/build.sh",
+    "native:check": "sh native/verify.sh",
     "build:site": "vite build && rm -rf dist-site && cp -R site dist-site && cp -R dist/demo.html dist/assets dist-site/ && find dist-site/assets -name '*.br' -delete -o -name '*.gz' -delete && bun src/server/site_license.ts dist-site && bun src/docs/build.ts dist-site",
     "test": "bun test",
     "quick": "bun src/dev/gate_unit.ts quick",

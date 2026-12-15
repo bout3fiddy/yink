@@ -3,7 +3,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn accepts(bytes: &[u8]) -> bool {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_yink-rtc-trial"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yink-rtc"))
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

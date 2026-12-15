@@ -71,7 +71,7 @@ export function arm_ink() {
 // and its Rust helper. Do not mix in the runner, Playwright, or either browser.
 export function cpu_ms(host: number, adapter: string) {
   const ids = [host]
-  if (adapter === 'rust') {
+  if (adapter.startsWith('rust')) {
     const child = Number(execFileSync('pgrep', ['-P', String(host)], { encoding: 'utf8' }).trim())
     expect(Number.isInteger(child) && child > 0).toBe(true)
     ids.push(child)

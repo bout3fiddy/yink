@@ -1,6 +1,5 @@
-# Builds what an install runs: the page (dist/), one file holding the command line and the board
-# for Node or Bun (lib/), and the ear (tools/). A computer then needs only a runtime: nothing is
-# installed or built on it.
+# Pack the page (dist/), the CLI, picture worker and native helpers (lib/), and ear (tools/).
+# Source checkouts can use the same release binaries. No Rust toolchain on an installed board.
 #
 # Every push to main publishes its app as a pack (src/relay/app_publish.ts) in the release "app",
 # which no install takes: a handshake server (src/relay/handshake_app.ts) serves a Mac's pages from the pack of the
@@ -29,7 +28,37 @@ permissions:
   actions: read
 
 jobs:
+  # No native work on app-only publishes. Dispatch on a branch exercises the package
+  # without publishing. Compile from locked sources, without a shared compiler cache.
+  native:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            target: darwin-arm64
+          - os: ubuntu-22.04
+            target: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: sh native/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-${{ matrix.target }}
+          path: lib/native/${{ matrix.target }}/yink-*
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: native
+    if: >-
+      !cancelled() && (needs.native.result == 'success' ||
+        (needs.native.result == 'skipped' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -47,6 +76,21 @@ jobs:
       - run: bun run build:cli
       # The oldest Node an install takes serves a board live, and Bun opens what it saved.
       - run: bun test src/runtime/node.test.ts
+      - name: Include this run's binaries
+        if: needs.native.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for target in darwin-arm64 linux-x64; do
+            dir="lib/native/$target"
+            gh run download "$GITHUB_RUN_ID" -n "native-$target" -D "$dir"
+            chmod 755 "$dir/yink-rtc" "$dir/yink-png"
+          done
+      - name: Check packaged helpers
+        if: needs.native.result == 'success'
+        run: |
+          test "$(lib/native/linux-x64/yink-rtc --check)" = yink-rtc-1
+          sh native/png/probe.sh "$PWD/lib/native/linux-x64/yink-png"
       - name: Pack the app
         id: app
         run: bun src/relay/app_publish.ts dist out >>"$GITHUB_OUTPUT"

@@ -1,8 +1,8 @@
 //! Replay an admitted history against the actual joiner. Rtc owns channel lifetime.
 #![forbid(unsafe_code)]
-#[path = "../tests/fixtures/rtc_trial/src/join.rs"]
+#[path = "../native/rtc/src/join.rs"]
 mod join;
-#[path = "../tests/fixtures/rtc_trial/src/state.rs"]
+#[path = "../native/rtc/src/state.rs"]
 pub mod state;
 
 use join::{Joining, Taken};

@@ -17,6 +17,7 @@ import {
 import { page_id_pattern } from '../shared/take'
 import type { Board } from './board'
 import { png_size } from '../shared/png'
+import { native_program } from '../cli/board_process'
 import { PictureCopies } from './picture_copies'
 import type { BoardRegistry } from './board_registry'
 import { body_read, json_error, lookup_error } from './http_body'
@@ -93,7 +94,7 @@ export async function picture_put_route(
 
 // One maker of copies for every board: a copy is named by its picture's bytes, and a page is
 // given one only from a board that keeps that picture.
-const copies = new PictureCopies()
+const copies = new PictureCopies(native_program('png'))
 
 export function picture_get_route(board: Board, url: URL): Response | Promise<Response> {
   const hash = url.searchParams.get('hash') ?? ''
