@@ -42,35 +42,6 @@ function film_made(root: string): string {
   return out
 }
 
-async function choose_video(input: Locator, film: string, disk = false) {
-  const page = input.page()
-  page.on('console', (m) => {
-    if (m.text().startsWith('Film timing')) console.log(m.text())
-  })
-  await input.evaluate((field) => {
-    const now = () => Math.round(performance.now())
-    const mark = (what: string) => console.debug('Film timing', what, now())
-    field.addEventListener('input', () => mark('input'), { once: true })
-    field.addEventListener('change', () => mark('change'), { once: true })
-    const load = HTMLVideoElement.prototype.load
-    HTMLVideoElement.prototype.load = function () {
-      if (this.src) {
-        for (const name of ['loadedmetadata', 'seeked', 'error']) {
-          this.addEventListener(name, () => mark(name), { once: true })
-        }
-      }
-      mark('load')
-      load.call(this)
-      mark('returned')
-    }
-    mark('choose')
-  })
-  if (disk) await input.setInputFiles(film)
-  else await input.setInputFiles({
-    name: path.basename(film), mimeType: 'video/webm', buffer: fs.readFileSync(film),
-  })
-}
-
 // Holds each video sent until let go, so the tile is seen on its way; or refuses it.
 async function videos_held(page: Page) {
   let release = () => {}
@@ -100,7 +71,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
 
     // The Mac cannot be reached: the tile says so, Send waits, and it can be sent again.
     held.refuse(true)
-    await choose_video(input, film, true)
+    await input.setInputFiles(film)
     await expect(tile).toHaveAttribute('data-state', 'failed')
     const unsent = 'The video did not reach the computer. Send it again.'
     await expect(tile.getByRole('alert')).toHaveText(unsent)
@@ -123,6 +94,12 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     const framed = await tile.locator('.chat__film img').count()
     const label = await tile.locator('.chat__take-label').textContent()
     expect(label).toMatch(/^Video(, 0:02)?$/)
+    if (label === 'Video, 0:02') {
+      expect(framed).toBe(1)
+      const frame = tile.locator('.chat__film img')
+      await expect(frame).toHaveJSProperty('naturalWidth', 96)
+      await expect(frame).toHaveJSProperty('naturalHeight', 72)
+    }
     await expect(send_ready(ipad)).toHaveCount(1)
     await tile.screenshot({ path: test.info().outputPath('composer-tile.png') })
     await shot_checked(ipad, 'composer.png')
@@ -213,7 +190,7 @@ test('a video on its way goes on while Home is open, and is held on return', asy
       await board.click()
       await chat_open(ipad)
     }
-    await choose_video(ipad.locator('input.attachment__file'), film)
+    await ipad.locator('input.attachment__file').setInputFiles(film)
     await expect(tile).toHaveAttribute('data-state', 'arriving')
 
     // Back while it is still on its way: it is shown going, and Send waits for it.
@@ -255,7 +232,7 @@ test('a video opened while sending stays open when the board confirms the messag
     const film = film_made(root)
     const words = 'Watch while the board catches up'
     await chat_open(ipad)
-    await choose_video(ipad.locator('input.attachment__file'), film)
+    await ipad.locator('input.attachment__file').setInputFiles(film)
     await expect(ipad.getByRole('group', { name: 'Video' })).toHaveAttribute('data-state', 'kept')
     await field(ipad).fill(words)
     let release!: () => void

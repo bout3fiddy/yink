@@ -147,8 +147,8 @@ export async function video_look(file: File): Promise<Look> {
     await video_event(video, 'seeked', () => {
       video.currentTime = Math.min(frame_at_seconds, video.duration / 2)
     })
-    const poster = await poster_draw(video)
-    return { frame: frame_draw(video), poster, ...(seconds !== undefined && { seconds }) }
+    const pictures = await pictures_draw(video)
+    return { ...pictures, ...(seconds !== undefined && { seconds }) }
   } catch {
     // A video this browser cannot play is still sent: it is only not seen here.
     return { frame: null, poster: null, ...(seconds !== undefined && { seconds }) }
@@ -175,6 +175,69 @@ function video_event(video: HTMLVideoElement, name: string, start: () => void): 
     video.addEventListener('error', failed)
     start()
   })
+}
+
+// On WebKit the first drawImage from a video can block the page for a second,
+// even on a small frame. Give a worker the decoded frame, never the film.
+// The two pictures keep the same dimensions and encodings in both paths.
+const pictures_source = `onmessage = async ({ data }) => {
+  const { frame, width, height, poster, thumb, quality } = data
+  const draw = async (edge, type) => {
+    const scale = Math.min(1, edge / Math.max(width, height))
+    const w = Math.max(1, Math.round(width * scale))
+    const h = Math.max(1, Math.round(height * scale))
+    const canvas = new OffscreenCanvas(w, h)
+    canvas.getContext('2d').drawImage(frame, 0, 0, w, h)
+    const blob = await canvas.convertToBlob({ type, quality })
+    return { blob, width: w, height: h }
+  }
+  try {
+    const large = await draw(poster, 'image/jpeg')
+    const small = await draw(thumb, 'image/png')
+    const url = new FileReaderSync().readAsDataURL(small.blob)
+    postMessage({ poster: large, frame: url })
+  } catch {
+    postMessage(null)
+  } finally {
+    frame.close()
+  }
+}`
+
+async function pictures_draw(video: HTMLVideoElement): Promise<Look> {
+  if (typeof VideoFrame === 'function' && typeof OffscreenCanvas === 'function') {
+    const pictures = await worker_pictures(video).catch(() => null)
+    if (pictures && preview_valid(pictures.frame)) return pictures
+  }
+  const poster = await poster_draw(video)
+  return { frame: frame_draw(video), poster }
+}
+
+async function worker_pictures(video: HTMLVideoElement): Promise<Look | null> {
+  const source = new Blob([pictures_source], { type: 'text/javascript' })
+  const url = URL.createObjectURL(source)
+  let worker: Worker | undefined
+  let timer = 0
+  try {
+    const painter = new Worker(url)
+    worker = painter
+    const frame = new VideoFrame(video)
+    const size = { width: video.videoWidth, height: video.videoHeight }
+    const options = { poster: poster_edge_max, thumb: thumb_edge_max, quality: poster_quality }
+    return await new Promise<Look | null>((resolve) => {
+      painter.onmessage = ({ data }) => resolve(data)
+      painter.onerror = painter.onmessageerror = () => resolve(null)
+      timer = window.setTimeout(() => resolve(null), look_ms_max)
+      try {
+        painter.postMessage({ frame, ...size, ...options }, [frame])
+      } finally {
+        frame.close()
+      }
+    })
+  } finally {
+    window.clearTimeout(timer)
+    worker?.terminate()
+    URL.revokeObjectURL(url)
+  }
 }
 
 // A frame drawn small enough to be kept beside the chat, as a picture's is.
