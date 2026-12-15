@@ -26,6 +26,8 @@
 # it is sent, only what came after the last pause is new.
 import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, threading, time
 import tomllib, urllib.request, uuid, wave
+from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -300,6 +302,57 @@ def fetch():
     print("done", flush=True)
 
 
+class Audience:
+    # Each socket runs on a separate thread. Only the last one leaving
+    # starts the quiet period in which the ear can be retired.
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.listeners = 0
+        self.quiet_since = time.monotonic()
+
+    def join(self):
+        with self.lock:
+            self.listeners += 1
+
+    def leave(self):
+        with self.lock:
+            self.listeners -= 1
+            if self.listeners == 0:
+                self.quiet_since = time.monotonic()
+
+    def phase(self):
+        with self.lock:
+            if self.listeners:
+                return "serving"
+            return "expired" if time.monotonic() - self.quiet_since > IDLE_S else "waiting"
+
+
+@dataclass(slots=True)
+class Partial:
+    at: float
+    start: int = 0
+    words: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class Completed:
+    at: float
+
+
+def voice_progress(records, draft, whole, now):
+    # A completed draft no longer retains words or audio. A late partial
+    # cannot reopen it. A first, complete recording needs no running draft.
+    for old in [d for d, kept in records.items() if now - kept.at > 900]:
+        del records[old]
+    prior = records.get(draft)
+    if isinstance(prior, Completed) or (prior is None and whole):
+        return prior
+    if prior is None:
+        prior = records[draft] = Partial(now)
+    prior.at = now
+    return prior
+
+
 def ear():
     os.makedirs(HOME, mode=0o700, exist_ok=True)
     lock = open(os.path.join(HOME, "ear.lock"), "w")
@@ -341,7 +394,7 @@ def ear():
 
     jobs = queue.PriorityQueue()  # a voice message still being recorded waits behind the rest
     order = iter(range(1 << 62))
-    state = {"listeners": 0, "quiet_since": time.time()}
+    audience = Audience()
 
     def finish_text(raw, vocab, whole):
         if not raw:
@@ -372,8 +425,7 @@ def ear():
         raw = heard(path, QUICK if partial else GOOD, prompt)
         return finish_text(raw, vocab, not partial)
 
-    drafts = {}  # draft: where its next stretch starts, the words before it, when last heard
-    sent = {}  # draft: when its message was heard whole; later sound of it is not heard
+    recordings: dict[str, Partial | Completed] = {}
     frame = SAMPLE_RATE // 50  # 20 ms
     # A 0.7 s pause after at least 15 s of speech: short clips are heard whole so Whisper keeps
     # full sentence context (and the cleanup tagger sees whole clauses), while long clips still
@@ -406,37 +458,31 @@ def ear():
         return f"{prompt} {tail}".strip() if prompt else tail
 
     def hear_voice(path, draft, whole, prompt=""):
-        now = time.time()
-        for old in [d for d, kept in drafts.items() if now - kept["at"] > 900]:
-            del drafts[old]
-        for old in [d for d, at in sent.items() if now - at > 900]:
-            del sent[old]
-        if draft in sent:
-            return "" if not whole else heard(path, GOOD, prompt)
-        if whole and draft not in drafts:
-            return heard(path, GOOD, prompt)  # never heard while recorded: all of it, at once
-        kept = drafts.setdefault(draft, {"start": 0, "words": [], "at": 0})
-        kept["at"] = now
+        now = time.monotonic()
+        kept = voice_progress(recordings, draft, whole, now)
+        if isinstance(kept, Completed):
+            return heard(path, GOOD, prompt) if whole else ""
+        if kept is None:
+            return heard(path, GOOD, prompt)
         sound = load_audio(path)
-        if not whole and len(sound) - kept["start"] < min_stretch:
+        if not whole and len(sound) - kept.start < min_stretch:
             return ""
         quiet = quiet_frames(sound)
-        for cut in pauses(quiet, kept["start"]):
-            if cut - kept["start"] >= min_stretch:
-                hint = chunk_prompt(prompt, kept["words"])
-                kept["words"].append(heard(sound[kept["start"] : cut], GOOD, hint))
-                kept["start"] = cut
+        for cut in pauses(quiet, kept.start):
+            if cut - kept.start >= min_stretch:
+                hint = chunk_prompt(prompt, kept.words)
+                kept.words.append(heard(sound[kept.start : cut], GOOD, hint))
+                kept.start = cut
         if whole:
             # The last words, unless what follows the last pause is quiet: heard already.
-            if not quiet[kept["start"] // frame :].all():
-                hint = chunk_prompt(prompt, kept["words"])
-                kept["words"].append(heard(sound[kept["start"] :], GOOD, hint))
-            del drafts[draft]
-            sent[draft] = now
-        return " ".join(words for words in kept["words"] if words)
+            if not quiet[kept.start // frame :].all():
+                hint = chunk_prompt(prompt, kept.words)
+                kept.words.append(heard(sound[kept.start :], GOOD, hint))
+            recordings[draft] = Completed(now)
+        return " ".join(words for words in kept.words if words)
 
     def serve(conn):
-        state["listeners"] += 1
+        audience.join()
         try:
             with conn, conn.makefile("r") as lines:
                 for line in lines:
@@ -447,13 +493,12 @@ def ear():
         except OSError:
             pass
         finally:
-            state["listeners"] -= 1
-            state["quiet_since"] = time.time()
+            audience.leave()
 
     def leave_when_idle():
         while True:
             time.sleep(60)
-            if state["listeners"] == 0 and time.time() - state["quiet_since"] > IDLE_S:
+            if audience.phase() == "expired":
                 os.unlink(SOCKET)
                 os._exit(0)
 
@@ -464,15 +509,15 @@ def ear():
 
     threading.Thread(target=leave_when_idle, daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
-    rested = True
+    phase = "resting"
     while True:
         try:  # quiet for REST_S since the last recording: rest, then wait as long as it takes
-            _, _, path, reply = jobs.get(timeout=None if rested else REST_S)
+            _, _, path, reply = jobs.get(timeout=None if phase == "resting" else REST_S)
         except queue.Empty:
             rest()
-            rested = True
+            phase = "resting"
             continue
-        rested = False
+        phase = "active"
         if packages_stamp() != packages:  # each listener's ear asks again, of an ear made anew
             print("ear: its packages changed; going", file=sys.stderr, flush=True)
             os.unlink(SOCKET)
@@ -514,34 +559,40 @@ def reach():
 
 class Listener:
     def __init__(self):
-        self.conn = None
+        self.channel = None
 
     def ask(self, path):
         for _ in range(2):  # an ear that went away is started again, once
-            if self.conn is None:
-                self.conn = reach()
-                self.answers = self.conn and self.conn.makefile("r")
-            if self.conn is None:
-                return ""
+            if self.channel is None:
+                conn = reach()
+                if conn is None:
+                    return ""
+                self.channel = (conn, conn.makefile("r"))
+            conn, answers = self.channel
             try:
-                self.conn.sendall((path + "\n").encode())
-                words = self.answers.readline()
+                conn.sendall((path + "\n").encode())
+                words = answers.readline()
                 if words.endswith("\n"):
                     return words.strip()
             except OSError:
                 pass
-            self.conn = None
+            self.channel = None
+            with suppress(OSError):
+                answers.close()
+            with suppress(OSError):
+                conn.close()
         return ""
 
 
-if sys.argv[1:] == ["--ear"]:
-    ear()
-elif sys.argv[1:] == ["--fetch"]:
-    fetch()
-elif sys.argv[1:]:
-    print(Listener().ask(os.path.abspath(sys.argv[1])), flush=True)
-else:
-    listener = Listener()
-    listener.ask("")  # reach the ear now, so its models load before anything is said
-    for line in sys.stdin:
-        print(listener.ask(line.strip()) if line.strip() else "", flush=True)
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--ear"]:
+        ear()
+    elif sys.argv[1:] == ["--fetch"]:
+        fetch()
+    elif sys.argv[1:]:
+        print(Listener().ask(os.path.abspath(sys.argv[1])), flush=True)
+    else:
+        listener = Listener()
+        listener.ask("")  # reach the ear now, so its models load before anything is said
+        for line in sys.stdin:
+            print(listener.ask(line.strip()) if line.strip() else "", flush=True)

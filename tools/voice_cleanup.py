@@ -979,6 +979,40 @@ def model_ready(folder: Path) -> bool:
     return all((folder / name).is_file() for name in MODEL_FILES)
 
 
+def download_verified(archive: Path) -> None:
+    req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "yink-ear"})
+    hasher = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(
+        archive, "wb"
+    ) as dst:
+        while True:
+            chunk = resp.read(256 * 1024)
+            if not chunk:
+                break
+            hasher.update(chunk)
+            dst.write(chunk)
+    digest = hasher.hexdigest()
+    if digest != MODEL_SHA256:
+        raise ValueError(f"cleanup archive sha256 mismatch: {digest}")
+
+
+def stage_cleanup(archive: Path, tmp_dir: Path) -> Path:
+    stage = tmp_dir / "extracted"
+    stage.mkdir(mode=0o700)
+    with zipfile.ZipFile(archive) as zf:
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            base = Path(member.filename).name
+            if base not in MODEL_FILES:
+                continue
+            with zf.open(member) as src, open(stage / base, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    if not model_ready(stage):
+        raise ValueError("cleanup archive missing expected files")
+    return stage
+
+
 def ensure_cleanup_model(cache_home: str | Path, quiet: bool = False) -> Path | None:
     """Returns the verified cleanup-v3 model directory, downloading it if needed."""
     override = yink_env("CLEANUP_DIR")
@@ -1002,34 +1036,8 @@ def ensure_cleanup_model(cache_home: str | Path, quiet: bool = False) -> Path | 
         try:
             if not quiet:
                 print("ear: fetching cleanup tagger (27 MB)", file=sys.stderr, flush=True)
-            req = urllib.request.Request(MODEL_URL, headers={"User-Agent": "yink-ear"})
-            hasher = hashlib.sha256()
-            with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(
-                archive, "wb"
-            ) as dst:
-                while True:
-                    chunk = resp.read(256 * 1024)
-                    if not chunk:
-                        break
-                    hasher.update(chunk)
-                    dst.write(chunk)
-            digest = hasher.hexdigest()
-            if digest != MODEL_SHA256:
-                raise ValueError(f"cleanup archive sha256 mismatch: {digest}")
-
-            stage = tmp_dir / "extracted"
-            stage.mkdir(mode=0o700)
-            with zipfile.ZipFile(archive) as zf:
-                for member in zf.infolist():
-                    if member.is_dir():
-                        continue
-                    base = Path(member.filename).name
-                    if base not in MODEL_FILES:
-                        continue
-                    with zf.open(member) as src, open(stage / base, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-            if not model_ready(stage):
-                raise ValueError("cleanup archive missing expected files")
+            download_verified(archive)
+            stage = stage_cleanup(archive, tmp_dir)
             if target.exists():
                 shutil.rmtree(target)
             os.replace(stage, target)
@@ -1338,12 +1346,20 @@ def build_vocabulary(
     return Vocabulary(tuple(ordered), tuple(compiled), tuple(prompt_ordered))
 
 
+@dataclasses.dataclass(slots=True)
+class CachedVocabulary:
+    expires_at: float
+    vocab: Vocabulary
+
+
 class BoardVocabCache:
     """Caches board brief.md vocabulary by session with a short TTL."""
 
+    capacity = 32
+
     def __init__(self, ttl_s: float = 15.0) -> None:
         self.ttl_s = ttl_s
-        self._cache: dict[str, tuple[float, Vocabulary]] = {}
+        self._cache: dict[str, CachedVocabulary] = {}
 
     def get(
         self,
@@ -1355,17 +1371,17 @@ class BoardVocabCache:
         key = session_id or ""
         now = time.monotonic()
         cached = self._cache.get(key)
-        if cached is not None and (now - cached[0]) < self.ttl_s:
-            return cached[1]
+        if cached is not None and now < cached.expires_at:
+            return cached.vocab
         vocab = build_vocabulary(
             user_terms=user_terms,
             sounds_like=sounds_like,
             boards_dir=boards_dir,
             session_id=session_id,
         )
-        if len(self._cache) >= 32:
+        if len(self._cache) >= self.capacity:
             self._cache.clear()
-        self._cache[key] = (now, vocab)
+        self._cache[key] = CachedVocabulary(now + self.ttl_s, vocab)
         return vocab
 
 
