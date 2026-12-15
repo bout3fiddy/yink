@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
-import { stage_lent_idle_ms, stage_lent_url } from '../src/shared/board_render'
+import { stage_lent_idle_ms, stage_lent_mark, stage_lent_url } from '../src/shared/board_render'
 import { path_sync } from '../src/shared/constants'
 import { command, protocol, start_disposable } from './whiteboard_board'
 
@@ -293,15 +293,64 @@ test('a stage in a hidden tab, its timers held, still renders in time', async ({
   })
 })
 
-// The two minutes a stage on loan waits are six seconds here: every long wait of the page is a
-// twentieth of itself.
-const lent_idle_ms = stage_lent_idle_ms / 20
+const loan = { ...stage_lent_mark, idle_ms: stage_lent_idle_ms }
 
-function long_waits_short() {
-  const timeout = window.setTimeout.bind(window)
-  const short = (run: TimerHandler, wait_ms?: number, ...rest: unknown[]) =>
-    timeout(run, (wait_ms ?? 0) >= 60_000 ? (wait_ms ?? 0) / 20 : wait_ms, ...rest)
-  window.setTimeout = short as typeof window.setTimeout
+// The stage installs its own timers before removing the agent mark. Capture the wait
+// started in that turn and its synchronous replacements. The preview cache has the
+// same two-minute delay, and must keep its own clock, as must sync and the guards.
+function lent_clock({ name, value, idle_ms }: typeof loan) {
+  const marked = () => new URLSearchParams(location.search).get(name) === value
+  const replace = history.replaceState
+  history.replaceState = function (...args) {
+    const lent = marked()
+    replace.apply(this, args)
+    if (lent && !marked()) install()
+  }
+
+  function install() {
+    const timeout = window.setTimeout.bind(window)
+    const clear = window.clearTimeout.bind(window)
+    let timer: { id: number; left_ms: number; run: () => void } | null = null
+    let watching = false
+    const watch = () => {
+      watching = true
+      queueMicrotask(() => { watching = false })
+    }
+    const set = (run: TimerHandler, wait_ms?: number, ...rest: unknown[]) => {
+      const id = timeout(run, wait_ms, ...rest)
+      if (watching && wait_ms === idle_ms && typeof run === 'function') {
+        watching = false
+        timer = { id, left_ms: wait_ms, run: () => run(...rest) }
+      }
+      return id
+    }
+    const cancel = (id?: number) => {
+      clear(id)
+      if (timer && timer.id === id) {
+        timer = null
+        watch()
+      }
+    }
+    window.setTimeout = set as typeof window.setTimeout
+    window.clearTimeout = cancel as typeof window.clearTimeout
+    watch()
+    Object.assign(window, {
+      advanceLent(ms: number) {
+        if (!timer) return null
+        timer.left_ms -= ms
+        if (timer.left_ms > 0) return timer.left_ms
+        clear(timer.id)
+        // Run the stage's own callback in a browser task. Only the stage closes the tab.
+        timeout(timer.run, 0)
+        timer = null
+        return 0
+      },
+    })
+  }
+}
+
+function advance_lent(ms: number) {
+  return (window as unknown as { advanceLent(ms: number): number | null }).advanceLent(ms)
 }
 
 test('a stage an agent opened closes itself after its last picture', async ({ page, context }) => {
@@ -329,7 +378,7 @@ test('a stage an agent opened closes itself after its last picture', async ({ pa
     // A browser lets a page close a tab that has shown nothing else, as one opened on the
     // address has not. A test's own page has shown a blank one first, so this stage is opened
     // from it.
-    await context.addInitScript(long_waits_short)
+    await context.addInitScript(lent_clock, loan)
     const arriving = context.waitForEvent('page')
     await page.evaluate((url) => void window.open(url), address)
     const stage = await arriving
@@ -339,24 +388,28 @@ test('a stage an agent opened closes itself after its last picture', async ({ pa
     // The mark is gone from the address: reloaded by the person, the page would be theirs.
     expect(new URL(stage.url()).search).toBe('')
 
-    // Each picture asked keeps it a while longer: open still, well past its first wait.
-    const closed = stage.waitForEvent('close', { timeout: lent_idle_ms * 3 })
-    await page.waitForTimeout(lent_idle_ms * 0.7)
+    // Ask again one millisecond before expiry. The stage must stay open past the old
+    // deadline and close at precisely the new one.
+    expect(await stage.evaluate(advance_lent, stage_lent_idle_ms - 1)).toBe(1)
     expect(render('--no-open').code).toBe('render_saved')
-    await page.waitForTimeout(lent_idle_ms * 0.7)
+    expect(await stage.evaluate(advance_lent, stage_lent_idle_ms - 1)).toBe(1)
     expect(stage.isClosed()).toBe(false)
-    await closed
+    await Promise.all([
+      stage.waitForEvent('close', { timeout: 18_000 }),
+      stage.evaluate(advance_lent, 1),
+    ])
     await expect.poll(() => render('--no-open').code).toBe('stage_closed')
   })
 })
 
 test('a stage an agent opened stays once the person has touched it', async ({ page }) => {
   await board_drawn(async ({ parent, stage_url, rectangle, bound }) => {
-    await page.addInitScript(long_waits_short)
+    await page.addInitScript(lent_clock, loan)
     await page.goto(stage_lent_url(stage_url))
     await expect(page.locator('.surface .tl-shape')).toHaveCount(1)
+    expect(await page.evaluate(advance_lent, 0)).toBe(stage_lent_idle_ms)
     await page.mouse.click(300, 300)
-    await page.waitForTimeout(lent_idle_ms * 2)
+    expect(await page.evaluate(advance_lent, stage_lent_idle_ms * 2)).toBeNull()
     expect(page.isClosed()).toBe(false)
     const out = path.join(parent, 'kept.png')
     const picture = bound('render', '--shapes', rectangle, '--no-open', '--out', out)
