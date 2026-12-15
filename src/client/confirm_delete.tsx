@@ -57,14 +57,14 @@ export function ConfirmDelete({ title, said, action, onCancel, onConfirm, above 
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-said`}
       onCancel={cancel}
-      onClick={above === undefined ? undefined : outside}
+      onClick={above == null ? undefined : outside}
       onKeyDown={(event) => event.stopPropagation()}
     >
       {above}
       <h3 id={`${id}-title`}>{title}</h3>
       <p id={`${id}-said`}>{said}</p>
       <div className="sheet-foot">
-        {above === undefined && (
+        {above == null && (
           <Button ref={keep} kind="quiet" onClick={cancel}>
             Cancel
           </Button>
