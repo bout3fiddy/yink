@@ -79,6 +79,18 @@ export function private_write(file: string, text: string): void {
   fs.renameSync(temporary, file)
 }
 
+// Our name and our handshake address move between zones by the same rule.
+function name_state(name: unknown, current: RegExp, former: RegExp) {
+  if (typeof name !== 'string') return { kind: 'invalid' } as const
+  if (current.test(name)) return { kind: 'current', name } as const
+  if (!former.test(name)) return { kind: 'invalid' } as const
+
+  assert(name.endsWith(zone_former), 'only names in our former zone migrate')
+  const migrated = `${name.slice(0, -zone_former.length)}${zone_current}`
+  assert(current.test(migrated), 'a migrated name is in the current zone')
+  return { kind: 'migrated', name: migrated } as const
+}
+
 export function identity_read(directory: string): Identity | { refused: string } | null {
   assert(path.isAbsolute(directory), 'the data directory is an absolute path')
   const file = path.join(directory, https_name_file)
@@ -92,18 +104,12 @@ export function identity_read(directory: string): Identity | { refused: string }
   if (typeof parsed.secret !== 'string' || !secret_pattern.test(parsed.secret)) {
     return { refused: `${https_name_file} holds no secret` }
   }
-  if (typeof parsed.name === 'string' && name_pattern.test(parsed.name)) {
-    return { name: parsed.name, secret: parsed.secret }
-  }
-  if (typeof parsed.name === 'string' && name_former_pattern.test(parsed.name)) {
-    const migrated: Identity = {
-      name: `${parsed.name.slice(0, -zone_former.length)}${zone_current}`,
-      secret: parsed.secret,
-    }
-    identity_write(directory, migrated)
-    return migrated
-  }
-  return { refused: `${https_name_file} names no name of ours` }
+  const found = name_state(parsed.name, name_pattern, name_former_pattern)
+  if (found.kind === 'invalid') return { refused: `${https_name_file} names no name of ours` }
+
+  const identity = { name: found.name, secret: parsed.secret }
+  if (found.kind === 'migrated') identity_write(directory, identity)
+  return identity
 }
 
 export function identity_write(directory: string, identity: Identity): void {
@@ -164,14 +170,9 @@ export async function handshake_ensure(directory: string, names: Names): Promise
   const read = private_read(file, handshake_file, identity_bytes_max)
 
   if (read.kind === 'read') {
-    const trimmed = read.text.trim()
-    if (handshake_pattern.test(trimmed)) return trimmed
-    if (handshake_former_pattern.test(trimmed)) {
-      const migrated = `${trimmed.slice(0, -zone_former.length)}${zone_current}`
-      private_write(file, `${migrated}\n`)
-      assert(handshake_pattern.test(migrated), 'only a handshake server of ours is kept')
-      return migrated
-    }
+    const found = name_state(read.text.trim(), handshake_pattern, handshake_former_pattern)
+    if (found.kind === 'migrated') private_write(file, `${found.name}\n`)
+    if (found.kind !== 'invalid') return found.name
   }
 
   const identity = identity_read(directory)

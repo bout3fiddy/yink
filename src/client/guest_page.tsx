@@ -36,18 +36,21 @@ import './multiplayer.css'
 
 const guest_name_key = 'tldraw-sync.guest-name'
 
+type Knock =
+  | { phase: 'checking' }
+  | { phase: 'missing' }
+  | { phase: 'idle' | 'denied'; board_name: string; owner_name: string }
+  | { phase: 'waiting'; board_name: string; owner_name: string; id: string; secret: string }
+
 function use_knock_state(code: string) {
-  const [info, set_info] = useState<{ board_name: string; owner_name: string } | null>(null)
-  const [missing, set_missing] = useState(false)
-  const [knock, set_knock] = useState<{ id: string; secret: string } | null>(null)
-  const [status, set_status] = useState<'idle' | 'waiting' | 'denied'>('idle')
+  const [entry, set_entry] = useState<Knock>({ phase: 'checking' })
 
   useEffect(() => {
     let alive = true
     void invite_info_fetch(code).then((found) => {
       if (!alive) return
-      if (found === null) set_missing(true)
-      else set_info({ board_name: found.board_name, owner_name: found.owner_name })
+      if (found === null) return set_entry({ phase: 'missing' })
+      set_entry({ phase: 'idle', board_name: found.board_name, owner_name: found.owner_name })
     })
     return () => {
       alive = false
@@ -55,34 +58,46 @@ function use_knock_state(code: string) {
   }, [code])
 
   useEffect(() => {
-    if (knock === null || status !== 'waiting') return
+    if (entry.phase !== 'waiting') return
+    let phase: 'ready' | 'reading' | 'ended' = 'ready'
     const timer = window.setInterval(() => {
-      void guest_knock_poll(knock.id, knock.secret).then((res) => {
-        if (!res.ok || res.data.state === 'denied') return set_status('denied')
+      if (phase !== 'ready') return
+      phase = 'reading'
+      void guest_knock_poll(entry.id, entry.secret).then((res) => {
+        if (phase !== 'reading') return
+        phase = 'ended'
+        if (!res.ok || res.data.state === 'denied') {
+          const { board_name, owner_name } = entry
+          return set_entry({ phase: 'denied', board_name, owner_name })
+        }
         if (res.data.state === 'admitted' && res.data.board_url) {
           window.sessionStorage.setItem('tldraw-sync.guest-mode', '1')
-          window.location.replace(res.data.board_url)
+          return window.location.replace(res.data.board_url)
         }
+        phase = 'ready'
       })
     }, 1000)
-    return () => window.clearInterval(timer)
-  }, [knock, status])
-
-  return { info, missing, status, set_knock, set_status }
-}
-
-export function GuestKnockPage({ code }: { code: string }) {
-  const { info, missing, status, set_knock, set_status } = use_knock_state(code)
+    return () => {
+      phase = 'ended'
+      window.clearInterval(timer)
+    }
+  }, [entry])
 
   const knock = async (name: string) => {
     const out = await guest_knock_send(code, name)
     if (!out.ok) return out.error
-    set_knock({ id: out.data.id, secret: out.data.secret })
-    set_status('waiting')
+    set_entry((was) => was.phase === 'idle'
+      ? { ...was, phase: 'waiting', id: out.data.id, secret: out.data.secret }
+      : was)
     return null
   }
 
-  if (missing) {
+  return { entry, knock }
+}
+
+export function GuestKnockPage({ code }: { code: string }) {
+  const { entry, knock } = use_knock_state(code)
+  if (entry.phase === 'missing') {
     return (
       <Door title="This invite has run out" lead="A code works once, for ten minutes.">
         <p className="mp-door__note">Ask whoever invited you for a new code.</p>
@@ -90,11 +105,11 @@ export function GuestKnockPage({ code }: { code: string }) {
     )
   }
 
-  if (info === null) return <Door title="Finding the board" lead="" />
+  if (entry.phase === 'checking') return <Door title="Finding the board" lead="" />
 
-  const owner = info.owner_name
+  const { owner_name: owner, phase: status } = entry
   return (
-    <Door title={info.board_name} lead={`${owner} invites you to`} owner={owner}>
+    <Door title={entry.board_name} lead={`${owner} invites you to`} owner={owner}>
       {status === 'idle' && <KnockForm owner={owner} knock={knock} />}
       {status === 'waiting' && (
         <p className="mp-door__wait" role="status">

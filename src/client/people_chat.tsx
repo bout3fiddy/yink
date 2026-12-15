@@ -90,21 +90,27 @@ type ComposerProps = {
 
 // The chat's own well, for words alone: no pictures, voice or names to address, since only
 // people read these. Enter sends, as it does in the chat.
+type PeopleSend =
+  | { phase: 'ready'; refusal: null }
+  | { phase: 'posting'; refusal: string | null }
+  | { phase: 'preserved'; refusal: string }
+
 export function PeopleComposer({ hint, label, send, under }: ComposerProps) {
   const [text, text_set] = useState('')
-  const [busy, busy_set] = useState(false)
-  const [refusal, refusal_set] = useState<string | null>(null)
+  const [post, post_set] = useState<PeopleSend>({ phase: 'ready', refusal: null })
+  const busy = post.phase === 'posting'
+  const { refusal } = post
   const box = use_plain_text(text, text_set, busy)
   const ready = text.trim() !== '' && !busy
   const go = async () => {
     if (!ready) return
 
-    busy_set(true)
+    post_set({ phase: 'posting', refusal })
     const refused = await send(text.trim())
-    busy_set(false)
-    refusal_set(refused)
+    if (refused !== null) return post_set({ phase: 'preserved', refusal: refused })
 
-    if (refused === null) text_set('')
+    post_set({ phase: 'ready', refusal: null })
+    text_set('')
   }
   assert(hint.length > 0 && label.length > 0, 'the well says what it is for')
   return (

@@ -1097,14 +1097,17 @@ function shape_authorize(
         : args.next
   }
 
-  if (args.type === 'delete') {
-    return shape_guest_stamp(args.prev)?.id === guest.id ? args.prev : null
+  // A guest may change or remove their own mark. Updating its stamp cannot
+  // turn a mark already on the board into a new one belonging to this guest.
+  if (args.type === 'delete' || args.type === 'update') {
+    const owner = shape_guest_stamp(args.prev)?.id === guest.id ? 'own' : 'other'
+    if (owner === 'other') return null
+    if (args.type === 'delete') return args.prev
   }
 
   if (shape_has_script(args.next)) return null
 
   if (args.type === 'update') {
-    if (shape_guest_stamp(args.prev)?.id !== guest.id) return null
     const next_stamp = shape_guest_stamp(args.next)
     if (next_stamp === null || next_stamp.id !== guest.id || next_stamp.name !== guest.name) {
       return null
