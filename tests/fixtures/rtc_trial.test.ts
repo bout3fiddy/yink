@@ -228,3 +228,15 @@ test('direct-only service requires a clean probe exit, even with a matching vers
     fs.rmSync(root, { force: true, recursive: true })
   }
 })
+
+test('a process without pipes can report its failed launch after construction', () => {
+  for (const missing of ['stdin', 'stdout', 'both']) {
+    const proc = Object.assign(new EventEmitter(), {
+      stdin: missing === 'stdout' ? new PassThrough() : null,
+      stdout: missing === 'stdin' ? new PassThrough() : null,
+    })
+    expect(() => new RustPeer(proc as unknown as ReturnType<typeof child_start>)).toThrow()
+    expect(() => proc.emit('error', Error('no descriptors'))).not.toThrow()
+    proc.emit('close', 1)
+  }
+})

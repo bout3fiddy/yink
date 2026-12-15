@@ -106,7 +106,16 @@ export class RustPeer implements Peer {
   private queued_writes = 0
 
   constructor(private proc: ReturnType<typeof child_start>, readonly whole_frames = false) {
-    assert(Boolean(proc.stdin && proc.stdout), 'the peer owns both directions of the pipe')
+    if (!proc.stdin || !proc.stdout) {
+      // A launch with no descriptors can report its error on the next tick. There is no
+      // complete peer for that callback to close. Retire only resources that were created.
+      proc.on('error', () => undefined)
+      proc.stdin?.destroy()
+      proc.stdout?.destroy()
+      if (proc.pid && proc.exitCode === null && !proc.signalCode) proc.kill('SIGKILL')
+      throw new Error('RTC peer pipes unavailable')
+    }
+    assert(typeof proc.stdin.write === 'function', 'the parent has a writable pipe')
     assert(typeof whole_frames === 'boolean', 'the host selects one codec at startup')
     this.exited = new Promise((resolve) => {
       proc.once('close', (code) => {
