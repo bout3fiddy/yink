@@ -31,7 +31,7 @@ function film_made(root: string): string {
 // What the screen's video of the board's own address has come to: its address, whether its
 // first frame is in, and whether it plays with its sound and controls.
 const film = (page: Page) =>
-  page.locator('.tl-shape[data-shape-type="video"] video').evaluateAll((videos) =>
+  page.locator('.tl-shape[data-shape-type="video"] video[src]').evaluateAll((videos) =>
     videos.map((video) => {
       const v = video as HTMLVideoElement
       return {
@@ -183,7 +183,18 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
 
     const video_el = ipad.locator('.tl-shape[data-shape-type="video"] video')
-    await expect(video_el).toHaveCount(1)
+    await expect(video_el).toHaveAttribute('src', /^\/api\/video\?/)
+    // A blob is already local. A second tap can open it as soon as the
+    // element says it is there, even when the canvas has no free slots.
+    await video_el.evaluate((film) => {
+      const observer = new MutationObserver(() => {
+        if (film.getAttribute('data-blob-src') !== 'yes') return
+        const local = (film as HTMLVideoElement).src.startsWith('blob:')
+        film.setAttribute('data-local-on-open', String(local))
+        observer.disconnect()
+      })
+      observer.observe(film, { attributes: true, attributeFilter: ['data-blob-src'] })
+    })
     // Playwright's WebKit hands media requests straight to AVFoundation, bypassing page.route,
     // so explicitly clear the element's source to simulate an unloaded iPadOS PWA video.
     if (browserName === 'webkit') {
@@ -206,6 +217,7 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
 
     await ipad.touchscreen.tap(at.x, at.y)
     await expect(video_el).toHaveAttribute('data-blob-src', 'yes')
+    expect(await video_el.getAttribute('data-local-on-open')).toBe('true')
     const blob_src = await video_el.evaluate((el) => (el as HTMLVideoElement).src)
     expect(blob_src.startsWith('blob:')).toBe(true)
 

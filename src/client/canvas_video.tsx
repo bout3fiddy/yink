@@ -26,6 +26,8 @@ import {
 import { assert } from '../shared/assert'
 import { path_canvas_video } from '../shared/canvas_video'
 import { Button } from './button'
+import { preview_turn } from './after_paint'
+import { media_reads, video_still } from './video_still'
 import { contacts_listen } from './contacts'
 import { contact_free } from './script_drags'
 import './chat_media.css'
@@ -53,7 +55,7 @@ export class BoardVideoShapeUtil extends VideoShapeUtil {
     const asset_id = shape.props.assetId
     const src = video_src_own(asset_id === null ? null : this.editor.getAsset(asset_id)?.props.src)
     const width = Math.ceil(shape.props.w * 2)
-    const frame = src === null ? null : await video_frame(src, shown_at(shape), width)
+    const frame = src === null ? null : await video_frame(this.editor, src, shown_at(shape), width)
     const { w, h } = shape.props
     const mark = mark_size(shape)
     const pill = { x: (w - mark * 1.5) / 2, y: (h - mark) / 2, width: mark * 1.5, height: mark }
@@ -73,18 +75,15 @@ export class BoardVideoShapeUtil extends VideoShapeUtil {
 const video_frame_wait_ms = 1500
 
 // The frame at `at` seconds, as a JPEG at most `width` wide, or null if it is not there soon.
-async function video_frame(src: string, at: number, width: number): Promise<string | null> {
+async function video_frame(editor: Editor, src: string, at: number, width: number) {
   assert(width >= 1 && at >= 0, 'a frame is asked for at a time and a size')
   const video = document.createElement('video')
   video.muted = true
   video.preload = 'auto'
-  const ready = new Promise<boolean>((resolve) => {
-    video.addEventListener('loadeddata', () => resolve(true), { once: true })
-    video.addEventListener('error', () => resolve(false), { once: true })
-    window.setTimeout(() => resolve(false), video_frame_wait_ms)
-  })
-  video.src = `${src}#t=${at}`
-
+  const gone = new AbortController()
+  const ready = video_still(
+    media_reads.get(editor.store), video, src + '#t=' + at, gone.signal, video_frame_wait_ms,
+  )
   try {
     if (!(await ready) || video.videoWidth === 0) return null
 
@@ -229,6 +228,37 @@ function PlayMark({ mark, loading }: { mark: number; loading: boolean }) {
   )
 }
 
+// Mount the tap target immediately. Let the drawing paint before starting
+// native video I/O, even on a stage just following another device.
+function use_still(
+  editor: Editor,
+  ref: React.RefObject<HTMLVideoElement | null>,
+  src: string | null,
+) {
+  useLayoutEffect(() => {
+    const film = ref.current
+    if (!film || !src) return
+    // A cached movie is local. Install it in the same commit as its play target.
+    if (src.startsWith('blob:')) {
+      film.src = src
+      return () => film.removeAttribute('src')
+    }
+    const gone = new AbortController()
+    const reads = media_reads.get(editor.store)
+    const cancel = preview_turn(() => {
+      void video_still(reads, film, src, gone.signal, 20_000)
+    })
+    return () => {
+      cancel()
+      gone.abort()
+      if (film.hasAttribute('src')) {
+        film.removeAttribute('src')
+        film.load()
+      }
+    }
+  }, [editor, ref, src])
+}
+
 function BoardVideo({ shape }: { shape: TLVideoShape }) {
   const editor = useEditor()
   const asset_id = shape.props.assetId
@@ -241,6 +271,8 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
   const resume_ref = useRef(0)
   const { blob_url, loading, open, close } = use_video_open(src, film_ref)
   const effective_src = blob_url ?? src
+  const still = effective_src === null ? null : effective_src + '#t=' + shown_at(shape)
+  use_still(editor, film_ref, still)
   const label = shape.props.altText || 'Video'
 
   useEffect(() => {
@@ -257,7 +289,6 @@ function BoardVideo({ shape }: { shape: TLVideoShape }) {
           className="board-video__film"
           data-board-video={shape.id}
           data-blob-src={blob_url !== null ? 'yes' : undefined}
-          src={`${effective_src}#t=${shown_at(shape)}`}
           preload="metadata"
           muted
           playsInline

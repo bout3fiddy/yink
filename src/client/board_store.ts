@@ -31,7 +31,8 @@ import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { path_sync, type Role } from '../shared/constants'
 import { path_picture, picture_src_drawn } from '../shared/board_picture'
-import { canvas_reads } from './picture_reads'
+import { canvas_reads, type PictureReads } from './picture_reads'
+import { media_reads } from './video_still'
 import { video_src_own } from './canvas_video'
 import { road_socket, road_turned } from './roads'
 
@@ -86,12 +87,7 @@ export const overlays_quiet = [BrushQuiet, ScribbleQuiet, HintQuiet, IndicatorQu
 // how large it is drawn, and asks again when the zoom settles. Whole, a board of screenshots
 // cost an iPad hundreds of megabytes, and its canvas went blank. An export asks for the
 // picture itself.
-function use_assets(session: string): TLAssetStore {
-  const reads = useMemo(
-    () => canvas_reads(window.location.protocol, tlenv.isSafari),
-    [session],
-  )
-  useEffect(() => reads.mount(), [reads])
+function use_assets(reads: PictureReads<string>): TLAssetStore {
   return useMemo<TLAssetStore>(
     () => ({
       upload: async () => {
@@ -141,7 +137,12 @@ export function use_board_store(screen: Role | 'guest', session: string) {
   // The stage tells a connected pen apart from another stage by this name.
   // Nobody is named on this board. With a current user the canvas would write a record of
   // them into the drawing each time a page opened, and the drawing is only what was drawn.
-  const asset_store = use_assets(session)
+  const reads = useMemo(
+    () => canvas_reads(window.location.protocol, tlenv.isSafari),
+    [session],
+  )
+  useEffect(() => reads.mount(), [reads])
+  const asset_store = use_assets(reads)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
   const socket = useRef<StagedSocket | null>(null)
@@ -189,7 +190,10 @@ export function use_board_store(screen: Role | 'guest', session: string) {
   const store = board.status === 'synced-remote' ? board.store : null
 
   // Known before the canvas first renders: what it mounts asks whether the drawing is whole.
-  if (store !== null) loadings.set(store, loading)
+  if (store !== null) {
+    loadings.set(store, loading)
+    media_reads.set(store, reads)
+  }
 
   useEffect(() => {
     if (store !== null) socket.current?.watch((id) => store.has(id as TLRecord['id']))

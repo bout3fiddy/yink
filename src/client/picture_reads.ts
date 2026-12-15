@@ -6,10 +6,12 @@ import { assert } from '../shared/assert'
 import { time_real, type Time } from '../shared/time'
 
 type Load<T> = (src: string, signal: AbortSignal) => Promise<T | null>
-type Entry<T> = { src: string; done: (value: T | null) => void }
+// An element needs its own slot even if another element is decoding the same URL.
+type Source<T> = string | ((signal: AbortSignal) => Promise<T | null>)
+type Entry<T> = { src: Source<T>; done: (value: T | null) => void }
 
 export class PictureReads<T = string> {
-  private readonly pending = new Map<string, Promise<T | null>>()
+  private readonly pending = new Map<Source<T>, Promise<T | null>>()
   private readonly waiting: Entry<T>[] = []
   private readonly gone = new AbortController()
   private active = 0
@@ -23,7 +25,7 @@ export class PictureReads<T = string> {
     assert(limit >= 1 && limit <= 6, 'bounded picture concurrency')
   }
 
-  read(src: string): Promise<T | null> {
+  read(src: Source<T>): Promise<T | null> {
     if (this.gone.signal.aborted) return Promise.resolve(null)
     const previous = this.pending.get(src)
     if (previous) return previous
@@ -69,7 +71,9 @@ export class PictureReads<T = string> {
       if (result && this.yield_slot) this.yield_slot(release)
       else release()
     }
-    void this.load(next.src, this.gone.signal).then(finish, () => finish(null))
+    const signal = this.gone.signal
+    const load = typeof next.src === 'string' ? this.load(next.src, signal) : next.src(signal)
+    void load.then(finish, () => finish(null))
   }
 }
 
