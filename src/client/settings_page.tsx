@@ -36,13 +36,17 @@ import { person_name_length_max } from '../shared/multiplayer'
 type View = { at: 'top' } | { at: 'agent'; name: string } | { at: 'voice' } | { at: 'pair' }
 const top: View = { at: 'top' }
 
-export function SettingsPage({ onHome }: { onHome: () => void }) {
+export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => void }) {
   const [settings, reload] = use_settings()
   const flags = use_features()
   const mp_on = flags?.multiplayer === true
   const profile = use_profile_name(mp_on)
-  const [view, view_set] = useState<View>(top)
-  const back = () => view_set(top)
+  // Selecting Settings again leaves a detail even if Follow never changed
+  // the address. A repeated remote selection must keep the detail open.
+  const [detail, select] = useState<{ entry: number; view: View } | null>(null)
+  const view = detail?.entry === entry ? detail.view : top
+  const view_set = (view: View) => select({ entry, view })
+  const back = () => select(null)
 
   if (settings === null) return <SettingsFrame title="Settings" back="Home" onBack={onHome} />
 

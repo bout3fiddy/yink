@@ -40,10 +40,8 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
 }
 
 function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
-  const { board, board_set, place, choose, go, open, follow_board, follow_go } = use_address(
-    role,
-    initial,
-  )
+  const address = use_address(role, initial)
+  const { board, board_set, place, choose, go, open, follow_board, follow_go } = address
   const flags = use_features()
   const sessions = use_sessions()
   const board_ids = sessions.list?.map((one) => one.id) ?? []
@@ -101,7 +99,9 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
           onHome={() => go('home')}
         />
       )}
-      {screen === 'settings' && <SettingsPage onHome={() => go('home')} />}
+      {screen === 'settings' && (
+        <SettingsPage entry={address.settings_entry} onHome={() => go('home')} />
+      )}
       {screen === 'packs' && open && <PacksPage onHome={() => go('home')} />}
       <LineNotice />
     </SessionShell>
@@ -149,6 +149,7 @@ function address_write(source: Navigation, path: string): void {
 // address says it, and back and forward move between them as they do between pages.
 function use_address(role: Role, initial: string | null) {
   const [board, set] = useState(initial)
+  const [settings_entry, enter] = useState(0)
   const [place, place_set] = useState(() => place_named(window.location.search))
   // Back and Follow may name the same place again. Its open card still owns
   // its first answer. Remember the address even before React renders the turn.
@@ -192,7 +193,10 @@ function use_address(role: Role, initial: string | null) {
     address_write(source, place_path(to, window.location.search))
     board_set(null)
     place_set(to)
-    if (source === 'person') follow_place_chosen(to)
+    if (source === 'person') {
+      if (to === 'settings') enter((previous) => previous + 1)
+      follow_place_chosen(to)
+    }
   }, [board_set])
   const follow_go = useCallback((to: Place) => place_visit('follow', to), [place_visit])
   const go = useCallback((to: Place) => place_visit('person', to), [place_visit])
@@ -201,7 +205,7 @@ function use_address(role: Role, initial: string | null) {
   const leave = useCallback(() => follow_go('home'), [follow_go])
 
   const open = use_place_open(role === 'draw' && board === null ? place : 'home', leave)
-  return { board, board_set, place, choose, go, open, follow_board, follow_go }
+  return { board, board_set, place, choose, go, open, follow_board, follow_go, settings_entry }
 }
 
 function guest_code_from_url(): string | null {

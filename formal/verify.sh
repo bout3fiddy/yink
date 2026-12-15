@@ -187,6 +187,11 @@ mutate Previews TrustDisk Current
 mutate Previews TrustStart Authorized
 
 check Opening Opening pass
+check PlaceTurn PlaceTurn pass
+mutate PlaceTurn DeliverEarly Local
+mutate PlaceTurn LoseNewer Latest
+mutate PlaceTurn KeepDetail Selected
+
 check UpdateDot UpdateDot pass
 mutate UpdateDot KeepOld Owned
 mutate UpdateDot BothAsk Shared

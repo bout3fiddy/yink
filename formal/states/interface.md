@@ -13,7 +13,7 @@ The adjacent tables describe behavior at event boundaries. They do not execute i
 | F02 | `home_latest`, `list_poll` | Read while empty or visible. Skip unchanged snapshots and stop on departure. |
 | F03 | `FollowHub.watch` | The current subscription owns its timer, read and restart. |
 | F04 | `FollowHub` in `follow_client` | One writer drains coalesced drafts. A reply belongs to the watch that posted. |
-| F05 | `delivery`, `follow_bindings` | Only a newer foreign place reaches the board and page guards. |
+| F05 | `delivery`, `follow_bindings` | Defer remote turns during a local choice. Deliver only the newest after acknowledgement or failure. |
 | F06 | `delivery`, `shared/follow_state` | Ignore stale drafts and echoes. Existing read merge and board pruning own stored cursors. |
 | F08 | `shared/todos.suggestion_topic` | Distinguish eligible, muted and existing suggestions. |
 | F09 | `shared/todos.make_room` | Keep space, reclaim completed history or refuse the addition. |

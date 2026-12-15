@@ -90,11 +90,12 @@ function delivery(next: { seq: number; writer: string | null }, seen: number, wr
   return next.writer === writer ? 'echo' : 'remote'
 }
 
-class FollowHub {
+export class FollowHub {
   private readonly writer = writer_create()
   private watch: Watch | null = null
   private state: FollowState | null = null
   private applied_place_seq = 0
+  private deferred: { place: FollowPlace; initial: boolean } | null = null
   private readonly applied_draft_seq = new Map<string, number>()
 
   private readonly place_listeners = new Set<PlaceListener>()
@@ -102,7 +103,7 @@ class FollowHub {
   private readonly draft_listeners = new Set<DraftListener>()
 
   private readonly queue: FollowPatch[] = []
-  private writing: FollowPatch | null = null
+  private writing: { patch: FollowPatch; watch: Watch } | null = null
   private readonly drafts = new Map<string, { timer: number; patch: FollowDraftPatch }>()
 
   active(): boolean {
@@ -111,6 +112,18 @@ class FollowHub {
 
   latest(): FollowState | null {
     return this.state
+  }
+
+  // An editor can mount between a click and its acknowledgement. It must
+  // follow the same order as the listeners already on screen.
+  latest_place(): FollowPlace | null {
+    if (!this.watch || this.moving()) return null
+    return this.state?.place ?? null
+  }
+
+  private moving(): boolean {
+    if (this.writing?.watch === this.watch && this.writing.patch.kind === 'place') return true
+    return this.queue.some((patch) => patch.kind === 'place')
   }
 
   enable(on: boolean): void {
@@ -183,6 +196,7 @@ class FollowHub {
     const watch = this.watch
     if (!watch) return
     this.watch = null
+    this.deferred = null
     watch.leave()
     const poll = watch.poll
     if (poll.phase === 'waiting') window.clearTimeout(poll.timer)
@@ -207,12 +221,14 @@ class FollowHub {
   }
 
   private async drain(): Promise<void> {
-    while (this.watch && this.queue.length > 0) {
-      this.writing = this.queue.shift()!
+    while (this.watch && !this.writing && this.queue.length > 0) {
+      const patch = this.queue.shift()!
+      this.writing = { patch, watch: this.watch }
       try {
-        await this.post(this.writing, this.watch)
+        await this.post(patch, this.watch)
       } finally {
         this.writing = null
+        this.place_flush()
       }
     }
   }
@@ -293,13 +309,22 @@ class FollowHub {
       }
     }
 
-    const place = delivery(next.place, this.applied_place_seq, this.writer)
-    if (place !== 'stale') {
-      this.applied_place_seq = next.place.seq
-      if (place === 'remote') {
-        for (const listener of this.place_listeners) listener(next.place, initial)
-      }
-    }
+    const kind = delivery(next.place, this.applied_place_seq, this.writer)
+    if (kind === 'stale') return
+
+    this.applied_place_seq = next.place.seq
+    this.deferred = kind === 'remote' ? { place: next.place, initial } : null
+    this.place_flush()
+  }
+
+  // A phone's earlier choice can arrive after this tab has navigated. Keep
+  // only the newest turn until the local writes settle. Our echo supersedes
+  // an older turn. A refusal or a still newer remote choice must let it through.
+  private place_flush(): void {
+    if (!this.deferred || this.moving()) return
+    const { place, initial } = this.deferred
+    this.deferred = null
+    for (const listener of this.place_listeners) listener(place, initial)
   }
 }
 

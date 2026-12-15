@@ -13,6 +13,7 @@ corresponding check at that level. Some paths have several entries.
 | Tasks | Tasks WorkspaceStore | todos | Same topic on two loose boards. Skip, expire, mute, accept, complete and reopen. Preserve accepted work and reject late changes on deletion. |
 | Following a device | Follow Pages | follow place_go board_pose view_kept pages | Three draft keys, two live entries and five updates. Check sequence, read position and page scope. Two devices can reopen or delete among four pages. No pixel positions. |
 | Device and guest access | Pairing Admission | pairing_long_name pairing_networks link_chat multiplayer guest_sketch | Spend a code, approve a knock, lose the reply, expire a lease, revoke and restart. One redemption at a time. No cryptography or network identity proof. |
+| Follow navigation | PlaceTurn | home_settings | One local choice and two foreign turns. Delayed reads, echoes, refusal and close. No wall clock. |
 | Settings dot | UpdateDot | projects_nested | One check for Home and the rail through three visits, a retained list and late replies. No transport timing. |
 | Reading chat | Reading | chat_newest phone_agents | Equal-height footer swaps and resize while following or reading older messages. No browser geometry. |
 | Local Rust peer | Rtc | paired_open | One answer, board and live lanes, invalid order and terminal shutdown. No ICE, timing or congestion model. |

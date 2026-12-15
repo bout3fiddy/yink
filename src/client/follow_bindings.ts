@@ -171,8 +171,8 @@ export function use_follow_page(session: string, editor: Editor | null): void {
         }
       })
     }
-    const latest = follow_hub.latest()
-    if (follow_hub.active() && latest !== null && latest.place.seq > 0) turn(latest.place)
+    const latest = follow_hub.latest_place()
+    if (latest !== null && latest.seq > 0) turn(latest)
     const stop = follow_hub.on_place(turn)
     return () => {
       cancel()

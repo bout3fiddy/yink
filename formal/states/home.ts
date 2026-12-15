@@ -48,8 +48,13 @@ export const home = {
     initial: 'empty',
     states: {
       empty: { publish: 'current' },
-      current: { foreign: 'checking', pruned: 'empty' },
+      current: { foreign: 'checking', local: 'sending', pruned: 'empty' },
       checking: { blocked: 'current', wrong_board: 'current', apply: 'current' },
+      sending: { local: 'sending', foreign: 'deferred', ack: 'current', stop: 'empty' },
+      deferred: {
+        foreign: 'deferred', local: 'deferred', echo: 'current', failed: 'checking',
+        newer: 'checking', stop: 'empty',
+      },
     },
   },
   // Shared draft and read cursors

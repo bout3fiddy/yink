@@ -169,6 +169,11 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await devices.getByRole('button', { name: 'Pair a device' }).click()
       const pair = ipad.getByRole('main', { name: 'Pair a device' })
       await expect(pair.getByRole('img', { name: 'QR code for the draw page' })).toBeVisible()
+      // A person can choose Settings again without a phone moving the iPad away first.
+      await rail.getByRole('link', { name: /^Settings/ }).click()
+      await expect(settings).toBeVisible()
+      await devices.getByRole('button', { name: 'Pair a device' }).click()
+      await expect(pair.getByRole('img', { name: 'QR code for the draw page' })).toBeVisible()
       await shot(ipad, '4-pair')
 
       // Over plain http a page has no clipboard to read back: what is copied is caught as the
