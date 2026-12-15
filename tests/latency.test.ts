@@ -40,6 +40,20 @@ test('the paired benchmark preserves both screens and each longest pause', () =>
   }
 })
 
+test('a following desktop splits the same press at its own socket and message', () => {
+  const values = {
+    followed: 'atlas', phone_ms: 311, stage_ms: 501, stage_sync_ms: 139, stage_message_ms: 200,
+  }
+  const parse = (data: object) => latency_rows('stage ' + JSON.stringify(data), 'webkit', 1)
+  expect(parse(values)[0]?.values).toMatchObject({
+    ...values, stage_to_message_ms: 61, stage_to_paint_ms: 301,
+  })
+  for (const stage_message_ms of [null, 100, 502]) {
+    expect(() => parse({ ...values, stage_message_ms })).toThrow()
+  }
+  expect(() => parse({ ...values, stage_sync_ms: -1 })).toThrow()
+})
+
 test('slow CPU reports stay distinct from measurements at full speed', () => {
   const values = { board: 'small', phone_ms: 85, stage_ms: 55, stage_gap_ms: 27, gap_at_ms: -20 }
   const lines = [values, { ...values, cpu_slowdown: 7 }]

@@ -84,6 +84,20 @@ function run() {
 type Data = Record<string, string | number>
 type Sample = { scenario: string; engine: string; repeat: number; values: Data }
 
+function phases(values: Data, prefix = '') {
+  const sync = values[prefix + 'sync_ms']
+  const message = values[prefix + 'message_ms']
+  const ready = values[prefix ? 'stage_ms' : 'ready_ms']
+  if (
+    typeof sync !== 'number' || typeof message !== 'number' || typeof ready !== 'number' ||
+    sync < 0 || message < sync || ready < message
+  ) {
+    throw new Error('Missing or unordered drawing times')
+  }
+  values[prefix + 'to_message_ms'] = message - sync
+  values[prefix + 'to_paint_ms'] = ready - message
+}
+
 // Keep the original timestamps. Isolate time before socket creation, to the first message,
 // and from its arrival to a visible drawing. A missing measurement is never a zero.
 export function latency_rows(output: string, engine: string, repeat: number): Sample[] {
@@ -95,20 +109,8 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
     const match = pattern.exec(line)
     if (!match) continue
     const values: Data = JSON.parse(match[2]!)
-    const { sync_ms, message_ms, ready_ms } = values
-    if (typeof ready_ms === 'number') {
-      if (
-        typeof sync_ms !== 'number' ||
-        typeof message_ms !== 'number' ||
-        sync_ms < 0 ||
-        message_ms < sync_ms ||
-        ready_ms < message_ms
-      ) {
-        throw new Error('Missing or unordered drawing times')
-      }
-      values.to_message_ms = message_ms - sync_ms
-      values.to_paint_ms = ready_ms - message_ms
-    }
+    if ('ready_ms' in values) phases(values)
+    if ('stage_sync_ms' in values || 'stage_message_ms' in values) phases(values, 'stage_')
     const label = [
       match[1],
       values.step ?? values.pass,

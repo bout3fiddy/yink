@@ -109,6 +109,11 @@ In `linked` it waits for the image upload on each visit, as in the gate.
 Both report the longest desktop gap's start relative to the phone press.
 A negative `gap_at_ms` means it started while navigating to the board switch.
 Compare it with `stage_ms` to distinguish opening from later work.
+The `follow` JSON splits the desktop time at its own socket and first
+message. A slow `stage_sync_ms` includes the phone sending the change,
+the stage hearing it and leaving the old drawing. `stage_to_message_ms`
+is the initial sync wait. Look at `stage_to_paint_ms` for the work of
+bringing the new drawing to the screen. All three add up to `stage_ms`.
 
 `slow` runs the first two linked boards with sevenfold CPU slowdown on both
 Chromium test pages. The eight labels are a control. Check whether both

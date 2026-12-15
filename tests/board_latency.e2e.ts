@@ -380,13 +380,20 @@ function followed_visit(
 }
 
 async function follow_sample(stage: Page, phone: Page, board: Board, until: 'upload' | 'switch') {
-  await stage.evaluate(() => {
-    window.boardLatency.frame_gap_ms = 0
-    delete window.boardLatency.frame_gap_start
-  })
   // The small fixture watches a new drawing through its upload. Real boards
   // switch again during export, including a return to a board with a preview.
   const upload = until === 'upload'
+  await stage.evaluate((session) => {
+    const state = window.boardLatency
+    state.frame_gap_ms = 0
+    delete state.frame_gap_start
+    // Reuse the same socket probe. This screen gets no tap of its own.
+    if (!session) return
+    state.visit = {
+      start: performance.now(), session, connections: 0,
+      before_gap_ms: 0, after_gap_ms: 0, live_bytes: 0, board_bytes: 0,
+    }
+  }, upload ? null : board.id)
   const [seen, sample, preview] = await Promise.all([
     stage.waitForFunction(
       (selector) => {
@@ -414,7 +421,16 @@ async function follow_sample(stage: Page, phone: Page, board: Board, until: 'upl
     const { frame_gap_ms, frame_gap_start } = window.boardLatency
     if (frame_gap_start === undefined) throw new Error('No desktop frame')
     const gap_at_ms = Math.round(performance.timeOrigin + frame_gap_start - tap)
-    return { gap_ms: frame_gap_ms!, gap_at_ms }
+    const gap = { gap_ms: frame_gap_ms!, gap_at_ms }
+    if (upload) return gap
+    const visit = window.boardLatency.visit!
+    if (visit.sync_ms === undefined || visit.message_ms === undefined) {
+      throw new Error('Missing socket or message on the following desktop')
+    }
+    const start = performance.timeOrigin + visit.start - tap
+    const stage_sync_ms = Math.round(start + visit.sync_ms)
+    const stage_message_ms = Math.round(start + visit.message_ms)
+    return { ...gap, stage_sync_ms, stage_message_ms }
   }, { tap, upload })
   await seen.dispose()
   return { phone_ms: sample.ready_ms, stage_ms, ...timing }
