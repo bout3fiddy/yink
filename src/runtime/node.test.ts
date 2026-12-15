@@ -32,6 +32,8 @@ beforeAll(async () => {
   expect(fs.realpathSync(path.join(work, 'lib', 'tldraw-sync.mjs'))).toBe(
     fs.realpathSync(path.join(work, 'lib', 'yink.mjs')),
   )
+  // Every entry point launched from the bundle must travel with the installed CLI.
+  expect(fs.statSync(path.join(work, 'lib', 'picture_copy_thread.mjs')).isFile()).toBe(true)
   // Marked as Bun's own, the file is read by Bun as Latin-1: its ✓ came out as â.
   const head = fs.readFileSync(path.join(work, 'lib', 'yink.mjs'), 'utf8').slice(0, 200)
   expect(head).not.toContain('@bun')
