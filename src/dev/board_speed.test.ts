@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { compare } from './board_speed'
 
 // Keep first and return, status reads and both screens distinct. A missing row must fail
@@ -21,6 +22,42 @@ two windows single {"queued_ms":1}
 two windows both {"pending":["/api/chat"],"queued_ms":3}
 three windows all three {"pending":[],"queued_ms":5}
 quick switches after four switches {"queued_ms":4}`
+
+test('the actual gate matrix runs all seven journeys and all 21 measurements exactly once', () => {
+  const source = readFileSync('.github/workflows/gate.yml', 'utf8')
+  type Workflow = { jobs: { benchmark: { strategy: { matrix: { suite: string[] } } } } }
+  const { suite } = (Bun.YAML.parse(source) as Workflow).jobs.benchmark.strategy.matrix
+  const ran: string[] = []
+  const parallel = suite.flatMap((group) => {
+    let first: string[] = []
+    return compare((revision, names) => {
+      if (revision === 'main') {
+        first = names
+        ran.push(...names)
+      } else expect(names).toEqual(first)
+      return sample
+    }, group)
+  })
+  expect(new Set(ran).size).toBe(7)
+  expect(ran).toHaveLength(7)
+  const names = (rows: typeof parallel) => rows.map((row) => row.name).sort()
+  expect(names(parallel)).toEqual(names(compare(() => sample)))
+  expect(parallel).toHaveLength(21)
+  expect(() => compare(() => sample, 'unknown')).toThrow('Unknown')
+})
+
+test('a parallel comparison still confirms stalls on the same machine in reverse order', () => {
+  const calls: string[] = []
+  const rows = compare((revision, journeys) => {
+    if (calls.length >= 2) expect(journeys).toEqual(['board latency on stage'])
+    calls.push(revision)
+    return revision === 'main' ? sample : sample.replace(':30}', ':1021}')
+  }, 'presentation')
+  expect(calls).toEqual(['main', 'candidate', 'candidate', 'main'])
+  expect(rows.filter((row) => row.failed).map((row) => row.name))
+    .toEqual(['stage first dense after_gap_ms'])
+  expect(() => compare(() => sample.replace(':30}', ':null}'), 'presentation')).toThrow('invalid')
+})
 
 test('one pass each within the larger of the absolute and relative allowances', () => {
   const calls: string[] = []

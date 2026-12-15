@@ -186,12 +186,16 @@ jobs:
       - run: bun run build --logLevel warn
       - run: bun run test:handshake
 
-  # Measure both builds on this machine, one at a time. On main compare with the tip before
-  # this push (its parent for a manual run). Neither checkout keeps credentials.
+  # Split by journey. Each machine measures both revisions serially and repeats any
+  # regression in reverse order. On main compare against the tip before this push.
   benchmark:
-    name: board speed, Linux Chromium
+    name: board speed, ${{ matrix.suite }}, Linux Chromium
     needs: scope
     if: needs.scope.outputs.scope == 'full' && needs.scope.outputs.board_speed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [presentation, boards]
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -236,7 +240,7 @@ jobs:
           # where the same temporary boards must load that tree's server and dist.
           cp --parents tests/fixtures/latency_board.ts tests/board_child.ts \
             tests/handshake_stand_in.ts ../main
-          bun src/dev/board_speed.ts ../main
+          bun src/dev/board_speed.ts ../main "${{ matrix.suite }}"
 
   # Every journey in Chromium, split by file over six machines. The pinned Playwright installs
   # its browsers on Ubuntu 24.04, and not yet on a newer one.

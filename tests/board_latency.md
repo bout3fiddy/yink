@@ -151,7 +151,10 @@ bun run build
 BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts -g 'two windows'
 ```
 
-The gate compares those smaller fixtures against main on the same Chromium runner.
+The gate compares those smaller fixtures in two concurrent Chromium jobs. One measures
+the presentation and status reads. The other measures local and paired opens and Follow.
+Each runs main and the candidate on the same machine, one after the other. Any measurement
+over budget runs again in reverse order on that machine. All 21 measurements are required.
 A status read with two presentation windows and a byte budget on a paired phone also
 run in ordinary journeys. The remaining measurements below record specific revisions.
 

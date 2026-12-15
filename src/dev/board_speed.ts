@@ -32,7 +32,14 @@ const probes = [
 ] as const
 
 type Probe = (typeof probes)[number]
-type Measure = (revision: 'main' | 'candidate', repeat: string[]) => string
+type Measure = (revision: 'main' | 'candidate', journeys: string[]) => string
+
+// 49568827439 took 41s on stage plus 6s on status reads, and 49s on the
+// two touch screens and Follow. Keep each journey and its confirmation together.
+function partition([journey]: Probe) {
+  if (journey === 'board latency on stage') return 'presentation'
+  return journey.startsWith('presentation requests ') ? 'presentation' : 'boards'
+}
 
 // Ignore Playwright's progress lines, require exactly one finite sample per probe.
 function samples(log: string, selected: readonly Probe[]) {
@@ -63,18 +70,22 @@ function limit(field: string, main: number) {
   return main + Math.max(bytes ? 16_384 : 200, Math.ceil(main * (bytes ? 0.15 : 0.4)))
 }
 
-export function compare(measure: Measure) {
-  const main = samples(measure('main', []), probes)
-  const next = samples(measure('candidate', []), probes)
-  const rows = probes.map(([, key, field], i) => ({
+export function compare(measure: Measure, suite?: string) {
+  const selected = suite === undefined
+    ? probes : probes.filter((probe) => partition(probe) === suite)
+  if (selected.length === 0) throw new Error('Unknown benchmark suite ' + suite)
+  const first = suite === undefined ? [] : [...new Set(selected.map(([name]) => name))]
+  const main = samples(measure('main', first), selected)
+  const next = samples(measure('candidate', first), selected)
+  const rows = selected.map(([, key, field], i) => ({
     key, field, main: [main[i]!], candidate: [next[i]!],
   }))
-  const repeat = probes.filter(([, , field], i) => next[i]! > limit(field, main[i]!))
+  const repeat = selected.filter(([, , field], i) => next[i]! > limit(field, main[i]!))
   if (repeat.length > 0) {
     const journeys = [...new Set(repeat.map(([name]) => name))]
     for (const revision of ['candidate', 'main'] as const) {
       const again = samples(measure(revision, journeys), repeat)
-      repeat.forEach((probe, i) => rows[probes.indexOf(probe)]![revision].push(again[i]!))
+      repeat.forEach((probe, i) => rows[selected.indexOf(probe)]![revision].push(again[i]!))
     }
   }
   return rows.map(({ key, field, main, candidate }) => {
@@ -84,14 +95,14 @@ export function compare(measure: Measure) {
   })
 }
 
-function run(main: string) {
-  const results = compare((revision, repeat) => {
-    console.log(`Measuring ${revision} (${repeat.join(', ') || 'all benchmarks'})`)
+function run(main: string, suite?: string) {
+  const results = compare((revision, journeys) => {
+    console.log(`Measuring ${revision} (${journeys.join(', ') || 'all benchmarks'})`)
     const args = [
       'test', 'tests/board_latency.e2e.ts', '--config', resolve('playwright.config.ts'),
       '--project=chromium', '--reporter=list',
     ]
-    if (repeat.length) args.push('--grep', `(?:${repeat.join('|')})$`)
+    if (journeys.length) args.push('--grep', `(?:${journeys.join('|')})$`)
     const done = spawnSync(resolve('node_modules/.bin/playwright'), args, {
       cwd: revision === 'main' ? main : process.cwd(),
       encoding: 'utf8',
@@ -106,7 +117,7 @@ function run(main: string) {
     console.log(done.stdout)
     if (done.status !== 0) throw new Error(`${revision} failed to complete the benchmark`)
     return done.stdout
-  })
+  }, suite)
   const table = ['| Board speed | Main | Candidate | Limit |', '|---|---:|---:|---:|']
   for (const { name, main, candidate, ceiling, failed } of results) {
     table.push(`| ${failed ? '**Slower** ' : ''}${name} | ${main} | ${candidate} | ${ceiling} |`)
@@ -120,5 +131,5 @@ function run(main: string) {
 
 if (import.meta.main) {
   if (!process.argv[2]) throw new Error('Pass the built main checkout to compare against')
-  run(process.argv[2])
+  run(process.argv[2], process.argv[3])
 }
