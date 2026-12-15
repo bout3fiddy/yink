@@ -2,7 +2,7 @@ import type { Editor } from 'tldraw'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { arm_ink } from './fixtures/rtc_load'
+import { arm_ink, arm_transfer } from './fixtures/rtc_load'
 import { dirname, join } from 'node:path'
 import { distribution, latency_groups, latency_rows } from './latency'
 import {
@@ -336,5 +336,38 @@ test('ink starts at dispatch on the page clock and waits for a new nonempty path
     now += 16
     next()
     expect(trial.ink).toEqual({ id: 'new', ms: 16 })
+  }
+})
+
+test('each loaded stroke starts a fresh transfer at input even after a scheduling gap', async () => {
+  let now = 0
+  let down = () => {}
+  let fetches = 0
+  const trial = { pending: undefined as Promise<unknown> | undefined }
+  const page = {
+    window: {
+      transportTrial: trial,
+      addEventListener: (name: string, start: typeof down, options: object) => {
+        expect(name).toBe('pointerdown')
+        expect(options).toEqual({ capture: true, once: true })
+        down = start
+      },
+    },
+    fetch: async () => {
+      fetches++
+      now += 10
+      return { arrayBuffer: () => new Uint8Array(1) }
+    },
+    performance: { now: () => now },
+    crypto: { subtle: { digest: () => new Uint8Array([5]) } },
+  }
+  for (let i = 1; i <= 3; i++) {
+    runInNewContext('(' + arm_transfer.toString() + ')({ hash: "05", bytes: 1 })', page)
+    now = i * 100
+    expect(trial.pending).toBeUndefined()
+    expect(fetches).toBe(i - 1)
+    down()
+    expect(fetches).toBe(i)
+    expect(await trial.pending).toEqual({ begin: i * 100, finish: i * 100 + 10 })
   }
 })
