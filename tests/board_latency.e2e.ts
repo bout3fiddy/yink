@@ -67,7 +67,7 @@ async function pages(page: Page, count: number) {
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
   const sample = await page.evaluate(() => window.boardLatency.picker!)
   await page.getByRole('button', { name: 'Close pages' }).tap()
-  if (!baseline) expect(sample.gap_ms).toBeLessThan(picker_gap_ms_max)
+  if (!baseline) expect(sample.gap_ms, JSON.stringify(sample)).toBeLessThan(picker_gap_ms_max)
   return sample
 }
 

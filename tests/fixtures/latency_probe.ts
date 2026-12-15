@@ -15,7 +15,15 @@ type Visit = {
   board_bytes: number
   done?: boolean
 }
-type Picker = { list_ms?: number; first_ms?: number; all_ms?: number; gap_ms: number }
+type Picker = {
+  list_ms?: number
+  first_ms?: number
+  all_ms?: number
+  gap_ms: number
+  gap_at_ms?: number
+  loaded_before_gap?: number
+  long_max_ms?: number
+}
 
 declare global {
   interface Window {
@@ -171,16 +179,31 @@ export function picker_probe(count: number) {
       const start = performance.now()
       const sample: Picker = { gap_ms: 0 }
       let previous = start
+      let previous_count = 0
+      const tasks = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          sample.long_max_ms = Math.max(sample.long_max_ms ?? 0, Math.round(entry.duration))
+        }
+      })
+      if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+        tasks.observe({ type: 'longtask' })
+      }
       function frame() {
         const now = performance.now()
-        sample.gap_ms = Math.max(sample.gap_ms, Math.round(now - previous))
+        if (now - previous > sample.gap_ms) {
+          sample.gap_ms = Math.round(now - previous)
+          sample.gap_at_ms = Math.round(previous - start)
+          sample.loaded_before_gap = previous_count
+        }
         previous = now
         const elapsed = Math.round(now - start)
         const images = Array.from(document.querySelectorAll<HTMLImageElement>('.pages__shot img'))
         const loaded = images.filter((image) => image.complete && image.naturalWidth).length
         if (document.querySelector('.pages__items')) sample.list_ms ??= elapsed
         if (loaded) sample.first_ms ??= elapsed
+        previous_count = loaded
         if (loaded === count) {
+          tasks.disconnect()
           sample.all_ms = elapsed
           window.boardLatency.picker = sample
         } else requestAnimationFrame(frame)
