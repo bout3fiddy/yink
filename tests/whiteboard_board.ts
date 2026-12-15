@@ -1,7 +1,5 @@
-// What the linked-board journeys share: a disposable board started through the real command
-// line, a Mac stage and an iPad page opened at its draw address, and the handles a
-// person has on a board's chat: the Chat button, the field, Attach selection and Send. Nothing here
-// touches a live board. Opening ends on the canvas, so every journey starts ready to draw.
+// Each journey gets a fresh board started through the real command line. Phone and relay
+// journeys bring their own screens. Others open an iPad, with a Mac stage when needed.
 
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { spawn, spawnSync } from 'node:child_process'
@@ -45,19 +43,21 @@ export function soon<T>(work: Promise<T>, wait_ms = action_ms): Promise<T> {
 
 export type Cli = (...args: string[]) => any
 
-export type Linked = {
+type Host = {
   root: string
   file: string
   cli: Cli
   bound: Cli
-  stage: Page
-  ipad: Page
+  draw_url: string
   session: string
   origin: string
 
   // The command's own answer to the link, for checks on what it does and does not reveal.
   linked: Record<string, unknown>
 }
+
+export type Pad = Host & { ipad: Page }
+export type Linked = Pad & { stage: Page }
 
 export const ipad_portrait = { width: 820, height: 1180 }
 export const ipad_landscape = { width: 1180, height: 820 }
@@ -634,18 +634,13 @@ export async function stroke(
   }
 }
 
-// Link a board as a pih host does, then open it on the iPad from the stage QR. The QR is the
-// board's ordinary draw address, exactly as the command line prints it: no fragment, nothing
-// to enroll. A fresh profile that never paired can write and send at once, and a reload keeps
-// the words. Opening ends with the chat closed, on the canvas, with the pen taken up.
-async function open_link(
-  root: string,
-  file: string,
-  stage: Page,
-  ipad: Page,
-  flags: readonly string[],
-  pairing: boolean,
-) {
+type Screens = { ipad: Page } & (
+  | { stage?: never; pairing?: never; flags?: never }
+  | { stage: Page; pairing?: boolean; flags?: readonly string[] }
+)
+
+// The command's opener must see the real stage address even in a phone-only journey.
+async function open_link(root: string, file: string, screens?: Screens) {
   const link = () =>
     command(
       root,
@@ -656,11 +651,11 @@ async function open_link(
       'e2e',
       '--out',
       file,
-      ...flags,
+      ...(screens?.flags ?? []),
     )
   const opener = path.join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
   await start_disposable(root)
-  if (pairing) {
+  if (screens?.pairing) {
     fs.writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o700 })
     expect(link().code).toBe('stage_closed')
   }
@@ -671,15 +666,19 @@ async function open_link(
   expect(fs.readFileSync(path.join(root, 'opened'), 'utf8')).toBe(linked.stage_url)
   const printed = new URL(String(linked.draw_url))
   expect(printed.pathname).toBe(`/s/${linked.session}/draw`)
-  const draw = new URL(linked.stage_url).origin + printed.pathname
+  const origin = new URL(linked.stage_url).origin
+  const draw_url = origin + printed.pathname
+  const host = { linked, origin, draw_url, session: String(linked.session) }
+  if (!screens) return host
+  const { stage, ipad, pairing } = screens
   if (!pairing) {
-    await Promise.all([stage.goto(linked.stage_url), ipad.goto(draw)])
+    await Promise.all([stage?.goto(linked.stage_url), ipad.goto(draw_url)])
     await Promise.all([
-      expect(stage.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible(),
+      stage && expect(stage.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible(),
       pen_take(ipad),
     ])
     await expect(standing_trouble(ipad)).toHaveCount(0)
-    return linked
+    return host
   }
   expect(link().session).toBe(linked.session)
   await stage.goto(linked.stage_url)
@@ -692,7 +691,7 @@ async function open_link(
   expect(scanned.href).toBe(`${scanned.origin}/draw${scanned.search}`)
   expect([scanned.protocol, scanned.port]).toEqual([printed.protocol, printed.port])
   expect(scanned.hash + scanned.username).toBe('')
-  await ipad.goto(draw)
+  await ipad.goto(draw_url)
   await chat_open(ipad)
 
   // Nothing stands in the way, and no agent is connected yet: a host that polls is not.
@@ -716,23 +715,51 @@ async function open_link(
   await expect(send_ready(ipad)).toHaveCount(0)
   await sketch_open(ipad)
   await pen_take(ipad)
-  return linked
+  return host
 }
 
-// The end-to-end board journeys exercise pairing and draft recovery in both engines.
-// Other journeys still start a fresh CLI host and both real windows, with no inherited
-// cookies or edits. They need neither a QR screenshot nor a reload to begin drawing.
+// Keep QR, pairing and draft recovery in both engines.
 export function board_from_qr(browser: Browser, journey: (board: Linked) => Promise<void>) {
-  return board_linked(browser, journey, [], true)
+  return board_linked(browser, journey, { pairing: true })
 }
 
-// Runs one journey on its own disposable linked board, and always stops that board after.
-// `flags` go to the link, such as `--native` for a board with one shared scene.
 export async function board_linked(
   browser: Browser,
   journey: (board: Linked) => Promise<void>,
-  flags: readonly string[] = [],
-  pairing = flags.length > 0,
+  options: {
+    pairing?: boolean
+    flags?: readonly string[]
+    watch?: (ipad: Page, stage: Page) => void
+  } = {},
+) {
+  const [stage, ipad] = await Promise.all([
+    browser.newPage({ viewport: { width: 1440, height: 900 } }),
+    ipad_open(browser),
+  ])
+  options.watch?.(ipad, stage)
+  return run_board((host) => journey({ ...host, ipad, stage }), {
+    ipad, stage, flags: options.flags, pairing: options.pairing ?? Boolean(options.flags?.length),
+  })
+}
+
+export async function board_pad(browser: Browser, journey: (board: Pad) => Promise<void>) {
+  const ipad = await ipad_open(browser)
+  return run_board((host) => journey({ ...host, ipad }), { ipad })
+}
+
+export function board_host(journey: (board: Host) => Promise<void>) {
+  return run_board(journey)
+}
+
+async function ipad_open(browser: Browser) {
+  const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+  await profile.addInitScript(pencil_owned)
+  return profile.newPage()
+}
+
+async function run_board(
+  journey: (host: Host) => Promise<void>,
+  screens?: Screens,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked-e2e-')))
   const file = path.join(root, 'binding.json')
@@ -745,13 +772,9 @@ export async function board_linked(
       ...(action === 'poll' ? ['--protocol', protocol] : []),
       ...args,
     )
-  const stage = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
-  await profile.addInitScript(pencil_owned)
-  const ipad = await profile.newPage()
-
   // Set on the pages and on their contexts, which also bound a window opened from a page.
-  for (const page of [stage, ipad]) {
+  for (const page of [screens?.stage, screens?.ipad]) {
+    if (!page) continue
     page.setDefaultTimeout(action_ms)
     page.setDefaultNavigationTimeout(navigation_ms)
     page.context().setDefaultTimeout(action_ms)
@@ -762,14 +785,12 @@ export async function board_linked(
     const generation = `n1-${crypto.randomUUID().replaceAll('-', '')}`
     fs.writeFileSync(path.join(root, 'native.generation'), generation, { flag: 'wx' })
 
-    const linked = await step('link and open a disposable board', () =>
-      open_link(root, file, stage, ipad, flags, pairing),
+    const host = await step('link and open a disposable board', () =>
+      open_link(root, file, screens),
     )
-    const origin = new URL(linked.stage_url).origin
-    const session = String(linked.session)
-    await journey({ root, file, cli, bound, stage, ipad, session, origin, linked })
+    await journey({ root, file, cli, bound, ...host })
   } finally {
-    await Promise.all([stage.close(), profile.close()])
+    await Promise.all([screens?.stage?.close(), screens?.ipad.context().close()])
     const stopped = cli('stop')
     expect(stopped.status).toBe('success')
 

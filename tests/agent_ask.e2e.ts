@@ -7,7 +7,7 @@ import { expect, test } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  board_linked,
+  board_pad,
   chat_choose,
   chat_open,
   chats_open,
@@ -20,7 +20,7 @@ test.use({ trace: 'off' })
 test('what one agent asked another shows in the asker’s conversation and opens', async ({
   browser,
 }, info) => {
-  await board_linked(browser, async ({ root, cli, session, ipad, file }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad, file }) => {
     const second = path.join(root, 'second.json')
     const join = ['whiteboard-join', '--session', session, '--label', 'Second', '--out', second]
     expect(cli(...join).code).toBe('joined')
@@ -134,7 +134,7 @@ test('what one agent asked another shows in the asker’s conversation and opens
 test('an agent of another board of the project is asked there, and nowhere else', async ({
   browser,
 }, info) => {
-  await board_linked(browser, async ({ root, cli, session, ipad, file, origin }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad, file, origin }) => {
     const project = String(cli('project-create', '--name', 'Work').project.id)
     expect(cli('session-move', '--session', session, '--project', project).status).toBe('success')
     const renamed = cli('session-rename', '--session', session, '--name', 'Mechanics')

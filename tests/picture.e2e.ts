@@ -11,6 +11,7 @@ import { crop_bytes_max } from '../src/shared/chat_crop'
 import { screen_noise, screen_quarters } from './picture_file'
 import {
   board_linked,
+  board_pad,
   chat_open,
   field,
   field_holds,
@@ -103,7 +104,7 @@ function quarters(png: Uint8Array) {
 test('a screenshot attached on the iPad reaches the agent whole, fitted and exact', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root }) => {
+  await board_pad(browser, async ({ ipad, bound, root }) => {
     await chat_open(ipad)
     await field(ipad).fill('What is wrong on this screen?')
     await selection_button(ipad).click()
@@ -186,7 +187,7 @@ test('a screenshot attached on the iPad reaches the agent whole, fitted and exac
 test('a picture too detailed for its bytes is made smaller, and a file that is none is refused', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     await chat_open(ipad)
     const finish = await watch_pictures(ipad)
     await choose(ipad, 'noise.png', screen_noise(1400, 1000), true)
@@ -279,7 +280,7 @@ test('a picture is pasted into the field, and attached from the Mac’s chat', a
 // The library's picker takes several at once: they come in the order chosen, as many as the
 // message has room for, and it says why the rest did not.
 test('several pictures chosen at once are attached together', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await chat_open(ipad)
     const rows = ipad.locator('.chat__take--picture')
     const row = (name: string) => ipad.getByRole('group', { name, exact: true })

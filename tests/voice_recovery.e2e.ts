@@ -4,7 +4,7 @@ import { expect, test } from './journey'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { board_linked, chat_open, read_event } from './whiteboard_board'
+import { board_pad, chat_open, read_event } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -17,7 +17,7 @@ const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ff
 test('a sound context deaf to the microphone loses nothing of the message', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, root, file, bound }) => {
+  await board_pad(browser, async ({ ipad, root, file, bound }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
       AudioContext.prototype.createMediaStreamSource = function deaf(this: AudioContext) {
@@ -68,7 +68,7 @@ test('a sound context deaf to the microphone loses nothing of the message', asyn
 test('a deaf sound context whose first check hears nothing shows the voice once one does', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       AudioContext.prototype.createMediaStreamSource = function deaf(this: AudioContext) {
         return this.createGain() as unknown as MediaStreamAudioSourceNode
@@ -118,7 +118,7 @@ test('a deaf sound context whose first check hears nothing shows the voice once 
 test('back on screen, the chat holds a microphone again for the next press', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
       let state: DocumentVisibilityState = 'visible'
@@ -177,7 +177,7 @@ test('back on screen, the chat holds a microphone again for the next press', asy
 // page tells the Mac what it saw, and what two other ways of hearing that microphone heard, so
 // a phone that goes silent can say which part went quiet (2026-12-13).
 test('a microphone that stays silent is reported to the Mac', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'mediaDevices', {
         value: {

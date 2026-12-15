@@ -11,7 +11,7 @@ import path from 'node:path'
 import { png_decode } from '../src/server/png_scale'
 import {
   answers,
-  board_linked,
+  board_pad,
   chat_open,
   field,
   mine,
@@ -82,7 +82,7 @@ async function videos_held(page: Page) {
 }
 
 test('a chosen video goes ahead, is sent with words, and is saved whole', async ({ browser }) => {
-  await board_linked(browser, async ({ root, cli, file, ipad }) => {
+  await board_pad(browser, async ({ root, cli, file, ipad }) => {
     const film = film_made(root)
     const bytes = fs.readFileSync(film)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -201,7 +201,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
 test('a video on its way goes on while Home is open, and is held on return', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad, session }) => {
+  await board_pad(browser, async ({ root, file, ipad, session }) => {
     const film = film_made(root)
     const sha256 = createHash('sha256').update(fs.readFileSync(film)).digest('hex')
     await chat_open(ipad)
@@ -257,7 +257,7 @@ async function film_opened(page: Page, play: Locator, bytes: number) {
 test('a video opened while sending stays open when the board confirms the message', async ({
   browser, browserName,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad, cli }) => {
+  await board_pad(browser, async ({ root, file, ipad, cli }) => {
     const film = film_made(root)
     const words = 'Watch while the board catches up'
     await chat_open(ipad)

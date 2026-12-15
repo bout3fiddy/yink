@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
   board_linked,
+  board_pad,
   chat_send,
   field,
   field_holds,
@@ -60,7 +61,7 @@ async function shot(page: Page, name: string) {
 test('an ask is tracked from Working to To check, ticked Done, in its project too', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
+  await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     const made = cli('project-create', '--name', 'Coast')
     expect(made.status).toBe('success')
     const project = String(made.project.id)
@@ -285,7 +286,7 @@ async function overflows(page: Page): Promise<string[]> {
 test('long asks fit their columns, and an ask opened at the side leaves the page in view', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, cli, session, origin }) => {
+  await board_pad(browser, async ({ ipad, bound, cli, session, origin }) => {
     const made = cli('project-create', '--name', 'Harbour')
     expect(cli('session-move', '--session', session, '--project', made.project.id).status).toBe(
       'success',

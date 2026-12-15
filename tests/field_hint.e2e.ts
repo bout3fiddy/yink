@@ -1,6 +1,6 @@
 import { expect, test } from './journey'
 import path from 'node:path'
-import { board_linked, chat_choose, chat_open } from './whiteboard_board'
+import { board_pad, chat_choose, chat_open } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -10,7 +10,7 @@ test.use({ trace: 'off' })
 test('the message field names no agent, so the keyboard never takes it for a phone field', async ({
   browser,
 }, info) => {
-  await board_linked(browser, async ({ root, cli, session, ipad }) => {
+  await board_pad(browser, async ({ root, cli, session, ipad }) => {
     const out = path.join(root, 'phone.json')
     const join = ['whiteboard-join', '--session', session, '--label', 'Phone', '--out', out]
     expect(cli(...join).code).toBe('joined')

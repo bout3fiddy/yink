@@ -18,7 +18,7 @@ const worded = (text: string) => ({
 export const by_text = (scene: Json, text: string): Json =>
   scene.records.find((record: Json) => record.meta?.fixture === text)
 
-export function host(board: Linked) {
+export function host(board: Pick<Linked, 'root' | 'bound'>) {
   const file = path.join(board.root, 'script-edit.json')
   const read = (): Json => {
     const result = board.bound('scene')

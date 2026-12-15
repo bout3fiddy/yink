@@ -11,7 +11,8 @@ import { png_decode } from '../src/server/png_scale'
 import { finger_hold } from './finger'
 import { canvas_editor } from './canvas_editor'
 import {
-  board_linked, chat_button, phone_after_play, phone_open, sketch_open, type Cli,
+  board_host, board_linked, board_pad, chat_button,
+  phone_after_play, phone_open, sketch_open, type Cli,
 } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -20,12 +21,20 @@ test.use({ trace: 'off' })
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 
 // Two seconds of test pattern with a tone, as H.264 and AAC in an MP4: what a phone films.
+// Encode once per worker. Each disposable board gets its own read-only copy.
+let encoded: Buffer | undefined
 function film_made(root: string): string {
   const out = path.join(root, 'promo.mp4')
+  if (encoded) {
+    fs.writeFileSync(out, encoded, { flag: 'wx', mode: 0o400 })
+    return out
+  }
   const picture = ['-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15']
   const sound = ['-f', 'lavfi', '-i', 'sine=frequency=440']
   const codecs = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', '2']
   execFileSync(ffmpeg, ['-v', 'error', ...picture, ...sound, ...codecs, out], { stdio: 'pipe' })
+  fs.chmodSync(out, 0o400)
+  encoded = fs.readFileSync(out)
   return out
 }
 
@@ -200,7 +209,7 @@ test('a video whose media fetch fails falls back to fetching a blob URL on tap',
   browser,
   browserName,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root }) => {
+  await board_pad(browser, async ({ ipad, bound, root }) => {
     const file = film_made(root)
     const kept = bound('picture', '--file', file)
     expect(kept.code).toBe('video_kept')
@@ -290,7 +299,7 @@ function play_mark_rendered(bound: Cli, id: string, root: string): boolean {
 }
 
 test('hold a board file to save the complete original on the paired screen', async ({ browser, browserName }) => {
-  await board_linked(browser, async ({ ipad, bound, root, origin, session }) => {
+  await board_pad(browser, async ({ ipad, bound, root, origin, session }) => {
     const { screen_quarters } = await import('./picture_file')
     const pdf = path.join(root, 'SurveyResultsNorthernNetherlandsForTheDecemberReview2026.pdf')
     const png = path.join(root, 'Diagram.png')
@@ -350,7 +359,7 @@ test('hold a board file to save the complete original on the paired screen', asy
 test('a canvas video can be exited cleanly on a phone and leaves app buttons working', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root }) => {
+  await board_host(async ({ draw_url, bound, root }) => {
     const file = film_made(root)
     const kept = bound('picture', '--file', file)
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
@@ -359,7 +368,7 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
     fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
 
-    const { context, page: phone } = await phone_open(browser, ipad.url())
+    const { context, page: phone } = await phone_open(browser, draw_url)
     try {
       const video = phone.locator('video[data-board-video]')
       await expect(video).toHaveCount(1)
@@ -402,7 +411,7 @@ test('a canvas video can be exited cleanly on a phone and leaves app buttons wor
 test('a failed video play exits fullscreen instead of hiding controls while stuck fullscreen', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root }) => {
+  await board_host(async ({ draw_url, bound, root }) => {
     const file = film_made(root)
     const kept = bound('picture', '--file', file)
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
@@ -411,7 +420,7 @@ test('a failed video play exits fullscreen instead of hiding controls while stuc
     fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds }))
     expect(bound('edit', '--file', edit).code).toBe('edit_written')
 
-    const { context, page: phone } = await phone_open(browser, ipad.url())
+    const { context, page: phone } = await phone_open(browser, draw_url)
     try {
       const video = phone.locator('video[data-board-video]')
       await expect(video).toHaveCount(1)
@@ -444,8 +453,8 @@ test('a failed video play exits fullscreen instead of hiding controls while stuc
 test('canvas touch recovers after a press is interrupted by blur or visibility change', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad }) => {
-    const { context, page: phone } = await phone_open(browser, ipad.url())
+  await board_host(async ({ draw_url }) => {
+    const { context, page: phone } = await phone_open(browser, draw_url)
     try {
       const editor = await canvas_editor(phone)
       // Simulate a primary touch down on the canvas whose pointerup is lost to a native overlay.

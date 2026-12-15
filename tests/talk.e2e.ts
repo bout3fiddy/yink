@@ -25,6 +25,7 @@ import {
 import {
   answers,
   board_linked,
+  board_pad,
   chat_button,
   chat_open,
   field,
@@ -95,7 +96,7 @@ const talk_hold = (ipad: Page, rail: Locator) => finger_hold(ipad, pen_of(rail),
 test('what is said while sketching is seen as it is said, and sent tied to its strokes', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, cli, file, ipad }) => {
+  await board_pad(browser, async ({ root, cli, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -306,7 +307,7 @@ const press_quietly = (rail: Locator, name: string) =>
 test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     const rail = ipad.locator('.strip')
     const now = green(ipad)
     const rows = ipad.locator('.talk-draft li')
@@ -388,7 +389,7 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
 test('a finger tap on a drawing gives it what is said next, until the paper is tapped', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -492,7 +493,7 @@ test('a finger tap on a drawing gives it what is said next, until the paper is t
 test('a press shows at once, and several takes held are sent as one message', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -640,7 +641,7 @@ test('a press shows at once, and several takes held are sent as one message', as
 // beside the take that waits, and Send ends the recording still open and sends them together,
 // with the line typed under them.
 test('a take and a voice message beside it are sent as one message', async ({ browser }) => {
-  await board_linked(browser, async ({ root, file, ipad }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -699,7 +700,7 @@ test('a take and a voice message beside it are sent as one message', async ({ br
 // drawn are written there, and not hung from the Chat button that the open chat covers. The
 // chat's microphone stays its own, and Send ends the take and sends it with the line typed.
 test('the open chat writes along with the pen’s take, and Send sends it', async ({ browser }) => {
-  await board_linked(browser, async ({ root, file, ipad }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {
@@ -804,7 +805,7 @@ async function pen_path(ipad: Page, points: readonly { x: number; y: number }[])
 test('the lasso’s take waits in the chat, and Send sends it with what was circled', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
     const heard = listener(root, file)
 
     try {

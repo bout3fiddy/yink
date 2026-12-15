@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
-import { board_linked, chat_open, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
+import { board_linked, board_pad, chat_open, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
@@ -20,7 +20,7 @@ const page_in_front = async (page: Page) =>
   (await canvas_editor(page)).evaluate((editor) => editor.getCurrentPageId())
 
 test('a page turned on one device stays there, and a request names it', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, cli, bound, origin, session }) => {
+  await board_pad(browser, async ({ ipad, cli, bound, origin, session }) => {
     expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
     await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await ipad.setViewportSize(ipad_landscape)
@@ -69,7 +69,7 @@ test('a page turned on one device stays there, and a request names it', async ({
 // could not delete a page at all. It goes from every screen; a device that had it in front turns
 // to the page before it, not to the first; Undo on the device that deleted it brings it back.
 test('a page held is deleted, once asked, from every screen, and Undo brings it back', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, origin, session }) => {
+  await board_pad(browser, async ({ ipad, origin, session }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     const pages = ipad.getByRole('dialog', { name: 'Pages' })
@@ -143,7 +143,7 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
 
 // The last page of a board cannot be deleted: holding it is a tap.
 test('the only page of a board is not offered to delete', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     await (await pill(ipad)).click()
@@ -178,7 +178,7 @@ async function picture_inside(page: Page) {
 }
 
 test('a tall page is pictured inside its card, on the iPad and the phone', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.setViewportSize(ipad_landscape)
 
     // A page far taller than it is wide.
@@ -200,7 +200,7 @@ test('a tall page is pictured inside its card, on the iPad and the phone', async
 // The page in front is named by pressing its name. The name is the board's: the pill says it,
 // another device lists it, and a request from the page tells the agent.
 test('a page is named where it stands, and the agent is told its name', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     await (await pill(ipad)).click()
@@ -251,7 +251,7 @@ test('a page is named where it stands, and the agent is told its name', async ({
 // An agent puts its work on a page of its own, named, in one edit, as whiteboard-edit --help
 // says. Nobody's screen turns to it; the person finds it among the pages by its name.
 test('an agent puts work on a named page of its own, and no screen turns', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad, root, cli, file }) => {
+  await board_pad(browser, async ({ ipad, root, cli, file }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     const scene_file = path.join(root, 'scene.json')

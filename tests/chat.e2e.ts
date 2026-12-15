@@ -21,6 +21,7 @@ import {
   selection_button,
   answers,
   board_linked,
+  board_pad,
   chat_open,
   chat_button,
   chat_send,
@@ -85,7 +86,7 @@ test('a bound CLI send reaches the closed iPad chat exactly once without a reque
 test('a board with unread answers is marked in the list of boards on another board', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, session, origin }) => {
+  await board_pad(browser, async ({ ipad, bound, session, origin }) => {
     const say = (n: number) =>
       bound('say', '--idempotency-key', `00000000-0000-7000-8000-00000000000${n}`, '--message', 'x')
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
@@ -141,7 +142,7 @@ async function agent_there(root: string, file: string) {
 test('a dot stands before a board in the list while an agent is there, at work or not', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad, session, origin }) => {
+  await board_pad(browser, async ({ root, file, ipad, session, origin }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const dots = boards.getByTestId('rail-listening')
     const there = boards.getByRole('link', { name: /, agent listening/ })
@@ -186,7 +187,7 @@ test('a dot stands before a board in the list while an agent is there, at work o
 test('a plant stands in the list of boards where an agent is at work, while it is there', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad, bound, session, origin }) => {
+  await board_pad(browser, async ({ root, file, ipad, bound, session, origin }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const plants = boards.locator('.rail__plant')
     // Boards at work: a folded project's name, a link too, says so on its own.
@@ -670,7 +671,7 @@ async function refused({ ipad, bound }: Linked) {
 test('the same words typed again survive reload and confirmation of the first send', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     const words = 'Try that again'
     await chat_open(ipad)
     await ipad.route('**/api/whiteboard/event/v2?*', (route) => route.abort('failed'), { times: 1 })

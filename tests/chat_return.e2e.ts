@@ -5,7 +5,7 @@
 // keyboard of the device's own still sends with Return.
 
 import { expect, test, type Page } from './journey'
-import { board_linked, chat_open, field, field_holds, mine, send_ready } from './whiteboard_board'
+import { board_pad, chat_open, field, field_holds, mine, send_ready } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -32,7 +32,7 @@ async function keyboard_shown(page: Page, px: number, moved = false) {
 test('Return on a keyboard drawn on the screen is a new line, and Send sends', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     await chat_open(ipad)
     const box = field(ipad)
     await keyboard_shown(ipad, 320, true)

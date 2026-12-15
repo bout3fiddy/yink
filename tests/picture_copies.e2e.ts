@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
-import { board_linked } from './whiteboard_board'
+import { board_pad } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -79,7 +79,7 @@ async function drawn_at(page: Page, drawn_px: number) {
 test('a picture is fetched at the width it is drawn, and sharper as the view comes closer', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound, root }) => {
+  await board_pad(browser, async ({ ipad, bound, root }) => {
     const loaded = await watch_pictures(ipad)
     const masks = await ipad.evaluateHandle(() => {
       const read = { count: 0 }

@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline'
 import {
   answers,
   board_linked,
+  board_pad,
   chat_button,
   chat_open,
   field,
@@ -38,7 +39,7 @@ import { shot_checked } from './layout_faults'
 test.use({ trace: 'off', permissions: ['microphone'] })
 
 test('what is said is recorded, sent, and saved by the agent that answers', async ({ browser }) => {
-  await board_linked(browser, async ({ root, cli, file, ipad }) => {
+  await board_pad(browser, async ({ root, cli, file, ipad }) => {
     await chat_open(ipad)
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
     const pause = ipad.getByRole('button', { name: 'Pause recording' })
@@ -222,7 +223,7 @@ test('what is said is recorded, sent, and saved by the agent that answers', asyn
 test('where the page may not use the microphone, the button says what would let it', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.addInitScript(() =>
       Object.defineProperty(window, 'isSecureContext', { get: () => false }),
     )
@@ -378,7 +379,7 @@ test('discard while a silent microphone is being checked', async ({ browser }) =
 test('on a touch screen the open chat holds the microphone, so a press records as it lands', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.addInitScript(() => {
       const query = navigator.permissions.query.bind(navigator.permissions)
       navigator.permissions.query = (descriptor) =>
@@ -477,7 +478,7 @@ done
 test('a voice message reaches the ear while it is said, and names it when sent', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, ipad }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
     const given = path.join(root, 'given')
     const program = path.join(root, 'stand-in-ear')
     fs.writeFileSync(program, ear_stand_in(given), { mode: 0o755 })

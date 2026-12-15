@@ -10,7 +10,7 @@ import net from 'node:net'
 import path from 'node:path'
 import { canvas_editor, canvas_only } from './canvas_editor'
 import { held_watch } from './held_watch'
-import { board_linked, chat_open, ipad_portrait } from './whiteboard_board'
+import { board_host, chat_open, ipad_portrait } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -85,7 +85,7 @@ async function sight_set(page: Page, seen: boolean) {
 }
 
 test('a reconnect that hangs is made again by the page, with no reload', async ({ browser }) => {
-  await board_linked(browser, async ({ origin, session }) => {
+  await board_host(async ({ origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
 
@@ -120,7 +120,7 @@ test('a reconnect that hangs is made again by the page, with no reload', async (
 test('a connection that opens and is never answered is made again, with what was drawn', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ bound, root, origin, session }) => {
+  await board_host(async ({ bound, root, origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
     const file = path.join(root, 'few.ts')
@@ -169,7 +169,7 @@ test('a connection that opens and is never answered is made again, with what was
 test('a connection that died while the page was out of sight is made again on return', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ bound, root, origin, session }) => {
+  await board_host(async ({ bound, root, origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
     const file = path.join(root, 'few.ts')
@@ -200,7 +200,7 @@ test('a connection that died while the page was out of sight is made again on re
 test('a question the chat was waiting on when the page went out of sight is asked again', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ bound, origin, session }) => {
+  await board_host(async ({ bound, origin, session }) => {
     const way = await relay(Number(new URL(origin).port))
     const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
 

@@ -15,7 +15,7 @@ import { canvas_editor } from './canvas_editor'
 import { finger_draw } from './finger'
 import { rail_hold, rail_slide } from './rail_slide'
 import {
-  board_linked,
+  board_host,
   chat_button,
   chat_choose,
   chat_open,
@@ -224,7 +224,7 @@ async function rested_top(page: Page) {
 }
 
 test('the board on a phone, upright and sideways', async ({ browser }) => {
-  await board_linked(browser, async ({ root, cli, session, origin }) => {
+  await board_host(async ({ root, cli, session, origin }) => {
     const project = String(cli('project-create', '--name', 'Coffee app').project.id)
     expect(cli('session-move', '--session', session, '--project', project).status).toBe('success')
     expect(cli('session-rename', '--session', session, '--name', 'Sign-up').status).toBe('success')
@@ -519,7 +519,7 @@ const pulled_up = [
 ].join('\n')
 
 test('an answer on a phone reads to its edges, cut clean', async ({ browser }) => {
-  await board_linked(browser, async ({ bound, session, origin }) => {
+  await board_host(async ({ bound, session, origin }) => {
     const key = '00000000-0000-7000-8000-000000000041'
     expect(bound('say', '--idempotency-key', key, '--message', pulled_up).code).toBe('message_sent')
     const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
@@ -557,7 +557,7 @@ test('an answer on a phone reads to its edges, cut clean', async ({ browser }) =
 test('a phone chat pulled up gives its head to the messages while they are read down', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ bound, session, origin }) => {
+  await board_host(async ({ bound, session, origin }) => {
     const key = '00000000-0000-7000-8000-000000000043'
     expect(bound('say', '--idempotency-key', key, '--message', pulled_up).code).toBe('message_sent')
     const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
@@ -607,7 +607,7 @@ test('a finger drawn up anywhere on the halfway chat of a phone takes it up', as
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'a finger that scrolls needs Chromium input')
-  await board_linked(browser, async ({ bound, session, origin }) => {
+  await board_host(async ({ bound, session, origin }) => {
     const key = '00000000-0000-7000-8000-000000000042'
     expect(bound('say', '--idempotency-key', key, '--message', pulled_up).code).toBe('message_sent')
     const page = await phone(browser, `${origin}/s/${session}/draw`, upright)
@@ -672,7 +672,7 @@ const long_name = 'claude-projects-dashboard-and-the-landing-page'
 test('the list of chats on a phone runs the full width, at work with no glow', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, cli, bound, session, origin }) => {
+  await board_host(async ({ root, cli, bound, session, origin }) => {
     const second = path.join(root, 'second.json')
     const target = ['--session', session]
     expect(cli('whiteboard-join', ...target, '--label', long_name, '--out', second).code).toBe(

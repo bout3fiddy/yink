@@ -5,12 +5,12 @@ import { by_text, fit, host, painted, tap_shape, type Json } from './script_boar
 import { bells, connect, dinner, routes } from './sketch_examples'
 import { finger_drift } from './finger'
 import { camera_rested, canvas_editor } from './canvas_editor'
-import { board_linked, phone_after_play, phone_open, type Linked } from './whiteboard_board'
+import { board_host, board_linked, board_pad, phone_after_play, phone_open, type Pad } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-async function flag({ cli, ipad }: Linked, on: boolean) {
+async function flag({ cli, ipad }: Pad, on: boolean) {
   const cmd = on ? 'feature-on' : 'feature-off'
   expect(cli(cmd, '--name', 'sketches').code).toBe(on ? 'feature_on' : 'feature_off')
   await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -21,7 +21,7 @@ function change(scene: Json, name: string, fields: Json) {
   return { record: { id, type, ...fields }, base_hash: scene.hashes[id] }
 }
 
-function place(board: Linked, example: ReturnType<typeof bells>, offset: number) {
+function place(board: Pad, example: ReturnType<typeof bells>, offset: number) {
   const h = host(board)
   const adds = example.adds.map((shape) => ({
     ...shape, ...('x' in shape ? { x: shape.x + offset } : {}),
@@ -37,7 +37,7 @@ function place(board: Linked, example: ReturnType<typeof bells>, offset: number)
   return h
 }
 
-async function draw(board: Linked, example: ReturnType<typeof bells>) {
+async function draw(board: Pad, example: ReturnType<typeof bells>) {
   const h = place(board, example, 0)
   const ready = h.read()
   await fit(board.ipad, ready)
@@ -112,7 +112,7 @@ test('drag, discard, tap, apply and Undo are one shared edit', async ({ browser 
 })
 
 test('a guest moves into the seat between preview and write', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
     const { h, ready } = await draw(board, dinner())
@@ -139,7 +139,7 @@ test('a guest moves into the seat between preview and write', async ({ browser }
 })
 
 test('routing follows bindings even after a move and a disconnect', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     const { h, ready } = await draw(board, routes())
     await flag(board, true)
@@ -169,7 +169,7 @@ test('routing follows bindings even after a move and a disconnect', async ({ bro
 })
 
 test('a cancelled drag restores the preview and removed parts stop it', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 1180, height: 820 })
     const { h, ready } = await draw(board, dinner())
@@ -208,7 +208,7 @@ async function focus(page: Page, x: number) {
 }
 
 test('switch drawings without leaving a paused sketch first', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
     place(board, bells(), 0)
@@ -279,7 +279,7 @@ test('switch drawings without leaving a paused sketch first', async ({ browser }
 })
 
 test('start and Done follow the same caption through zoom and pan', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 1180, height: 820 })
     const { ready } = await draw(board, routes())
@@ -320,7 +320,7 @@ test('start and Done follow the same caption through zoom and pan', async ({ bro
 })
 
 test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles and pen pass-through', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 1180, height: 820 })
     const h = host(board)
@@ -443,7 +443,7 @@ test('one-edit sketch delivers tap coordinates, styled paths, opacity-0 handles 
 test('first tap reaches a mark with the caption offscreen, empty paper stops', async ({
   browser,
 }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
     // Desktop WebKit reports no touch hardware. Install the phone profile before the
@@ -493,7 +493,7 @@ test('first tap reaches a mark with the caption offscreen, empty paper stops', a
 })
 
 test('a mark drawn inside a gathering area joins the running sketch, takes taps, and leaves', async ({ browser }) => {
-  await board_linked(browser, async (board) => {
+  await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 1180, height: 820 })
     const h = host(board)
@@ -567,8 +567,8 @@ test('a mark drawn inside a gathering area joins the running sketch, takes taps,
 test('on a phone, playing a living sketch game does not select or drag its components', async ({
   browser,
 }) => {
-  await board_linked(browser, async (board) => {
-    const { context, page: phone } = await phone_open(browser, board.ipad.url())
+  await board_host(async (board) => {
+    const { context, page: phone } = await phone_open(browser, board.draw_url)
     try {
       const h = host(board)
       const source = `

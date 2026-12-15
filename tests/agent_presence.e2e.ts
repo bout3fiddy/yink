@@ -13,6 +13,7 @@ import { chat_wait_ms } from '../src/shared/constants'
 import {
   action_ms,
   board_linked,
+  board_pad,
   chat_button,
   chat_open,
   chat_pill,
@@ -105,7 +106,7 @@ test('Chat says whether an agent is connected, as one comes and goes', async ({
 test('on a board with several agents, the list of chats says whose agent is connected', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ root, file, cli, session, ipad }) => {
+  await board_pad(browser, async ({ root, file, cli, session, ipad }) => {
     const second = path.join(root, 'second.json')
     const join = ['--session', session, '--label', 'Second', '--out', second]
     expect(cli('whiteboard-join', ...join).code).toBe('joined')

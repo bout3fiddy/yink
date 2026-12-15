@@ -4,7 +4,7 @@
 // for stillness, nothing moves and nothing waits on motion.
 
 import { expect, test, type Locator, type Page } from './journey'
-import { answers, board_linked, chat_button, chat_open, chat_send } from './whiteboard_board'
+import { answers, board_pad, chat_button, chat_open, chat_send } from './whiteboard_board'
 import { strip_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -72,7 +72,7 @@ async function edge_pull(page: Page, by: number, step_ms: number) {
 }
 
 test('the chat slides away when closed, and its edge pulls it away', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await chat_open(ipad)
     const width = await drawer_width(ipad)
 
@@ -106,7 +106,7 @@ test('the chat slides away when closed, and its edge pulls it away', async ({ br
 })
 
 test('the list of boards is pulled away to the left, and slides away', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const open = ipad.getByRole('button', { name: 'Boards', exact: true })
     await strip_open(ipad)
@@ -155,7 +155,7 @@ test('the list of boards is pulled away to the left, and slides away', async ({ 
 test('a row of work glides into its answer, and steps fold open and shut', async ({
   browser,
 }) => {
-  await board_linked(browser, async ({ ipad, bound }) => {
+  await board_pad(browser, async ({ ipad, bound }) => {
     await ipad.addInitScript(glides_record)
     await ipad.reload()
     await chat_send(ipad, 'Smooth the board.')
@@ -188,7 +188,7 @@ test('a row of work glides into its answer, and steps fold open and shut', async
 })
 
 test('where the reader asks for stillness, nothing moves or waits', async ({ browser }) => {
-  await board_linked(browser, async ({ ipad }) => {
+  await board_pad(browser, async ({ ipad }) => {
     await ipad.emulateMedia({ reducedMotion: 'reduce' })
     await chat_open(ipad)
     await chat_button(ipad).click()
