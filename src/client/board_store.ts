@@ -113,6 +113,15 @@ function use_assets(reads: PictureReads<string>): TLAssetStore {
   )
 }
 
+function use_canvas_media(session: string) {
+  const reads = useMemo(
+    () => canvas_reads(window.location.protocol, tlenv.isSafari),
+    [session],
+  )
+  useEffect(() => reads.mount(), [reads])
+  return { reads, asset_store: use_assets(reads) }
+}
+
 // A guest has no page picker. Only the owner's draw screen restores a saved page.
 function first_address(address: URL, screen: Role | 'guest', session: string) {
   const first = new URL(address)
@@ -137,12 +146,7 @@ export function use_board_store(screen: Role | 'guest', session: string) {
   // The stage tells a connected pen apart from another stage by this name.
   // Nobody is named on this board. With a current user the canvas would write a record of
   // them into the drawing each time a page opened, and the drawing is only what was drawn.
-  const reads = useMemo(
-    () => canvas_reads(window.location.protocol, tlenv.isSafari),
-    [session],
-  )
-  useEffect(() => reads.mount(), [reads])
-  const asset_store = use_assets(reads)
+  const { reads, asset_store } = use_canvas_media(session)
   const users = useMemo(() => ({ currentUser: atom<TLUser | null>('board user', null) }), [])
 
   const socket = useRef<StagedSocket | null>(null)
