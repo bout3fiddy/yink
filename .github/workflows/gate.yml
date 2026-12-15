@@ -309,7 +309,9 @@ jobs:
       - name: Run independent journeys
         env:
           YINK_JOURNEY_SHARD: ${{ matrix.shard }}/3
-        run: bunx playwright test --project webkit --workers=2
+        # A linked journey already starts two WebKit renderers, three on the phone
+        # setup. Two simultaneous cold pairs can starve input even on an empty page.
+        run: bunx playwright test --project webkit --workers=1
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()
