@@ -96,6 +96,20 @@ test('a fast first visit cannot hide a slow return or repeated thumbnail export'
   ])
 })
 
+test('a fast return can still stall while making the missing page picture', () => {
+  const calls: string[][] = []
+  const results = compare((revision, journeys) => {
+    calls.push(journeys)
+    if (revision === 'main') return sample
+    return sample.replace('"after_gap_ms":40', '"after_gap_ms":360')
+  })
+  expect(results.filter((row) => row.failed).map((row) => row.name)).toEqual([
+    'stage return dense after_gap_ms',
+  ])
+  const stage = ['board latency on stage']
+  expect(calls).toEqual([[], [], stage, stage])
+})
+
 test('compare every thumbnail, the following stage and the third window too', () => {
   const results = compare((revision) => {
     if (revision === 'main') return sample

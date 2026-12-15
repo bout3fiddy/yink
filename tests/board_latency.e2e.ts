@@ -354,7 +354,58 @@ async function presentation(context: BrowserContext, { local, boards }: Host, sc
 
 // Both contexts run on this machine. Add each document's time origin before comparing
 // the phone's pointer down to the first drawing frame on the following desktop.
-async function follow(browser: Browser, page: Page, { boards, local, handshake, code }: Host) {
+function followed_visit(
+  stage: Page, phone: Page, board: Board, until: 'upload' | 'switch', label: string,
+) {
+  return profiled(stage, label + '-stage', () =>
+    profiled(phone, label + '-phone', () => follow_sample(stage, phone, board, until)),
+  )
+}
+
+async function follow_sample(stage: Page, phone: Page, board: Board, until: 'upload' | 'switch') {
+  await stage.evaluate(() => {
+    window.boardLatency.frame_gap_ms = 0
+    delete window.boardLatency.frame_gap_start
+  })
+  // The small fixture watches a new drawing through its upload. Real boards
+  // switch again during export, including a return to a board with a preview.
+  const upload = until === 'upload'
+  const [seen, sample, preview] = await Promise.all([
+    stage.waitForFunction(
+      (selector) => {
+        const box = document.querySelector(selector)?.getBoundingClientRect()
+        if (box?.width && box.height && !document.querySelector('.stage-preview')) {
+          return performance.timeOrigin + performance.now()
+        }
+        return null
+      },
+      target(board),
+      upload ? { timeout: 15_000 } : {},
+    ),
+    visit(phone, 'paired', board, upload ? {} : { after_ms: 1500, bounded: false }),
+    upload ? stage.waitForResponse((response) => {
+      if (response.request().method() !== 'PUT') return false
+      const url = new URL(response.url())
+      return url.pathname === '/api/drawing.png' && url.searchParams.get('session') === board.id
+    }, { timeout: 15_000 }) : undefined,
+  ])
+  if (preview) expect(preview.ok()).toBe(true)
+  const tap = await phone.evaluate(() => performance.timeOrigin + window.boardLatency.visit!.start)
+  const stage_ms = Math.round((await seen.jsonValue())! - tap)
+  const timing = await stage.evaluate(async ({ tap, upload }) => {
+    if (upload) await new Promise(requestAnimationFrame)
+    const { frame_gap_ms, frame_gap_start } = window.boardLatency
+    if (frame_gap_start === undefined) throw new Error('No desktop frame')
+    const gap_at_ms = Math.round(performance.timeOrigin + frame_gap_start - tap)
+    return { gap_ms: frame_gap_ms!, gap_at_ms }
+  }, { tap, upload })
+  await seen.dispose()
+  return { phone_ms: sample.ready_ms, stage_ms, ...timing }
+}
+
+async function follow(
+  browser: Browser, page: Page, { boards, local, handshake, code }: Host, cpu_slowdown?: number,
+) {
   const phone = await browser.newPage({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -370,42 +421,22 @@ async function follow(browser: Browser, page: Page, { boards, local, handshake, 
     await phone.goto(handshake + '/draw?device=' + code)
     await expect(phone.locator('html')).toHaveAttribute('data-board-line', 'open')
     await phone.evaluate(sync_probe)
-    for (const board of boards) {
-      await page.evaluate(() => (window.boardLatency.frame_gap_ms = 0))
-      const [seen, sample, preview] = await Promise.all([
-        page.waitForFunction(
-          (selector) => {
-            const box = document.querySelector(selector)?.getBoundingClientRect()
-            if (box?.width && !document.querySelector('.stage-preview')) {
-              return performance.timeOrigin + performance.now()
-            }
-            return null
-          },
-          target(board),
-          { timeout: 15_000 },
-        ),
-        visit(phone, 'paired', board),
-        // Every drawing here is new. Observe the export through its actual upload,
-        // even on a machine that takes longer than the old three-second window.
-        page.waitForResponse((response) => {
-          if (response.request().method() !== 'PUT') return false
-          const url = new URL(response.url())
-          return url.pathname === '/api/drawing.png' && url.searchParams.get('session') === board.id
-        }, { timeout: 15_000 }),
-      ])
-      expect(preview.ok()).toBe(true)
-      const tap = await phone.evaluate(
-        () => performance.timeOrigin + window.boardLatency.visit!.start,
-      )
-      const stage_ms = Math.round((await seen.jsonValue())! - tap)
-      const stage_gap_ms = await page.evaluate(() => new Promise<number>((resolve) => {
-        requestAnimationFrame(() => resolve(window.boardLatency.frame_gap_ms!))
-      }))
-      console.log(
-        'followed',
-        JSON.stringify({ board: board.name, phone_ms: sample.ready_ms, stage_ms, stage_gap_ms }),
-      )
-      await seen.dispose()
+    if (cpu_slowdown) {
+      // Only the two synthetic pages. The eight labels are the control for the dense board.
+      for (const screen of [page, phone]) {
+        const session = await screen.context().newCDPSession(screen)
+        await session.send('Emulation.setCPUThrottlingRate', { rate: cpu_slowdown })
+      }
+    }
+    const selected = cpu_slowdown
+      ? boards.filter((b) => ['small', 'dense'].includes(b.name))
+      : boards
+    if (cpu_slowdown) expect(selected.map((b) => b.name)).toEqual(['small', 'dense'])
+    for (const board of selected) {
+      const sample = await followed_visit(page, phone, board, 'upload', board.name)
+      const { gap_ms: stage_gap_ms, ...rest } = sample
+      const row = { board: board.name, cpu_slowdown, ...rest, stage_gap_ms }
+      console.log('followed', JSON.stringify(row))
       if (!baseline) expect(stage_gap_ms).toBeLessThan(stage_gap_ms_max)
     }
   } finally {
@@ -446,6 +477,11 @@ if (benchmark) {
 }
 
 if (real_benchmark) {
+  test('follow a phone with both CPUs slowed', async ({ browser, page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CPU throttling needs Chromium')
+    await with_host((host) => follow(browser, page, host, 7))
+  })
+
   for (const screen of ['paired', 'local'] as const) {
     test('real pages kept by the Mac on ' + screen, async ({ browser }) => {
       await with_host((host) => measure_kept(browser, host, screen), true)
@@ -466,26 +502,11 @@ if (real_benchmark) {
       const phone = await screen_open(browser, host, 'paired')
       try {
         await stage.page.evaluate(frame_gap_probe)
-        for (const name of ['atlas', 'ledger', 'atlas']) {
+        for (const [step, name] of ['atlas', 'ledger', 'atlas'].entries()) {
           const board = host.boards.find((one) => one.name === name)!
-          await stage.page.evaluate(() => (window.boardLatency.frame_gap_ms = 0))
-          const [seen, sample] = await Promise.all([
-            stage.page.waitForFunction((selector) => {
-              const box = document.querySelector(selector)?.getBoundingClientRect()
-              if (box?.width && box.height && !document.querySelector('.stage-preview')) {
-                return performance.timeOrigin + performance.now()
-              }
-              return null
-            }, target(board)),
-            visit(phone.page, 'paired', board, { after_ms: 1500, bounded: false }),
-          ])
-          const tap = await phone.page.evaluate(
-            () => performance.timeOrigin + window.boardLatency.visit!.start,
-          )
-          const stage_ms = Math.round((await seen.jsonValue())! - tap)
-          const gap_ms = await stage.page.evaluate(() => window.boardLatency.frame_gap_ms)
-          stage.record({ followed: name, phone_ms: sample.ready_ms, stage_ms, gap_ms })
-          await seen.dispose()
+          const label = 'follow-' + step + '-' + name
+          const sample = await followed_visit(stage.page, phone.page, board, 'switch', label)
+          stage.record({ followed: name, ...sample })
         }
       } finally {
         await phone.close()

@@ -10,6 +10,8 @@ bun run latency pages --project=webkit
 bun run latency switch --profile --project=chromium
 bun run latency stage --profile --project=webkit
 bun run latency follow
+bun run latency linked --profile
+bun run latency slow --project=chromium
 bun run latency pixels --project=webkit
 bun run latency all --repeat-each=2
 ```
@@ -28,6 +30,8 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
 | A desktop freezes after opening | `stage` | `before_gap_ms`, `after_gap_ms`, `upload_ms` |
 | The desktop trails a phone | `follow` | `stage_ms` and `phone_ms` from the same press, `gap_ms` |
+| A paired gate gap on the six smaller boards | `linked` | `stage_gap_ms` and `gap_at_ms` |
+| The gap appears only on a slow CPU | `slow` | Compare the eight labels with the 720 labels |
 | The exported drawing looks wrong | `pixels` | `overview.png`, image size and differing pixels |
 
 `all` runs away, pages, switch, stage and follow. `local` uses HTTP on the phone.
@@ -68,7 +72,19 @@ across six visits in a separate Playwright request trace. The gate includes othe
 
 The stage's first visit also waits for its image upload. A return can reuse a current image.
 
-Use `--profile` on away, setup, keeper, switch, local, stage or pages to locate the cost.
+Use `--profile` on any timing case to locate the cost. The three following cases
+write separate files for the phone and the stage on every visit. In `follow`,
+the desktop may still be exporting the previous page when the phone moves.
+In `linked` it waits for the image upload on each visit, as in the gate.
+Both report the longest desktop gap's start relative to the phone press.
+A negative `gap_at_ms` means it started while navigating to the board switch.
+Compare it with `stage_ms` to distinguish opening from later work.
+
+`slow` runs the first two linked boards with sevenfold CPU slowdown on both
+Chromium test pages. The eight labels are a control. Check whether both
+screens and both boards slowed together. The normal gap limit still applies.
+This stress test is on demand and is separate from `all` and the gate.
+
 Chromium writes
 `.cpuprofile` files for the DevTools Performance panel. WebKit writes `.gaps.json` with the
 slow calls inside each gap. Calls can nest, so their times overlap. Profiled builds are
@@ -568,3 +584,32 @@ In a diagnostic with worker initialization, both an ordinary stroke and a
 stroke timed to overlap the desktop read passed. Run `bun run latency pixels`
 to check that the first shape with a patterned fill still gets its tiles
 and to see `pattern.png` in each browser.
+
+## The first export can fall on a return visit
+
+On the main Linux runner an eight-label control took 524 ms to follow, up from
+125 ms in each of two runs of the identical commit. The dense stage missed
+894 ms. On a fresh machine the same code measured 137 ms and a 208 ms gap.
+On this Mac, slowing both pages sevenfold reproduced a late gap on both
+2696702e (744 ms) and 22bfbe0f (714 ms), after the board was already visible.
+A Chromium profile showed style writes continuing straight into serialization.
+Style writes now take the same eight-millisecond turns as style reads. Only
+values that could contain a CSS URL need the SDK's URL parser. The slow run
+measured 454 and 452 ms after the change. These are local samples.
+
+A separate check visited the small board and the dense one twice. On the first
+pass the full image was sent before the stage had been quiet for 2.5 seconds.
+On returning it needed no new full image, but the missing page picture cost a
+second SVG export. Here are the longest pauses after the drawing appeared,
+in ms. The control answered page picture requests as an older server would.
+
+| Dense visit | Chromium before | After | WebKit before | After |
+| --- | ---: | ---: | ---: | ---: |
+| First, full image | 96 | 61 | 155 | 85 |
+| Return, page picture | 106 | 61 | 156 | 67 |
+| Return control without the page picture | 30 | | 46 | |
+
+The gate checks `after_gap_ms` independently on the first and return visits,
+using the existing samples. A warm canvas may still have background work due.
+Run `bun test tests/latency_exports.test.ts` to check the pinned exporter's
+cancellation and work between turns using a simulated clock.

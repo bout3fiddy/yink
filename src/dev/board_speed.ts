@@ -22,6 +22,7 @@ const probes = [
   ['board latency on stage', 'stage first dense', 'ready_ms'],
   ['board latency on stage', 'stage first dense', 'after_gap_ms'],
   ['board latency on stage', 'stage return dense', 'ready_ms'],
+  ['board latency on stage', 'stage return dense', 'after_gap_ms'],
   ['paired phone with following stage', 'followed book', 'stage_ms'],
   ['paired phone with following stage', 'followed dense', 'stage_ms'],
   ['paired phone with following stage', 'followed dense', 'stage_gap_ms'],

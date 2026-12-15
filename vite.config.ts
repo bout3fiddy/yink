@@ -285,6 +285,20 @@ function PatternFill({`],
   }, [editor, svgExport]);`,
     ],
   )
+const turn_import = 'import { background_turn } from "/src/client/after_paint.ts";'
+
+// Writing the collected styles in one turn ran straight into serialization.
+// On a slower CPU those two tasks paused a dense desktop for over 700 ms.
+// Use the same budget as the reads, including the final long write.
+const writes_in_turns = `  async embedStyles(signal) {
+    let turned_ms = performance.now();`
+const yield_after_write = `        style.fontKerning = "normal";
+      }
+      if (performance.now() - turned_ms < 8) continue;
+      await background_turn();
+      signal?.throwIfAborted();
+      turned_ms = performance.now();`
+
 const styles_read_plain = () =>
   source_changed(
     'styles-read-plain',
@@ -292,10 +306,18 @@ const styles_read_plain = () =>
     [styles_typed, styles_plain],
     [defaults_typed, defaults_plain],
     [style_keys, style_listed],
+    ['const NO_STYLES = {};', turn_import + '\nconst NO_STYLES = {};'],
+    ['  embedStyles() {', writes_in_turns],
+    ['        style.fontKerning = "normal";\n      }', yield_after_write],
+    // The pinned URL matcher begins with a case-insensitive literal "url".
+    // Avoid allocating its iterator and arrays for every other property.
+    [
+      'const urlMatches = parseCssValueUrls(value);',
+      'if (!/url/i.test(value)) continue;\n          const urlMatches = parseCssValueUrls(value);',
+    ],
   )
 // The canvas and its pinned exporter yield through the same scheduler.
 const style_import = 'import { StyleEmbedder } from "./StyleEmbedder.mjs";'
-const turn_import = 'import { background_turn } from "/src/client/after_paint.ts";'
 const styles_read_in_turns = () =>
   source_changed(
     'styles-read-in-turns',
@@ -313,6 +335,10 @@ const styles_read_in_turns = () =>
       'function applyChangesToForeignObjects(svg, signal)',
     ],
     [reads_at_once, reads_taking_turns],
+    [
+      'const pseudoCss = styleEmbedder.embedStyles();',
+      'const pseudoCss = await styleEmbedder.embedStyles(signal);\n    signal?.throwIfAborted();',
+    ],
   )
 
 // Text is most of the app, and the iPad fetches it over the tailnet the first time it opens a

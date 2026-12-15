@@ -12,15 +12,18 @@ const cases = {
   pages: 'real pages kept by the Mac on paired',
   switch: 'real boards on paired',
   stage: 'real boards on stage',
+  slow: 'follow a phone with both CPUs slowed',
+  linked: 'paired phone with following stage',
   follow: 'desktop follows a phone between real boards',
   local: 'real boards on local',
   pixels: 'dense stage image matches native export|pattern fills on demand',
 }
 const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
 const help = [
-  'bun run latency [away|setup|keeper|pages|switch|stage|follow|local|pixels|all] [--profile]',
+  'bun run latency [away|setup|keeper|pages|switch|stage|follow|linked|slow|local|pixels|all]',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
-  'Use --profile with away, setup, keeper, switch, pages, stage or local to inspect slow renders.',
+  'Use --profile to locate slow renders. It records both screens for follow and linked.',
+  'Use slow for the first two linked boards at 7x CPU slowdown in Chromium.',
   'Times are in milliseconds. JSON and any profiles are under test-results/.',
 ].join('\n')
 
@@ -72,9 +75,10 @@ type Sample = { scenario: string; engine: string; repeat: number; values: Data }
 // and from its arrival to a visible drawing. A missing measurement is never a zero.
 export function latency_rows(output: string, engine: string, repeat: number): Sample[] {
   const rows: Sample[] = []
+  const pattern =
+    /^(paired|local|stage|followed|real (?:a cellular|an open) line (?:first|return)) (\{.*\})$/
   for (const line of output.split('\n')) {
-    const match =
-      /^(paired|local|stage|real (?:a cellular|an open) line (?:first|return)) (\{.*\})$/.exec(line)
+    const match = pattern.exec(line)
     if (!match) continue
     const values: Data = JSON.parse(match[2]!)
     const { sync_ms, message_ms, ready_ms } = values
@@ -97,6 +101,7 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
       values.picker && 'picker ' + values.picker,
       values.board,
       values.followed && 'follow ' + values.followed,
+      values.cpu_slowdown && 'cpu ' + values.cpu_slowdown + 'x',
     ]
       .filter(Boolean)
       .join(' ')
@@ -165,7 +170,13 @@ export default class Latency implements Reporter {
           'ms',
         )
       } else if (first_ms !== undefined) console.log(tag, 'first', first_ms, 'all', all_ms, 'ms')
-      else if (stage_ms !== undefined) console.log(tag, 'desktop', stage_ms, 'ms')
+      else if (stage_ms !== undefined) {
+        const { phone_ms, stage_gap_ms, gap_ms, gap_at_ms } = values
+        console.log(
+          tag, 'phone', phone_ms, 'ms, desktop', stage_ms, 'ms, desktop gap',
+          stage_gap_ms ?? gap_ms, 'ms at', gap_at_ms, 'ms',
+        )
+      }
     }
     if (this.invalid || !this.rows.length) return { status: 'failed' as const }
   }

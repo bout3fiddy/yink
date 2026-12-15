@@ -21,7 +21,7 @@ const start = module_text.indexOf('async function applyChangesToForeignObjects('
 const end = module_text.indexOf('export {', start)
 const embed = module_text.slice(start, end)
 
-for (const stage of ['media', 'resources', 'fonts', 'complete']) {
+for (const stage of ['media', 'resources', 'fonts', 'embed', 'complete']) {
   test('SVG work respects dismissal during ' + stage, async () => {
     const gone = new AbortController()
     const seen: string[] = []
@@ -36,7 +36,7 @@ for (const stage of ['media', 'resources', 'fonts', 'complete']) {
       fetchResources() { return wait('resources') }
       getFontFaceCss() { return wait('fonts') }
       unwrapCustomElements() { seen.push('unwrap') }
-      embedStyles() { seen.push('embed') }
+      embedStyles() { return wait('embed') }
       dispose() { seen.push('dispose') }
     }
     const svg = { querySelectorAll: () => [{}] }
@@ -84,3 +84,73 @@ for (const stage of ['entry', 'fonts', 'element']) {
     expect(calls).toEqual(expected[stage as keyof typeof expected])
   })
 }
+
+function style_embedder(globals: object) {
+  const code = transformed('exports/StyleEmbedder', 'styles-read-plain')
+  const body = code.slice(code.indexOf('class StyleEmbedder'), code.indexOf('function styleFrom'))
+  return runInNewContext(body + '\nnew StyleEmbedder()', globals)
+}
+
+// Drive the SDK's actual style loops with a clock that advances by the cost
+// of one label. A small export still finishes without waiting for a turn.
+function style_writer(ms: number, cancel: boolean) {
+  const gone = new AbortController()
+  const events: string[] = []
+  let now = 0
+  const globals = {
+    FontEmbedder: class {},
+    elementStyle: (key: string) => ({
+      setProperty: () => {
+        events.push(key)
+        now += ms
+      },
+    }),
+    performance: { now: () => now },
+    background_turn: async () => {
+      events.push('turn')
+      if (cancel) gone.abort()
+    },
+  }
+  const writer = style_embedder(globals)
+  for (const id of ['one', 'two', 'three']) writer.styles.set(id, { self: { color: 'black' } })
+  const write = async () => writer.embedStyles(gone.signal)
+  return { write, events }
+}
+
+test('style writes yield between expensive elements and before serialization', async () => {
+  for (const cost of [1, 10]) {
+    const { write, events } = style_writer(cost, false)
+    expect(await write()).toBe('')
+    const seen = ['one', 'two', 'three']
+    expect(events).toEqual(cost > 8 ? seen.flatMap((id) => [id, 'turn']) : seen)
+  }
+})
+
+test('dismissal at a style write prevents the rest of the export', async () => {
+  const { write, events } = style_writer(12, true)
+  await expect(write()).rejects.toMatchObject({ name: 'AbortError' })
+  expect(events).toEqual(['one', 'turn'])
+})
+
+test('only possible CSS URLs need parsing, even beside text and mixed case', async () => {
+  const parsed: string[] = []
+  const fonts: string[] = []
+  const globals = {
+    FontEmbedder: class { onFontFamilyValue(font: string) { fonts.push(font) } },
+    objectMapValues: Object.values,
+    parseCssValueUrls: (value: string) => {
+      parsed.push(value)
+      return []
+    },
+  }
+  const writer = style_embedder(globals)
+  const first = 'url("texture.png")'
+  const second = 'left top URL ( paper.png )'
+  writer.styles.set('card', {
+    self: { 'font-family': 'serif', color: 'red', background: first },
+    before: { color: 'rgb(0,0,0)', background: second },
+  })
+  await writer.fetchResources()
+  expect(parsed).toEqual([first, second])
+  expect(fonts).toEqual(['serif'])
+})

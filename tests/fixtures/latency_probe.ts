@@ -51,6 +51,7 @@ declare global {
       pictures_in?: () => boolean
       showing?: (shape: string, stage: boolean) => boolean
       frame_gap_ms?: number
+      frame_gap_start?: number
     }
   }
 }
@@ -334,7 +335,11 @@ export function frame_gap_probe() {
   let previous = performance.now()
   function frame() {
     const now = performance.now()
-    state.frame_gap_ms = Math.max(state.frame_gap_ms ?? 0, Math.round(now - previous))
+    const gap = Math.round(now - previous)
+    if (gap > (state.frame_gap_ms ?? 0)) {
+      state.frame_gap_ms = gap
+      state.frame_gap_start = previous
+    }
     previous = now
     requestAnimationFrame(frame)
   }

@@ -1,9 +1,10 @@
 import type { Editor } from 'tldraw'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { dirname, join } from 'node:path'
 import { latency_rows } from './latency'
-import { picture_traffic, preview_costs } from './fixtures/latency_probe'
+import { frame_gap_probe, picture_traffic, preview_costs } from './fixtures/latency_probe'
 
 test('both engines keep the same phase boundaries, repeat and warm visits separate', () => {
   for (const engine of ['chromium', 'webkit']) {
@@ -24,6 +25,47 @@ test('both engines keep the same phase boundaries, repeat and warm visits separa
     expect(rows[1]!.scenario).toBe('paired picker kept first atlas')
     expect(rows[3]!.values.stage_ms).toBe(300)
   }
+})
+
+test('the paired benchmark preserves both screens and each longest pause', () => {
+  const values = {
+    board: 'dense', phone_ms: 1146, stage_ms: 1463, stage_gap_ms: 894, gap_at_ms: 2250,
+  }
+  for (const engine of ['chromium', 'webkit']) {
+    const line = 'followed ' + JSON.stringify(values)
+    const rows = latency_rows(line + '\n' + line, engine, 2)
+    expect(rows).toEqual(Array(2).fill({ scenario: 'followed dense', engine, repeat: 2, values }))
+  }
+})
+
+test('slow CPU reports stay distinct from measurements at full speed', () => {
+  const values = { board: 'small', phone_ms: 85, stage_ms: 55, stage_gap_ms: 27, gap_at_ms: -20 }
+  const lines = [values, { ...values, cpu_slowdown: 7 }]
+    .map((sample) => 'followed ' + JSON.stringify(sample))
+  const rows = latency_rows(lines.join('\n'), 'chromium', 1)
+  expect(rows.map((one) => one.scenario)).toEqual(['followed small', 'followed small cpu 7x'])
+  expect(rows[1]!.values.gap_at_ms).toBe(-20)
+})
+
+test('the start and duration describe the same frame through ties and resets', () => {
+  const state = { frame_gap_ms: 0 }
+  let now = 100
+  let next = () => {}
+  const globals = {
+    window: { boardLatency: state },
+    performance: { now: () => now },
+    requestAnimationFrame: (frame: () => void) => { next = frame },
+  }
+  runInNewContext('(' + frame_gap_probe.toString() + ')()', globals)
+  for (const ms of [40, 100, 100, 20]) {
+    now += ms
+    next()
+  }
+  expect(state).toMatchObject({ frame_gap_ms: 100, frame_gap_start: 140 })
+  state.frame_gap_ms = 0
+  now += 20
+  next()
+  expect(state).toMatchObject({ frame_gap_ms: 20, frame_gap_start: 360 })
 })
 
 test('incomplete or reversed clocks never count as a fast sample', () => {
