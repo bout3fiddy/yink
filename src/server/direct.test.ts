@@ -572,28 +572,56 @@ test('a way given for a meeting already over is given back at once', async () =>
 
 // A router between the two, as far as a meeting can tell: what reaches its port goes on to the
 // computer's, from an address of the router's own, and what the computer answers goes back.
-function forwarding(to: () => { port: number; address: string }) {
+async function forwarding(to: () => { port: number; address: string }) {
   const outer = dgram.createSocket('udp4')
-  const inner = dgram.createSocket('udp4')
-  let page: { address: string; port: number } | null = null
+  const routes = new Map<string, dgram.Socket>()
   let carried = 0
   outer.on('message', (message, from) => {
-    page = { address: from.address, port: from.port }
+    // A peer may try several local interfaces at once. Each source needs
+    // its own return path even when another check arrives before the reply.
+    const key = from.address + ':' + from.port
+    let inner = routes.get(key)
+    if (!inner) {
+      if (routes.size >= candidates_max) throw new Error('Too many router paths')
+      inner = dgram.createSocket('udp4')
+      routes.set(key, inner)
+      inner.on('message', (reply) => outer.send(reply, from.port, from.address))
+    }
     carried += 1
-    inner.send(message, to().port, to().address)
-  })
-  inner.on('message', (message) => {
-    if (page !== null) outer.send(message, page.port, page.address)
+    const target = to()
+    inner.send(message, target.port, target.address)
   })
   closing.push(() => {
     outer.close()
-    inner.close()
+    for (const inner of routes.values()) inner.close()
   })
-  const bound = (socket: dgram.Socket) =>
-    new Promise<number>((done) => socket.bind(0, () => done(socket.address().port)))
-  const ready = Promise.all([bound(outer), bound(inner)])
-  return ready.then(([port]) => ({ port, carried: () => carried }))
+  await new Promise<void>((ready) => outer.bind(0, ready))
+  return { port: outer.address().port, carried: () => carried }
 }
+
+test('a late reply goes to the address that asked even after another address asks', async () => {
+  const socket = async () => {
+    const udp = dgram.createSocket('udp4')
+    closing.push(() => udp.close())
+    await new Promise<void>((ready) => udp.bind(0, '127.0.0.1', ready))
+    return udp
+  }
+  const [board, first, second] = await Promise.all([socket(), socket(), socket()])
+  const router = await forwarding(() => board.address())
+  const read = (udp: dgram.Socket) =>
+    new Promise<dgram.RemoteInfo>((done) => udp.once('message', (_, from) => done(from)))
+  const ask = async (udp: dgram.Socket) => {
+    const arrival = read(board)
+    udp.send(Buffer.from('ask'), router.port, '127.0.0.1')
+    return arrival
+  }
+  const before = await ask(first)
+  await ask(second)
+  const reply = Promise.race([read(first).then(() => 'first'), read(second).then(() => 'second')])
+  board.send(Buffer.from('reply'), before.port, before.address)
+  expect(await reply).toBe('first')
+  expect(router.carried()).toBe(2)
+})
 
 test('with nothing else between them, the two meet by the way in alone', async () => {
   let inside = { port: 0, address: '' }
