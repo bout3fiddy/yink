@@ -23,39 +23,52 @@ const start = module_text.indexOf('async function applyChangesToForeignObjects('
 const end = module_text.indexOf('export {', start)
 const embed = module_text.slice(start, end)
 
-for (const stage of ['media', 'resources', 'fonts', 'embed', 'complete']) {
-  test('SVG work respects dismissal during ' + stage, async () => {
-    const gone = new AbortController()
-    const seen: string[] = []
-    const wait = async (name: string) => {
-      seen.push(name)
-      await Promise.resolve()
-      if (stage === name) gone.abort()
-    }
-    class StyleEmbedder {
-      fonts = { startFindingDocumentFontFaces: () => {} }
-      readRootElementStyles() { seen.push('styles') }
-      fetchResources() { return wait('resources') }
-      getFontFaceCss() { return wait('fonts') }
-      unwrapCustomElements() { seen.push('unwrap') }
-      embedStyles() { return wait('embed') }
-      dispose() { seen.push('dispose') }
-    }
-    const svg = { querySelectorAll: () => [{}] }
-    const globals = {
-      StyleEmbedder, embedMedia: () => wait('media'), svg, signal: gone.signal,
-      setTimeout: (callback: () => void) => callback(), performance, background_turn: () => {},
-    }
-    const result = runInNewContext(embed + 'applyChangesToForeignObjects(svg, signal)', globals)
-    const steps = ['media', 'styles', 'resources', 'fonts', 'unwrap', 'embed']
-    if (stage === 'complete') {
-      await result
-      expect(seen).toEqual([...steps, 'dispose'])
-    } else {
-      await expect(result).rejects.toMatchObject({ name: 'AbortError' })
-      expect(seen).toEqual([...steps.slice(0, steps.indexOf(stage) + 1), 'dispose'])
-    }
-  })
+for (const preview of [false, true]) {
+  const name = preview ? 'preview' : 'regular SVG'
+  for (const stage of ['media', 'resources', 'fonts', 'embed', 'complete']) {
+    test(name + ' work respects dismissal during ' + stage, async () => {
+      const gone = new AbortController()
+      const seen: string[] = []
+      const wait = async (name: string) => {
+        seen.push(name)
+        await Promise.resolve()
+        if (stage === name) gone.abort()
+      }
+      class StyleEmbedder {
+        fonts = { startFindingDocumentFontFaces: () => {} }
+        readRootElementStyles() { seen.push('styles') }
+        fetchResources() { return wait('resources') }
+        getFontFaceCss() { return wait('fonts') }
+        unwrapCustomElements() { seen.push('unwrap') }
+        embedStyles() { return wait('embed') }
+        dispose() { seen.push('dispose') }
+      }
+      class PreviewLabels {
+        repeated() { return false }
+        apply() { seen.push('copies') }
+      }
+      const svg = { querySelectorAll: () => [{}] }
+      const globals = {
+        PreviewLabels, detach: preview ? () => seen.push('detach') : undefined,
+        StyleEmbedder, embedMedia: () => wait('media'), svg, signal: gone.signal,
+        setTimeout: (callback: () => void) => callback(), performance, background_turn: () => {},
+      }
+      const invoke = 'applyChangesToForeignObjects(svg, signal, detach)'
+      const result = runInNewContext(embed + invoke, globals)
+      const steps = ['media', 'styles', 'resources', 'fonts', 'unwrap', 'embed']
+      if (preview) {
+        steps.splice(-1, 0, 'detach')
+        steps.push('copies')
+      }
+      if (stage === 'complete') {
+        await result
+        expect(seen).toEqual([...steps, 'dispose'])
+      } else {
+        await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+        expect(seen).toEqual([...steps.slice(0, steps.indexOf(stage) + 1), 'dispose'])
+      }
+    })
+  }
 }
 
 const methods = transformed('editor/Editor', 'image-signal')

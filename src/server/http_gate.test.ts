@@ -7,10 +7,13 @@
 import fs from 'node:fs'
 import net from 'node:net'
 import { beforeEach, expect, test } from 'bun:test'
+import { png_blank } from '../shared/png'
 import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
-import { BoardRegistry } from './board_registry'
+import { sketch_disk, sketch_square } from '../simulation/test_sketch'
+import { VirtualTime } from '../simulation/virtual_time'
+import { BoardRegistry, board_idle_close_ms } from './board_registry'
 import { Devices } from './devices'
 import { server_start } from './http'
 import { agents_serve } from './http_agents'
@@ -28,8 +31,8 @@ beforeEach(() => {
   agents_serve(devices)
 })
 
-async function listener(relay_origin?: string) {
-  const registry = BoardRegistry.open(registry_environment_simulated(time_real))
+async function listener(relay_origin?: string, env = registry_environment_simulated(time_real)) {
+  const registry = BoardRegistry.open(env)
   const linked = registry.link('test-owner')
 
   if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
@@ -500,6 +503,44 @@ test('forgetting a device while a drawing is being rendered protects the reply',
     expect(devices.forget_one(devices.id_of(token))).toBe(true)
     finish()
     await refused(await reply)
+  } finally {
+    host.close()
+  }
+})
+
+test('saved preview addresses cannot reopen a board for a forgotten device', async () => {
+  const time = new VirtualTime()
+  const env = registry_environment_simulated(time)
+  const host = await listener(handshake, env)
+  const { registry, id } = host
+  const token = paired()
+  const headers = { origin: handshake, cookie: `__Host-tldraw-sync-device=${token}` }
+  try {
+    const disk = env.disk_board(id)
+    const seed = sketch_disk([sketch_square('shape:preview', 0)])
+    disk.write_atomic('board.snapshot', seed.read('board.snapshot')!)
+    const found = registry.board(id)
+    if (found.kind !== 'board') throw new Error('Missing board')
+    const page = 'page:page'
+    const hash = found.board.page_shots.hashes().get(page)!
+    expect(found.board.page_shots.put(page, hash, png_blank())).toBe('kept')
+    const until = time.now_ms() + board_idle_close_ms
+    while (time.run_next(until)) {}
+    expect(registry.boards_close_idle()).toEqual([])
+    expect(registry.board_open(id)).toBeNull()
+    expect(disk.read('pages.cache')).not.toBeNull()
+
+    const list = '/api/page-shots?session=' + id
+    const exact = list + '&page=' + page + '&hash=' + hash
+    expect(devices.forget_one(devices.id_of(token))).toBe(true)
+    for (const route of [list, exact]) {
+      await refused(await host.call(route, { headers }))
+      expect(registry.board_open(id)).toBeNull()
+    }
+    const owner = { ...headers, cookie: `__Host-tldraw-sync-device=${paired()}` }
+    const result = await host.call(exact, { headers: owner })
+    expect(result.status).toBe(200)
+    expect([...new Uint8Array(await result.arrayBuffer())]).toEqual([...png_blank()])
   } finally {
     host.close()
   }
