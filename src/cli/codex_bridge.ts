@@ -202,6 +202,10 @@ export class CodexBridge {
 
     if (method === 'turn/completed') return [this.turn_ended(params.turn as Message)]
 
+    if (method === 'thread/tokenUsage/updated') return context_used(params.tokenUsage)
+
+    if (method === 'account/rateLimits/updated') return plan_used(params.rateLimits)
+
     const item = (params.item ?? {}) as Message
 
     if (
@@ -367,4 +371,33 @@ export function step_of(item: Message): { name: string; input: Message } | null 
 export function shell_unwrapped(command: string): string {
   const wrapped = /^(?:\S*\/)?(?:ba|z)?sh -l?c '([\s\S]*)'$/u.exec(command)
   return wrapped === null ? command : wrapped[1]!.replaceAll(`'\\''`, `'`)
+}
+
+// How full the thread's context is, as Claude's stream would say it.
+function context_used(usage: unknown): Message[] {
+  if (typeof usage !== 'object' || usage === null) return []
+
+  const { last, modelContextWindow: window } = usage as Message
+  if (typeof last !== 'object' || last === null || typeof window !== 'number') return []
+
+  const { inputTokens: input, outputTokens: output } = last as Message
+  const tokens = (typeof input === 'number' ? input : 0) + (typeof output === 'number' ? output : 0)
+  return [{ type: 'context_used', tokens, window }]
+}
+
+// The plan's windows, as Claude's stream says them: how much of each is used, and when it is
+// whole again, in seconds.
+function plan_used(limits: unknown): Message[] {
+  if (typeof limits !== 'object' || limits === null) return []
+
+  const windows: Message = {}
+  for (const name of ['primary', 'secondary']) {
+    const window = (limits as Message)[name] as Message | null | undefined
+    if (typeof window?.usedPercent !== 'number' || typeof window.resetsAt !== 'number') continue
+    windows[name] = { utilization: window.usedPercent / 100, resetsAt: window.resetsAt }
+  }
+
+  if (Object.keys(windows).length === 0) return []
+
+  return [{ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: windows } }]
 }

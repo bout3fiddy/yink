@@ -78,6 +78,8 @@ import {
   agents_power,
   thinking_report_route,
   thinking_shown,
+  gauges_report_route,
+  gauges_shown,
   thinking_want_route,
   unpaired,
 } from './http_agents'
@@ -376,6 +378,7 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   if (action === 'ask') return ask_hosted(scoped, current, member)
   if (action === 'question') return question_route(scoped, current, member.id)
   if (action === 'thinking') return thinking_hosted(scoped, member.id)
+  if (action === 'gauges') return gauges_hosted(scoped, member.id)
 
   if (action === 'wake' && wake && request.method === 'POST') {
     if (url.search !== `?session=${session}` || !authorized(request, key, 'x-wake-operator')) {
@@ -1190,6 +1193,7 @@ function chat_route(url: URL, registry: BoardRegistry, session: string) {
     ...(members.length > 0 && { members }),
     ...agents_offer(registry, session),
     ...thinking_now(registry, session),
+    ...gauges_now(registry, session),
     ...(asked.length > 0 && { asked: asked.map((event) => asked_shown(registry, event, read)) }),
     ...(!unchanged &&
       messages.length > 0 && {
@@ -1553,6 +1557,22 @@ function thinking_hosted(scoped: ScopedRequest, member: string) {
   assert(registry.members(session).some((one) => one.id === member), 'a member reports')
   if (request.method !== 'POST') return denied(request)
   return thinking_report_route(request, registry, session, member)
+}
+
+// The host says how much its agent has left.
+function gauges_hosted(scoped: ScopedRequest, member: string) {
+  const { request, registry, session } = scoped
+  assert(member !== '', 'a host reports as a member')
+  assert(registry.members(session).some((one) => one.id === member), 'a member reports')
+  if (request.method !== 'POST') return denied(request)
+  return gauges_report_route(request, registry, session, member)
+}
+
+function gauges_now(registry: BoardRegistry, session: string) {
+  assert(registry.board(session).kind === 'board', 'gauges are of a board')
+  const gauges = gauges_shown(registry, session)
+  assert(Object.keys(gauges ?? {}).length <= registry.members(session).length, 'members only')
+  return gauges === undefined ? {} : { gauges }
 }
 
 function thinking_now(registry: BoardRegistry, session: string) {

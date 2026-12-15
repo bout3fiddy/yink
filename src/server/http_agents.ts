@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
+import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
@@ -46,6 +47,7 @@ export type Launch = (
 export type Models = {
   thinking?: () => boolean
   thinking_change?: () => boolean
+  gauges?: () => boolean
   ask: (agent: AgentConfig) => Promise<Listed | null>
   save: (agent: string, model: string) => boolean
   settings: (agent: AgentConfig) => string
@@ -71,6 +73,10 @@ type AgentsState = {
   // How each working agent thinks, as its host says, by board and member id; and the level the
   // person chose for it that it takes up with their next message.
   at_work: Map<string, Map<string, AtWork>>
+
+  // How much each working agent has left, as its host last said, by board and member id.
+  gauging: () => boolean
+  gauges: Map<string, Map<string, AgentGauges>>
 }
 
 type AtWork = { agent: string; model?: string; effort?: Effort; wanted?: Wanted }
@@ -88,9 +94,10 @@ export function agents_serve(
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
   const changing = models.thinking_change ?? (() => false)
+  const gauging = models.gauges ?? (() => false)
   state = {
     devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save,
-    changing, at_work: new Map(),
+    changing, at_work: new Map(), gauging, gauges: new Map(),
   }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
@@ -632,4 +639,46 @@ export function thinking_wanted(session: string, member: string): ThinkingWanted
   const pick = state.at_work.get(session)?.get(member)?.wanted?.pick
   assert(pick === undefined || model_pattern.test(pick.model), 'a level travels with its model')
   return pick
+}
+
+// A working agent's host says how much it has left, when a turn ends.
+export async function gauges_report_route(
+  request: Request,
+  registry: BoardRegistry,
+  session: string,
+  member: string,
+) {
+  const body = await body_read(request, 1024)
+
+  if (!body.ok) return body.response
+
+  if (state === null || !state.gauging()) return json_error(404, 'unavailable', 'Not here.')
+
+  if (!gauges_valid(body.value)) return json_error(400, 'invalid', 'Say the gauges whole.')
+
+  assert(registry.members(session).some((one) => one.id === member), 'a member reports')
+  const board = state.gauges.get(session) ?? new Map<string, AgentGauges>()
+  board.set(member, body.value)
+  const ids = new Set(registry.members(session).map((one) => one.id))
+  for (const id of board.keys()) if (!ids.has(id)) board.delete(id)
+  state.gauges.set(session, board)
+  assert(board.size <= ids.size, 'no more gauges than members')
+  return json_no_store({ status: 'success', code: 'reported' })
+}
+
+// How much each working agent of the board has left, for its sheet in the chat.
+export function gauges_shown(
+  registry: BoardRegistry,
+  session: string,
+): Record<string, AgentGauges> | undefined {
+  if (state === null || !state.gauging()) return undefined
+
+  const board = state.gauges.get(session)
+  if (board === undefined) return undefined
+
+  const ids = new Set(registry.members(session).map((one) => one.id))
+  const shown = Object.fromEntries([...board].filter(([id]) => ids.has(id)))
+  assert(Object.keys(shown).length <= ids.size, 'only members are shown gauges')
+  assert(Object.values(shown).every(gauges_valid), 'the page is told gauges it can read')
+  return Object.keys(shown).length > 0 ? shown : undefined
 }

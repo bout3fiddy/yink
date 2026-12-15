@@ -71,6 +71,7 @@ import {
 import { member_id_valid, member_label_valid } from '../shared/board_member'
 import type { VideoRef } from '../shared/chat_video'
 import { thinking_shown_valid } from '../shared/agent_models'
+import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
 import type { Effort, Thinkers, ThinkingShown } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
@@ -103,6 +104,9 @@ export type Chat = {
 
   // How hard each working agent thinks, by its id, where the person may change it.
   readonly thinking: Readonly<Record<string, ThinkingShown>>
+
+  // How much each working agent has left, by its id, where its board says.
+  readonly gauges: Readonly<Record<string, AgentGauges>>
   readonly refresh: () => void
 }
 
@@ -152,6 +156,7 @@ const chat_unread: ChatShown = {
   crew: [],
   members: [],
   thinking: {},
+  gauges: {},
 }
 
 // A refresh and a shutdown both cancel the read. Only a refresh asks for a successor.
@@ -248,11 +253,12 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   const crew = chat.crew ?? []
   const members = chat.members ?? []
   const thinking = thinking_read(chat.thinking)
+  const gauges = gauges_read(chat.gauges)
 
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    const offer = { startable, starting, crew, members, sleeping, thinking }
+    const offer = { startable, starting, crew, members, sleeping, thinking, gauges }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
@@ -266,8 +272,9 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
     names_same(shown.crew, crew) &&
     JSON.stringify(shown.members) === JSON.stringify(members) &&
     JSON.stringify(shown.thinking) === JSON.stringify(thinking) &&
+    JSON.stringify(shown.gauges) === JSON.stringify(gauges) &&
     shown.starting === starting
-  const offer = { startable, starting, crew, members, thinking }
+  const offer = { startable, starting, crew, members, thinking, gauges }
   return same ? null : { ...shown, agents, listening, sleeping, ...offer }
 }
 
@@ -282,6 +289,16 @@ function thinking_read(said: unknown): Record<string, ThinkingShown> {
 }
 
 const agents_thinking_max = 64
+
+// What the board says of how much each agent has left, keeping only what is whole.
+function gauges_read(said: unknown): Record<string, AgentGauges> {
+  if (typeof said !== 'object' || said === null || Array.isArray(said)) return {}
+
+  const entries = Object.entries(said).slice(0, agents_thinking_max)
+  const whole = entries.filter(([id, one]) => member_id_valid(id) && gauges_valid(one))
+  assert(whole.length <= agents_thinking_max, 'a few agents work on a board')
+  return Object.fromEntries(whole)
+}
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
 

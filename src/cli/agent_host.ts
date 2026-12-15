@@ -83,6 +83,7 @@ import { effort_valid, model_pattern, type Effort } from '../shared/agent_models
 import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import type { ThinkingWanted } from '../shared/agent_models'
+import { gauges_line, gauges_of, type GaugesRead } from '../shared/agent_gauges'
 import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
 import {
   HostCore,
@@ -485,6 +486,9 @@ class AgentHost {
   private readonly questions = new Map<string, Question>()
   private readonly hydrating = new Map<string, Hydration>()
   private thinker: Thinker = { phase: 'cold', resume: null }
+  // How much the agent has left, as its program says, and what the board was last told of it.
+  private readonly gauges: GaugesRead = {}
+  private gauges_told = ''
   private get claude() {
     return 'engine' in this.thinker ? this.thinker.engine : null
   }
@@ -695,6 +699,9 @@ class AgentHost {
     if (id !== null && 'engine' in this.thinker) this.thinker.resume = id
 
     this.act(this.core.claude(message))
+    gauges_line(this.gauges, message)
+
+    if (message.type === 'result') void this.gauges_report()
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
@@ -1262,6 +1269,18 @@ class AgentHost {
     }
     const status = await this.host_post('thinking', body)
     if (status !== null && status !== 200 && status !== 404) this.log(`thinking unsaid: ${status}`)
+  }
+
+  // The board is told how much the agent has left when a turn ends and it has changed.
+  private async gauges_report() {
+    const body = gauges_of(this.gauges)
+    const said = JSON.stringify(body)
+    if (said === this.gauges_told || said === '{}') return
+
+    this.gauges_told = said
+    const status = await this.host_post('gauges', body)
+    if (status === null || (status !== 200 && status !== 404)) this.gauges_told = ''
+    if (status !== null && status !== 200 && status !== 404) this.log(`gauges unsaid: ${status}`)
   }
 
   // The status of one of the host's own requests to the board, or null when it is unreachable.

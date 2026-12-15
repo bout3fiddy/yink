@@ -1,0 +1,85 @@
+/* An agent's sheet (agent_sheet.tsx): who it is and its model, its tuner, how full its memory
+   is and how much of the plan is left, and End one small word at the foot. Lines, not boxes:
+   each gauge is words over a thin bar in lead, on the blotter. */
+
+.agent-sheet {
+  --cut: var(--sheet);
+}
+
+.agent-sheet[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.agent-sheet .thinking {
+  margin-bottom: 0;
+}
+
+.agent-sheet__head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.agent-sheet .chat__disc {
+  width: var(--disc);
+  height: var(--disc);
+}
+
+.agent-sheet .chat__disc svg {
+  width: 22px;
+  height: 22px;
+}
+
+.agent-sheet__who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.agent-sheet__model {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-label);
+}
+
+.agent-sheet__gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agent-sheet__gauge-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.agent-sheet__gauge-name {
+  color: var(--ink);
+  font: var(--text-label);
+}
+
+.agent-sheet__gauge-said {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.agent-sheet__bar {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--corner-hair);
+  background: var(--blotter);
+}
+
+.agent-sheet__used {
+  border-radius: var(--corner-hair);
+  background: var(--lead);
+}

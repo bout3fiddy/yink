@@ -99,6 +99,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
       settings: settings_stamp,
       thinking: () => feature_is_on('thinking', home),
       thinking_change: () => feature_is_on('thinking_change', home),
+      gauges: () => feature_is_on('agent_gauges', home),
     }
     agents_serve(devices, undefined, undefined, undefined, models)
     settings_serve(home)

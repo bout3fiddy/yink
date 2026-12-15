@@ -9,6 +9,8 @@ import { assert } from '../shared/assert'
 import type { Effort, Thinker, Thinkers } from '../shared/agent_models'
 import type { Question } from '../shared/whiteboard'
 import { AgentDisc } from './agent_disc'
+import { AgentSheet, end_said } from './agent_sheet'
+import type { AgentGauges } from '../shared/agent_gauges'
 import { agent_tint } from './agent_color'
 import type { AgentActions, AgentOutcome } from './chat_state'
 import { BottomSheet } from './bottom_sheet'
@@ -185,6 +187,9 @@ type CrewProps = {
 
   // How hard an agent thinks, to change on its sheet over End, where it can be changed.
   tuner?: (name: string) => ReactNode
+
+  // How much an agent has left, where its board says: then its sheet shows it, with End small.
+  gauges?: (name: string) => AgentGauges | null
 }
 
 // Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
@@ -234,8 +239,10 @@ export function AgentsCrew(props: CrewProps) {
         </div>
       </div>
       {actions && ending !== null && (
-        <EndAsk
+        <AgentEnding
           agent={ending}
+          agents={agents}
+          gauges={props.gauges?.(ending) ?? null}
           tuner={props.tuner?.(ending)}
           keep={() => show(null)}
           end={() => {
@@ -618,6 +625,18 @@ function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps)
 
 type EndProps = { agent: string; tuner?: ReactNode; keep: () => void; end: () => void }
 
+type EndingProps = EndProps & { agents: readonly string[]; gauges: AgentGauges | null }
+
+// Where the board says how much the agent has left, its own sheet comes first, and End there
+// asks once; elsewhere the question to end it, with the tuner over it.
+function AgentEnding({ agent, agents, gauges, tuner, keep, end }: EndingProps) {
+  if (gauges === null) return <EndAsk agent={agent} tuner={tuner} keep={keep} end={end} />
+
+  return (
+    <AgentSheet agent={agent} agents={agents} gauges={gauges} tuner={tuner} done={keep} end={end} />
+  )
+}
+
 // Ending is asked first, as deleting a board is: the agent stops and leaves, and only its words
 // stay. Asked, the question is put away at once; if the computer did not end it, the chat says
 // so under its head. Where its thinking can be changed, the tuner stands over the question.
@@ -626,7 +645,7 @@ function EndAsk({ agent, tuner, keep, end }: EndProps) {
     <ConfirmDelete
       above={tuner}
       title={`End ${agent}?`}
-      said="It stops and leaves this board. What it said stays here."
+      said={end_said}
       action={`End ${agent}`}
       onCancel={keep}
       onConfirm={end}

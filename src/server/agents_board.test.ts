@@ -34,6 +34,7 @@ import {
   device_code_route,
   device_pair_route,
   thinking_report_route,
+  gauges_report_route,
   thinking_wanted,
   type Models,
 } from './http_agents'
@@ -598,5 +599,31 @@ test('a level chosen for an agent at work waits for it, and is let go once taken
   expect((await report({ agent: 'Claude', model: 'opus', effort: 'high' })).status).toBe(200)
   expect((await chat()).thinking[fern.id]).toEqual({ efforts: ['low', 'high'], effort: 'high' })
   expect(thinking_wanted(session, fern.id)).toBeUndefined()
+  registry.close()
+})
+
+// How much a working agent has left, as its host says, is shown in the chat only while the
+// feature is on, and only whole.
+test("an agent's gauges reach the chat while they are switched on", async () => {
+  let on = false
+  const { registry, session, chat } = await board({
+    ask: async () => null,
+    save: () => true,
+    settings: () => '',
+    gauges: () => on,
+  })
+  const fern = member_joined(registry, session, 'Fern')
+  const report = (body: object) =>
+    gauges_report_route(post('gauges', session, body), registry, session, fern.id)
+  const gauges = { model: 'claude-opus-5-5', memory: 62, plan: { left: 41, whole_at_ms: 1 } }
+
+  expect((await report(gauges)).status).toBe(404)
+  expect((await chat()).gauges).toBeUndefined()
+  on = true
+  expect((await report({ memory: 140 })).status).toBe(400)
+  expect((await report(gauges)).status).toBe(200)
+  expect((await chat()).gauges).toEqual({ [fern.id]: gauges })
+  on = false
+  expect((await chat()).gauges).toBeUndefined()
   registry.close()
 })

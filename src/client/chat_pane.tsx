@@ -14,6 +14,7 @@ import { MineMessage, time_of } from './chat_mine'
 import { agent_tint } from './agent_color'
 import { Here } from './agent_presence'
 import { AgentDisc } from './agent_disc'
+import type { AgentGauges } from '../shared/agent_gauges'
 import {
   useEffect,
   useLayoutEffect,
@@ -316,6 +317,7 @@ function ChatHead(props: ViewProps) {
           actions={props.actions}
           chats={sheet}
           tuner={(name) => agent_tuner(props, name)}
+          gauges={(name) => agent_gauges(props, name)}
         >
           {who}
         </AgentsCrew>
@@ -324,6 +326,12 @@ function ChatHead(props: ViewProps) {
       )}
     </header>
   )
+}
+
+// How much an agent has left, where its board says, for the sheet its held name brings up.
+function agent_gauges(props: ViewProps, name: string): AgentGauges | null {
+  const member = [...props.chat.members].reverse().find((one) => one.label === name)
+  return (member && props.chat.gauges[member.id]) ?? null
 }
 
 // How hard an agent thinks, where the person may change it while it works: on the sheet its

@@ -15,6 +15,7 @@ import {
 import { selection_count_max } from './chat_selection'
 import { assert } from './assert'
 import type { ThinkingShown } from './agent_models'
+import type { AgentGauges } from './agent_gauges'
 import { takes_named } from './take'
 import { board_name_length_max, document_hash_pattern } from './constants'
 import {
@@ -174,6 +175,7 @@ export type ChatResponse = AgentPresence & {
 
   // How hard each working agent thinks, by its id, where its level can be changed.
   readonly thinking?: Readonly<Record<string, ThinkingShown>>
+  readonly gauges?: Readonly<Record<string, AgentGauges>>
 }
 
 // A short key for the names of the agents listening, which a reader sends back with a question

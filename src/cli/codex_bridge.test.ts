@@ -399,3 +399,35 @@ test('resuming a hibernated Codex thread sends thread/resume and exposes thread 
     params: { threadId: 'thread-prev-1', clientUserMessageId: 'u-wake' },
   })
 })
+
+test("Codex's token use and plan become the gauges Claude's stream gives", () => {
+  const bridge = new CodexBridge(thread)
+  bridge.open()
+  bridge.codex({ id: 2, result: { thread: { id: thread_id } } })
+  const usage = bridge.codex({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: thread_id,
+      turnId: turn_id,
+      tokenUsage: {
+        last: { inputTokens: 120_000, outputTokens: 4_000 },
+        modelContextWindow: 400_000,
+      },
+    },
+  })
+  expect(usage.host).toEqual([{ type: 'context_used', tokens: 124_000, window: 400_000 }])
+  const limits = bridge.codex({
+    method: 'account/rateLimits/updated',
+    params: {
+      rateLimits: { primary: { usedPercent: 59, resetsAt: 1_797_400_000 }, secondary: null },
+    },
+  })
+  expect(limits.host).toEqual([
+    {
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        unifiedWindows: { primary: { utilization: 0.59, resetsAt: 1_797_400_000 } },
+      },
+    },
+  ])
+})

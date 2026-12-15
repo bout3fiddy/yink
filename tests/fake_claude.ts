@@ -20,10 +20,20 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
 const say = (line: object) => process.stdout.write(`${JSON.stringify(line)}\n`)
-const result = (text: string, subtype = 'success') =>
-  say({ type: 'result', subtype, is_error: subtype !== 'success', result: text })
-const tool = (name: string, input: object) =>
-  say({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } })
+// Each call says how much context it was sent, and each turn how much of the plan is left and
+// the model's window: Opus with 620,000 of a million, and 41% of the plan left at noon tomorrow.
+const usage = { input_tokens: 20_000, cache_read_input_tokens: 600_000 }
+const result = (text: string, subtype = 'success') => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 86_400
+  const windows = { five_hour: { utilization: 0.59, resetsAt } }
+  say({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: windows } })
+  const modelUsage = { 'claude-opus-5-5': { contextWindow: 1_000_000 } }
+  say({ type: 'result', subtype, is_error: subtype !== 'success', result: text, modelUsage })
+}
+const tool = (name: string, input: object) => {
+  const content = [{ type: 'tool_use', name, input }]
+  say({ type: 'assistant', message: { model: 'claude-opus-5-5', content, usage } })
+}
 
 let slow = false
 let asking: string | null = null
