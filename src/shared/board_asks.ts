@@ -13,7 +13,9 @@ import { board_id_pattern } from './board_session'
 import { board_sessions_count_max } from './constants'
 import { page_name_clean } from './page_name'
 import { page_id_pattern, take_words, takes_named } from './take'
-import { carried_message, event_state_terminal, type BoardEvent } from './whiteboard'
+import {
+  carried_message, event_state_terminal, turn_valid, type BoardEvent, type Turn,
+} from './whiteboard'
 
 // Working: an agent has it. Attention: the agent asks the person something on it. Check: it is
 // answered and waits for the person to look. Done: looked at, stopped, or carried on by the
@@ -22,6 +24,7 @@ export const ask_states = ['working', 'attention', 'check', 'done'] as const
 export type AskState = (typeof ask_states)[number]
 
 export type Ask = {
+  readonly turn?: Turn
   readonly board: string
   readonly id: string
   readonly title: string
@@ -90,6 +93,7 @@ export function ask_state(event: BoardEvent, tracked_from_ms = asks_tracked_from
 // An ask that has ended, as a board keeps it past its last 64 requests: its name, who had it,
 // where and when, and whether it is done without a tick (stopped, or carried on by the next).
 export type AskKept = {
+  readonly turn?: Turn
   readonly id: string
   readonly title: string
   readonly who: string | null
@@ -111,7 +115,8 @@ export function ask_kept(event: BoardEvent): AskKept {
     ...ask_named(event),
     ended_ms: event.answered_at_ms ?? event.created_at_ms,
     closed:
-      event.stopped === true || event.interrupted === true || event.message === carried_message,
+      event.stopped === true || event.interrupted === true || event.turn?.part === 'stopped' ||
+      (event.turn ? event.turn.part === 'carried' : event.message === carried_message),
     checked_at_ms: event.checked_at_ms ?? null,
   }
   assert(ask_kept_valid(kept), 'what is kept is read back')
@@ -120,6 +125,7 @@ export function ask_kept(event: BoardEvent): AskKept {
 
 // An ask's name, who has it, where and since when, open or ended.
 const ask_named = (event: BoardEvent) => ({
+  ...(event.turn && { turn: event.turn }),
   id: event.id,
   title: ask_title(event),
   who: event.claim?.label ?? null,
@@ -169,7 +175,7 @@ export function board_asks(
     .filter((one) => !held.has(one.id))
     .map((one) => kept_ask(board, one, tracked_from_ms))
   const carried = new Set(
-    persons.filter((event) => event.message === carried_message).map((event) => event.id),
+    persons.filter(event => !event.turn && event.message === carried_message).map(one => one.id),
   )
   const asks = carried_follow(gone_on_from([...live, ...past]), carried)
     .filter((ask) => ask_shown(ask, now_ms))
@@ -204,14 +210,20 @@ function gone_on_from(asks: readonly Ask[]): readonly Ask[] {
 
 // An ask carried on by the person's next message was answered under that one: it waits to be
 // checked while that answer does, and is done with it. Nobody has looked at it by being carried.
-// The ask that carried it is the agent's next one not itself carried.
+// The next-message heuristic is needed only for requests stored before turn IDs.
 function carried_follow(asks: readonly Ask[], carried: ReadonlySet<string>): readonly Ask[] {
+  const answers = new Map<string, Ask>()
+  for (const ask of asks) {
+    if (ask.turn?.part === 'answer') answers.set(ask.turn.id, ask)
+  }
   const carrier = (ask: Ask) =>
     asks
       .filter((one) => one.who === ask.who && one.at_ms > ask.at_ms && !carried.has(one.id))
       .reduce<Ask | null>((first, one) => (first && first.at_ms <= one.at_ms ? first : one), null)
   const followed = asks.map((ask): Ask => {
-    const by = carried.has(ask.id) && ask.ended_ms !== null ? carrier(ask) : null
+    const by = ask.turn?.part === 'carried'
+      ? answers.get(ask.turn.id)
+      : carried.has(ask.id) && ask.ended_ms !== null ? carrier(ask) : null
     return by && by.ended_ms !== null ? { ...ask, state: by.state } : ask
   })
   assert(followed.length === asks.length, 'every ask stays')
@@ -283,6 +295,7 @@ export const ask_valid = (value: unknown): value is Ask => {
   return (
     !!ask &&
     typeof ask === 'object' &&
+    (ask.turn === undefined || turn_valid(ask.turn)) &&
     typeof ask.board === 'string' &&
     board_id_pattern.test(ask.board) &&
     typeof ask.id === 'string' &&
@@ -308,7 +321,7 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
   return (
     !!kept &&
     typeof kept === 'object' &&
-    Object.keys(kept).length === 9 &&
+    Object.keys(kept).length === (kept.turn ? 10 : 9) &&
     ask_valid({
       ...kept,
       board: 'default',

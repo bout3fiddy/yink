@@ -96,14 +96,19 @@ test('a request is taken, worked in steps and answered, each by its own id', () 
   expect(message.message.content[0].text).toContain('Run the tests')
   expect(core.request({ id: id(1), state: 'received', text: 'Run the tests' })).toEqual([])
 
-  expect(core.claude(replay(message.uuid))).toEqual([{ kind: 'ack', id: id(1), state: 'working' }])
+  expect(core.claude(replay(message.uuid))).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', turn: { id: id(1), part: 'active' } },
+  ])
   const step = tool('Bash', { command: 'bun test', description: 'Run the unit tests' })
   expect(core.claude(step)).toEqual([
     { kind: 'ack', id: id(1), state: 'working', message: 'Run the unit tests' },
   ])
   expect(core.claude(step)).toEqual([])
   expect(core.claude(result('All 12 pass.'))).toEqual([
-    { kind: 'ack', id: id(1), state: 'updated', message: 'All 12 pass.' },
+    {
+      kind: 'ack', id: id(1), state: 'updated', message: 'All 12 pass.',
+      turn: { id: id(1), part: 'answer' },
+    },
   ])
   expect(core.holding()).toEqual([])
 })
@@ -127,13 +132,21 @@ test('a message mid-turn steers it: the turn answers the newest, and the first s
   const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Fix the lanes' }))
   core.claude(replay(first.uuid))
   const [second] = written(core.request({ id: id(2), state: 'queued', text: 'Only on the iPad' }))
-  expect(core.claude(replay(second.uuid))).toEqual([{ kind: 'ack', id: id(2), state: 'working' }])
+  expect(core.claude(replay(second.uuid))).toEqual([
+    { kind: 'ack', id: id(2), state: 'working', turn: { id: id(1), part: 'active' } },
+  ])
   expect(core.claude(tool('Read', { file_path: '/a/b/lanes.ts' }))).toEqual([
     { kind: 'ack', id: id(2), state: 'working', message: 'Reading `lanes.ts`' },
   ])
   expect(core.claude(result('Fixed, iPad only.'))).toEqual([
-    { kind: 'ack', id: id(1), state: 'updated', message: carried_message },
-    { kind: 'ack', id: id(2), state: 'updated', message: 'Fixed, iPad only.' },
+    {
+      kind: 'ack', id: id(1), state: 'updated', message: carried_message,
+      turn: { id: id(1), part: 'carried' },
+    },
+    {
+      kind: 'ack', id: id(2), state: 'updated', message: 'Fixed, iPad only.',
+      turn: { id: id(1), part: 'answer' },
+    },
   ])
 })
 
@@ -151,14 +164,25 @@ test('another agent asking mid-turn waits for its own turn; the person keeps the
 
   const ended = core.claude(result('No: the cert only signs.'))
   expect(ended.filter((action) => action.kind === 'ack')).toEqual([
-    { kind: 'ack', id: id(1), state: 'updated', message: carried_message },
-    { kind: 'ack', id: id(3), state: 'updated', message: 'No: the cert only signs.' },
+    {
+      kind: 'ack', id: id(1), state: 'updated', message: carried_message,
+      turn: { id: id(1), part: 'carried' },
+    },
+    {
+      kind: 'ack', id: id(3), state: 'updated', message: 'No: the cert only signs.',
+      turn: { id: id(1), part: 'answer' },
+    },
   ])
   const [handed] = written(ended)
   expect(handed.message.content[0].text).toContain('Thistle, an agent of board f53bef65e9000013')
-  expect(core.claude(replay(handed.uuid))).toEqual([{ kind: 'ack', id: id(2), state: 'working' }])
+  expect(core.claude(replay(handed.uuid))).toEqual([
+    { kind: 'ack', id: id(2), state: 'working', turn: { id: id(2), part: 'active' } },
+  ])
   expect(core.claude(result('Yes, split it.'))).toEqual([
-    { kind: 'ack', id: id(2), state: 'updated', message: 'Yes, split it.' },
+    {
+      kind: 'ack', id: id(2), state: 'updated', message: 'Yes, split it.',
+      turn: { id: id(2), part: 'answer' },
+    },
   ])
   expect(core.holding()).toEqual([])
 
@@ -189,7 +213,9 @@ test('the person waits on an agent’s question only for its turn, says why, and
   // At the turn's end the person's message is handed over before Sorrel's, which came first.
   const [next] = written(core.claude(result('Yes, split it.')))
   expect(next.message.content[0].text).toContain('Hello?')
-  expect(core.claude(replay(next.uuid))).toEqual([{ kind: 'ack', id: id(3), state: 'working' }])
+  expect(core.claude(replay(next.uuid))).toEqual([
+    { kind: 'ack', id: id(3), state: 'working', turn: { id: id(3), part: 'active' } },
+  ])
   const [last] = written(core.claude(result('Hi.')))
   expect(last.message.content[0].text).toContain('Ready?')
 })
@@ -247,7 +273,10 @@ test('a drawing given back is the person’s work, in a turn of its own, its ans
   const [steer] = written(core.request({ id: id(1), state: 'queued', text: 'Make it blue' }))
   core.claude(replay(steer.uuid))
   expect(core.claude(result('Drawn, in blue.'))).toEqual([
-    { kind: 'ack', id: id(1), state: 'updated', message: 'Drawn, in blue.' },
+    {
+      kind: 'ack', id: id(1), state: 'updated', message: 'Drawn, in blue.',
+      turn: { id: id(1), part: 'answer' },
+    },
   ])
 
   // While another agent's question is in hand it waits, and goes before another agent's.
@@ -293,7 +322,10 @@ test('Stop interrupts the turn once; the stopped request is not answered, the re
   core.claude(replay(fourth.uuid))
   expect(written(core.stop(id(4)))).toHaveLength(1)
   expect(core.claude(result('', 'error_during_execution'))).toEqual([
-    { kind: 'ack', id: id(3), state: 'failed', message: stopped_along_message },
+    {
+      kind: 'ack', id: id(3), state: 'failed', message: stopped_along_message,
+      turn: { id: id(3), part: 'stopped' },
+    },
   ])
 })
 
@@ -413,4 +445,22 @@ test("the board is told after a request's words, and names on other boards befor
   expect(told[0]!.split('\n\n')[1]).toBe('words 1')
   expect(told[0]!.endsWith('\n\nThe board now: two pages.')).toBe(true)
   expect(told[1]).not.toContain('The board now')
+})
+
+test('the first echo names a turn and an unconsumed follow-up starts a new one', () => {
+  const { core, written } = host()
+  const send = (n: number) =>
+    written(core.request({ id: id(n), state: 'queued', text: 'Paint' }))[0].uuid
+  const first = send(1)
+  const second = send(2)
+  core.claude(replay(first))
+  core.claude(replay(second))
+  const third = send(3)
+  expect(core.claude(result('Painted'))).toMatchObject([
+    { id: id(1), turn: { id: id(1), part: 'carried' } },
+    { id: id(2), turn: { id: id(1), part: 'answer' } },
+  ])
+  expect(core.claude(replay(third))).toMatchObject([
+    { id: id(3), turn: { id: id(3), part: 'active' } },
+  ])
 })

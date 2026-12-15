@@ -1096,6 +1096,7 @@ class AgentHost {
       event: action.id,
       state: action.state,
       message: action.message,
+      turn: action.turn,
       ...(action.said === undefined ? {} : { said: action.said }),
     }
 

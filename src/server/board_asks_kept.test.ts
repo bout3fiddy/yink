@@ -93,3 +93,38 @@ test('a board keeps its newest asks, each once', () => {
   expect(next.some((one) => one.at_ms === 0)).toBe(false)
   expect(asks_kept_add(next, event!)).toEqual(next)
 })
+
+test('Stop settles only the echoed members of the turn, including across restart', () => {
+  const disk = new SimulatedDisk()
+  const events = BoardEvents.open(disk)
+  for (const n of [1, 2, 3]) events.queue('sketch_notify', hash, 1000, id(n), request(n))
+  events.poll()
+  for (const n of [1, 2, 3]) events.ack(id(n), 'received')
+  const turn = { id: id(1), part: 'active' } as const
+  const working = { turn, now_ms: 1100, revision: 1 }
+  for (const n of [2, 1]) {
+    expect(events.ack(id(n), 'working', undefined, working)).toMatchObject({ turn })
+  }
+  expect(events.ack(id(2), 'working', undefined, {
+    ...working, turn: { id: id(3), part: 'active' },
+  })).toBe('transition')
+  const reopened = BoardEvents.open(disk)
+  reopened.stop(id(2), 1200)
+  const after = BoardEvents.open(disk).chat().events
+  expect(after.map(one => one.stopped)).toEqual([true, true, undefined])
+  expect(after[2]?.state).toBe('received')
+})
+
+test('two acknowledgements racing on different requests cannot both own the answer', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  for (const n of [1, 2]) events.queue('sketch_notify', hash, 1000, id(n), request(n))
+  events.poll()
+  for (const n of [1, 2]) events.ack(id(n), 'received')
+  const turn = { id: id(1), part: 'answer' } as const
+  const stamp = { turn, now_ms: 1100, revision: 1 }
+  expect(events.ack(id(2), 'updated', 'Answer', stamp)).toMatchObject({ turn })
+  expect(events.ack(id(1), 'updated', 'Other answer', stamp)).toBe('transition')
+  expect(events.ack(id(1), 'updated', 'Followed', {
+    ...stamp, turn: { ...turn, part: 'carried' },
+  })).toMatchObject({ turn: { ...turn, part: 'carried' } })
+})

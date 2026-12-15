@@ -35,6 +35,7 @@ import {
 import { chat_wait_ms, document_hash_pattern } from '../shared/constants'
 import {
   delivery_text,
+  turn_valid,
   event_kind_retired,
   event_kinds,
   event_message_valid,
@@ -1505,6 +1506,7 @@ async function ack_route(
     draft?: unknown
     heard?: unknown
     said?: unknown
+    turn?: unknown
   }
   const value = body.value as Told | null
   const state = event_states.find((s) => s === value?.state)
@@ -1536,7 +1538,9 @@ async function ack_route(
     heard as string | undefined,
     said as string | undefined,
   ] as const
-  const told = [message as string | undefined, lane, ...words] as const
+  const turn = value.turn
+  if (turn !== undefined && !turn_valid(turn)) return invalid()
+  const told = [message as string | undefined, lane, ...words, turn] as const
   const event = lookup.board.event_ack(value.event, state, ...told)
 
   if (event === 'missing') return json_error(404, 'unknown_event', 'No such event on this board.')

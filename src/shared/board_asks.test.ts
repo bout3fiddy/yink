@@ -260,3 +260,19 @@ test('an answer the person went on from, asking that agent again, is not to chec
   expect(state(other)).toBe('check')
   expect(state(again)).toBe('working')
 })
+
+test('a follow-up keeps its answer across ties, an unrelated reply and journal rotation', () => {
+  const claim = { id: initial_member.id, label: 'Fern' }
+  const created_at_ms = now_ms - 3000
+  const head = ended({ claim, created_at_ms, message: carried_message })
+  const carried = { ...head, turn: { id: head.id, part: 'carried' as const } }
+  const other = ended({ claim, created_at_ms: created_at_ms + 1, checked_at_ms: now_ms })
+  const last = ended({ claim, created_at_ms, turn: { id: head.id, part: 'answer' } })
+  const state = (events: BoardEvent[], past: BoardEvent[]) =>
+    board_asks(board, events, past.map(ask_kept), [claim], now_ms, 0)
+      .find(ask => ask.id === head.id)?.state
+  expect(state([carried, other, last], [])).toBe('check')
+  expect(state([other, last], [carried])).toBe('check')
+  expect(state([other], [carried, last])).toBe('check')
+  expect(state([other], [carried, { ...last, checked_at_ms: now_ms }])).toBe('done')
+})

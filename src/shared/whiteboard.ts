@@ -34,12 +34,28 @@ export const event_states = ['queued', 'received', 'working', 'updated', 'failed
 export type EventState = (typeof event_states)[number]
 export const event_state_terminal = (state: EventState) => state === 'updated' || state === 'failed'
 
+// An echo assigns a request to a turn. Only a terminal acknowledgement
+// tells us which message carries the answer.
+export type Turn = {
+  readonly id: string
+  readonly part: 'active' | 'carried' | 'answer' | 'stopped'
+}
+
+export const turn_valid = (value: unknown): value is Turn => {
+  const turn = value as Partial<Turn> | null
+  return !!turn && typeof turn === 'object' && Object.keys(turn).length === 2 &&
+    typeof turn.id === 'string' && /^[a-f0-9-]{36}$/.test(turn.id) &&
+    (turn.part === 'active' || turn.part === 'carried' ||
+      turn.part === 'answer' || turn.part === 'stopped')
+}
+
 // A durable request and what became of it. `message` is a short status line while the agent
 // works, and the agent's answer for the pad once the request has ended. The board alone fills
 // `shapes_count`, `revision_sent`, `revision_answered`, `answer_seq` and `answered_at_ms`; a
 // host never sees them.
 export type BoardEvent = {
   claim?: BoardMember
+  turn?: Turn
   id: string
   kind: EventKindStored
   sketch_hash: string
