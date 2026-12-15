@@ -620,6 +620,8 @@ test("an agent's gauges reach the chat while they are switched on", async () => 
   expect((await report(gauges)).status).toBe(404)
   expect((await chat()).gauges).toBeUndefined()
   on = true
+  // Every agent has its sheet once on, before its host has said anything.
+  expect((await chat()).gauges).toEqual({ [fern.id]: {} })
   expect((await report({ memory: 140 })).status).toBe(400)
   expect((await report(gauges)).status).toBe(200)
   expect((await chat()).gauges).toEqual({ [fern.id]: gauges })

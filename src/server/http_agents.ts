@@ -674,11 +674,20 @@ export function gauges_shown(
   if (state === null || !state.gauging()) return undefined
 
   const board = state.gauges.get(session)
-  if (board === undefined) return undefined
+  const work = state.at_work.get(session)
+  const members = registry.members(session)
+  // Every agent of the board has its sheet, with what is known of it so far: its model as its
+  // host last said, else as it was started.
+  const shown: Record<string, AgentGauges> = {}
 
-  const ids = new Set(registry.members(session).map((one) => one.id))
-  const shown = Object.fromEntries([...board].filter(([id]) => ids.has(id)))
-  assert(Object.keys(shown).length <= ids.size, 'only members are shown gauges')
+  for (const { id } of members) {
+    const said = board?.get(id) ?? {}
+    const started = work?.get(id)?.model
+    const model = said.model ?? (started && model_pattern.test(started) ? started : undefined)
+    shown[id] = { ...said, ...(model !== undefined && { model }) }
+  }
+
+  assert(Object.keys(shown).length === members.length, 'each member has its sheet')
   assert(Object.values(shown).every(gauges_valid), 'the page is told gauges it can read')
-  return Object.keys(shown).length > 0 ? shown : undefined
+  return members.length > 0 ? shown : undefined
 }
