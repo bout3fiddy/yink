@@ -7,6 +7,7 @@
 // them.
 
 import { defineConfig } from '@playwright/test'
+import { journey_output } from './tests/browser_queue'
 import os from 'node:os'
 import path from 'node:path'
 import { gate_match, webkit_journeys } from './src/dev/gate_shards'
@@ -21,6 +22,7 @@ process.env.XDG_CONFIG_HOME = path.join(os.tmpdir(), 'tldraw-sync-e2e-no-config'
 
 export default defineConfig({
   testDir: 'tests',
+  outputDir: journey_output(),
   testMatch: '**/*.e2e.ts',
   // One run at a time on a shared computer: see tests/browser_queue.ts.
   globalSetup: './tests/browser_queue.ts',

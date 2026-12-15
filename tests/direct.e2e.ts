@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import readline from 'node:readline'
+import { contexts_close } from './board_child'
 
 // The test's handshake has a certificate of its own making: Chromium fetches a page's worker only
 // when told to trust it, as it trusts the page.
@@ -29,7 +30,7 @@ function computer() {
     child.stdin!.write(`${word}\n`)
     return (await said()) as Handshake
   }
-  return { said, ask, stop: () => child.kill('SIGKILL') }
+  return { said, ask, child }
 }
 
 async function status_read(page: Page, session: string) {
@@ -48,8 +49,8 @@ const board_paths = (handshake: Handshake) =>
 test('away, the page meets its computer and the handshake server carries nothing of the board', async ({
   browser,
 }) => {
-  const board = computer()
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  const board = computer()
 
   try {
     const { handshake, session, code, video_hash } = (await board.said()) as Ready
@@ -205,16 +206,15 @@ test('away, the page meets its computer and the handshake server carries nothing
       await expect(each.locator('.tl-canvas')).toBeVisible()
     }
   } finally {
-    await context.close()
-    board.stop()
+    await contexts_close([context], board.child)
   }
 })
 
 test('on a network that keeps the two apart, the page says why and the handshake server carries nothing', async ({
   browser,
 }) => {
-  const board = computer()
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  const board = computer()
 
   try {
     const { handshake, session, code, video_hash } = (await board.said()) as Ready
@@ -287,7 +287,6 @@ test('on a network that keeps the two apart, the page says why and the handshake
     }, session)
     expect(met).toBe(200)
   } finally {
-    await context.close()
-    board.stop()
+    await contexts_close([context], board.child)
   }
 })

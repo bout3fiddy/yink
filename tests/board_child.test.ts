@@ -4,7 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { board_port, child_exited, child_start, child_stop } from './board_child'
+import { board_port, child_exited, child_start, child_stop, contexts_close } from './board_child'
 
 test('parallel browsers never pick the same listener or an outgoing connection number', () => {
   const ports = new Set<number>()
@@ -87,4 +87,21 @@ test('a child that loses its port to something else is started on another', asyn
 test('a child that always leaves is an error, not a wait', async () => {
   const leaves = () => spawn(process.execPath, ['-e', 'process.exit(3)'], { stdio: 'ignore' })
   await expect(child_start(leaves, '/')).rejects.toThrow('left 3 times, the last with 3')
+})
+
+test('a failed context close still releases the remaining pages and the owned board', async () => {
+  const child = idle_child(false)
+  await ready(child)
+  let closed = false
+  const pages = [
+    { close: async () => { throw new Error('trace gone') } },
+    { close: async () => { closed = true } },
+  ]
+  try {
+    await expect(contexts_close(pages, child)).rejects.toThrow('trace gone')
+    expect(closed).toBe(true)
+    expect(child_exited(child)).toBe(true)
+  } finally {
+    await child_stop(child)
+  }
 })

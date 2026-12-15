@@ -17,6 +17,27 @@ const wait_ms_max = 45 * 60_000
 
 type Owner = { pid: number; cwd: string }
 
+// Playwright removes the output directory *before* global setup takes the
+// queue. A second run here could delete a live trace while waiting its turn.
+export function browser_output(cwd: string, pid: number, owner: Owner | null) {
+  if (owner?.cwd === cwd && owner.pid !== pid) return 'test-results/queued-' + pid
+  return 'test-results'
+}
+
+// The config runs again in the workers, after this process has taken the queue.
+// Keep the original choice. CI has one run per machine.
+export function journey_output() {
+  if (process.env.CI) return 'test-results'
+  if (process.env.TEST_WORKER_INDEX === undefined) {
+    const dir = browser_output(process.cwd(), process.pid, owner_read())
+    process.env.YINK_TEST_OUTPUT = dir
+    if (dir !== 'test-results') console.log('Writing results to ' + dir)
+    return dir
+  }
+  const dir = process.env.YINK_TEST_OUTPUT
+  return dir && /^test-results\/queued-\d+$/.test(dir) ? dir : 'test-results'
+}
+
 function owner_read(): Owner | null {
   try {
     const owner = JSON.parse(fs.readFileSync(owner_path, 'utf8')) as Owner

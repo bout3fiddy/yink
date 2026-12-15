@@ -144,7 +144,10 @@ export async function child_stop(
 }
 
 // Closes every context, even when one fails, and reports how long each took.
-export async function contexts_close(contexts: readonly BrowserContext[]): Promise<number[]> {
+export async function contexts_close(
+  contexts: readonly Pick<BrowserContext, 'close'>[],
+  child?: ChildProcess,
+): Promise<number[]> {
   const elapsed_ms: number[] = []
   const errors: unknown[] = []
 
@@ -160,6 +163,9 @@ export async function contexts_close(contexts: readonly BrowserContext[]): Promi
     elapsed_ms.push(Date.now() - started_ms)
   }
 
+  // A trace or browser error while closing must not leave the server
+  // attached to the worker, preventing it from reporting the first error.
+  if (child) await child_stop(child)
   if (errors.length > 0) throw errors[0]
 
   return elapsed_ms
