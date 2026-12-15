@@ -4,7 +4,7 @@
 // may depend on siblings or draw a separate background. Leave those to the SDK.
 import { FileHelpers, PngHelpers, tlenv, type Box, type Editor, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
-import { after_paint } from './after_paint'
+import { preview_turn } from './after_paint'
 import { image_edge_pixels_max } from '../shared/constants'
 
 // A few hundred shapes already finish in a fraction of a second. Only layer
@@ -91,7 +91,7 @@ export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Op
       context.drawImage(part, 0, 0, canvas.width, canvas.height)
       // Flush before yielding. Otherwise the PNG read pays for every layer at once.
       context.getImageData(0, 0, 1, 1)
-      await new Promise<void>((done) => after_paint(done))
+      await new Promise<void>((done) => preview_turn(done))
     }
     options.signal?.throwIfAborted()
     const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))

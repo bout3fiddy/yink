@@ -25,6 +25,7 @@ import {
   zoom_fitting,
   type Box,
 } from './stage_follow'
+import { preview_turn } from './after_paint'
 import { page_quiet_start } from './page_quiet'
 import { export_lane, preview_changes } from './export_lane'
 import { preview_draw } from './preview_layers'
@@ -358,11 +359,11 @@ function upload_start(
 
   // Let the fitted canvas paint before starting the first export's rest interval. On a dense
   // page layout can otherwise consume the entire interval before the first user input.
-  let frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(() => uploader.change_notify())
+  let stop_turn = preview_turn(() => {
+    stop_turn = preview_turn(() => uploader.change_notify())
   })
   return () => {
-    cancelAnimationFrame(frame)
+    stop_turn()
     listen_stop()
     gone.abort()
     uploader.stop()
