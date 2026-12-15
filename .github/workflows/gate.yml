@@ -178,14 +178,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Build each revision with its own dependencies
+      - name: Install each revision's dependencies
         run: |
           for tree in main candidate; do
-            (cd "$tree" && bun install --frozen-lockfile && bun run build --logLevel warn)
+            (cd "$tree" && bun install --frozen-lockfile)
           done
       - uses: ./candidate/.github/actions/chromium
         with:
           directory: candidate
+          baseline: ../main
       - name: Compare board speed
         working-directory: candidate
         run: |
@@ -238,7 +239,6 @@ jobs:
             { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
           ffmpeg -version | head -1
       - uses: ./.github/actions/chromium
-      - run: bun run build --logLevel warn
       - name: Run independent journeys
         env:
           YINK_JOURNEY_SHARD: ${{ matrix.shard }}/6
@@ -272,7 +272,6 @@ jobs:
           node-version: 22
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/chromium
-      - run: bun run build --logLevel warn
       # The file stands first: after --project it is read as a project's name.
       - run: bunx playwright test tests/site.e2e.ts --project chromium
       - if: failure()

@@ -1,9 +1,12 @@
-name: Prepare Chromium
-description: Reuse the large font downloads while still installing Playwright's current dependencies
+name: Prepare Chromium and build the app
+description: Build while Playwright installs its dependencies and check both results
 inputs:
   directory:
     description: Checkout containing the installed Playwright
     default: .
+  baseline:
+    description: Optional second checkout to build for the speed comparison
+    default: ''
 runs:
   using: composite
   steps:
@@ -15,7 +18,15 @@ runs:
         key: playwright-fonts-ubuntu-24.04-v1
     - shell: bash
       working-directory: ${{ inputs.directory }}
+      env:
+        BASELINE: ${{ inputs.baseline }}
       run: |
+        bun run build --logLevel warn &
+        app=$!
+        if [[ -n "$BASELINE" ]]; then
+          (cd "$BASELINE" && bun run build --logLevel warn) &
+          other=$!
+        fi
         if ! ls ~/yink-fonts/*.deb >/dev/null 2>&1; then
           mkdir -p ~/yink-fonts
           sudo apt-get update -q
@@ -28,3 +39,5 @@ runs:
           sudo cp ~/yink-fonts/*.deb /var/cache/apt/archives/
         fi
         bunx playwright install --with-deps chromium --only-shell
+        wait "$app"
+        if [[ -n "$BASELINE" ]]; then wait "$other"; fi
