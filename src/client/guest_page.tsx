@@ -4,7 +4,7 @@
 // go from the same chat, to the owner first. The approved Paper design "Redesign, gently
 // rounded (12 Dec)".
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tldraw'
 import {
   person_name_length_max,
@@ -258,16 +258,27 @@ type GuestBoardProps = {
   owner_name: string
 }
 
-export function GuestBoardPage({ guest, board_name, owner_name }: GuestBoardProps) {
+// Leaving the room must also retire its chat poller and the drawing's reconnecting socket.
+export function GuestBoardPage(props: GuestBoardProps) {
+  const [ended, set_ended] = useState(false)
+  if (ended) return <GuestEndedPage />
+  return <GuestRoom {...props} onEnd={() => set_ended(true)} />
+}
+
+type GuestRoomProps = GuestBoardProps & { onEnd: () => void }
+
+function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
   const board = use_board_store('guest', guest.board)
   const mp = use_board_multiplayer(guest.board, true)
   const [editor, set_editor] = useState<Editor | null>(null)
   const { features, scripts } = use_guest_sketches(guest.board)
   const [chat_open, chat_open_set] = useState(true)
   const unread = use_unread(mp.state.messages, guest.id, chat_open)
+  useLayoutEffect(() => {
+    if (mp.state.revoked) onEnd()
+  }, [mp.state.revoked, onEnd])
 
-  if (mp.state.revoked) return <GuestEndedPage />
-
+  if (mp.state.revoked) return null
   if (board.status === 'loading') return <Notice text="Opening the shared board" />
   if (board.status === 'error') return <Notice text="Could not connect to the shared board." />
 

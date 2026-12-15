@@ -14,6 +14,43 @@ test.use({ trace: 'off' })
 
 const phone = { width: 390, height: 844 }
 
+// Keep the room's real polling schedule. At the end, give any surviving timer
+// one more turn and count its requests without waiting for another 1.5 seconds.
+function guest_poll_watch() {
+  const schedule = window.setInterval.bind(window)
+  const clear = window.clearInterval.bind(window)
+  const live = new Map<number, () => void>()
+  let watched = false
+  let reads = 0
+  window.setInterval = ((task: TimerHandler, delay?: number, ...args: unknown[]) => {
+    const id = schedule(task, delay, ...args)
+    if (delay === 1500 && typeof task === 'function') {
+      watched = true
+      live.set(id, () => task(...args))
+    }
+    return id
+  }) as typeof window.setInterval
+  window.clearInterval = new Proxy(clear, {
+    apply(cancel, receiver, args) {
+      live.delete(args[0])
+      return Reflect.apply(cancel, receiver, args)
+    },
+  })
+  window.fetch = new Proxy(window.fetch, {
+    apply(send, receiver, args) {
+      if (String(args[0]).startsWith('/api/multiplayer/chat?') && !args[1]?.method) reads++
+      return Reflect.apply(send, receiver, args)
+    },
+  })
+  Object.assign(window, {
+    tickRoom() {
+      const before = reads
+      for (const tick of live.values()) tick()
+      return { watched, active: live.size, requests: reads - before }
+    },
+  })
+}
+
 function network_origin(scanned: URL): string {
   const address = Object.values(os.networkInterfaces())
     .flatMap((entries) => entries ?? [])
@@ -143,6 +180,7 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
     // landing page's cast to tap.
     const guest_ctx = await browser.newContext({ viewport: phone })
     const guest = await guest_ctx.newPage()
+    await guest.addInitScript(guest_poll_watch)
     // A guest has no page picker. Its editable page is the editor default, not the owner's.
     const guest_sync = guest.waitForEvent('websocket', (socket) =>
       new URL(socket.url()).pathname === '/sync',
@@ -240,6 +278,11 @@ test('multiplayer switched on: name, invite, knock, admit, Draft & Approve, and 
       await ending.getByRole('button', { name: 'End the room' }).click()
       await expect(guest.getByRole('heading', { name: 'The room has closed' })).toBeVisible()
       expect(kicks).toEqual([JSON.stringify({ all: true })])
+      const ended = await guest.evaluate(() => {
+        const room = window as typeof window & { tickRoom(): object }
+        return room.tickRoom()
+      })
+      expect(ended).toEqual({ watched: true, active: 0, requests: 0 })
     } finally {
       await guest_ctx.close()
     }

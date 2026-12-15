@@ -27,6 +27,7 @@
     "tests/fixtures/component.tsx",
     "tests/direct.e2e.ts",
     "tests/living_sketch.e2e.ts",
+    "tests/multiplayer.e2e.ts",
     "tests/pages.e2e.ts",
     "tests/paired_open.e2e.ts",
     "tests/phone.e2e.ts",
