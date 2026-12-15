@@ -60,6 +60,7 @@ import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
+import { wait_for_change } from './http_wait'
 import { authorized } from './whiteboard_keys'
 import { attach_route, type PrepareBinding } from './http_attach'
 import { native_edit_route, native_revert_route, native_scene_route } from './http_native'
@@ -1138,19 +1139,7 @@ async function chat_held(
     if (here !== listening_key(listening, sleeping)) return read()
   }
 
-  await new Promise<void>((resolve) => {
-    // Whichever comes first ends the wait and lets go of the other two.
-    const done = () => {
-      clearTimeout(timer)
-      stop?.()
-      request.signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const stop = events.watch(done)
-    const timer = setTimeout(done, stop === null ? 0 : chat_wait_ms)
-    request.signal.addEventListener('abort', done, { once: true })
-    assert(chat_wait_ms > 0, 'a held question ends')
-  })
+  await wait_for_change(request.signal, events, chat_wait_ms)
   assert(session.length > 0, 'a held reader still names its board')
   return read()
 }

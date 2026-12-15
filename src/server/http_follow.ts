@@ -12,6 +12,7 @@ import {
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { wait_for_change } from './http_wait'
 
 export async function follow_route(
   request: Request,
@@ -47,7 +48,7 @@ async function follow_get(
   const current = registry.follow.read()
 
   if (wanted !== null && wanted === current.version) {
-    await follow_wait(request, registry, wait_ms)
+    await wait_for_change(request.signal, registry.follow, wait_ms)
   }
 
   const latest = registry.follow.read()
@@ -58,30 +59,6 @@ async function follow_get(
   }
 
   return json_no_store(latest)
-}
-
-async function follow_wait(
-  request: Request,
-  registry: BoardRegistry,
-  wait_ms: number,
-): Promise<void> {
-  assert(wait_ms > 0, 'follow wait ends within a bound')
-  if (request.signal.aborted) return
-  let released = false
-  await new Promise<void>((resolve) => {
-    const done = () => {
-      if (released) return
-      released = true
-      clearTimeout(timer)
-      stop?.()
-      request.signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const stop = registry.follow.watch(done)
-    const timer = setTimeout(done, stop === null ? 0 : wait_ms)
-    request.signal.addEventListener('abort', done, { once: true })
-  })
-  assert(released, 'follow wait always cleans up before returning')
 }
 
 function patch_board_exists(patch: FollowPatch, registry: BoardRegistry): boolean {

@@ -12,6 +12,7 @@ import type { Board } from './board'
 import type { TakeRead } from './board_takes'
 import { body_discard, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { wait_for_change } from './http_wait'
 
 export const take_page_actions = ['take/piece', 'take/stop', 'take/view', 'take/now'] as const
 export const take_host_actions = ['take/hear', 'take/heard', 'take/read'] as const
@@ -39,23 +40,6 @@ function refused(outcome: keyof typeof refusals): Response {
 const settled = (outcome: 'kept' | keyof typeof refusals) =>
   outcome === 'kept' ? json_no_store({ kept: true }) : refused(outcome)
 
-// Held until the take changes, or until a held question ends; then answered as it stands.
-function changed(board: Board, request: Request): Promise<void> {
-  assert(chat_wait_ms > 0, 'a held question ends')
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      stop?.()
-      request.signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const stop = board.takes.watch(done)
-    const timer = setTimeout(done, stop === null ? 0 : chat_wait_ms)
-    request.signal.addEventListener('abort', done, { once: true })
-    assert(typeof done === 'function', 'whichever comes first ends the wait')
-  })
-}
-
 async function view_route(board: Board, url: URL, request: Request): Promise<Response> {
   const id = url.searchParams.get('take') ?? ''
   const rev = url.searchParams.get('rev')
@@ -63,7 +47,7 @@ async function view_route(board: Board, url: URL, request: Request): Promise<Res
   assert(rev === null || typeof rev === 'string', 'a reader may say what it last saw')
 
   if (view !== null && url.searchParams.get('wait') === '1' && rev === String(view.rev)) {
-    await changed(board, request)
+    await wait_for_change(request.signal, board.takes, chat_wait_ms)
     view = board.takes.view(id)
   }
 
@@ -78,7 +62,7 @@ async function now_route(board: Board, url: URL, request: Request): Promise<Resp
   const rev = url.searchParams.get('rev')
 
   if (url.searchParams.get('wait') === '1' && rev === String(now.rev)) {
-    await changed(board, request)
+    await wait_for_change(request.signal, board.takes, chat_wait_ms)
     now = board.takes.now()
   }
 
@@ -130,7 +114,7 @@ async function hear_route(board: Board, url: URL, request: Request): Promise<Res
   let next = board.takes.hear_next()
 
   if (next === null && url.searchParams.get('wait') === '1') {
-    await changed(board, request)
+    await wait_for_change(request.signal, board.takes, chat_wait_ms)
     next = board.takes.hear_next()
   }
 

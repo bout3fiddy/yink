@@ -248,7 +248,7 @@ const device_sockets = new Set<Socket>()
 export function device_sockets_close(): void {
   const open = [...device_sockets]
   device_sockets.clear()
-  for (const socket of open) socket.close(4001, 'This device was unpaired.')
+  for (const socket of open) device_socket_revoke(socket)
   assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
   const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
   assert(open.every(devices_only), 'only pages of devices are closed')
@@ -262,9 +262,18 @@ export function device_sockets_close_one(id: string): void {
   const open = [...device_sockets].filter(own)
   for (const socket of open) {
     device_sockets.delete(socket)
-    socket.close(4001, 'This device was unpaired.')
+    device_socket_revoke(socket)
   }
   assert(![...device_sockets].some(own), 'a forgotten device keeps no live connection')
+}
+
+// Stop in-flight reads at revocation. The socket still occupies its place until close.
+function device_socket_revoke(socket: Socket): void {
+  const page = socket.data
+  assert(!(page instanceof RequestListener), 'a listener belongs to an agent')
+  assert(page.device !== null, 'only a paired page is revoked')
+  if (page instanceof HeldPeer) page.close()
+  socket.close(4001, 'This device was unpaired.')
 }
 
 export function server_start(options: ServerOptions): Promise<Server<SocketData>> {
@@ -1080,20 +1089,26 @@ const held_holder = (peer: HeldPeer) => peer.device ?? 'this computer'
 
 // A held connection opens, if its device, or the Mac, keeps fewer than it may: one more is let
 // go at once, and its page asks as plain requests do (client/held_fetch.ts).
-function held_open(socket: Socket, peer: HeldPeer): void {
-  const kept = held_kept.get(held_holder(peer)) ?? new Set<Socket>()
+function held_admit(socket: Socket, peer: HeldPeer): 'full' | 'reserved' {
+  const holder = held_holder(peer)
+  const kept = held_kept.get(holder) ?? new Set<Socket>()
   const most = peer.device === null ? held_local_sockets_max : held_device_sockets_max
   assert(kept.size <= most, 'each keeps a bounded number of held connections')
 
-  if (kept.size >= most) {
-    peer.close()
-    return socket.close(1013, 'As many held connections as may be kept are open.')
-  }
-
+  if (kept.size >= most) return 'full'
+  assert(!kept.has(socket), 'an opening socket takes one place')
   kept.add(socket)
-  held_kept.set(held_holder(peer), kept)
+  held_kept.set(holder, kept)
   if (peer.device !== null) device_sockets.add(socket)
-  peer.open(socket)
+  return 'reserved'
+}
+
+function held_open(socket: Socket, peer: HeldPeer): void {
+  if (held_admit(socket, peer) === 'reserved') return peer.open(socket)
+
+  peer.close()
+  assert(!device_sockets.has(socket), 'a refused socket took no place')
+  return socket.close(1013, 'As many held connections as may be kept are open.')
 }
 
 function held_close(socket: Socket, peer: HeldPeer): void {

@@ -56,7 +56,7 @@ export class HeldPeer {
   private readonly asks = new Map<number, AbortController>()
   private readonly headers: Headers
   private readonly base: URL
-  private over = false
+  private phase: 'ready' | 'aborting' | 'closed' = 'ready'
 
   // The paired device whose page this is, or null for a page on the Mac itself: forgotten, the
   // device has this connection closed with its others (http.ts, device_sockets).
@@ -75,19 +75,19 @@ export class HeldPeer {
 
   get asked(): number {
     assert(this.asks.size <= held_asks_max, 'a connection holds a bounded number of questions')
-    assert(!this.over || this.asks.size === 0, 'a closed connection holds no question')
+    assert(this.phase !== 'closed' || this.asks.size === 0, 'a closed peer holds no question')
     return this.asks.size
   }
 
   // Open: the page asks from now on, and nothing is said first.
   open(peer: Peer): void {
     assert(typeof peer.send === 'function', 'a page is answered on its connection')
-    assert(!this.over && this.asks.size === 0, 'a connection opens with no question')
+    assert(this.phase === 'ready' && this.asks.size === 0, 'a peer opens with no question')
   }
 
   next(peer: Peer, message: string | Buffer): void {
     assert(typeof peer.send === 'function', 'a page is answered on its connection')
-    if (this.over) return
+    if (this.phase !== 'ready') return
 
     const said = typeof message === 'string' ? held_said_read(message) : null
 
@@ -113,9 +113,11 @@ export class HeldPeer {
   // The connection closed: every question on it is given up, as a request is when its page goes.
   close(): void {
     assert(this.asks.size <= held_asks_max, 'a connection held a bounded number of questions')
-    this.over = true
+    if (this.phase !== 'ready') return
+    this.phase = 'aborting'
     for (const gone of this.asks.values()) gone.abort()
     this.asks.clear()
+    this.phase = 'closed'
     assert(this.asked === 0, 'a closed connection holds nothing')
   }
 
@@ -144,7 +146,7 @@ export class HeldPeer {
     const { status, type, body } = await answer_read(this.answer, request)
 
     // Given up meanwhile, or the connection closed: nobody waits for it.
-    if (this.over || this.asks.get(id) !== gone) return
+    if (this.phase !== 'ready' || this.asks.get(id) !== gone) return
 
     this.asks.delete(id)
     const behind = 'The page does not read what it is sent.'
