@@ -182,7 +182,7 @@ async function listen(
   let release
 
   try {
-    release = watch_owner(session_stdin, controller)
+    release = watch_owner(session_stdin ? 'pipe' : 'parent', controller)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 
@@ -402,7 +402,7 @@ export function stream_session(
 ): Promise<StreamResult> {
   return new Promise((resolve) => {
     let closed: StreamResult | null = null
-    let writing = false
+    let output: 'ready' | 'filling' | 'writing' | 'draining' = 'ready'
     let delivered = false
     let opened_ms: number | undefined
     const finish = (result: StreamResult) => {
@@ -410,7 +410,8 @@ export function stream_session(
 
       if (socket.readyState < WebSocket.CLOSING) socket.close()
 
-      if (!writing || closed !== 'retry') {
+      if (output !== 'ready' && closed === 'retry') output = 'draining'
+      else {
         clearTimeout(timer)
         signal.removeEventListener('abort', stop)
         const stable = opened_ms !== undefined && performance.now() - opened_ms >= healthy_open_ms
@@ -427,7 +428,6 @@ export function stream_session(
     signal.addEventListener('abort', stop, { once: true })
     socket.onopen = () => {
       if (closed !== null) return
-
       opened_ms = performance.now()
       clearTimeout(timer)
     }
@@ -438,16 +438,16 @@ export function stream_session(
 
       const line = request_line(data, binding)
 
-      if (writing || line === null) return finish('invalid_frame')
+      if (output !== 'ready' || line === null) return finish('invalid_frame')
 
-      writing = true
+      output = 'filling'
       const arrived_at_ms = Date.now()
       const emit = (heard: string) => {
+        if (output === 'filling') output = 'writing'
         timer = setTimeout(() => finish('output_failed'), stdout_timeout_ms)
         write(timed(heard, arrived_at_ms, ear !== null), (error) => {
           clearTimeout(timer)
-          writing = false
-
+          output = 'ready'
           if (error) return finish('output_failed')
 
           delivered = true

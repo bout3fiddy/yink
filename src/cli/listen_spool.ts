@@ -135,8 +135,15 @@ export function spool_take(directory: string): Taken | null {
     const now = new Date()
     fs.utimesSync(kept, now, now)
     const line = fs.readFileSync(kept, 'utf8')
-    const done = () => fs.rmSync(file, { force: true })
-    return { line, done, release: () => fs.rmSync(kept, { force: true }) }
+    // A repeated callback must never release the next waiter's link.
+    let phase: 'claimed' | 'handed' | 'released' = 'claimed'
+    const finish = (end: 'handed' | 'released') => {
+      if (phase !== 'claimed') return
+
+      fs.rmSync(end === 'handed' ? file : kept, { force: true })
+      phase = end
+    }
+    return { line, done: () => finish('handed'), release: () => finish('released') }
   }
 
   return null

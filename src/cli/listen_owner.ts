@@ -52,11 +52,13 @@ function watch_pipe(controller: AbortController) {
   }
 }
 
-export function watch_owner(session_stdin: boolean, controller: AbortController) {
-  if (session_stdin) return watch_pipe(controller)
+export function watch_owner(mode: 'pipe' | 'parent', controller: AbortController) {
+  if (mode === 'pipe') return watch_pipe(controller)
 
   const probe = parent_probe()
   const check = () => {
+    if (controller.signal.aborted) return
+
     try {
       if (spawning_parent <= 1 || probe.read() !== spawning_parent) controller.abort()
     } catch {

@@ -110,12 +110,14 @@ export function agents_offer(registry: BoardRegistry, session: string) {
 
   const starting = state.starting.get(session)
   assert(starting === undefined || starting.at_ms <= state.now_ms(), 'a start is in the past')
-  const joined = starting !== undefined && registry.members(session).length > starting.members
-  const late = starting !== undefined && state.now_ms() - starting.at_ms > starting_ms_max
+  const phase = starting === undefined ? 'ready'
+    : registry.members(session).length > starting.members ? 'joined'
+    : state.now_ms() - starting.at_ms > starting_ms_max ? 'expired'
+    : 'reserved'
 
-  if (joined || late) state.starting.delete(session)
+  if (phase === 'joined' || phase === 'expired') state.starting.delete(session)
 
-  const still = joined || late ? undefined : starting
+  const still = phase === 'reserved' ? starting : undefined
   assert(still === undefined || state.starting.has(session), 'what is starting is still kept')
   return {
     ...(startable.length > 0 && { startable }),

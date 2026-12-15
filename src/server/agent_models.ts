@@ -312,8 +312,10 @@ function program_ask<Answer>(
 type Kept = {
   readonly key: string
   listed: Listed | null
-  at_ms: number
-  asking: Promise<void> | null
+  query:
+    | { phase: 'cold' }
+    | { phase: 'querying'; done: Promise<void> }
+    | { phase: 'cached' | 'failed'; at_ms: number }
 }
 
 // The models each agent's program lists, kept: asked when first wanted, again an hour on, a
@@ -335,7 +337,7 @@ export class ModelBook {
     assert(agent.model === undefined || model_pattern.test(agent.model), 'its model is named')
     const kept = this.asked(agent)
 
-    if (kept.listed === null && kept.asking !== null) await kept.asking
+    if (kept.listed === null && kept.query.phase === 'querying') await kept.query.done
 
     return kept.listed === null ? null : thinkers_offered(kept.listed, agent.model, this.thinking())
   }
@@ -394,23 +396,27 @@ export class ModelBook {
   asked(agent: AgentConfig): Kept {
     const key = [agent.start, agent.folder, this.settings(agent)].join('\n')
     const was = this.kept.get(agent.name)
-    const kept = was?.key === key ? was : { key, listed: null, at_ms: -Infinity, asking: null }
+    const kept: Kept = was?.key === key ? was : { key, listed: null, query: { phase: 'cold' } }
     this.kept.set(agent.name, kept)
-    const wait_ms = kept.listed === null ? retry_ms : fresh_ms
+    const { query } = kept
+    if (query.phase === 'querying') return kept
 
-    if (kept.asking === null && this.now_ms() - kept.at_ms >= wait_ms) {
-      kept.asking = this.ask(agent)
+    const wait_ms = query.phase === 'failed' ? retry_ms : fresh_ms
+    if (query.phase === 'cold' || this.now_ms() - query.at_ms >= wait_ms) {
+      const done = this.ask(agent)
         .catch(() => null)
         .then((listed) => {
           kept.listed = listed ?? kept.listed
-          kept.at_ms = this.now_ms()
-          kept.asking = null
+          // A failed refresh leaves an earlier usable offer on its normal refresh schedule.
+          const phase = kept.listed === null ? 'failed' : 'cached'
+          kept.query = { phase, at_ms: this.now_ms() }
         })
+      kept.query = { phase: 'querying', done }
     }
 
     assert(this.kept.get(agent.name) === kept, 'the agent is kept')
     assert(kept.key === key, 'what is kept is for the agent as it is now')
-    assert(kept.asking !== null || kept.at_ms > -Infinity, 'its program is asked, or was')
+    assert(kept.query.phase !== 'cold', 'its program is asked, or was')
     return kept
   }
 }

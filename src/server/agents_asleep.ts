@@ -25,12 +25,15 @@ export const wake_wait_ms = 60_000
 
 export type Wake = (session: string, agent: string, file: string) => void
 
-type Asleep = { file: string; record: SleepRecord }
+type Asleep = {
+  file: string
+  record: SleepRecord
+  wake: { phase: 'sleeping' } | { phase: 'scheduled'; at_ms: number }
+}
 
 export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
-  private readonly woken = new Map<string, number>()
   private timer: ReturnType<typeof setInterval> | null = null
   private readonly asleep_max = board_sessions_count_max
 
@@ -73,8 +76,9 @@ export class AgentsAsleep {
   private keep(file: string, record: SleepRecord): void {
     assert(path.dirname(file) === this.directory, 'a record is in the agents’ folder')
     assert(this.member(record.session, record.member) !== null, 'one asleep is on its board')
-    this.asleep.set(`${record.session}:${record.member}`, { file, record })
-    this.woken.delete(`${record.session}:${record.member}`)
+    this.asleep.set(`${record.session}:${record.member}`, {
+      file, record, wake: { phase: 'sleeping' },
+    })
     this.registry.asleep_set(record.session, record.member, true)
   }
 
@@ -100,8 +104,7 @@ export class AgentsAsleep {
     if (asleep !== undefined) sleep_drop(asleep.file)
 
     this.asleep.delete(id)
-    this.woken.delete(id)
-    assert(!this.asleep.has(id) && !this.woken.has(id), 'one removed is not woken')
+    assert(!this.asleep.has(id), 'one removed is not woken')
   }
 
   // Requests no listener took: wake each one asleep that a request names or was asked of, and
@@ -140,11 +143,12 @@ export class AgentsAsleep {
     if (anyone !== null) this.wake_one(anyone)
   }
 
-  private wake_one({ file, record }: Asleep): void {
+  private wake_one(asleep: Asleep): void {
+    const { file, record, wake } = asleep
     const id = `${record.session}:${record.member}`
     const now = this.now_ms()
-    const at = this.woken.get(id)
-    assert(this.asleep.has(id), 'only one asleep is woken')
+    const at = wake.phase === 'scheduled' ? wake.at_ms : undefined
+    assert(this.asleep.get(id) === asleep, 'only a current sleep record is woken')
     assert(at === undefined || at <= now, 'a wake is in the past')
 
     // One awake again keeps its place on the board by listening; its record went with its host.
@@ -155,12 +159,11 @@ export class AgentsAsleep {
 
     if (awake || !fs.existsSync(file)) {
       this.asleep.delete(id)
-      this.woken.delete(id)
       this.registry.asleep_set(record.session, record.member, false)
       return
     }
 
-    this.woken.set(id, now)
+    asleep.wake = { phase: 'scheduled', at_ms: now }
     this.wake(record.session, record.agent, file)
   }
 

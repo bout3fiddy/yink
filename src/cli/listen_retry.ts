@@ -33,7 +33,7 @@ export async function listen_retry(
 ) {
   assert(daemon_gone_ms > 0, 'daemon grace window is positive')
   let backoff_ms = backoff_ms_initial
-  let absent_since_ms: number | null = null
+  let daemon: { phase: 'finding' } | { phase: 'absent'; since_ms: number } = { phase: 'finding' }
 
   // Continuous service loop: one attempt or one sleep in flight, no lifetime counter.
   while (!signal.aborted) {
@@ -43,12 +43,12 @@ export async function listen_retry(
 
     if (result === 'daemon_absent') {
       const now = now_ms()
-      if (absent_since_ms === null) absent_since_ms = now
-      else if (now - absent_since_ms >= daemon_gone_ms) return 'daemon_gone'
+      if (daemon.phase === 'finding') daemon = { phase: 'absent', since_ms: now }
+      else if (now - daemon.since_ms >= daemon_gone_ms) return 'daemon_gone'
     } else if (result !== 'retry' && result !== 'retry_after_healthy') {
       return result
     } else {
-      absent_since_ms = null
+      daemon = { phase: 'finding' }
     }
 
     if (result === 'retry_after_healthy') backoff_ms = backoff_ms_initial
