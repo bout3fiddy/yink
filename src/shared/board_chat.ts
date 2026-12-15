@@ -35,6 +35,8 @@ import {
   type BoardEvent,
   type EventKindStored,
   type EventState,
+  workflow_mark_valid,
+  type WorkflowMark,
 } from './whiteboard'
 
 // Standalone messages share the durable answer sequence, not the request queue. The replay key
@@ -80,6 +82,9 @@ export type ChatItem = {
   readonly filmed_seconds?: number
   readonly selected_count?: number
   readonly text: string | null
+
+  // The workflow whose run it is: the chat names the workflow as who asked, not the person.
+  readonly workflow?: WorkflowMark
 
   // The sketch that went with the words, as it was: its hash and how many shapes it held.
   readonly sketch_hash: string | null
@@ -229,6 +234,7 @@ export function chat_item(
     ...(event.video?.seconds !== undefined && { filmed_seconds: event.video.seconds }),
     ...(event.selection && { selected_count: event.selection.ids.length }),
     text: event.text ?? null,
+    ...(event.workflow && { workflow: event.workflow }),
     sketch_hash: sketch ? event.sketch_hash : null,
     shapes_count: sketch ? (event.shapes_count ?? null) : null,
     created_at_ms: event.created_at_ms,
@@ -359,6 +365,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
         count_valid(1)(item.selected_count) &&
         item.selected_count <= selection_count_max)) &&
     (item.text === null || (request_text_valid(item.text) && (item.text as string).length > 0)) &&
+    (item.workflow === undefined || workflow_mark_valid(item.workflow)) &&
     nullable(item.sketch_hash, string_valid) &&
     (item.sketch_hash === null || document_hash_pattern.test(item.sketch_hash as string)) &&
     nullable(item.shapes_count, count_valid(0)) &&

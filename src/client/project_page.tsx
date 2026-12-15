@@ -32,7 +32,15 @@ import './home_page.css'
 import { Button } from './button'
 import { use_features } from './features_data'
 import { TodoDetailSheet } from './todo_sheet'
-import { todos_for_project, TodoTabs, TodoView, use_todo_page } from './todo_view'
+import { todos_for_project, TodoView, use_todo_page } from './todo_view'
+import {
+  PageTabs,
+  use_page_views,
+  workflows_shown,
+  WorkflowsView,
+  type WorkflowPage,
+} from './workflow_view'
+import { WorkflowSheet } from './workflow_sheet'
 
 type Props = {
   // The project, or null when it is not listed, as when it was deleted.
@@ -51,14 +59,16 @@ function ProjectBody(props: {
   asks: readonly Ask[]
   agents: readonly AgentNow[]
   todo: ReturnType<typeof use_todo_page>
+  flow: WorkflowPage
   onOpen: (ask: Ask) => void
   onTick: (ask: Ask) => void
   onChoose: (id: string) => void
 }) {
-  const { project, sessions, latest, list, boards, asks, agents, todo } = props
+  const { project, sessions, latest, list, boards, asks, agents, todo, flow } = props
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
   const { check } = asks_now(asks)
   const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
+  const workflows = workflows_shown(flow.snapshot.state, new Set(boards.map((one) => one.id)))
   const onAgent = (agent: AgentNow) => {
     const ask = agent_ask(agent, asks)
     return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
@@ -70,10 +80,10 @@ function ProjectBody(props: {
         {agents.length > 0 &&
           `, ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} working`}
       </p>
-      {todo.enabled && (
-        <TodoTabs tab={todo.tab} count={todo.open_count} onTab={todo.set_tab} />
-      )}
-      {todo.tab === 'todo' ? (
+      <PageTabs todo={todo} flow={flow} workflows={workflows} />
+      {todo.tab === 'workflows' ? (
+        <WorkflowsView page={flow} workflows={workflows} boards={list} project={project.name} />
+      ) : todo.tab === 'todo' ? (
         <TodoView
           state={todo.snapshot.state}
           loaded={todo.snapshot.loaded}
@@ -113,14 +123,14 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const [open, open_set] = useState<Ask | null>(null)
   const boards = project === null ? [] : boards_in(project, list, sessions.projects)
   const ids = new Set(boards.map((one) => one.id))
-  const project_ids =
-    project === null ? new Set<string>() : projects_within(sessions.projects, project.id)
-  const todo = use_todo_page(
-    use_features()?.todos === true,
+  const project_ids = project ? projects_within(sessions.projects, project.id) : new Set<string>()
+  const { todo, flow } = use_page_views(
+    use_features(),
     (items) => todos_for_project(items, project_ids, ids),
     () => open_set(null),
   )
-  const asks = ticked(asks_listed(latest?.asks ?? [], list)).filter((ask) => ids.has(ask.board))
+  const listed = asks_listed(latest?.asks ?? [], list, flow.enabled)
+  const asks = ticked(listed).filter((ask) => ids.has(ask.board))
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
     (agent) => ids.has(agent.board),
   )
@@ -143,7 +153,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           sessions.list !== null && <p className="home__none">This project is gone.</p>
         ) : (
           <ProjectBody
-            {...{ project, sessions, latest, list, boards, asks, agents, todo, onChoose }}
+            {...{ project, sessions, latest, list, boards, asks, agents, todo, flow, onChoose }}
             onOpen={open_set}
             onTick={(ask) => tick(ask, true)}
           />
@@ -159,6 +169,16 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           boards={list}
           muted_boards={todo.snapshot.state?.muted_boards ?? []}
           onClose={todo.close_detail}
+          onChooseBoard={onChoose}
+        />
+      )}
+      {flow.enabled && project !== null && (
+        <WorkflowSheet
+          workflow={flow.selected}
+          state={flow.snapshot.state}
+          boards={list}
+          onOpen={flow.open}
+          onClose={flow.close}
           onChooseBoard={onChoose}
         />
       )}

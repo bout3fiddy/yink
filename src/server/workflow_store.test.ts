@@ -4,6 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { assert } from '../shared/assert'
+import { chat_item, chat_item_valid } from '../shared/board_chat'
 import { run_outcome_of } from '../shared/run_outcome'
 import type { BoardEvent } from '../shared/whiteboard'
 import type { WorkflowState } from '../shared/workflows'
@@ -367,7 +368,14 @@ test('a run is marked as the workflow in the chat, not as the person', () => {
   const host = bench(new SimulatedDisk(), new VirtualTime())
   const { a } = chain_two(host)
   host.workflows.play(a, 'k')
-  expect(host.events.chat().events[0]!.workflow).toEqual({ id: a, name: 'A' })
+  const event = host.events.chat().events[0]!
+  expect(event.workflow).toEqual({ id: a, name: 'A' })
+
+  // The chat a page reads carries the mark through, checked as the page checks it.
+  const item = chat_item(event)
+  expect(item.workflow).toEqual({ id: a, name: 'A' })
+  expect(chat_item_valid(item)).toBe(true)
+  expect(chat_item_valid({ ...item, workflow: { id: a } })).toBe(false)
 })
 
 test('Stop ends a run stopped, and nothing follows it', () => {

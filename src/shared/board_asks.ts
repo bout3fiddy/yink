@@ -39,6 +39,9 @@ export type Ask = {
   // keeps what it has read (board_news.ts): a tick marks it read there too. Null when older.
   readonly seq: number | null
   readonly chat: string | null
+
+  // A workflow's run, named by its workflow: Home leaves it out while workflows are off.
+  readonly workflow?: true
 }
 
 // A week of asks is what Home counts; one still open, or waiting to be checked, stays however
@@ -103,6 +106,7 @@ export type AskKept = {
   readonly ended_ms: number
   readonly closed: boolean
   readonly checked_at_ms: number | null
+  readonly workflow?: true
 }
 
 // A board keeps this many asks, the newest: years of a busy board's asks.
@@ -126,8 +130,10 @@ export function ask_kept(event: BoardEvent): AskKept {
 // An ask's name, who has it, where and since when, open or ended.
 const ask_named = (event: BoardEvent) => ({
   ...(event.turn && { turn: event.turn }),
+  ...(event.workflow && { workflow: true as const }),
   id: event.id,
-  title: ask_title(event),
+  title:
+    event.workflow && title_valid(event.workflow.name) ? event.workflow.name : ask_title(event),
   who: event.claim?.label ?? null,
   page: event.page ?? null,
   page_name: event.page === undefined ? null : (event.page_name ?? null),
@@ -296,6 +302,7 @@ export const ask_valid = (value: unknown): value is Ask => {
     !!ask &&
     typeof ask === 'object' &&
     (ask.turn === undefined || turn_valid(ask.turn)) &&
+    (ask.workflow === undefined || ask.workflow === true) &&
     typeof ask.board === 'string' &&
     board_id_pattern.test(ask.board) &&
     typeof ask.id === 'string' &&
@@ -321,7 +328,7 @@ export const ask_kept_valid = (value: unknown): value is AskKept => {
   return (
     !!kept &&
     typeof kept === 'object' &&
-    Object.keys(kept).length === (kept.turn ? 10 : 9) &&
+    Object.keys(kept).length === 9 + (kept.turn ? 1 : 0) + (kept.workflow ? 1 : 0) &&
     ask_valid({
       ...kept,
       board: 'default',

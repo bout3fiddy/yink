@@ -1996,6 +1996,36 @@ button {
   gap: 6px;
 }
 
+/* A workflow's run, asked by the workflow and not the person: on the agents' side of the
+   thread, Workflow as who asked and the workflow's name under it, no green slip. */
+.chat__run {
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.chat__run .chat__receipt {
+  justify-content: flex-start;
+}
+
+.chat__run-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--blotter);
+  color: var(--green);
+}
+
+.chat__run-name {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* What the person sent, and what the agent answered, can be selected and copied. */
 .chat__slip,
 .chat__answer,

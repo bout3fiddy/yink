@@ -147,7 +147,16 @@ export const features = {
       'workflow-stop',
       'workflow-remove',
     ],
-    places: [],
+    // The Workflows tab on Home and a project's page, a workflow's sheet, its When sheet, the
+    // chat it opens for Edit and Investigate, and a run's mark in the chat.
+    places: [
+      'workflows-tab',
+      'workflows',
+      'workflow-sheet',
+      'workflow-when',
+      'workflow-chat',
+      'workflow-mark',
+    ],
   },
 } as const satisfies Record<string, Flag>
 

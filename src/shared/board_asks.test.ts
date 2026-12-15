@@ -276,3 +276,18 @@ test('a follow-up keeps its answer across ties, an unrelated reply and journal r
   expect(state([other], [carried, last])).toBe('check')
   expect(state([other], [carried, { ...last, checked_at_ms: now_ms }])).toBe('done')
 })
+
+test('a workflow’s run is an ask named by its workflow, marked so Home can leave it out', () => {
+  const workflow = { id: '0'.repeat(15) + '1', name: 'Release check' }
+  const run = ended({ text: 'Run the workflow Release check. Its recipe: ...', workflow })
+  const [ask] = board_asks(board, [run], [], [initial_member], now_ms, 0)
+  expect(ask).toMatchObject({ title: 'Release check', workflow: true })
+  expect(asks_valid([ask])).toBe(true)
+  expect(asks_valid([{ ...ask!, workflow: false }])).toBe(false)
+  const kept = ask_kept(run)
+  expect(kept).toMatchObject({ title: 'Release check', workflow: true })
+  expect(ask_kept_valid(kept)).toBe(true)
+  expect(ask_kept_valid({ ...kept, workflow: undefined })).toBe(false)
+  const { workflow: _, ...plain } = kept
+  expect(ask_kept_valid(plain)).toBe(true)
+})

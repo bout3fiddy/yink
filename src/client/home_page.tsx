@@ -32,7 +32,9 @@ import { use_follow_reads_tick } from './follow_client'
 import { UpdateWaiting } from './update_data'
 import { Button } from './button'
 import { TodoDetailSheet } from './todo_sheet'
-import { TodoTabs, TodoView, use_todo_page } from './todo_view'
+import { TodoView } from './todo_view'
+import { PageTabs, use_page_views, workflows_shown, WorkflowsView } from './workflow_view'
+import { WorkflowSheet } from './workflow_sheet'
 
 type Props = {
   sessions: SessionsState
@@ -98,6 +100,8 @@ function HomeOverview(props: {
   )
 }
 
+const all_todos = <T,>(items: T) => items
+
 export function HomePage({ sessions, onChoose, onGo }: Props) {
   const latest = use_latest()
   use_follow_reads_tick()
@@ -105,9 +109,11 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const boards = latest === null ? [] : carry_on(latest, list)
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list)
   const { tick, ticked, untickable } = use_ticks()
-  const asks = ticked(asks_listed(latest?.asks ?? [], list))
+  const flags = use_features()
+  const asks = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
   const [open, open_set] = useState<Ask | null>(null)
-  const todo = use_todo_page(use_features()?.todos === true, (items) => items, () => open_set(null))
+  const { todo, flow } = use_page_views(flags, all_todos, () => open_set(null))
+  const workflows = workflows_shown(flow.snapshot.state, null)
   const rows = project_rows(asks, list, sessions.projects, sessions.arranged)
   const touched = new Map(latest?.boards.map(({ id, at_ms }) => [id, at_ms]))
   const overview = { latest, list, boards, agents, asks, rows, touched, working: sessions.working }
@@ -115,10 +121,10 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
     <>
       <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
-        {todo.enabled && (
-          <TodoTabs tab={todo.tab} count={todo.open_count} onTab={todo.set_tab} />
-        )}
-        {todo.tab === 'todo' ? (
+        <PageTabs todo={todo} flow={flow} workflows={workflows} />
+        {todo.tab === 'workflows' ? (
+          <WorkflowsView page={flow} workflows={workflows} boards={list} project={null} />
+        ) : todo.tab === 'todo' ? (
           <TodoView
             {...todo.snapshot}
             onRetry={todo.snapshot.retry}
@@ -150,6 +156,16 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
           boards={list}
           muted_boards={todo.snapshot.state?.muted_boards ?? []}
           onClose={todo.close_detail}
+          onChooseBoard={onChoose}
+        />
+      )}
+      {flow.enabled && (
+        <WorkflowSheet
+          workflow={flow.selected}
+          state={flow.snapshot.state}
+          boards={list}
+          onOpen={flow.open}
+          onClose={flow.close}
           onChooseBoard={onChoose}
         />
       )}

@@ -250,6 +250,7 @@ shape, type and resting colour (`buttons.test.ts` holds it).
 | `send` | The green disc | Sends. Only that. |
 | `stop` | The white stone | Ends what an agent does. |
 | `stop-edged` | Its mark on a line | Stop, where there is no room for the stone. |
+| `play-edged` | A green triangle edged in green | Play on a line, where Stop will stand while it runs: a workflow's row. |
 | `row` | A line of 48 | A row of a list or menu. |
 
 A sheet ends with `.sheet-foot`: the one to take on the right, a quiet or danger word on its

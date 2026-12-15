@@ -9,6 +9,7 @@
 //   pill      a word that never changes, on green; pill-quiet, on the blotter
 //   icon      44 round; disc, on a 40 stone; close, a grey cross; send, the green disc
 //   stop      the white stone that ends what an agent does; stop-edged, its mark on a line
+//   play-edged  Play on a line, where stop-edged will stand: edged and drawn in green
 //   row       a line of a list or a menu, 48 tall
 //
 // A name or a count is a word, never a pill: it grows. buttons.test.ts holds every button to it.
@@ -30,6 +31,7 @@ export type ButtonKind =
   | 'send'
   | 'stop'
   | 'stop-edged'
+  | 'play-edged'
   | 'row'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { kind: ButtonKind }

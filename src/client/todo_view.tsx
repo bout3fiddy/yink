@@ -28,10 +28,14 @@ import {
 } from './todos_data'
 import './todo_view.css'
 
-export type PageTab = 'overview' | 'todo'
+export type PageTab = 'overview' | 'todo' | 'workflows'
 
 export type TodoPageState = {
   readonly enabled: boolean
+
+  // Whether the Workflows tab is there, behind its own flag, and whether any tab is.
+  readonly workflows: boolean
+  readonly tabs: boolean
   readonly tab: PageTab
   readonly snapshot: TodosSnapshot & { readonly retry: () => void }
   readonly items: readonly TodoItem[]
@@ -46,17 +50,21 @@ export function use_todo_page(
   enabled: boolean,
   filter: (items: readonly TodoItem[]) => readonly TodoItem[],
   on_close_ask: () => void,
+  workflows = false,
 ): TodoPageState {
   const snapshot = use_todos(enabled)
   const [tab, tab_set] = useState<PageTab>('overview')
   const [todo_id, todo_id_set] = useState<string | null>(null)
-  const active_tab: PageTab = enabled ? tab : 'overview'
+  const shown = (tab === 'todo' && enabled) || (tab === 'workflows' && workflows)
+  const active_tab: PageTab = shown ? tab : 'overview'
   const items = filter(snapshot.state?.items ?? [])
   const open_count = items.filter((one) => one.status === 'open').length
   const selected =
     enabled && todo_id !== null ? (items.find((one) => one.id === todo_id) ?? null) : null
   return {
     enabled,
+    workflows,
+    tabs: enabled || workflows,
     tab: active_tab,
     snapshot,
     items,
@@ -64,8 +72,8 @@ export function use_todo_page(
     selected,
     set_tab: (next) => {
       tab_set(next)
-      if (next === 'overview') todo_id_set(null)
-      else on_close_ask()
+      if (next !== 'todo') todo_id_set(null)
+      if (next !== 'overview') on_close_ask()
     },
     open_item: (item) => {
       on_close_ask()
@@ -79,9 +87,14 @@ type TabsProps = {
   tab: PageTab
   count: number
   onTab: (tab: PageTab) => void
+
+  // Whether To do is there; and the Workflows tab's count of active workflows, or null when
+  // it is not there.
+  todo?: boolean
+  workflows?: number | null
 }
 
-export function TodoTabs({ tab, count, onTab }: TabsProps) {
+export function TodoTabs({ tab, count, onTab, todo = true, workflows = null }: TabsProps) {
   return (
     <div className="todo__tabs" role="tablist" aria-label="View">
       <Button
@@ -93,16 +106,31 @@ export function TodoTabs({ tab, count, onTab }: TabsProps) {
       >
         Overview
       </Button>
-      <Button
-        kind="quiet"
-        role="tab"
-        aria-selected={tab === 'todo'}
-        className="todo__tab"
-        onClick={() => onTab('todo')}
-      >
-        To do
-        {count > 0 && <span className="todo__tab-count">{count}</span>}
-      </Button>
+      {todo && (
+        <Button
+          kind="quiet"
+          role="tab"
+          aria-selected={tab === 'todo'}
+          className="todo__tab"
+          onClick={() => onTab('todo')}
+        >
+          To do
+          {count > 0 && <span className="todo__tab-count">{count}</span>}
+        </Button>
+      )}
+      {workflows !== null && (
+        <Button
+          kind="quiet"
+          role="tab"
+          aria-selected={tab === 'workflows'}
+          className="todo__tab"
+          data-place="workflows-tab"
+          onClick={() => onTab('workflows')}
+        >
+          Workflows
+          {workflows > 0 && <span className="todo__tab-count">{workflows}</span>}
+        </Button>
+      )}
     </div>
   )
 }

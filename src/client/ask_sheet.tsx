@@ -273,6 +273,15 @@ function StateLine({ ask }: { ask: Ask }) {
 // What the person said, as their chat shows it: spoken, with the microphone beside it, and
 // for takes the words typed under them.
 function Said({ item }: { item: ChatItem }) {
+  // A workflow's run: the workflow asked, not the person. Its name, never its recipe as theirs.
+  if (item.workflow !== undefined) {
+    return (
+      <div className="ask-sheet__said" data-place="workflow-mark">
+        <p>Workflow {item.workflow.name}</p>
+      </div>
+    )
+  }
+
   if (item.heard === undefined && item.text === null) return null
 
   const typed = item.text !== null && take_named(item.text) !== null ? take_words(item.text) : ''

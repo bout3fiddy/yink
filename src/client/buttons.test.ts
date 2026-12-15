@@ -213,7 +213,8 @@ test('every size of a button comes from the control', () => {
 
 test('a word is green to do, grey to leave, rose where it cannot be undone; one switch', () => {
   const kinds = ['main', 'action', 'quiet', 'danger', 'pill', 'pill-quiet']
-  for (const kind of [...kinds, 'icon', 'disc', 'close', 'send', 'stop', 'stop-edged', 'row']) {
+  const marks = ['stop', 'stop-edged', 'play-edged', 'row']
+  for (const kind of [...kinds, 'icon', 'disc', 'close', 'send', ...marks]) {
     expect(buttons_css, kind).toContain(`[data-kind='${kind}']`)
   }
   // The last button of a footer was green whatever it did: Delete was the colour of Save.

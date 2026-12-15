@@ -18,7 +18,7 @@ import {
   type Mine,
 } from './chat_thread'
 import { Wave } from './chat_voice'
-import { icon_boards, icon_retry } from './icons'
+import { icon_boards, icon_play, icon_retry } from './icons'
 
 const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 export const time_of = (ms: number) => time_format.format(ms)
@@ -33,6 +33,8 @@ type MineProps = Pick<ChatProps, 'composer' | 'composer_props'> & {
 }
 
 export function MineMessage({ mine, composer, composer_props, named, in_lane }: MineProps) {
+  if (mine.workflow !== undefined) return <WorkflowAsked mine={mine} name={mine.workflow.name} />
+
   const words = mine.text === null ? null : lane_words(mine.text, named, in_lane)
   const media = mine.cropped === true || mine.filmed === true
   const sketched = mine.include_sketch || mine.selected_count !== undefined
@@ -70,6 +72,35 @@ export function MineMessage({ mine, composer, composer_props, named, in_lane }: 
         {mine.state === 'unconfirmed' && (
           <Unconfirmed composer={composer} composer_props={composer_props} />
         )}
+      </div>
+      {mine.detail !== null && <p className="chat__detail">{mine.detail}</p>}
+    </li>
+  )
+}
+
+// A workflow's run, asked of the agent by the workflow and not by the person: who asked is
+// Workflow, and what it asked is the workflow, by name. Not the person's green slip: they did
+// not write these words, and the recipe they would read here is the workflow's sheet's.
+function WorkflowAsked({ mine, name }: { mine: Mine; name: string }) {
+  return (
+    <li
+      className="chat__mine chat__run"
+      data-place="workflow-mark"
+      data-state={mine.state}
+      data-local={mine.local}
+    >
+      <p className="chat__from">
+        <span className="chat__who">
+          <span className="chat__run-mark" aria-hidden="true">
+            {icon_play}
+          </span>
+          Workflow
+        </span>
+      </p>
+      <p className="chat__run-name">{name}</p>
+      <div className="chat__receipt" data-trouble={receipt_trouble(mine.state)}>
+        <span className="chat__mark" data-ended={receipt_ended(mine.state)} aria-hidden="true" />
+        <span>{receipt_words(mine)}</span>
       </div>
       {mine.detail !== null && <p className="chat__detail">{mine.detail}</p>}
     </li>

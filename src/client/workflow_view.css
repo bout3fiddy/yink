@@ -1,0 +1,783 @@
+/* Workflows on Home and a project's page (workflow_view.tsx): lines on vellum, no boxes. Where
+   Home is wide, a line is columns under quiet heads: the workflow, when, two weeks of runs, this
+   week's count, Play, the chevron. Narrower, as on an iPad held upright, when goes on the
+   board's line (under it where the line says how the workflow stands), the count under them,
+   and the bars stand beside; on a phone the bars and the count take a line of their own with
+   Play. Beside a workflow's sheet a line is one line: the name over its board or how it stands,
+   the count and Play. Home is the container (home_work.css). */
+
+.workflows {
+  padding-top: 4px;
+  margin: 0 0 36px -12px;
+}
+
+.workflows__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The heads and a line share their columns. */
+.workflows__heads,
+.workflows__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--control) 24px;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.workflows__heads {
+  grid-template-columns: minmax(0, 1fr) 116px 164px 96px 80px;
+  align-items: end;
+  column-gap: 16px;
+  padding: 0 0 10px 12px;
+}
+
+.workflows__head {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-body);
+  font-weight: 600;
+}
+
+.workflows__col {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.workflows__col-week {
+  text-align: right;
+}
+
+.workflows__row {
+  padding-block: 2px;
+}
+
+/* The line is pressed whole: its open button holds the words and the bars. */
+.workflows__open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px 164px 96px;
+  grid-template-areas: 'body when bars week';
+  align-items: center;
+  gap: 2px 16px;
+  min-width: 0;
+}
+
+.workflows__open[data-selected='true'] {
+  background-color: var(--moss);
+}
+
+.workflows__body {
+  display: flex;
+  grid-area: body;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-block: 6px;
+}
+
+/* A long name wraps to a second line, then is cut short. */
+.workflows__name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  font: var(--text-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.workflows__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-width: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.workflows__board {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflows__stand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workflows__stand[data-stand='failed'] {
+  color: var(--rose);
+  font-weight: 600;
+}
+
+.workflows__stand[data-stand='running'] {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.workflows__when {
+  grid-area: when;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+/* When on the board's line is for narrower lines; a wide one has its column. */
+.workflows__when-inline,
+.workflows__count {
+  display: none;
+}
+
+.workflows__bars {
+  grid-area: bars;
+}
+
+.workflows__bars.work__bars {
+  height: 32px;
+}
+
+.workflows__bars .work__bar[data-failed] {
+  background: var(--rose);
+}
+
+.workflows__week {
+  grid-area: week;
+  color: var(--ink);
+  font: var(--text-body);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Where the count has its column, its head says it is this week's. */
+.workflows__week-tail {
+  display: none;
+}
+
+.workflows__play {
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+}
+
+.workflows__chevron {
+  display: grid;
+  place-items: center;
+  color: var(--lead);
+}
+
+.workflows__paused {
+  margin: 8px 0 0 12px;
+}
+
+/* The paused fold's caret points the way it opens: along while folded, down once open. */
+.workflows__fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  transition: rotate var(--quick) var(--ease);
+}
+
+.workflows__fold[data-open] {
+  rotate: 90deg;
+}
+
+/* Empty, its line kept whole to its last word. */
+.workflows__empty p {
+  text-wrap: balance;
+}
+
+/* An iPad held upright: when on the board's line, or under it, the count under them, and the
+   bars beside, 4 wide in 96. */
+@container home (max-width: 719px) {
+  .workflows__heads {
+    grid-template-columns: minmax(0, 1fr) 96px 80px;
+  }
+
+  .workflows__col-when,
+  .workflows__col-week {
+    display: none;
+  }
+
+  .workflows__open {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'body bars'
+      'when bars'
+      'week bars';
+    row-gap: 0;
+  }
+
+  .workflows__when-inline {
+    display: inline;
+  }
+
+  .workflows__row:not([data-stand]) .workflows__when {
+    display: none;
+  }
+
+  .workflows__body {
+    padding-bottom: 0;
+  }
+
+  .workflows__week {
+    padding-bottom: 6px;
+    color: var(--lead);
+    font: var(--text-small);
+    text-align: left;
+  }
+
+  .workflows__week:empty {
+    padding-bottom: 0;
+  }
+
+  .workflows__week-tail {
+    display: inline;
+  }
+
+  .workflows__bars.work__bars {
+    justify-content: space-between;
+    width: 96px;
+    height: 24px;
+    gap: 0;
+  }
+
+  .workflows__bars .work__bar {
+    width: 4px;
+  }
+
+  .workflows__bars .work__bar[data-none] {
+    height: 2px;
+  }
+}
+
+/* A phone: the bars and the count on a line of their own, with Play; the chevron beside the
+   name and the board's line. */
+@container home (max-width: 439px) {
+  .workflows__heads {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workflows__col-bars,
+  .workflows__col-end {
+    display: none;
+  }
+
+  /* The line's rows are the open button's, so the chevron stands level with the name and the
+     board's line, and Play with the bars. */
+  .workflows__row {
+    grid-template-columns: minmax(0, 1fr) var(--control);
+    grid-template-rows: auto auto auto;
+    align-items: start;
+    padding-block: 6px;
+  }
+
+  .workflows__open {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    grid-template-areas:
+      'body body'
+      'when when'
+      'bars week';
+    align-self: stretch;
+    column-gap: 10px;
+  }
+
+  .workflows__board {
+    font-weight: 600;
+  }
+
+  .workflows__week {
+    align-self: center;
+    padding-bottom: 0;
+  }
+
+  .workflows__bars {
+    padding-block: 8px;
+  }
+
+  .workflows__bars.work__bars {
+    justify-content: flex-start;
+    width: auto;
+    gap: 4px;
+  }
+
+  .workflows__bars .work__bar {
+    width: 6px;
+  }
+
+  .workflows__chevron {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .workflows__play {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: center;
+  }
+}
+
+/* Beside a workflow's sheet: one line each, the name over its board or how it stands, the
+   count and Play. No heads, when, bars or chevron. */
+.workflows[data-sheet] .workflows__heads,
+.workflows[data-sheet] .workflows__when,
+.workflows[data-sheet] .workflows__bars,
+.workflows[data-sheet] .workflows__week,
+.workflows[data-sheet] .workflows__chevron {
+  display: none;
+}
+
+.workflows[data-sheet]:not([data-project]) .workflows__when-inline {
+  display: none;
+}
+
+.workflows[data-sheet] .workflows__row {
+  grid-template-columns: minmax(0, 1fr) var(--control);
+  grid-template-areas: 'open play';
+  grid-template-rows: auto;
+  align-items: center;
+  padding-block: 2px;
+}
+
+.workflows[data-sheet] .workflows__open {
+  grid-area: open;
+  grid-template-rows: auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'body count';
+  align-self: auto;
+  column-gap: 12px;
+}
+
+.workflows[data-sheet] .workflows__body {
+  padding-block: 6px;
+}
+
+.workflows[data-sheet] .workflows__board {
+  font-weight: 400;
+}
+
+.workflows[data-sheet] .workflows__count {
+  display: block;
+  grid-area: count;
+  color: var(--lead);
+  font: var(--text-small);
+  white-space: nowrap;
+}
+
+.workflows[data-sheet] .workflows__play {
+  grid-area: play;
+  align-self: center;
+}
+
+/* A workflow's sheet (workflow_sheet.tsx), on the panel an ask opens on: its name in a
+   heading's size, the recipe in the agent's words, then plain rows and lists, no boxes. */
+.ask-sheet.workflow-sheet .bottom-sheet__title {
+  font: var(--text-heading);
+  letter-spacing: 0;
+}
+
+/* The head stands on the body's edge, the words under it lined up with it. */
+.workflow-sheet .bottom-sheet__head {
+  padding-inline: 0;
+}
+
+.workflow-sheet__recipe {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-agent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.workflow-sheet__failure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.workflow-sheet__failure p {
+  margin: 0;
+}
+
+.workflow-sheet__failed {
+  color: var(--rose);
+  font: var(--text-small);
+  font-weight: 600;
+}
+
+.workflow-sheet__output {
+  color: var(--ink);
+  font: var(--text-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Investigate and Edit, words under what they are about, over a rule. */
+.workflow-sheet__words {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-top: 4px;
+  padding-bottom: 8px;
+  border-bottom: var(--stroke-hair) solid var(--rule);
+}
+
+.workflow-sheet__rows {
+  margin-top: 16px;
+}
+
+.workflow-sheet__part {
+  margin-top: 16px;
+}
+
+.workflow-sheet__label {
+  margin: 0;
+  padding-bottom: 6px;
+  color: var(--lead);
+  font: var(--text-label);
+}
+
+.workflow-sheet__chain,
+.workflow-sheet__runs {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workflow-sheet__link,
+.workflow-sheet__link-open {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+}
+
+.workflow-sheet__link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding: 4px 12px;
+  color: var(--ink);
+  font: var(--text-body);
+}
+
+/* A link of the chain is a ring; this one is filled, in rose where its run failed. */
+.workflow-sheet__ring {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: var(--stroke) solid var(--ink);
+  border-radius: 50%;
+}
+
+.workflow-sheet__link[data-here] .workflow-sheet__ring {
+  border-color: var(--green);
+  background: var(--green);
+}
+
+.workflow-sheet__link[data-here='failed'] .workflow-sheet__ring {
+  border-color: var(--rose);
+  background: var(--rose);
+}
+
+.workflow-sheet__link-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workflow-sheet__link[data-here] .workflow-sheet__link-name {
+  font-weight: 600;
+}
+
+.workflow-sheet__link-note {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.workflow-sheet__link[data-here='failed'] .workflow-sheet__link-note {
+  color: var(--rose);
+}
+
+/* After the link that failed, the rest did not run: grey. */
+.workflow-sheet__link-open[data-after] {
+  color: var(--lead);
+}
+
+.workflow-sheet__link-open[data-after] .workflow-sheet__ring {
+  border-color: var(--ink-quiet);
+}
+
+/* A run's line, and Investigate at its right where it is the run that failed. */
+.workflow-sheet__run-line {
+  display: flex;
+  align-items: flex-start;
+  margin: 0 -12px;
+}
+
+.workflow-sheet__run-open {
+  flex: 1;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.workflow-sheet__investigate {
+  display: flex;
+  align-items: center;
+  min-height: var(--row);
+  padding-right: 12px;
+}
+
+.workflow-sheet__run-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  color: var(--green);
+}
+
+.workflow-sheet__run[data-outcome='failed'] .workflow-sheet__run-mark {
+  color: var(--rose);
+}
+
+.workflow-sheet__run-mark > span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sprout);
+}
+
+.workflow-sheet__run[data-outcome='stopped'] .workflow-sheet__run-mark > span {
+  background: var(--ink-quiet);
+}
+
+.workflow-sheet__run-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.workflow-sheet__run-title {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.workflow-sheet__run[data-outcome='stopped'] .workflow-sheet__run-title {
+  color: var(--lead);
+  font-weight: 400;
+}
+
+.workflow-sheet__run-when,
+.workflow-sheet__run-took {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.workflow-sheet__run-took {
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workflow-sheet__run-caret {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 24px;
+  color: var(--lead);
+}
+
+/* A run opened: its steps with their times as the chat shows them, then its answer, and at
+   their right the disc on the blotter that folds them. */
+.workflow-sheet__log {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 0 12px 32px;
+}
+
+.workflow-sheet__log-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.workflow-sheet__fold {
+  margin-right: -8px;
+}
+
+.workflow-sheet__fold-disc {
+  display: grid;
+  place-items: center;
+  width: var(--mark);
+  height: var(--mark);
+  border-radius: var(--round);
+  background: var(--blotter);
+  color: var(--lead);
+}
+
+.workflow-sheet__steps {
+  cursor: auto;
+}
+
+.workflow-sheet__steps ol {
+  padding-right: 0;
+}
+
+.workflow-sheet__answer {
+  color: var(--ink);
+}
+
+/* The chat in the sheet, the board's own, filling it from under the title. */
+.workflow-sheet[data-mode='chat'] .bottom-sheet__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workflow-sheet__chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 12px;
+  border-top: var(--stroke-hair) solid var(--rule);
+}
+
+.workflow-sheet__from {
+  margin: 0 0 8px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.workflow-sheet__pane {
+  position: relative;
+  flex: 1;
+  min-height: 320px;
+}
+
+/* The When sheet (workflow_when.tsx): three choices, each a name and a line under it. */
+.workflow-when {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workflow-when__choice {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+}
+
+.workflow-when__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.workflow-when__name {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.workflow-when__hint {
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.workflow-when__more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.workflow-when__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+/* A day pressed in is chosen: pale moss, its word green, as an open stone is. */
+.workflow-when__day[aria-pressed='true'] {
+  background: var(--moss);
+  color: var(--green);
+}
+
+.workflow-when__time {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--lead);
+  font: var(--text-body);
+}
+
+.workflow-when__time input {
+  width: auto;
+}
+
+/* The workflow it follows, in a well. */
+.workflow-when__well {
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+}
+
+.workflow-when__pick {
+  display: flex;
+  flex-direction: column;
+}
+
+.workflow-when__note {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+/* A new conversation, clean: no chat's pill or day over it, nor the empty chat's words. What
+   stands in the way of chatting is still said. */
+.workflow-sheet__pane .chat__head {
+  padding-top: 0;
+}
+
+.workflow-sheet__pane .chat__head-who > :not(.chat__standing),
+.workflow-sheet__pane .chat__crew,
+.workflow-sheet__pane .chat__day,
+.workflow-sheet__pane .chat__empty {
+  display: none;
+}
+
+.workflow-sheet__pane .chat {
+  background: transparent;
+}
+
+/* The thread stands on the sheet's edge, under its title, as the composer does. */
+.workflow-sheet__pane .chat__scroll {
+  padding-inline: 0;
+}

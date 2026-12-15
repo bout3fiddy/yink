@@ -14,6 +14,7 @@ import { Stack } from '@phosphor-icons/react/dist/csr/Stack'
 import { TextAlignLeft } from '@phosphor-icons/react/dist/csr/TextAlignLeft'
 import { CaretLeft } from '@phosphor-icons/react/dist/csr/CaretLeft'
 import { CaretRight } from '@phosphor-icons/react/dist/csr/CaretRight'
+import { CaretUp } from '@phosphor-icons/react/dist/csr/CaretUp'
 import { Copy } from '@phosphor-icons/react/dist/csr/Copy'
 import { Desktop } from '@phosphor-icons/react/dist/csr/Desktop'
 import { DeviceMobile } from '@phosphor-icons/react/dist/csr/DeviceMobile'
@@ -154,12 +155,17 @@ export const icon_stop = <Stop size={18} weight="fill" aria-hidden="true" focusa
 
 // The mark on a video's tile, over a frame of it or alone.
 export const icon_film = <Play size={12} weight="fill" aria-hidden="true" focusable="false" />
+
+// Play in its edged square, on a workflow's row.
+export const icon_play = <Play size={12} weight="fill" aria-hidden="true" focusable="false" />
 export const icon_pause = glyph(Pause, 18)
 export const icon_fold = glyph(CaretDown, 14)
+export const icon_fold_up = glyph(CaretUp, 14)
 export const icon_done = glyph(Check, 14)
 export const icon_copy = glyph(Copy, 20)
 export const icon_copied = glyph(Check, 20)
 export const icon_close_small = glyph(X, 20)
+export const icon_failed = glyph(X, 14)
 export const icon_pin = glyph(PushPin)
 export const icon_delete = glyph(Trash, 20)
 export const icon_rename = glyph(PencilSimpleLine, 20)

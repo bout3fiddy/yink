@@ -10,6 +10,7 @@ import {
   event_kind_retired,
   event_state_terminal,
   type EventState,
+  type WorkflowMark,
   type WorkStep,
 } from "../shared/whiteboard";
 import type { Question } from "../shared/whiteboard";
@@ -37,6 +38,9 @@ export type Mine = {
   // The chat it belongs to, by its lane: null when it is for no chat, and is shown in each.
   readonly lane: string | null;
   readonly text: string | null;
+
+  // Sent by a workflow's run, not by the person: the chat names the workflow as who asked.
+  readonly workflow?: WorkflowMark;
   readonly include_sketch: boolean;
   readonly cropped?: true;
 
@@ -311,6 +315,7 @@ function mine_of(item: ChatItem, lane: string | null): Mine {
     key: item.id,
     lane,
     text: retired ? (item.text ?? "Interpret my sketch") : item.text,
+    ...(item.workflow && { workflow: item.workflow }),
     include_sketch: item.include_sketch,
     ...(item.cropped && { cropped: true }),
     ...(item.pictures_count !== undefined && {

@@ -32,10 +32,15 @@ export const state_words: Readonly<Record<AskState, string>> = {
 
 export const ask_key = (ask: Pick<Ask, 'board' | 'id'>) => `${ask.board} ${ask.id}`
 
-// The asks of boards still listed, newest first, as the Mac sent them.
-export function asks_listed(asks: readonly Ask[], list: readonly BoardSession[]): Ask[] {
+// The asks of boards still listed, newest first, as the Mac sent them. A workflow's run is left
+// out while workflows are off (shared/features.ts): nothing of them is shown then.
+export function asks_listed(
+  asks: readonly Ask[],
+  list: readonly BoardSession[],
+  workflows: boolean,
+): Ask[] {
   const listed = new Set(list.map((one) => one.id))
-  return asks.filter((ask) => listed.has(ask.board))
+  return asks.filter((ask) => listed.has(ask.board) && (workflows || ask.workflow !== true))
 }
 
 // One open card per echoed turn. A pending question takes priority over newer
