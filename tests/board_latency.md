@@ -29,7 +29,7 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | Symptom | Run | Read first |
 | --- | --- | --- |
 | A phone waits away from home | `away` | `live_bytes`, `to_open_ms`, `after_open_ms`, `to_paint_ms` |
-| Edits wait behind a transfer | [rtc](#rust-peer) | `ack_ms`, `transfer_ms`, `goodput_mbps`, `cpu_ms` |
+| Drawing during a transfer | [rtc](#rust-peer) | `ink_ms`, `ack_ms`, `transfer_ms`, `cpu_ms` |
 | The Mac stalls while idle | `keeper` | `gap_ms`, `kept_by_mac_ms`, `archive-keeper.gaps.json` |
 | Picture and video requests wait together | `media` | `media-*` steps and the request guard |
 | Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
@@ -817,6 +817,9 @@ compares every page's shape IDs. No measurements run in normal tabs.
 ## Rust peer
 
 This is a local benchmark. The installed board continues to run werift.
+The fixture is an unpublished executable that adapts the upstream
+[webrtc-rs crate](https://docs.rs/crate/webrtc/0.21.4) to the same host as
+werift. Both use the browser's own WebRTC. No vendored stack or local patches.
 Use a Mac with Cargo, rustfmt and Clippy. From the worktree root run
 
 ```sh
@@ -831,15 +834,21 @@ bun test tests/fixtures/rtc_trial.test.ts tests/latency.test.ts
 The latency command builds the release-mode helper only when needed. Use
 `BOARD_RTC=werift` or `BOARD_RTC=rust` to select one transport. A normal rtc
 run alternates their order across repeats. Keep a copy of
-`test-results/latency.json` before starting another run. Linux checks the
+`test-results/latency.json` before starting another run. The report hashes
+the release executable and refuses to pool timings from different Rust binaries.
+Use a separate report command per build. Linux checks the
 locked Rust crate in parallel with the other jobs. The manual
 [model check](../formal/README.md) compares every Rtc edge with the reducer.
 
 Each batch transfers five deterministic 4,196,676-byte PNGs over the real
 paired connection on unpaced loopback. It checks each SHA-256, five visible
 strokes and one sync stream. A stroke's first draw insertion must be sent during
-its transfer. Time it to the matching committed client clock. CPU is cumulative
-host plus child process time per batch, excluding the browser and runner.
+its transfer. `ack_ms` runs from that insertion to the matching commit.
+`ink_ms` runs from pointerdown dispatch to the first animation frame with a
+new SVG path for the same shape. Both ends use the page clock, since WebKit
+input timestamps can have a different origin. This measures a paint opportunity.
+It excludes input queuing and physical display latency. CPU is cumulative host
+plus child process time per batch, excluding the browser and runner.
 
 15 December 2026, 20 strokes per browser and transport, four CPU samples.
 Nearest ranks match the reporter. Values show werift followed by Rust.
@@ -853,3 +862,44 @@ Rust reduced acknowledgement delay during a large transfer. WebKit still
 took longer to receive the image, 131 → 144 ms. The prototype uses an IPv4
 loopback peer per process with no STUN server. These results establish neither
 real cellular throughput nor deployment readiness.
+
+### Upstream peer comparison
+
+15 December 2026, later run. Same Mac, browser bundle, fixture and new ink probe.
+Each row covers 20 transfers and four CPU batches. The 0.14 reference ran
+separately. The other two rows per browser alternated in one run. Report
+p50 / p95 in ms for ink, commit and download. Goodput and CPU are medians.
+
+| Browser | Peer | Ink | Commit | Download | Mbit/s | CPU ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium | werift | 16 / 25 | 111 / 134 | 129 / 153 | 254 | 1,190 |
+| Chromium | Rust 0.14 | 10 / 19 | 19 / 27 | 122 / 134 | 276 | 810 |
+| Chromium | Rust 0.21 | 15 / 18 | 4 / 6 | 61 / 80 | 533 | 360 |
+| WebKit | werift | 9 / 11 | 128 / 154 | 142 / 171 | 233 | 1,320 |
+| WebKit | Rust 0.14 | 10 / 11 | 19 / 22 | 144 / 150 | 233 | 980 |
+| WebKit | Rust 0.21 | 10 / 11 | 10 / 11 | 83 / 86 | 404 | 530 |
+
+Look at the slowest transfers too. With 0.21 defaults, two of 20 Chromium
+downloads took 1,074 and 2,109 ms. With time-based loss detection and tail
+probes (RACK-TLP) plus fair scheduling across channels, the longest of the
+40 final Rust transfers took 88 ms. Commit time improved substantially.
+There was no consistent local ink improvement.
+
+To isolate a transport regression, run `cargo test --locked link::` in
+`tests/fixtures/rtc_trial`. The two peers exchange datagrams in memory on a
+virtual clock. One check drops a final packet after a full part, tests both
+lanes and checks for duplicates through the subsequent timeout. The other
+queues 24 full picture parts before an edit and checks progress and order.
+With both settings off the lost packet was still missing at 500 ms and the
+edit arrived behind all 24 parts. These checks use the upstream protocol
+engine with the fixture's settings. The browser run covers the async adapter.
+
+For comparison, three runs per peer on the simulated 4 Mbit/s, 70 ms RTT line
+gave these medians from tap to first target shape. The line was already paired.
+The network limit and browser rendering still dominate a first visit. The
+large loopback throughput gain did not carry over to board opens.
+
+| Browser | First, werift → Rust 0.21, ms | Return, werift → Rust 0.21, ms |
+| --- | ---: | ---: |
+| Chromium | 353 → 333 | 152 → 140 |
+| WebKit | 450 → 441 | 176 → 171 |

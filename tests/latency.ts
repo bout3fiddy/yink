@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { rust_binary } from './fixtures/rtc_trial'
 import type {
   FullConfig, FullResult, Reporter, TestCase, TestResult,
 } from '@playwright/test/reporter'
@@ -161,11 +162,20 @@ type Report = {
   // The original reports predate the run status and bundle stamp.
   status?: string
   bundle?: string
+  rust?: string
 }
 
 // The production entry names the content-hashed scripts and styles.
 function bundle_stamp() {
   return createHash('sha256').update(readFileSync('dist/index.html')).digest('hex')
+}
+
+// A peer rebuild leaves dist unchanged. Stamp the executable outside the measurement.
+function rust_stamp() {
+  const adapter = process.env.BOARD_RTC
+  if (adapter === 'rust' || adapter === 'both') {
+    return createHash('sha256').update(readFileSync(rust_binary)).digest('hex')
+  }
 }
 
 // Use nearest ranks. Expose both the sample count and maximum, and withhold
@@ -182,7 +192,10 @@ export function distribution(values: number[]) {
 
 export function latency_groups(reports: Report[]) {
   const groups = new Map<string, number[]>()
-  for (const { profile, failures, samples, status, bundle } of reports) {
+  const peers = new Set<string | undefined>()
+  for (const { profile, failures, samples, status, bundle, rust } of reports) {
+    if (samples.some((row) => row.values.adapter === 'rust')) peers.add(rust)
+    if (peers.size > 1) throw new Error('Different Rust peers')
     if (bundle !== reports[0]?.bundle) throw new Error('Different application bundles')
     const incomplete = status !== undefined && status !== 'passed'
     if (incomplete || profile !== false || failures.length || !samples.length) {
@@ -224,11 +237,13 @@ export default class Latency implements Reporter {
   private failures: { name: string; engine: string; samples: Sample[] }[] = []
   private directory = ''
   private bundle = ''
+  private rust?: string
   private invalid = false
 
   onBegin(config: FullConfig) {
     this.directory = config.projects[0]!.outputDir
     this.bundle = bundle_stamp()
+    this.rust = rust_stamp()
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
@@ -255,9 +270,14 @@ export default class Latency implements Reporter {
       this.invalid = true
       console.error('Application bundle changed during the benchmark')
     }
+    if (this.rust !== rust_stamp()) {
+      this.invalid = true
+      console.error('Rust peer changed during the benchmark')
+    }
     const report = {
       status: this.invalid || !this.rows.length ? 'failed' : result.status,
       bundle: this.bundle,
+      rust: this.rust,
       profile: process.env.BOARD_PROFILE === '1',
       samples: this.rows,
       failures: this.failures,

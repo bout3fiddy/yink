@@ -2,8 +2,9 @@
 import { execFileSync } from 'node:child_process'
 import { expect, type Page } from '@playwright/test'
 
-type Push = { sent: number; clock: number; ack?: number }
-type Trial = { edits: Push[]; connections: number }
+type Push = { id: string; sent: number; clock: number; ack?: number }
+type Ink = { id: string; ms: number }
+type Trial = { edits: Push[]; connections: number; ink?: Ink }
 declare global { interface Window { transportTrial: Trial } }
 
 export function watch_edits() {
@@ -19,8 +20,9 @@ export function watch_edits() {
           const item = JSON.parse(text)
           const put = (op: unknown) =>
             Array.isArray(op) && op[0] === 'put' && op[1]?.type === 'draw'
-          if (item.type === 'push' && item.diff && Object.values(item.diff).some(put)) {
-            state.edits.push({ sent: performance.now(), clock: item.clientClock })
+          if (item.type === 'push' && item.diff) {
+            const id = Object.keys(item.diff).find((key) => put(item.diff[key]))
+            if (id) state.edits.push({ id, sent: performance.now(), clock: item.clientClock })
           }
         }
         send(text)
@@ -37,6 +39,31 @@ export function watch_edits() {
       return ws
     },
   })
+}
+
+// First paint opportunity with a new stroke path. Arm before the fetch so neither the
+// DOM scan nor an extra trip to the test process delays the input. No layout reads.
+export function arm_ink() {
+  const state = window.transportTrial
+  delete state.ink
+  const selector = '.surface .tl-shape[data-shape-type="draw"]'
+  const shapes = () => Array.from(document.querySelectorAll<HTMLElement>(selector))
+  const previous = new Set(shapes().map((shape) => shape.dataset.shapeId))
+  window.addEventListener('pointerdown', () => {
+    // WebKit's synthetic event timestamp can be relative to a different origin.
+    const start = performance.now()
+    function frame() {
+      for (const shape of shapes()) {
+        const id = shape.dataset.shapeId
+        if (!id || previous.has(id) || !shape.querySelector('path[d]:not([d=""])')) continue
+        state.ink = { id, ms: performance.now() - start }
+        return
+      }
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  }, { capture: true, once: true })
+  return state.edits.length
 }
 
 // Darwin reports cumulative process CPU in hundredths. Sum only this temporary host
@@ -59,7 +86,7 @@ export function cpu_ms(host: number, adapter: string) {
 type Image = { path: string; hash: string; bytes: number }
 
 export async function loaded_edit(page: Page, picture: Image, i: number) {
-  const start = await page.evaluate(() => window.transportTrial.edits.length)
+  const start = await page.evaluate(arm_ink)
   await page.mouse.move(160, 240 + 37 * i)
   const pending = page.evaluate(async (file) => {
     const begin = performance.now()
@@ -76,12 +103,16 @@ export async function loaded_edit(page: Page, picture: Image, i: number) {
   await page.mouse.up()
   const { begin, finish } = await pending
   await page.waitForFunction((index) => {
-    return window.transportTrial.edits[index]?.ack !== undefined
+    const state = window.transportTrial
+    return state.ink !== undefined && state.edits[index]?.ack !== undefined
   }, start)
   const result = await page.evaluate(({ start, begin, finish }) => {
-    const { sent, ack } = window.transportTrial.edits[start]!
+    const { id, sent, ack } = window.transportTrial.edits[start]!
+    const ink = window.transportTrial.ink!
+    if (ink.id !== id) throw Error('Wrong stroke')
+    if (!Number.isFinite(ink.ms) || ink.ms < 0) throw Error('Invalid ink time')
     const overlap = begin <= sent && sent < finish
-    return { transfer_ms: finish - begin, ack_ms: ack! - sent, overlap }
+    return { transfer_ms: finish - begin, ack_ms: ack! - sent, ink_ms: ink.ms, overlap }
   }, { start, begin, finish })
   expect(result.overlap).toBe(true)
   return result

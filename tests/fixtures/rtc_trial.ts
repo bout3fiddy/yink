@@ -1,6 +1,6 @@
 // Only the benchmark host loads this adapter. The browser uses its native WebRTC.
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { part_bytes_max } from '../../src/shared/line_parts'
 import type { Rtc } from '../../src/server/direct'
 
@@ -9,7 +9,9 @@ type Lane = Parameters<Parameters<Peer['onDataChannel']['subscribe']>[0]>[0]
 
 const queue_bytes_max = 8 * 1024 * 1024
 const exit_ms_max = 5000
-const binary = join(import.meta.dir, 'rtc_trial/target/release/yink-rtc-trial')
+export const rust_binary = fileURLToPath(
+  new URL('./rtc_trial/target/release/yink-rtc-trial', import.meta.url),
+)
 
 class EventOf<T> {
   private callback: (value: T) => void = () => {}
@@ -52,7 +54,7 @@ type Negotiation =
   | { phase: 'closed' }
 
 export function child_start(launch = spawn) {
-  return launch(binary, [], { env: {}, stdio: ['pipe', 'pipe', 'inherit'] })
+  return launch(rust_binary, [], { env: {}, stdio: ['pipe', 'pipe', 'inherit'] })
 }
 
 export class RustPeer implements Peer {
