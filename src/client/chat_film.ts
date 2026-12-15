@@ -144,9 +144,10 @@ export async function video_look(file: File): Promise<Look> {
     })
     const tenths = Math.round(video.duration * 10) / 10
     seconds = video_seconds_valid(tenths) ? tenths : undefined
-    await video_event(video, 'seeked', () => {
-      video.currentTime = Math.min(frame_at_seconds, video.duration / 2)
-    })
+    const at = Math.min(frame_at_seconds, video.duration / 2)
+    if (!(await frame_ready(video, at))) {
+      await video_event(video, 'seeked', () => { video.currentTime = at })
+    }
     const pictures = await pictures_draw(video)
     return { ...pictures, ...(seconds !== undefined && { seconds }) }
   } catch {
@@ -157,6 +158,39 @@ export async function video_look(file: File): Promise<Look> {
     video.load()
     URL.revokeObjectURL(url)
   }
+}
+
+// WebKit can say a paused seek is finished while it has no decoded frame.
+// Reading it then blocks the UI for a second and can give an empty poster.
+// Play muted only until the browser presents a frame near the start. Keep
+// the seek path for older browsers and devices that disallow playback.
+function frame_ready(video: HTMLVideoElement, at: number): Promise<boolean> {
+  if (typeof video.requestVideoFrameCallback !== 'function') return Promise.resolve(false)
+
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (ready: boolean) => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      video.cancelVideoFrameCallback(frame)
+      video.removeEventListener('ended', stopped)
+      video.removeEventListener('error', stopped)
+      video.pause()
+      resolve(ready)
+    }
+    const stopped = () => finish(false)
+    const shown: VideoFrameRequestCallback = (_, info) => {
+      if (done) return
+      if (info.mediaTime >= at) finish(true)
+      else frame = video.requestVideoFrameCallback(shown)
+    }
+    const timer = window.setTimeout(stopped, look_ms_max)
+    let frame = video.requestVideoFrameCallback(shown)
+    video.addEventListener('ended', stopped)
+    video.addEventListener('error', stopped)
+    void video.play().catch(stopped)
+  })
 }
 
 // Waits for one event the video fires after `start`, within a bound.

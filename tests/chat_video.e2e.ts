@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { png_decode } from '../src/server/png_scale'
 import {
   answers,
   board_linked,
@@ -24,22 +25,44 @@ test.use({ trace: 'off' })
 
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 
-// Encode the same real two-second video once per worker. Every disposable
+// Encode each real two-second video once per worker. Every disposable
 // board gets its own file, including the name and MIME type seen by the input.
-let encoded: Buffer | undefined
-function film_made(root: string): string {
-  const out = path.join(root, 'hinge.webm')
-  if (encoded) {
-    fs.writeFileSync(out, encoded)
+const encoded = new Map<string, Buffer>()
+function film_made(root: string, type: 'webm' | 'mp4' = 'webm'): string {
+  const out = path.join(root, 'hinge.' + type)
+  const saved = encoded.get(type)
+  if (saved) {
+    fs.writeFileSync(out, saved)
     return out
   }
-  const encoders = execFileSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' })
-  const codec = encoders.includes(' libvpx ') ? ['libvpx'] : ['libsvtav1', '-preset', '10']
+  const codec = type === 'mp4' ? ['libx264', '-pix_fmt', 'yuv420p'] : webm_codec()
   const source = ['-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15', '-t', '2']
   const args = ['-v', 'error', ...source, '-c:v', ...codec, '-b:v', '200k', out]
   execFileSync(ffmpeg, args, { stdio: 'pipe' })
-  encoded = fs.readFileSync(out)
+  encoded.set(type, fs.readFileSync(out))
   return out
+}
+
+function webm_codec() {
+  const encoders = execFileSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' })
+  return encoders.includes(' libvpx ') ? ['libvpx'] : ['libsvtav1', '-preset', '10']
+}
+
+// A premature read can give a correctly sized but empty frame. Look for both
+// colours in the test pattern on the runner, without a second canvas on the phone.
+async function frame_checked(tile: Locator) {
+  const frame = tile.locator('.chat__film img')
+  await expect(frame).toHaveJSProperty('naturalWidth', 96)
+  await expect(frame).toHaveJSProperty('naturalHeight', 72)
+  const uri = await frame.getAttribute('src')
+  const image = png_decode(Buffer.from(uri!.split(',')[1]!, 'base64'))!
+  const colours = new Set<string>()
+  for (let i = 0; i < image.rgba.length; i += 4) {
+    const difference = image.rgba[i]! - image.rgba[i + 2]!
+    if (difference > 160) colours.add('red')
+    if (difference < -160) colours.add('blue')
+  }
+  expect(colours).toEqual(new Set(['red', 'blue']))
 }
 
 // Holds each video sent until let go, so the tile is seen on its way; or refuses it.
@@ -94,12 +117,7 @@ test('a chosen video goes ahead, is sent with words, and is saved whole', async 
     const framed = await tile.locator('.chat__film img').count()
     const label = await tile.locator('.chat__take-label').textContent()
     expect(label).toMatch(/^Video(, 0:02)?$/)
-    if (label === 'Video, 0:02') {
-      expect(framed).toBe(1)
-      const frame = tile.locator('.chat__film img')
-      await expect(frame).toHaveJSProperty('naturalWidth', 96)
-      await expect(frame).toHaveJSProperty('naturalHeight', 72)
-    }
+    if (label === 'Video, 0:02') await frame_checked(tile)
     await expect(send_ready(ipad)).toHaveCount(1)
     await tile.screenshot({ path: test.info().outputPath('composer-tile.png') })
     await shot_checked(ipad, 'composer.png')
@@ -226,7 +244,7 @@ async function film_opened(page: Page, play: Locator, bytes: number) {
 }
 
 test('a video opened while sending stays open when the board confirms the message', async ({
-  browser,
+  browser, browserName,
 }) => {
   await board_linked(browser, async ({ root, file, ipad, cli }) => {
     const film = film_made(root)
@@ -259,5 +277,15 @@ test('a video opened while sending stays open when the board confirms the messag
     await expect(filmView.locator('video')).toBeVisible()
     await filmView.getByRole('button', { name: 'Close' }).click()
     await expect(filmView).toHaveCount(0)
+
+    // A phone records H.264. WebKit can play that even on Macs without
+    // this WebM decoder. Reading a paused video here blocked input for 1 s.
+    if (browserName === 'webkit') {
+      await ipad.locator('input.attachment__file').setInputFiles(film_made(root, 'mp4'))
+      const tile = ipad.getByRole('group', { name: 'Video' })
+      await expect(tile).toHaveAttribute('data-state', 'kept')
+      await expect(tile.locator('.chat__take-label')).toHaveText('Video, 0:02')
+      await frame_checked(tile)
+    }
   })
 })
