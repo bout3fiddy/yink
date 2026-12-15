@@ -76,6 +76,13 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', {
       timeout: joined_ms,
     })
+    // Its sheet is there as soon as it has joined, before anything is said: what its program
+    // said while it chose its name reaches the board once the board knows it (2026-12-16).
+    await chat_pill(page).focus()
+    await page.keyboard.press('Shift+F10')
+    const first = page.getByRole('dialog', { name: 'Pip' })
+    await expect(first).toBeVisible({ timeout: joined_ms })
+    await first.getByRole('button', { name: 'Done' }).click()
     await field(page).fill('Gauges please')
     await send_button(page).click()
     await expect(answers(page, 'Gauges please')).toBeVisible({
