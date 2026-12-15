@@ -2,7 +2,7 @@
 // for a commit or a branch, wait for it, and read what its failed jobs printed.
 
 import { spawnSync } from 'node:child_process'
-import { failure_lines, type GateRun } from './gate_report'
+import { failure_lines, progress, type GateRun } from './gate_report'
 
 const workflow = 'gate.yml'
 const run_fields = 'databaseId,status,conclusion,url,headSha,headBranch,jobs'
@@ -74,7 +74,10 @@ export async function run_await(sha: string): Promise<GateRun> {
     run = run_find(['--commit', sha])
   }
   console.log(`Gate run: ${run.url}`)
+  const seen = new Set<string>()
   while (run.status !== 'completed') {
+    const elapsed = Math.round((Date.now() - started_ms) / 1000)
+    for (const line of progress(run, seen)) console.log(`  +${elapsed}s  ${line}`)
     if (Date.now() - started_ms > run_ends_ms_max) return run
     await sleep(poll_ms)
     run = run_view(run.databaseId)

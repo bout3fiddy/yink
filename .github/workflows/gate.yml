@@ -51,23 +51,30 @@ jobs:
     name: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      GATE_FULL: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' }}
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
       board_speed: ${{ steps.scope.outputs.board_speed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.GATE_FULL != 'true'
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: env.GATE_FULL != 'true'
         with:
           bun-version: 1.3.5
       - id: scope
         shell: bash
-        env:
-          GATE_FULL: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' }}
-        run: bun src/dev/gate_scope.ts | tee -a "$GITHUB_OUTPUT"
+        run: |
+          if [[ "$GATE_FULL" == true ]]; then
+            printf 'scope=full\nboard_speed=true\n' >> "$GITHUB_OUTPUT"
+          else
+            bun src/dev/gate_scope.ts | tee -a "$GITHUB_OUTPUT"
+          fi
 
   unit:
     name: unit, ${{ matrix.os }}
@@ -90,9 +97,14 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      - name: Check transitions and services
+        id: quick
+        run: bun run quick
       # tsc emits nothing. Build alongside it so the first board test still
       # has its full deadline, and require both results before starting tests.
       - name: Typecheck and build
+        id: build
+        if: ${{ !cancelled() && (steps.quick.outcome == 'success' || steps.quick.outcome == 'failure') }}
         run: |
           bun run typecheck &
           types=$!
@@ -100,7 +112,8 @@ jobs:
           bun run build --logLevel warn || status=1
           wait "$types" || status=1
           exit "$status"
-      - run: bun src/dev/gate_unit.ts
+      - run: bun src/dev/gate_unit.ts remaining
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
 
   # Native transport stays in the test host. Compile once alongside the other
   # Linux jobs. Browser shards and the installer need no Rust toolchain.
@@ -139,17 +152,17 @@ jobs:
         with:
           bun-version: 1.3.5
       - run: bun install --frozen-lockfile
-      # Each seed starts with an empty world. Use both CPUs, keeping seeds 0–999
-      # and their replay instructions intact even when the first half fails.
+      # Each seed starts with an empty world. Keep the 1,000 seeds and replay
+      # instructions intact, with one independent range per Linux CPU.
       - name: Simulate 1000 seeds
         run: |
-          bun run simulate 0 500 &
-          first=$!
-          bun run simulate 500 500 &
-          second=$!
+          pids=()
+          for first in 0 250 500 750; do
+            bun run simulate "$first" 250 &
+            pids+=("$!")
+          done
           status=0
-          wait "$first" || status=1
-          wait "$second" || status=1
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
           exit "$status"
 
   handshake:
@@ -274,8 +287,16 @@ jobs:
             { sudo apt-get update -q; sudo apt-get install -y -q --no-install-recommends ffmpeg; }
           ffmpeg -version | head -1
       - uses: ./.github/actions/chromium
+        id: ready
+      - name: Check controls
+        id: controls
+        if: steps.tools.outputs.controls == 'true'
+        run: bun run quick:controls --output=test-results/controls
       - name: Run independent journeys
-        run: bunx playwright test --project chromium --workers=2
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        env:
+          YINK_CONTROLS_RAN: ${{ steps.controls.outcome == 'success' || steps.controls.outcome == 'failure' }}
+        run: bunx playwright test --project chromium --workers=2 --output=test-results/journeys
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()
@@ -320,9 +341,8 @@ jobs:
   browser_mac:
     # Left out, a job keeps its name as written here, with the braces.
     name: browser ${{ matrix.shard }} of 3, Mac WebKit
-    needs: scope
-    if: >-
-      needs.scope.outputs.scope == 'full' && (github.ref == 'refs/heads/main' || inputs.mac)
+    # Both cases are full by definition. Start the longest jobs immediately.
+    if: github.ref == 'refs/heads/main' || inputs.mac
     strategy:
       fail-fast: false
       matrix:

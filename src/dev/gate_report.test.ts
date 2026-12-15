@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { failure_lines, gate_report, type GateJob, type GateRun } from './gate_report'
+import { failure_lines, gate_report, progress, type GateJob, type GateRun } from './gate_report'
 
 function job(name: string, conclusion: string | null, status = 'completed'): GateJob {
   const startedAt = '2026-12-10T18:00:00Z'
@@ -46,6 +46,29 @@ test('a run not finished says so, and is neither pass nor failure', () => {
   const report = gate_report(run('in_progress', null, jobs))
   expect(report.exit_code).toBe(2)
   expect(report.text).toContain('running   browser')
+})
+
+test('an early check is reported once per job and never passes the gate', () => {
+  const seen = new Set<string>()
+  const linux = job('unit, ubuntu', null, 'in_progress')
+  const check = { name: 'Check transitions and services', status: 'completed' }
+  linux.steps = [
+    { ...check, name: 'Checkout', conclusion: 'success' },
+    { ...check, conclusion: 'success' },
+    { ...check, name: 'Typecheck and build', status: 'in_progress', conclusion: null },
+  ]
+  const jobs = [linux, { ...linux, name: 'unit, Mac', databaseId: 2 }]
+  const active = run('in_progress', null, jobs)
+  const lines = progress(active, seen)
+  expect(lines).toHaveLength(2)
+  expect(lines[0]).toContain('Check transitions and services')
+  expect(lines[1]).toContain('Mac')
+  expect(progress(active, seen)).toEqual([])
+  expect(gate_report(active).exit_code).toBe(2)
+  linux.steps.push({ ...check, name: 'Install', conclusion: 'failure' })
+  expect(progress(active, seen)[0]).toContain('failure')
+  expect(progress(active, seen)).toEqual([])
+  expect(gate_report(run('completed', 'failure', jobs)).exit_code).toBe(1)
 })
 
 test('a failed job shows each failure with its own error, then the end of the log', () => {

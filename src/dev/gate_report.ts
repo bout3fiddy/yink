@@ -8,6 +8,7 @@ export type GateJob = {
   conclusion: string | null
   startedAt?: string
   completedAt?: string
+  steps?: { name: string; status: string; conclusion: string | null }[]
 }
 
 export type GateRun = {
@@ -21,6 +22,29 @@ export type GateRun = {
 }
 
 export type GateReport = { exit_code: 0 | 1 | 2; text: string }
+
+// gh already returns steps on each poll. A milestone can help someone correct a bad
+// change while the other jobs run. Only gate_report makes the final decision.
+const milestones = new Set([
+  'Check transitions and services', 'Check controls', 'Typecheck and build',
+  'Simulate 1000 seeds', 'Compare board speed',
+])
+
+export function progress(run: GateRun, seen: Set<string>) {
+  const lines: string[] = []
+  for (const job of run.jobs) {
+    for (const step of job.steps ?? []) {
+      if (step.status !== 'completed') continue
+      if (step.conclusion !== 'failure' &&
+        !(step.conclusion === 'success' && milestones.has(step.name))) continue
+      const key = job.databaseId + '/' + step.name
+      if (seen.has(key)) continue
+      seen.add(key)
+      lines.push(`${step.conclusion}  ${job.name} / ${step.name}`)
+    }
+  }
+  return lines
+}
 
 function job_seconds(job: GateJob): number | null {
   if (!job.startedAt || !job.completedAt) return null

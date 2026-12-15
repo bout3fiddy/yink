@@ -5,12 +5,14 @@
 import { readdirSync } from 'node:fs'
 
 type Engine = 'chromium' | 'webkit'
+export const controls = '**/tests/components.e2e.ts'
 const seconds: Record<Engine, Record<string, number>> = {
   chromium: {
     agent_ask: 17, agent_drawer: 19, agent_host: 37, agent_idle: 35, agent_marks: 6,
     agent_presence: 11, ask_reply: 11, attach: 6, block_scroll: 45, board_block: 5, board_files: 6,
     board_latency: 2, board_open: 5, board_pose: 98, board_script: 34, brief_drop: 10,
     canvas_editor: 3, canvas_picture: 6, canvas_video: 34, card_geo: 4, chat: 95, chat_ink: 20,
+    components: 8,
     chat_latency: 31, chat_newest: 13, chat_return: 5, chat_track: 6, chat_typography: 14,
     chat_video: 17, crop: 9, demo_board: 2, direct: 26, eraser_ink_first: 4, faults: 16,
     field_hint: 5, finger_draws: 10, finger_hold: 8, focus_ring: 5, follow: 12, generation: 7,
@@ -29,7 +31,7 @@ const seconds: Record<Engine, Record<string, number>> = {
   webkit: {
     agent_ask: 30, agent_host: 50, agent_presence: 17, board_latency: 5, board_pose: 50,
     board_script: 1, canvas_editor: 4, canvas_video: 61, chat_latency: 56, chat_return: 6,
-    chat_video: 27,
+    chat_video: 27, components: 5,
     direct: 32, field_hint: 7, home_settings: 16, home_work: 54, hung_reconnect: 44,
     living_sketch: 108, motion: 28, multiplayer: 30, packs: 25, paired_open: 4,
     pairing_long_name: 15, phone: 64, phone_agents: 36, picture: 43, picture_copies: 10,
@@ -39,6 +41,7 @@ const seconds: Record<Engine, Record<string, number>> = {
 }
 
 export const webkit_journeys = [
+  '**/components.e2e.ts',
   '**/direct.e2e.ts',
   '**/paired_open.e2e.ts',
   '**/picture.e2e.ts',
@@ -99,7 +102,10 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   }
   for (const file of longest_first) {
     if (needs_ffmpeg(file)) continue
-    const next = shards.reduce((a, b) => a.seconds <= b.seconds ? a : b)
+    // The early Chromium step shouldn't wait on a mirror for video packages.
+    const first = engine === 'chromium' && file === 'components.e2e.ts' && count > video.length
+    const pool = first ? shards.slice(video.length) : shards
+    const next = pool.reduce((a, b) => a.seconds <= b.seconds ? a : b)
     next.files.push(file)
     next.seconds += cost(file)
   }
@@ -108,6 +114,7 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
 
 export function gate_match(
   engine: Engine, patterns: string[], group = process.env.YINK_JOURNEY_SHARD,
+  controls_ran = process.env.YINK_CONTROLS_RAN === 'true',
 ) {
   if (!group) return patterns
   const [index, count] = group.split('/').map(Number)
@@ -120,7 +127,10 @@ export function gate_match(
   )
   const shard = shard_plan(files, engine, count)[index - 1]
   if (!shard?.files.length) throw new Error('No journeys for ' + group)
-  return shard.files.map((file) => '**/tests/' + file)
+  const match = shard.files.map((file) => '**/tests/' + file)
+  if (engine !== 'chromium' || !controls_ran) return match
+  if (!match.includes(controls)) throw new Error('Controls ran on the wrong machine')
+  return match.filter((pattern) => pattern !== controls)
 }
 
 // CI asks the same planner as Playwright, so moving a file moves its dependencies.
@@ -130,4 +140,5 @@ if (import.meta.main) {
   if (!process.env.YINK_JOURNEY_SHARD) throw new Error('Missing shard')
   const files = gate_match(engine, webkit_journeys)
   console.log('ffmpeg=' + files.some(needs_ffmpeg))
+  console.log('controls=' + files.includes(controls))
 }

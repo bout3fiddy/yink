@@ -1,6 +1,21 @@
 import { test, expect } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
-import { gate_match, needs_ffmpeg, shard_plan, webkit_journeys } from './gate_shards'
+import { controls, gate_match, needs_ffmpeg, shard_plan, webkit_journeys } from './gate_shards'
+
+test('one Chromium machine runs the controls first and then every other file it owns', () => {
+  const first: string[] = []
+  for (let i = 1; i <= 6; i++) {
+    const group = i + '/6'
+    const all = gate_match('chromium', [], group, false)
+    if (!all.includes(controls)) continue
+    expect(all.some(needs_ffmpeg)).toBe(false)
+    const remaining = gate_match('chromium', [], group, true)
+    first.push(controls)
+    expect([controls, ...remaining].sort()).toEqual(all.sort())
+  }
+  expect(first).toEqual(['**/tests/components.e2e.ts'])
+  expect(webkit_journeys).toContain('**/components.e2e.ts')
+})
 
 test('every journey using a codec keeps ffmpeg, including optional speech decoding', () => {
   const files = readdirSync('tests', { recursive: true, encoding: 'utf8' })
