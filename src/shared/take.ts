@@ -16,6 +16,8 @@ export const take_seconds_max = 30 * 60
 export const phrase_seconds_max = 20
 export const take_phrases_max = 600
 export const phrase_ids_max = 64
+export const phrase_lassos_max = 64
+export const lasso_points_max = 16
 export const phrase_words_code_points_max = 600
 
 // A second of speech is a few kilobytes; a recorder that ignores the asked bit rate, and the
@@ -82,6 +84,15 @@ export type PhraseState = (typeof phrase_states)[number]
 // When a shape was drawn, by the take's clock: from its first change to its last.
 export type DrawnMs = readonly [number, number]
 
+// One stroke in pen order. Hits index the phrase's sorted ids, including on a return to
+// the same shape. The first crossed hits are in touch order, the rest form a group.
+// Page coordinates survive even when the stroke was entirely on blank paper.
+export type LassoStroke = {
+  readonly points: readonly (readonly [number, number])[]
+  readonly hits: readonly number[]
+  readonly crossed: number
+}
+
 export type Phrase = {
   readonly n: number
   readonly start_ms: number
@@ -90,6 +101,7 @@ export type Phrase = {
 
   // One for each id, in the same order. A take from before these were kept has none.
   readonly drawn_ms?: readonly DrawnMs[]
+  readonly lasso?: readonly LassoStroke[]
   readonly state: PhraseState
   readonly text?: string
 
@@ -119,6 +131,7 @@ export type Piece = {
   readonly end_ms: number
   readonly ids: readonly string[]
   readonly drawn_ms?: readonly DrawnMs[]
+  readonly lasso?: readonly LassoStroke[]
   readonly closed: boolean
   readonly audio: string
 }
@@ -235,6 +248,30 @@ function drawn_valid(drawn: unknown, ids: unknown): boolean {
   )
 }
 
+function lasso_valid(lasso: unknown, ids: readonly string[]): boolean {
+  if (lasso === undefined) return true
+  if (!Array.isArray(lasso) || !whole(lasso.length, 1, phrase_lassos_max)) return false
+
+  assert(ids.length <= phrase_ids_max, 'stroke references are bounded by the selection')
+  assert(lasso_points_max >= 2, 'both ends of a stroke fit')
+  return lasso.every((stroke) => {
+    if (!stroke || typeof stroke !== 'object' || Object.keys(stroke).length !== 3) return false
+    const { points, hits, crossed } = stroke as LassoStroke
+    return (
+      Array.isArray(hits) &&
+      hits.length <= ids.length &&
+      whole(crossed, 0, hits.length) &&
+      hits.every((hit) => whole(hit, 0, ids.length - 1)) &&
+      new Set(hits).size === hits.length &&
+      Array.isArray(points) &&
+      whole(points.length, 1, lasso_points_max) &&
+      points.every((pair) =>
+        Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite),
+      )
+    )
+  })
+}
+
 export function piece_valid(value: unknown): value is Piece {
   const p = value as Partial<Piece> | null
   assert(value !== undefined, 'a piece to check is given')
@@ -242,7 +279,8 @@ export function piece_valid(value: unknown): value is Piece {
 
   if (p === null || typeof p !== 'object') return false
 
-  if (Object.keys(p).length !== (p.drawn_ms === undefined ? 9 : 10)) return false
+  const fields = 9 + Number(p.drawn_ms !== undefined) + Number(p.lasso !== undefined)
+  if (Object.keys(p).length !== fields) return false
 
   return (
     typeof p.take === 'string' &&
@@ -255,6 +293,7 @@ export function piece_valid(value: unknown): value is Piece {
     whole(p.end_ms, p.start_ms as number, take_ms_max) &&
     ids_valid(p.ids) &&
     drawn_valid(p.drawn_ms, p.ids) &&
+    lasso_valid(p.lasso, p.ids) &&
     typeof p.closed === 'boolean' &&
     typeof p.audio === 'string' &&
     p.audio.length <= piece_base64_max &&
@@ -278,6 +317,7 @@ function phrase_valid(value: unknown, n: number, from_ms: number): value is Phra
     whole(p.end_ms, p.start_ms as number, take_ms_max) &&
     ids_valid(p.ids) &&
     drawn_valid(p.drawn_ms, p.ids) &&
+    lasso_valid(p.lasso, p.ids) &&
     phrase_states.includes(p.state as PhraseState) &&
     (p.text === undefined ? p.state !== 'heard' : p.state === 'heard' && said(p.text)) &&
     (p.interim === undefined || ((p.state === 'open' || p.state === 'closed') && said(p.interim)))

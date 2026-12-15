@@ -28,7 +28,9 @@ import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { voice_bits_per_second } from '../shared/chat_voice'
 import {
+  lasso_points_max,
   lead_parted,
+  phrase_lassos_max,
   phrase_cut,
   phrase_ids_max,
   phrase_spoken,
@@ -37,12 +39,14 @@ import {
   take_view_valid,
   takes_held_max,
   type DrawnMs,
+  type LassoStroke,
   type Phrase,
   type Piece,
   type TakeView,
 } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
 import { page_write, reply_unused } from './page_generation'
+import type { PickResult, StrokePoint } from './stroke_pick'
 import { held_fetch } from './held_fetch'
 import { signal_within } from './signal_within'
 import { bytes_base64 } from './picture_attach'
@@ -62,7 +66,13 @@ export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
 export type TalkMode = 'sketch' | 'lasso'
 
 // What was drawn for a phrase, as it is sent: its shapes in order, and when each was drawn.
-type Drawn = { readonly ids: readonly string[]; readonly drawn_ms: readonly DrawnMs[] }
+type Drawn = {
+  readonly ids: readonly string[]
+  readonly drawn_ms: readonly DrawnMs[]
+  readonly lasso?: readonly LassoStroke[]
+}
+
+type Mark = PickResult & { readonly points: readonly StrokePoint[] }
 
 // A phrase as this page knows it before the board says more: its number, times and shapes.
 export type Said = Pick<Phrase, 'n' | 'start_ms' | 'end_ms'> & Drawn
@@ -90,6 +100,7 @@ export type TalkHeld = {
 // The shapes made or changed on the take's page since its last phrase, from the press on, and
 // when each was first and last touched.
 type Gather = {
+  readonly lasso: Mark[]
   readonly page: string
   readonly shapes: Map<string, DrawnMs>
   readonly unlisten: () => void
@@ -162,9 +173,25 @@ const view_timeout_ms = 15_000
 // cuts by the clock alone.
 const meterless_ms = 2000
 
-function drawn_of(shapes: ReadonlyMap<string, DrawnMs>): Drawn {
+// Include both ends. Uniform samples bound the cost of long trails on each recorder piece.
+function stroke_of(mark: Mark, ids: readonly string[]): LassoStroke {
+  const hits = mark.ids.map((id) => ids.indexOf(id))
+  assert(hits.every((index) => index >= 0), 'a stroke can only refer to a shared shape')
+  const count = Math.min(mark.points.length, lasso_points_max)
+  const step = (mark.points.length - 1) / Math.max(1, count - 1)
+  const points = Array.from({ length: count }, (_, i) => {
+    const { x, y } = mark.points[Math.round(i * step)]!
+    return [Math.round(x * 100) / 100, Math.round(y * 100) / 100] as const
+  })
+  return { hits, crossed: mark.crossed, points }
+}
+
+function drawn_of(shapes: ReadonlyMap<string, DrawnMs>, marks: readonly Mark[] = []): Drawn {
   const ids = [...shapes.keys()].sort().slice(0, phrase_ids_max)
-  return { ids, drawn_ms: ids.map((id) => shapes.get(id)!) }
+  const drawn_ms = ids.map((id) => shapes.get(id)!)
+  if (marks.length === 0) return { ids, drawn_ms }
+
+  return { ids, drawn_ms, lasso: marks.map((mark) => stroke_of(mark, ids)) }
 }
 
 const rested = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
@@ -184,7 +211,7 @@ export class TalkTake implements TakeShown {
   readonly pending = atom<readonly string[]>('talk pending', [])
 
   // The shapes of the drawing last tapped, given what is said until it is let go.
-  readonly aimed = atom<readonly string[]>('talk aimed', [])
+  private readonly aimed = atom<readonly string[]>('talk aimed', [])
 
   // The stopped takes waiting to be sent, oldest first, and the board's word on every take
   // this page shows.
@@ -287,12 +314,14 @@ export class TalkTake implements TakeShown {
 
   // Notes the shapes made or changed on the page from the press on, while the take is
   // starting or running: paused, what is drawn is tied to nothing. The lasso's takes gather
-  // shapes only from what it circles (`aim`): it draws nothing.
+  // marks only from completed strokes (`lasso`): it draws nothing.
   private gather(editor: Editor, mode: TalkMode): Gather {
     const page = editor.getCurrentPageId()
     const shapes = new Map<string, DrawnMs>()
 
-    if (mode === 'lasso') return { page, shapes, unlisten: () => {}, drew_ms: 0 }
+    if (mode === 'lasso') {
+      return { page, shapes, lasso: [], unlisten: () => {}, drew_ms: 0 }
+    }
     const on_page = (record: TLRecord) =>
       record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
     const gone = (id: string) => editor.store.get(id as TLShape['id']) === undefined
@@ -335,7 +364,7 @@ export class TalkTake implements TakeShown {
       },
       { source: 'user', scope: 'document' },
     )
-    const gather: Gather = { page, shapes, unlisten, drew_ms: 0 }
+    const gather: Gather = { page, shapes, lasso: [], unlisten, drew_ms: 0 }
     return gather
   }
 
@@ -435,6 +464,32 @@ export class TalkTake implements TakeShown {
     this.pending.set(drawn_of(run.shapes).ids)
   }
 
+  // Keep the lasso strokes separately from the set used to highlight shapes. A tap on
+  // paper clears both for the current phrase. A loop on paper has a path and no hits.
+  lasso(mark: Mark | null): boolean {
+    const run = this.run
+    const gather = run?.gather ?? this.opening
+    if (!gather || this.mode.get() !== 'lasso' || this.phase.get() === 'paused') return true
+
+    const { lasso, shapes } = gather
+    if (mark === null) {
+      shapes.clear()
+      lasso.length = 0
+    } else {
+      const added = mark.ids.filter((id) => !shapes.has(id))
+      if (lasso.length >= phrase_lassos_max || shapes.size + added.length > phrase_ids_max) {
+        return false
+      }
+
+      const ms = run === null ? 0 : this.said_ms(run)
+      for (const id of mark.ids) shapes.set(id, [shapes.get(id)?.[0] ?? ms, ms])
+      lasso.push(mark)
+      gather.drew_ms = performance.now()
+    }
+    this.pending.set(drawn_of(shapes).ids)
+    return true
+  }
+
   // A drawing tapped while the take runs: what is said from now on is its, and the phrase being
   // said lets go of the one tapped before. None lets go. Also records an aim made while the
   // microphone is still opening, so the first phrase starts with it.
@@ -455,8 +510,6 @@ export class TalkTake implements TakeShown {
 
     run.carried.clear()
     this.aimed.set(capped)
-
-    if (run.mode === 'lasso' && capped.length > 0) run.gather.drew_ms = performance.now()
 
     if (this.phase.get() === 'running') return this.carry(run)
 
@@ -491,7 +544,9 @@ export class TalkTake implements TakeShown {
     run.dead_said = dead
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
-    const drawn = run.shapes.size === run.carried.size ? null : rested
+    // A lasso points at existing ink. It never splits earlier words from their targets.
+    const sketch = run.mode === 'sketch' && run.shapes.size > run.carried.size
+    const drawn = sketch ? rested : null
 
     if (drawn === null) segment.before = [...run.shapes.keys()]
     else segment.hand_at ??= levels.length
@@ -502,7 +557,7 @@ export class TalkTake implements TakeShown {
     }
 
     const active_stroke = editor.isIn('draw.drawing') || editor.isIn('lasso.stroking')
-    const hand_rest = run.mode === 'lasso' && run.shapes.size > 0 ? rested : drawn
+    const hand_rest = run.gather.lasso.length > 0 ? rested : drawn
     const cut = phrase_cut(levels, levels_per_second, active_stroke ? 0 : hand_rest)
 
     if (cut === 'go') {
@@ -530,7 +585,7 @@ export class TalkTake implements TakeShown {
       const end_ms = Math.max(this.said_ms(run), segment.start_ms)
       const { n, start_ms } = segment
       const kept = [...run.shapes].filter(([id]) => before === null || before.includes(id))
-      segment.close = { end_ms, ...drawn_of(new Map(kept)) }
+      segment.close = { end_ms, ...drawn_of(new Map(kept), run.gather.lasso) }
       segment.spoken = true
       this.said.set([...this.said.get(), { n, start_ms, ...segment.close }])
 
@@ -538,7 +593,7 @@ export class TalkTake implements TakeShown {
 
       run.carried.clear()
 
-      if (run.mode === 'lasso') this.aimed.set([])
+      run.gather.lasso.length = 0
 
       this.pending.set(drawn_of(run.shapes).ids)
       run.window_start_ms = end_ms
@@ -594,7 +649,7 @@ export class TalkTake implements TakeShown {
       start_ms: segment.start_ms,
       ...(segment.close ?? {
         end_ms: Math.max(this.said_ms(run), segment.start_ms),
-        ...drawn_of(run.shapes),
+        ...drawn_of(run.shapes, run.gather.lasso),
       }),
       closed,
     }
@@ -692,8 +747,10 @@ export class TalkTake implements TakeShown {
     run.spoken_ms = length_ms
     run.live_since_ms = null
     const start_ms = run.window_start_ms
-    const drawn = { n: run.n, start_ms, end_ms: length_ms, ...drawn_of(run.shapes) }
-    const tail = drawn.ids.length > 0 ? drawn : null
+    const drawn = drawn_of(run.shapes, run.gather.lasso)
+    const tail = drawn.ids.length || drawn.lasso
+      ? { n: run.n, start_ms, end_ms: length_ms, ...drawn }
+      : null
     assert(length_ms >= start_ms, 'a take is as long as its phrases')
 
     const said = tail === null ? this.said.get() : [...this.said.get(), tail]

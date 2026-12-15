@@ -16,8 +16,9 @@ import { json_no_store } from './http_sessions'
 export const take_page_actions = ['take/piece', 'take/stop', 'take/view', 'take/now'] as const
 export const take_host_actions = ['take/hear', 'take/heard', 'take/read'] as const
 
-// A piece: its sound as base64, sixty-four shape ids, and the fields around them.
-const piece_body_bytes_max = piece_base64_max + 16 * 1024
+// Leave 16 KiB for ids and timings, plus 64 KiB for 64 strokes of 16 page points and
+// their bounded hit indices. The whole take still has the same size limit.
+const piece_body_bytes_max = piece_base64_max + 80 * 1024
 const small_body_bytes_max = 4096
 
 const refusals = {

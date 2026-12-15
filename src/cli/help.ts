@@ -290,7 +290,9 @@ Text whose first line is "Talked while sketching: take <id>" is a take: the pers
 while they drew. Its request has take: {id, page, seconds, phrases}, the phrases in order as
 {n, start_ms, end_ms, ids, drawn_ms, text}. ids are the shapes drawn or changed while that
 phrase was said, drawn_ms gives when each was, as [start, end] on the take's clock, and text is
-absent where nobody heard it. A person may send up to ${takes_held_max} takes in one message:
+absent where nobody heard it. Optional lasso lists strokes in order with page points [x,y]
+and hits indexing ids from zero. The first crossed hits are in touch order, the rest a group.
+A person may send up to ${takes_held_max} takes in one message:
 each is named on a line of its own, in the order they were made, take is the first and
 takes: [...] lists them all, and is there only when there are several. Any lines under those are
 words the person typed. Read the phrases as one request about those shapes, and
@@ -543,6 +545,9 @@ seconds, phrases}. For example:
       "drawn_ms":[[7000,8200],[4900,6100]],"text":"and then it goes over to the worker."}]}}
 drawn_ms is when each of ids was drawn, in the same order, on the clock the phrases are on: here
 shape:c came first, and was drawn while "and then it goes" was said.
+A phrase may also have lasso, a list in stroke order. Each stroke has sampled page points
+[[x,y],...], hits (zero-based indices into ids), and crossed (how many initial hits were
+crossed, in order). The remaining hits were circled together. Empty hits mark blank paper.
 This command saves the same take to a new private file with shapes added: the records of
 every shape a phrase names, as they are on the board now. A shape erased since is absent. A
 phrase with no text was not heard, or nothing was said while its shapes were drawn; a phrase

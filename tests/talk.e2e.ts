@@ -942,3 +942,68 @@ test('the Mac shows the words said while sketching on the iPad, and only watches
     }
   })
 })
+
+test('lasso sends each visit, crossing, image region and empty destination in pen order', async ({
+  browser,
+}) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
+    const heard = listener(root, file)
+    try {
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      await heard.ready(ipad)
+      const editor = await canvas_editor(ipad)
+      const targets = await editor.evaluate((e) => {
+        const z = e.getZoomLevel()
+        const add = (type: 'geo' | 'image', cx: number, cy: number, w: number) => {
+          const { x, y } = e.screenToPage({ x: cx - w / 2, y: cy - 40 })
+          const before = e.getCurrentPageShapeIds()
+          e.createShape({ type, x, y, props: { w: w / z, h: 80 / z } })
+          return e.getCurrentPageShapes().find((shape) => !before.has(shape.id))!.id
+        }
+        return [add('geo', 210, 180, 70), add('geo', 450, 180, 70), add('image', 330, 360, 360)]
+      })
+      const [a, b, photo] = targets
+      await rail.getByRole('button', { name: 'Lasso', exact: true }).click()
+      await microphone_wake(ipad)
+      const loop = (x: number, y: number, r = 28) =>
+        pen_path(ipad, Array.from({ length: 25 }, (_, i) => ({
+          x: x + r * Math.cos(i * Math.PI / 12),
+          y: y + r * Math.sin(i * Math.PI / 12),
+        })))
+      const tap = (x: number, y: number) => pen_path(ipad, [{ x, y }, { x, y }])
+      await say(ipad, true)
+      await loop(210, 180, 70)
+      await tap(590, 490) // clear the first loop
+      await loop(450, 180, 70)
+      await loop(210, 180, 70)
+      await loop(450, 180, 70)
+      await pen_path(ipad, [{ x: 530, y: 180 }, { x: 130, y: 180 }])
+      await loop(220, 360)
+      await loop(440, 360)
+      await loop(300, 490)
+      await pen_path(ipad, [{ x: 220, y: 510 }, { x: 400, y: 510 }])
+      await say(ipad, false)
+      await chat_open(ipad)
+      const chat = ipad.getByRole('complementary', { name: 'Chat' })
+      const rows = chat.getByRole('group', { name: 'Talking while sketching' }).locator('li')
+      await expect(rows.first()).toHaveText(/^phrase 1 heard in \d+ bytes$/)
+      await loop(300, 600) // a final silent correction
+      await send_button(ipad).click()
+      const event = JSON.parse(String((await heard.lines.next()).value))
+      const [one, two] = event.take.phrases
+      const paths = one.lasso
+      const visits = paths.map(({ hits }: { hits: number[] }) => hits.map((i) => one.ids[i]))
+      expect(visits).toEqual([[b], [a], [b], [b, a], [photo], [photo], [], []])
+      expect(paths[3].crossed).toBe(2)
+      expect(paths[4].points[0][0]).toBeLessThan(paths[5].points[0][0])
+      expect(paths[6].points[0][1]).toBeLessThan(two.lasso[0].points[0][1])
+      expect(two.lasso).toHaveLength(1)
+      expect(two.ids).toEqual([])
+      expect(one.drawn_ms[one.ids.indexOf(b)][0]).toBeLessThan(one.drawn_ms[one.ids.indexOf(a)][0])
+      expect(await shape_ids(ipad)).toEqual([...targets].sort())
+    } finally {
+      await heard.stop()
+    }
+  })
+})

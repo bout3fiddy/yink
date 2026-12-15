@@ -1,12 +1,11 @@
 // The lasso: a stroke that draws nothing, freezing shapes against dragging, leaving a fading
 // green trail, and picking what it circles or crosses by pure geometry (`stroke_pick.ts`).
 // Pressed, it listens as the pen's hold does, and what is circled is given the words said with
-// it (`TalkTake.aim`): the take waits in the chat and Send sends it. Without a microphone, what
+// it (`TalkTake.lasso`): the take waits in the chat and Send sends it. Without a microphone, what
 // is circled is selected, for the chat to send.
 
 import { atom, StateNode, type Editor, type TLPointerEventInfo, type TLShapeId } from 'tldraw'
-import { phrase_ids_max } from '../shared/take'
-import { contacts_listen } from './contacts'
+import { contacts_listen, tap_slop_px } from './contacts'
 import { stroke_append, stroke_pick, type StrokePoint } from './stroke_pick'
 import type { TalkTake } from './talk_take'
 
@@ -15,9 +14,6 @@ export const lasso_tool = 'lasso'
 const trail_fade_ms = 1250
 const trails_max = 8
 const preview_interval_ms = 32
-
-// A tap on empty paper is this many points or fewer: it lets go of what was circled.
-const tap_points_max = 4
 
 export type LassoTrail = {
   readonly id: number
@@ -118,12 +114,23 @@ export class Lasso {
     const min_step = 1 / Math.max(editor.getZoomLevel(), 0.1)
     const points = stroke_append(current, point, min_step)
     this.trail_add(points)
-    const { ids, omitted } = stroke_pick(editor, points)
+    const pick = stroke_pick(editor, points)
+    const { ids, omitted } = pick
     if (omitted) {
       this.incomplete?.(`Selected ${ids.length} of ${ids.length + omitted}. Check the marks.`)
     }
 
-    if (this.take !== null && this.listening()) return this.aim(this.take, points, ids)
+    if (this.take !== null && this.listening()) {
+      // Even a long fast stroke can be delivered in just two samples.
+      const first = points[0]!
+      const clear = ids.length === 0 && points.every(({ x, y }) =>
+        Math.hypot(x - first.x, y - first.y) <= tap_slop_px * min_step,
+      )
+      if (!this.take.lasso(clear ? null : { ...pick, points })) {
+        this.incomplete?.('Too many marks. Circle fewer at a time.')
+      }
+      return
+    }
 
     editor.run(() => editor.setSelectedShapes(ids as TLShapeId[]), { history: 'ignore' })
   }
@@ -142,21 +149,6 @@ export class Lasso {
       this.trails.set(this.trails.get().filter((trail) => trail.id !== id))
     }, trail_fade_ms)
     this.timers.add(timer)
-  }
-
-  // What is circled is added to what the phrase being said is about. A tap on empty paper lets
-  // go of it all; a wide miss leaves it alone.
-  private aim(take: TalkTake, points: readonly StrokePoint[], ids: readonly string[]): void {
-    if (ids.length === 0) {
-      if (points.length <= tap_points_max) take.aim([])
-
-      return
-    }
-
-    const aimed = take.aimed.get()
-    const all = [...aimed, ...ids.filter((id) => !aimed.includes(id))]
-    if (all.length > phrase_ids_max) this.incomplete?.('Too many marks. Circle fewer at a time.')
-    take.aim(all.slice(0, phrase_ids_max))
   }
 
   dispose(): void {

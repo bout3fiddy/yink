@@ -90,11 +90,11 @@ test('tap hits a shape within finger margin and skips hidden or far shapes', () 
     { id: 'shape:hidden', type: 'geo', x: 100, y: 100, w: 80, h: 60, hidden: true },
     { id: 'shape:far', type: 'geo', x: 400, y: 100, w: 80, h: 60 },
   ])
-  expect(stroke_pick(editor, [{ x: 140, y: 130 }])).toEqual({ ids: ['shape:a'], ordered: false })
+  expect(stroke_pick(editor, [{ x: 140, y: 130 }])).toEqual({ ids: ['shape:a'], crossed: 1 })
   // Within 16px finger margin outside edge.
-  expect(stroke_pick(editor, [{ x: 90, y: 130 }])).toEqual({ ids: ['shape:a'], ordered: false })
+  expect(stroke_pick(editor, [{ x: 90, y: 130 }])).toEqual({ ids: ['shape:a'], crossed: 1 })
   // Beyond finger margin.
-  expect(stroke_pick(editor, [{ x: 60, y: 130 }])).toEqual({ ids: [], ordered: false })
+  expect(stroke_pick(editor, [{ x: 60, y: 130 }])).toEqual({ ids: [], crossed: 0 })
 })
 
 test('multi-shape stroke keeps touch order in both directions, even in one segment', () => {
@@ -108,13 +108,13 @@ test('multi-shape stroke keeps touch order in both directions, even in one segme
       { x: 20, y: 100 },
       { x: 520, y: 100 },
     ]),
-  ).toEqual({ ids: ['shape:a', 'shape:b', 'shape:c'], ordered: true })
+  ).toEqual({ ids: ['shape:a', 'shape:b', 'shape:c'], crossed: 3 })
   expect(
     stroke_pick(editor, [
       { x: 520, y: 100 },
       { x: 20, y: 100 },
     ]),
-  ).toEqual({ ids: ['shape:c', 'shape:b', 'shape:a'], ordered: true })
+  ).toEqual({ ids: ['shape:c', 'shape:b', 'shape:a'], crossed: 3 })
 })
 
 test('circling wraps shapes without touching them, while an open U-curve ignores them', () => {
@@ -125,10 +125,10 @@ test('circling wraps shapes without touching them, while an open U-curve ignores
   ])
   // Large 270-degree sloppy loop around a and b, never touching either box.
   const loop = arc_points(125, 100, 120, 0, Math.PI * 1.55)
-  expect(stroke_pick(editor, loop)).toEqual({ ids: ['shape:a', 'shape:b'], ordered: false })
+  expect(stroke_pick(editor, loop)).toEqual({ ids: ['shape:a', 'shape:b'], crossed: 0 })
   // Open 160-degree U-curve around the same shapes should not capture them.
   const u_curve = arc_points(125, 100, 120, 0, Math.PI * 0.88)
-  expect(stroke_pick(editor, u_curve)).toEqual({ ids: [], ordered: false })
+  expect(stroke_pick(editor, u_curve)).toEqual({ ids: [], crossed: 0 })
 })
 
 test('rotated shapes use local geometry instead of axis-aligned bounding box corners', () => {
@@ -137,9 +137,9 @@ test('rotated shapes use local geometry instead of axis-aligned bounding box cor
     { id: 'shape:bar', type: 'geo', x: 100, y: 100, w: 200, h: 20, rotation: Math.PI / 4 },
   ])
   // Point along the diagonal bar hits.
-  expect(stroke_pick(editor, [{ x: 170, y: 170 }])).toEqual({ ids: ['shape:bar'], ordered: false })
+  expect(stroke_pick(editor, [{ x: 170, y: 170 }])).toEqual({ ids: ['shape:bar'], crossed: 1 })
   // Point in the empty top-right corner of the axis-aligned bbox misses.
-  expect(stroke_pick(editor, [{ x: 230, y: 110 }])).toEqual({ ids: [], ordered: false })
+  expect(stroke_pick(editor, [{ x: 230, y: 110 }])).toEqual({ ids: [], crossed: 0 })
 })
 
 test('backdrop filter drops enclosing containers, keeps solo images and equal pairs', () => {
@@ -151,12 +151,12 @@ test('backdrop filter drops enclosing containers, keeps solo images and equal pa
   // backdrop drops, leaving only the button.
   const around_btn = arc_points(160, 124, 95, 0, Math.PI * 2)
   expect(stroke_pick(editor, around_btn)).toEqual({
-    ids: ['shape:btn'], ordered: false, omitted: 1,
+    ids: ['shape:btn'], crossed: 0, omitted: 1,
   })
 
   // Circling an empty region on the flat image matches only the image: keep the image!
   const on_image = arc_points(550, 420, 60, 0, Math.PI * 2)
-  expect(stroke_pick(editor, on_image)).toEqual({ ids: ['shape:screen'], ordered: false })
+  expect(stroke_pick(editor, on_image)).toEqual({ ids: ['shape:screen'], crossed: 1 })
 
   // Two equal-size overlapping candidates never drop each other.
   const twin: Candidate[] = [

@@ -11,7 +11,7 @@ import { board_query } from '../shared/board_session'
 import { segment_points } from '../shared/ink_points'
 import { native_route_scene } from '../shared/native_scene'
 import { png_size } from '../shared/png'
-import { takes_held_max, takes_named } from '../shared/take'
+import { takes_held_max, takes_named, type LassoStroke } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { HostRequest } from './agent_host_core'
 import { api_request } from './board_client'
@@ -34,6 +34,7 @@ export type BundlePhrase = {
   readonly end_ms?: number
   readonly ids?: readonly string[]
   readonly text?: string
+  readonly lasso?: readonly LassoStroke[]
   readonly state?: string
 }
 
@@ -114,11 +115,13 @@ export function shape_summary_line(
   return `- ${shape.id} ${shape.type ?? 'shape'} ${geom}${styled}${said}${hashed}`
 }
 
-function bounded_text(lines: readonly string[]): string {
+function bounded_text(lines: readonly string[], take = false): string {
   const joined = lines.join('\n')
   if (joined.length <= bundle_chars_max) return joined
 
-  const note = '\n… (bundle truncated; read the scene for any remaining details)'
+  const note = take
+    ? '\n… (truncated, use whiteboard-take for full phrases and strokes)'
+    : '\n… (selection truncated, see selected_shapes)'
   return joined.slice(0, bundle_chars_max - note.length) + note
 }
 
@@ -148,7 +151,18 @@ function phrase_line(phrase: BundlePhrase): string {
   const said = raw === '' ? '(silent)' : `"${raw.slice(0, phrase_chars_max)}"`
   const ids = Array.isArray(phrase.ids) ? phrase.ids.filter((id) => typeof id === 'string') : []
   const drew = ids.length === 0 ? '' : ` -> ${ids.join(', ')}`
-  return `  [${start}-${end}s] ${said}${drew}`
+  const line = `  [${start}-${end}s] ${said}${drew}`
+  if (!phrase.lasso?.length) return line
+
+  const strokes = phrase.lasso.map(({ points, hits, crossed }, i) => {
+    const targets = hits.map((index) => ids[index])
+    const touch = crossed ? ` crossed ${targets.slice(0, crossed).join(' → ')}` : ''
+    const group = targets.slice(crossed)
+    const ring = group.length ? ` circled {${group.join(', ')}}` : ''
+    const path = points.map(([x, y]) => `${x},${y}`).join(' ')
+    return `    ${i + 1}.${touch}${ring || (touch ? '' : ' empty')} | ${path}`
+  })
+  return [line, '  Lasso in stroke order (page x,y):', ...strokes].join('\n')
 }
 
 function ordered_take_ids(takes: readonly BundleTake[]): string[] {
@@ -184,8 +198,7 @@ export function take_bundle_format(input: BundleInput): string | null {
     }
   }
   const lines = [
-    'Pre-hydrated take bundle (already fetched — use directly without re-running ' +
-      'whiteboard-take, whiteboard-scene or whiteboard-render):',
+    'Pre-hydrated take bundle (use directly unless truncated, no scene or render needed):',
   ]
   if (typeof input.base_sequence === 'number') lines.push(`base_sequence: ${input.base_sequence}`)
   if (input.png_path) lines.push(`rendered_png: ${input.png_path} (open directly to inspect)`)
@@ -207,7 +220,7 @@ export function take_bundle_format(input: BundleInput): string | null {
   if (shape_lines.length > 0) {
     lines.push(`Shapes referenced by take(s) (${kept.length}/${all_ids.length}):`, ...shape_lines)
   }
-  return bounded_text(lines)
+  return bounded_text(lines, true)
 }
 
 export const request_takes = (request: HostRequest): string[] => takes_named(request.text)

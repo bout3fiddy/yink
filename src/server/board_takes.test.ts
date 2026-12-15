@@ -361,3 +361,19 @@ test('a request that sends a take keeps its words once, and they last', () => {
   expect(events.queue('sketch_notify', hash, 1001, plain, words)).toMatchObject({ id: plain })
   expect(events.takes_heard(plain, 'said')).toBe('missing')
 })
+
+test('a lasso snapshot replaces the last, survives retry and reads back after restart', () => {
+  const { open } = board()
+  const takes = open()
+  const left = { hits: [0], crossed: 1, points: [[12, 42], [20, 54]] } as const
+  const right = { ...left, points: [[80, 42], [92, 54]] } as const
+  const gap = { hits: [], crossed: 0, points: [[20, 200], [22, 234]] } as const
+  expect(takes.piece(piece(1, 0, { lasso: [left] }))).toBe('kept')
+  const lasso = [right, left, right, gap]
+  const close = piece(1, 1, { closed: true, lasso })
+  expect(takes.piece(close)).toBe('kept')
+  expect(takes.piece(close)).toBe('kept')
+  expect(takes.stop(id(1), 2000)).toBe('kept')
+  expect(open().read(id(1))!.phrases[0]!.lasso).toEqual(lasso)
+  expect(open().view(id(1))!.phrases[0]!.lasso).toEqual(lasso)
+})

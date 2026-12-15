@@ -202,3 +202,27 @@ test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when clos
     server.close()
   }
 })
+
+test('agent sees lasso order, direction, groups, repeated regions and a blank destination', () => {
+  const bundle = take_bundle_format({
+    takes: [{
+      id: 'example',
+      phrases: [{
+        text: 'this one here',
+        ids: ['shape:a', 'shape:b', 'shape:c'],
+        lasso: [
+          { hits: [1, 0, 2], crossed: 2, points: [[50, 20], [10, 20]] },
+          { hits: [1], crossed: 0, points: [[15, 20]] },
+          { hits: [1], crossed: 0, points: [[35, 20]] },
+          { hits: [], crossed: 0, points: [[-5, 90]] },
+        ],
+      }],
+    }],
+  })
+  expect(bundle).toContain([
+    '    1. crossed shape:b → shape:a circled {shape:c} | 50,20 10,20',
+    '    2. circled {shape:b} | 15,20',
+    '    3. circled {shape:b} | 35,20',
+    '    4. empty | -5,90',
+  ].join('\n'))
+})

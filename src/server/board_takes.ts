@@ -151,6 +151,7 @@ function phrase_grown(prior: Kept | null, p: Piece, bytes: Uint8Array, hearing: 
     end_ms: p.end_ms,
     ids: [...p.ids],
     ...(p.drawn_ms && { drawn_ms: p.drawn_ms }),
+    ...(p.lasso && { lasso: p.lasso }),
     state: p.closed ? waiting : 'open',
     ...(type && { type }),
     audio,
@@ -427,12 +428,13 @@ export class BoardTakes {
 
     if (take === undefined) return null
 
-    const phrases = take.phrases.map(({ n, start_ms, end_ms, ids, drawn_ms, text }) => ({
+    const phrases = take.phrases.map(({ n, start_ms, end_ms, ids, drawn_ms, lasso, text }) => ({
       n,
       start_ms,
       end_ms,
       ids,
       ...(drawn_ms && { drawn_ms }),
+      ...(lasso && { lasso }),
       ...(text !== undefined && { text }),
     }))
     assert(phrases.every((phrase, index) => phrase.n === index + 1), 'phrases are in order')

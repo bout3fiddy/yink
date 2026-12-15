@@ -3,6 +3,8 @@ import {
   hand_rest_seconds,
   lead_in_seconds,
   lead_parted,
+  lasso_points_max,
+  phrase_lassos_max,
   lead_wait_seconds,
   pause_seconds,
   pause_undrawn_seconds,
@@ -237,4 +239,24 @@ test('a take is shown only when its phrases follow one another', () => {
   expect(take_view_valid({ ...view, phrases: [{ ...phrase, text: undefined }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: [{ ...phrase, interim: 'so' }] })).toBe(false)
   expect(take_view_valid({ ...view, phrases: null })).toBe(false)
+})
+
+test('lasso accepts revisits across strokes, never references outside the phrase', () => {
+  const stroke = { hits: [1, 0], crossed: 2, points: [[-1.25, 82], [100, 0]] }
+  const empty = { hits: [], crossed: 0, points: [[0, 0]] }
+  const valid = (lasso: unknown) => piece_valid({ ...piece, lasso })
+  expect(valid([stroke, empty, stroke])).toBe(true)
+  expect(valid(Array(phrase_lassos_max).fill(stroke))).toBe(true)
+  expect(valid(Array(phrase_lassos_max + 1).fill(stroke))).toBe(false)
+  expect(valid([{ ...stroke, points: Array(lasso_points_max).fill([0, 0]) }])).toBe(true)
+  for (const bad of [null, [], [null], [1], [{ ...stroke, extra: true }]]) {
+    expect(valid(bad)).toBe(false)
+  }
+  for (const change of [
+    { hits: [2, 0] }, { hits: [1, 1] }, { hits: [1, -1] }, { hits: [1, 0.1] },
+    { crossed: 3 }, { crossed: -1 }, { points: [] }, { points: [[1, Infinity]] },
+    { points: [[1]] }, { points: [[1, '2']] }, { points: Array(lasso_points_max + 1).fill([1, 2]) },
+  ]) {
+    expect(valid([{ ...stroke, ...change }])).toBe(false)
+  }
 })

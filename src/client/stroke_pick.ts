@@ -15,7 +15,7 @@ export type EphemeralStroke = {
 
 export type PickResult = {
   readonly ids: readonly string[]
-  readonly ordered: boolean
+  readonly crossed: number
   readonly omitted?: number
 }
 
@@ -177,7 +177,7 @@ function candidate_from_box(
 
 // Cap to `selection_count_max`, keeping touched shapes in touch order before wrapped shapes.
 export function candidates_finalize(candidates: readonly Candidate[]): PickResult {
-  if (candidates.length === 0) return { ids: [], ordered: false }
+  if (candidates.length === 0) return { ids: [], crossed: 0 }
 
   const kept = backdrop_filter(candidates)
   const touched = kept
@@ -186,14 +186,12 @@ export function candidates_finalize(candidates: readonly Candidate[]): PickResul
   const wrapped = kept
     .filter((item) => !Number.isFinite(item.first_hit))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-  const ordered = touched.length >= 2
   const combined = [...touched, ...wrapped].slice(0, selection_count_max)
-  const ids = ordered
-    ? combined.map((item) => item.id)
-    : combined.map((item) => item.id).sort()
+  const crossed = Math.min(touched.length, combined.length)
+  const ids = combined.map((item) => item.id)
   assert(ids.length <= selection_count_max, 'picked shapes stay within selection cap')
   const omitted = candidates.length - ids.length
-  return omitted ? { ids, ordered, omitted } : { ids, ordered }
+  return omitted ? { ids, crossed, omitted } : { ids, crossed }
 }
 
 // Decimate raw pointer samples so strokes stay smooth yet bounded at `stroke_points_max`.
@@ -219,14 +217,14 @@ export function stroke_append(
 }
 
 export function stroke_pick(editor: Editor, points: readonly StrokePoint[]): PickResult {
-  if (points.length === 0) return { ids: [], ordered: false }
+  if (points.length === 0) return { ids: [], crossed: 0 }
 
   const zoom = Math.max(editor.getZoomLevel(), 0.05)
   const margin = finger_margin_px / zoom
   const touch_box = stroke_bounds(points, margin)
   const wrap_box = stroke_bounds(points, 0)
 
-  if (touch_box === null || wrap_box === null) return { ids: [], ordered: false }
+  if (touch_box === null || wrap_box === null) return { ids: [], crossed: 0 }
 
   const matched: Candidate[] = []
 
