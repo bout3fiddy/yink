@@ -333,6 +333,13 @@ frame gap during that work fell from 116–119 ms to 64–70 ms. WebKit still pa
 A host without this route, a guest, or a drawing with private
 views or running scripts uses the local path.
 
+A later Chromium trial reduced the cold cost. Use `bun run latency switch` to check
+both `all_ms` and `gap_ms`. Posting the next chunk of SVG style reads at background
+priority took 2711–2770 ms for all eight pictures. Scheduling cold text bounds and
+style reads the same way took 2550–2563 ms, with the first picture at 682 ms and
+a 63–64 ms frame gap. Where the scheduler is absent, the page still yields by timer.
+The timer path in WebKit spent 451 ms in a single PNG encode during profiling.
+
 The stage shares a per-editor export queue with the foreground list and the idle keeper.
 A document transaction invalidates unfinished work even if Undo restores the original
 hash before the next frame. The board keeps only current, bounded PNGs in memory.

@@ -102,6 +102,37 @@ test('pages in view are drawn first, then the rest in the order of the list', as
   thumbs.dispose()
 })
 
+test('cold bounds yield to input before another batch, even when timers are busy', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
+  const priorities: string[] = []
+  let resume!: () => void
+  const waiting = new Promise<void>((done) => { resume = done })
+  const postTask = (task: () => void, options: { priority: string }) => {
+    priorities.push(options.priority)
+    return waiting.then(task)
+  }
+  Object.defineProperty(globalThis, 'scheduler', {
+    configurable: true, value: { postTask },
+  })
+  const ids = ['shape:page:a', 'shape:b', 'shape:c']
+  const { pages, thumbs, drawn, now_ms } = slow_page(() => ids)
+  const close = thumbs.open(pages)
+  try {
+    expect(priorities).toEqual(['background'])
+    expect(now_ms()).toBe(6)
+    expect(drawn).toEqual([])
+  } finally {
+    close()
+    resume()
+    await waiting
+    if (descriptor) Object.defineProperty(globalThis, 'scheduler', descriptor)
+    else Reflect.deleteProperty(globalThis, 'scheduler')
+    thumbs.dispose()
+  }
+  expect(now_ms()).toBe(6)
+  expect(drawn).toEqual([])
+})
+
 test('closing a list interrupts a slow page without keeping a blank picture', async () => {
   const ids = ['shape:page:a', 'shape:b', 'shape:c']
   const { pages, thumbs, drawn, now_ms } = slow_page(() => ids)

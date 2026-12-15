@@ -110,7 +110,7 @@ const reads_taking_turns = `    const turn = () => new Promise((resolve) => setT
     for (const el of foreignObjectChildren) {
       styleEmbedder.readRootElementStyles(el);
       if (performance.now() - turned_ms < 8) continue;
-      await turn();
+      await background_turn();
       turned_ms = performance.now();
     }
     await turn();
@@ -242,8 +242,16 @@ const styles_read_plain = () =>
     [defaults_typed, defaults_plain],
     [style_keys, style_listed],
   )
+// The canvas and its pinned exporter yield through the same scheduler.
+const style_import = 'import { StyleEmbedder } from "./StyleEmbedder.mjs";'
+const turn_import = 'import { background_turn } from "/src/client/after_paint.ts";'
 const styles_read_in_turns = () =>
-  source_changed('styles-read-in-turns', export_file, [reads_at_once, reads_taking_turns])
+  source_changed(
+    'styles-read-in-turns',
+    export_file,
+    [style_import, turn_import + '\n' + style_import],
+    [reads_at_once, reads_taking_turns],
+  )
 
 // Text is most of the app, and the iPad fetches it over the tailnet the first time it opens a
 // build. Each script, stylesheet and page is written again beside itself, compressed as small

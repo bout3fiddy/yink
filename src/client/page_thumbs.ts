@@ -16,6 +16,7 @@
 
 import { atom, Box, type Editor, type TLPageId, type TLRecord } from 'tldraw'
 import { assert } from '../shared/assert'
+import { background_turn } from './after_paint'
 import { export_lane, preview_changes } from './export_lane'
 import { preview_draw } from './preview_layers'
 import { page_shots_io, type PageShotsIO } from './page_shots'
@@ -31,7 +32,6 @@ export type Shots = ReadonlyMap<string, string | null>
 // A page changed again and again while the list is open is drawn again this many times over.
 const draws_per_page_max = 4
 const measure_slice_ms = 6
-const next_turn = () => new Promise<void>((done) => setTimeout(done, 0))
 
 export class PageThumbs {
   readonly shots = atom<Shots>('page shots', new Map())
@@ -187,7 +187,7 @@ export class PageThumbs {
           void this.shared!.give(id, hash, png, signal).finally(() => this.uploading--)
         }
       }
-      await next_turn()
+      await background_turn()
     }
   }
 
@@ -288,7 +288,7 @@ export class PageThumbs {
     for (const id of editor.getSortedChildIdsForParent(page)) {
       editor.getShapeMaskedPageBounds(id)
       if (this.now_ms() < end_ms) continue
-      await next_turn()
+      await background_turn()
       if (signal.aborted || !editor.getPage(page)) return null
       end_ms = this.now_ms() + measure_slice_ms
     }
