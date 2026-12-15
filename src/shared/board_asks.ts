@@ -105,7 +105,7 @@ export type AskKept = {
   readonly checked_at_ms: number | null
 }
 
-// A board keeps this many asks, the newest: years of a busy board's asks, in under 2 MiB.
+// A board keeps this many asks, the newest: years of a busy board's asks.
 export const asks_kept_max = 4096
 
 export function ask_kept(event: BoardEvent): AskKept {

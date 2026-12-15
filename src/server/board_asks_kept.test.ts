@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test'
 import { asks_kept_max, type AskKept } from '../shared/board_asks'
 import { events_count_max } from '../shared/whiteboard'
 import { SimulatedDisk } from '../simulation/simulated_disk'
-import { asks_kept_add, asks_kept_read } from './board_asks_kept'
+import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
 import { BoardEvents } from './board_events'
 import { envelope_encode, StorageError } from './storage'
 
@@ -127,4 +127,22 @@ test('two acknowledgements racing on different requests cannot both own the answ
   expect(events.ack(id(1), 'updated', 'Followed', {
     ...stamp, turn: { ...turn, part: 'carried' },
   })).toMatchObject({ turn: { ...turn, part: 'carried' } })
+})
+
+test('a full history fits with turns, four-byte titles, escaped names and check times', () => {
+  const disk = new SimulatedDisk()
+  const kept = Array.from({ length: asks_kept_max }, (_, n): AskKept => ({
+    id: id(n),
+    turn: { id: id(n), part: 'carried' },
+    title: '📕'.repeat(60),
+    who: '字'.repeat(64),
+    page: 'page:' + 'p'.repeat(128),
+    page_name: '\u0001'.repeat(60),
+    at_ms: Number.MAX_SAFE_INTEGER - 2,
+    ended_ms: Number.MAX_SAFE_INTEGER - 1,
+    closed: false,
+    checked_at_ms: Number.MAX_SAFE_INTEGER,
+  }))
+  asks_kept_write(disk, kept)
+  expect(asks_kept_read(disk)).toEqual(kept)
 })

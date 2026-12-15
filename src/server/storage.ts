@@ -10,6 +10,7 @@ import { file_blob, wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
 import { video_bytes_max, video_hash_pattern, video_head_bytes } from '../shared/chat_video'
+import { asks_kept_max } from '../shared/board_asks'
 
 // A board's pictures and videos are files of their own beside its named files, each named by
 // the sha256 of its bytes: the name is the check, so they carry no envelope. A video is too
@@ -112,8 +113,9 @@ const payload_size_bytes_max = 1024 * 1024 * 1024
 // plus the pictures still waiting for an agent (3 MiB: `crop_log_max`).
 export const event_journal_bytes_max = 9 * 1024 * 1024
 
-// 4,096 asks a board keeps once they have ended (board_asks_kept.ts), each about 300 bytes.
-export const asks_kept_bytes_max = 2 * 1024 * 1024
+// A kept ask has at most 184 title, member and page-name characters, each at most
+// six bytes escaped. 2 KiB leaves room for the page id, turn, times and JSON keys.
+export const asks_kept_bytes_max = asks_kept_max * 2048 + 1024
 
 // At most 128 MiB of disposable page pictures across all 64 boards.
 export const previews_bytes_max = 2 * 1024 * 1024
