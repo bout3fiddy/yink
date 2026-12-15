@@ -71,6 +71,13 @@ A trigger is manual, scheduled, or both. Nothing else.
   across several runs once when it starts, not once per time missed. Past the run bound the
   run is refused and the due time still moves on ([Schedule.tla](Schedule.tla)). Its key is
   the due time.
+- **A window**, if given: a first day and a last day, each optional. Nothing runs for a due
+  time before the first day or after the last, nor once the last day is over (InWindow): such
+  a due time only moves on. A time missed inside the window, found while the window is still
+  open, runs once on restart (MissedRun). Past its last day the schedule shows as ended; Play
+  still works.
+- **Switched off**, a schedule keeps its days, time and window, and switched on again it has
+  them back, its next due time worked out from then.
 
 There is no trigger on another workflow and none in an agent's own words. Workflows chain only
 when an agent, in one run, plays the next workflow.
@@ -108,6 +115,7 @@ run from its request's end, and saves its cursor in the same write.
 | StartsOnlyOn | No run starts while the flag is off. |
 | OncePerDue, DueAhead | A due time decides at most one run, and the next due time is past it. |
 | MissedOnce, OnlyWhenDue | Times missed while off run once; nothing runs before it is due. |
+| InWindow, MissedRun | Nothing runs outside the window; a time missed inside it runs once. |
 | Fires | A due time is eventually decided, while the flag stays on. |
 
 The liveness assumes the host is eventually up and running its readers (weak fairness on noting
@@ -117,5 +125,6 @@ run open: that is the agent's, not the workflow's, to settle (Stop ends it `stop
 The liveness properties hold for behaviours where the flag ends on.
 
 Model bounds: two workflows, two run slots, two keys, three plays by the person or an agent,
-the flag switched twice. Schedule: a period of two over six ticks, three runs. The stream's
-eviction (`gap`) and the arrival events are implementation tests.
+the flag switched twice. Schedule: a period of two over six ticks, three runs, a window from
+the second tick to the fourth. The stream's eviction (`gap`) and the arrival events are
+implementation tests.

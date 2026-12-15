@@ -184,6 +184,8 @@ check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
 mutate Schedule CatchUp MissedOnce
 mutate Schedule IgnoreOff StartsOnlyOn
+mutate Schedule IgnoreWindow InWindow
+mutate Schedule SkipMissed MissedRun
 
 check Packs Packs pass
 mutate Packs TellDisabled Gate
