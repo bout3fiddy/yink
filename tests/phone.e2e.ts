@@ -207,15 +207,58 @@ function faces(list: Locator) {
 function buttons_shown(list: Locator) {
   return list.locator('.rail__nav button').evaluateAll((buttons) =>
     buttons
-      .filter((button) => button.getBoundingClientRect().width > 1)
+      .filter((button) => {
+        if (!button.getClientRects().length) return false
+        const style = getComputedStyle(button)
+        return style.clipPath !== 'inset(50%)' || style.width !== '1px' || style.height !== '1px'
+      })
       .map((button) => button.getAttribute('aria-label')),
   )
 }
+
+// During the list's arrival Chromium measured a clipped 1px control as
+// 1.0000004768px. Check the same control unclipped too, even at one pixel.
+test('a moving row hides only the controls clipped for screen readers', async ({ page }) => {
+  const styles = fs.readFileSync('src/client/styles.css', 'utf8')
+  const hidden = styles.match(/\.visually-hidden\s*\{[^}]+\}/)![0]
+  await page.setContent(`
+    <style>${hidden}</style>
+    <main>
+      <nav class="rail__nav" style="margin-left:4px;transform:translateX(-4.14px)">
+        <button class="visually-hidden" aria-label="Actions"></button>
+        <button aria-label="Fold">Fold</button>
+      </nav>
+    </main>
+  `)
+  const list = page.locator('main')
+  const action = list.getByRole('button', { name: 'Actions' })
+  await expect(action).toHaveCount(1)
+  expect.soft(await buttons_shown(list)).toEqual(['Fold'])
+  await list.locator('nav').evaluate((nav) => { nav.style.scale = '1.02' })
+  expect.soft(await buttons_shown(list)).toEqual(['Fold'])
+  await list.locator('nav').evaluate((nav) => { nav.removeAttribute('style') })
+  expect(await layout_faults(page)).toEqual([])
+  await action.evaluate((el) => { el.style.clipPath = 'none' })
+  expect.soft(await buttons_shown(list)).toEqual(['Actions', 'Fold'])
+  expect(await layout_faults(page)).toContainEqual(expect.stringContaining('is not clipped'))
+})
 
 // The drawer's top, once it has come to rest.
 async function rested_top(page: Page) {
   await panel_arrived(drawer(page))
   return (await box(drawer(page))).y
+}
+
+// A failed list phase can leave the canvas and its Chat button inert.
+// Close the list before trying to reach Chat in the next independent phase.
+async function phone_settle(page: Page) {
+  await page.setViewportSize(upright)
+  const list = page.getByRole('complementary', { name: 'Boards' })
+  if (await list.isVisible()) {
+    await list.getByRole('button', { name: 'Close the list of boards' }).click()
+    await expect(list).toHaveCount(0)
+  }
+  await sketch_open(page)
 }
 
 test('the board on a phone, upright and sideways', async ({ browser }) => {
@@ -238,10 +281,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
 
     try {
       await phases(
-        async () => {
-          await page.setViewportSize(upright)
-          await sketch_open(page)
-        },
+        () => phone_settle(page),
         [
           [
             'upright, the name stays and the tools lie along the bottom',
@@ -371,7 +411,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               await expect(chat_button(page)).toBeHidden()
               const close = page.getByRole('button', { name: 'Close the list of boards' })
               await expect(close).toBeInViewport({ ratio: 1 })
-              await close.click()
+              await phone_settle(page)
               await expect(list).toHaveCount(0)
               await expect(chat_button(page)).toBeVisible()
             },
@@ -386,6 +426,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               const untitled = list.getByRole('link', { name: 'Untitled board' })
               const menu = list.getByRole('link', { name: 'Menu' })
               await expect(menu).toBeVisible()
+              await rail_rest(list)
               const starts = await lanes(list)
               expect(starts.length).toBeGreaterThanOrEqual(4)
               expect(new Set(starts).size).toBe(1)
@@ -393,7 +434,7 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               expect(board).toEqual([project![0], '16px', '400', project![3]])
               expect(project!.slice(1, 3)).toEqual(['16px', '600'])
               const shown = await buttons_shown(list)
-              for (const name of shown) expect(name).toMatch(/^(Fold|New board in) /)
+              expect(shown).toEqual(['Fold Coffee app', 'New board in Coffee app'])
               await expect(list.getByRole('button', { name: /^Actions for / })).toHaveCount(4)
               await shot(page, 'phone-boards.png')
 

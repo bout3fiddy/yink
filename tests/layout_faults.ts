@@ -29,19 +29,22 @@ export async function layout_faults(
       );
     };
 
-    const seen = (node: Element) => {
+    const shown = (node: Element) => {
       const style = getComputedStyle(node);
       const rect = node.getBoundingClientRect();
       return (
         rect.width > 1 &&
         rect.height > 1 &&
+        style.clipPath !== "inset(50%)" &&
         style.visibility !== "hidden" &&
         Number(style.opacity) > 0 &&
-        node.closest(
-          '[data-leaving], [data-held], .tl-container, [aria-hidden="true"]',
-        ) === null
+        node.closest("[data-leaving], [data-held], .tl-container") === null
       );
     };
+    // Status marks can be visible even when the words they repeat are
+    // hidden from assistive technology. Keep them in the mark check below.
+    const seen = (node: Element) =>
+      shown(node) && node.closest('[aria-hidden="true"]') === null;
 
     const drawn = (node: Element) => {
       const style = getComputedStyle(node);
@@ -62,6 +65,12 @@ export async function layout_faults(
       faults.push("the page pans sideways");
 
     for (const root of roots) {
+      // Transforms can change a 1px rectangle by a fraction. The clip
+      // itself must hide assistive controls and words on every screen.
+      for (const node of root.querySelectorAll(".visually-hidden")) {
+        if (getComputedStyle(node).clipPath !== "inset(50%)")
+          faults.push(`${name(node)} is not clipped`);
+      }
       // What overflows a box that lets it show harms nothing; a box that scrolls pans, and one
       // that clips cuts it off.
       const holds = getComputedStyle(root).overflowX !== "visible";
@@ -228,17 +237,6 @@ export async function layout_faults(
     // clips round that box, the box itself too, must hold the mark whole, unless the box is only
     // partly in it, as a row scrolled half out of sight. Marks hidden from a screen reader are
     // still seen, and a touch area drawn as nothing is not a mark.
-    const shown = (node: Element) => {
-      const style = getComputedStyle(node);
-      const rect = node.getBoundingClientRect();
-      return (
-        rect.width > 1 &&
-        rect.height > 1 &&
-        style.visibility !== "hidden" &&
-        Number(style.opacity) > 0 &&
-        node.closest("[data-leaving], [data-held], .tl-container") === null
-      );
-    };
     const px = (value: string) =>
       /^-?[\d.]+px$/.test(value) ? parseFloat(value) : null;
     const paints = (style: CSSStyleDeclaration) =>
