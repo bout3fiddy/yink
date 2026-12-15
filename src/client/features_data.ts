@@ -8,11 +8,13 @@ import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { feature_names, features_now, type FeaturesNow } from '../shared/features'
 import { poll_fetch } from './poll_fetch'
+import { signal_within } from './signal_within'
 
 const path_features = '/api/features'
 const request_timeout_ms = 15_000
 
 let known: FeaturesNow | null = null
+let pending: AbortController | null = null
 const listeners = new Set<() => void>()
 
 function features_parse(value: unknown): FeaturesNow | null {
@@ -31,15 +33,22 @@ function features_parse(value: unknown): FeaturesNow | null {
 }
 
 async function features_read(): Promise<void> {
+  // A read from before sleep can hold a poll slot until its deadline. Only
+  // the newest request can say which switches should be on after waking.
+  pending?.abort()
+  const owner = (pending = new AbortController())
   let read: FeaturesNow | null = null
 
   try {
-    const signal = AbortSignal.timeout(request_timeout_ms)
+    const signal = signal_within(request_timeout_ms, owner.signal)
     const response = await poll_fetch(path_features, { cache: 'no-store', signal })
     read = response.ok ? features_parse(await response.json()) : null
   } catch {
     read = null
   }
+
+  if (owner !== pending) return
+  pending = null
 
   // What was known stands when the computer does not answer; the build's say, when none was.
   const next = read ?? known ?? features_now({})
@@ -56,7 +65,7 @@ const looked = () => {
   if (window.document.visibilityState === 'visible') void features_read()
 }
 
-function subscribe(listener: () => void): () => void {
+export function features_subscribe(listener: () => void): () => void {
   listeners.add(listener)
 
   if (listeners.size === 1) {
@@ -67,11 +76,15 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener)
 
-    if (listeners.size === 0) window.document.removeEventListener('visibilitychange', looked)
+    if (listeners.size === 0) {
+      window.document.removeEventListener('visibilitychange', looked)
+      pending?.abort()
+      pending = null
+    }
   }
 }
 
 // The flagged features that are on, or null until the computer has said.
 export function use_features(): FeaturesNow | null {
-  return useSyncExternalStore(subscribe, () => known)
+  return useSyncExternalStore(features_subscribe, () => known)
 }

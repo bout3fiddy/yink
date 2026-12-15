@@ -1,10 +1,51 @@
 import { expect, test } from 'bun:test'
 import { held_answer_bytes_max } from '../shared/held'
 import { follow_read } from './follow_client'
+import { features_subscribe } from './features_data'
 import { multiplayer_me } from './multiplayer_data'
 import { Polls } from './poll_fetch'
 import { chat_fetch } from './chat_delivery'
 import { todos_read } from './todos_data'
+
+test('a waking page releases its stalled feature read before taking another slot', () => {
+  const before = globalThis.fetch
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { document } })
+  const reads: AbortSignal[] = []
+  const stall = (_: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init!.signal!
+    reads.push(signal)
+    return new Promise<Response>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  }
+  globalThis.fetch = Object.assign(stall, { preconnect: before.preconnect })
+  const wake = () => document.dispatchEvent(new Event('visibilitychange'))
+  const first = features_subscribe(() => {})
+  const other = features_subscribe(() => {})
+  try {
+    expect(reads).toHaveLength(1)
+    document.visibilityState = 'hidden'
+    wake()
+    expect(reads).toHaveLength(1)
+    document.visibilityState = 'visible'
+    wake()
+    expect(reads.map((read) => read.aborted)).toEqual([true, false])
+    first()
+    expect(reads[1]!.aborted).toBe(false)
+    other()
+    expect(reads[1]!.aborted).toBe(true)
+    wake()
+    expect(reads).toHaveLength(2)
+  } finally {
+    first()
+    other()
+    globalThis.fetch = before
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})
 
 // The sheet and reply both ask for the conversation. Either may leave first.
 test('one stalled chat read for two views and immediate cancellation for each', async () => {
