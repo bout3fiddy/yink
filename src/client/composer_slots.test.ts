@@ -226,6 +226,8 @@ test('a chat stays held through the last notification of settlement', () => {
   expect(slot_phase(slot)).toBe('pending')
   slot_set(slot, { busy: true })
   slot_keep(slot, { ...draft_empty, text: 'Same words' })
+  draft_remote_apply(session, moss.id, 'Another device')
+  expect(slot.view.draft.text).toBe('Same words')
   slot_release(slot)
   expect(slot_phase(slot)).toBe('posting')
   expect(slot_get(session, moss.id)).toBe(slot)
@@ -235,6 +237,10 @@ test('a chat stays held through the last notification of settlement', () => {
   expect(reopened).not.toBe(slot)
   expect(slot_phase(reopened)).toBe('editing')
   expect(reopened.view.draft.text).toBe('Same words')
+  draft_remote_apply(session, moss.id, '', true)
+  expect(reopened.view.draft.text).toBe('Same words')
+  draft_remote_apply(session, moss.id, 'Another device')
+  expect(reopened.view.draft.text).toBe('Another device')
 })
 
 test('an unreadable chat cannot be replaced by a remote draft', () => {
