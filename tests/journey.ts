@@ -83,11 +83,18 @@ export const test = base.extend<Fixtures>({
     const report: Report = (check, detail) => {
       if (!errors.has(check) && check !== except?.check) errors.set(check, detail)
     }
+    // The owner and guest can have identical paths. Number in opening order over the
+    // whole journey without exposing the invite or adding a page listener.
+    let pages = 0
     const original = browser.newContext
     browser.newContext = async function (options) {
       const context = await original.call(this, options)
       context.on('page', (page) => {
-        const sample = observe(page, report)
+        const index = ++pages
+        const sample = observe(page, (check, detail) => {
+          if (check === 'freeze') detail = 'page ' + index + ' of ' + pages + ', ' + detail
+          report(check, detail)
+        })
         samples.add(sample)
         page.once('close', () => samples.delete(sample))
       })

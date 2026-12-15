@@ -62,7 +62,9 @@ On a picker stall, `gap_at_ms` and `loaded_before_gap` locate it relative to the
 A long task in Chromium helps distinguish busy JavaScript from a gap between frames.
 During an interaction the journey guard samples a timer every 100 ms. Its failure
 line reports the largest gap between timer or frame callbacks during that frame,
-the last input type, its element tag and focus. A late frame with regular timer
+the last input type, its age, its element tag and focus. Pages are numbered in opening
+order across contexts so an owner and a guest at the same path can be distinguished.
+Input age includes time waiting for the event to reach the page. A late frame with regular timer
 callbacks suggests delayed paint. A late timer too can mean a blocked or suspended
 page. Both still fail at the same frame limit.
 

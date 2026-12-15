@@ -86,6 +86,7 @@ export function guard_page(
   let previous = -1
   let frames = 0
   let inputs_seen = 0
+  let input_at = -1
   let pending = false
   // A delayed frame can mean either a stall on the page or a browser
   // withholding paint. Sample only during the existing interaction window.
@@ -110,7 +111,7 @@ export function guard_page(
     if (opening && document.querySelector(mounted) && !document.querySelector('.stage-preview')) {
       opening = false
     }
-    arm(event.timeStamp)
+    arm(event.timeStamp ?? 0)
   }
   function arm(stamp?: number) {
     const at = now()
@@ -118,6 +119,7 @@ export function guard_page(
     // Include a press queued behind a blocked main thread, even if it is
     // the first thing the person did in this document.
     const start = stamp !== undefined && stamp > 0 && stamp <= at ? stamp : at
+    if (stamp !== undefined) input_at = start
     if (previous < 0 || start < previous) previous = start
     if (pending) return
     pending = true
@@ -132,8 +134,10 @@ export function guard_page(
   }
   function freeze(ms: number, kind: string) {
     if (!document.hidden && ms > limit.freeze_ms) {
+      const at = now()
+      const age = input_at < 0 ? '' : ', input age ' + Math.round(at - input_at) + ' ms'
       report('freeze', kind + ' ' + Math.round(ms) + ' ms at frame ' + frames +
-        ', inputs ' + inputs_seen + ', ' + document.readyState + ', at ' + Math.round(now()) +
+        ', inputs ' + inputs_seen + ', ' + document.readyState + ', at ' + Math.round(at) + age +
         ', timer gap ' + Math.round(timer_gap) + ' ms, ' + last + ', focus ' + document.hasFocus())
     }
   }

@@ -185,6 +185,7 @@ test('one frame loop catches a stall late in a drag, and long tasks work indepen
   queued.input('pointerdown', 1)
   queued.step(0)
   expect(queued.faults).toEqual(['freeze'])
+  expect(queued.details[0]).toContain('input age ' + (limits.freeze_ms + 1) + ' ms')
   const followed = document_open()
   followed.storage.setItem('tldraw-sync.page.default', 'page:one')
   followed.storage.setItem('tldraw-sync.page.default', 'page:two')
@@ -262,6 +263,7 @@ test('a late frame reports if the event loop could still run, and the probe rest
     expect(page.faults).toEqual(['freeze'])
     expect(page.details[0]).toContain(ticking ? 'timer gap 100 ms' : 'timer gap 941 ms')
     expect(page.details[0]).toContain('pointerup')
+    expect(page.details[0]).toContain('input age 941 ms')
     page.step(3000)
     expect(page.running()).toBe(false)
   }
