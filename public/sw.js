@@ -85,50 +85,32 @@ async function by_page(event) {
     if (value !== null) headers.push([name, value])
   }
 
-  let head_take = null
-  let piece_take = null
-  let failed = false
-  const waiting = []
-  const head = new Promise((resolve) => (head_take = resolve))
-  port.onmessage = ({ data }) => {
-    if (data.head || data.pass) return head_take(data)
-    if (data.fail) failed = true
-    // Failed before it began: nothing more is waited for.
-    if (data.fail) head_take(data)
-    if (piece_take) {
-      const take = piece_take
-      piece_take = null
-      take(data)
-    } else {
-      waiting.push(data)
-    }
-  }
-  const media = { path: url.pathname + url.search, headers }
-  client.postMessage({ board_media: media }, [channel.port2])
-
-  const first = await Promise.race([
-    head,
-    new Promise((resolve) => setTimeout(() => resolve({ pass: true }), head_wait_ms)),
-  ])
-
-  if (first.pass) {
-    port.postMessage({ stop: true })
-    port.close()
-    return fetch(request)
-  }
-  if (first.fail) {
+  if (request.signal?.aborted) {
     port.close()
     return Response.error()
   }
+  const reply = page_reply(port, request.signal)
+  const media = { path: url.pathname + url.search, headers }
+  try {
+    client.postMessage({ board_media: media }, [channel.port2])
+  } catch (error) {
+    reply.close()
+    throw error
+  }
 
-  const next = () =>
-    waiting.length > 0
-      ? Promise.resolve(waiting.shift())
-      : new Promise((resolve) => (piece_take = resolve))
+  const first = await reply.head
+  if (first.pass) {
+    reply.cancel()
+    return fetch(request)
+  }
+  if (first.fail) {
+    reply.close()
+    return Response.error()
+  }
+
   const bodiless = [204, 205, 304].includes(first.head.status)
   if (bodiless) {
-    port.postMessage({ stop: true })
-    port.close()
+    reply.cancel()
     return new Response(null, first.head)
   }
 
@@ -142,49 +124,98 @@ async function by_page(event) {
     Number.isFinite(content_length) &&
     content_length > 0 &&
     content_length <= range_buffer_bytes_max
-  if (buffer_range) {
-    const chunks = []
-    let total = 0
-    for (;;) {
-      port.postMessage({ more: true })
-      const data = await next()
-      if (data.piece) {
-        const chunk = new Uint8Array(data.piece)
-        total += chunk.byteLength
-        if (total > range_buffer_bytes_max) {
-          port.postMessage({ stop: true })
-          port.close()
-          return Response.error()
-        }
-        chunks.push(chunk)
-        continue
-      }
-      port.close()
-      if (!data.end || failed) return Response.error()
-      break
-    }
-    const whole = new Uint8Array(total)
-    let at = 0
-    for (const chunk of chunks) {
-      whole.set(chunk, at)
-      at += chunk.byteLength
-    }
-    return new Response(whole, first.head)
-  }
+  if (buffer_range) return range_read(reply, first.head)
 
   const body = new ReadableStream({
     async pull(controller) {
-      port.postMessage({ more: true })
-      const data = await next()
+      const data = await reply.next()
       if (data.piece) return controller.enqueue(new Uint8Array(data.piece))
-      port.close()
-      if (data.end && !failed) return controller.close()
+      reply.close()
+      if (data.end) return controller.close()
       controller.error(new TypeError('The picture did not arrive whole.'))
     },
-    cancel() {
-      port.postMessage({ stop: true })
-      port.close()
-    },
+    cancel: reply.cancel,
   })
   return new Response(body, first.head)
+}
+
+// The page only sends a piece on demand. A bodyless answer or a failure can arrive
+// between pulls, so keep that one answer until the reader asks. Closing must also
+// settle a pull already waiting on the port.
+function page_reply(port, signal) {
+  let slot
+  const head = new Promise((take) => {
+    const deadline = setTimeout(() => take({ pass: true }), head_wait_ms)
+    slot = { phase: 'asking', deadline, take }
+  })
+  port.onmessage = ({ data }) => {
+    const prior = slot
+    if (prior.phase === 'closed') return
+    if (prior.phase === 'asking') {
+      if (!data.head && !data.pass && !data.fail) return
+      clearTimeout(prior.deadline)
+    } else if (data.head || data.pass) return
+    if (prior.phase === 'ready') {
+      slot = { phase: 'queued', data }
+      return
+    }
+    if (prior.phase === 'queued') return
+    slot = { phase: 'ready' }
+    prior.take(data)
+  }
+
+  const next = () => {
+    if (slot.phase === 'queued') {
+      const { data } = slot
+      slot = { phase: 'ready' }
+      return Promise.resolve(data)
+    }
+    if (slot.phase !== 'ready') return Promise.resolve({ fail: true })
+    return new Promise((take) => {
+      slot = { phase: 'pulling', take }
+      port.postMessage({ more: true })
+    })
+  }
+  const close = (stop = false) => {
+    const prior = slot
+    if (prior.phase === 'closed') return
+    slot = { phase: 'closed' }
+    if (prior.phase === 'asking') clearTimeout(prior.deadline)
+    signal?.removeEventListener('abort', cancel)
+    port.onmessage = null
+    if (stop) port.postMessage({ stop: true })
+    port.close()
+    prior.take?.({ fail: true })
+  }
+  const cancel = () => close(true)
+  signal?.addEventListener('abort', cancel, { once: true })
+  return { head, next, close, cancel }
+}
+
+async function range_read(reply, head) {
+  const chunks = []
+  let total = 0
+  for (;;) {
+    const data = await reply.next()
+    if (data.piece) {
+      const chunk = new Uint8Array(data.piece)
+      total += chunk.byteLength
+      if (total > range_buffer_bytes_max) {
+        reply.cancel()
+        return Response.error()
+      }
+      chunks.push(chunk)
+      continue
+    }
+    reply.close()
+    if (!data.end) return Response.error()
+    break
+  }
+  const whole = new Uint8Array(total)
+  let at = 0
+  for (const chunk of chunks) {
+    whole.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return new Response(whole, head)
 }

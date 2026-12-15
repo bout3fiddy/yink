@@ -27,7 +27,8 @@ function direct_noted(state: DirectState): void {
 
 const mended_kept = 'board-media-mended'
 const mend_wait_ms = 1500
-let mending = false
+type Control = 'unregistered' | 'waiting' | 'ready' | 'uncontrolled' | 'repairing'
+let control: Control = 'unregistered'
 
 // A page loaded past its worker (a reload that skips it) is given none for as long as it
 // lives, and its pictures would then be asked of the handshake server, which has none. Such a
@@ -35,8 +36,8 @@ let mending = false
 // never gives it a worker is not sent round and round.
 async function media_mended(): Promise<void> {
   const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined
-  if (workers === undefined || workers.controller !== null || mending) return
-  mending = true
+  if (workers === undefined || workers.controller !== null || control === 'repairing') return
+  control = 'repairing'
   try {
     await workers.ready
     await new Promise<void>((done) => window.setTimeout(done, mend_wait_ms))
@@ -47,7 +48,7 @@ async function media_mended(): Promise<void> {
   } catch {
     // No worker to be had here, or nowhere to note the reload: the page stays as it is.
   } finally {
-    mending = false
+    control = workers.controller === null ? 'uncontrolled' : 'ready'
   }
 }
 
@@ -134,27 +135,46 @@ function media_carried(): Promise<void> {
   })
   void workers.register('/sw.js', { scope: '/' }).catch(() => undefined)
 
-  if (workers.controller !== null) return Promise.resolve()
+  if (workers.controller !== null) {
+    control = 'ready'
+    return Promise.resolve()
+  }
 
+  control = 'waiting'
   return new Promise((done) => {
-    workers.addEventListener('controllerchange', () => done(), { once: true })
-    window.setTimeout(done, media_wait_ms)
+    // A worker claiming this page after the deadline still ends the need for repair.
+    const deadline = window.setTimeout(() => {
+      if (control === 'waiting') control = 'uncontrolled'
+      done()
+    }, media_wait_ms)
+    workers.addEventListener('controllerchange', () => {
+      window.clearTimeout(deadline)
+      control = workers.controller === null ? 'uncontrolled' : 'ready'
+      done()
+    }, { once: true })
   })
 }
 
 async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void> {
   const gone = new AbortController()
-  let more: (() => void) | null = null
+  type Transfer = { phase: 'reading' | 'ended' } | { phase: 'waiting'; resume: () => void }
+  let transfer: Transfer = { phase: 'reading' }
   let wanted = 0
   port.onmessage = (event) => {
+    if (transfer.phase === 'ended') return
     const said = event.data as { more?: boolean; stop?: boolean }
     if (said.stop) gone.abort()
-    if (said.more) wanted += 1
-    more?.()
+    else if (said.more) wanted += 1
+    else return
+    if (transfer.phase === 'waiting') {
+      const { resume } = transfer
+      transfer = { phase: 'reading' }
+      resume()
+    }
   }
   const turn = () =>
-    new Promise<void>((resolve) => {
-      more = resolve
+    new Promise<void>((resume) => {
+      transfer = { phase: 'waiting', resume }
     })
 
   try {
@@ -164,6 +184,7 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
     const asked_headers = new Headers(asked.headers)
     asked_headers.set('x-board-sw', '1')
     const answer = await window.fetch(asked.path, { headers: asked_headers, signal: gone.signal })
+    if (gone.signal.aborted) return void answer.body?.cancel().catch(() => undefined)
     const headers: [string, string][] = []
     answer.headers.forEach((value, name) => headers.push([name, value]))
     port.postMessage({ head: { status: answer.status, headers } })
@@ -175,6 +196,7 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
       while (wanted === 0 && !gone.signal.aborted) await turn()
       if (gone.signal.aborted) return void reader.cancel().catch(() => undefined)
       const read = await reader.read()
+      if (gone.signal.aborted) return void reader.cancel().catch(() => undefined)
       if (read.done) break
       wanted -= 1
       const piece = read.value.slice().buffer
@@ -183,8 +205,9 @@ async function media_answer(asked: MediaAsked, port: MessagePort): Promise<void>
 
     port.postMessage({ end: true })
   } catch {
-    port.postMessage({ fail: true })
+    if (!gone.signal.aborted) port.postMessage({ fail: true })
   } finally {
+    transfer = { phase: 'ended' }
     port.onmessage = null
   }
 }
