@@ -59,19 +59,19 @@ function device_paired(): void {
 
   if (code === undefined) return
 
-  const address = (kept: string | null) => {
-    if (kept === null) query.delete('device')
-    else query.set('device', kept)
+  const address = (action: 'retain' | 'strip') => {
+    if (action === 'strip') query.delete('device')
+    else query.set('device', code)
     const search = query.toString()
     history.replaceState(history.state, '', location.pathname + (search === '' ? '' : `?${search}`))
   }
-  address(code)
+  address('retain')
 
   // Opened by its code, the page has a cookie already: the board tells it the token that goes
   // with it, which replaces any an earlier pairing left here.
   const heard = (outcome: 'paired' | 'kept' | 'refused') => {
     if (outcome === 'kept') return
-    if (outcome === 'refused') address(null)
+    if (outcome === 'refused') address('strip')
     document.documentElement.setAttribute('data-device', outcome)
   }
   void device_pair(code).then(heard, () => heard('refused'))

@@ -105,6 +105,25 @@ test('sheets asking for the https front share one bounded probe too', async () =
   expect(calls).toBe(1)
 })
 
+test('a shared discovery checks each board port before and after the status arrives', async () => {
+  const served = JSON.stringify({
+    Web: {
+      'mac.example.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:50041' } } },
+    },
+  })
+  let calls = 0
+  const discover = secure_discovery(async () => {
+    calls++
+    return served
+  }, () => 0)
+  const [ours, other] = await Promise.all([discover(50041), discover(50042)])
+  expect(ours).toBe('https://mac.example.ts.net')
+  expect(other).toBeNull()
+  expect(await discover(50042)).toBeNull()
+  expect(await discover(50041)).toBe(ours)
+  expect(calls).toBe(1)
+})
+
 test('the local command is self-only, output-bounded and killed on timeout', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'board-status-'))
   const file = path.join(dir, 'Local client')

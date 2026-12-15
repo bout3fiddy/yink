@@ -45,9 +45,10 @@ type Knock = {
   readonly secret_digest: string
   readonly knocked_ms: number
   readonly expires_ms: number
-  state: 'waiting' | 'admitted' | 'denied'
-  token_once: string | null
-  guest_id: string | null
+  decision:
+    | { state: 'waiting' }
+    | { state: 'denied' }
+    | { state: 'admitted'; token_once: string; guest_id: string }
 }
 
 type ActiveGuest = GuestSession & { readonly digest: string }
@@ -89,6 +90,15 @@ export class Guests {
     }
   }
 
+  // Expiry, removal and ending a room all withdraw credentials before closing sockets.
+  private revoke(id: string) {
+    assert(id_pattern.test(id), 'revocation names one guest')
+    if (!this.active.delete(id)) return
+
+    assert(!this.active.has(id), 'a revoked guest is absent before the callback')
+    this.on_revoke_cb?.(id)
+  }
+
   sweep(now_ms: number): void {
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'sweep takes a finite timestamp')
     let changed = false
@@ -104,8 +114,7 @@ export class Guests {
     }
     for (const [id, guest] of this.active) {
       if (guest.expires_ms <= now_ms) {
-        this.active.delete(id)
-        this.on_revoke_cb?.(id)
+        this.revoke(id)
         changed = true
       }
     }
@@ -159,7 +168,7 @@ export class Guests {
     if (name === null) return 'invalid_name'
 
     const waiting = [...this.knocks.values()].filter(
-      (k) => k.board === invite.board && k.state === 'waiting',
+      (k) => k.board === invite.board && k.decision.state === 'waiting',
     )
     if (waiting.length >= knocks_per_board_max) return 'full'
 
@@ -175,9 +184,7 @@ export class Guests {
       secret_digest: sha256(secret),
       knocked_ms: at,
       expires_ms: at + invite_ttl_ms,
-      state: 'waiting',
-      token_once: null,
-      guest_id: null,
+      decision: { state: 'waiting' },
     })
     assert(this.knocks.has(id), 'knock is recorded')
     this.on_change_cb?.()
@@ -188,7 +195,7 @@ export class Guests {
     assert(board_id_pattern.test(board), 'knocks are read for one board')
     this.sweep(now_ms)
     const list = [...this.knocks.values()]
-      .filter((k) => k.board === board && k.state === 'waiting')
+      .filter((k) => k.board === board && k.decision.state === 'waiting')
       .map(({ id, name, knocked_ms }) => ({ id, name, knocked_ms }))
     assert(list.length <= knocks_per_board_max, 'waiting knocks stay bounded')
     return list
@@ -208,14 +215,14 @@ export class Guests {
     const actual = Buffer.from(sha256(secret), 'hex')
     if (!timingSafeEqual(expected, actual)) return null
 
-    if (knock.state === 'waiting') return { state: 'waiting' }
-    if (knock.state === 'denied') return { state: 'denied' }
+    const decision = knock.decision
+    if (decision.state === 'waiting') return { state: 'waiting' }
+    if (decision.state === 'denied') return { state: 'denied' }
 
-    const token = knock.token_once
-    const guest = knock.guest_id === null ? undefined : this.active.get(knock.guest_id)
-    if (token === null || guest === undefined) return { state: 'denied' }
+    const token = decision.token_once
+    const guest = this.active.get(decision.guest_id)
+    if (guest === undefined) return { state: 'denied' }
 
-    knock.token_once = null
     this.knocks.delete(id)
     assert(token_pattern.test(token), 'admitted guest receives a 256-bit token')
     return { state: 'admitted', token, guest: session_public(guest) }
@@ -227,7 +234,7 @@ export class Guests {
     if (typeof knock_id !== 'string' || !id_pattern.test(knock_id)) return 'missing'
 
     const knock = this.knocks.get(knock_id)
-    if (knock === undefined || knock.board !== board || knock.state !== 'waiting') return 'missing'
+    if (!knock || knock.board !== board || knock.decision.state !== 'waiting') return 'missing'
     if (this.active.size >= guests_total_max) return 'full'
 
     const token = randomBytes(32).toString('hex')
@@ -243,9 +250,7 @@ export class Guests {
       digest,
     }
     this.active.set(id, entry)
-    knock.state = 'admitted'
-    knock.token_once = token
-    knock.guest_id = id
+    knock.decision = { state: 'admitted', token_once: token, guest_id: id }
     assert(this.active.size <= guests_total_max, 'active guests fit the computer cap')
     this.on_change_cb?.()
     return session_public(entry)
@@ -255,9 +260,9 @@ export class Guests {
     assert(board_id_pattern.test(board), 'deny scopes to one board')
     if (typeof knock_id !== 'string' || !id_pattern.test(knock_id)) return false
     const knock = this.knocks.get(knock_id)
-    if (knock === undefined || knock.board !== board || knock.state !== 'waiting') return false
-    knock.state = 'denied'
-    assert(knock.token_once === null, 'a denied knock holds no token')
+    if (!knock || knock.board !== board || knock.decision.state !== 'waiting') return false
+    knock.decision = { state: 'denied' }
+    assert(!('token_once' in knock.decision), 'a denied knock holds no token')
     return true
   }
 
@@ -282,8 +287,7 @@ export class Guests {
     const found = this.active.get(guest_id)
     if (found === undefined || found.board !== board) return false
 
-    this.active.delete(guest_id)
-    this.on_revoke_cb?.(guest_id)
+    this.revoke(guest_id)
     this.on_change_cb?.()
     assert(!this.active.has(guest_id), 'kicked guest is removed immediately')
     return true
@@ -298,8 +302,7 @@ export class Guests {
     let removed = 0
     for (const [id, guest] of [...this.active.entries()]) {
       if (guest.board !== board) continue
-      this.active.delete(id)
-      this.on_revoke_cb?.(id)
+      this.revoke(id)
       removed += 1
     }
     assert(removed >= 0, 'removed count is non-negative')

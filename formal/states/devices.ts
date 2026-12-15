@@ -18,8 +18,9 @@ export const devices = {
     initial: 'empty',
     states: {
       empty: { visit: 'redeeming', legacy: 'cleaning' },
-      redeeming: { retryable: 'retained', redeemed: 'cleaning', exhausted: 'cleaning' },
-      retained: { retry: 'redeeming' },
+      // Icons on the home screen redeem a successful link in their own storage.
+      redeeming: { paired: 'retained', kept: 'retained', refused: 'cleaning' },
+      retained: { reopen: 'redeeming' },
       cleaning: { strip: 'empty' },
     },
   },

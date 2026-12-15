@@ -148,6 +148,25 @@ export class Devices {
     return code
   }
 
+  // Spend before enrolment. A failed disk write cannot restore a use.
+  private redeem(code: string, now_ms: number): 'missing' | 'expired' | 'valid' | 'last' {
+    const minted = this.codes.get(code)
+    if (minted === undefined) return 'missing'
+
+    if (minted.until <= now_ms) {
+      this.codes.delete(code)
+      return 'expired'
+    }
+
+    const pairs = minted.pairs + 1
+    assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
+    if (pairs === code_pairs_max) this.codes.delete(code)
+    else this.codes.set(code, { until: minted.until, pairs })
+
+    assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
+    return pairs === code_pairs_max ? 'last' : 'valid'
+  }
+
   // The token a device keeps, for a code still good; after its last pairing the code is spent.
   // It is named by a guess of what it is, until it names itself (`name`).
   pair(code: unknown, now_ms: number, guess: string = name_unknown): string | null {
@@ -159,18 +178,8 @@ export class Devices {
     // device let in could so put out all the others. One is forgotten first, by the person.
     if (this.devices.length >= devices_max) return null
 
-    const minted = this.codes.get(code)
-
-    if (minted === undefined || minted.until <= now_ms) {
-      this.codes.delete(code)
-      return null
-    }
-
-    const pairs = minted.pairs + 1
-    assert(pairs <= code_pairs_max, 'a code pairs only a few times')
-
-    if (pairs === code_pairs_max) this.codes.delete(code)
-    else this.codes.set(code, { until: minted.until, pairs })
+    const redemption = this.redeem(code, now_ms)
+    if (redemption === 'missing' || redemption === 'expired') return null
 
     const token = randomBytes(32).toString('hex')
     const name = board_name_clean(guess, device_name_length_max) ?? name_unknown
@@ -185,15 +194,21 @@ export class Devices {
     return token
   }
 
+  // Withdraw the token and all pending codes together before notifying live connections.
+  private withdraw(remaining: readonly Device[]) {
+    assert(remaining.length <= this.devices.length, 'withdrawal adds no devices')
+    this.write(remaining)
+    this.devices = remaining
+    this.codes.clear()
+    assert(this.codes.size === 0, 'a forgotten device cannot use an old code')
+    this.listener?.()
+  }
+
   // Every device is forgotten: each must pair again. For a device lost, or one no longer trusted.
   forget_all(): void {
     assert(this.devices.length <= devices_max, 'the devices kept are few')
     assert(this.codes.size <= codes_max, 'the codes waiting are few')
-    this.write([])
-    this.devices = []
-    this.codes.clear()
-    assert(this.devices.length === 0 && this.codes.size === 0, 'nothing is left to come in with')
-    this.listener?.()
+    this.withdraw([])
   }
 
   // One device is forgotten, named by its id: its token opens nothing from now on, here or at
@@ -208,12 +223,7 @@ export class Devices {
     if (devices.length === this.devices.length) return false
 
     assert(devices.length === this.devices.length - 1, 'an id names one device')
-    this.write(devices)
-    this.devices = devices
-
-    // It may have made itself a code while it was let in: no code made before now pairs.
-    this.codes.clear()
-    this.listener?.()
+    this.withdraw(devices)
     return true
   }
 

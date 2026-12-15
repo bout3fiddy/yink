@@ -80,20 +80,17 @@ export function multiplayer_me(gone: AbortSignal) {
 }
 
 export function use_multiplayer_me(enabled: boolean): MeState {
-  const [state, set_state] = useState<MeState>({ kind: 'loading' })
-  const [ready, set_ready] = useState(false)
+  const [state, set_state] = useState<MeState | null>(null)
 
   useEffect(() => {
     if (!enabled) {
-      set_ready(false)
-      set_state({ kind: 'none' })
+      set_state(null)
       return
     }
     const gone = new AbortController()
     const finish = (next: MeState) => {
       if (gone.signal.aborted) return
       set_state(next)
-      set_ready(true)
     }
     const load = async () => {
       try {
@@ -118,7 +115,7 @@ export function use_multiplayer_me(enabled: boolean): MeState {
     return () => gone.abort()
   }, [enabled])
 
-  return enabled && !ready ? { kind: 'loading' } : state
+  return state ?? (enabled ? { kind: 'loading' } : { kind: 'none' })
 }
 
 export function use_profile_name(enabled: boolean) {
@@ -158,17 +155,26 @@ export function multiplayer_chat(session: string, gone: AbortSignal) {
   })
 }
 
+type Visit =
+  | { phase: 'absent' | 'polling' | 'paused' | 'ended' }
+  | { phase: 'snapshot'; gone: AbortController }
+
 function use_mp_poll(session: string, enabled: boolean) {
   const [state, set_state] = useState<BoardMultiplayerState>(empty_state)
   // An action may finish after the person has left. Its refresh belongs to this
   // visit only, even when the same board is opened again.
-  const visit = useMemo(() => ({
-    active: false, flying: null as AbortController | null,
-  }), [session, enabled])
+  const visit = useMemo<{ current: Visit }>(
+    () => ({ current: { phase: 'absent' } }),
+    [session, enabled],
+  )
   const refresh = useCallback(async () => {
-    if (!visit.active) return
-    visit.flying?.abort()
-    const gone = (visit.flying = new AbortController())
+    const { current } = visit
+    if (current.phase === 'absent' || current.phase === 'ended') return
+    if (current.phase === 'snapshot') current.gone.abort()
+
+    const gone = new AbortController()
+    const snapshot: Visit = { phase: 'snapshot', gone }
+    visit.current = snapshot
     try {
       const res = await multiplayer_chat(session, gone.signal)
       if (!res.ok || gone.signal.aborted) reply_unused(res)
@@ -191,21 +197,24 @@ function use_mp_poll(session: string, enabled: boolean) {
     } catch {
       // Quiet retry on next poll tick.
     } finally {
-      if (visit.flying === gone) visit.flying = null
+      if (visit.current === snapshot) visit.current = { phase: 'polling' }
     }
   }, [session, visit])
 
   useEffect(() => {
     if (!enabled) return
-    visit.active = true
+    visit.current = { phase: 'polling' }
     void refresh()
     const timer = window.setInterval(() => {
-      if (!visit.flying && window.document.visibilityState === 'visible') void refresh()
+      if (visit.current.phase === 'snapshot') return
+      if (window.document.visibilityState === 'visible') void refresh()
+      else visit.current = { phase: 'paused' }
     }, 1500)
     return () => {
-      visit.active = false
+      const { current } = visit
+      visit.current = { phase: 'ended' }
       window.clearInterval(timer)
-      visit.flying?.abort()
+      if (current.phase === 'snapshot') current.gone.abort()
     }
   }, [enabled, refresh, visit])
 
@@ -262,28 +271,42 @@ function use_mp_draft_actions(session: string, refresh: () => Promise<void>) {
   return { post_people, submit_draft, cancel_draft, decide_draft }
 }
 
+// A reissue leaves the current code visible until a replacement is ready.
+// Only the latest request may install a code, and ending the room retires it.
+type Invitation =
+  | { phase: 'empty'; code: null }
+  | { phase: 'issuing'; code: InviteInfo | null; request: symbol }
+  | { phase: 'live'; code: InviteInfo }
+  | { phase: 'failed'; code: InviteInfo | null }
+
 export function use_board_multiplayer(session: string, enabled: boolean) {
   const { state, refresh } = use_mp_poll(session, enabled)
-  const [invite, set_invite] = useState<InviteInfo | null>(null)
-  const [error, set_error] = useState<string | null>(null)
+  const [invitation, set_invitation] = useState<Invitation & { error: string | null }>({
+    phase: 'empty', code: null, error: null,
+  })
   const draft_actions = use_mp_draft_actions(session, refresh)
 
   const run_room = useCallback(
     async (path: string, body: unknown) => {
-      set_error(null)
+      set_invitation((prior) => ({ ...prior, error: null }))
       const out = await json_post(path, body)
-      if (!out.ok) set_error(out.error)
+      if (!out.ok) set_invitation((prior) => ({ ...prior, error: out.error }))
       void refresh()
     },
     [refresh],
   )
 
   const invite_create = useCallback(async () => {
-    set_error(null)
+    const request = Symbol()
+    set_invitation(({ code }) => ({ phase: 'issuing', request, code, error: null }))
     const out = await json_post<InviteInfo>(`${path_multiplayer}/invite?session=${session}`, {})
-    if (!out.ok) return set_error(out.error)
-    set_invite(out.data)
-    void refresh()
+    set_invitation((prior) => {
+      if (prior.phase !== 'issuing' || prior.request !== request) return prior
+      return out.ok
+        ? { phase: 'live', code: out.data, error: prior.error }
+        : { phase: 'failed', code: prior.code, error: out.error }
+    })
+    if (out.ok) void refresh()
   }, [session, refresh])
 
   const admit = useCallback(
@@ -300,13 +323,13 @@ export function use_board_multiplayer(session: string, enabled: boolean) {
   )
   const end_room = useCallback(async () => {
     await run_room(`${path_multiplayer}/kick?session=${session}`, { all: true })
-    set_invite(null)
+    set_invitation(({ error }) => ({ phase: 'empty', code: null, error }))
   }, [session, run_room])
 
   return {
     state,
-    invite,
-    error,
+    invite: invitation.code,
+    error: invitation.error,
     refresh,
     invite_create,
     admit,

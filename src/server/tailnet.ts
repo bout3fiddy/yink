@@ -154,39 +154,43 @@ export function serve_origin(status: string | null, port: number): string | null
 
 // One local question, asked when a pairing sheet opens and remembered for a moment. Sheets
 // that open together share the one probe, and only so many may wait on it.
-function probe_shared<Args extends unknown[]>(
+function probe_shared(
   read: () => Promise<string | null>,
-  answer_of: (status: string | null, ...args: Args) => string | null,
   now_ms: () => number,
-): (...args: Args) => Promise<string | null> {
-  let expires_ms = -Infinity
-  let answer: string | null = null
-  let probing: Promise<string | null> | null = null
+): () => Promise<string | null> {
+  type Probe =
+    | { phase: 'cold' }
+    | { phase: 'probing'; done: Promise<string | null> }
+    | { phase: 'fresh'; answer: string | null; expires_ms: number }
+  let probe: Probe = { phase: 'cold' }
   let waiters = 0
 
-  return async (...args) => {
+  return async () => {
     assert(cache_ttl_ms > 0, 'an answer is remembered for a moment')
     assert(waiters >= 0 && waiters <= waiters_max, 'waiting sheets are counted in their bound')
 
-    if (now_ms() < expires_ms) return answer
+    if (probe.phase === 'fresh' && now_ms() < probe.expires_ms) return probe.answer
 
     if (waiters === waiters_max) return null // Extra sheets can still use the local QR.
 
-    probing ??= read()
-      .then((status) => {
-        answer = answer_of(status, ...args)
-        expires_ms = now_ms() + cache_ttl_ms
-        return answer
-      })
-      .finally(() => {
-        probing = null
-      })
+    if (probe.phase !== 'probing') {
+      const done = read().then(
+        (answer) => {
+          probe = { phase: 'fresh', answer, expires_ms: now_ms() + cache_ttl_ms }
+          return answer
+        },
+        (error) => {
+          probe = { phase: 'cold' }
+          throw error
+        },
+      )
+      probe = { phase: 'probing', done }
+    }
 
     waiters += 1
     assert(waiters <= waiters_max, 'a status probe has bounded subscribers')
-
     try {
-      return await probing
+      return await probe.done
     } finally {
       assert(waiters > 0, 'a returning sheet was counted')
       waiters -= 1
@@ -198,11 +202,11 @@ export function secure_discovery(
   read = () => mac_asked(serve_args),
   now_ms = () => performance.now(),
 ): (port: number) => Promise<string | null> {
-  const discover = probe_shared(read, serve_origin, now_ms)
-
-  return (port) => {
+  // Share the machine status. A front for one port may lead to another board.
+  const discover = probe_shared(read, now_ms)
+  return async (port) => {
     assert(Number.isInteger(port) && port > 0, 'the board listens on a port')
-    return discover(port)
+    return serve_origin(await discover(), port)
   }
 }
 
@@ -211,5 +215,5 @@ export function tailnet_discovery(
   interfaces = networkInterfaces,
   now_ms = () => performance.now(),
 ): () => Promise<string | null> {
-  return probe_shared(read, (status) => tailnet_ipv4(status, interfaces), now_ms)
+  return probe_shared(async () => tailnet_ipv4(await read(), interfaces), now_ms)
 }
