@@ -44,8 +44,10 @@ Times are relative to the press except the two maximum durations. Compare the
 last arrival to `all_ms` to see how much time remained before display. The probe
 observes the existing requests and reads no extra bytes. It stores no addresses.
 
-Save `test-results/latency.json` before the next browser run. It separates successful samples
-from failed journeys. Keep engine, repeat, board and first/return separate. Times are ms.
+Save `test-results/latency.json` before the next browser run. When another run is using
+this same worktree, Playwright prints its separate `test-results/queued-<pid>` directory.
+The report separates successful samples from failed journeys. Keep engine, repeat,
+board and first/return separate. Times are ms.
 The first visible drawing is the end of `ready_ms`. Time to socket, socket to first message
 and first message to visible drawing sum to that number. The last phase includes decoding.
 The real visits count completed browser loads of canvas pictures, including cache hits.
@@ -430,3 +432,31 @@ at 40 ms and no frame gap over 27 ms. Its cause is still unknown. That sample
 prompted the request timings above. Two instrumented runs in each engine took
 96 and 84 ms in Chromium, 105 and 84 ms in WebKit. All eight reads completed
 in 74–98 ms. The longest wait for headers was 26 ms on those first visits.
+
+## After the Files move
+
+The 24 visits at 2990b710 used the same fixture as 579086dc. Two samples per
+browser describe these runs only. The new list timing probe was present on the
+prepared runs. The last guard diagnostic was added before the other visits.
+
+| Phone or desktop | Chromium before | Chromium after | WebKit before | WebKit after |
+| --- | ---: | ---: | ---: | ---: |
+| First cellular open | 3154, 3102 | 448, 445 | 3471, 3345 | 573, 574 |
+| Cellular return | 3042, 3048 | 373, 384 | 3110, 3154 | 409, 403 |
+| First prepared picture | 836, 819 | 46, 44 | 1550, 1606 | 58, 49 |
+| All eight prepared | 2543, 2501 | 96, 84 | 5551, 5687 | 105, 84 |
+| All eight without preparation | 2543, 2501 | 2460, 2567 | 5551, 5687 | 5842, 5793 |
+| Phone switches to Ledger | 413, 395 | 224, 225 | 535, 536 | 287, 280 |
+| Desktop follows to Ledger | 524, 525 | 334, 339 | 1759, 1681 | 555, 515 |
+| Largest pause after stage paint | 113, 121 | 118, 116 | 2378, 1783 | 420, 405 |
+
+Preparing all eight took 7.40–8.38 s in Chromium and 13.26–13.51 s in WebKit.
+Without preparation WebKit took 3.5% longer. The first full WebKit image still
+needed 4.74–4.94 s to upload. A following WebKit desktop returning to Atlas during
+export needed 1130–1240 ms. Keep that return separate from first opening Ledger.
+
+The illustrated archive in `tests/real_setup.e2e.ts` also carries two pictures and
+a video. On a Mac runner we saw a 2190 ms switch and three slow reads together.
+The later change at 33ff8dd7 shares media slots across pictures, paused video
+and exported frames. Locally the stage followed to that archive in 177 ms in
+Chromium and 347 ms in WebKit. Those times are on different hardware from CI.
