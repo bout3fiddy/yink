@@ -180,3 +180,14 @@ test('the second channel closing ends the line only while it carries a connectio
   await settle()
   expect(closed).toEqual([1006])
 })
+
+test('the first channel can open before the remote description resolves', async () => {
+  const { peer, pass, met } = meeting(false)
+  peer.setRemoteDescription = async () => peer.channels[0]!.open()
+  await pass(150)
+  await pass(30_000)
+  const result = await met
+  expect('line' in result).toBe(true)
+  if ('line' in result) result.close()
+  expect(peer.closed).toBe(true)
+})

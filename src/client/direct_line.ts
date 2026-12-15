@@ -43,15 +43,14 @@ type Asked = {
   readonly method: string
   readonly body: Blob | null
   sent: number
-  sending: boolean
+  upload: 'ready' | 'reading' | 'sent'
   pulls: number
   answer: ReadableStreamDefaultController<Uint8Array> | null
   // Pieces of the answer the page has not yet read, and how many it has asked for.
   readonly pieces: Uint8Array[]
   wanted: number
-  ended: boolean
-  // Whether the page has begun to read the answer: one it never reads is let go in time.
-  read: boolean
+  response: 'headers' | 'body' | 'ended'
+  consumer: 'unread' | 'reading' | 'discarding'
   readonly abort: (() => void) | null
   // Told how much of the body has been handed to the line, as it goes.
   readonly sent_told: ((bytes: number) => void) | null
@@ -76,7 +75,7 @@ export class PageLine {
   private over = false
   private readonly pinger: ReturnType<typeof setInterval>
   // Requests waiting for a stream on a full line, first come first.
-  private readonly waiting: (() => void)[] = []
+  private readonly waiting = new Set<() => void>()
 
   constructor(private readonly deps: PageLineDeps) {
     assert(typeof deps.send === 'function', 'a line has a channel to send on')
@@ -147,9 +146,10 @@ export class PageLine {
     this.over = true
     clearInterval(this.pinger)
     this.act(this.core.line_closed())
-    for (const wake of this.waiting.splice(0)) wake()
+    for (const wake of this.waiting) wake()
     // An answer that had ended whole stays the page's to read out.
-    assert([...this.asked.values()].every((asked) => asked.ended), 'only whole answers outlast it')
+    const whole = [...this.asked.values()].every((asked) => asked.response === 'ended')
+    assert(whole, 'only whole answers outlast the line')
     assert(this.sockets.size === 0, 'an ended line holds no live connection')
     if (reason !== null) this.deps.drop(reason)
   }
@@ -172,13 +172,15 @@ export class PageLine {
 
     // A full line is waited on, as a browser waits for a connection of its few to a server.
     while (this.core.full && !this.over && !request.signal.aborted) {
-      if (this.waiting.length >= waiting_max) throw new TypeError('The line is too busy.')
+      if (this.waiting.size >= waiting_max) throw new TypeError('The line is too busy.')
       await new Promise<void>((free) => {
         const wake = () => {
+          // Cancellation must vacate the queue before the next stream ends.
+          this.waiting.delete(wake)
           request.signal.removeEventListener('abort', wake)
           free()
         }
-        this.waiting.push(wake)
+        this.waiting.add(wake)
         request.signal.addEventListener('abort', wake, { once: true })
       })
     }
@@ -204,13 +206,13 @@ export class PageLine {
         method,
         body,
         sent: 0,
-        sending: false,
+        upload: body ? 'ready' : 'sent',
         pulls: 0,
         answer: null,
         pieces: [],
         wanted: 0,
-        ended: false,
-        read: false,
+        response: 'headers',
+        consumer: 'unread',
         abort: () => request.signal.removeEventListener('abort', abort),
         sent_told,
       })
@@ -269,7 +271,7 @@ export class PageLine {
     for (const a of actions) this.one(a)
     // A stream that ended made room: the request that waited longest takes it. The rest are
     // woken as theirs end.
-    if (!this.core.full) this.waiting.shift()?.()
+    if (!this.core.full) this.waiting.values().next().value?.()
   }
 
   private one(a: VisitorAction): void {
@@ -297,7 +299,7 @@ export class PageLine {
         return this.answer_feed(a.id, asked)
       case 'end':
         if (asked === undefined) return
-        asked.ended = true
+        asked.response = 'ended'
         return this.answer_feed(a.id, asked)
       case 'fail':
         if (asked === undefined) return
@@ -327,17 +329,18 @@ export class PageLine {
   // The next piece of a request's body, each time the computer has room: read from the blob
   // only then, so a large upload is never held twice.
   private body_send(id: number, asked: Asked): void {
+    if (asked.upload === 'sent') return
     asked.pulls += 1
-    if (asked.sending) return
-    asked.sending = true
+    if (asked.upload === 'reading') return
+    asked.upload = 'reading'
 
     const next = async (): Promise<void> => {
       while (asked.pulls > 0 && this.asked.get(id) === asked) {
         asked.pulls -= 1
         const body = asked.body
         if (body === null || asked.sent >= body.size) {
-          this.act(this.core.done(id))
-          break
+          asked.upload = 'sent'
+          return this.act(this.core.done(id))
         }
         const piece = body.slice(asked.sent, asked.sent + piece_bytes_max)
         asked.sent += piece.size
@@ -346,7 +349,7 @@ export class PageLine {
         this.act(this.core.piece(id, bytes))
         asked.sent_told?.(asked.sent)
       }
-      asked.sending = false
+      asked.upload = 'ready'
     }
 
     void next().catch(() => {
@@ -358,6 +361,7 @@ export class PageLine {
   }
 
   private answer_begin(id: number, asked: Asked, status: number, headers: Header[]): void {
+    asked.response = 'body'
     const empty = bodiless.has(status) || asked.method === 'HEAD'
     const stream = new ReadableStream<Uint8Array>(
       {
@@ -365,7 +369,7 @@ export class PageLine {
           asked.answer = controller
         },
         pull: () => {
-          asked.read = true
+          asked.consumer = 'reading'
           asked.wanted += 1
           this.answer_feed(id, asked)
         },
@@ -383,7 +387,7 @@ export class PageLine {
     asked.resolve(new Response(empty ? null : stream, init))
     if (!empty) this.unread_watch(id, asked)
     // An answer with no body to read still ends, and whatever came of it is let go.
-    if (empty) asked.wanted = Number.MAX_SAFE_INTEGER
+    if (empty) asked.consumer = 'discarding'
     this.answer_feed(id, asked)
   }
 
@@ -391,7 +395,7 @@ export class PageLine {
   // long as the line lasts: it is let go once it is plain that nobody is reading.
   private unread_watch(id: number, asked: Asked): void {
     const timer = setTimeout(() => {
-      if (asked.read || this.asked.get(id) !== asked) return
+      if (asked.consumer !== 'unread' || this.asked.get(id) !== asked) return
       this.asked.delete(id)
       asked.abort?.()
       asked.pieces.length = 0
@@ -406,14 +410,17 @@ export class PageLine {
   private answer_feed(id: number, asked: Asked): void {
     if (asked.answer === null || this.asked.get(id) !== asked) return
 
-    while (asked.wanted > 0 && asked.pieces.length > 0) {
+    const discard = asked.consumer === 'discarding'
+    while ((discard || asked.wanted > 0) && asked.pieces.length > 0) {
       const piece = asked.pieces.shift()!
-      asked.wanted -= 1
-      if (asked.wanted < Number.MAX_SAFE_INTEGER / 2) asked.answer.enqueue(piece)
+      if (!discard) {
+        asked.wanted -= 1
+        asked.answer.enqueue(piece)
+      }
       this.act(this.core.took(id))
     }
 
-    if (asked.ended && asked.pieces.length === 0) {
+    if (asked.response === 'ended' && asked.pieces.length === 0) {
       this.asked.delete(id)
       asked.abort?.()
       try {

@@ -85,10 +85,7 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   }
 
   const computer = found_in(met.answer.sdp ?? '')
-  const opened = new Promise<boolean>((resolve) => {
-    channel.onopen = () => resolve(true)
-    channel.onclose = () => resolve(false)
-  })
+  const opened = wait_for_open(channel)
 
   // What either side learned of itself after the first word, said once.
   const more = async () => {
@@ -114,6 +111,15 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   return line_on(peer, channel, live, deps, ended, deps.now_ms() - started_ms)
 }
 
+// A fast peer may finish during setRemoteDescription.
+function wait_for_open(channel: RTCDataChannel) {
+  return new Promise<boolean>((resolve) => {
+    if (channel.readyState !== 'connecting') return resolve(channel.readyState === 'open')
+    channel.onopen = () => resolve(true)
+    channel.onclose = () => resolve(false)
+  })
+}
+
 // The line's second channel, for its live connections (shared/line_lanes.ts), where the
 // computer says it takes one: open, or null when it did not open in time. `lost`, when the
 // first channel closed while the second was waited on, or the connection under both failed:
@@ -134,10 +140,7 @@ async function live_opened(
   }
   assert(live.label === lane_label.live, 'the second channel is named so')
   live.binaryType = 'arraybuffer'
-  const opened = new Promise<boolean>((resolve) => {
-    live.onopen = () => resolve(true)
-    live.onclose = () => resolve(false)
-  })
+  const opened = wait_for_open(live)
   const open = await Promise.race([opened, deps.wait(live_wait_ms).then(() => false)])
   live.onopen = live.onclose = null
   const gone = peer.connectionState === 'failed' || peer.connectionState === 'closed'
@@ -172,11 +175,15 @@ function line_on(
 ): Met {
   assert(channel.readyState === 'open', 'a line is made on an open channel')
   assert(second === null || second.label === lane_label.live, 'the second channel is named so')
-  let live = second
-  let closed = false
+  type Channels =
+    | { phase: 'both'; live: RTCDataChannel }
+    | { phase: 'single' | 'closed' }
+  let channels: Channels = second ? { phase: 'both', live: second } : { phase: 'single' }
+  const live_channel = () => channels.phase === 'both' ? channels.live : null
   const close = () => {
-    if (closed) return
-    closed = true
+    if (channels.phase === 'closed') return
+    const live = live_channel()
+    channels = { phase: 'closed' }
     channel.onclose = channel.onmessage = null
     if (live !== null) live.onclose = live.onmessage = null
     peer.onconnectionstatechange = null
@@ -187,17 +194,18 @@ function line_on(
   const line = new PageLine({
     send: (part, lane) => {
       // A channel closing under a send is the line ending: said by its own event.
-      const by = lane === 'live' ? live : channel
+      const by = lane === 'live' ? live_channel() : channel
       try {
         if (by?.readyState === 'open') by.send(part as Uint8Array<ArrayBuffer>)
       } catch {
         close()
       }
     },
-    live: () => live?.readyState === 'open',
+    live: () => live_channel()?.readyState === 'open',
     drop: () => close(),
     now_ms: deps.now_ms,
   })
+  const live = live_channel()
   if (live !== null) {
     live.onmessage = (event) => {
       if (event.data instanceof ArrayBuffer) line.heard(new Uint8Array(event.data), 'live')
@@ -206,7 +214,9 @@ function line_on(
     // The second channel closing ends the line while it carries a live connection: with
     // none on it, the line goes on by the first.
     live.onclose = () => {
-      live = null
+      if (live_channel() !== live) return
+      live.onmessage = null
+      channels = { phase: 'single' }
       if (line.live_streams > 0) close()
     }
   }

@@ -50,32 +50,34 @@ export function parts_cut(whole: Uint8Array): Uint8Array[] {
 }
 
 export class PartsJoiner {
-  private held: Uint8Array[] = []
-  private held_bytes = 0
+  private partial: { pieces: Uint8Array[]; size: number } | null = null
 
   // The frame a part completes, null while more of it is to come, or why the part is refused.
   take(part: Uint8Array): Uint8Array | null | { refused: string } {
     assert(part instanceof Uint8Array, 'a part is bytes')
-    assert(this.held_bytes <= whole_bytes_max, 'what is held is within a frame')
+    const size = this.partial?.size ?? 0
+    assert(size <= whole_bytes_max, 'what is held is within a frame')
 
     if (part.length < 2 || part.length > part_bytes_max) return { refused: 'a part size' }
     if (part[0] !== last && part[0] !== more) return { refused: 'a part head' }
-    if (this.held_bytes + part.length - 1 > whole_bytes_max) return { refused: 'a frame too long' }
+    if (size + part.length - 1 > whole_bytes_max) return { refused: 'a frame too long' }
 
-    this.held.push(part.subarray(1))
-    this.held_bytes += part.length - 1
+    // A one-piece message needs neither an array of parts nor a partial frame.
+    if (!this.partial && part[0] === last) return part.slice(1)
+    const frame = this.partial ??= { pieces: [], size: 0 }
+    frame.pieces.push(part.subarray(1))
+    frame.size += part.length - 1
 
     if (part[0] === more) return null
 
-    const whole = new Uint8Array(this.held_bytes)
+    this.partial = null
+    const whole = new Uint8Array(frame.size)
     let at = 0
-    for (const one of this.held) {
+    for (const one of frame.pieces) {
       whole.set(one, at)
       at += one.length
     }
-    assert(at === this.held_bytes, 'the parts make the frame')
-    this.held = []
-    this.held_bytes = 0
+    assert(at === frame.size, 'the parts make the frame')
     assert(whole.length >= 1 && whole.length <= whole_bytes_max, 'a frame joined is bounded')
     return whole
   }

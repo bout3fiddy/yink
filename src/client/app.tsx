@@ -144,11 +144,12 @@ function use_address(role: Role, initial: string | null) {
   const [place, place_set] = useState(() => place_named(window.location.search))
   // Back and Follow may name the same place again. Its open card still owns
   // its first answer. Remember the address even before React renders the turn.
-  const here = useRef(initial ?? place)
+  const here = useRef({ board: initial, place })
   const board_set = useCallback((next: string | null) => {
-    const screen = next ?? place_named(window.location.search)
-    if (screen !== here.current) held_turn(next)
-    here.current = screen
+    const prior = here.current
+    const place = next === null ? place_named(window.location.search) : prior.place
+    if (next !== prior.board || place !== prior.place) held_turn(next)
+    here.current = { board: next, place }
     set(next)
   }, [])
 

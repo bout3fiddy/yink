@@ -172,10 +172,10 @@ export function use_board_store(screen: Role | 'guest', session: string) {
 
       // Only an empty page asks for the drawing in parts: its first connection.
       const first = first_address(address, screen, session)
-      let asked = false
+      let phase: 'first' | 'reconnect' = 'first'
       const plain = new ClientWebSocketAdapter(async () => {
-        const href = asked ? address.href : first.href
-        asked = true
+        const href = phase === 'first' ? first.href : address.href
+        phase = 'reconnect'
         return road_socket(href)
       })
 
