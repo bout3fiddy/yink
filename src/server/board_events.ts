@@ -82,6 +82,7 @@ const event_keys = new Set([
   'request_id',
   'text',
   'guest_name',
+  'approval',
   'page',
   'page_name',
   'include_sketch',
@@ -116,7 +117,16 @@ const terminal = event_state_terminal
 
 // What the board knows when it queues a request: the canvas revision then, and how many
 // shapes the sketch held when the sketch goes with it.
+export function approval_digest(hash: string, edit: unknown): string {
+  assert(typeof hash === 'string', 'the frozen draft has a bundle hash')
+  const decision = JSON.stringify([hash, typeof edit === 'string' ? edit.trim() : null])
+  const digest = createHash('sha256').update(decision).digest('hex')
+  assert(digest.length === 64, 'the decision has a fixed size')
+  return digest
+}
+
 export type EventContext = {
+  approval?: BoardEvent['approval']
   shared?: boolean
   png?: string
   picture?: string
@@ -786,6 +796,23 @@ export class BoardEvents {
     return message
   }
 
+  // A retry can outlive the room and the admitting guest. The bounded
+  // journal is the only authority for an acceptance and its two keys.
+  approval(draft: string, hash: string, edit: unknown) {
+    const event = this.events.find((one) => one.approval?.draft === draft)
+
+    if (!event) return null
+
+    assert(event.guest_name !== undefined, 'only a guest submission needs approval')
+    assert(event.request_id !== undefined, 'accepted drafts have retry keys')
+
+    if (edit !== undefined && typeof edit !== 'string') return 'conflict' as const
+
+    if (event.approval?.digest !== approval_digest(hash, edit)) return 'conflict' as const
+
+    return { event_id: event.id, request_id: event.request_id }
+  }
+
   // The receipt already given for this request, if it was made before. A retry gets the same
   // receipt and never a second request. Words alone are the same words whatever the sketch
   // has become since; a request with the sketch is also the same sketch.
@@ -1189,7 +1216,7 @@ export class BoardEvents {
     let completed = false
 
     try {
-      this.disk.write_atomic(file, encoded)
+      this.disk.write_atomic(file, encoded, next.some((event) => !!event.approval))
       completed = true
     } finally {
 
@@ -1262,6 +1289,7 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
   const event: BoardEvent = {
     ...(request.request_id === undefined ? {} : { request_id: request.request_id }),
     ...(request.text === undefined ? {} : { text: request.text }),
+    ...(context?.approval && { approval: context.approval }),
     ...(request.guest_name === undefined ? {} : { guest_name: request.guest_name }),
     ...(request.page === undefined ? {} : { page: request.page }),
     ...(request.page_name === undefined ? {} : { page_name: request.page_name }),
@@ -1286,6 +1314,11 @@ function event_create({ kind, hash, now_ms, id, request, context, asked }: Creat
       : {}),
     ...(asked && { asked }),
   }
+  if (event.approval) {
+    assert(event.guest_name !== undefined, 'only guest requests carry an approval')
+    assert(event.request_id !== undefined, 'an approval is saved with its retry key')
+  }
+
   assert(event.include_sketch !== false || event.shapes_count === undefined, 'no sketch, no count')
   assert(event.text === request.text, 'the words are kept exactly')
   return event
@@ -1382,6 +1415,9 @@ function events_read(items: unknown, legacy: boolean): BoardEvent[] {
   }
 
   const events = legacy ? items.map((e) => ({ ...e, request_id: legacy_request_id(e) })) : items
+  const drafts = events.flatMap((e) => e.approval ? [e.approval.draft] : [])
+  if (new Set(drafts).size !== drafts.length) throw new StorageError('Duplicate guest approval.')
+
   const ids = events.flatMap((e) => (e.request_id ? [e.request_id] : []))
 
   if (new Set(ids).size !== ids.length) throw new StorageError('Duplicate request in journal.')
@@ -1462,6 +1498,15 @@ function delivery_fits(e: BoardEvent): boolean {
   return Buffer.byteLength(JSON.stringify(meta)) <= request_size_bytes_max
 }
 
+function approval_valid(event: BoardEvent): boolean {
+  const saved = event.approval
+  if (saved === undefined) return true
+  return !!saved && typeof saved === 'object' && Object.keys(saved).length === 2 &&
+    typeof saved.draft === 'string' && /^[a-f0-9-]{36}$/.test(saved.draft) &&
+    typeof saved.digest === 'string' && /^[a-f0-9]{64}$/.test(saved.digest) &&
+    event.guest_name !== undefined && event.request_id !== undefined
+}
+
 function event_valid(value: unknown): value is BoardEvent {
   const e = value as BoardEvent | null
   return (
@@ -1495,6 +1540,7 @@ function event_valid(value: unknown): value is BoardEvent {
       (typeof e.request_id === 'string' && request_id_pattern.test(e.request_id))) &&
     (e.text === undefined ||
       (e.request_id !== undefined && request_text_valid(e.text) && e.text.length > 0)) &&
+    approval_valid(e) &&
     (e.guest_name === undefined || person_name_clean(e.guest_name) === e.guest_name) &&
     (e.include_sketch === undefined ||
       (typeof e.include_sketch === 'boolean' && e.request_id !== undefined)) &&

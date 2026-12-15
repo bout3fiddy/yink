@@ -711,7 +711,7 @@ export class Board {
       readonly request_id: string
       readonly text: string
       readonly guest_name: string
-      readonly bundle_hash: string
+      readonly approval: NonNullable<BoardEvent['approval']>
       readonly shapes: readonly DocumentRecord[]
     },
     shared = false,
@@ -733,6 +733,7 @@ export class Board {
     const context = {
       shared,
       revision_sent: this.native.revision,
+      approval: draft.approval,
       ...(has_shapes && { selected_shapes: [...draft.shapes] }),
     }
     return this.events.queue(

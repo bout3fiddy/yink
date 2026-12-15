@@ -37,7 +37,7 @@ test('full pending queue, refused approval and later review preserve every pendi
   expect(create(100)).toBe('full')
   const first = pending[0]!
   expect(board.draft_decide(first.id, first.bundle_hash, 'accept').ok).toBe(true)
-  board.draft_revert_pending(first.id)
+  // Refusing a prepared draft leaves the original pending place untouched.
   expect(create(101)).toBe('full')
   expect(board.list_drafts().map((d) => d.id)).toEqual(pending.map((d) => d.id))
   expect(board.draft_decide(first.id, first.bundle_hash, 'dismiss').ok).toBe(true)

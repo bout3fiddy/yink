@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
+import { journal_read, journal_save, journal_sqlite } from './approval_journal'
 import { file_blob, wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
@@ -15,7 +16,7 @@ import { video_bytes_max, video_hash_pattern, video_head_bytes } from '../shared
 // large to hold whole: it is written as it arrives, under a name of its own until it is whole.
 export type Disk = {
   read(name: FileName): Uint8Array | null
-  write_atomic(name: FileName, bytes: Uint8Array): void
+  write_atomic(name: FileName, bytes: Uint8Array, approval?: boolean): void
   picture_hashes(): string[]
   picture_read(hash: string): Uint8Array | null
   picture_write(hash: string, bytes: Uint8Array): void
@@ -207,6 +208,9 @@ export function disk_open(directory: string): Disk {
   fs.mkdirSync(directory, { recursive: true })
   assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
 
+  // The host owns the directory exclusively. Read the format on first use
+  // and advance it only after the staging database has replaced the file.
+  let format: 'envelope' | 'sqlite' | undefined
   return {
     ...pictures_open(path.join(directory, pictures_directory)),
     ...videos_open(path.join(directory, videos_directory)),
@@ -224,6 +228,11 @@ export function disk_open(directory: string): Disk {
 
         const limit = file_size_limits[name]!
 
+        if (name === 'events.state' && stat.isFile()) {
+          format ??= journal_sqlite(file) ? 'sqlite' : 'envelope'
+          if (format === 'sqlite') return events_read(file, stat.size)
+        }
+
         if (!stat.isFile() || stat.size > limit) {
           throw new StorageError(`Invalid ${name} file.`)
         }
@@ -240,10 +249,37 @@ export function disk_open(directory: string): Disk {
 
       return new Uint8Array(fs.readFileSync(file))
     },
-    write_atomic(name, bytes) {
+    write_atomic(name, bytes, approval = false) {
       assert(file_names.includes(name), 'file name is known')
+      if (name === 'events.state') {
+        const file = path.join(directory, name)
+        format ??= journal_sqlite(file) ? 'sqlite' : 'envelope'
+        if (format === 'sqlite') return journal_save(file, bytes, false)
+        if (approval) {
+          const staging = file + '.tmp'
+          journal_save(staging, bytes, true)
+          fs.renameSync(staging, file)
+          format = 'sqlite'
+          directory_sync(directory)
+          return
+        }
+      }
       file_replace(directory, name, bytes)
     },
+  }
+}
+
+function events_read(file: string, size: number): Uint8Array {
+  // Two copies while a full set of rows rotates, plus database pages.
+  if (size > 3 * event_journal_bytes_max) throw new StorageError('Invalid events.state file.')
+
+  assert(size > 0, 'a SQLite journal has a header')
+  try {
+    const bytes = journal_read(file, event_journal_bytes_max)
+    assert(bytes.length <= event_journal_bytes_max, 'the logical envelope fits')
+    return bytes
+  } catch (cause) {
+    throw new StorageError('Damaged event journal.', { cause })
   }
 }
 
@@ -515,6 +551,8 @@ export function session_storage(root: string) {
         'devices.registry.tmp',
         ...board_file_names,
         ...board_file_names.map((name) => `${name}.tmp`),
+        'events.state-journal',
+        'events.state.tmp-journal',
       ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
@@ -555,7 +593,8 @@ function board_files_unlink(directory: string): void {
   videos_unlink(path.join(directory, videos_directory))
 
   for (const name of board_file_names) {
-    for (const suffix of ['', '.tmp']) {
+    const extras = name === 'events.state' ? ['-journal', '.tmp-journal'] : []
+    for (const suffix of ['', '.tmp', ...extras]) {
       const file = path.join(directory, name + suffix)
       assert(path.dirname(file) === directory, 'only direct board files are removed')
 
