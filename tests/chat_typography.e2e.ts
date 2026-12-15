@@ -77,9 +77,10 @@ test('answers are set for reading, at every chat width, and stay text', async ({
 
     for (const page of [ipad, stage]) {
       page.on('request', (request) => {
-        if (!request.url().startsWith(origin) && !request.url().startsWith('data:')) {
-          elsewhere.push(request.url())
-        }
+        // A preview blob belongs to its creator. A different host can share
+        // our address prefix. Let the URL parser decide both cases.
+        const url = new URL(request.url())
+        if (url.protocol !== 'data:' && url.origin !== origin) elsewhere.push(url.href)
       })
       page.on('dialog', async (dialog) => {
         dialogs.push(dialog.message())
