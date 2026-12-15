@@ -1,10 +1,12 @@
 // The Workflows tab, on Home (every board's) and on a project's page (its boards'), behind the
 // flag `workflows`: a line for each workflow, with its board and where it stands, when it runs
-// (by hand, or on its schedule too), its two weeks in bars, how many runs this week, Play (or
-// Stop while a run is open), and its sheet opened from the line. On a phone and an iPad held
-// upright, a line says the same over two or three lines. See formal/Workflows.md.
+// (by hand, or on its schedule too), its two weeks in bars, Play (or Stop while a run is open),
+// and its sheet opened from all the rest of the line. On a phone and an iPad held upright, a
+// line says the same over two or three lines, this week's runs on the board's line. A tap on
+// the page outside an open sheet puts it away, unless its chat holds words typed there. See
+// formal/Workflows.md.
 
-import { useState } from 'react'
+import { useRef, useState, type MouseEvent, type MutableRefObject } from 'react'
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { Run, Workflow, WorkflowState } from '../shared/workflows'
 import type { FeaturesNow } from '../shared/features'
@@ -12,7 +14,7 @@ import type { TodoItem } from '../shared/todos'
 import { Button } from './button'
 import { TodoTabs, use_todo_page, type TodoPageState } from './todo_view'
 import { StopButton } from './chat_work'
-import { icon_offline, icon_play, icon_row_opens } from './icons'
+import { icon_offline, icon_play } from './icons'
 import { ask_side_query } from './ask_sheet'
 import { use_media } from './use_media'
 import {
@@ -41,19 +43,39 @@ export type WorkflowPage = {
   readonly selected: Workflow | null
   readonly open: (id: string) => void
   readonly close: () => void
+
+  // Whether the sheet's chat holds words the person typed, as its chat says while it is open.
+  readonly typed: MutableRefObject<() => boolean>
+
+  // A tap on the page outside the sheet: it goes, unless that would lose typed words.
+  readonly away: (event: MouseEvent) => void
 }
+
+// What a tap lands on that does a thing of its own: a line, Play, a tab, a field.
+const pressable =
+  'button, a, input, textarea, select, label, [role="button"], [contenteditable], .workflows__row'
 
 // The workflows of a page and the one open on its sheet. Read only while the flag is on.
 export function use_workflow_page(enabled: boolean): WorkflowPage {
   const snapshot = use_workflows(enabled)
   const [id, id_set] = useState<string | null>(null)
+  const typed = useRef(() => false)
   const found = snapshot.state?.workflows.find((one) => one.id === id) ?? null
+  const away = (event: MouseEvent) => {
+    if (id === null || !(event.target instanceof Element)) return
+
+    if (event.target.closest(pressable) !== null || typed.current()) return
+
+    id_set(null)
+  }
   return {
     enabled,
     snapshot,
     selected: enabled ? found : null,
     open: id_set,
     close: () => id_set(null),
+    typed,
+    away,
   }
 }
 
@@ -160,9 +182,6 @@ function Heads() {
       <span className="workflows__col workflows__col-bars" aria-hidden="true">
         Two weeks
       </span>
-      <span className="workflows__col workflows__col-week" aria-hidden="true">
-        This week
-      </span>
       <span className="workflows__col-end" aria-hidden="true" />
     </div>
   )
@@ -178,9 +197,10 @@ type RowProps = {
   onOpen: () => void
 }
 
-// One workflow: the line opens its sheet, and Play or Stop stands beside it. When it runs has a
-// column where Home is wide; narrower, it goes on the board's line, or under it where the line
-// says how the workflow stands.
+// One workflow: the whole line opens its sheet, its rounded corners too, and Play or Stop stands
+// over its end. When it
+// runs has a column where Home is wide; narrower, it goes on the board's line, or under it where
+// the line says how the workflow stands, and this week's runs go on the board's line too.
 function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen }: RowProps) {
   const runs = runs_of(state, workflow.id)
   const stands = standing(runs, now_ms)
@@ -194,6 +214,7 @@ function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen
       className="workflows__row"
       data-selected={selected || undefined}
       data-stand={stand_shown !== null || undefined}
+      onClick={(event) => event.target === event.currentTarget && onOpen()}
     >
       <Button
         kind="row"
@@ -208,20 +229,14 @@ function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen
             {project === null && <span className="workflows__board">{board}</span>}
             {stand_shown !== null && <StandWords stands={stands} />}
             {stand_shown === null && <span className="workflows__when-inline">{when}</span>}
+            {week > 0 && <span className="workflows__week">{runs_said(week)} this week</span>}
           </span>
         </span>
         <span className="workflows__when">{when}</span>
         <RunBars bars={two_weeks(runs, now_ms)} />
-        <span className="workflows__week">
-          {week > 0 && runs_said(week)}
-          {week > 0 && <span className="workflows__week-tail"> this week</span>}
-        </span>
         <span className="workflows__count">{count}</span>
       </Button>
       <PlayOrStop workflow={workflow} open={run_open(runs)} />
-      <span className="workflows__chevron" aria-hidden="true">
-        {icon_row_opens}
-      </span>
     </li>
   )
 }

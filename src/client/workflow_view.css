@@ -1,10 +1,11 @@
 /* Workflows on Home and a project's page (workflow_view.tsx): lines on vellum, no boxes. Where
-   Home is wide, a line is columns under quiet heads: the workflow, when, two weeks of runs, this
-   week's count, Play, the chevron. Narrower, as on an iPad held upright, when goes on the
-   board's line (under it where the line says how the workflow stands), the count under them,
-   and the bars stand beside; on a phone the bars and the count take a line of their own with
-   Play. Beside a workflow's sheet a line is one line: the name over its board or how it stands,
-   the count and Play. Home is the container (home_work.css). */
+   Home is wide, a line is columns under quiet heads: the workflow, when, two weeks of runs, and
+   Play. Narrower, as on an iPad held upright, when and this week's runs go on the board's line
+   (when under it where the line says how the workflow stands), and the bars stand beside; on a
+   phone the bars take a line of their own with Play. Beside a workflow's sheet a line is one
+   line: the name over its board or how it stands, the count and Play. The open button is the
+   whole line, Play laid over its end, so every part of it but Play opens the workflow. Home is
+   the container (home_work.css). */
 
 .workflows {
   padding-top: 4px;
@@ -19,20 +20,26 @@
   list-style: none;
 }
 
-/* The heads and a line share their columns. */
-.workflows__heads,
+/* The line's open button fills it; Play stands in its last column, over the button. Lines
+   meet, with no gap between them that opens nothing. */
 .workflows__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--control) 24px;
+  grid-template-columns: minmax(0, 1fr) var(--control);
   align-items: center;
-  column-gap: 8px;
+}
+
+/* The heads stand over the button's columns, its words' edge their edge. The last column keeps
+   Play's room. */
+.workflows__heads,
+.workflows__open {
+  grid-template-columns: minmax(0, 1fr) 116px 164px calc(var(--control) - 12px);
+  column-gap: 16px;
 }
 
 .workflows__heads {
-  grid-template-columns: minmax(0, 1fr) 116px 164px 96px 80px;
+  display: grid;
   align-items: end;
-  column-gap: 16px;
-  padding: 0 0 10px 12px;
+  padding: 0 12px 10px;
 }
 
 .workflows__col {
@@ -40,25 +47,21 @@
   font: var(--text-small);
 }
 
-.workflows__col-week {
-  text-align: right;
-}
-
-.workflows__row {
-  padding-block: 2px;
-}
-
-/* The line is pressed whole: its open button holds the words and the bars. */
 .workflows__open {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 116px 164px 96px;
-  grid-template-areas: 'body when bars week';
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  grid-template-areas: 'body when bars .';
   align-items: center;
-  gap: 2px 16px;
+  align-self: stretch;
+  row-gap: 2px;
   min-width: 0;
 }
 
-.workflows__open[data-selected='true'] {
+/* The line chosen is pale moss whole, under Play too. */
+.workflows__row[data-selected] {
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner);
   background-color: var(--moss);
 }
 
@@ -68,7 +71,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding-block: 6px;
+  padding-block: 8px;
 }
 
 /* A long name wraps to a second line, then is cut short. */
@@ -122,10 +125,16 @@
   font: var(--text-small);
 }
 
-/* When on the board's line is for narrower lines; a wide one has its column. */
+/* When and this week's runs on the board's line are for narrower lines: a wide one has the
+   column and the bars. */
 .workflows__when-inline,
+.workflows__week,
 .workflows__count {
   display: none;
+}
+
+.workflows__week {
+  white-space: nowrap;
 }
 
 .workflows__bars {
@@ -140,31 +149,21 @@
   background: var(--rose);
 }
 
-.workflows__week {
-  grid-area: week;
-  color: var(--ink);
-  font: var(--text-body);
-  font-weight: 600;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Where the count has its column, its head says it is this week's. */
-.workflows__week-tail {
-  display: none;
-}
-
+/* Play over the button's end: only Play itself takes a press, its gaps fall to the line. */
 .workflows__play {
+  position: relative;
+  z-index: 1;
   display: grid;
+  grid-column: 2;
+  grid-row: 1 / -1;
   place-items: center;
   width: var(--control);
   height: var(--control);
+  pointer-events: none;
 }
 
-.workflows__chevron {
-  display: grid;
-  place-items: center;
-  color: var(--lead);
+.workflows__play > * {
+  pointer-events: auto;
 }
 
 /* Empty: the hint takes the lane's width, one line on an iPad, and wraps only where it must. */
@@ -176,28 +175,27 @@
   text-wrap: pretty;
 }
 
-/* An iPad held upright: when on the board's line, or under it, the count under them, and the
-   bars beside, 4 wide in 96. */
+/* An iPad held upright: when and this week's runs on the board's line, when under it where the
+   line says how the workflow stands, and the bars beside, 4 wide in 96. */
 @container home (max-width: 719px) {
-  .workflows__heads {
-    grid-template-columns: minmax(0, 1fr) 96px 80px;
+  .workflows__heads,
+  .workflows__open {
+    grid-template-columns: minmax(0, 1fr) 96px calc(var(--control) - 12px);
   }
 
-  .workflows__col-when,
-  .workflows__col-week {
+  .workflows__col-when {
     display: none;
   }
 
   .workflows__open {
-    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'body bars'
-      'when bars'
-      'week bars';
+      'body bars .'
+      'when bars .';
     row-gap: 0;
   }
 
-  .workflows__when-inline {
+  .workflows__when-inline,
+  .workflows__week {
     display: inline;
   }
 
@@ -205,23 +203,12 @@
     display: none;
   }
 
-  .workflows__body {
+  .workflows__row[data-stand] .workflows__body {
     padding-bottom: 0;
   }
 
-  .workflows__week {
-    padding-bottom: 6px;
-    color: var(--lead);
-    font: var(--text-small);
-    text-align: left;
-  }
-
-  .workflows__week:empty {
-    padding-bottom: 0;
-  }
-
-  .workflows__week-tail {
-    display: inline;
+  .workflows__row[data-stand] .workflows__when {
+    padding-bottom: 8px;
   }
 
   .workflows__bars.work__bars {
@@ -240,51 +227,37 @@
   }
 }
 
-/* A phone: the bars and the count on a line of their own, with Play; the chevron beside the
-   name and the board's line. */
+/* A phone: the bars on a line of their own, with Play at its end. */
 @container home (max-width: 439px) {
   .workflows__heads {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .workflows__col-bars,
-  .workflows__col-end {
     display: none;
   }
 
-  /* The line's rows are the open button's, so the chevron stands level with the name and the
-     board's line, and Play with the bars. */
   .workflows__row {
-    grid-template-columns: minmax(0, 1fr) var(--control);
     grid-template-rows: auto auto auto;
-    align-items: start;
-    padding-block: 6px;
   }
 
+  .workflows__body {
+    padding-top: 12px;
+  }
+
+  /* The line's rows are the open button's, so Play stands level with the bars. */
   .workflows__open {
-    grid-column: 1;
     grid-row: 1 / span 3;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) calc(var(--control) - 12px);
     grid-template-rows: subgrid;
     grid-template-areas:
       'body body'
       'when when'
-      'bars week';
-    align-self: stretch;
-    column-gap: 10px;
+      'bars .';
   }
 
   .workflows__board {
     font-weight: 600;
   }
 
-  .workflows__week {
-    align-self: center;
-    padding-bottom: 0;
-  }
-
   .workflows__bars {
-    padding-block: 8px;
+    padding-block: 8px 14px;
   }
 
   .workflows__bars.work__bars {
@@ -297,26 +270,17 @@
     width: 6px;
   }
 
-  .workflows__chevron {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
-  }
-
   .workflows__play {
-    grid-column: 2;
     grid-row: 3;
-    align-self: center;
   }
 }
 
 /* Beside a workflow's sheet: one line each, the name over its board or how it stands, the
-   count and Play. No heads, when, bars or chevron. */
+   count and Play. No heads, when, bars or this week's runs on the board's line. */
 .workflows[data-sheet] .workflows__heads,
 .workflows[data-sheet] .workflows__when,
 .workflows[data-sheet] .workflows__bars,
-.workflows[data-sheet] .workflows__week,
-.workflows[data-sheet] .workflows__chevron {
+.workflows[data-sheet] .workflows__week {
   display: none;
 }
 
@@ -325,24 +289,19 @@
 }
 
 .workflows[data-sheet] .workflows__row {
-  grid-template-columns: minmax(0, 1fr) var(--control);
-  grid-template-areas: 'open play';
   grid-template-rows: auto;
-  align-items: center;
-  padding-block: 2px;
 }
 
 .workflows[data-sheet] .workflows__open {
-  grid-area: open;
+  grid-row: 1;
   grid-template-rows: auto;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'body count';
-  align-self: auto;
+  grid-template-columns: minmax(0, 1fr) auto calc(var(--control) - 12px);
+  grid-template-areas: 'body count .';
   column-gap: 12px;
 }
 
 .workflows[data-sheet] .workflows__body {
-  padding-block: 6px;
+  padding-block: 8px;
 }
 
 .workflows[data-sheet] .workflows__board {
@@ -358,8 +317,20 @@
 }
 
 .workflows[data-sheet] .workflows__play {
-  grid-area: play;
-  align-self: center;
+  grid-row: 1;
+}
+
+/* What dims the page beside a workflow's sheet takes no press: a row under it opens, Play
+   plays, and a tap on the page elsewhere puts the sheet away (workflow_view.tsx). On a phone
+   the page above the sheet is dimmed too. */
+.workflow-sheet .bottom-sheet__tint {
+  pointer-events: none;
+}
+
+@media (max-width: 759px) {
+  .ask-sheet.workflow-sheet .bottom-sheet__tint {
+    display: block;
+  }
 }
 
 /* A workflow's sheet (workflow_sheet.tsx), on the panel an ask opens on: its name in a

@@ -2,8 +2,10 @@
 // says how one comes; with workflows, a line each with Play, a long name kept within its line,
 // a run that failed opening to its agent's steps, the When sheet with its three choices, Edit
 // opening a new conversation with one line for the agent, the run on Home named by its
-// workflow, at an iPad's sizes and a phone's. Switched off on the computer, its route is not
-// there and the page shows nothing of it, its runs among the asks neither.
+// workflow, at an iPad's sizes and a phone's. Every part of a line but Play opens it, and a tap
+// outside an open sheet puts it away, unless its chat holds typed words. Switched off on the
+// computer, its route is not there and the page shows nothing of it, its runs among the asks
+// neither.
 //
 // Run: bun run build && bunx playwright test tests/workflows.e2e.ts
 
@@ -136,7 +138,13 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await expect(ended_row).toContainText('Ended')
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
+    // No week column, nor chevron: the bars say the week, and the count is in the line's name.
+    await expect(list.locator('.workflows__heads')).not.toContainText(/this week/i)
+    await expect(list.getByText(/this week/i).filter({ visible: true })).toHaveCount(0)
+    await expect(list.locator('.workflows__chevron')).toHaveCount(0)
+    await expect(row.getByRole('button', { name: /, 1 run this week$/ })).toBeVisible()
     await shot(ipad, '1-list-ipad-wide')
+    await row_opens_whole(ipad, list, 'Log workout')
 
     // The failed workflow's sheet: the failure, Investigate, and its run opening to its steps.
     await row.getByRole('button', { name: new RegExp(`^${long_name}`) }).click()
@@ -175,8 +183,7 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     }
     await shot(ipad, '3-when-ipad-wide')
     const schedule = async () =>
-      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === links)
-        ?.schedule
+      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === links)?.schedule
     const friday = { days: [5], minute: 18 * 60 }
 
     // Switched off, it keeps its days and time; switched on again, they come back.
@@ -234,12 +241,14 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await expect(row).toBeVisible()
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
+    await expect(row.getByText('1 run this week')).toBeVisible()
     await shot(ipad, '5-list-ipad-upright')
     await when_seen(ipad, row, '5b-when-ipad-upright')
     await ipad.setViewportSize(phone)
     await expect(row).toBeVisible()
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
+    await row_opens_whole(ipad, list, 'Log workout')
     await shot(ipad, '6-list-phone')
     await when_seen(ipad, row, '6b-when-phone')
     // The run the agent started says so, by the agent's name.
@@ -275,13 +284,28 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await shot(ipad, '7b-ask-phone')
     await asked_sheet.getByRole('button', { name: 'Close' }).click()
 
-    // Play still runs the workflow whose schedule has ended.
+    // A tap outside a sheet, at each size. Play there still runs the workflow whose schedule
+    // has ended, and leaves the sheet as it was.
     await home.getByRole('tab', { name: /^Workflows/ }).click()
-    await ended_row.getByRole('button', { name: 'Run Old digest' }).click()
     const old_run = async () =>
-      (await asked('GET')).body.runs.find((run: { workflow: string }) => run.workflow === old)
-    await expect.poll(async () => (await old_run())?.phase).not.toBeUndefined()
-    expect((await asked('POST', { action: 'stop', run: (await old_run()).id })).status).toBe(200)
+      (await asked('GET')).body.runs.find(
+        (run: { workflow: string; outcome: unknown }) =>
+          run.workflow === old && run.outcome === null,
+      )
+    const played_old = async () => {
+      await ended_row.getByRole('button', { name: 'Run Old digest' }).click()
+      await expect.poll(async () => (await old_run())?.phase).not.toBeUndefined()
+      expect((await asked('POST', { action: 'stop', run: (await old_run()).id })).status).toBe(200)
+      await expect(ended_row.getByRole('button', { name: 'Run Old digest' })).toBeVisible({
+        timeout: navigation_ms,
+      })
+    }
+    await ipad.setViewportSize(ipad_landscape)
+    await outside_tapped(ipad, list, { rows: true, played: played_old })
+    await ipad.setViewportSize(ipad_portrait)
+    await outside_tapped(ipad, list, { rows: true, played: null })
+    await ipad.setViewportSize(phone)
+    await outside_tapped(ipad, list, { rows: false, played: null })
 
     // Off: at the next look the tab is gone, and the route with it, and the run is not on Home.
     expect(cli('feature-off', '--name', 'workflows')).toMatchObject({ code: 'feature_off' })
@@ -313,6 +337,84 @@ async function name_within(page: Page, row: ReturnType<Page['locator']>) {
       )
     })
   await expect.poll(fits).toBe(true)
+}
+
+// Every part of a line but Play opens its sheet: its far left, just beside Play's target, and
+// its right edge over Play, where a chevron once stood and opened nothing. Each time, the sheet
+// is put away again.
+async function row_opens_whole(page: Page, list: ReturnType<Page['locator']>, name: string) {
+  const row = list.getByRole('listitem').filter({ hasText: name })
+  const sheet = page.getByRole('group', { name })
+  const line = (await row.boundingBox())!
+  const play = (await row.locator('.workflows__play').boundingBox())!
+  const points = [
+    { x: line.x + 2, y: line.y + line.height / 2 },
+    { x: play.x - 4, y: play.y + play.height / 2 },
+    { x: line.x + line.width - 2, y: line.y + 3 },
+  ]
+  for (const at of points) {
+    await page.mouse.click(at.x, at.y)
+    await expect(sheet, `a tap at ${at.x}, ${at.y} opens ${name}`).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
+  }
+}
+
+// With a workflow's sheet open: a tap on another line opens that one, Play on a line plays and
+// leaves the sheet, words typed in its chat keep it open through a tap outside, and with the chat
+// empty a tap outside puts it away. On an iPad held upright the sheet lies over the lines' ends,
+// Play among them, and on a phone over all of them: there only what shows is tapped.
+async function outside_tapped(
+  page: Page,
+  list: ReturnType<Page['locator']>,
+  reach: { rows: boolean; played: (() => Promise<void>) | null },
+) {
+  const sheet = page.getByRole('group', { name: long_name })
+  const release = page.getByRole('group', { name: 'Release check' })
+  // Pressed near its start, which the sheet leaves in view where it lies over the page.
+  const opened = (name: RegExp) =>
+    list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
+  await opened(/^Check broken links/)
+  await expect(sheet).toBeVisible()
+
+  if (reach.rows) {
+    await opened(/^Release check/)
+    await expect(release).toBeVisible()
+    await expect(sheet).toHaveCount(0)
+
+    if (reach.played !== null) await reach.played()
+
+    await expect(release).toBeVisible()
+    await tap_outside(page, list)
+    await expect(release).toHaveCount(0)
+    await opened(/^Check broken links/)
+  }
+
+  await sheet.getByRole('button', { name: 'Edit' }).click()
+  await expect(field(page)).toContainText('Change the workflow', { timeout: navigation_ms })
+  await field(page).fill('Run it on Mondays too')
+  await tap_outside(page, list)
+  await expect(sheet).toBeVisible()
+  await expect(field(page)).toContainText('Run it on Mondays too')
+  await field(page).fill('')
+  await tap_outside(page, list)
+  await expect(sheet).toHaveCount(0)
+  await opened(/^Check broken links/)
+  await tap_outside(page, list)
+  await expect(sheet).toHaveCount(0)
+}
+
+// A tap on the page where nothing is: under the lines where they leave room, else above the
+// sheet, in the shade a phone's sheet leaves.
+async function tap_outside(page: Page, list: ReturnType<Page['locator']>) {
+  const lines = (await list.boundingBox())!
+  const size = page.viewportSize()!
+  const below = lines.y + lines.height + 24
+  const covered = await page
+    .locator('.workflow-sheet .bottom-sheet')
+    .evaluate((sheet, x) => sheet.getBoundingClientRect().left <= x, lines.x + 40)
+  const at = covered ? { x: size.width / 2, y: 6 } : { x: lines.x + 40, y: below }
+  await page.mouse.click(at.x, at.y)
 }
 
 // A workflow command as a bound agent gives it, through its binding.

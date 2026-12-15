@@ -136,7 +136,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   )
   return (
     <>
-      <main className="home" aria-label={project?.name ?? 'Project'}>
+      <main className="home" aria-label={project?.name ?? 'Project'} onClick={flow.away}>
         <header className="home__top">
           <Button
             kind="disc"
@@ -178,6 +178,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           state={flow.snapshot.state}
           boards={list}
           onClose={flow.close}
+          typed={flow.typed}
           onChooseBoard={onChoose}
         />
       )}

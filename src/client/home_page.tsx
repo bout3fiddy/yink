@@ -119,7 +119,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const overview = { latest, list, boards, agents, asks, rows, touched, working: sessions.working }
   return (
     <>
-      <main className="home" aria-label="Home">
+      <main className="home" aria-label="Home" onClick={flow.away}>
         <HomeTop onGo={onGo} />
         <PageTabs todo={todo} flow={flow} workflows={workflows} />
         {todo.tab === 'workflows' ? (
@@ -165,6 +165,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
           state={flow.snapshot.state}
           boards={list}
           onClose={flow.close}
+          typed={flow.typed}
           onChooseBoard={onChoose}
         />
       )}

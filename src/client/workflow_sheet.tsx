@@ -5,7 +5,7 @@
 // When opens the When sheet on the same panel; Edit and Investigate open the board's own chat
 // there, with a fresh agent (workflow_chat.tsx).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { assert } from '../shared/assert'
 import type { BoardSession } from '../shared/board_session'
 import { board_label } from '../shared/board_session'
@@ -43,6 +43,9 @@ type Props = {
   boards: readonly BoardSession[]
   onClose: () => void
   onChooseBoard: (board: string) => void
+
+  // Told by the chat whether it holds words the person typed, so a tap outside keeps them.
+  typed: MutableRefObject<() => boolean>
 }
 
 type Mode = { kind: 'detail' } | { kind: 'when' } | { kind: 'chat'; why: ChatWhy }
@@ -70,7 +73,12 @@ export function WorkflowSheet(props: Props) {
     return (
       <div className="ask-sheet workflow-sheet" data-mode="chat" data-place="workflow-chat">
         <BottomSheet {...sheet} title={one.name}>
-          <WorkflowChat workflow={one} why={mode.why} onBoard={props.onChooseBoard} />
+          <WorkflowChat
+            workflow={one}
+            why={mode.why}
+            typed={props.typed}
+            onBoard={props.onChooseBoard}
+          />
         </BottomSheet>
       </div>
     )

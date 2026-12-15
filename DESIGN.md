@@ -343,7 +343,9 @@ one `--ink-quiet` line, a `--rule` between rows, the first column strong, the ag
 
 - **A list**: a column of rows, 48 tall or more, no boxes, no dividers between rows. A row is an
   optional icon in lead, a name in ink, an optional value in lead at the right, and a chevron
-  where it opens something or a green tick where it is chosen. Under the pointer, a wash.
+  where it opens something or a green tick where it is chosen. A row whose trailing control is
+  an action, as Play, opens with no chevron: all of it but the action opens, its edges too.
+  Under the pointer, a wash.
 - **Boards and projects**: what a project holds stands one step in from the project's name, a
   board as much as a project inside it. A new board or project is named in a field where it will
   stand, before it is made; a board left unnamed is a Scratch pad.

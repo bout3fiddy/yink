@@ -5,7 +5,7 @@
 // one plain line naming the workflow, for the person to finish or send. Where no agent can be
 // started here, the line waits in the composer as it is.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import type { Run, Workflow } from '../shared/workflows'
 import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
@@ -18,6 +18,7 @@ export type ChatWhy =
 type Props = {
   workflow: Workflow
   why: ChatWhy
+  typed: MutableRefObject<() => boolean>
   onBoard: (board: string) => void
 }
 
@@ -28,13 +29,14 @@ export function chat_words(workflow: Workflow, why: ChatWhy): string {
     : `Why did ${workflow.name} fail?`
 }
 
-export function WorkflowChat({ workflow, why, onBoard }: Props) {
+export function WorkflowChat({ workflow, why, typed, onBoard }: Props) {
   const board = workflow.board
   const linked = use_linked(board)
   const chat = { session: board, linked, online: true, editor: null, viewing: true }
   const talk = use_board_chat(chat)
   const [words] = useState(() => chat_words(workflow, why))
   use_fresh_agent(talk, words)
+  use_typed(typed, talk, words)
   const seen = use_seen(talk)
   return (
     <div className="workflow-sheet__chat">
@@ -61,6 +63,19 @@ function from_words(run: Run): string {
 }
 
 type Talk = ReturnType<typeof use_board_chat>
+
+// Tells the page whether the composer holds words the person typed: not empty, and not the
+// first words left as they were put there. Gone, the chat holds none.
+function use_typed(typed: MutableRefObject<() => boolean>, talk: Talk, words: string) {
+  const text = talk.composer.text.trim()
+  typed.current = () => text !== '' && text !== words.trim()
+  useEffect(
+    () => () => {
+      typed.current = () => false
+    },
+    [],
+  )
+}
 
 // What the board's chat held when the sheet first read it, kept to leave out.
 function use_seen(talk: Talk): ChatSeen | null {
