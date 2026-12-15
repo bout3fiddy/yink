@@ -36,10 +36,8 @@ function observe(page: Page, report: Report) {
       for (const socket of sockets) socket.close(now)
       sockets.clear()
       document = ''
+      meter.visit(new URL(frame.url()), now)
     }
-    // The runner counts socket questions and HTTP together for peak concurrency.
-    // Time socket cancellations in the page, before Playwright queues frames for delivery.
-    meter.visit(new URL(frame.url()), now)
   })
   page.on('request', (request) => {
     meter.start(request, new URL(request.url()), request.method(), time())
@@ -60,6 +58,10 @@ function observe(page: Page, report: Report) {
   page.on('console', (message) => {
     if (message.type() !== 'debug' || !message.text().startsWith(prefix)) return
     const [check, ...words] = message.text().slice(prefix.length).split(' ')
+    if (check === 'turn') {
+      meter.visit(new URL(words[1]!, 'http://localhost'), Number(words[0]))
+      return
+    }
     report(check as Check, words.join(' '))
   })
   const sample = () => meter.sample(time())

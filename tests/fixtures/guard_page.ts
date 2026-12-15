@@ -40,8 +40,15 @@ export function guard_page(
       page = ''
       begin()
     }
-    if (old.pathname !== location.pathname ||
-      old.searchParams.get('at') !== new URL(href).searchParams.get('at')) arm()
+    const at = new URL(href).searchParams.get('at')
+    if (old.pathname !== location.pathname || old.searchParams.get('at') !== at) {
+      // Playwright may be busy running a CLI command when the board turns.
+      // Timestamp this alongside the browser's HTTP events. Never log the
+      // full address, which can carry a pairing code.
+      const path = location.pathname + '?at=' + encodeURIComponent(at ?? '')
+      console.debug(prefix + 'turn ' + (performance.timeOrigin + now()) + ' ' + path)
+      arm()
+    }
   }
   function begin() {
     total = 0

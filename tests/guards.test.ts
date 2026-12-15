@@ -30,6 +30,22 @@ test('a busy runner cannot fabricate a stall or hide three genuinely concurrent 
   }
 })
 
+test('late navigation delivery charges the departing board and spares the arriving one', () => {
+  for (const leak of [true, false]) {
+    const faults = new Set<Check>()
+    const screen = network_events(limits, (check) => faults.add(check))
+    screen.visit(url('/s/default/draw'), 1)
+    if (leak) screen.start(1, url('/api/status?session=default'), 'GET', 5)
+    screen.start(2, url('/api/status?session=next'), 'GET', 600)
+    screen.finish(2, 601, { startTime: 110, responseEnd: 310 })
+    if (leak) screen.finish(1, 602, { startTime: 5, responseEnd: 415 })
+    // The runner got this after both ends. The page changed boards at 100.
+    screen.visit(url('/s/next/draw'), 100)
+    screen.sample(603)
+    expect([...faults]).toEqual(leak ? ['lifetime'] : [])
+  }
+})
+
 test('a route held before dispatch counts once and cannot finish after its own callback', () => {
   for (const late of [false, true]) {
     const faults = new Set<Check>()

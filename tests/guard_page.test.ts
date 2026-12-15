@@ -12,6 +12,7 @@ function document_open() {
   let ready = false
   let scheduled: (() => void)[] = []
   const faults: string[] = []
+  const turns: string[] = []
   const inputs = new Map<string, (event: object) => void>()
   const entries = new Map<string, (list: object) => void>()
   const location = new URL('https://localhost/s/default/draw')
@@ -48,8 +49,11 @@ function document_open() {
       addEventListener() {},
       querySelector: (selector: string) => selector === '.tl-canvas' || (ready && selector.includes('Pen')),
     },
-    performance: { now: () => now },
-    console: { debug: (line: string) => faults.push(line.split(' ')[0]!) },
+    performance: { timeOrigin: 1000, now: () => now },
+    console: { debug(line: string) {
+      if (line.startsWith('turn ')) turns.push(line)
+      else faults.push(line.split(' ')[0]!)
+    } },
     addEventListener: (name: string, fn: (event: object) => void) => inputs.set(name, fn),
     requestAnimationFrame: (fn: () => void) => scheduled.push(fn),
     PerformanceObserver: class {
@@ -62,12 +66,16 @@ function document_open() {
   runInNewContext(`(${guard_page})(${config.join(',')})`, context)
   return {
     socket: () => new window.WebSocket('ws://localhost/api/held'),
-    faults, peer: new Peer(), storage: new Storage() as unknown as globalThis.Storage,
+    faults, turns, peer: new Peer(), storage: new Storage() as unknown as globalThis.Storage,
     input: (type: string, timeStamp?: number) =>
       inputs.get(type)!(Object.assign(new PointerEvent(type), { timeStamp })),
     ready: () => { ready = true },
     tell: (type: string, entry: object) => entries.get(type)!({ getEntries: () => [entry] }),
-    visit: () => { location.pathname = '/draw'; context.history.pushState() },
+    visit: (search = '') => {
+      location.pathname = '/draw'
+      location.search = search
+      context.history.pushState()
+    },
     step(ms: number) {
       now += ms
       const callbacks = scheduled
@@ -77,6 +85,16 @@ function document_open() {
     },
   }
 }
+
+test('only screen changes emit their browser time and never the device code', () => {
+  const page = document_open()
+  page.step(100)
+  page.visit('?device=secret')
+  page.visit('?device=other')
+  page.step(10)
+  page.visit('?at=settings&device=secret')
+  expect(page.turns).toEqual(['turn 1100 /draw?at=', 'turn 1110 /draw?at=settings'])
+})
 
 test('count paired chunks through an early tap, end at real input and start again on page turn', () => {
   const page = document_open()
