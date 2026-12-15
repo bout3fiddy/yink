@@ -6,19 +6,21 @@ const results_max = 12
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 
 const side = document.querySelector('.side')
-const drawer = (open) => {
+const drawer = (phase) => {
+  const open = phase === 'open'
   document.body.classList.toggle('drawn', open)
   document.querySelector('.menu').setAttribute('aria-expanded', String(open))
 }
 
+const close_drawer = () => drawer('closed')
 document.querySelector('.menu').addEventListener('click', () => {
-  drawer(!document.body.classList.contains('drawn'))
+  drawer(document.body.classList.contains('drawn') ? 'closed' : 'open')
 })
-document.querySelector('.scrim').addEventListener('click', () => drawer(false))
+document.querySelector('.scrim').addEventListener('click', close_drawer)
 side.addEventListener('click', (event) => {
-  if (event.target.closest('a')) drawer(false)
+  if (event.target.closest('a')) close_drawer()
 })
-matchMedia('(min-width: 1000px)').addEventListener('change', () => drawer(false))
+matchMedia('(min-width: 1000px)').addEventListener('change', close_drawer)
 document.querySelector('.tabs a[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 
 // The list keeps its place from page to page of a section, as one list would (frame.ts reads it).
@@ -26,15 +28,23 @@ addEventListener('pagehide', () => {
   sessionStorage.setItem('docs-side', JSON.stringify({ tab: side.dataset.tab, top: side.scrollTop }))
 })
 
+const copies = new WeakMap()
+
 async function copy(button) {
+  const copying = { phase: 'copying' }
+  copies.set(button, copying)
   const pre = button.closest('.code__well').querySelector('pre')
   try {
     await navigator.clipboard.writeText(pre.innerText.trimEnd())
   } catch {
     // Without https there is no clipboard to write: the words are selected to be copied.
+    if (copies.get(button) !== copying) return
+    copies.delete(button)
     getSelection().selectAllChildren(pre)
     return
   }
+  if (copies.get(button) !== copying) return
+  copies.delete(button)
   button.dataset.copied = ''
   button.setAttribute('aria-label', 'Copied')
   clearTimeout(button.timer)
@@ -56,17 +66,19 @@ const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     const film = entry.target
     if (!entry.isIntersecting) film.pause()
-    else if (!still.matches && !film.dataset.stopped) void film.play().catch(() => {})
+    else if (!still.matches && film.dataset.playback !== 'manual') {
+      void film.play().catch(() => {})
+    }
   }
 }, { threshold: 0.5 })
 for (const film of films) {
   playing.observe(film)
   film.addEventListener('click', () => {
     if (film.paused) {
-      delete film.dataset.stopped
+      delete film.dataset.playback
       void film.play().catch(() => {})
     } else {
-      film.dataset.stopped = ''
+      film.dataset.playback = 'manual'
       film.pause()
     }
   })
@@ -90,26 +102,28 @@ const search = document.querySelector('.search')
 const input = search.querySelector('input')
 const list = search.querySelector('ul')
 const none = search.querySelector('p')
-let index = null
-let reading = null
+let index = { phase: 'cold' }
 
-// Read the index once when someone reaches for search. An idle fetch on
-// every page could start while WebKit was already leaving for the next one.
+// One outstanding read for preloading, opening and all keystrokes while
+// waiting. Closing the dialog leaves the cache alive, with no pending paint.
 function index_read() {
-  reading ??= fetch('search.json')
+  if (index.phase !== 'cold') return
+  index = { phase: 'reading' }
+  void fetch('search.json')
     .then((answer) => (answer.ok ? answer.json() : []))
+    .then((entries) => entries.map((entry) => ({
+      ...entry,
+      low_title: entry.title.toLowerCase(),
+      low_page: (entry.page ?? '').toLowerCase(),
+      low_text: entry.text.toLowerCase(),
+    })))
     .catch(() => [])
     .then((entries) => {
-      index = entries.map((entry) => ({
-        ...entry,
-        low_title: entry.title.toLowerCase(),
-        low_page: (entry.page ?? '').toLowerCase(),
-        low_text: entry.text.toLowerCase(),
-      }))
-      return index
+      index = { phase: 'cached', entries }
+      if (search.open) show()
     })
-  return reading
 }
+
 const find = document.querySelector('.find')
 find.addEventListener('pointerenter', index_read)
 find.addEventListener('focus', index_read)
@@ -123,7 +137,7 @@ const whole_word = (title, word) => new RegExp(`(^|[^a-z0-9])${word.replace(/[.*
 function hits(words) {
   const scored = []
   const asked = words.join(' ')
-  for (const entry of index ?? []) {
+  for (const entry of index.entries) {
     const all = `${entry.low_title} ${entry.low_page} ${entry.low_text}`
     if (!words.every((word) => all.includes(word))) continue
     let score = entry.page ? 0 : 1
@@ -170,6 +184,7 @@ function snippet(entry, words) {
 }
 
 function show() {
+  if (index.phase !== 'cached') return index_read()
   const words = input.value.toLowerCase().split(/\s+/).filter(Boolean)
   const found = words.length ? hits(words) : []
   list.replaceChildren(
@@ -189,22 +204,18 @@ function show() {
       return item
     }),
   )
-  none.hidden = !words.length || found.length > 0 || index === null
+  none.hidden = !words.length || found.length > 0
 }
 
 function open_search() {
-  drawer(false)
+  close_drawer()
   search.showModal()
   input.select()
-  if (index) show()
-  else void index_read().then(show)
+  show()
 }
 
 find.addEventListener('click', open_search)
-input.addEventListener('input', () => {
-  if (index) show()
-  else void index_read().then(show)
-})
+input.addEventListener('input', show)
 search.addEventListener('click', (event) => {
   if (event.target === search || event.target.closest('a')) search.close()
 })
@@ -229,7 +240,7 @@ input.addEventListener('keydown', (event) => {
   links[next].scrollIntoView({ block: 'nearest' })
 })
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') drawer(false)
+  if (event.key === 'Escape') close_drawer()
   const command = event.key === 'k' && (event.metaKey || event.ctrlKey)
   const typing = event.target.closest?.('input, textarea, [contenteditable]')
   if ((command || (event.key === '/' && !typing)) && !search.open) {

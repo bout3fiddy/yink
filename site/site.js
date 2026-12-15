@@ -27,16 +27,21 @@ const sound = {
     }
     if (this.context.state !== 'running') this.context.resume()
   },
-  ready() {
-    return this.on && this.context && this.context.state === 'running'
+  phase() {
+    if (!this.on) return 'muted'
+    if (!this.context) return 'silent'
+    return this.context.state === 'running' ? 'playing' : 'waking'
   },
   // Plays a voice for a press. On the iPad the sound wakes only on a press and not at once, so the
   // voice waits for it, and is dropped if it comes too late to belong to the press.
   say(voice) {
-    if (!this.on || !this.context) return
-    if (this.context.state === 'running') { voice(); return }
+    const phase = this.phase()
+    if (phase === 'playing') return voice()
+    if (phase !== 'waking') return
     const asked = performance.now()
-    this.context.resume().then(() => { if (this.ready() && performance.now() - asked < 600) voice() }).catch(() => {})
+    this.context.resume().then(() => {
+      if (this.phase() === 'playing' && performance.now() - asked < 600) voice()
+    }).catch(() => {})
   },
   set(on) {
     this.on = on
@@ -152,7 +157,9 @@ $$('[data-in]').forEach((part) => seen.observe(part))
 const playing = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     const video = entry.target
-    if (entry.isIntersecting && !reduce && !video.closest('.easel.playing')) video.play().catch(() => {})
+    const phase = video.closest('.easel.playing') ? 'film'
+      : entry.isIntersecting && !reduce ? 'loop' : 'paused'
+    if (phase === 'loop') void video.play().catch(() => {})
     else video.pause()
   }
 }, { threshold: 0.35 })
@@ -207,10 +214,21 @@ film.addEventListener('ended', () => {
   easel_play.focus({ preventScroll: true })
 })
 
-// Small things: copy the command, the sound switch.
+// Only the latest copy for a control can restart its feedback.
+const copies = new WeakMap()
+async function copy(button, text) {
+  try {
+    const request = navigator.clipboard.writeText(text)
+    copies.set(button, request)
+    await request
+    return copies.get(button) === request
+  } catch {
+    return false
+  }
+}
 $$('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
   sound.wake()
-  try { await navigator.clipboard.writeText(button.dataset.copy) } catch { return }
+  if (!await copy(button, button.dataset.copy)) return
   const copied = $('.copied', button)
   copied.textContent = 'copied!'
   copied.classList.remove('show')
@@ -230,13 +248,14 @@ mail.addEventListener('click', () => {
   void mail.offsetWidth
   mail.classList.add('sent')
   sound.say(() => { voices.whistle(480, 1500, 0.36); voices.plink(1046.5, 1.4) })
-  navigator.clipboard.writeText(mail.dataset.mail).then(() => {
+  void copy(mail, mail.dataset.mail).then((done) => {
+    if (!done) return
     const copied = $('.hi__copied', mail)
     copied.textContent = 'copied!'
     copied.classList.remove('show')
     void copied.offsetWidth
     copied.classList.add('show')
-  }, () => {})
+  })
 })
 $('.hi__plane', mail).addEventListener('animationend', (event) => {
   if (event.animationName === 'plane-trip') mail.classList.remove('sent')
