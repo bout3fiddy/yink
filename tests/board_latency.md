@@ -341,6 +341,28 @@ cold text bounds the same way brought it to the times above. Where the scheduler
 is absent, the page still yields by timer. WebKit spent 451 ms in a single PNG
 encode during profiling.
 
+After the image queue began waiting for decoded pixels on zoom and handling hidden
+tabs, a second series on eee1d351 ran `follow`, `pages`, `switch` and `stage` with
+`--repeat-each=2` separately. All 16 journeys passed. Ledger opened a little later
+on the phone in these trials. The cold list still takes longer than the baseline.
+Keep both cold and prepared cases when changing how the queue releases an image.
+
+| Action in the second series | Chromium, ms | WebKit, ms |
+| --- | ---: | ---: |
+| Mac prepares eight pictures | 8365, 8395 | 13280, 13382 |
+| First picture with Mac ready | 52, 43 | 38, 55 |
+| All eight with Mac ready | 80, 92 | 88, 84 |
+| All eight without preparation | 2566, 2651 | 6103, 5829 |
+| Phone switches to Ledger | 243, 269 | 325, 322 |
+| Desktop follows that switch | 432, 372 | 587, 556 |
+| Desktop opens Ledger | 391, 403 | 492, 508 |
+| Largest frame gap after that paint | 120, 120 | 449, 369 |
+
+A hidden stage cannot rely on animation frames. The first upload, local picture
+slots and WebKit layers share a cancellable yield that also completes on a timer.
+Run `bun test src/client/picture_reads.test.ts` to simulate suspended painting,
+an overdue frame, cancelled decodes and both engines' queue widths without waiting.
+
 The stage shares a per-editor export queue with the foreground list and the idle keeper.
 A document transaction invalidates unfinished work even if Undo restores the original
 hash before the next frame. The board keeps only current, bounded PNGs in memory.
