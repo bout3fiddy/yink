@@ -76,3 +76,17 @@ test('oversize openings keep their exact bytes even at a compression boundary', 
     expect(resume_opening(frames, 'new') === frames).toBe(true)
   }
 })
+
+test('a second receipt cannot replay old batches over a more recent patch', () => {
+  const saved = new SavedOpenings()
+  open(saved, 'a').visit.confirm()
+  const visit = new Resume(saved, 'a')
+  const [receipt] = messages(resume_opening(drawing, visit.token))
+  const seen: object[] = []
+  const tell = (message: object) => seen.push(message)
+  const patch = { type: 'patch', diff: { title: 'Edited' } }
+  expect(visit.receive(receipt, tell)).toBe(true)
+  expect(visit.receive(patch, tell)).toBe(true)
+  expect(visit.receive(receipt, tell)).toBe(false)
+  expect(seen).toEqual([...messages(drawing), patch])
+})

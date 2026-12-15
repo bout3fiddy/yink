@@ -29,7 +29,7 @@ export class SavedOpenings {
 }
 
 export class Resume {
-  private capture: Capture | null = null
+  private capture: Capture | 'waiting' | null = 'waiting'
   readonly token: string
 
   constructor(private readonly saved: SavedOpenings, private readonly key: string) {
@@ -38,12 +38,14 @@ export class Resume {
 
   receive(message: Message, tell: (one: Message) => void): boolean {
     if (message.type === 'connect') {
+      const first = this.capture === 'waiting'
       this.capture = null
       if (message.connectRequestId !== join_id) {
         if ('resumed' in message) return false
         tell(message)
         return true
       }
+      if (!first) return false
       if (message.resumed !== undefined) {
         const kept = this.saved.get(this.key)
         if (!kept || message.resumed !== this.token || kept.token !== this.token) return false
@@ -62,7 +64,7 @@ export class Resume {
       return true
     }
     const copy = this.capture
-    if (copy && copy.frames.length <= copy.parts) {
+    if (copy && copy !== 'waiting' && copy.frames.length <= copy.parts) {
       const data = message.data as Message | null
       if (message.type === 'custom' && data?.part === copy.frames.length - 1) this.keep(message)
       else this.capture = null
@@ -72,7 +74,8 @@ export class Resume {
   }
 
   private keep(message: Message) {
-    const copy = this.capture!
+    const copy = this.capture
+    if (!copy || copy === 'waiting') return
     const text = JSON.stringify(message)
     copy.chars += text.length
     if (copy.chars > resume_chars_max) this.capture = null
@@ -82,6 +85,8 @@ export class Resume {
   confirm(): void {
     const copy = this.capture
     this.capture = null
-    if (copy && copy.frames.length === copy.parts + 1) this.saved.put(this.key, copy)
+    if (copy && copy !== 'waiting' && copy.frames.length === copy.parts + 1) {
+      this.saved.put(this.key, copy)
+    }
   }
 }
