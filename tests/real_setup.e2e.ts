@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline'
 import { child_stop } from './board_child'
 import { canvas_editor } from './canvas_editor'
 import { landing_probe, sync_probe, visit_probe } from './fixtures/latency_probe'
+import { profiled } from './fixtures/latency_profile'
 import { phone_line } from './fixtures/phone_line'
 import { archive_illustrate } from './fixtures/real_media'
 import { expect, test as journey } from './journey'
@@ -73,7 +74,7 @@ async function pair(phone: Page, host: Host, chromium: boolean) {
   await phone.evaluate(sync_probe)
 }
 
-async function visit(phone: Page, desktop: Page[], board: Board) {
+async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   const id = `shape:scene-${board.name}-${board.pages - 1}-0`
   const shape = `.surface .tl-shape[data-shape-id="${id}"] .tl-rich-text`
   await strip_open(phone)
@@ -100,7 +101,9 @@ async function visit(phone: Page, desktop: Page[], board: Board) {
     }, undefined, { timeout: 10_000 }).then(async (value) => (await value.jsonValue())!),
   ])
   const delays = shown.map((time) => Math.round(time! - tap))
-  console.log('Follow', board.name, 'stage and board ms', delays)
+  const { sync_ms, message_ms, ready_ms, before_gap_ms } = sample
+  const visit = { step, board: board.name, sync_ms, message_ms, ready_ms, before_gap_ms }
+  console.log('paired', JSON.stringify({ ...visit, stage_ms: delays[0], draw_ms: delays[1] }))
   expect(Math.min(...delays)).toBeGreaterThanOrEqual(0)
   expect(Math.max(...delays)).toBeLessThan(2000)
   expect(sample.message_ms).toBeDefined()
@@ -164,34 +167,39 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
     await expect(board.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
     const desktop = [stage, board]
     const boards = chromium ? ['small', 'dense', 'page', 'small', 'archive'] : ['small', 'archive']
-    for (const name of boards) {
+    for (const [index, name] of boards.entries()) {
+      const step = 'setup-' + (index + 1)
       await test.step('Follow ' + name, () =>
-        visit(phone, desktop, host.boards.find((board) => board.name === name)!),
+        profiled(phone, step + '-' + name, () =>
+          visit(phone, desktop, host.boards.find((board) => board.name === name)!, step),
+        ),
       )
     }
     await expect(phone.locator('.surface .tl-shape[data-shape-type="image"]')).toHaveCount(2)
     await expect(phone.locator('.surface .board-video__play')).toBeVisible()
-    const work = await test.step('Open Pages and dismiss it', () => pages(phone))
-    await pen_take(phone)
-    if (chromium) await draw(phone)
-    else {
-      await phone.mouse.move(280, 290)
-      await phone.mouse.down()
-      await phone.mouse.move(340, 335, { steps: 6 })
-      await phone.mouse.up()
-    }
-    await Promise.all([phone, ...desktop].map((screen) =>
-      expect(screen.locator('.surface .tl-shape[data-shape-type="draw"]')).toBeInViewport(),
-    ))
-    // Let an export already running at dismissal finish and yield to the list.
-    // Otherwise an export slower than the stroke can conceal an unwanted next one.
-    await phone.waitForFunction(
-      (work) => work.closed > 0 || !work.active, work, { timeout: 10_000 },
-    )
-    const closed = await work.evaluate((work) =>
-      new Promise<number>((resolve) => requestAnimationFrame(() => resolve(work.closed))),
-    )
-    expect(closed, 'exports started after Pages closed').toBe(0)
+    await profiled(phone, 'pages-to-stroke', async () => {
+      const work = await test.step('Open Pages and dismiss it', () => pages(phone))
+      await pen_take(phone)
+      if (chromium) await draw(phone)
+      else {
+        await phone.mouse.move(280, 290)
+        await phone.mouse.down()
+        await phone.mouse.move(340, 335, { steps: 6 })
+        await phone.mouse.up()
+      }
+      await Promise.all([phone, ...desktop].map((screen) =>
+        expect(screen.locator('.surface .tl-shape[data-shape-type="draw"]')).toBeInViewport(),
+      ))
+      // Let an export already running at dismissal finish and yield to the list.
+      // Otherwise an export slower than the stroke can conceal an unwanted next one.
+      await phone.waitForFunction(
+        (work) => work.closed > 0 || !work.active, work, { timeout: 10_000 },
+      )
+      const closed = await work.evaluate((work) =>
+        new Promise<number>((resolve) => requestAnimationFrame(() => resolve(work.closed))),
+      )
+      expect(closed, 'exports started after Pages closed').toBe(0)
+    })
   } finally {
     await phone.close()
   }

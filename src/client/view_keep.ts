@@ -84,23 +84,26 @@ export function view_keep_install(
 
 // Once, when the whole drawing is here, the person has not yet moved, and none of it is in
 // view: show all of it.
-function first_fit_install(editor: Editor, opened: View): () => void {
+export function first_fit_install(editor: Editor, opened: View): () => void {
   const loading = board_loading(editor.store)
   let done = false
   const fit = () => {
     const now = editor.getCamera()
-    const box = editor.getCurrentPageBounds()
-    const moved = now.x !== opened.x || now.y !== opened.y || now.z !== opened.z
-    assert(!box || (box.w >= 0 && box.h >= 0), 'a drawing has a size')
+    if (now.x !== opened.x || now.y !== opened.y || now.z !== opened.z) return
 
-    // A view that already shows some of the drawing is left where it is.
+    // A single visible shape settles the camera. Measuring the whole page
+    // first sorts all its ids and lays out even the labels below the screen.
+    const ids = editor.getCurrentPageShapeIds()
+    if (!ids.size) return
     const view = editor.getViewportPageBounds()
-    const seen = editor.getCurrentPageShapes().some((shape) => {
-      const bounds = editor.getShapePageBounds(shape)
-      return bounds !== undefined && view.collides(bounds)
-    })
+    for (const id of ids) {
+      const bounds = editor.getShapePageBounds(id)
+      if (bounds && view.collides(bounds)) return
+    }
 
-    if (box && !moved && !seen) camera_fit(editor, box)
+    const box = editor.getCurrentPageBounds()
+    assert(!box || (box.w >= 0 && box.h >= 0), 'a drawing has a size')
+    if (box) camera_fit(editor, box)
   }
 
   // Only the drawing's arrival is watched. The drawing is looked at once, afterwards and

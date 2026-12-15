@@ -7,6 +7,7 @@ import type { FullConfig, Reporter, TestCase, TestResult } from '@playwright/tes
 
 const cases = {
   away: 'opens a large board on',
+  setup: 'two desktops follow a paired phone',
   pages: 'real pages kept by the Mac on paired',
   switch: 'real boards on paired',
   stage: 'real boards on stage',
@@ -16,9 +17,9 @@ const cases = {
 }
 const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
 const help = [
-  'bun run latency [away|pages|switch|stage|follow|local|pixels|all] [--profile]',
+  'bun run latency [away|setup|pages|switch|stage|follow|local|pixels|all] [--profile]',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
-  'Use --profile with switch, pages, stage or local to inspect slow renders.',
+  'Use --profile with away, setup, switch, pages, stage or local to inspect slow renders.',
   'Times are in milliseconds. JSON and any profiles are under test-results/.',
 ].join('\n')
 
@@ -41,7 +42,9 @@ function run() {
     console.error(build.stdout?.toString())
     process.exit(build.status ?? 1)
   }
-  const tests = ['tests/board_latency.e2e.ts', 'tests/paired_open.e2e.ts']
+  const tests = name === 'setup'
+    ? ['tests/real_setup.e2e.ts']
+    : ['tests/board_latency.e2e.ts', 'tests/paired_open.e2e.ts']
   const result = spawnSync(
     'bunx',
     [

@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline'
 import { child_stop } from './board_child'
 import { phone_line, type PhoneLine } from './fixtures/phone_line'
 import { landing_probe, sync_probe, visit_probe } from './fixtures/latency_probe'
+import { profiled } from './fixtures/latency_profile'
 import { strip_open } from './top_strip'
 
 const line_cellular = { latency_ms: 35, up_ms: 35, bytes_sec: 500_000 }
@@ -80,7 +81,10 @@ async function board_open(page: Page, board: Board) {
   // Stop the clock at first paint, but never count a fast partial opening as a success.
   await expect(page.locator('.surface')).toHaveAttribute('aria-busy', 'false')
   const { ready_ms, sync_ms, message_ms, live_bytes, board_bytes, before_gap_ms } = visit
-  return { ready_ms, sync_ms, message_ms, live_bytes, board_bytes, before_gap_ms }
+  return {
+    ready_ms, sync_ms, message_ms, live_bytes, board_bytes, before_gap_ms,
+    after_gap_ms: visit.after_gap_ms,
+  }
 }
 
 test('a paired phone is sent a large board gzipped', async ({ browser }) => {
@@ -89,6 +93,7 @@ test('a paired phone is sent a large board gzipped', async ({ browser }) => {
     try {
       const real = board_named(host, 'real')
       const opened = await board_open(page, real)
+      console.log('Opening phases', JSON.stringify(opened))
       expect(opened.live_bytes).toBeGreaterThan(0)
       expect(opened.live_bytes).toBeLessThan(real_open_bytes_max)
       expect(real.bytes).toBeGreaterThan(3 * real_open_bytes_max)
@@ -108,7 +113,9 @@ for (const [name, line] of [
       const page = await phone_paired(browser, host, line)
       try {
         for (const pass of ['first', 'return']) {
-          const sample = await board_open(page, board_named(host, 'real'))
+          const sample = await profiled(page, 'away-' + pass, () =>
+            board_open(page, board_named(host, 'real')),
+          )
           console.log('real', name, pass, JSON.stringify(sample))
           await board_open(page, board_named(host, 'small'))
         }

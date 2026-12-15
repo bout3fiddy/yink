@@ -111,11 +111,14 @@ const reads_taking_turns = `    const turn = () => new Promise((resolve) => setT
       styleEmbedder.readRootElementStyles(el);
       if (performance.now() - turned_ms < 8) continue;
       await background_turn();
+      signal?.throwIfAborted();
       turned_ms = performance.now();
     }
     await turn();
+    signal?.throwIfAborted();
     await styleEmbedder.fetchResources();
-    await turn();`
+    await turn();
+    signal?.throwIfAborted();`
 
 // Keep a thumbnail's cancellation signal all the way to the last draw. In WebKit
 // the image waits before painting. Dismissing Pages during that wait used to
@@ -177,6 +180,7 @@ const image_cancel = () =>
       'function renderSvgToCanvas(svgString, width, height) {',
       'function renderSvgToCanvas(svgString, width, height, signal) {',
     ],
+    ['    image.src = svgUrl;', '    if (signal?.aborted) resolve(null); else image.src = svgUrl;'],
     [
       '      const canvas = getGlobalDocument().createElement("canvas");',
       `      if (signal?.aborted) return resolve(null);
@@ -250,6 +254,16 @@ const styles_read_in_turns = () =>
     'styles-read-in-turns',
     export_file,
     [style_import, turn_import + '\n' + style_import],
+    // A dismissed list must stop before reading styles, fetching fonts
+    // or serializing a detached SVG, even if a shape was awaiting a frame.
+    [
+      'await applyChangesToForeignObjects(svg);',
+      'opts.signal?.throwIfAborted(); await applyChangesToForeignObjects(svg, opts.signal);',
+    ],
+    [
+      'function applyChangesToForeignObjects(svg)',
+      'function applyChangesToForeignObjects(svg, signal)',
+    ],
     [reads_at_once, reads_taking_turns],
   )
 

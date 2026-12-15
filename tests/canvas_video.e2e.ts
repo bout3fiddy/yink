@@ -119,14 +119,19 @@ test('an agent places a video, both screens show it, and a touch plays it', asyn
           return draw.call(util, shape, context)
         }
         const options = { background: true, signal: gone.signal }
-        await editor.getSvgElement([video.id], options)
-        return { drawn, reads }
+        try {
+          await editor.getSvgElement([video.id], options)
+          return { drawn, reads, stopped: false }
+        } catch (error) {
+          if (error !== gone.signal.reason) throw error
+          return { drawn, reads, stopped: true }
+        }
       } finally {
         util.toSvg = draw
         Object.defineProperty(proto, 'src', src)
       }
     })
-    expect(cancelled).toEqual({ drawn: 1, reads: 0 })
+    expect(cancelled).toEqual({ drawn: 1, reads: 0, stopped: true })
     const hand = browserName === 'webkit'
     const at = await editor.evaluate((editor, hand) => {
       if (hand) editor.setCurrentTool('hand')

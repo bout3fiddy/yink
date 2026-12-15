@@ -4,6 +4,7 @@ Start in a worktree with dependencies installed. Pick one symptom or run the set
 
 ```sh
 bun run latency away
+bun run latency setup --profile --project=webkit
 bun run latency pages --project=webkit
 bun run latency switch --profile --project=chromium
 bun run latency stage --profile --project=webkit
@@ -20,6 +21,7 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | Symptom | Run | Read first |
 | --- | --- | --- |
 | A phone waits away from home | `away` | `live_bytes`, `sync_ms`, `to_message_ms`, `to_paint_ms` |
+| Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
 | The list shows empty cards | `pages` | `kept_by_mac_ms`, `list_ms`, `first_ms`, `all_ms` |
 | Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
 | A desktop freezes after opening | `stage` | `before_gap_ms`, `after_gap_ms`, `upload_ms` |
@@ -27,6 +29,10 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | The exported drawing looks wrong | `pixels` | `overview.png`, image size and differing pixels |
 
 `all` runs away, pages, switch, stage and follow. `local` uses HTTP on the phone.
+Use `setup` for two desktops and the phone on the same board. In its JSON,
+`stage_ms` and `draw_ms` are the two desktops measured from the phone's press.
+Each board turn has a distinct step number. The final segment opens Pages on
+a board with photos and video, dismisses it and draws on the phone.
 `switch` includes the cold list without a Mac and a return after another board.
 `pages` waits for the Mac to finish, then checks the phone drew no previews of its own.
 On a picker stall, `gap_at_ms` and `loaded_before_gap` locate it relative to the pictures.
@@ -60,7 +66,7 @@ across six visits in a separate Playwright request trace. The gate includes othe
 
 The stage's first visit also waits for its image upload. A return can reuse a current image.
 
-Use `--profile` on switch, local, stage or pages to locate the cost. Chromium writes
+Use `--profile` on away, setup, switch, local, stage or pages to locate the cost. Chromium writes
 `.cpuprofile` files for the DevTools Performance panel. WebKit writes `.gaps.json` with the
 slow calls inside each gap. Calls can nest, so their times overlap. Profiled builds are
 unminified and instrumented. Compare speeds with the regular build on the same machine.
@@ -460,3 +466,19 @@ a video. On a Mac runner we saw a 2190 ms switch and three slow reads together.
 The later change at 33ff8dd7 shares media slots across pictures, paused video
 and exported frames. Locally the stage followed to that archive in 177 ms in
 Chromium and 347 ms in WebKit. Those times are on different hardware from CI.
+
+## Locating two WebKit pauses
+
+The hosted Mac saw a 916 ms frame gap opening the paired fixture and a 3356 ms
+gap with the pen down after visiting Pages on the illustrated archive. Timers
+also stopped for 907 and 3356 ms. The local profile showed a 172 ms gap opening
+the paired fixture and no gap over 50 ms between Pages and drawing. The slower
+CI events have no local attribution.
+
+The first camera fit was measuring a whole page even with a visible first shape.
+It now stops as soon as the answer is known. A cancelled SVG export could also
+continue after a shape finished. It now checks the signal before reading styles
+and at each yield, before asking the browser to load the image and before the
+final canvas draw. On the local production build the paired fixture's largest
+opening gaps were 87 ms in Chromium and 168 ms in WebKit. Future ordinary
+runs print the phase times and both gaps, without storing the pairing URL.

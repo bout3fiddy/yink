@@ -76,3 +76,13 @@ test('picture bursts distinguish cached, simultaneous and back-to-back loads', (
     picture_reads: 4, picture_fetches: 2, picture_urls: 2, picture_peak: 2,
   })
 })
+
+test('the same board visited twice retains both desktop times on each visit', () => {
+  const values = { board: 'small', sync_ms: 10, message_ms: 80, ready_ms: 140 }
+  const lines = [1, 4].map((n) => 'paired ' + JSON.stringify({
+    ...values, step: 'setup-' + n, stage_ms: n + 100, draw_ms: n + 150,
+  }))
+  const rows = latency_rows(lines.join('\n'), 'webkit', 1)
+  expect(rows.map((row) => row.scenario)).toEqual(['paired setup-1 small', 'paired setup-4 small'])
+  expect(rows[1]!.values).toMatchObject({ stage_ms: 104, draw_ms: 154, to_paint_ms: 60 })
+})

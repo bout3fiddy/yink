@@ -3,7 +3,7 @@
 // thumbnail. Apply the absolute budgets to the candidate and to ordinary journeys.
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from './journey'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -17,9 +17,9 @@ import {
   picture_traffic,
   shot_probe,
   sync_probe,
-  trace_probe,
   visit_probe,
 } from './fixtures/latency_probe'
+import { profiled } from './fixtures/latency_profile'
 import { canvas_editor } from './canvas_editor'
 import { held_watch, type Held } from './held_watch'
 import { strip_open } from './top_strip'
@@ -30,9 +30,6 @@ const benchmark = process.env.BOARD_LATENCY === '1'
 const baseline = benchmark && process.env.BOARD_LATENCY_BASELINE === '1'
 // The CI comparison selects its own cases for both revisions. Keep real boards on demand.
 const real_benchmark = benchmark && process.env.BOARD_LATENCY_BASELINE === undefined
-// BOARD_PROFILE=1 also takes a CPU profile of each real board's sample in Chromium, and says
-// where its time went. Build with `bunx vite build --minify false` to read the names.
-const profiling = process.env.BOARD_PROFILE === '1'
 // The loopback handshake uses a test certificate, including for its worker.
 test.use({ trace: 'off', launchOptions: { args: ['--ignore-certificate-errors'] } })
 
@@ -175,56 +172,6 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
   } finally {
     await close()
   }
-}
-
-// The functions that took longest themselves, in milliseconds, while `run` ran.
-async function profiled<T>(page: Page, label: string, run: () => Promise<T>): Promise<T> {
-  if (!profiling) return run()
-  if (page.context().browser()?.browserType().name() !== 'chromium') {
-    // WebKit has no profiler to ask: the calls inside each stall are timed instead.
-    await page.evaluate(() => {
-      const trace = (window as unknown as { boardTrace?: unknown }).boardTrace
-      if (trace === undefined) return false
-      ;(window as unknown as { boardTraceFrom: number }).boardTraceFrom = performance.now()
-      return true
-    }).then((ready) => (ready ? undefined : page.evaluate(trace_probe)))
-    await page.evaluate(() => {
-      ;(window as unknown as { boardTraceFrom: number }).boardTraceFrom = performance.now()
-    })
-    const result = await run()
-    const stalls = await page.evaluate(() => {
-      const own = window as unknown as {
-        boardTrace: { read(from: number): object[] }
-        boardTraceFrom: number
-      }
-      return own.boardTrace.read(own.boardTraceFrom)
-    })
-    writeFileSync(test.info().outputPath(label + '.gaps.json'), JSON.stringify(stalls))
-    console.log('trace', label, JSON.stringify(stalls))
-    return result
-  }
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Profiler.enable')
-  await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
-  await cdp.send('Profiler.start')
-  const result = await run()
-  const { profile } = await cdp.send('Profiler.stop')
-  await cdp.detach()
-  const self = new Map<string, number>()
-  const elapsed_ms = (profile.endTime - profile.startTime) / 1000
-  const ms_each = elapsed_ms / Math.max(1, profile.samples!.length)
-  const hits = new Map<number, number>()
-  for (const id of profile.samples ?? []) hits.set(id, (hits.get(id) ?? 0) + 1)
-  for (const node of profile.nodes) {
-    const { functionName, url, lineNumber } = node.callFrame
-    if (['(idle)', '(program)', '(root)'].includes(functionName)) continue
-    const where = (functionName || '(anonymous)') + ' ' + url.split('/').at(-1) + ':' + lineNumber
-    self.set(where, (self.get(where) ?? 0) + (hits.get(node.id) ?? 0) * ms_each)
-  }
-  const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 25)
-  console.log('profile', label, top.map(([where, ms]) => Math.round(ms) + ' ' + where).join('\n  '))
-  writeFileSync(test.info().outputPath(label + '.cpuprofile'), JSON.stringify(profile))
-  return result
 }
 
 // Home, from a board, to its first card.
