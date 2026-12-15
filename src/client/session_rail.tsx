@@ -24,6 +24,7 @@ import {
   board_label,
   board_name_clean,
   board_stage_path,
+  board_unnamed,
   type BoardSession,
 } from '../shared/board_session'
 import {
@@ -367,7 +368,7 @@ function Rail(props: RailProps) {
   const { role, sessions, active, stand, onStand, docked, wide, menu, onMenu, onChoose } = props
   const { screen, over, onScreen, node: rail } = props
   const making = use_making(sessions, stand, onChoose)
-  const { creating, naming, naming_set, problem, problem_set, create, name_project } = making
+  const { creating, naming, naming_set, problem, problem_set, name_project, board_begin } = making
   const empty = sessions.list?.length === 0 && sessions.projects.length === 0
   const apart = screen !== 'board'
   use_rail_focus(rail, docked, empty)
@@ -386,7 +387,7 @@ function Rail(props: RailProps) {
       {empty ? (
         <RailEmpty
           creating={creating}
-          onCreate={() => void create(stand)}
+          onCreate={() => board_begin(stand)}
           onClose={over ? props.onClose : null}
         />
       ) : (
@@ -399,7 +400,7 @@ function Rail(props: RailProps) {
           stand={stand}
           rising={rising}
           onStand={onStand}
-          onBoard={() => void create(stand)}
+          onBoard={() => board_begin(stand)}
           onProject={() => naming_set(true)}
           onPin={props.onPin}
           onClose={props.onClose}
@@ -420,11 +421,12 @@ function Rail(props: RailProps) {
         creating={creating}
         naming={naming}
         onNamed={(name) => void name_project(name)}
+        {...making.board}
         onStand={onStand}
         onProject={role === 'draw' ? (id) => onScreen(`project-${id}`) : null}
         onMenu={onMenu}
         onChoose={onChoose}
-        onCreate={(project) => void create(project)}
+        onCreate={(project) => board_begin(project)}
         onProblem={problem_set}
         onRising={rising_set}
       />
@@ -557,12 +559,15 @@ function use_making(
   const [naming, naming_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
 
-  const create = async (project: string | null = null) => {
+  // Where a new board is being named: in a project, or in none. Its field stands there.
+  const [board_naming, board_naming_set] = useState<BoardNaming | null>(null)
+
+  const create = async (project: string | null, name: string | null) => {
     if (creating) return
 
     creating_set(true)
     problem_set(null)
-    const outcome = await session_create(project)
+    const outcome = await session_create(project, name)
     creating_set(false)
 
     if (outcome.kind === 'full') return problem_set('There are as many boards as there can be.')
@@ -588,8 +593,33 @@ function use_making(
     if (made !== null) sessions.file((all) => projects_with(all, made))
   }
 
-  return { creating, naming, naming_set, problem, problem_set, create, name_project }
+  const board_begin = (project: string | null) => {
+    naming_set(false)
+    board_naming_set({ project })
+  }
+
+  // A name, or Return on an empty field, makes the board; Escape or leaving it empty does not.
+  const name_board = async (name: string | null, unnamed: boolean) => {
+    if (board_naming === null) return
+
+    if (name !== null || unnamed) await create(board_naming.project, name)
+
+    board_naming_set(null)
+  }
+
+  const project_begin = (shown: boolean) => {
+    board_naming_set(null)
+    naming_set(shown)
+  }
+
+  const onBoardNamed = (name: string | null, unnamed: boolean) => void name_board(name, unnamed)
+  const board = { board_naming, onBoardNamed }
+  const making = { creating, naming, naming_set: project_begin, problem, problem_set, name_project }
+  return { ...making, board_begin, board }
 }
+
+// Where a new board's name is typed: the project it will be in, or null for none.
+type BoardNaming = { project: string | null }
 
 type HeaderProps = {
   docked: boolean
@@ -739,6 +769,10 @@ type ListProps = {
   // Whether a new project is being named: its field stands where the project will.
   naming: boolean
   onNamed: (name: string | null) => void
+
+  // Where a new board is being named, if one is: its field stands where the board will.
+  board_naming: BoardNaming | null
+  onBoardNamed: (name: string | null, unnamed: boolean) => void
   onStand: (id: string | null) => void
 
   // A project's name touched opens its page, on the pen; the stage has no such pages.
@@ -780,11 +814,14 @@ function RailList(props: ListProps) {
   const { nav_set, drag } = use_list_drag(props, listed, opened, fold, menu.set)
   const { list } = sessions
   const naming = props.naming && <ProjectNaming onNamed={props.onNamed} />
+  const board_field = (project: string | null) =>
+    props.board_naming?.project === project && <BoardNamingField onNamed={props.onBoardNamed} />
 
   if (list === null || (list.length === 0 && listed.projects.length === 0)) {
     return (
       <>
         {naming}
+        {board_field(stand)}
         <RailStatus sessions={sessions} />
       </>
     )
@@ -797,7 +834,7 @@ function RailList(props: ListProps) {
   const own = stood === null ? loose : project_boards(stood, list)
   const headed = stood === null && projects.length > 0
   const row = rail_row(props, unread, drag?.held ?? null, menu)
-  const parts = { props, list, filing, listed, drag, opened, fold, unread, row, menu }
+  const parts = { props, list, filing, listed, drag, opened, fold, unread, row, menu, board_field }
   const section = rail_section(parts)
   return (
     <nav
@@ -813,8 +850,27 @@ function RailList(props: ListProps) {
           In no project
         </h3>
       )}
+      {board_field(stood?.id ?? null)}
       <BoardRows boards={own} headed={headed} row={row} />
     </nav>
+  )
+}
+
+type NamingProps = { onNamed: (name: string | null, unnamed: boolean) => void }
+
+// A new board's name, typed where the board will stand. Return on it empty makes the board
+// unnamed, shown by the name the field offers.
+function BoardNamingField({ onNamed }: NamingProps) {
+  return (
+    <div className="rail__naming">
+      <NameField
+        initial=""
+        label="Board name"
+        placeholder={board_unnamed}
+        onDone={(name) => onNamed(name, false)}
+        onEmpty={() => onNamed(null, true)}
+      />
+    </div>
   )
 }
 
@@ -885,12 +941,15 @@ type SectionParts = {
   unread(id: string): number
   row(session: BoardSession): ReactNode
   menu: RowMenu
+
+  // A new board's field, where it is named in that project.
+  board_field(project: string | null): ReactNode
 }
 
 // A project under its heading, with the projects and boards in it. A held project is shown
 // folded, and the held one in a folded project shows under its name, where it latched.
 function rail_section(parts: SectionParts) {
-  const { props, list, filing, listed, drag, opened, fold, unread, row, menu } = parts
+  const { props, list, filing, listed, drag, opened, fold, unread, row, menu, board_field } = parts
   const { projects } = filing
   const holds = (kind: Held['kind'], id: string) => drag?.held.kind === kind && drag.held.id === id
   const section = (project: BoardProject): ReactNode => {
@@ -922,6 +981,7 @@ function rail_section(parts: SectionParts) {
         carried={carried}
         sessions={props.sessions}
         creating={props.creating}
+        naming={props.board_naming?.project === project.id}
         menu_open={menu.open(own)}
         onMenuOpen={(shown) => menu.open_set(own, shown)}
         onToggle={() => fold(project.id, !open)}
@@ -933,6 +993,7 @@ function rail_section(parts: SectionParts) {
         onProblem={props.onProblem}
       >
         {inner.map(section)}
+        {board_field(project.id)}
         <BoardRows boards={project_boards(project, list)} row={row} />
       </ProjectSection>
     )

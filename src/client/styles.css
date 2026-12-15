@@ -3466,6 +3466,8 @@ button {
   --rail-inset: 16px;
   --rail-slot: 18px;
   --rail-lane: calc(var(--rail-inset) + var(--rail-slot) + 12px);
+  /* One level in: what a project holds stands this far right of the project. */
+  --rail-step: calc(var(--rail-slot) + 12px);
 }
 
 .shell[data-rail='open'] .rail {
@@ -3912,14 +3914,19 @@ button {
 }
 
 .rail__project .rail__problem {
-  padding: 0 0 6px var(--rail-lane);
+  padding: 0 0 6px calc(var(--rail-lane) + var(--rail-step));
 }
 
-/* A project inside another steps in by one slot, so its caret stands on the lane of the names
-   around it, and its own names one step further in. */
+/* What is inside a project steps in by one slot: a project's caret stands on the lane of its
+   heading's name, and its boards' names, their field and its notes one step further in,
+   so a board never reads as the project's neighbour. */
 .rail__project .rail__project {
   margin-bottom: 0;
-  padding-left: calc(var(--rail-slot) + 12px);
+  padding-left: var(--rail-step);
+}
+
+.rail__project :is(.rail__list, .rail__naming) {
+  padding-left: var(--rail-step);
 }
 
 /* Standing in a project, the arrow before its name goes up a level; the name keeps the place

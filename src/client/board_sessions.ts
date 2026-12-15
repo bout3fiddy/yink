@@ -281,8 +281,13 @@ function session_valid(value: unknown): value is BoardSession {
   )
 }
 
-export async function session_create(project: string | null = null): Promise<CreateOutcome> {
-  const response = await post(path_sessions, project === null ? {} : { project })
+// A board made in `project`, or in none, named `name`, or left unnamed.
+export async function session_create(
+  project: string | null = null,
+  name: string | null = null,
+): Promise<CreateOutcome> {
+  const body = { ...(project === null ? {} : { project }), ...(name === null ? {} : { name }) }
+  const response = await post(path_sessions, body)
 
   if (response === null) return { kind: 'failed' }
 

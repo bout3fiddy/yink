@@ -226,9 +226,19 @@ export async function phases(settle: () => Promise<void>, list: readonly Phase[]
 
 // The list of boards has one plus in its header, which opens a menu of what it makes where the
 // list stands: a board or a project. Only a list with nothing in it has a plain New board.
-export async function rail_new(list: Locator, what: 'New board' | 'New project') {
+// A new board is named in its field first; Return on it empty makes a Scratch pad.
+export async function rail_new(list: Locator, what: 'New board' | 'New project', name = '') {
   await list.getByRole('button', { name: 'New', exact: true }).click()
   await list.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: what }).click()
+
+  if (what === 'New board') await board_name_enter(list, name)
+}
+
+// Types a new board's name in its field, and Return makes the board.
+export async function board_name_enter(list: Locator, name = '') {
+  const field = list.getByRole('textbox', { name: 'Board name' })
+  await field.fill(name)
+  await field.press('Enter')
 }
 
 // The list of boards once nothing in it is moving: its menu opens and folds away by pushing the

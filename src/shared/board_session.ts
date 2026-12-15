@@ -92,8 +92,11 @@ export function board_query(id: string): string {
   return `session=${id}`
 }
 
+// What a board nobody has named yet is called: the name its field offers.
+export const board_unnamed = 'Scratch pad'
+
 // How a board is labelled when nobody has named it yet.
 export function board_label(session: BoardSession): string {
   assert(board_id_pattern.test(session.id), 'a board id is well formed')
-  return session.name ?? 'Untitled board'
+  return session.name ?? board_unnamed
 }

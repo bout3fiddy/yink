@@ -181,15 +181,25 @@ async function message_field(page: Page) {
 }
 
 // Where the words of each row of the list of boards begin: Home's and Settings', each project's
-// and board's name, and the heading over the boards in none.
+// and board's name, and the heading over the boards in none. A board in a project stands one
+// step in from its project's name, and is counted back by that step; `inside` is how far in.
 function lanes(list: Locator) {
   return list.evaluate((rail) => {
     const words = '.rail__place span, .rail__project-name, .rail__name, .rail__loose'
-    return [...rail.querySelectorAll(words)].map((element) => {
+    const inside: number[] = []
+    const starts = [...rail.querySelectorAll(words)].map((element) => {
       const range = document.createRange()
       range.selectNodeContents(element)
-      return Math.round(range.getBoundingClientRect().left)
+      const left = Math.round(range.getBoundingClientRect().left)
+      const held = element.closest('.rail__project')?.querySelector('.rail__project-name')
+
+      if (!element.matches('.rail__name') || !held) return left
+
+      const project = held.getBoundingClientRect().left
+      inside.push(Math.round(left - project))
+      return Math.round(project)
     })
+    return { starts, inside }
   })
 }
 
@@ -423,13 +433,15 @@ test('the board on a phone, upright and sideways', async ({ browser }) => {
               await strip_open(page)
               await page.getByRole('button', { name: 'Boards', exact: true }).click()
               const list = page.getByRole('complementary', { name: 'Boards' })
-              const untitled = list.getByRole('link', { name: 'Untitled board' })
+              const untitled = list.getByRole('link', { name: 'Scratch pad' })
               const menu = list.getByRole('link', { name: 'Menu' })
               await expect(menu).toBeVisible()
               await rail_rest(list)
-              const starts = await lanes(list)
+              const { starts, inside } = await lanes(list)
               expect(starts.length).toBeGreaterThanOrEqual(4)
               expect(new Set(starts).size).toBe(1)
+              expect(inside.length).toBeGreaterThan(0)
+              expect(new Set(inside)).toEqual(new Set([30]))
               const [project, board] = await faces(list)
               expect(board).toEqual([project![0], '16px', '400', project![3]])
               expect(project!.slice(1, 3)).toEqual(['16px', '600'])
