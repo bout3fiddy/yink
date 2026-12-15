@@ -265,7 +265,7 @@ export class DirectPeers {
 
     // Looked at after the wait, with nothing between the look and the meeting being kept: two
     // askings at once are counted one after the other.
-    if (this.stopped) return null
+    if (this.stopped || !this.deps.paired(device)) return null
     if (!this.room_make(device)) return full
     if (this.peers.size >= peers_max) return null
 
@@ -296,12 +296,16 @@ export class DirectPeers {
 
     try {
       await connection.setRemoteDescription({ type: 'offer', sdp })
-      await connection.setLocalDescription(await connection.createAnswer())
+      if (!this.current(peer)) return null
+      const offered = await connection.createAnswer()
+      if (!this.current(peer)) return null
+      await connection.setLocalDescription(offered)
+      if (!this.current(peer)) return null
       if (asks) this.stun_judge(peer, this.deps.now_ms() - made_at_ms)
       const answer = connection.localDescription
       assert(answer !== null && answer.type === 'answer', 'an offer taken is answered')
       const said = await this.way_open(peer, answer.sdp)
-      if (this.peers.get(id) !== peer) return null
+      if (!this.current(peer)) return null
       if (peer.answer.phase !== 'answered') peer.answer = { phase: 'answered', way: null }
       return { id, answer: { type: 'answer', sdp: said }, live: true }
     } catch (error) {
@@ -362,6 +366,16 @@ export class DirectPeers {
     this.deps.log('direct: no answer from outside on where this computer is; not asked for a while')
   }
 
+  // The library or the home router can finish after this device was forgotten.
+  // Stop once, even when the answer, another candidate and shutdown cross.
+  private current(peer: Peer): boolean {
+    if (this.peers.get(peer.id) !== peer) return false
+    assert(peer.answer.phase !== 'closed', 'only live meetings remain in the map')
+    if (this.deps.paired(peer.device)) return true
+    this.close(peer, 'unpaired')
+    return false
+  }
+
   // More of where the page can be found, and what this computer has found since `from`. Null
   // for a meeting that is not this device's, or is over.
   async more(
@@ -374,7 +388,7 @@ export class DirectPeers {
     assert(typeof id === 'string', 'a meeting is named by its id')
     const peer = this.peers.get(id)
 
-    if (peer === undefined || peer.device !== device) return null
+    if (peer === undefined || peer.device !== device || !this.current(peer)) return null
     if (!Array.isArray(theirs) || peer.told + theirs.length > candidates_max) return null
     if (typeof from !== 'number' || !Number.isInteger(from) || from < 0) return null
     // Counted before any is taken up: askings at once are counted one after the other.
@@ -388,6 +402,7 @@ export class DirectPeers {
       if (read !== null && peer.page.length < 2 * candidates_max) peer.page.push(read)
       // One the library cannot read is passed over: the others may still lead here.
       await peer.connection.addIceCandidate(candidate).catch(() => undefined)
+      if (!this.current(peer)) return null
     }
 
     assert(peer.found.length <= candidates_max, 'what was found is bounded')
@@ -414,7 +429,7 @@ export class DirectPeers {
   private channel_take(peer: Peer, channel: Channel, local: string, origin: string): void {
     assert(/^[0-9a-f]{64}$/.test(peer.device), 'a channel is its device own')
     assert(local.startsWith('http://127.0.0.1:'), 'a line ends at the relay listener')
-    if (!this.peers.has(peer.id)) return channel.close()
+    if (!this.current(peer)) return channel.close()
     if (channel.label === lane_label.live) return this.live_take(peer, channel)
     // One channel makes the line: another, or one by another name, is not ours.
     const before = peer.channels

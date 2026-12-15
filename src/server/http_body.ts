@@ -28,6 +28,24 @@ export function json_error(
   )
 }
 
+// Bind an authenticated write to the exact device or guest that began it. Reading
+// its body can outlive that credential. Weak keys retire with the request, including
+// refused and aborted uploads. Local commands have no pairing to recheck.
+const admitted = new WeakMap<Request, () => boolean>()
+
+export function body_admit(request: Request, current: () => boolean) {
+  assert(!request.bodyUsed, 'a write is admitted before the first byte is consumed')
+  assert(!admitted.has(request), 'a request starts with one credential')
+  assert(typeof current === 'function', 'a credential can be checked after a wait')
+  admitted.set(request, current)
+}
+
+export function body_revoked(request: Request): Response | null {
+  const current = admitted.get(request)
+  if (current === undefined || current()) return null
+  return json_error(403, 'access_ended', 'Board access ended while receiving this request.')
+}
+
 // Reject before allocating. The HTTP server also enforces its own maximum request body size.
 export async function body_read(request: Request, size_bytes_max: number): Promise<Body> {
   assert(size_bytes_max > 0 && size_bytes_max <= image_size_bytes_max, 'bounded JSON body')
@@ -39,6 +57,8 @@ export async function body_read(request: Request, size_bytes_max: number): Promi
   }
 
   const bytes = new Uint8Array(await request.arrayBuffer())
+  const denied = body_revoked(request)
+  if (denied) return { ok: false, response: denied }
 
   if (bytes.byteLength > size_bytes_max) {
     return { ok: false, response: too_large_error(size_bytes_max) }

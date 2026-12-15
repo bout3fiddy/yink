@@ -14,7 +14,7 @@ import {
   version_valid,
   type UpdateRecord,
 } from '../cli/update'
-import { body_discard, json_error } from './http_body'
+import { body_discard, body_revoked, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const update_path = '/api/update'
@@ -120,6 +120,8 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (!writer) return json_error(403, 'unpaired', 'Only a paired device updates the computer.')
 
+  const denied = body_revoked(request)
+  if (denied) return denied
   const refused = update_refused()
 
   if (refused !== null) return json_error(409, 'update_refused', refused)
@@ -129,6 +131,8 @@ export async function update_route(request: Request, writer: boolean, who: strin
   if (now.state === 'updating') return json_no_store(now)
 
   await latest_ask(now_ms)
+  const revoked = body_revoked(request)
+  if (revoked) return revoked
   const to = lookup.latest?.version ?? null
 
   if (to === null) {

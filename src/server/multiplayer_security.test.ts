@@ -24,7 +24,10 @@ import type { Board } from './board'
 import { BoardRegistry } from './board_registry'
 import { BoardEvents } from './board_events'
 import { server_start, static_files_load } from './http'
-import { guests_reset } from './http_guest_gate'
+import { guests_reset, guests_store } from './http_guest_gate'
+import { agents_serve } from './http_agents'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { Devices } from './devices'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 
@@ -409,7 +412,7 @@ async function pending_draft(text: string, agent: string | null = null) {
   const decision = { draft_id: draft.id, bundle_hash: draft.bundle_hash, action: 'accept' }
   const accept = (edited_text?: string) =>
     post(`${path}/decide?session=${id}`, { ...decision, edited_text }, mac)
-  return { id, board, accept }
+  return { id, board, accept, decision, headers }
 }
 
 test('a guest approval can retry a failed journal write exactly once', async () => {
@@ -476,4 +479,66 @@ test('an oversized guest selection stays pending without a partial send', async 
   expect(refused.status).toBe(409)
   expect(board.events.chat().events).toHaveLength(0)
   expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+})
+
+// In-process fetch enters the actual gate synchronously. End the credential
+// before the body read resumes, with no sleep or network timing assumption.
+async function in_flight(
+  id: string, route: string, headers: Record<string, string>, data: object, revoke: () => void,
+) {
+  const base = 'http://192.168.1.20:50041'
+  const url = base + '/api/multiplayer/' + route + '?session=' + id
+  const body = JSON.stringify(data)
+  const request = new Request(url, {
+    method: 'POST',
+    headers: {
+      ...headers, origin: base, 'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(body)),
+    },
+    body,
+  })
+  const responder = server as unknown as { fetch(request: Request): Promise<Response> }
+  const response = responder.fetch(request)
+  revoke()
+  const res = await response
+  expect(res.status).toBe(403)
+}
+
+test('unpairing cuts off a pending approval and its later receipt', async () => {
+  const { id, board, decision, accept } = await pending_draft('One request')
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  for (const replay of [false, true]) {
+    const token = devices.pair(devices.code(Date.now()), Date.now())!
+    const headers = { 'x-board-device': token }
+    await in_flight(id, 'draft/decide', headers, decision, () => devices.forget_all())
+    expect(board.events.chat().events).toHaveLength(Number(replay))
+    if (replay) continue
+    expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+    expect(board.events.approval(decision.draft_id, decision.bundle_hash, undefined)).toBeNull()
+    expect((await accept()).status).toBe(200)
+  }
+})
+
+test('ending a guest during a write stops chat, new drafts and cancellation', async () => {
+  for (const route of ['chat', 'draft', 'draft/cancel']) {
+    const { id, board, decision, headers } = await pending_draft('One request')
+    const data = { ...decision, text: 'Late' }
+    await in_flight(id, route, headers, data, () => guests_store().end_board(id))
+    expect(board.multiplayer.list_messages(0)).toHaveLength(0)
+    expect(board.multiplayer.list_drafts()).toHaveLength(1)
+    expect(board.multiplayer.list_drafts()[0]?.state).toBe('pending')
+  }
+})
+
+test('a forgotten owner loses every pending room management write', async () => {
+  const { id } = await pending_draft('One request')
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  for (const route of ['name', 'invite', 'admit', 'deny', 'kick', 'chat']) {
+    const token = devices.pair(devices.code(Date.now()), Date.now())!
+    const headers = { 'x-board-device': token }
+    const data = { name: 'Late', all: true, text: 'Late' }
+    await in_flight(id, route, headers, data, () => devices.forget_all())
+  }
 })

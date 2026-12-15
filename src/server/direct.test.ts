@@ -1249,3 +1249,49 @@ test('a lookup server that does not answer holds up one meeting, not the next', 
   expect(await timed()).toBeLessThan(1500)
   expect(await timed()).toBeLessThan(1500)
 }, 30_000)
+
+for (const stage of ['load', 'offer', 'answer', 'local', 'candidate']) {
+  test('unpairing during ' + stage + ' ends the meeting before any reply', async () => {
+    let current = true
+    let created = false
+    const retire = (at: string) => {
+      if (stage === at) current = false
+    }
+    const peers = new DirectPeers({
+      now_ms: Date.now, log: () => undefined, paired: () => current, stun: [],
+      rtc: async () => {
+        retire('load')
+        return {
+          connect: () => {
+            created = true
+            const peer = gathered(start_sdp).connect([])
+            return {
+              ...peer,
+              setRemoteDescription: async () => retire('offer'),
+              createAnswer: async () => {
+                retire('answer')
+                return peer.createAnswer()
+              },
+              setLocalDescription: async () => retire('local'),
+              addIceCandidate: async () => retire('candidate'),
+            }
+          },
+        }
+      },
+    })
+    closing.push(() => peers.stop())
+    const token = 'ab'.repeat(32)
+    const offer = { type: 'offer', sdp: start_sdp }
+    const met = await peers.meet(token, 'http://127.0.0.1:1', handshake, offer)
+    if (stage === 'candidate') {
+      if (!met || 'full' in met) throw new Error('test meeting missing')
+      const candidate = 'candidate:123 1 udp 100 192.168.10.8 45678 typ host'
+      expect(await peers.more(token, met.id, [{ candidate }], 0)).toBeNull()
+    } else {
+      expect(met).toBeNull()
+    }
+    expect(current).toBe(false)
+    expect(created).toBe(stage !== 'load')
+    expect(peers.size).toBe(0)
+  })
+}

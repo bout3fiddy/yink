@@ -21,6 +21,8 @@ import { event_request_complete } from '../shared/whiteboard'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { VirtualTime } from '../simulation/virtual_time'
 import { BoardRegistry } from './board_registry'
+import { body_admit } from './http_body'
+import { video_put_route } from './http_video'
 import { whiteboard_route } from './http_whiteboard'
 import { wake_frame } from './local_wake'
 import { disk_open, session_storage } from './storage'
@@ -383,5 +385,27 @@ test('on disk a video is written as it comes, renamed whole, and goes with its b
     expect(fs.readdirSync(videos)).toEqual(['notes.txt'])
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('revocation while streaming discards both video and document uploads', async () => {
+  const { registry, session, disk } = setup()
+  try {
+    for (const pdf of [false, true]) {
+      const file = pdf ? Buffer.from('%PDF-1.6\n' + '1'.repeat(90)) : mp4(2)
+      const type = pdf ? 'application/pdf' : 'video/mp4'
+      const request = new Request('http://local/', {
+        method: 'POST', body: file,
+        headers: { 'content-type': type, 'content-length': String(file.length) },
+      })
+      let allowed = true
+      body_admit(request, () => allowed)
+      const reply = video_put_route(request, registry, session, () => true, pdf)
+      allowed = false
+      expect((await reply).status).toBe(403)
+      expect(disk.video_files()).toEqual([])
+    }
+  } finally {
+    registry.destroy()
   }
 })

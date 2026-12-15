@@ -19,7 +19,7 @@ import {
 import type { Board } from './board'
 import { approval_digest } from './board_events'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import { body_discard, body_read, body_revoked, json_error, lookup_error } from './http_body'
 import { guest_cookie_header, guests_store } from './http_guest_gate'
 import type { GuestSession } from './guests'
 import { json_no_store } from './http_sessions'
@@ -220,6 +220,8 @@ async function invite_create_route(
     return json_error(405, 'method_not_allowed', 'Use POST to create an invite.')
   }
   await body_discard(request)
+  const denied = body_revoked(request)
+  if (denied) return denied
   if (ctx.registry.find(session) === null) return lookup_error({ kind: 'not_found' })
 
   const { code, expires_ms } = guests_store().invite_create(session, ctx.now_ms)

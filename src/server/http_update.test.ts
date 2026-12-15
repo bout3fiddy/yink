@@ -6,7 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from 'bun:test'
-import { version_here } from '../cli/update'
+import { body_admit } from './http_body'
+import { version_here, update_refused } from '../cli/update'
 import { update_answer, update_route } from './http_update'
 
 const now_ms = 1_800_000_000_000
@@ -95,4 +96,15 @@ test('GET /api/update?fresh=1 checks right away and keeps last known on error', 
     else process.env.TLDRAW_SYNC_RELEASES_URL = before
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a pending update ends when the initiating device is unpaired', async () => {
+  // A checkout refuses installation independently of the caller's permission.
+  expect(update_refused()).not.toBeNull()
+  const request = new Request('http://local/api/update', { method: 'POST', body: '{}' })
+  let current = true
+  body_admit(request, () => current)
+  const reply = update_route(request, true, 'test')
+  current = false
+  expect((await reply).status).toBe(403)
 })

@@ -52,7 +52,7 @@ import { png_measure } from './board_pictures'
 import { png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, json_error, lookup_error, preview_put } from './http_body'
+import { body_admit, body_discard, json_error, lookup_error, preview_put } from './http_body'
 import { page_shots_route } from './http_page_shots'
 import { path_page_shots } from '../shared/page_shots'
 import { authorized } from './whiteboard_keys'
@@ -974,7 +974,11 @@ function gate(
 
   if (kind === 'open' || agent) return null
 
-  if (device_token(request, relay !== null, device_paired) !== null) return null
+  const paired = device_token(request, relay !== null, device_paired)
+  if (paired !== null) {
+    if (request_writes(request)) body_admit(request, () => device_paired(paired))
+    return null
+  }
 
   if (!feature_closed(path_multiplayer, settings_home()) && guest_knock_allowed(request, url)) {
     return null
@@ -1492,6 +1496,12 @@ function route_access(
         )
       }
     }
+    if (request_writes(request)) {
+      body_admit(request, () => {
+        const now = caller_guest(request, url, options, relay, local)
+        return now?.id === guest.id && now.board === guest.board
+      })
+    }
     if (!guest_route_allowed(request.method, url, guest.board)) {
       return body_discard(request).then(() =>
         json_error(403, 'guest_forbidden', 'Guest access is limited to this board.'),
@@ -1559,7 +1569,7 @@ function route_multiplayer(
     secure: request_secure(url, relay !== null),
     pairing: options.pairing,
     handshake_origin: options.handshake_origin?.() ?? null,
-    now_ms: Date.now(),
+    get now_ms() { return Date.now() },
   })
 }
 

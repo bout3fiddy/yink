@@ -16,7 +16,7 @@ import {
 } from '../shared/chat_video'
 import type { BoardRegistry } from './board_registry'
 import { video_admit } from './board_videos'
-import { body_discard, json_error, lookup_error } from './http_body'
+import { body_discard, body_revoked, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { VideoUpload } from './storage'
 
@@ -112,6 +112,8 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
     }
     if (received.kind !== 'whole') return received.kind === 'not_video' ? not_video() : broken()
 
+    const denied = body_revoked(request)
+    if (denied) return denied
     if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
     // Looked up after the body has arrived: the board may have been set aside meanwhile.
