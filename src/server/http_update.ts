@@ -41,17 +41,23 @@ export type UpdateAnswer = {
 }
 
 type Latest = { version: string | null; at_ms: number }
-let latest: Latest | null = null
-let asking: Promise<void> | null = null
+type Lookup =
+  | { phase: 'idle'; latest: Latest | null }
+  | { phase: 'reading'; latest: Latest | null; pending: Promise<void> }
+
+let lookup: Lookup = { phase: 'idle', latest: null }
 
 function latest_ask(now_ms: number): Promise<void> {
   assert(Number.isSafeInteger(now_ms), 'asked at a moment')
-  asking ??= version_latest().then((version) => {
+  if (lookup.phase === 'reading') return lookup.pending
+  const latest = lookup.latest
+  const pending = version_latest().then((version) => {
     assert(version === null || version_valid(version), 'a release has a version of three numbers')
-    latest = { version: version ?? latest?.version ?? null, at_ms: now_ms }
-    asking = null
+    const next = { version: version ?? latest?.version ?? null, at_ms: now_ms }
+    lookup = { phase: 'idle', latest: next }
   })
-  return asking
+  lookup = { phase: 'reading', latest, pending }
+  return pending
 }
 
 // What Settings shows, from the record of the last update and the latest release known.
@@ -94,12 +100,12 @@ export async function update_route(request: Request, writer: boolean, who: strin
   if (request.method === 'GET') {
     const fresh = new URL(request.url).searchParams.get('fresh') === '1'
 
-    if (fresh || latest === null) await latest_ask(now_ms)
-    else if (now_ms - latest.at_ms > latest_fresh_ms) void latest_ask(now_ms)
+    if (fresh || lookup.latest === null) await latest_ask(now_ms)
+    else if (now_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(now_ms)
 
     const answer = update_answer(
       update_record_read(),
-      latest?.version ?? null,
+      lookup.latest?.version ?? null,
       update_refused(),
       now_ms,
     )
@@ -118,12 +124,12 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (refused !== null) return json_error(409, 'update_refused', refused)
 
-  const now = update_answer(update_record_read(), latest?.version ?? null, null, now_ms)
+  const now = update_answer(update_record_read(), lookup.latest?.version ?? null, null, now_ms)
 
   if (now.state === 'updating') return json_no_store(now)
 
   await latest_ask(now_ms)
-  const to = latest?.version ?? null
+  const to = lookup.latest?.version ?? null
 
   if (to === null) {
     return json_error(503, 'latest_unknown', 'The latest release did not answer. Try again.')
