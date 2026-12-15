@@ -140,5 +140,8 @@ export function canvas_reads(
     const yield_slot = (run: () => void) => preview_turn(run, paint, time)
     return new PictureReads(load, safari ? 2 : 3, yield_slot)
   }
-  return new PictureReads(load)
+  // A paired phone still asks its worker for each picture and video range.
+  // Two photos and a video could stay open together for a second while an
+  // export requested another pair. Hold the same two slots across both uses.
+  return new PictureReads(load, 2)
 }

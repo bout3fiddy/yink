@@ -9,6 +9,7 @@ const cases = {
   away: 'opens a large board on',
   keeper: 'the Mac prepares an illustrated archive',
   setup: 'two desktops follow a paired phone',
+  media: 'two desktops follow a paired phone',
   pages: 'real pages kept by the Mac on paired',
   switch: 'real boards on paired',
   stage: 'real boards on stage',
@@ -20,9 +21,10 @@ const cases = {
 }
 const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
 const help = [
-  'bun run latency [away|setup|keeper|pages|switch|stage|follow|linked|slow|local|pixels|all]',
+  'bun run latency [' + [...Object.keys(cases), 'all'].join('|') + ']',
   'Add --project=webkit or --project=chromium and --repeat-each=2 as needed.',
   'Use --profile to locate slow renders. It records both screens for follow and linked.',
+  'Use media to add 900 ms to each picture and video request in setup.',
   'Use slow for the first two linked boards at 7x CPU slowdown in Chromium.',
   'Times are in milliseconds. JSON and any profiles are under test-results/.',
 ].join('\n')
@@ -46,7 +48,7 @@ function run() {
     console.error(build.stdout?.toString())
     process.exit(build.status ?? 1)
   }
-  const tests = name === 'setup' || name === 'keeper'
+  const tests = ['setup', 'media', 'keeper'].includes(name)
     ? ['tests/real_setup.e2e.ts']
     : ['tests/board_latency.e2e.ts', 'tests/paired_open.e2e.ts']
   const result = spawnSync(
@@ -61,7 +63,12 @@ function run() {
       ...args.filter((arg) => arg !== '--profile'),
     ],
     {
-      env: { ...process.env, BOARD_LATENCY: '1', BOARD_PROFILE: profile ? '1' : '0' },
+      env: {
+        ...process.env,
+        BOARD_LATENCY: '1',
+        BOARD_PROFILE: profile ? '1' : '0',
+        BOARD_SLOW_MEDIA: name === 'media' ? '1' : '0',
+      },
       stdio: 'inherit',
     },
   )

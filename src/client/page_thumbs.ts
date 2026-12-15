@@ -43,6 +43,7 @@ export class PageThumbs {
   private list = new AbortController()
   private keeper: AbortController | null = null
   private readonly failed = new Map<string, string>()
+  private readonly incomplete = new Set<string>()
   private uploading = 0
   private disposed = false
   private readonly stop: () => void
@@ -76,6 +77,12 @@ export class PageThumbs {
   // A list showing the pages in `order` has opened. Draws every page whose picture is missing or
   // out of date until the list closes, by calling what this returns.
   open(order: readonly string[]): () => void {
+    // A real blank is reusable. A failed export is due on the next visit,
+    // when the pictures it needed may be here. Never loop on a failure.
+    if (!this.lists_open) {
+      for (const id of this.incomplete) this.dirty.add(id)
+      this.incomplete.clear()
+    }
     this.lists_open += 1
     this.order = order
 
@@ -234,9 +241,12 @@ export class PageThumbs {
     const stop = () => drawing.abort()
     this.rendering.add(drawing)
     signal.addEventListener('abort', stop)
-    let blob: Blob | null
+    let blob: Blob | null = null
+    let failed = false
     try {
-      blob = await this.draw(page, drawing.signal).catch(() => null)
+      blob = await this.draw(page, drawing.signal)
+    } catch {
+      failed = true
     } finally {
       signal.removeEventListener('abort', stop)
       this.rendering.delete(drawing)
@@ -257,6 +267,7 @@ export class PageThumbs {
     this.dirty.delete(id)
     const pages = this.editor.getPages().map((one) => one.id)
     this.shot_set(id, blob ? URL.createObjectURL(blob) : null, pages)
+    if (failed) this.incomplete.add(id)
     return blob
   }
 
@@ -277,6 +288,7 @@ export class PageThumbs {
       return
     }
 
+    this.incomplete.delete(id)
     const next = new Map(this.shots.get())
     url_let_go(next.get(id) ?? null)
     next.set(id, url)
@@ -287,6 +299,7 @@ export class PageThumbs {
 
       url_let_go(shot)
       this.failed.delete(gone)
+      this.incomplete.delete(gone)
       this.dirty.delete(gone)
       next.delete(gone)
     }

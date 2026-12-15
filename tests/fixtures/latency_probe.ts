@@ -349,9 +349,9 @@ export function frame_gap_probe() {
 // Where a stall's time goes, in a browser with no profiler to ask: WebKit. Times the calls an
 // export or a render spends long in, and the gaps between frames, on the page's one clock.
 export function trace_probe() {
-  type Entry = { name: string; at: number; ms: number }
-  const calls: Entry[] = []
-  const gaps: Entry[] = []
+  type Costs = Record<string, number>
+  const gaps: { at: number; ms: number; inside: Costs }[] = []
+  let costs: Costs = {}
   const timed = (owner: object, name: string, label: string) => {
     const target = owner as Record<string, (...args: unknown[]) => unknown>
     const original = target[name]!
@@ -359,7 +359,7 @@ export function trace_probe() {
       const at = performance.now()
       const result = original.apply(this, args)
       const ms = performance.now() - at
-      if (ms >= 2) calls.push({ name: label, at, ms })
+      if (ms >= 2) costs[label] = (costs[label] ?? 0) + ms
       return result
     }
   }
@@ -375,7 +375,13 @@ export function trace_probe() {
   let previous = performance.now()
   const frame = () => {
     const now = performance.now()
-    if (now - previous >= 50) gaps.push({ name: 'gap', at: previous, ms: now - previous })
+    // Coarse clocks can give the next call exactly the previous frame's end
+    // time. Close the bucket here so a slow call is never charged twice.
+    if (now - previous >= 50) {
+      for (const key of Object.keys(costs)) costs[key] = Math.round(costs[key]!)
+      gaps.push({ at: previous, ms: now - previous, inside: costs })
+    }
+    costs = {}
     previous = now
     requestAnimationFrame(frame)
   }
@@ -385,14 +391,7 @@ export function trace_probe() {
     read(from: number) {
       return gaps
         .filter((gap) => gap.at >= from)
-        .map((gap) => {
-          const inside: Record<string, number> = {}
-          for (const call of calls) {
-            if (call.at < gap.at || call.at > gap.at + gap.ms) continue
-            inside[call.name] = Math.round((inside[call.name] ?? 0) + call.ms)
-          }
-          return { at: Math.round(gap.at - from), ms: Math.round(gap.ms), inside }
-        })
+        .map(({ at, ms, inside }) => ({ at: Math.round(at - from), ms: Math.round(ms), inside }))
     },
   }
 }

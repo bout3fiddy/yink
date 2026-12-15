@@ -153,6 +153,31 @@ const alpha_same_image = () =>
     const canvas = getOffscreenCanvas(w, h);`,
     ],
   )
+// The SDK caches image exports by asset. A null result must not make
+// every later export omit a picture or let a partial preview reach the board.
+const export_picture = () =>
+  source_changed(
+    'export-picture',
+    '/tldraw/dist-esm/lib/shapes/image/ImageShapeUtil.mjs',
+    [
+      '  const blob = await response.blob();',
+      `  const blob = await response.blob();
+  if (url.startsWith("/api/picture?") &&
+    (!response.ok || !blob.size || blob.type !== "image/png")) return null;`,
+    ],
+    [
+      '    if (!src) return null;\n    return /* @__PURE__ */ jsx(SvgImage,',
+      `    if (!src) {
+      if (typeof asset.props.src !== "string" || !asset.props.src.startsWith("/api/picture?")) {
+        return null;
+      }
+      if (imageSvgExportCache.items.get(asset) === promise) imageSvgExportCache.items.delete(asset);
+      throw new Error("Missing board picture");
+    }
+    return /* @__PURE__ */ jsx(SvgImage,`,
+    ],
+  )
+
 const editor_file = '/@tldraw/editor/dist-esm/lib/editor/Editor.mjs'
 // Let each shape stop its own native media work when its export is
 // cancelled. An editor can still be showing the same video on screen.
@@ -316,6 +341,24 @@ const styles_read_plain = () =>
       'if (!/url/i.test(value)) continue;\n          const urlMatches = parseCssValueUrls(value);',
     ],
   )
+// The SDK's export deadline resolves even if the pictures are still in
+// line. Until every shape mounts its SVG is empty. Optional styles may be
+// late, but an empty drawing must never be published under a current hash.
+const mounted_shapes = () =>
+  source_changed(
+    'mounted-shapes',
+    '/@tldraw/editor/dist-esm/lib/exports/getSvgJsx.mjs',
+    [
+      'const initialEffectPromise = promiseWithResolve();',
+      'let mounted = false;\n  const initialEffectPromise = promiseWithResolve();',
+    ],
+    [
+      'onMount: initialEffectPromise.resolve,',
+      'onMount: () => { mounted = true; initialEffectPromise.resolve(); },',
+    ],
+    ['return { jsx: svg,', 'return { mounted: () => mounted, jsx: svg,'],
+  )
+
 // The canvas and its pinned exporter yield through the same scheduler.
 const style_import = 'import { StyleEmbedder } from "./StyleEmbedder.mjs";'
 const styles_read_in_turns = () =>
@@ -326,7 +369,12 @@ const styles_read_in_turns = () =>
     // A dismissed list must stop before reading styles, fetching fonts
     // or serializing a detached SVG, even if a shape was awaiting a frame.
     resumed('await Promise.resolve();'),
-    resumed('await result.exportDelay.resolve();'),
+    [
+      'await result.exportDelay.resolve();',
+      `await result.exportDelay.resolve();
+    opts.signal?.throwIfAborted();
+    if (!result.mounted()) throw new Error("The drawing has not mounted.");`,
+    ],
     ['applyChangesToForeignObjects(svg);', 'applyChangesToForeignObjects(svg, opts.signal);'],
     resumed('await Promise.all(foreignObjectChildren.map((el) => embedMedia(el)));', 'signal'),
     resumed('const fontCss = await styleEmbedder.getFontFaceCss();', 'signal'),
@@ -391,6 +439,7 @@ export default defineConfig({
     labels_kept(),
     stage_shapes(),
     alpha_same_image(),
+    export_picture(),
     image_signal(),
     shape_signal(),
     image_cancel(),
@@ -398,6 +447,7 @@ export default defineConfig({
     patterns_drawn(),
     patterns_requested(),
     styles_read_plain(),
+    mounted_shapes(),
     styles_read_in_turns(),
     precompressed(),
   ],

@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { dirname, join } from 'node:path'
 import { latency_rows } from './latency'
-import { frame_gap_probe, picture_traffic, preview_costs } from './fixtures/latency_probe'
+import {
+  frame_gap_probe, picture_traffic, preview_costs, trace_probe,
+} from './fixtures/latency_probe'
 
 test('both engines keep the same phase boundaries, repeat and warm visits separate', () => {
   for (const engine of ['chromium', 'webkit']) {
@@ -66,6 +68,41 @@ test('the start and duration describe the same frame through ties and resets', (
   now += 20
   next()
   expect(state).toMatchObject({ frame_gap_ms: 20, frame_gap_start: 360 })
+})
+
+test('a call beginning on a frame boundary belongs only to the new frame', () => {
+  let now = 0
+  let next = () => {}
+  class Canvas {
+    getImageData(ms: number) { now += ms }
+    drawImage(ms: number) { now += ms }
+  }
+  type Trace = { read(from: number): object[] }
+  const screen: { boardTrace?: Trace } = {}
+  const globals = {
+    window: screen, CanvasRenderingContext2D: Canvas, XMLSerializer: class {},
+    HTMLCanvasElement: class {}, Range: class {}, Element: class {},
+    performance: { now: () => now },
+    requestAnimationFrame: (frame: () => void) => { next = frame },
+  }
+  runInNewContext('(' + trace_probe.toString() + ')()', globals)
+  const canvas = new Canvas()
+  canvas.getImageData(55)
+  next()
+  canvas.getImageData(51)
+  canvas.drawImage(5)
+  next()
+  canvas.drawImage(3)
+  next()
+  canvas.drawImage(60)
+  next()
+  const gaps = [
+    { at: 0, ms: 55, inside: { getImageData: 55 } },
+    { at: 55, ms: 56, inside: { getImageData: 51, drawImage: 5 } },
+    { at: 114, ms: 60, inside: { drawImage: 60 } },
+  ]
+  expect(screen.boardTrace!.read(0)).toEqual(gaps)
+  expect(screen.boardTrace!.read(114)).toEqual([{ ...gaps[2], at: 0 }])
 })
 
 test('incomplete or reversed clocks never count as a fast sample', () => {

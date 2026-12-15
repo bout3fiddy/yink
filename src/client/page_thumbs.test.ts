@@ -214,6 +214,30 @@ function pictures(pages = [page]) {
   return { ...board, thumbs, io, current, offered, uploads }
 }
 
+for (const mode of ['list', 'keeper']) {
+  test(mode + ' leaves a failed export due on the next visit, with no blank upload', async () => {
+    const { editor, thumbs, drawn, uploads } = pictures()
+    const original = editor.toImage
+    let failures = 0
+    editor.toImage = async () => {
+      failures++
+      throw new Error('Drawing not mounted')
+    }
+    const stop = mode === 'list' ? thumbs.open([page]) : thumbs.board_keep(async () => {})
+    await turns()
+    expect(uploads).toEqual([])
+    expect(failures).toBe(1)
+    stop()
+    editor.toImage = original
+    const close = thumbs.open([page])
+    await turns()
+    expect(drawn).toEqual([page])
+    expect(uploads).toEqual([page + hash_a])
+    close()
+    thumbs.dispose()
+  })
+}
+
 test('a current picture needs no export and a missing file is drawn here once', async () => {
   const { thumbs, offered, drawn } = pictures()
   offered.set(page, hash_a)

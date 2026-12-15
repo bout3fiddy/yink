@@ -77,6 +77,25 @@ async function pair(phone: Page, host: Host, chromium: boolean) {
   await phone.evaluate(sync_probe)
 }
 
+const slow_media = process.env.BOARD_LATENCY === '1' && process.env.BOARD_SLOW_MEDIA === '1'
+
+// Keep just the paired worker's media reads waiting. The phone must still
+// switch, dismiss the list and send ink, under the usual request limits.
+function delay_media() {
+  const count = { picture: 0, video: 0 }
+  const load = window.fetch
+  window.fetch = (async (input, init) => {
+    const path = String(input)
+    const picture = path.startsWith('/api/picture?')
+    if (picture || path.startsWith('/api/video?')) {
+      count[picture ? 'picture' : 'video']++
+      await new Promise((done) => setTimeout(done, 900))
+    }
+    return load(input, init)
+  }) as typeof window.fetch
+  return count
+}
+
 async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   const id = `shape:scene-${board.name}-${board.pages - 1}-0`
   const shape = `.surface .tl-shape[data-shape-id="${id}"] .tl-rich-text`
@@ -149,6 +168,35 @@ async function pages(phone: Page) {
   return work
 }
 
+// Separate ink missing locally, a lost sync and a stroke outside the
+// camera. Collect counts only on failure, never a drawing or an address.
+async function stroke_seen(phone: Page, stage: Page, board: Page) {
+  const screens = Object.entries({ phone, stage, board })
+  const ink = '.surface .tl-shape[data-shape-type="draw"]'
+  try {
+    await Promise.all(screens.map(([name, screen]) =>
+      expect(screen.locator(ink), name + ' shows the stroke').toBeInViewport(),
+    ))
+  } catch (error) {
+    await Promise.all(screens.map(async ([name, screen]) => {
+      if (screen.isClosed()) return
+      const editor = await canvas_editor(screen).catch(() => null)
+      if (!editor) return
+      const counts = await editor.evaluate((editor) => ({
+        tool: editor.getCurrentToolId(),
+        page: editor.getCurrentPageId(),
+        here: editor.getCurrentPageShapes().filter((shape) => shape.type === 'draw').length,
+        total: editor.store.allRecords().filter((r) =>
+          r.typeName === 'shape' && r.type === 'draw',
+        ).length,
+      }))
+      console.log('Stroke', name, counts)
+      await editor.dispose()
+    }))
+    throw error
+  }
+}
+
 test('two desktops follow a paired phone switching boards and drawing', async ({
   host, browser, browserName, context, page: stage,
 }) => {
@@ -168,10 +216,11 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
     ])
     await expect(stage.getByRole('button', { name: 'Open on a phone or tablet' })).toBeVisible()
     await expect(board.getByRole('button', { name: 'Pen', exact: true })).toBeVisible()
+    const held = slow_media ? await phone.evaluateHandle(delay_media) : null
     const desktop = [stage, board]
     const boards = chromium ? ['small', 'dense', 'page', 'small', 'archive'] : ['small', 'archive']
     for (const [index, name] of boards.entries()) {
-      const step = 'setup-' + (index + 1)
+      const step = (slow_media ? 'media-' : 'setup-') + (index + 1)
       await test.step('Follow ' + name, () =>
         profiled(phone, step + '-' + name, () =>
           visit(phone, desktop, host.boards.find((board) => board.name === name)!, step),
@@ -190,9 +239,13 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
         await phone.mouse.move(340, 335, { steps: 6 })
         await phone.mouse.up()
       }
-      await Promise.all([phone, ...desktop].map((screen) =>
-        expect(screen.locator('.surface .tl-shape[data-shape-type="draw"]')).toBeInViewport(),
-      ))
+      await stroke_seen(phone, stage, board)
+      if (held) {
+        const { picture, video } = await held.jsonValue()
+        expect(picture).toBeGreaterThanOrEqual(2)
+        expect(video).toBeGreaterThan(0)
+        await held.dispose()
+      }
       // Let an export already running at dismissal finish and yield to the list.
       // Otherwise an export slower than the stroke can conceal an unwanted next one.
       await phone.waitForFunction(

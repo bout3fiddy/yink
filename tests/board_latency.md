@@ -5,6 +5,7 @@ Start in a worktree with dependencies installed. Pick one symptom or run the set
 ```sh
 bun run latency away
 bun run latency setup --profile --project=webkit
+bun run latency media --project=webkit
 bun run latency keeper --profile --project=webkit
 bun run latency pages --project=webkit
 bun run latency switch --profile --project=chromium
@@ -25,6 +26,7 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | --- | --- | --- |
 | A phone waits away from home | `away` | `live_bytes`, `sync_ms`, `to_message_ms`, `to_paint_ms` |
 | The Mac stalls while idle | `keeper` | `gap_ms`, `kept_by_mac_ms`, `archive-keeper.gaps.json` |
+| Picture and video requests wait together | `media` | `media-*` steps and the request guard |
 | Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
 | The list shows empty cards | `pages` | `kept_by_mac_ms`, `list_ms`, `first_ms`, `all_ms` |
 | Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
@@ -39,6 +41,11 @@ Use `setup` for two desktops and the phone on the same board. In its JSON,
 `stage_ms` and `draw_ms` are the two desktops measured from the phone's press.
 Each board turn has a distinct step number. The final segment opens Pages on
 a board with photos and video, dismisses it and draws on the phone.
+`media` repeats that setup with a 900 ms delay on just the phone's media
+reads. It checks that both types of media were requested and the stroke
+appeared on all three screens. Both the delay and profiling stay on demand.
+A failed stroke prints each test screen's tool, current page and stroke
+counts on the page and in the whole store.
 `switch` includes the cold list without a Mac and a return after another board.
 `pages` waits for the Mac to finish, then checks the phone drew no previews of its own.
 On a picker stall, `gap_at_ms` and `loaded_before_gap` locate it relative to the pictures.
@@ -87,7 +94,9 @@ This stress test is on demand and is separate from `all` and the gate.
 
 Chromium writes
 `.cpuprofile` files for the DevTools Performance panel. WebKit writes `.gaps.json` with the
-slow calls inside each gap. Calls can nest, so their times overlap. Profiled builds are
+slow calls inside each gap. Each frame closes its own sample. Calls that
+start on the same clock tick as that frame belong to the next sample.
+Calls can nest, so their times overlap. Profiled builds are
 unminified and instrumented. Compare speeds with the regular build on the same machine.
 
 For a slow unprepared list, use `bun run latency switch --profile`.
@@ -613,3 +622,28 @@ The gate checks `after_gap_ms` independently on the first and return visits,
 using the existing samples. A warm canvas may still have background work due.
 Run `bun test tests/latency_exports.test.ts` to check the pinned exporter's
 cancellation and work between turns using a simulated clock.
+
+## Pictures still loading when Pages opens
+
+On a paired WebKit page, two picture reads and a video range waited
+together. Delaying the reads reproduced the request failure on this Mac,
+with a fourth read from the export. The browser asks its worker for the
+pictures even when the worker carries them on the direct line. A canvas
+and its exports now share two slots on HTTPS too. The viewer still plays
+on a tap without waiting behind these background reads.
+
+The original hosted stroke failure did not repeat with separate per-screen
+timings on the hosted Mac, including a press during export. The delayed
+media check reproduced the request failure independently. Keep the two
+observations separate when diagnosing a future failure.
+
+With three photos at three seconds each, two slots can take six seconds
+to finish. The SDK's five-second deadline could let an empty SVG through.
+Every export now requires the shapes to have mounted. An unavailable
+board picture also fails its export and leaves the next lookup free to
+load it again. The list tries again on the next visit. A genuinely blank
+page stays blank. Check these transitions with simulated time.
+
+```sh
+bun test tests/latency_exports.test.ts src/client/{page_thumbs,video_still,picture_reads}.test.ts
+```

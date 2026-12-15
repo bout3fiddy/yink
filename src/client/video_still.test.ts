@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { pictures_count_max } from '../shared/board_picture'
 import { VirtualTime } from '../simulation/virtual_time'
-import { PictureReads } from './picture_reads'
+import { canvas_reads, PictureReads } from './picture_reads'
 import { video_still } from './video_still'
 
 const src = '/api/video?session=one#t=1'
@@ -87,3 +87,33 @@ test('discarded frames free the waiting list before a stalled picture finishes',
     expect(films.some((video) => video.src)).toBe(false)
   }
 })
+
+// A phone's worker still requests images and native video ranges over HTTP.
+// Exercise the same queue the editor installs, with the first reads held while
+// a canvas and an export both need a frame.
+for (const safari of [false, true]) {
+  const name = safari ? 'WebKit' : 'Chromium'
+  test(name + ' bounds each ordering of paired pictures and video frames', async () => {
+    for (const order of ['ppvv', 'vppv', 'vpvp', 'vvpp']) {
+      const starts: string[] = []
+      const clock = new VirtualTime()
+      const load = (url: string, signal: AbortSignal) => {
+        starts.push(url)
+        return new Promise<null>((resolve) => {
+          signal.addEventListener('abort', () => resolve(null), { once: true })
+        })
+      }
+      const reads = canvas_reads('https:', safari, undefined, load, clock)
+      const videos = [film(), film()]
+      let next = 0
+      const pending = Array.from(order, (kind, i) => kind === 'p'
+        ? reads.read('image-' + i)
+        : video_still(reads, videos[next++]!, src, undefined, 1500, clock))
+      const active = starts.length + videos.filter((v) => v.src).length
+      reads.stop()
+      expect(active, order).toBe(2)
+      expect(await Promise.all(pending)).toEqual([null, null, null, null])
+      expect(clock.run_next(clock.now_ms() + 2000)).toBe(false)
+    }
+  })
+}
