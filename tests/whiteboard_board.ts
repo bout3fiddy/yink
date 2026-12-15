@@ -336,12 +336,15 @@ export async function chat_open(page: Page) {
   await expect(chat_button(page)).toHaveAttribute('aria-expanded', 'true')
   await expect(field(page)).toBeVisible()
 
-  // The drawer slides in. What is measured next is measured where it comes to rest. The check
-  // runs in the page, so it carries everything it needs.
-  const drawer = page.getByRole('complementary', { name: 'Chat' })
+  await panel_arrived(page.getByRole('complementary', { name: 'Chat' }))
+}
+
+// Both the chat and the reply sheet slide into view. A field in either can
+// already be visible below the screen. Focus there scrolls a moving panel.
+export async function panel_arrived(panel: Locator) {
   await expect
     .poll(() =>
-      drawer.evaluate((element) =>
+      panel.evaluate((element) =>
         element.getAnimations().some((animation) => animation.playState !== 'finished'),
       ),
     )

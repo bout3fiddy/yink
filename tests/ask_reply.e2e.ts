@@ -18,6 +18,7 @@ import {
   ipad_landscape,
   ipad_portrait,
   navigation_ms,
+  panel_arrived,
   send_button,
 } from './whiteboard_board'
 import { layout_faults } from './layout_faults'
@@ -81,6 +82,7 @@ test('an ask is answered from its sheet, with the chat’s own composer', async 
     await ipad.reload()
     await card.click()
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
+    await panel_arrived(sheet)
     await expect(sheet.getByRole('button', { name: 'Open in chat' })).toHaveAttribute(
       'data-kind',
       'quiet',

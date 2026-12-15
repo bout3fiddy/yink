@@ -22,6 +22,7 @@ import {
   loose_send,
   mine,
   navigation_ms,
+  panel_arrived,
   protocol,
   send_button,
   type Linked,
@@ -169,12 +170,18 @@ test('a message that never confirms holds no composer with no way out', async ({
     await card.click({ timeout: navigation_ms })
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
+    await panel_arrived(sheet)
+    // A visible field can still be below the phone. Focusing it there scrolls
+    // the whole sheet while a press is on its way to the microphone.
+    expect(await sheet.evaluate((panel) => panel.getAnimations().length)).toBe(0)
+    await expect(field(ipad)).toBeInViewport()
     const waiting = sheet.getByRole('list', { name: 'Waiting to be sent' })
     await expect(waiting).toHaveCount(0)
     await expect(sheet.locator('.chat__caption')).toHaveCount(0)
     await field(ipad).fill('Thanks')
     await expect(send_button(ipad)).toBeEnabled()
     await field(ipad).fill('')
+    await expect(send_button(ipad)).toHaveCount(0)
 
     // A recording sent from the sheet that never confirms stands above the composer, with
     // its ways on, and its cross takes it back.
