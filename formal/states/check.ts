@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { catalog, step, type Behavior, type Phase } from './catalog'
 
@@ -11,6 +11,15 @@ const expected = Object.entries(areas).flatMap(([area, last]) =>
   Array.from({ length: last }, (_, n) => area + String(n + 1).padStart(2, '0')),
 ).filter(id => !excluded.includes(id))
 assert.deepEqual(Object.keys(catalog).sort(), expected)
+// Every audited operation has exactly one row pointing to its runtime decision.
+// Extra references in explanatory prose don't count as ownership.
+const maps = ['service', 'network_service', 'composer', 'interface', 'architecture']
+const mapped = maps.flatMap(name => {
+  const doc = readFileSync(resolve(import.meta.dir, name + '.md'), 'utf8')
+  return Array.from(doc.matchAll(/^\| ([A-Z]\d{2}) \|/gm), match => match[1]!)
+})
+assert.deepEqual(mapped.sort(), expected, 'missing, unknown or duplicate owner rows')
+
 const ids = Object.keys(catalog) as Behavior[]
 let phases = 0
 let edges = 0
@@ -48,7 +57,9 @@ function path<K extends Behavior>(id: K, events: string, last: Phase<K> | null) 
 path('B07', 'remove prune unlink restart prune unlink clear', 'absent')
 path('Q01', 'deliver first_dropped handoff', 'fresh')
 path('Q01', 'deliver ack handoff', 'interrupted')
+path('A10', 'takes stopped late_context', 'cancelled')
 path('A12', 'send stop echo result', 'stopped')
+path('A13', 'enqueue unreachable retry response newer exhausted latest', 'idle')
 path('D12', 'accept uncertain committed retry', 'accepted')
 path('D12', 'accept uncertain committed refused', null)
 path('C10', 'dispatch ambiguous edit matched_poll', 'accepted')
