@@ -74,6 +74,16 @@ Chromium writes
 slow calls inside each gap. Calls can nest, so their times overlap. Profiled builds are
 unminified and instrumented. Compare speeds with the regular build on the same machine.
 
+For a slow unprepared list, use `bun run latency switch --profile`.
+Read `pages-first.calls.json` and `pages-return.calls.json` alongside the gaps
+or the CPU profile. They sum even the calls too short to show up on their own.
+`measure` covers masked shape bounds, `text` the SDK's plain text getters on
+labels, arrows and boxes, `svg` SVG serialization and `image` the SDK's full
+image operation. The synchronous portion is time before a method returns.
+The total includes waiting for the promise. These overlap. A missing key
+means the method was not called. Layered images bypass the SDK's final
+`toImage` and `getSvgString` methods.
+
 For the original smaller fixtures, including simultaneous windows, run
 
 ```sh
@@ -521,3 +531,13 @@ One wait for response headers took 1041 ms. The last body arrived by 1105 ms and
 the longest frame gap was 27 ms. The header and body maxima can be different reads.
 WebKit took 77–95 ms for all eight in five visits. A separate 20-open diagnostic in
 one Chromium session did not reproduce the delay. Its cause is still open.
+
+## Counting long text without formatting it
+
+The first long-note check at 61a0626d called the editor's plain text formatter
+1426 times while opening eight unprepared pages. Two WebKit profiles spent 189
+and 193 ms just in those calls. Counting text runs in the records removed all
+1426 calls. Deep or wide labels conservatively use layers at 2048 nodes.
+The same profiled list took 6048 and 6003 ms before, 5868 and 5732 ms after.
+WebKit spent about two seconds in eight font waits in each run. These figures
+include timing hooks. Compare production speed without `--profile`.

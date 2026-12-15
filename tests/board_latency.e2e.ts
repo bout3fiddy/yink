@@ -19,7 +19,7 @@ import {
   sync_probe,
   visit_probe,
 } from './fixtures/latency_probe'
-import { profiled } from './fixtures/latency_profile'
+import { profiled, profile_list } from './fixtures/latency_profile'
 import { canvas_editor } from './canvas_editor'
 import { held_watch, type Held } from './held_watch'
 import { strip_open } from './top_strip'
@@ -208,7 +208,9 @@ async function measure_real(browser: Browser, host: Host, screen: Screen) {
     record({ step: 'from home', board: ledger!.name, ...back })
     await visit(page, screen, atlas!, way)
     for (const picker of ['first', 'return']) {
-      const sample = await profiled(page, 'pages-' + picker, () => pages(page, atlas!.pages, false))
+      const sample = await profile_list(page, 'pages-' + picker, () =>
+        pages(page, atlas!.pages, false),
+      )
       record({ picker, board: atlas!.name, ...sample })
     }
     // Another board and back: a new canvas, whose list finds the pictures this one drew.

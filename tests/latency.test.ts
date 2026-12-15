@@ -1,8 +1,9 @@
+import type { Editor } from 'tldraw'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { latency_rows } from './latency'
-import { picture_traffic } from './fixtures/latency_probe'
+import { picture_traffic, preview_costs } from './fixtures/latency_probe'
 
 test('both engines keep the same phase boundaries, repeat and warm visits separate', () => {
   for (const engine of ['chromium', 'webkit']) {
@@ -85,4 +86,30 @@ test('the same board visited twice retains both desktop times on each visit', ()
   const rows = latency_rows(lines.join('\n'), 'webkit', 1)
   expect(rows.map((row) => row.scenario)).toEqual(['paired setup-1 small', 'paired setup-4 small'])
   expect(rows[1]!.values).toMatchObject({ stage_ms: 104, draw_ms: 154, to_paint_ms: 60 })
+})
+
+test('preview profiling adds small calls and releases inherited and own methods', async () => {
+  const inherited = { getText: () => 'a label' }
+  const shapes = [Object.create(inherited), Object.create(inherited), Object.create(inherited)]
+  let next = 0
+  const svg = Promise.resolve('<svg/>')
+  const original = () => svg
+  const editor = {
+    getShapeUtil: () => shapes[next++],
+    getShapeMaskedPageBounds: () => null,
+    getSvgString: original,
+    toImage: () => Promise.reject(new Error('interrupted')),
+  }
+  const stop = preview_costs(editor as unknown as Editor)
+  for (const util of shapes) {
+    for (let i = 0; i < 10; i++) expect(util.getText()).toBe('a label')
+  }
+  expect(editor.getSvgString()).toBe(svg)
+  await expect(editor.toImage()).rejects.toThrow('interrupted')
+  const result = stop()
+  expect(editor.getSvgString).toBe(original)
+  for (const util of shapes) expect(Object.hasOwn(util, 'getText')).toBe(false)
+  expect(result).toMatchObject({ text_calls: 30, image_calls: 1, svg_calls: 1 })
+  expect(result.image_total_ms).toBeGreaterThanOrEqual(0)
+  expect(result.svg_total_ms).toBeGreaterThanOrEqual(0)
 })

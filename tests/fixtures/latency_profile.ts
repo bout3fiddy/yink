@@ -1,7 +1,8 @@
 // Profiling belongs to a synthetic browser visit. Leave unprofiled timing runs alone.
 import { writeFileSync } from 'node:fs'
 import { test, type Page } from '../journey'
-import { trace_probe } from './latency_probe'
+import { canvas_editor } from '../canvas_editor'
+import { preview_costs, trace_probe } from './latency_probe'
 
 const profiling = process.env.BOARD_PROFILE === '1'
 
@@ -53,4 +54,21 @@ export async function profiled<T>(page: Page, label: string, run: () => Promise<
   console.log('profile', label, top.map(([where, ms]) => Math.round(ms) + ' ' + where).join('\n  '))
   writeFileSync(test.info().outputPath(label + '.cpuprofile'), JSON.stringify(profile))
   return result
+}
+
+// Keep this separate from production timings. A profile counts calls inside the
+// unprepared list, including things too short to show up as single slow tasks.
+export async function profile_list<T>(page: Page, name: string, run: () => Promise<T>) {
+  if (!profiling) return run()
+  const editor = await canvas_editor(page)
+  const costs = await editor.evaluateHandle(preview_costs)
+  try {
+    return await profiled(page, name, run)
+  } finally {
+    const data = await costs.evaluate((stop) => stop())
+    writeFileSync(test.info().outputPath(name + '.calls.json'), JSON.stringify(data))
+    console.log('calls', name, JSON.stringify(data))
+    await costs.dispose()
+    await editor.dispose()
+  }
 }

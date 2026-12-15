@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import type { Editor, TLShapeId } from 'tldraw'
+import { toRichText, type Editor, type TLShapeId } from 'tldraw'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { export_lane } from './export_lane'
 import { preview_images, preview_layers } from './preview_layers'
@@ -7,7 +7,7 @@ import { preview_images, preview_layers } from './preview_layers'
 const ids = Array.from({ length: 1057 }, (_, index) => ('shape:' + index) as TLShapeId)
 function drawing(type = 'text', hidden = false, children = false) {
   return {
-    getShape: () => ({ type, parentId: 'page:a' }),
+    getShape: () => ({ type, parentId: 'page:a', props: {} }),
     getShapeUtil: () => ({ getText: () => '' }),
     isShapeHidden: () => hidden,
     getSortedChildIdsForParent: (id: string) =>
@@ -29,21 +29,44 @@ test('custom rendering, hierarchy, incomplete sets and hidden shapes keep native
   expect(preview_layers(drawing(), ids.slice(1, 3))).toBe(0)
 })
 
+function notes_page(type: string, richText: unknown) {
+  const notes = ids.slice(0, 120)
+  const editor = drawing(type)
+  const shape = { type, parentId: 'page:a', props: { richText } }
+  editor.getSortedChildIdsForParent = (id) => id === 'page:a' ? notes : []
+  editor.getShape = (() => shape) as unknown as Editor['getShape']
+  editor.getShapeUtil = () => { throw new Error('counting letters rebuilt the text') }
+  return { editor, notes }
+}
+
 for (const type of ['text', 'geo', 'arrow']) {
-  test(type + ' can carry a page of long notes on few shapes', () => {
-    const notes = ids.slice(0, 120)
-    const editor = drawing(type)
-    editor.getSortedChildIdsForParent = (id) => id === 'page:a' ? notes : []
-    let characters = 80
-    editor.getShapeUtil = (() => ({
-      getText: () => 'x'.repeat(characters),
-    })) as unknown as Editor['getShapeUtil']
-    expect(preview_layers(editor, notes)).toBe(0)
-    characters = 1750
+  test(type + ' can carry long notes without formatting every label', () => {
+    const { editor, notes } = notes_page(type, toRichText('x'.repeat(1750)))
     expect(preview_layers(editor, notes)).toBeGreaterThan(4)
     expect(preview_layers(editor, notes.slice(1))).toBe(0)
+    const short = notes_page(type, toRichText('a short caption'))
+    expect(preview_layers(short.editor, notes)).toBe(0)
   })
 }
+
+test('count long notes across marked text, paragraphs and nested list items', () => {
+  const value = { type: 'text', text: 'word '.repeat(60), marks: [{ type: 'bold' }] }
+  const line = { type: 'paragraph', content: [value, value] }
+  const item = { type: 'listItem', content: [line, line, line] }
+  const rich = { type: 'doc', content: [{ type: 'bulletList', content: [item] }] }
+  const { editor, notes } = notes_page('text', rich)
+  expect(preview_layers(editor, notes)).toBeGreaterThan(4)
+})
+
+test('a very wide or deep label takes the bounded preview path', () => {
+  const leaf = { type: 'text', text: 'a' }
+  let deep: object = leaf
+  for (let i = 0; i < 10_000; i++) deep = { type: 'nested', content: [deep] }
+  for (const rich of [deep, { content: Array(10_000).fill(leaf) }]) {
+    const { editor, notes } = notes_page('text', rich)
+    expect(preview_layers(editor, notes)).toBeGreaterThan(4)
+  }
+})
 
 function fake_layer() {
   const reader = {

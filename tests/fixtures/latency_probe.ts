@@ -1,3 +1,5 @@
+import type { Editor } from 'tldraw'
+
 // Runs in the browser. Times use its clock throughout, including touch dispatch. The
 // WebSocket is the app's own wrapper on a paired screen. Count the bytes below it too.
 type Visit = {
@@ -420,4 +422,44 @@ export function picture_traffic(input?: { from: number; entries: PictureTime[] }
     picture_peak = Math.max(picture_peak, active)
   }
   return { picture_reads, picture_fetches, picture_peak, picture_urls: files.size }
+}
+
+// Short calls can add up without crossing the slow-call threshold in trace_probe.
+// Attach only to this synthetic editor and return the original methods at the end.
+export function preview_costs(editor: Editor) {
+  const totals: Record<string, number> = {}
+  const restore: (() => void)[] = []
+  function add(key: string, value: number) {
+    totals[key] = (totals[key] ?? 0) + value
+  }
+  function time(base: object, key: string, name: string) {
+    const target = base as Record<string, (...args: unknown[]) => unknown>
+    const own = Object.getOwnPropertyDescriptor(target, key)
+    const original = target[key]!
+    restore.push(() => {
+      if (own) Object.defineProperty(target, key, own)
+      else Reflect.deleteProperty(target, key)
+    })
+    target[key] = function (this: unknown, ...args: unknown[]) {
+      const start = performance.now()
+      const answer = original.apply(this, args)
+      add(name + '_calls', 1)
+      add(name + '_sync_ms', performance.now() - start)
+      if (answer instanceof Promise) {
+        const finish = () => add(name + '_total_ms', performance.now() - start)
+        void answer.then(finish, finish)
+      }
+      return answer
+    }
+  }
+  for (const type of ['text', 'geo', 'arrow'] as const) {
+    time(editor.getShapeUtil(type), 'getText', 'text')
+  }
+  time(editor, 'toImage', 'image')
+  time(editor, 'getSvgString', 'svg')
+  time(editor, 'getShapeMaskedPageBounds', 'measure')
+  return () => {
+    for (const reset of restore.splice(0).reverse()) reset()
+    return totals
+  }
 }

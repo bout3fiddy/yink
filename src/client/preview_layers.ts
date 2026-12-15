@@ -15,6 +15,26 @@ const long_text = 48_000
 const layers_max = 12
 const plain = new Set(['geo', 'text', 'arrow', 'line', 'draw', 'image'])
 
+// Formatting every label just to ask its length took 190 ms across eight
+// pages. Count stored text runs, with a bound on both work and stack space.
+// An unusually complex label takes the same path as a long note.
+const nodes_max = 2048
+const short_label = 512
+
+function long_letters(rich: unknown): number {
+  const stack = [rich]
+  let count = 0
+  for (let seen = 1; stack.length; seen++) {
+    const node = stack.pop() as { text?: unknown; content?: unknown } | null
+    if (typeof node?.text === 'string') count += node.text.length
+    if (count >= long_text + short_label) return long_text
+    if (!Array.isArray(node?.content)) continue
+    if (seen + stack.length + node.content.length > nodes_max) return long_text
+    for (const child of node.content) stack.push(child)
+  }
+  return Math.max(0, count - short_label)
+}
+
 export function preview_layers(editor: Editor, ids: TLShapeId[]): number {
   if (ids.length < 2) return 0
   const parent = editor.getShape(ids[0]!)?.parentId
@@ -29,9 +49,8 @@ export function preview_layers(editor: Editor, ids: TLShapeId[]): number {
       return 0
     }
     if (editor.getSortedChildIdsForParent(id).length) return 0
-    if (letters < long_text) {
-      const length = editor.getShapeUtil(shape).getText(shape)?.length ?? 0
-      letters += Math.max(0, length - 512)
+    if (letters < long_text && 'richText' in shape.props) {
+      letters += long_letters(shape.props.richText)
     }
   }
   if (letters >= long_text) return layers_max
