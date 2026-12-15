@@ -80,7 +80,9 @@ async function pages(page: Page, count: number, bounded = true) {
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
   const sample = await page.evaluate(() => window.boardLatency.picker!)
   await page.getByRole('button', { name: 'Close pages' }).tap()
-  if (bounded && !baseline) expect(sample.gap_ms, JSON.stringify(sample)).toBeLessThan(picker_gap_ms_max)
+  if (bounded && !baseline) {
+    expect(sample.gap_ms, JSON.stringify(sample)).toBeLessThan(picker_gap_ms_max)
+  }
   return sample
 }
 
@@ -205,7 +207,8 @@ async function profiled<T>(page: Page, label: string, run: () => Promise<T>): Pr
   const { profile } = await cdp.send('Profiler.stop')
   await cdp.detach()
   const self = new Map<string, number>()
-  const ms_each = (profile.endTime - profile.startTime) / 1000 / Math.max(1, profile.samples!.length)
+  const elapsed_ms = (profile.endTime - profile.startTime) / 1000
+  const ms_each = elapsed_ms / Math.max(1, profile.samples!.length)
   const hits = new Map<number, number>()
   for (const id of profile.samples ?? []) hits.set(id, (hits.get(id) ?? 0) + 1)
   for (const node of profile.nodes) {
@@ -536,7 +539,8 @@ if (real_benchmark) {
     await with_host(async (host) => {
       const ledger = host.boards.find((one) => one.name === 'ledger')!
       const upload = page.waitForResponse((response) =>
-        response.request().method() === 'PUT' && new URL(response.url()).pathname === '/api/drawing.png',
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === '/api/drawing.png',
       )
       await page.goto(host.local + '/s/' + ledger.id)
       expect((await upload).ok()).toBe(true)

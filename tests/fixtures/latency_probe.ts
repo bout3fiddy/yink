@@ -41,6 +41,7 @@ declare global {
       home?: Home
       long_tasks?: (heard: (ms: number) => void) => () => void
       pictures_in?: () => boolean
+      showing?: (shape: string, stage: boolean) => boolean
       frame_gap_ms?: number
     }
   }
@@ -73,6 +74,15 @@ export function landing_probe() {
       const image = shape.querySelector('img')
       return !seen || (image !== null && image.complete && image.naturalWidth > 0)
     })
+  }
+  state.showing = (shape, stage) => {
+    const box = document.querySelector(shape)?.getBoundingClientRect()
+    if (!box || !box.width || !box.height) return false
+    if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) {
+      return false
+    }
+    const control = stage ? '[aria-controls="stage-pair"]' : 'button[aria-label="Pen"]'
+    return !!document.querySelector(control) && !document.querySelector('.stage-preview')
   }
   window.addEventListener('board-line', () => {
     if (document.documentElement.dataset.boardLine === 'open')
@@ -127,19 +137,16 @@ export function sync_probe() {
   })
 }
 
-export function visit_probe({
-  shape,
-  stage,
-  session,
-  after_ms = stage ? 1500 : 500,
-  require_upload = false,
-}: {
+type VisitOptions = {
   shape: string
   stage: boolean
   session: string
   after_ms?: number
   require_upload?: boolean
-}) {
+}
+
+export function visit_probe(options: VisitOptions) {
+  const { shape, stage, session, after_ms = stage ? 1500 : 500, require_upload = false } = options
   const state = window.boardLatency
   delete state.visit
   document.addEventListener(
@@ -181,22 +188,7 @@ export function visit_probe({
         const gap = row.ready_ms === undefined ? 'before_gap_ms' : 'after_gap_ms'
         row[gap] = Math.max(row[gap], Math.round(now - previous))
         previous = now
-        if (row.ready_ms === undefined) {
-          const box = document.querySelector(shape)?.getBoundingClientRect()
-          const control = stage ? '[aria-controls="stage-pair"]' : 'button[aria-label="Pen"]'
-          if (
-            box &&
-            box.width &&
-            box.height &&
-            box.bottom > 0 &&
-            box.top < innerHeight &&
-            box.right > 0 &&
-            box.left < innerWidth &&
-            document.querySelector(control) &&
-            !document.querySelector('.stage-preview')
-          )
-            row.ready_ms = elapsed
-        }
+        if (row.ready_ms === undefined && state.showing!(shape, stage)) row.ready_ms = elapsed
         if (row.ready_ms !== undefined && row.pictures_ms === undefined && state.pictures_in!())
           row.pictures_ms = elapsed
         // A stage draws its image once the page is quiet. The first frame alone hides that

@@ -16,6 +16,12 @@ const assertions_per_function_min = 2
 
 const root = path.resolve(import.meta.dir)
 const files = [...new Bun.Glob('**/*.{ts,tsx,css}').scanSync(root)].sort()
+// Board benchmarks and their fixtures are maintained code too. Use the same
+// line and function bounds without walking dependencies or generated reports.
+const probes = new Bun.Glob('**/{latency*,board_latency*,paired_open*,phone_line,real_board}.ts')
+const checked = files.concat(
+  [...probes.scanSync(path.join(root, '../tests'))].map((file) => '../tests/' + file),
+)
 
 function source_parse(file: string): ts.SourceFile {
   const text = fs.readFileSync(path.join(root, file), 'utf8')
@@ -41,7 +47,7 @@ test('there are source files to check', () => {
 
 test(`no line is longer than ${line_columns_max} columns`, () => {
   const long: string[] = []
-  for (const file of files) {
+  for (const file of checked) {
     fs.readFileSync(path.join(root, file), 'utf8').split('\n').forEach((line, index) => {
       if (line.length > line_columns_max) long.push(`${file}:${index + 1} (${line.length})`)
     })
@@ -51,7 +57,7 @@ test(`no line is longer than ${line_columns_max} columns`, () => {
 
 test(`no function is longer than ${function_lines_max} lines`, () => {
   const long: string[] = []
-  for (const file of files.filter((name) => !name.endsWith('.css'))) {
+  for (const file of checked.filter((name) => !name.endsWith('.css'))) {
     const source = source_parse(file)
     nodes_visit(source, (node) => {
       if (!ts.isFunctionLike(node)) return

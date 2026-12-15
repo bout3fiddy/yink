@@ -112,47 +112,54 @@ function part(name: string, page: number, cells: readonly number[], seed: number
       })
     } else {
       const to = name + '-' + page + '-' + (n + 1) + '-card'
-      elements.push(
-        {
-          ...common,
-          type: 'geo',
-          id: to,
-          x: x + 20,
-          y: y + 150,
-          w: 200,
-          h: 50,
-          geo: 'rectangle',
-          text: sentence(next, 2),
-          color: 'black',
-          label_color: 'black',
-          fill: 'none',
-          dash: 'solid',
-          size: 's',
-          font: 'sans',
-          align: 'middle',
-          vertical_align: 'middle',
-        },
-        {
-          ...common,
-          type: 'arrow',
-          id,
-          text: '',
-          color: 'black',
-          label_color: 'black',
-          dash: 'solid',
-          size: 's',
-          font: 'sans',
-          route: 'arc',
-          bend: 0,
-          arrowhead_start: 'none',
-          arrowhead_end: 'arrow',
-          from: { kind: 'element', id: card, anchor: null },
-          to: { kind: 'element', id: to, anchor: null },
-        },
-      )
+      elements.push(...connected_card(id, x, y, card, to, sentence(next, 2)))
     }
   }
   return elements
+}
+
+// A card and an arrow from the last card placed on the same page.
+function connected_card(
+  id: string, x: number, y: number, card: string, to: string, text: string,
+): SceneElement[] {
+  return [
+    {
+      ...common,
+      type: 'geo',
+      id: to,
+      x: x + 20,
+      y: y + 150,
+      w: 200,
+      h: 50,
+      geo: 'rectangle',
+      text,
+      color: 'black',
+      label_color: 'black',
+      fill: 'none',
+      dash: 'solid',
+      size: 's',
+      font: 'sans',
+      align: 'middle',
+      vertical_align: 'middle',
+    },
+    {
+      ...common,
+      type: 'arrow',
+      id,
+      text: '',
+      color: 'black',
+      label_color: 'black',
+      dash: 'solid',
+      size: 's',
+      font: 'sans',
+      route: 'arc',
+      bend: 0,
+      arrowhead_start: 'none',
+      arrowhead_end: 'arrow',
+      from: { kind: 'element', id: card, anchor: null },
+      to: { kind: 'element', id: to, anchor: null },
+    },
+  ]
 }
 
 // A screenshot: flat panels and rows of words in grey, as a page of an app looks, and a

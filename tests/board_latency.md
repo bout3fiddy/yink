@@ -311,19 +311,26 @@ The away test uses a separate 1.3 MB fixture, as described above.
 
 | Action | Chromium before | Chromium after | WebKit before | WebKit after |
 | --- | ---: | ---: | ---: | ---: |
-| Away, first cellular open | 3154, 3102 | 472, 484 | 3471, 3345 | 573, 588 |
-| Atlas, first picture with Mac ready | 836, 819 | 42, 37 | 1550, 1606 | 65, 49 |
-| Atlas, all eight with Mac ready | 2543, 2501 | 100, 92 | 5551, 5687 | 93, 95 |
-| Phone switches to Ledger | 413, 395 | 369, 393 | 535, 536 | 317, 317 |
-| Desktop opens Ledger | 463, 583 | 586, 583 | 1542, 1535 | 586, 511 |
-| Largest frame gap after that paint | 113, 121 | 125, 124 | 2378, 1783 | 465, 422 |
+| Away, first cellular open | 3154, 3102 | 451, 451 | 3471, 3345 | 554, 559 |
+| Away, return | 3042, 3048 | 335, 379 | 3110, 3154 | 398, 398 |
+| Atlas, first picture with Mac ready | 836, 819 | 51, 51 | 1550, 1606 | 48, 54 |
+| Atlas, all eight with Mac ready | 2543, 2501 | 82, 94 | 5551, 5687 | 86, 90 |
+| Atlas, all eight before Mac ready | 2543, 2501 | 3156, 3031 | 5551, 5687 | 5895, 5825 |
+| Phone switches to Ledger | 413, 395 | 232, 252 | 535, 536 | 298, 282 |
+| Desktop follows that switch | 524, 525 | 407, 361 | 1759, 1681 | 541, 525 |
+| Desktop opens Ledger | 463, 583 | 424, 404 | 1542, 1535 | 505, 507 |
+| Largest frame gap after that paint | 113, 121 | 123, 117 | 2378, 1783 | 407, 443 |
 
-The Mac had no shared thumbnails before. The new stage took 8.5 s in Chromium and
-13.3–13.4 s in WebKit to populate the eight-page board from cold while idle. The phone
-made zero exports in the prepared case. Without that preparation it still draws missing
-pictures locally. This cost remains significant. In this series the first cold list took
-3.05–3.11 s in Chromium and 6.01–6.20 s in WebKit. After a board switch those same lists
-took 71–87 and 57–83 ms. A host without this route, a guest, or a drawing with private
+The after columns come from one run of `bun run latency all --repeat-each=2` on
+1dc63e12. All 24 journeys passed. The desktop following a phone is
+a separate two-window run, measured from the press until the desktop shows Ledger.
+The Mac had no shared thumbnails before. The stage needed 8.5–9.6 s in Chromium and
+12.4–13.2 s in WebKit to populate the eight-page board from cold while idle. The phone
+made zero exports in the prepared case. Without that preparation it draws missing
+pictures locally. This costs more time to finish than before. In Chromium the worst
+frame gap during that work fell from 116–119 ms to 64–70 ms. WebKit still paused
+486–507 ms. After switching away and back, the same lists took 90–123 and 75–92 ms.
+A host without this route, a guest, or a drawing with private
 views or running scripts uses the local path.
 
 The stage shares a per-editor export queue with the foreground list and the idle keeper.
@@ -336,7 +343,7 @@ then painted the whole SVG in a single canvas read. The stage now isolates the d
 when zoomed far out on a dense page. For large flat drawings it snapshots the native SVG
 once and paints up to four layers, preserving stacking, definitions and dimensions.
 The pixel check compared all 628 × 3072 pixels against the native export with zero
-differences. The first upload in WebKit still took 4.6–5.4 s. The first visible frame
+differences. The first upload in WebKit still took 4.5–4.6 s. The first visible frame
 and the time an agent can fetch the image are separate measurements.
 
 The follow case switches back while a preview may be running. It caught an old chat
@@ -350,10 +357,7 @@ The same follow test exposed a second pending read. The Settings dot could still
 asking for an update 274 ms after leaving. Closing the drawer now ends that question
 even while the closing animation keeps it mounted. Settings releases its reads too.
 
-For Ledger, measure the mix of shapes before preparing text. The table above includes
-preparation of every eligible short label. In a separate trial without that work on
-mixed pages, switching took 241 ms in Chromium and 291 ms in WebKit. From the phone's
-tap to Ledger on the following desktop, the original 579086dc took 524–525 ms in
-Chromium and 1681–1759 ms in WebKit. The trial took 325 ms and 536 ms respectively.
+The board measures the mix of shapes before preparing text. Preparing every eligible
+short label took 369–393 ms to switch to Ledger in Chromium and 317 ms in WebKit.
 The batch remains for pages where at least 200 short visible labels make up at least
 half of the first 768 shapes. Rerun both `switch` and `follow` after changing that rule.
