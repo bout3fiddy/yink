@@ -51,7 +51,7 @@ test('a parallel comparison still confirms stalls on the same machine in reverse
   const rows = compare((revision, journeys) => {
     if (calls.length >= 2) expect(journeys).toEqual(['board latency on stage'])
     calls.push(revision)
-    return revision === 'main' ? sample : sample.replace(':30}', ':1021}')
+    return revision === 'main' ? sample : sample.replace(':30}', ':310}')
   }, 'presentation')
   expect(calls).toEqual(['main', 'candidate', 'candidate', 'main'])
   expect(rows.filter((row) => row.failed).map((row) => row.name))
