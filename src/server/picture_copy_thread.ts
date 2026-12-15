@@ -1,18 +1,16 @@
 // The thread a board makes its pictures' copies on (`picture_copies.ts`): one job at a time,
-// each answered by its number.
+// each answered by its number. Bundled beside the command line in an installation.
 
+import { parentPort } from 'node:worker_threads'
 import { assert } from '../shared/assert'
+import type { PictureJob } from './picture_copies'
 import { png_scale } from './png_scale'
 
-type Job = { readonly id: number; readonly png: Uint8Array; readonly width: number }
+const parent = parentPort
+assert(parent !== null, 'the picture worker belongs to a board')
 
-const thread = globalThis as unknown as {
-  onmessage: (event: MessageEvent<Job>) => void
-  postMessage: (made: { id: number; copy: Uint8Array | null }) => void
-}
-
-thread.onmessage = ({ data }) => {
+parent.on('message', (data: PictureJob) => {
   assert(Number.isInteger(data.id) && data.id >= 1, 'a job has a number')
   assert(data.png instanceof Uint8Array, 'a job carries the picture')
-  thread.postMessage({ id: data.id, copy: png_scale(data.png, data.width) })
-}
+  parent.postMessage({ id: data.id, copy: png_scale(data.png, data.width) })
+})

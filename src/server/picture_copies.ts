@@ -4,6 +4,7 @@
 // every stroke while they were made. A copy is kept once made, up to a bound in bytes, and a
 // copy asked for again while it is being made waits for the same one.
 
+import { Worker } from 'node:worker_threads'
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
 
@@ -15,14 +16,17 @@ export const copies_making_max = 256
 // The copy, or why there is none: the picture cannot be read, or too many are being made.
 export type Copy = Uint8Array | 'unreadable' | 'busy'
 
-type Job = { readonly id: number; readonly png: Uint8Array; readonly width: number }
+export type PictureJob = {
+  readonly id: number
+  readonly png: Uint8Array
+  readonly width: number
+  readonly binary?: string
+}
 type Made = { readonly id: number; readonly copy: Uint8Array | null }
 type Waiter = {
   readonly done: (copy: Uint8Array | null) => void
   readonly fail: (failure: Error) => void
 }
-// Bun's own: whether a thread keeps the process alive.
-type Held = { ref(): void; unref(): void }
 
 export class PictureCopies {
   private thread: Worker | null = null
@@ -31,6 +35,8 @@ export class PictureCopies {
   private readonly making = new Map<string, Promise<Uint8Array | null>>()
   private readonly waiters = new Map<number, Waiter>()
   private jobs_count = 0
+
+  constructor(private readonly binary?: string) {}
 
   // A cached copy and a job in flight both take precedence over the queue limit.
   private lookup(key: string) {
@@ -85,8 +91,8 @@ export class PictureCopies {
     assert(!this.waiters.has(id), 'every job has its own number')
     return new Promise((done, fail) => {
       this.waiters.set(id, { done, fail })
-      ;(thread as unknown as Held).ref()
-      thread.postMessage({ id, png, width } satisfies Job)
+      thread.ref()
+      thread.postMessage({ id, png, width, binary: this.binary } satisfies PictureJob)
     })
   }
 
@@ -114,25 +120,30 @@ export class PictureCopies {
   private thread_ready(): Worker {
     if (this.thread !== null) return this.thread
 
-    const thread = new Worker(new URL('./picture_copy_thread.ts', import.meta.url).href)
-    thread.onmessage = ({ data }: MessageEvent<Made>) => {
+    const source = import.meta.url.endsWith('.ts')
+    const entry = source ? './picture_copy_thread.ts' : './picture_copy_thread.mjs'
+    const thread = new Worker(new URL(entry, import.meta.url))
+    thread.on('message', (data: Made) => {
       const waiter = this.waiters.get(data.id)
       assert(waiter !== undefined, 'a copy answers a job that waits for it')
       this.waiters.delete(data.id)
 
-      if (this.waiters.size === 0) (thread as unknown as Held).unref()
+      if (this.waiters.size === 0) thread.unref()
 
       waiter.done(data.copy === null ? null : new Uint8Array(data.copy))
-    }
-    thread.onerror = (event) => {
-      thread.terminate()
+    })
+    const fail = (failure: Error) => {
+      if (this.thread !== thread) return
+
       this.thread = null
-      const failure = new Error(`Pictures could not be copied: ${event.message}`)
+      void thread.terminate()
 
       for (const waiter of this.waiters.values()) waiter.fail(failure)
 
       this.waiters.clear()
     }
+    thread.on('error', fail)
+    thread.on('exit', () => fail(new Error('Picture worker stopped')))
     this.thread = thread
     assert(this.waiters.size === 0, 'a new thread has no jobs yet')
     return thread
