@@ -16,7 +16,7 @@ import {
 import { board_query } from '../shared/board_session'
 import { picture_shrink } from '../shared/picture_fit'
 import { page_write } from './page_generation'
-import { bytes_base64, picture_file_bytes_max, PictureError, resized_png } from './picture_attach'
+import { bytes_base64, picture_measure, PictureError, resized_png } from './picture_attach'
 
 // What a pad can hold decoded and draw again without strain.
 const edge_max = 4096
@@ -61,19 +61,17 @@ async function decoded(file: Blob): Promise<HTMLImageElement> {
 
 // The picture as a PNG the board will keep.
 export async function picture_png(file: Blob): Promise<Uint8Array> {
-  if (file.size === 0 || file.size > picture_file_bytes_max) {
-    throw new PictureError('This picture is too large to read. Choose a smaller one.')
-  }
-
-  const image = await decoded(file)
+  const source = await picture_measure(file)
+  let original: Promise<HTMLImageElement> | undefined
+  const fallback = () => (original ??= decoded(file))
   let shrink = 1
 
   for (let attempt = 0; attempt < attempts_max; attempt++) {
-    const size = picture_drawn_size(image.naturalWidth, image.naturalHeight, shrink)
+    const size = picture_drawn_size(source.width, source.height, shrink)
 
     if (size === null) throw unreadable()
 
-    const blob = await resized_png(file, size, image)
+    const blob = await resized_png(file, size, fallback)
     const png = new Uint8Array(await blob.arrayBuffer())
 
     if (png.byteLength <= picture_bytes_max) return png

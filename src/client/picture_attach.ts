@@ -44,9 +44,13 @@ export function bytes_base64(bytes: Uint8Array): string {
 }
 
 // The picture's size, read from its header before anything is decoded.
-async function measured(file: Blob): Promise<{ width: number; height: number }> {
+export async function picture_measure(file: Blob): Promise<{ width: number; height: number }> {
+  if (file.size === 0 || file.size > picture_file_bytes_max) {
+    throw new PictureError('This picture is too large to read. Choose a smaller one.')
+  }
   const url = URL.createObjectURL(file)
   const image = new Image()
+  image.decoding = 'async'
 
   try {
     await new Promise<void>((resolve, reject) => {
@@ -54,7 +58,12 @@ async function measured(file: Blob): Promise<{ width: number; height: number }> 
       image.onerror = () => reject(unreadable())
       image.src = url
     })
-    return { width: image.naturalWidth, height: image.naturalHeight }
+    const { naturalWidth: width, naturalHeight: height } = image
+    if (width < 1 || height < 1) throw unreadable()
+    if (width * height > picture_source_pixels_max) {
+      throw new PictureError('This picture is too large to read. Choose a smaller one.')
+    }
+    return { width, height }
   } finally {
     URL.revokeObjectURL(url)
     image.removeAttribute('src')
@@ -67,7 +76,7 @@ async function measured(file: Blob): Promise<{ width: number; height: number }> 
 export async function resized_png(
   file: Blob,
   size: { width: number; height: number },
-  decoded?: HTMLImageElement,
+  fallback?: () => Promise<HTMLImageElement>,
 ): Promise<Blob> {
   const { width, height } = size
   const made = await blob_worker_start()?.picture(file, { width, height })
@@ -77,6 +86,7 @@ export async function resized_png(
   canvas.height = height
   let bitmap: ImageBitmap | undefined
   try {
+    const decoded = fallback ? await fallback() : null
     if (!decoded) bitmap = await createImageBitmap(file)
     const context = canvas.getContext('2d')
     if (!context) throw unreadable()
@@ -96,22 +106,7 @@ export async function resized_png(
 export async function picture_draft(file: Blob, session: string): Promise<CropDraft> {
   if (!file.type.startsWith('image/')) throw new PictureError('Choose a picture.')
 
-  if (file.size === 0 || file.size > picture_file_bytes_max) {
-    throw new PictureError('This picture is too large to read. Choose a smaller one.')
-  }
-
-  const source = await measured(file)
-
-  if (source.width < 1 || source.height < 1) throw unreadable()
-
-  if (picture_size(source.width, source.height) === null) {
-    throw new PictureError('This picture is too narrow to send whole.')
-  }
-
-  if (source.width * source.height > picture_source_pixels_max) {
-    throw new PictureError('This picture is too large to read. Choose a smaller one.')
-  }
-
+  const source = await picture_measure(file)
   let shrink = 1
 
   for (let attempt = 0; attempt < attempts_max; attempt++) {

@@ -5,7 +5,7 @@ import { canvas_encoder } from './canvas_blob_worker'
 const size = { width: 40, height: 20 }
 const file = new Blob(['one'], { type: 'image/png' })
 
-function fixture() {
+function fixture(snapshot?: () => Promise<ImageBitmap>) {
   const time = new VirtualTime()
   let stopped = 0
   const jobs: number[] = []
@@ -13,12 +13,12 @@ function fixture() {
     terminate() { stopped++ },
     postMessage({ id }: { id: number }) { jobs.push(id) },
   } as unknown as Worker
-  const encoder = canvas_encoder(worker, time)
+  const encoder = canvas_encoder(worker, time, snapshot)
   const paint = () => encoder.picture(file, size)
   const reply = (id: number, blob: Blob | null) => {
     worker.onmessage!(new MessageEvent('message', { data: [id, blob] }))
   }
-  return { worker, time, paint, reply, jobs, stopped: () => stopped }
+  return { encoder, worker, time, paint, reply, jobs, stopped: () => stopped }
 }
 
 for (const why of ['timeout', 'error', 'messageerror']) {
@@ -63,5 +63,30 @@ test('a full encoder or a failed transfer hands back just the refused picture', 
   expect(jobs).toHaveLength(64)
   for (const id of jobs) reply(id, file)
   expect((await Promise.all(outstanding)).every((result) => result === file)).toBe(true)
+  expect(time.run_next(time.now_ms() + 10_000)).toBe(false)
+})
+
+test('the deadline and slot cover even a snapshot that arrives after shutdown', async () => {
+  let ready!: (bitmap: ImageBitmap) => void
+  let closed = 0
+  let snapshots = 0
+  const deferred = new Promise<ImageBitmap>((done) => { ready = done })
+  const { time, jobs, encoder } = fixture(() => {
+    snapshots++
+    return deferred
+  })
+  const pending = Array.from({ length: 65 }, () => encoder.blob({} as HTMLCanvasElement))
+  expect(snapshots).toBe(64)
+  expect(time.run_next(time.now_ms() + 10_000)).toBe(true)
+  expect((await Promise.all(pending)).every((one) => one === null)).toBe(true)
+  ready({ ...size, close: () => { closed++ } })
+  await Promise.resolve()
+  expect(closed).toBe(64)
+  expect(jobs).toHaveLength(0)
+})
+
+test('a failed snapshot gives the native canvas a turn and frees its timer', async () => {
+  const { encoder, time } = fixture(async () => { throw Error('cannot snapshot') })
+  expect(await encoder.blob({} as HTMLCanvasElement)).toBeNull()
   expect(time.run_next(time.now_ms() + 10_000)).toBe(false)
 })

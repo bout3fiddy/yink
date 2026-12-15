@@ -37,7 +37,9 @@ const worker_source = `onmessage = async ({ data }) => {
 }`
 
 type Size = { width: number; height: number }
-type Job = { source: Blob | ImageBitmap; type: string; quality?: unknown; size?: Size }
+type Job =
+  | { source: Blob; type: 'image/png'; size: Size }
+  | { source: HTMLCanvasElement; type: string; quality?: unknown; size?: never }
 type Answer = (blob: Blob | null) => void
 const paint_wait_ms = 8_000
 
@@ -66,7 +68,11 @@ export function blob_worker_start(): BlobWorker | null {
   return shared
 }
 
-export function canvas_encoder(worker: Worker, time: Time = time_real): BlobWorker {
+export function canvas_encoder(
+  worker: Worker,
+  time: Time = time_real,
+  snapshot = (canvas: HTMLCanvasElement) => createImageBitmap(canvas),
+): BlobWorker {
   const waiting = new Map<number, Answer>()
   let last = 0
   let stopped = false
@@ -84,7 +90,20 @@ export function canvas_encoder(worker: Worker, time: Time = time_real): BlobWork
 
   worker.onerror = worker.onmessageerror = stop
 
-  function send(job: Job, transfer: Transferable[]): Promise<Blob | null> {
+  // Reserve the slot before taking a snapshot. A late bitmap owns no
+  // request but still owns pixels that the page must release.
+  async function post(id: number, job: Job) {
+    const bitmap = job.size ? null : await snapshot(job.source)
+    try {
+      if (!waiting.has(id)) return
+      const source = bitmap ?? job.source
+      worker.postMessage({ id, ...job, source }, bitmap ? [bitmap] : [])
+    } finally {
+      bitmap?.close()
+    }
+  }
+
+  function send(job: Job): Promise<Blob | null> {
     if (stopped || waiting.size >= blobs_waiting_max) return Promise.resolve(null)
     const id = ++last
     return new Promise((resolve) => {
@@ -96,23 +115,11 @@ export function canvas_encoder(worker: Worker, time: Time = time_real): BlobWork
       const timer = time.timeout_set(stop, paint_wait_ms)
       waiting.set(id, finish)
       assert(waiting.size <= blobs_waiting_max, 'pictures being made are bounded')
-      try {
-        worker.postMessage({ id, ...job }, transfer)
-      } catch {
-        finish(null)
-      }
+      void post(id, job).catch(() => finish(null))
     })
   }
   return {
-    blob: async (canvas, type, quality) => {
-      if (stopped) return null
-      const source = await createImageBitmap(canvas)
-      try {
-        return await send({ source, type: type ?? 'image/png', quality }, [source])
-      } finally {
-        source.close()
-      }
-    },
-    picture: (source, size) => send({ source, size, type: 'image/png' }, []),
+    blob: (source, type, quality) => send({ source, type: type ?? 'image/png', quality }),
+    picture: (source, size) => send({ source, size, type: 'image/png' }),
   }
 }
