@@ -86,11 +86,19 @@ jobs:
             gh run download "$GITHUB_RUN_ID" -n "native-$target" -D "$dir"
             chmod 755 "$dir/yink-rtc" "$dir/yink-png"
           done
-      - name: Check packaged helpers
+      - name: Check the install archive
         if: needs.native.result == 'success'
         run: |
-          test "$(lib/native/linux-x64/yink-rtc --check)" = yink-rtc-1
-          sh native/png/probe.sh "$PWD/lib/native/linux-x64/yink-png"
+          umask 022
+          chmod 755 lib lib/native lib/native/*
+          mkdir -p out/yink
+          cp -R lib dist tools package.json Dockerfile .dockerignore README.md out/yink/
+          printf '%s\n' "$GITHUB_SHA" >out/yink/BUILD
+          tar -czf yink.tar.gz -C out yink
+          unpacked=$(mktemp -d)
+          tar -xzf yink.tar.gz -C "$unpacked" --strip-components 1
+          sh native/png/probe.sh "$unpacked/lib"
+          bun tests/fixtures/rtc_exchange.ts "$unpacked/lib/native/linux-x64/yink-rtc"
       - name: Pack the app
         id: app
         run: bun src/relay/app_publish.ts dist out >>"$GITHUB_OUTPUT"
@@ -130,10 +138,6 @@ jobs:
           git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag --list --format='%(contents)' "$GITHUB_REF_NAME" >out/notes.md
           [ -s out/notes.md ] || echo 'What https://yink.app/install installs.' >out/notes.md
-          mkdir -p out/yink
-          cp -R lib dist tools package.json Dockerfile .dockerignore README.md out/yink/
-          printf '%s\n' "$GITHUB_SHA" >out/yink/BUILD
-          tar -czf yink.tar.gz -C out yink
           # The installer shipped before the rename still asks for the old archive name.
           cp yink.tar.gz tldraw-sync.tar.gz
           gh release create "$GITHUB_REF_NAME" yink.tar.gz tldraw-sync.tar.gz \

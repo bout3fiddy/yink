@@ -197,7 +197,7 @@ async function rtc_werift(): Promise<Rtc> {
 export class DirectPeers {
   private readonly peers = new Map<string, Peer>()
   // A retired peer can no longer speak, but its process still occupies a slot until exit.
-  private readonly retiring = new Map<Promise<void>, string>()
+  private readonly retiring = new Map<Promise<void>, { device: string; claimed: boolean }>()
   private readonly sweeper: ReturnType<typeof setInterval>
   private rtc: Promise<Rtc> | null = null
   private stopped = false
@@ -270,19 +270,18 @@ export class DirectPeers {
     // askings at once are counted one after the other.
     if (this.stopped || !this.deps.paired(device)) return null
     if (!this.room_make(device)) return full
-    if (this.peers.size + this.retiring.size >= peers_max) return null
-    if (this.retiring.size && !this.slot_free(device)) return null
+    if (!this.slot_free(device)) {
+      const prior = this.replacement(device)
+      if (!prior) return null
+      await prior
+      if (this.stopped || !this.deps.paired(device) || !this.slot_free(device)) return null
+    }
 
     const made_at_ms = this.deps.now_ms()
     const asks = made_at_ms >= this.stun_rest_until_ms
     void this.deps.ways?.look()
-    let connection
-    try {
-      connection = rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
-    } catch {
-      this.deps.log('direct: could not start a peer')
-      return null
-    }
+    const connection = this.connect(rtc, asks)
+    if (!connection) return null
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
     const page = found_in(sdp).slice(0, candidates_max)
@@ -295,15 +294,7 @@ export class DirectPeers {
     this.peers.set(id, peer)
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
 
-    connection.onIceCandidate.subscribe((found) => {
-      const candidate = candidate_read(found)
-      if (candidate !== null && peer.found.length < candidates_max) peer.found.push(candidate)
-    })
-    connection.onDataChannel.subscribe((channel) => this.channel_take(peer, channel, local, origin))
-    connection.connectionStateChange.subscribe((state) => {
-      if (state === 'failed' || state === 'closed') this.close(peer, null)
-    })
-
+    this.listen(peer, local, origin)
     try {
       await connection.setRemoteDescription({ type: 'offer', sdp })
       if (!this.current(peer)) return null
@@ -323,6 +314,20 @@ export class DirectPeers {
       this.close(peer, `an offer not answered: ${(error as Error).message.slice(0, 120)}`)
       return null
     }
+  }
+
+  private listen(peer: Peer, local: string, origin: string): void {
+    assert(this.peers.get(peer.id) === peer, 'the meeting owns the connection')
+    assert(peer.answer.phase === 'gathering', 'listen before accepting the offer')
+    const { connection } = peer
+    connection.onIceCandidate.subscribe((found) => {
+      const candidate = candidate_read(found)
+      if (candidate !== null && peer.found.length < candidates_max) peer.found.push(candidate)
+    })
+    connection.onDataChannel.subscribe((channel) => this.channel_take(peer, channel, local, origin))
+    connection.connectionStateChange.subscribe((state) => {
+      if (state === 'failed' || state === 'closed') this.close(peer, null)
+    })
   }
 
   // A server outside saw this computer come from an address, by a port the router chose for
@@ -419,10 +424,35 @@ export class DirectPeers {
     return peer.found.slice(from)
   }
 
-  private slot_free(device: string): boolean {
+  private connect(rtc: Rtc, asks: boolean): Connection | null {
+    assert(!this.stopped, 'only a running board starts a peer')
+    assert(this.peers.size + this.retiring.size < peers_max, 'the child has a free slot')
+    try {
+      return rtc.connect(asks ? (this.deps.stun ?? stun_default) : [])
+    } catch {
+      this.deps.log('direct: could not start a peer')
+      return null
+    }
+  }
+
+  // At most one replacement may wait on a given retirement. It must check both limits
+  // again after the wait, as another meeting can get there first.
+  private replacement(device: string): Promise<void> | null {
     assert(this.retiring.size <= peers_max, 'every retiring peer was admitted')
+    for (const [done, prior] of this.retiring) {
+      if (prior.device !== device || prior.claimed) continue
+      prior.claimed = true
+      return done
+    }
+    return null
+  }
+
+  private slot_free(device: string): boolean {
+    const total = this.peers.size + this.retiring.size
+    assert(total <= peers_max, 'the table and the retiring children share one limit')
+    if (total === peers_max) return false
     let held = 0
-    for (const owner of this.retiring.values()) if (owner === device) held++
+    for (const owner of this.retiring.values()) if (owner.device === device) held++
     for (const peer of this.peers.values()) if (peer.device === device) held++
     assert(held <= peers_per_device_max, 'all the device’s resources are counted')
     return held < peers_per_device_max
@@ -575,7 +605,7 @@ export class DirectPeers {
     // introduced and did not find each other.
     if (!had && reason === null && !this.stopped) this.unopened(peer)
     const done = peer.connection.close().catch(() => undefined)
-    this.retiring.set(done, peer.device)
+    this.retiring.set(done, { device: peer.device, claimed: false })
     void done.then(() => this.retiring.delete(done))
     assert(this.peers.size + this.retiring.size <= peers_max, 'retirement retains one slot')
   }

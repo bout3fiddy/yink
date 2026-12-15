@@ -1343,18 +1343,20 @@ test('retiring peers still count until their close settles', async () => {
     i.toString(16).padStart(64, '0'), 'http://127.0.0.1:1', handshake,
     { type: 'offer', sdp: start_sdp },
   )
+  const first = Array.from({ length: peers_per_device_max }, () => meet(0))
+  await Promise.all(first)
+  const waiting = meet(0)
   try {
-    await Promise.all(Array.from({ length: 3 * peers_per_device_max }, () => meet(0)))
-    expect(peak).toBeLessThanOrEqual(peers_per_device_max)
+    const extra = Array.from({ length: 2 * peers_per_device_max }, () => meet(0))
+    expect((await Promise.all(extra)).every((result) => result === null)).toBe(true)
+    expect(peak).toBe(peers_per_device_max)
     await Promise.all(Array.from({ length: peers_max }, (_, i) => meet(i + 1)))
-    expect(peak).toBeLessThanOrEqual(peers_max)
+    expect(peak).toBe(peers_max)
   } finally {
     done.resolve()
   }
-  await done.promise
-  await Promise.resolve()
-  expect(await meet(0)).toHaveProperty('answer')
-  expect(peak).toBeLessThanOrEqual(peers_max)
+  expect(await waiting).toHaveProperty('answer')
+  expect(peak).toBe(peers_max)
 })
 
 test('a process launch error refuses a meeting without stopping the board', async () => {
