@@ -1,17 +1,58 @@
 # Board latency
 
+Start in a worktree with dependencies installed. Pick one symptom or run the set.
+
 ```sh
-bun test src/client/talk_watch.test.ts
-bun run build
-BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts
+bun run latency away
+bun run latency pages --project=webkit
+bun run latency switch --profile --project=chromium
+bun run latency stage --profile --project=webkit
+bun run latency follow
+bun run latency pixels --project=webkit
+bun run latency all --repeat-each=2
 ```
 
-Add `--project=chromium -g 'two windows' --repeat-each=3` to repeat just one case.
-Each test owns a temporary host. Use one worker and the production build. The tests
-check the requested content and connection. Timings are observations, except for
-generous ceilings on the three stalls fixed below, so that none comes back unseen.
-Those run on demand. One check runs with every journey: with two presentation windows
-open, a plain status read must answer within 2 s (5.5 s before the fix below).
+The command builds, takes the machine's browser turn, and starts temporary loopback boards.
+All text and screenshots come from a seed. Nothing in a normal app session records timings,
+opens a debug port or sends a board to the benchmark. The probes are injected only in the
+test contexts. The real-board journeys and full pixel comparison stay out of routine CI.
+
+| Symptom | Run | Read first |
+| --- | --- | --- |
+| A phone waits away from home | `away` | `live_bytes`, `sync_ms`, `to_message_ms`, `to_paint_ms` |
+| The list shows empty cards | `pages` | `kept_by_mac_ms`, `list_ms`, `first_ms`, `all_ms` |
+| Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
+| A desktop freezes after opening | `stage` | `before_gap_ms`, `after_gap_ms`, `upload_ms` |
+| The desktop trails a phone | `follow` | `stage_ms` and `phone_ms` from the same press, `gap_ms` |
+| The exported drawing looks wrong | `pixels` | `overview.png`, image size and differing pixels |
+
+`all` runs away, pages, switch, stage and follow. `local` uses HTTP on the phone.
+`switch` includes the cold list without a Mac and a return after another board.
+`pages` waits for the Mac to finish, then checks the phone drew no previews of its own.
+On a picker stall, `gap_at_ms` and `loaded_before_gap` locate it relative to the pictures.
+A long task in Chromium helps distinguish busy JavaScript from a gap between frames.
+
+Save `test-results/latency.json` before the next browser run. It separates successful samples
+from failed journeys. Keep engine, repeat, board and first/return separate. Times are ms.
+The first visible drawing is the end of `ready_ms`. Time to socket, socket to first message
+and first message to visible drawing sum to that number. The last phase includes decoding.
+The stage's first visit also waits for its image upload. A return can reuse a current image.
+
+Use `--profile` on switch, local, stage or pages to locate the cost. Chromium writes
+`.cpuprofile` files for the DevTools Performance panel. WebKit writes `.gaps.json` with the
+slow calls inside each gap. Calls can nest, so their times overlap. Profiled builds are
+unminified and instrumented. Compare speeds with the regular build on the same machine.
+
+For the original smaller fixtures, including simultaneous windows, run
+
+```sh
+bun run build
+BOARD_LATENCY=1 bunx playwright test tests/board_latency.e2e.ts -g 'two windows'
+```
+
+The gate compares those smaller fixtures against main on the same Chromium runner.
+A status read with two presentation windows and a byte budget on a paired phone also
+run in ordinary journeys. The remaining measurements below record specific revisions.
 
 ## What the numbers cover
 
@@ -250,3 +291,47 @@ message is compressed independently when the HTTPS client requests gzip and it s
 bytes. The decoder takes 4 KiB input steps. It limits pending bytes and inflated messages
 to 32 MiB each and total inflated bytes to 512 MiB per connection. A failed decode ends
 that connection. Reconnecting with a partial store requests the whole drawing again.
+
+## Pages, switches and a following desktop on mixed boards
+
+The seeded Atlas and Ledger fixtures contain around 1,600 shapes each. Atlas has eight
+pages and 72 generated screenshots. Ledger has five pages with about 1,000 shapes on the
+last one. The two visits below used production builds, the same Mac, a 390 × 844 phone
+and a 1440 × 900 stage. These are individual samples in milliseconds. The comparison
+starts at 579086dc and includes the parallel text and transport work from harness/guards.
+The away test uses a separate 1.3 MB fixture, as described above.
+
+| Action | Chromium before | Chromium after | WebKit before | WebKit after |
+| --- | ---: | ---: | ---: | ---: |
+| Away, first cellular open | 3154, 3102 | 472, 484 | 3471, 3345 | 573, 588 |
+| Atlas, first picture with Mac ready | 836, 819 | 42, 37 | 1550, 1606 | 65, 49 |
+| Atlas, all eight with Mac ready | 2543, 2501 | 100, 92 | 5551, 5687 | 93, 95 |
+| Phone switches to Ledger | 413, 395 | 369, 393 | 535, 536 | 317, 317 |
+| Desktop opens Ledger | 463, 583 | 586, 583 | 1542, 1535 | 586, 511 |
+| Largest frame gap after that paint | 113, 121 | 125, 124 | 2378, 1783 | 465, 422 |
+
+The Mac had no shared thumbnails before. The new stage took 8.5 s in Chromium and
+13.3–13.4 s in WebKit to populate the eight-page board from cold while idle. The phone
+made zero exports in the prepared case. Without that preparation it still draws missing
+pictures locally. This cost remains significant. In this series the first cold list took
+3.05–3.11 s in Chromium and 6.01–6.20 s in WebKit. After a board switch those same lists
+took 71–87 and 57–83 ms. A host without this route, a guest, or a drawing with private
+views or running scripts uses the local path.
+
+The stage shares a per-editor export queue with the foreground list and the idle keeper.
+A document transaction invalidates unfinished work even if Undo restores the original
+hash before the next frame. The board keeps only current, bounded PNGs in memory.
+Changing boards also ends pending reads, including ones whose socket is still opening.
+
+WebKit paid twice on Ledger. It repainted every letter during a fitted stage update and
+then painted the whole SVG in a single canvas read. The stage now isolates the drawing
+when zoomed far out on a dense page. For large flat drawings it snapshots the native SVG
+once and paints up to four layers, preserving stacking, definitions and dimensions.
+The pixel check compared all 628 × 3072 pixels against the native export with zero
+differences. The first upload in WebKit still took 4.6–5.4 s. The first visible frame
+and the time an agent can fetch the image are separate measurements.
+
+The follow case switches back while a preview may be running. It caught an old chat
+read 338 ms after the turn. Unit tests cover the same transition for every board-scoped
+held route during opening, reconnect and a late callback. Follow itself stays subscribed.
+Keep the freeze, lifetime, request and byte guards on when collecting these numbers.

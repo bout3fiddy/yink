@@ -19,7 +19,7 @@ test('both engines keep the same phase boundaries, repeat and warm visits separa
       repeat: 2,
       values: { to_message_ms: 42, to_paint_ms: 70, ready_ms: 120 },
     })
-    expect(rows[1]!.scenario).toBe('paired kept first atlas')
+    expect(rows[1]!.scenario).toBe('paired picker kept first atlas')
     expect(rows[3]!.values.stage_ms).toBe(300)
   }
 })
@@ -48,4 +48,13 @@ test('the gate copies every test dependency needed to start its baseline board',
       if (local.startsWith('tests/')) expect(copied).toContain(local)
     }
   }
+})
+
+test('the first list and the first drawing of the same board have distinct labels', () => {
+  const sample = [
+    'paired {"step":"first","board":"atlas","sync_ms":8,"message_ms":50,"ready_ms":120}',
+    'paired {"picker":"first","board":"atlas","first_ms":20,"all_ms":80}',
+  ]
+  const rows = latency_rows(sample.join('\n'), 'webkit', 1)
+  expect(new Set(rows.map((one) => one.scenario)).size).toBe(2)
 })

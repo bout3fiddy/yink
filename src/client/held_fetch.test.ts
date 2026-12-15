@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { held_answer_encode, held_said_read, type HeldSaid } from '../shared/held'
-import { HeldSocket, held_href, held_plain_ms, type HeldWire } from './held_fetch'
+import { HeldReads, HeldSocket, held_href, held_plain_ms, type HeldWire } from './held_fetch'
 
 // The browser's end of a held connection, as a test holds it.
 class Wire implements HeldWire {
@@ -229,4 +229,50 @@ test('only a page at a plain http address keeps a held connection', () => {
   expect(held_href({ protocol: 'https:', host: 'mac-one.tldraw-sync.com' })).toBeNull()
   expect(held_href({ protocol: 'https:', host: 'mac.tail1234.ts.net' })).toBeNull()
   expect(held_href({ protocol: 'file:', host: '' })).toBeNull()
+})
+
+for (const path of [
+  chat,
+  '/api/whiteboard/take/now?session=default&rev=1&wait=1',
+  '/api/whiteboard/take/view?session=default&rev=1&wait=1',
+]) {
+  for (const when of ['opening', 'retry', 'callback']) {
+    test(path.split('?')[0] + ' cannot outlive a board turn during ' + when, async () => {
+      const { held, wires, plain } = page()
+      const watch = held.fetch(follow)
+      const socket = wires[0]!
+      if (when === 'callback') held.turn('another')
+      const pending = held.fetch(path).catch((error: Error) => error.name)
+      if (when === 'opening') held.turn('another')
+      socket.open()
+      await settle()
+      socket.answer(1, 200, '{}')
+      await watch
+      if (when === 'retry') {
+        socket.end()
+        held.turn('another')
+        await settle()
+      }
+      const left = held.waiting
+      held.turn(null)
+      expect(left).toBe(0)
+      expect(plain).toEqual([])
+      expect(await pending).toBe('AbortError')
+    })
+  }
+}
+
+test('plain and paired reads end at the turn and Home can open any chat', async () => {
+  const reads = new HeldReads()
+  reads.turn('default')
+  const flight = reads.read(chat, {}, (_, init) => new Promise((_, reject) => {
+    init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+  }))
+  reads.turn('other')
+  await expect(flight).rejects.toHaveProperty('name', 'AbortError')
+  const answer = async () => Response.json({})
+  await expect(reads.read(chat, {}, answer)).rejects.toHaveProperty('name', 'AbortError')
+  expect((await reads.read(follow, {}, answer)).ok).toBe(true)
+  reads.turn(null)
+  expect((await reads.read(chat, {}, answer)).ok).toBe(true)
 })

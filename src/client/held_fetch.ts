@@ -48,7 +48,6 @@ type Asked = {
   readonly init: RequestInit
   readonly on: HeldWire
   readonly resolve: (answer: Response | Promise<Response>) => void
-  readonly reject: (error: Error) => void
   readonly unlisten: () => void
 }
 
@@ -72,6 +71,39 @@ export const held_alive_ms = 3000
 
 const given_up = () => new DOMException('The question was given up.', 'AbortError')
 
+// A question belongs to its board from the moment it starts, including time
+// waiting for a socket or falling back to HTTP. A late callback on the old
+// canvas must not start another read. Home may show any board's chat.
+export class HeldReads {
+  private board: string | null = null
+  private readonly pending = new Map<AbortController, string>()
+
+  turn(next: string | null): void {
+    this.board = next
+    for (const [run, session] of this.pending) {
+      if (session !== next) run.abort()
+    }
+  }
+
+  async read(path: string, init: RequestInit, send: Fetch): Promise<Response> {
+    const session = new URLSearchParams(path.split('?')[1]).get('session')
+    if (session === null) return send(path, init)
+    if (this.board !== null && session !== this.board) throw given_up()
+    if (init.signal?.aborted) throw given_up()
+
+    const run = new AbortController()
+    const stop = () => run.abort()
+    this.pending.set(run, session)
+    init.signal?.addEventListener('abort', stop, { once: true })
+    try {
+      return await send(path, { ...init, signal: run.signal })
+    } finally {
+      this.pending.delete(run)
+      init.signal?.removeEventListener('abort', stop)
+    }
+  }
+}
+
 export class HeldSocket {
   private plain_held = 0
   private readonly next_poll = new Map<string, number>()
@@ -84,7 +116,10 @@ export class HeldSocket {
   private readonly asked = new Map<number, Asked>()
   private silence: ReturnType<typeof setTimeout> | null = null
 
-  constructor(private readonly deps: HeldDeps) {
+  constructor(
+    private readonly deps: HeldDeps,
+    private readonly reads = new HeldReads(),
+  ) {
     assert(/^wss?:\/\/[^/]+\/api\/held$/.test(deps.href), 'a held connection is a live one')
     ;(deps.returns ?? on_return)(() => this.look())
   }
@@ -98,18 +133,14 @@ export class HeldSocket {
   // reads belonging to the old board as soon as the address changes. Follow
   // and the to-do list subscribe across boards.
   turn(next: string | null): void {
-    for (const [id, one] of this.asked) {
-      const session = new URL(one.path, this.deps.href).searchParams.get('session')
-      if (session === null || session === next) continue
-      this.asked.delete(id)
-      one.unlisten()
-      this.say(one.on, { gone: id })
-      one.reject(given_up())
-    }
-    this.watch(false)
+    this.reads.turn(next)
   }
 
-  async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+  fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    return this.reads.read(path, init, (path, init) => this.send(path, init))
+  }
+
+  private async send(path: string, init: RequestInit): Promise<Response> {
     assert(held_path_valid(path), 'only a held read goes on the held connection')
     const reads = (init.method ?? 'GET') === 'GET' && init.body == null && init.headers == null
     assert(reads, 'a held question is a plain read')
@@ -165,7 +196,7 @@ export class HeldSocket {
       }
       signal?.addEventListener('abort', gone, { once: true })
       const unlisten = () => signal?.removeEventListener('abort', gone)
-      this.asked.set(id, { path, init, on: socket, resolve, reject, unlisten })
+      this.asked.set(id, { path, init, on: socket, resolve, unlisten })
       this.say(socket, { ask: id, path })
       this.watch(false)
     })
@@ -265,7 +296,7 @@ export class HeldSocket {
       if (one.on !== socket) continue
       this.asked.delete(id)
       one.unlisten()
-      one.resolve(this.fetch(one.path, one.init))
+      one.resolve(this.send(one.path, one.init))
     }
 
     assert(![...this.asked.values()].some((one) => one.on === socket), 'nothing waits on it')
@@ -328,16 +359,17 @@ function poll_after(ms: number, signal?: AbortSignal | null): Promise<void> {
   })
 }
 
+const reads = new HeldReads()
 let held: HeldSocket | null = null
 
 export function held_turn(next: string | null): void {
-  held?.turn(next)
+  reads.turn(next)
 }
 
 // A held read, asked as `fetch` asks it, and answered as `fetch` would answer it.
 export function held_fetch(path: string, init: RequestInit = {}): Promise<Response> {
   const socket = held_page()
-  return socket === null ? fetch(path, init) : socket.fetch(path, init)
+  return socket === null ? reads.read(path, init, fetch) : socket.fetch(path, init)
 }
 
 // The page's held connection, on a page whose requests go by the browser's own six connections.
@@ -348,12 +380,15 @@ function held_page(): HeldSocket | null {
 
   if (href === null) return null
 
-  held ??= new HeldSocket({
-    href,
-    connect: (href) => new WebSocket(href),
-    plain: poll_fetch,
-    now_ms: () => Date.now(),
-  })
+  held ??= new HeldSocket(
+    {
+      href,
+      connect: (href) => new WebSocket(href),
+      plain: poll_fetch,
+      now_ms: () => Date.now(),
+    },
+    reads,
+  )
   return held
 }
 

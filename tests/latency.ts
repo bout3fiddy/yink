@@ -90,7 +90,7 @@ export function latency_rows(output: string, engine: string, repeat: number): Sa
     const label = [
       match[1],
       values.step,
-      values.picker,
+      values.picker && 'picker ' + values.picker,
       values.board,
       values.followed && 'follow ' + values.followed,
     ]
