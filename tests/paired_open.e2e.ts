@@ -50,8 +50,23 @@ const board_named = (host: Host, name: string) => host.boards.find((one) => one.
 const target = (board: Board) =>
   `[data-shape-id="shape:scene-${board.name}-${board.pages - 1}-0"] .tl-rich-text`
 
+// An old Mac advertises its second channel without the combined opening.
+function older_mac() {
+  const browser: Window = window
+  const request = browser.fetch.bind(browser)
+  browser.fetch = async (input, init) => {
+    const response = await request(input, init)
+    if (!response.ok || new URL(response.url).pathname !== '/api/direct') return response
+    const { join, ...body } = await response.json()
+    if (join === 1) document.documentElement.dataset.legacy = 'yes'
+    return Response.json(body)
+  }
+}
+
 // A phone-sized page paired through the handshake stand-in, its line to the board open.
-async function phone_paired(browser: Browser, host: Host, line: PhoneLine | null): Promise<Page> {
+async function phone_paired(
+  browser: Browser, host: Host, line: PhoneLine | null, legacy = false,
+): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -59,6 +74,7 @@ async function phone_paired(browser: Browser, host: Host, line: PhoneLine | null
     ignoreHTTPSErrors: true,
   })
   const page = await context.newPage()
+  if (legacy) await page.addInitScript(older_mac)
   await page.addInitScript(landing_probe)
   if (line !== null) await page.addInitScript(phone_line, line)
   await page.goto(host.handshake + '/draw?device=' + host.code)
@@ -84,8 +100,32 @@ async function board_open(page: Page, board: Board) {
   const { ready_ms, sync_ms, message_ms, live_bytes, board_bytes, before_gap_ms } = visit
   return {
     ready_ms, sync_ms, message_ms, live_bytes, board_bytes, before_gap_ms,
+    opened_ms: visit.opened_ms,
+    connections: visit.connections,
     after_gap_ms: visit.after_gap_ms,
   }
+}
+
+async function picture_add(page: Page, id: string) {
+  return page.evaluate(async (session) => {
+    const surface = document.createElement('canvas')
+    surface.width = surface.height = 32
+    surface.getContext('2d')!.fillRect(0, 0, 32, 32)
+    const png = surface.toDataURL('image/png').split(',')[1]!
+    const reply = await fetch('/api/picture?session=' + session, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ png }),
+    })
+    if (!reply.ok) throw Error('Fixture picture rejected: ' + reply.status)
+    return (await reply.json()).asset_id as string
+  }, id)
+}
+
+async function page_contents(page: Page) {
+  return (await canvas_editor(page)).evaluate((editor) =>
+    editor.getPages().map(({ id }) => [...editor.getPageShapeIds(id)].sort()),
+  )
 }
 
 // A first canvas read on WebKit can take a second, even for one pixel.
@@ -117,16 +157,31 @@ test('a paired phone is sent a large board gzipped', async ({ browser }) => {
       expect(opened.live_bytes).toBeGreaterThan(0)
       expect(opened.live_bytes).toBeLessThan(real_open_bytes_max)
       expect(real.bytes).toBeGreaterThan(3 * real_open_bytes_max)
+      const records = await page_contents(page)
+      expect(records).toHaveLength(real.pages)
+      await board_open(page, board_named(host, 'small'))
+      const back = await board_open(page, real)
+      expect(back.connections).toBe(1)
+      expect(back.live_bytes).toBeGreaterThan(0)
+      expect(back.live_bytes).toBeLessThan(4096)
+      expect(await page_contents(page)).toEqual(records)
     } finally {
       await page.context().close()
     }
   })
 })
 
-for (const [name, line] of [
+const profiles: [string, PhoneLine | null][] = process.env.BOARD_LINE_SWEEP === '1' ? [
+  ['4mbps-70ms', line_cellular],
+  ['4mbps-0ms', { ...line_cellular, latency_ms: 0, up_ms: 0 }],
+  ['400mbps-0ms', { latency_ms: 0, up_ms: 0, bytes_sec: 50_000_000 }],
+  ['400mbps-70ms', { ...line_cellular, bytes_sec: 50_000_000 }],
+] : [
   ['an open line', null],
   ['a cellular line', line_cellular],
-] as const) {
+]
+
+for (const [name, line] of profiles) {
   test('a paired phone opens a large board on ' + name, async ({ browser }) => {
     test.skip(!benchmark, 'Run the latency benchmark on demand')
     await with_host(async (host) => {
@@ -147,6 +202,32 @@ for (const [name, line] of [
 }
 
 if (benchmark) {
+  for (const legacy of [false, true]) {
+    const purpose = legacy ? 'an older Mac' : 'a different drawing'
+    test('a paired return requires a fresh opening for ' + purpose, async ({ browser }) => {
+      await with_host(async (host) => {
+        const page = await phone_paired(browser, host, null, legacy)
+        try {
+          const real = board_named(host, 'real')
+          await board_open(page, real)
+          await board_open(page, board_named(host, 'small'))
+          const asset = legacy ? null : await picture_add(page, real.id)
+          const back = await board_open(page, real)
+          expect(back.live_bytes).toBeGreaterThan(100_000)
+          expect(back.connections).toBe(1)
+          if (legacy) await expect(page.locator('html')).toHaveAttribute('data-legacy', 'yes')
+          else {
+            const editor = await canvas_editor(page)
+            const assets = await editor.evaluate((e) => e.getAssets().map((a) => a.id))
+            expect(assets).toContain(asset)
+          }
+        } finally {
+          await page.context().close()
+        }
+      })
+    })
+  }
+
   test('pattern fills on demand after a plain opening', async ({ browser }) => {
     await with_host(async (host) => {
       const page = await phone_paired(browser, host, null)

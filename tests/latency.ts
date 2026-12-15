@@ -94,6 +94,14 @@ function phases(values: Data, prefix = '') {
   ) {
     throw new Error('Missing or unordered drawing times')
   }
+  const opened = values[prefix + 'opened_ms']
+  if (opened !== undefined) {
+    if (typeof opened !== 'number' || opened < sync || opened > message) {
+      throw new Error('Unordered socket open time')
+    }
+    values[prefix + 'to_open_ms'] = opened - sync
+    values[prefix + 'after_open_ms'] = message - opened
+  }
   values[prefix + 'to_message_ms'] = message - sync
   values[prefix + 'to_paint_ms'] = ready - message
 }
@@ -103,8 +111,9 @@ function phases(values: Data, prefix = '') {
 export function latency_rows(output: string, engine: string, repeat: number): Sample[] {
   const rows: Sample[] = []
   const followed = new Set<string>()
-  const pattern =
-    /^(paired|local|stage|followed|real (?:a cellular|an open) line (?:first|return)) (\{.*\})$/
+  const speed = '(?:(?:a cellular|an open) line|4(?:00)?mbps-(?:70|0)ms)'
+  const labels = 'paired|local|stage|followed|real ' + speed + ' (?:first|return)'
+  const pattern = new RegExp('^(' + labels + ') (\\{.*\\})$')
   for (const line of output.split('\n')) {
     const match = pattern.exec(line)
     if (!match) continue

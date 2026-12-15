@@ -8,6 +8,7 @@ type Visit = {
   connections: number
   click_ms?: number
   sync_ms?: number
+  opened_ms?: number
   message_ms?: number
   ready_ms?: number
   before_gap_ms: number
@@ -133,6 +134,9 @@ export function sync_probe() {
       ) {
         row.connections++
         row.sync_ms ??= Math.round(performance.now() - row.start)
+        socket.addEventListener('open', () => {
+          row.opened_ms ??= Math.round(performance.now() - row.start)
+        }, { once: true })
         socket.addEventListener(
           'message',
           () => {

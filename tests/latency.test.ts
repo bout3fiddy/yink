@@ -12,7 +12,7 @@ test('both engines keep the same phase boundaries, repeat and warm visits separa
   for (const engine of ['chromium', 'webkit']) {
     const output = [
       'unrelated log',
-      'real a cellular line first {"sync_ms":8,"message_ms":50,"ready_ms":120}',
+      'real a cellular line first {"sync_ms":8,"opened_ms":23,"message_ms":50,"ready_ms":120}',
       'paired {"picker":"kept first","board":"atlas","first_ms":20,"all_ms":80}',
       'stage {"followed":"ledger","phone_ms":340,"stage_ms":320}',
       'stage {"followed":"ledger","phone_ms":310,"stage_ms":300}',
@@ -22,10 +22,22 @@ test('both engines keep the same phase boundaries, repeat and warm visits separa
     expect(rows[0]).toMatchObject({
       engine,
       repeat: 2,
-      values: { to_message_ms: 42, to_paint_ms: 70, ready_ms: 120 },
+      values: { to_open_ms: 15, after_open_ms: 27, to_message_ms: 42, to_paint_ms: 70 },
     })
     expect(rows[1]!.scenario).toBe('paired picker kept first atlas')
     expect(rows[3]!.values.stage_ms).toBe(300)
+  }
+})
+
+test('the line sweep rejects misordered timing without dropping the other line types', () => {
+  const values = { sync_ms: 4, opened_ms: 2, message_ms: 40, ready_ms: 72 }
+  for (const speed of [4, 400]) {
+    for (const rtt of [0, 70]) {
+      const row = 'real ' + speed + 'mbps-' + rtt + 'ms return '
+      expect(() => latency_rows(row + JSON.stringify(values), 'webkit', 0)).toThrow('Unordered')
+      const valid = row + JSON.stringify({ ...values, opened_ms: 10 })
+      expect(latency_rows(valid, 'webkit', 0)[0]!.values.after_open_ms).toBe(30)
+    }
   }
 })
 
