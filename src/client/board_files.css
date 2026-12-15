@@ -102,7 +102,7 @@
     left: 0;
     width: auto;
     max-height: 70vh;
-    padding-bottom: calc(env(safe-area-inset-bottom) + 8px);
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
     border-radius: var(--corner-sheet) var(--corner-sheet) 0 0;
   }
 }
