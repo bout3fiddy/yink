@@ -8,6 +8,7 @@ bun run latency setup --profile --project=webkit
 bun run latency media --project=webkit
 bun run latency keeper --profile --project=webkit
 bun run latency pages --project=webkit
+bun run latency reopen
 bun run latency switch --profile --project=chromium
 bun run latency stage --profile --project=webkit
 bun run latency follow
@@ -15,6 +16,7 @@ bun run latency linked --profile
 bun run latency slow --project=chromium
 bun run latency pixels --project=webkit
 bun run latency all --repeat-each=2
+bun run latency report
 ```
 
 The command builds, takes the machine's browser turn, and starts temporary loopback boards.
@@ -29,6 +31,7 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | Picture and video requests wait together | `media` | `media-*` steps and the request guard |
 | Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
 | The list shows empty cards | `pages` | `kept_by_mac_ms`, `list_ms`, `first_ms`, `all_ms` |
+| The list is slow after time away | `reopen` | `shot_reads`, `first_ms`, `all_ms` |
 | Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
 | A desktop freezes after opening | `stage` | `before_gap_ms`, `after_gap_ms`, `upload_ms` |
 | The desktop trails a phone | `follow` | `stage_ms` and `phone_ms` from the same press, `gap_ms` |
@@ -67,6 +70,26 @@ Save `test-results/latency.json` before the next browser run. When another run i
 this same worktree, Playwright prints its separate `test-results/queued-<pid>` directory.
 The report separates successful samples from failed journeys. Keep engine, repeat,
 board and first/return separate. Times are ms.
+Run `bun run latency report` to print CSV for the latest run. To collect a tail
+without occupying the whole browser queue for twenty visits, take short turns.
+Use a fresh directory per build and keep the Mac, network and fixture fixed.
+
+```sh
+runs=$(mktemp -d)
+for i in {1..10}; do
+  bun run latency switch --repeat-each=2 || break
+  cp test-results/latency.json "$runs/switch-$i.json" || break
+done
+bun run latency report "$runs"/*.json
+```
+
+The report gives sample count, nearest-rank p50, p95 and maximum for each
+browser, visit and duration. It leaves p95 blank below 20 visits. It refuses
+profiled or failed runs, repeated paths and different application bundle stamps.
+A stamp checks the built entry file. Record the server revision separately.
+Reports predating the stamp can still be compared with one another.
+Do not mix machines or changing test conditions in one distribution.
+
 The first visible drawing is the end of `ready_ms`. Time to socket, socket to first message
 and first message to visible drawing sum to that number. The last phase includes decoding.
 The real visits count completed browser loads of canvas pictures, including cache hits.
@@ -379,7 +402,8 @@ The away test uses a separate 1.3 MB fixture, as described above.
 | Desktop opens Ledger | 463, 583 | 385, 379 | 1542, 1535 | 513, 527 |
 | Largest frame gap after that paint | 113, 121 | 120, 123 | 2378, 1783 | 405, 430 |
 
-The after columns come from one run of `bun run latency all --repeat-each=2` on
+The after columns come from one run of `bun run latency all --repeat-each=2
+bun run latency report` on
 32ba0e70. All 24 journeys passed. Desktop following is a separate two-window run
 measured from the press until the desktop shows Ledger. These are warm pictures on
 a cold phone. The Mac had no shared thumbnails before. The stage needed 8.4–8.5 s
@@ -647,3 +671,51 @@ page stays blank. Check these transitions with simulated time.
 ```sh
 bun test tests/latency_exports.test.ts src/client/{page_thumbs,video_still,picture_reads}.test.ts
 ```
+
+## When the Mac has closed the board
+
+Use the same eight Atlas pages for three cases. `switch` asks the phone to
+draw from scratch. `pages` waits for the Mac to finish. `reopen` also closes
+the stage, advances only the temporary host's clock and requires the idle
+sweep to evict the board. The phone must then load eight pictures without
+doing any exports. No live daemon setting, route or timer changes for the test.
+
+On an orderly close, up to 2 MiB per board can be reused. A later request
+checks the board, live page hash, PNG and size again. A missing or unreadable
+file costs a redraw. An edit that removes a picture also retires its saved
+copy on close even if nobody opened the list. Keep the disk and owner checks
+together when changing this path.
+
+```sh
+bun test src/server/{board_registry,page_shot_file,page_shots,http_gate}.test.ts
+bun test tests/latency{,_exports}.test.ts
+bun test src/client/{board_block,preview_labels,preview_layers}.test.ts
+```
+
+A mixed page used to lay out each card between batches of words. Compare
+`to_paint_ms` on Ledger with `sync_ms` and `to_message_ms` held steady.
+The picture exporter reads the original styles while mounted. Only previews
+with matching plain paragraphs share those styles after detaching. Use
+`pixels` for native and shared pseudo-style reads, SVG bytes, and exact
+pixel comparisons at both the stage and thumbnail sizes. Watch `gap_ms`
+as well as `all_ms` on WebKit. Smaller image layers give the user turns
+between readbacks but still need time to render every page.
+
+One unprofiled pass per engine on this Mac, comparing the running app
+(`e93345ff`) with the combined preview and wake changes. All times are ms.
+For the older app the same idle sweep ran with the expected cache miss.
+The other rows use two earlier visits on the older build. These are spot
+checks on desktop browsers with phone-sized touch contexts.
+The cellular simulation starts with the paired line open.
+
+| Visit | Chromium before | After | WebKit before | After |
+| --- | ---: | ---: | ---: | ---: |
+| First picture after idle close | 517 | 43 | 1399 | 54 |
+| All eight after idle close | 2056 | 88 | 5165 | 94 |
+| All eight with the stage still open | 86–88 | 81 | 87–91 | 84 |
+| First cellular open | 442 | 430 | 554–557 | 525 |
+| Stage opens Ledger | 368–379 | 222 | 496–503 | 415 |
+| Longest frame after that paint | 78–86 | 67 | 351–376 | 365 |
+
+The WebKit stage pause still warrants investigation. A faster first
+frame need not shorten the later pause while preparing its picture.

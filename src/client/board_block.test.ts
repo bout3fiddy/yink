@@ -52,6 +52,27 @@ test('prepare long captions and card labels together only within a bounded mixed
   } as unknown as Editor, page).mixed).toEqual([])
 })
 
+test('the shape and text budgets bound mixed preparation independently', () => {
+  function prepare(count: number, length: number) {
+    const ids = Array.from({ length: count }, (_, n) => n)
+    const richText = toRichText('w'.repeat(length))
+    const editor = {
+      getSortedChildIdsForParent: () => ids,
+      getShape: (id: number) => ({
+        id, type: id % 2 ? 'geo' : 'text', props: { richText },
+      }),
+      isShapeHidden: () => false,
+    }
+    return label_batches(editor as unknown as Editor, page).mixed.length
+  }
+  expect(prepare(1200, 16)).toBe(1200)
+  expect(prepare(1201, 16)).toBe(0)
+  expect(prepare(1024, 256)).toBe(1024)
+  expect(prepare(1024, 257)).toBe(0)
+  expect(prepare(256, 768)).toBe(256)
+  expect(prepare(256, 769)).toBe(0)
+})
+
 test('preparing any label leaves marked and unknown rich text to its own shape', () => {
   const unknown = [
     { type: 'future', content: [{ type: 'text', text: 'one' }] },
