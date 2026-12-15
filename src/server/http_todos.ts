@@ -23,6 +23,7 @@ import {
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { wait_for_change } from './http_wait'
 import { authorized } from './whiteboard_keys'
 
 export type TodosContext = {
@@ -63,7 +64,7 @@ async function todos_get(
   const current = registry.todos.read(now_ms)
 
   if (wanted !== null && wanted === current.version) {
-    await todos_wait(request, registry, wait_ms)
+    await wait_for_change(request.signal, registry.todos, wait_ms)
   }
 
   const latest = registry.todos.read(registry.now_ms())
@@ -72,29 +73,6 @@ async function todos_get(
   }
 
   return json_no_store(latest)
-}
-
-async function todos_wait(
-  request: Request,
-  registry: BoardRegistry,
-  wait_ms: number,
-): Promise<void> {
-  if (request.signal.aborted) return
-  let released = false
-  await new Promise<void>((resolve) => {
-    const done = () => {
-      if (released) return
-      released = true
-      clearTimeout(timer)
-      stop?.()
-      request.signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const stop = registry.todos.watch(done)
-    const timer = setTimeout(done, stop === null ? 0 : wait_ms)
-    request.signal.addEventListener('abort', done, { once: true })
-  })
-  assert(released, 'todos wait always cleans up before returning')
 }
 
 type BoundAgent = {

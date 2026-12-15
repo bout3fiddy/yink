@@ -30,7 +30,8 @@ afterEach(() => {
 
 async function listener(relay_origin?: string): Promise<Listener> {
   const devices = Devices.open(new SimulatedDisk())
-  agents_serve(devices)
+  // This module-level list survives the listener. Keep installed agents out of later chats.
+  agents_serve(devices, undefined, () => [])
   const registry = BoardRegistry.open(registry_environment_simulated(time_real))
   const linked = registry.link('test-owner')
   if (linked.kind !== 'created') throw new Error('Could not create the disposable board.')
@@ -204,6 +205,10 @@ test('a closed connection, or a question given up, ends what the board held for 
   peer.next(socket, ask(2))
   peer.next(socket, JSON.stringify({ gone: 1 }))
   expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
+  // Unpairing aborts held reads before the transport calls close again.
+  signals[1]!.addEventListener('abort', () => peer.next(socket, ask(3)))
+  peer.close()
+  peer.next(socket, ask(4))
   peer.close()
   expect(signals.map((signal) => signal.aborted)).toEqual([true, true])
   expect(peer.asked).toBe(0)

@@ -12,7 +12,11 @@ import { assert } from '../shared/assert'
 import type { ServeOptions, Server, ServerSocket } from './serve'
 
 // An upgrade asked for, held until `fetch` says whether to take it.
-type Upgrade<T> = { taken: { data: T } | null }
+type Upgrade<T> = { phase: 'offered' } | { phase: 'taken'; data: T }
+type Heartbeat = {
+  readonly socket: WebSocket
+  phase: 'heard' | 'pinged' | 'terminating' | 'closed'
+}
 
 const header_bytes_max = 64 * 1024
 // Bun's own bounds, kept here: a connection silent this long is closed, and a WebSocket whose peer
@@ -43,9 +47,7 @@ class NodeServer<T> implements Server<T> {
   // Every connection open, from its first byte: one still in its TLS handshake is not yet known
   // to the http server, and would hold `stop` open.
   private readonly connections = new Set<Socket>()
-  private readonly live = new Set<WebSocket>()
-  // Live sockets heard from since the last ping.
-  private readonly heard = new WeakSet<WebSocket>()
+  private readonly live = new Set<Heartbeat>()
   private readonly sockets: WebSocketServer
   private readonly listener: http.Server
   private bound_port = 0
@@ -109,9 +111,9 @@ class NodeServer<T> implements Server<T> {
   upgrade(request: Request, { data }: { data: T }): boolean {
     const upgrade = this.upgrades.get(request)
 
-    if (upgrade === undefined || upgrade.taken !== null) return false
+    if (upgrade?.phase !== 'offered') return false
 
-    upgrade.taken = { data }
+    this.upgrades.set(request, { phase: 'taken', data })
     return true
   }
 
@@ -127,7 +129,7 @@ class NodeServer<T> implements Server<T> {
       this.listener.close(() => resolve())
       if (!close_active) return
 
-      for (const socket of this.live) socket.terminate()
+      for (const beat of this.live) this.terminate(beat)
       for (const connection of this.connections) connection.destroy()
     })
   }
@@ -221,50 +223,62 @@ class NodeServer<T> implements Server<T> {
       return
     }
 
-    const upgrade: Upgrade<T> = { taken: null }
-    this.upgrades.set(request, upgrade)
+    this.upgrades.set(request, { phase: 'offered' })
     Promise.resolve()
       .then(() => this.options.fetch(request, this))
       .then((response) => {
-        if (upgrade.taken === null) return refusal_send(socket, response)
+        const upgrade = this.upgrades.get(request)
+        this.upgrades.delete(request)
+        if (upgrade?.phase !== 'taken') return refusal_send(socket, response)
 
-        const { data } = upgrade.taken
+        const { data } = upgrade
         this.sockets.handleUpgrade(incoming, socket, head, (open) => this.socket_open(open, data))
       })
-      .catch(() => socket.destroy())
+      .catch(() => {
+        this.upgrades.delete(request)
+        socket.destroy()
+      })
   }
 
   private socket_open(socket: WebSocket, data: T) {
     const { websocket } = this.options
-    this.live.add(socket)
-    this.heard.add(socket)
+    const beat: Heartbeat = { socket, phase: 'heard' }
+    this.live.add(beat)
     const wrapped = socket_wrap(socket, data)
     socket.on('message', (message: RawData, binary: boolean) => {
-      this.heard.add(socket)
+      if (beat.phase === 'terminating' || beat.phase === 'closed') return
+      beat.phase = 'heard'
       const bytes = Buffer.isBuffer(message)
         ? message
         : Array.isArray(message) ? Buffer.concat(message) : Buffer.from(message)
       websocket.message(wrapped, binary ? bytes : bytes.toString('utf8'))
     })
-    socket.on('pong', () => this.heard.add(socket))
+    socket.on('pong', () => {
+      if (beat.phase === 'pinged') beat.phase = 'heard'
+    })
     socket.on('close', () => {
-      this.live.delete(socket)
+      if (!this.live.delete(beat)) return
+      beat.phase = 'closed'
       websocket.close(wrapped)
     })
-    socket.on('error', () => socket.terminate())
+    socket.on('error', () => this.terminate(beat))
     websocket.open(wrapped)
+  }
+
+  private terminate(beat: Heartbeat) {
+    if (beat.phase === 'terminating' || beat.phase === 'closed') return
+    beat.phase = 'terminating'
+    beat.socket.terminate()
   }
 
   // A peer gone without a word, as a computer asleep, leaves its socket open; one not heard from
   // since the last ping is closed, so its member can come back.
   private sockets_ping() {
-    for (const socket of this.live) {
-      if (!this.heard.has(socket)) {
-        socket.terminate()
-        continue
-      }
-      this.heard.delete(socket)
-      socket.ping()
+    for (const beat of this.live) {
+      if (beat.phase === 'pinged') this.terminate(beat)
+      if (beat.phase !== 'heard') continue
+      beat.phase = 'pinged'
+      beat.socket.ping()
     }
   }
 }
