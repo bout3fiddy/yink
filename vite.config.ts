@@ -165,11 +165,25 @@ const shape_signal = () =>
     ['async resolveAssetUrl(assetId, width)', 'signal, async resolveAssetUrl(assetId, width)'],
     ['scale, pixelRatio, editor]', 'scale, pixelRatio, editor, signal]'],
   )
+// An export can be cancelled at any yield. Check at the point of resumption,
+// before building the next tree or serializing it for the browser.
+function resumed(wait: string, signal = 'opts.signal'): Passage {
+  return [wait, wait + '\n    ' + signal + '?.throwIfAborted();']
+}
+
 const image_signal = () =>
-  source_changed('image-signal', editor_file, [
-    'type: withDefaults.format,',
-    'type: withDefaults.format, signal: withDefaults.signal,',
-  ])
+  source_changed(
+    'image-signal',
+    editor_file,
+    resumed('async getSvgElement(shapes, opts = {}) {'),
+    [
+      'return exportToSvg(this, ids, opts);',
+      'opts.signal?.throwIfAborted(); return exportToSvg(this, ids, opts);',
+    ],
+    resumed('const result = await this.getSvgElement(shapes, opts);'),
+    resumed('const result = await this.getSvgString(shapes, withDefaults);'),
+    ['type: withDefaults.format,', 'type: withDefaults.format, signal: withDefaults.signal,'],
+  )
 const image_cancel = () =>
   source_changed('image-cancel', image_file,
     [
@@ -256,10 +270,11 @@ const styles_read_in_turns = () =>
     [style_import, turn_import + '\n' + style_import],
     // A dismissed list must stop before reading styles, fetching fonts
     // or serializing a detached SVG, even if a shape was awaiting a frame.
-    [
-      'await applyChangesToForeignObjects(svg);',
-      'opts.signal?.throwIfAborted(); await applyChangesToForeignObjects(svg, opts.signal);',
-    ],
+    resumed('await Promise.resolve();'),
+    resumed('await result.exportDelay.resolve();'),
+    ['applyChangesToForeignObjects(svg);', 'applyChangesToForeignObjects(svg, opts.signal);'],
+    resumed('await Promise.all(foreignObjectChildren.map((el) => embedMedia(el)));', 'signal'),
+    resumed('const fontCss = await styleEmbedder.getFontFaceCss();', 'signal'),
     [
       'function applyChangesToForeignObjects(svg)',
       'function applyChangesToForeignObjects(svg, signal)',
