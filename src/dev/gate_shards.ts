@@ -1,6 +1,6 @@
 // Whole files keep their shared setup. The gate's longest files cost a hundred times
 // as much as the shortest, so splitting by test count strands workers. These rounded
-// seconds from 49475544501, less the waits removed from render and talk, are hints.
+// seconds are medians from 49544199604, 49554522214, 49555985856 and 49568827439.
 // Include every new file regardless of whether it has a measurement.
 import { readdirSync } from 'node:fs'
 
@@ -8,35 +8,33 @@ type Engine = 'chromium' | 'webkit'
 export const controls = '**/tests/components.e2e.ts'
 const seconds: Record<Engine, Record<string, number>> = {
   chromium: {
-    agent_ask: 17, agent_drawer: 19, agent_host: 37, agent_idle: 35, agent_marks: 6,
-    agent_presence: 11, ask_reply: 11, attach: 6, block_scroll: 45, board_block: 5, board_files: 6,
-    board_latency: 2, board_open: 5, board_pose: 98, board_script: 34, brief_drop: 10,
-    canvas_editor: 3, canvas_picture: 6, canvas_video: 34, card_geo: 4, chat: 95, chat_ink: 20,
-    components: 8,
-    chat_latency: 31, chat_newest: 13, chat_return: 5, chat_track: 6, chat_typography: 14,
-    chat_video: 17, crop: 9, demo_board: 2, direct: 26, eraser_ink_first: 4, faults: 16,
-    field_hint: 5, finger_draws: 10, finger_hold: 8, focus_ring: 5, follow: 12, generation: 7,
-    guest_sketch: 11, home_icon: 6, home_settings: 14, home_work: 45, hung_reconnect: 32, ink: 7,
-    ink_cadence: 23, ink_contact: 17, ink_pace: 5, interactive_authoring: 10, link_chat: 19,
-    living_sketch: 73, motion: 16, multi_member: 28, multiplayer: 15, native_board: 37,
-    native_scene: 6, native_tab_ink: 68, native_view_edit: 24, native_views: 19, one_canvas: 3,
-    packs: 13, pages: 45, paired_open: 3, pairing_long_name: 14, pairing_networks: 6,
-    pencil_selection: 11, phone: 66, phone_agents: 30, picture: 26, picture_copies: 8,
-    place_go: 21, projects_nested: 20, real_setup: 12, remove_attachment: 5, render: 41, scenes: 5,
-    script_look: 6, sessions: 57, showcase: 7, site: 13, stage_camera: 38, stage_open: 16,
-    stage_takeover: 7, staged_open: 8, talk: 118, todos: 8, toolbar_paste: 3, tools: 18,
-    top_bar: 8, tray_steering: 5, view_kept: 5, voice: 89, voice_recovery: 32, waiting_message: 17,
-    webkit_board: 8, whiteboard: 15,
+    agent_ask: 17, agent_drawer: 19, agent_host: 39, agent_idle: 34, agent_marks: 7,
+    agent_presence: 8, ask_reply: 12, attach: 7, block_scroll: 38, board_block: 5, board_files: 5,
+    board_latency: 1, board_open: 4, board_pose: 93, board_script: 29, brief_drop: 10,
+    canvas_editor: 2, canvas_picture: 4, canvas_video: 27, card_geo: 4, chat: 89, chat_ink: 21,
+    chat_latency: 29, chat_newest: 10, chat_return: 4, chat_track: 6, chat_typography: 14,
+    chat_video: 15, components: 12, crop: 12, demo_board: 2, direct: 27, drawer_timing: 1,
+    eraser_ink_first: 5, faults: 15, field_hint: 4, finger_draws: 10, finger_hold: 9, focus_ring: 5,
+    follow: 12, generation: 7, guest_sketch: 9, home_icon: 4, home_settings: 12, home_work: 43,
+    hung_reconnect: 26, ink: 7, ink_cadence: 30, ink_contact: 15, ink_pace: 6,
+    interactive_authoring: 12, link_chat: 18, living_sketch: 94, motion: 18, multi_member: 19,
+    multiplayer: 19, native_board: 52, native_scene: 7, native_tab_ink: 67, native_view_edit: 21,
+    native_views: 18, one_canvas: 4, packs: 18, pages: 60, paired_open: 3, pairing_long_name: 13,
+    pairing_networks: 3, pencil_selection: 11, phone: 45, phone_agents: 32, picture: 22,
+    picture_copies: 6, place_go: 18, projects_nested: 15, real_setup: 9, remove_attachment: 4,
+    render: 40, scenes: 5, script_look: 8, sessions: 66, showcase: 5, site: 13, stage_camera: 32,
+    stage_open: 16, stage_takeover: 7, staged_open: 12, talk: 115, todos: 8, toolbar_paste: 3,
+    tools: 15, top_bar: 7, tray_steering: 6, view_kept: 4, voice: 80, voice_recovery: 27,
+    waiting_message: 17, webkit_board: 8, whiteboard: 13,
   },
   webkit: {
-    agent_ask: 30, agent_host: 50, agent_presence: 17, board_latency: 5, board_pose: 50,
-    board_script: 1, canvas_editor: 4, canvas_video: 61, chat_latency: 56, chat_return: 6,
-    chat_video: 27, components: 5,
-    direct: 32, field_hint: 7, home_settings: 16, home_work: 54, hung_reconnect: 44,
-    living_sketch: 108, motion: 28, multiplayer: 30, packs: 25, paired_open: 4,
-    pairing_long_name: 15, phone: 64, phone_agents: 36, picture: 43, picture_copies: 10,
-    projects_nested: 22, real_setup: 14, render: 51, site: 17, tray_steering: 8,
-    voice_recovery: 42, waiting_message: 23, webkit_board: 11,
+    agent_ask: 22, agent_host: 52, agent_presence: 15, board_latency: 5, board_pose: 54,
+    board_script: 1, canvas_editor: 5, canvas_video: 44, chat_latency: 44, chat_return: 5,
+    chat_video: 21, components: 6, direct: 35, field_hint: 4, home_settings: 22, home_work: 47,
+    hung_reconnect: 31, living_sketch: 96, motion: 21, multiplayer: 29, packs: 23, paired_open: 5,
+    pairing_long_name: 14, phone: 48, phone_agents: 32, picture: 39, picture_copies: 8,
+    projects_nested: 25, real_setup: 14, render: 53, site: 22, tray_steering: 6, voice_recovery: 39,
+    waiting_message: 23, webkit_board: 11,
   },
 }
 
