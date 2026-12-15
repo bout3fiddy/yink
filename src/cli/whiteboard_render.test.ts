@@ -169,3 +169,13 @@ test('a request waits for its first answer, a bounded while, while its board is 
   expect(await Promise.all(waiting)).toEqual(Array(count).fill({ kind: 'busy' }))
   expect(renders.idle()).toBe(true)
 })
+
+test('a local stage can answer during dispatch without losing its receipt', async () => {
+  const renders = new BoardRenders(new VirtualTime())
+  const result = renders.ask(request(id_of(42)), ({ id }) => {
+    renders.answer(id, { error: 'nothing_there' })
+    return 1
+  })
+  expect(renders.idle()).toBe(true)
+  expect(await result).toEqual({ kind: 'answer', answer: { error: 'nothing_there' } })
+})

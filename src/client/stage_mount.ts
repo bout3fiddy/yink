@@ -135,11 +135,11 @@ function page_follow_start(editor: Editor, following: Atom<boolean>): () => void
 
   // Only a change from let go to following moves the page: the reaction also runs as the page
   // in front changes, and a page just turned to by hand is let go of after it has come.
-  let followed = following.get()
+  let mode = following.get() ? 'following' : 'detached'
   const react_stop = react('stage page follow', () => {
     const follows = following.get()
-    const resumed = follows && !followed
-    followed = follows
+    const resumed = follows && mode === 'detached'
+    mode = follows ? 'following' : 'detached'
 
     if (resumed) show()
   })
@@ -244,7 +244,7 @@ function fit_start(editor: Editor, following: Atom<boolean>) {
   let released: Box | null = null
 
   // Whether the frame followed when last looked at, and whether a drawing was ever framed.
-  let followed: boolean | null = null
+  let mode: 'opening' | 'following' | 'detached' = 'opening'
   let [fitted, frame, timer] = [false, 0, 0]
   const board = editor.getContainer().closest<HTMLElement>('.board')
   const touch = touch_watch()
@@ -286,9 +286,9 @@ function fit_start(editor: Editor, following: Atom<boolean>) {
     const { ink, ink_key, layout } = stage_seen(editor, board)
 
     // A frame just let go remembers the drawing it was let go on.
-    if (!follows && followed !== false) released = ink ?? null
+    if (!follows && mode !== 'detached') released = ink ?? null
 
-    if (follows && followed === false) fit_soon(true)
+    if (follows && mode === 'detached') fit_soon(true)
     else if (follows && (!fitted || layout !== layout_fitted)) fit_soon(false)
     else if (ink_key !== ink_seen) {
       window.clearTimeout(timer)
@@ -297,7 +297,7 @@ function fit_start(editor: Editor, following: Atom<boolean>) {
 
     if (follows) layout_fitted = layout
 
-    followed = follows
+    mode = follows ? 'following' : 'detached'
     ink_seen = ink_key
   })
   return () => {
@@ -326,7 +326,7 @@ function upload_start(
         const types = editor.store.scopedTypes.document
         return editor.store.allRecords().filter((record) => types.has(record.typeName))
       },
-      render: () => views.at_rest(() => canvas_image(editor, gone.signal)),
+      render: (signal) => views.at_rest(() => canvas_image(editor, signal)),
 
       // Called straight after the uploader has checked that the records still hash to `hash`,
       // so these bounds are the bounds of the drawing in the image.

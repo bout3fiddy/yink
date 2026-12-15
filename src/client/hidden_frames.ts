@@ -29,10 +29,11 @@ import { assert } from '../shared/assert'
 import { blob_worker_start } from './canvas_blob_worker'
 import { hidden_frame_interval_ms, hidden_frames_count_max } from '../shared/constants'
 
+type Wake = { by: 'worker' | 'page'; id: number }
+
 type Frame = {
   callback: FrameRequestCallback
-  real_id: number | null
-  hidden_id: number | null
+  wake: Wake | null
 }
 
 // Timers waiting at once. tldraw and the stage keep a handful.
@@ -94,26 +95,27 @@ export function hidden_frames_install(): void {
   }
 
   const frame_unschedule = (frame: Frame): void => {
-    if (frame.real_id !== null) frame_cancel_real(frame.real_id)
-    if (frame.hidden_id !== null) clock.timeout_clear(frame.hidden_id)
-    frame.real_id = null
-    frame.hidden_id = null
+    const { wake } = frame
+    frame.wake = null
+    if (wake?.by === 'page') frame_cancel_real(wake.id)
+    if (wake?.by === 'worker') clock.timeout_clear(wake.id)
   }
 
   const frame_schedule = (id: number, frame: Frame): void => {
     frame_unschedule(frame)
     if (document.hidden) {
       const run = () => frame_run(id, performance.now())
-      frame.hidden_id = clock.timeout_set(run, hidden_frame_interval_ms)
+      frame.wake = { by: 'worker', id: clock.timeout_set(run, hidden_frame_interval_ms) }
     } else {
-      frame.real_id = frame_request_real((time_ms) => frame_run(id, time_ms))
+      const handle = frame_request_real((time_ms) => frame_run(id, time_ms))
+      frame.wake = { by: 'page', id: handle }
     }
   }
 
   window.requestAnimationFrame = (callback) => {
     assert(frames.size < hidden_frames_count_max, 'pending frames are bounded')
     id_last += 1
-    const frame: Frame = { callback, real_id: null, hidden_id: null }
+    const frame: Frame = { callback, wake: null }
     frames.set(id_last, frame)
     frame_schedule(id_last, frame)
     return id_last
@@ -140,8 +142,7 @@ type Timer = {
   // Null for a timeout, which runs once.
   readonly repeat_ms: number | null
   due_ms: number
-  real_id: number | null
-  hidden_id: number | null
+  wake: Wake | null
 }
 
 // The page's timeouts and intervals, each waiting on the browser while the page is shown and
@@ -197,10 +198,10 @@ function timers_start(
   let id_last = hidden_timeout_id_first
 
   const unschedule = (timer: Timer): void => {
-    if (timer.real_id !== null) timeout_clear_real(timer.real_id)
-    if (timer.hidden_id !== null) clock.timeout_clear(timer.hidden_id)
-    timer.real_id = null
-    timer.hidden_id = null
+    const { wake } = timer
+    timer.wake = null
+    if (wake?.by === 'page') timeout_clear_real(wake.id)
+    if (wake?.by === 'worker') clock.timeout_clear(wake.id)
   }
 
   const schedule = (id: number, timer: Timer): void => {
@@ -208,13 +209,13 @@ function timers_start(
     const wait_ms = Math.max(0, timer.due_ms - performance.now())
     const run = () => fire(id, timer)
 
-    if (document.hidden) timer.hidden_id = clock.timeout_set(run, wait_ms)
-    else timer.real_id = timeout_set_real(run, wait_ms)
+    timer.wake = document.hidden
+      ? { by: 'worker', id: clock.timeout_set(run, wait_ms) }
+      : { by: 'page', id: timeout_set_real(run, wait_ms) }
   }
 
   const fire = (id: number, timer: Timer): void => {
-    timer.real_id = null
-    timer.hidden_id = null
+    timer.wake = null
 
     if (timer.repeat_ms === null) {
       timers.delete(id)
@@ -235,7 +236,7 @@ function timers_start(
       // As a browser does, an interval of no time at all still waits a little.
       const repeat_ms = repeats ? Math.max(wait_ms, 4) : null
       const due_ms = performance.now() + wait_ms
-      const timer: Timer = { run, repeat_ms, due_ms, real_id: null, hidden_id: null }
+      const timer: Timer = { run, repeat_ms, due_ms, wake: null }
       id_last += 1
       timers.set(id_last, timer)
       schedule(id_last, timer)

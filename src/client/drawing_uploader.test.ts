@@ -165,3 +165,23 @@ test('draw and undo inside an export discard the intermediate drawing', async ()
   await board.run_for(render_delay_ms + render_ms)
   expect(board.uploads).toEqual([document_hash(board.records)])
 })
+
+test('a document change cancels a stale render even when Undo restores its hash', async () => {
+  const time = new VirtualTime()
+  const signals: AbortSignal[] = []
+  const uploader = drawing_uploader_create({
+    time,
+    records: () => [{ id: 'shape:one', typeName: 'shape' }],
+    render: async (signal: AbortSignal) => {
+      signals.push(signal)
+      return new Uint8Array([1])
+    },
+    upload: async () => { throw Error('A stale job reached the server') },
+  })
+  uploader.change_notify()
+  time.run_next(time.now_ms() + render_delay_ms)
+  uploader.change_notify()
+  expect(signals[0]?.aborted).toBe(true)
+  await microtasks_drain()
+  uploader.stop()
+})

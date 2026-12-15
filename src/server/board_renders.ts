@@ -29,32 +29,40 @@ export class BoardRenders {
     assert(render_id_pattern.test(request.id), 'a request is named')
     assert(!this.waiting.has(request.id), 'a request is asked once')
 
-    if (this.waiting.size === render_requests_count_max) return settled('busy')
+    if (this.waiting.size === render_requests_count_max) return Promise.resolve({ kind: 'busy' })
 
-    if (send(request) === 0) return settled('stage_absent')
-
-    return new Promise((resolve) => {
+    // Register before sending. Even a synchronous reply or a board closed
+    // during dispatch must find its waiter and settle exactly once.
+    return new Promise((resolve, reject) => {
       const timer = this.time.timeout_set(() => {
-        assert(this.waiting.has(request.id), 'a request that times out is still waiting')
-        this.waiting.delete(request.id)
-        resolve({ kind: 'stage_slow' })
+        this.settle(request.id, { kind: 'stage_slow' })
       }, render_wait_ms_max)
       this.waiting.set(request.id, { resolve, timer })
       assert(this.waiting.size <= render_requests_count_max, 'waiting requests are bounded')
+      try {
+        if (send(request) === 0) this.settle(request.id, { kind: 'stage_absent' })
+      } catch (error) {
+        if (this.waiting.delete(request.id)) this.time.timeout_clear(timer)
+        reject(error)
+      }
     })
   }
 
-  // Whether a request was waiting for this answer. Only the first answer to one is taken.
   answer(id: string, answer: RenderAnswer): boolean {
     assert(typeof id === 'string', 'an answer names its request')
+    const accepted = this.settle(id, { kind: 'answer', answer })
+    assert(!this.waiting.has(id), 'an answered request waits no more')
+    return accepted
+  }
+
+  private settle(id: string, result: RenderResult): boolean {
+    assert(render_id_pattern.test(id) || !this.waiting.has(id), 'a waiter has a valid id')
     const waiting = this.waiting.get(id)
-
-    if (waiting === undefined) return false
-
+    if (!waiting) return false
     this.waiting.delete(id)
     this.time.timeout_clear(waiting.timer)
-    waiting.resolve({ kind: 'answer', answer })
-    assert(!this.waiting.has(id), 'an answered request waits no more')
+    waiting.resolve(result)
+    assert(!this.waiting.has(id), 'a receipt settles only once')
     return true
   }
 
@@ -66,20 +74,10 @@ export class BoardRenders {
 
   // The board is closing: nothing it was asked will be answered.
   close(): void {
-    for (const [id, waiting] of this.waiting) {
-      this.time.timeout_clear(waiting.timer)
-      waiting.resolve({ kind: 'busy' })
-      assert(render_id_pattern.test(id), 'only named requests wait')
+    for (const id of this.waiting.keys()) {
+      const released = this.settle(id, { kind: 'busy' })
+      assert(released, 'each pending render is released on close')
     }
-
-    this.waiting.clear()
     assert(this.waiting.size === 0, 'no request is left waiting')
   }
-}
-
-function settled(kind: 'busy' | 'stage_absent'): Promise<RenderResult> {
-  assert(kind === 'busy' || kind === 'stage_absent', 'a request is settled at once two ways')
-  const result: RenderResult = { kind }
-  assert(result.kind === kind, 'the result says why')
-  return Promise.resolve(result)
 }

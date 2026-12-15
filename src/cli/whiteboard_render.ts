@@ -67,7 +67,7 @@ export async function render_command(binding: Binding, options: Options): Promis
 
   let answer = await render_request(port, binding, ask)
 
-  if (answer_code(answer) !== 'stage_closed') return render_saved(answer, binding, options)
+  if (render_next(answer, 'initial') === 'settle') return render_saved(answer, binding, options)
 
   const stage = await stage_opened(binding, options.no_open)
 
@@ -76,13 +76,20 @@ export async function render_command(binding: Binding, options: Options): Promis
   for (let ask_count = 1; ask_count <= render_asks_after_open_max; ask_count += 1) {
     answer = await render_request(port, binding, ask)
 
-    if (answer_code(answer) !== 'render_not_ready') break
+    if (render_next(answer, 'opened') === 'settle') break
   }
 
   return render_saved(answer, binding, options)
 }
 
-const answer_code = (answer: ApiAnswer) => (answer.kind === 'answer' ? answer.body.code : null)
+// A closed stage can be opened once. Only a stage still preparing its
+// drawing gets another attempt, within the caller's existing limit.
+function render_next(answer: ApiAnswer, phase: 'initial' | 'opened') {
+  if (answer.kind !== 'answer') return 'settle'
+  if (phase === 'initial' && answer.body.code === 'stage_closed') return 'open'
+  if (phase === 'opened' && answer.body.code === 'render_not_ready') return 'retry'
+  return 'settle'
+}
 
 function render_request(port: number, binding: Binding, ask: RenderAsk): Promise<ApiAnswer> {
   const route = `${whiteboard_path}${render_route}?${board_query(binding.session)}`

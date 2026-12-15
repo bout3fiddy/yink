@@ -38,7 +38,9 @@ export class StagePreviewCache {
 
     if (this.recent.size === boards_max) this.forget(this.recent.keys().next().value!)
 
-    const timer = this.time.timeout_set(() => this.forget(session), retention_ms)
+    const timer = this.time.timeout_set(() => {
+      if (this.recent.get(session)?.timer === timer) this.forget(session)
+    }, retention_ms)
     this.recent.set(session, { hash, png, timer, expires_ms: this.time.now_ms() + retention_ms })
   }
 

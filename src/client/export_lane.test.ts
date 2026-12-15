@@ -33,3 +33,22 @@ test('one preview runs at a time even after a failure, and waiting work has a bo
   ).rejects.toThrow()
   expect(await export_lane(async () => true, board)).toBe(true)
 })
+
+test('cancelling a queued preview frees capacity without overtaking the renderer', async () => {
+  const board = {}
+  const gone = new AbortController()
+  const gate = Promise.withResolvers<void>()
+  const seen: number[] = []
+  const active = export_lane(() => gate.promise, board)
+  const old = export_lane(async () => seen.push(1), board, gone.signal)
+  const first = export_lane(async () => seen.push(2), board)
+  gone.abort()
+  const next = export_lane(async () => seen.push(3), board)
+  expect(seen).toEqual([])
+  gate.resolve()
+  const results = await Promise.allSettled([active, old, first, next])
+  expect(results.map((one) => one.status)).toEqual([
+    'fulfilled', 'rejected', 'fulfilled', 'fulfilled',
+  ])
+  expect(seen).toEqual([2, 3])
+})

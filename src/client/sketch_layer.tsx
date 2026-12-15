@@ -21,7 +21,8 @@ const inactive_handle_px_max = 220
 
 type Owner = { id: string; sketch: Sketch }
 type Props = { session: string; store: BoardScripts; guest?: boolean }
-type Press = { pointer: number; x: number; y: number; el: HTMLButtonElement; target?: SketchRun }
+type Pointed = { pointer: number; x: number; y: number; el: HTMLButtonElement }
+type Press = Pointed & ({ phase: 'armed' } | { phase: 'drag'; target: SketchRun })
 type Begin = (owner: Owner) => SketchRun | null
 type Control = {
   owner: Owner
@@ -65,11 +66,8 @@ function Handle(control: Control) {
   const { owner, store, begin, id, name, active, toggle, disabled } = control
   const held = useRef<Press | null>(null)
   const editor = useEditor()
-  const at = useValue(
-    'sketch handle',
-    () => handle_at(editor, store, id, active || !!toggle, held.current !== null),
-    [editor, store, id, active, !!toggle],
-  )
+  const position = () => handle_at(editor, store, id, active || !!toggle, held.current !== null)
+  const at = useValue('sketch handle', position, [editor, store, id, active, !!toggle])
   const within = (x: number, y: number) =>
     store.poses.within(editor, id, editor.screenToPage({ x, y }))
   const drag = (run: SketchRun, phase: 'start' | 'move' | 'end' | 'cancel', x: number, y: number) =>
@@ -79,7 +77,7 @@ function Handle(control: Control) {
     const press = held.current
     held.current = null
     if (press?.el.hasPointerCapture(press.pointer)) press.el.releasePointerCapture(press.pointer)
-    if (press?.target) drag(press.target, 'cancel', press.x, press.y)
+    if (press?.phase === 'drag') drag(press.target, 'cancel', press.x, press.y)
   }
 
   useEffect(() => contacts_listen({
@@ -101,22 +99,25 @@ function Handle(control: Control) {
       if (event.button !== 0 || held.current) return
       event.stopPropagation()
       event.currentTarget.setPointerCapture(pointer)
-      held.current = { pointer, x, y, el: event.currentTarget }
+      held.current = { phase: 'armed', pointer, x, y, el: event.currentTarget }
       return
     }
-    const press = held.current
+    let press = held.current
     if (!press || press.pointer !== pointer) return
     event.stopPropagation()
-    if (!press.target && Math.hypot(x - press.x, y - press.y) > tap_slop_px) {
+    if (press.phase === 'armed' && Math.hypot(x - press.x, y - press.y) > tap_slop_px) {
       if (toggle) return cancel()
       const target = begin(owner)
       if (!target) return cancel()
-      press.target = target
+      held.current = press = { ...press, phase: 'drag', target }
       drag(target, 'start', press.x, press.y)
     }
-    if (event.type === 'pointermove') return void (press.target && drag(press.target, 'move', x, y))
+    if (event.type === 'pointermove') {
+      if (press.phase === 'drag') drag(press.target, 'move', x, y)
+      return
+    }
     held.current = null
-    if (press.target) drag(press.target, 'end', x, y)
+    if (press.phase === 'drag') drag(press.target, 'end', x, y)
     else if (toggle) toggle()
     else begin(owner)?.input('tap', { id, ...within(x, y), initial: !active })
   }

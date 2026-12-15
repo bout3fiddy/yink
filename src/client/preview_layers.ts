@@ -204,13 +204,13 @@ export function preview_images(
     assert(layers.length > 0 && layers.length <= batch_max, 'a bounded preview')
     const parts = layers.map(() => make())
     let remaining = parts.length
-    let ended = false
+    let phase: 'loading' | 'fonts' | 'ended' = 'loading'
     const stop = () => finish(false)
     let timer = time.timeout_set(stop, layer_wait_ms_max)
     signal?.addEventListener('abort', stop)
     function finish(loaded: boolean) {
-      if (ended) return
-      ended = true
+      if (phase === 'ended') return
+      phase = 'ended'
       time.timeout_clear(timer)
       signal?.removeEventListener('abort', stop)
       for (const { reader, image } of parts) {
@@ -226,18 +226,19 @@ export function preview_images(
     }
     try {
       for (const [index, { reader, image }] of parts.entries()) {
-        if (ended) return
+        if (phase !== 'loading') return
         reader.onerror = reader.onabort = image.onerror = stop
         reader.onload = () => {
-          if (ended) return
+          if (phase !== 'loading') return
           if (typeof reader.result !== 'string') return stop()
           image.src = reader.result
         }
         image.crossOrigin = 'anonymous'
         image.onload = () => {
-          if (ended) return
+          if (phase !== 'loading') return
           image.onload = null
           if (--remaining > 0) return
+          phase = 'fonts'
           time.timeout_clear(timer)
           timer = time.timeout_set(() => finish(true), fonts_ms)
         }
