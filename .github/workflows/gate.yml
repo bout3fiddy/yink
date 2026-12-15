@@ -206,6 +206,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+    env:
+      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -219,14 +221,18 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      - id: tools
+        run: bun src/dev/gate_shards.ts chromium >> "$GITHUB_OUTPUT"
       # The video journeys make their films with ffmpeg, whose 87 packages took two to three
       # minutes from Ubuntu's mirror. They are kept from one run to the next, and only a machine
       # image that no longer fits them asks the mirror again.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.tools.outputs.ffmpeg != 'false'
         with:
           path: ~/ffmpeg-debs
           key: ffmpeg-debs-ubuntu-24.04-v1
       - name: ffmpeg
+        if: steps.tools.outputs.ffmpeg != 'false'
         run: |
           if ! ls ~/ffmpeg-debs/*.deb >/dev/null 2>&1; then
             mkdir -p ~/ffmpeg-debs
@@ -240,8 +246,6 @@ jobs:
           ffmpeg -version | head -1
       - uses: ./.github/actions/chromium
       - name: Run independent journeys
-        env:
-          YINK_JOURNEY_SHARD: ${{ matrix.shard }}/6
         run: bunx playwright test --project chromium --workers=2
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
@@ -294,6 +298,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+    env:
+      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/3
     # Match the ARM64 host target of Playwright's pinned WebKit 26.0
     # (webkit-mac-15-arm64, revision 2227). Unit tests stay on the latest Mac.
     runs-on: macos-15
@@ -309,21 +315,23 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      - id: tools
+        run: bun src/dev/gate_shards.ts webkit >> "$GITHUB_OUTPUT"
       - name: Prepare video tools, browser and app
+        env:
+          FFMPEG: ${{ steps.tools.outputs.ffmpeg }}
         run: |
-          brew install --quiet ffmpeg &
-          video=$!
+          if [[ "$FFMPEG" != false ]]; then
+            brew install --quiet ffmpeg &
+            video=$!
+          fi
           bunx playwright install webkit &
           browser=$!
           bun run build --logLevel warn
-          wait "$video"
+          if [[ "$FFMPEG" != false ]]; then wait "$video"; fi
           wait "$browser"
       - name: Run independent journeys
-        env:
-          YINK_JOURNEY_SHARD: ${{ matrix.shard }}/3
-        # A linked journey already starts two WebKit renderers, three on the phone
-        # setup. Two simultaneous cold pairs can starve input even on an empty page.
-        run: bunx playwright test --project webkit --workers=1
+        run: bunx playwright test --project webkit --workers=2
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()

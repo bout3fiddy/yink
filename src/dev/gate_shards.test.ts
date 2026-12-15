@@ -1,6 +1,24 @@
 import { test, expect } from 'bun:test'
-import { readdirSync } from 'node:fs'
-import { gate_match, shard_plan, webkit_journeys } from './gate_shards'
+import { readdirSync, readFileSync } from 'node:fs'
+import { gate_match, needs_ffmpeg, shard_plan, webkit_journeys } from './gate_shards'
+
+test('every journey using a codec keeps ffmpeg, including optional speech decoding', () => {
+  const files = readdirSync('tests', { recursive: true, encoding: 'utf8' })
+  for (const file of files.filter((name) => name.endsWith('.e2e.ts'))) {
+    const source = readFileSync('tests/' + file, 'utf8')
+    if (/ffmpeg|direct_board\.ts|fixtures\/real_media/.test(source)) {
+      expect(needs_ffmpeg(file), file).toBe(true)
+    }
+  }
+  for (const [engine, count, installs] of [['chromium', 6, 2], ['webkit', 3, 1]] as const) {
+    const groups = Array.from({ length: count }, (_, n) =>
+      gate_match(engine, webkit_journeys, (n + 1) + '/' + count))
+    expect(groups.filter((files) => files.some(needs_ffmpeg))).toHaveLength(installs)
+    const installed = groups.filter((files) => files.some(needs_ffmpeg)).flat()
+    expect(installed).toContain('**/tests/real_setup.e2e.ts')
+    if (engine === 'chromium') expect(installed).toContain('**/tests/talk.e2e.ts')
+  }
+})
 
 test('the gate covers the exact Playwright project on each engine, with no stale paths', () => {
   const files = readdirSync('tests', { recursive: true, encoding: 'utf8' })
