@@ -1,6 +1,7 @@
-// A regular background read on a plain HTTP page. A failed Wi-Fi connection leaves
-// even quick reads waiting. Two such windows used every connection just finding out
-// whether the computer was back. Keep room for a foreground request in each.
+// A background read owns its response until the last byte, including over HTTPS.
+// A failed Wi-Fi connection leaves even quick reads waiting. Over plain HTTP two
+// windows used every connection just finding out whether the computer was back.
+// Keep room for a foreground request in each.
 import { assert } from '../shared/assert'
 import { held_answer_bytes_max } from '../shared/held'
 
@@ -78,7 +79,9 @@ async function complete(response: Response, signal?: AbortSignal | null): Promis
 
 const polls = new Polls()
 
-export function poll_fetch(path: string, init: RequestInit): Promise<Response> {
-  if (typeof location === 'undefined' || location.protocol !== 'http:') return fetch(path, init)
+export async function poll_fetch(path: string, init: RequestInit): Promise<Response> {
+  if (typeof location === 'undefined' || location.protocol !== 'http:') {
+    return complete(await fetch(path, init), init.signal)
+  }
   return polls.run(init.signal, () => fetch(path, init))
 }

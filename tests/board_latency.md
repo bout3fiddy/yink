@@ -333,7 +333,9 @@ and the time an agent can fetch the image are separate measurements.
 
 The follow case switches back while a preview may be running. It caught an old chat
 read 338 ms after the turn. Unit tests cover the same transition for every board-scoped
-held route during opening, reconnect and a late callback. Follow itself stays subscribed.
+held route during opening, reconnect, a late callback and a stall after the response
+headers. A paired read keeps its deadline and board until the last byte. The list of
+routes in the tests comes from `src/shared/held.ts`. Follow and to-dos span boards.
 Keep the freeze, lifetime, request and byte guards on when collecting these numbers.
 
 The same follow test exposed a second pending read. The Settings dot could still be

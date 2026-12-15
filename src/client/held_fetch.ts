@@ -369,7 +369,7 @@ export function held_turn(next: string | null): void {
 // A held read, asked as `fetch` asks it, and answered as `fetch` would answer it.
 export function held_fetch(path: string, init: RequestInit = {}): Promise<Response> {
   const socket = held_page()
-  return socket === null ? reads.read(path, init, fetch) : socket.fetch(path, init)
+  return socket === null ? reads.read(path, init, poll_fetch) : socket.fetch(path, init)
 }
 
 // The page's held connection, on a page whose requests go by the browser's own six connections.

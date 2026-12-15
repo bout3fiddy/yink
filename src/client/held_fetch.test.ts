@@ -1,6 +1,22 @@
 import { expect, test } from 'bun:test'
-import { held_answer_encode, held_said_read, type HeldSaid } from '../shared/held'
-import { HeldReads, HeldSocket, held_href, held_plain_ms, type HeldWire } from './held_fetch'
+import { path_follow } from '../shared/follow_state'
+import {
+  held_answer_encode,
+  held_path_valid,
+  held_paths,
+  held_said_read,
+  type HeldSaid,
+} from '../shared/held'
+import { path_todos } from '../shared/todos'
+import {
+  HeldReads,
+  HeldSocket,
+  held_fetch,
+  held_href,
+  held_plain_ms,
+  held_turn,
+  type HeldWire,
+} from './held_fetch'
 
 // The browser's end of a held connection, as a test holds it.
 class Wire implements HeldWire {
@@ -231,18 +247,23 @@ test('only a page at a plain http address keeps a held connection', () => {
   expect(held_href({ protocol: 'file:', host: '' })).toBeNull()
 })
 
-for (const path of [
-  chat,
-  '/api/whiteboard/take/now?session=default&rev=1&wait=1',
-  '/api/whiteboard/take/view?session=default&rev=1&wait=1',
-]) {
+// Exercise the registry itself. Every new held route must pass the board lifetime
+// checks unless it follows the person between boards.
+const routes = held_paths.map((path) => {
+  const across_boards = path === path_follow || path === path_todos
+  const query = across_boards ? 'since=1' : 'session=default&rev=1&since=1&wait=1'
+  return { path, url: path + '?' + query, across_boards }
+})
+
+for (const { path, url, across_boards } of routes) {
+  if (across_boards) continue
   for (const when of ['opening', 'retry', 'callback']) {
-    test(path.split('?')[0] + ' cannot outlive a board turn during ' + when, async () => {
+    test(path + ' cannot outlive a board turn during ' + when, async () => {
       const { held, wires, plain } = page()
       const watch = held.fetch(follow)
       const socket = wires[0]!
       if (when === 'callback') held.turn('another')
-      const pending = held.fetch(path).catch((error: Error) => error.name)
+      const pending = held.fetch(url).catch((error: Error) => error.name)
       if (when === 'opening') held.turn('another')
       socket.open()
       await settle()
@@ -276,3 +297,43 @@ test('plain and paired reads end at the turn and Home can open any chat', async 
   reads.turn(null)
   expect((await reads.read(chat, {}, answer)).ok).toBe(true)
 })
+
+// Exercise the public paired path. The browser reports headers before a body finishes.
+// A board change must spare global subscriptions. A caller can stop either kind.
+for (const { path, url, across_boards } of routes) {
+  for (const end of across_boards ? ['caller'] : ['turn', 'caller']) {
+    test(path + ' can stop after headers on ' + end, async () => {
+      const before = globalThis.fetch
+      const leave = new AbortController()
+      let reading!: () => void
+      let close!: () => void
+      let cancelled = false
+      const started = new Promise<void>((ready) => { reading = ready })
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) { close = () => controller.close() },
+        pull() { reading() },
+        cancel() { cancelled = true },
+      }, { highWaterMark: 0 })
+      const answer = async () => new Response(body)
+      globalThis.fetch = Object.assign(answer, { preconnect: before.preconnect })
+      held_turn('default')
+      try {
+        expect(held_path_valid(url)).toBe(true)
+        const result = held_fetch(url, { signal: leave.signal })
+          .then((response) => response.text())
+          .catch((error: Error) => error.name)
+        await started
+        if (across_boards || end === 'turn') held_turn('other')
+        if (across_boards) expect(cancelled).toBe(false)
+        if (end === 'caller') leave.abort()
+        await settle()
+        expect(cancelled).toBe(true)
+        expect(await result).toBe('AbortError')
+      } finally {
+        if (!cancelled) close()
+        held_turn(null)
+        globalThis.fetch = before
+      }
+    })
+  }
+}
