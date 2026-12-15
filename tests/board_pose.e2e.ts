@@ -393,6 +393,8 @@ async function pose_camera(page: Page, on_ipad: boolean, x: number, y: number) {
     // As in stage_camera, the SDK can take one wheel event for the end of a gesture.
     for (let tick = 0; tick < 3; tick++) await page.mouse.wheel(12, 16)
     await expect(page.getByRole('button', { name: 'Recenter board' })).toBeVisible()
+    // WebKit can deliver the last wheel delta after the button appears.
+    await camera_rested(page)
   }
   const view = { x, y, z: 1 }
   await editor.evaluate((editor, view) => {
