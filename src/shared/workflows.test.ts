@@ -93,11 +93,20 @@ test('a change keeps what it leaves out; a schedule is switched on and off', () 
   const state = added(workflows_empty(), 1)
   const change = workflow_change(state, wid(1), { name: undefined, recipe: 'Do more.' })
   expect(change).toMatchObject({ ok: true, workflow: { name: 'W1', recipe: 'Do more.' } })
-  const schedule = { days: [1, 5] as const, minute: 540, due_ms: 9 }
+  const schedule = {
+    days: [1, 5] as const,
+    minute: 540,
+    due_ms: 9,
+    on: true,
+    from: null,
+    until: '2027-01-31',
+  }
   const on = workflow_change(state, wid(1), { schedule })
   expect(on).toMatchObject({ ok: true, workflow: { schedule } })
-  const off = on.ok ? workflow_change(on.state, wid(1), { schedule: null }) : on
-  expect(off).toMatchObject({ ok: true, workflow: { schedule: null } })
+  const off = on.ok
+    ? workflow_change(on.state, wid(1), { schedule: { ...schedule, on: false } })
+    : on
+  expect(off).toMatchObject({ ok: true, workflow: { schedule: { ...schedule, on: false } } })
 })
 
 test('a workflow removed keeps its open runs; a board removed takes all of its own', () => {

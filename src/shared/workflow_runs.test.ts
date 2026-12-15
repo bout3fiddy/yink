@@ -16,8 +16,9 @@ const ids = () => {
   return { id: k.padStart(16, 'e'), request_id: `${t.slice(0, 8)}-${t.slice(8)}-7000-8000-${k}` }
 }
 
-function daily(): WorkflowState {
-  const schedule = { days: [0, 1, 2, 3, 4, 5, 6] as const, minute: 540, due_ms: monday_9 }
+function daily(on = true, from: string | null = null, until: string | null = null): WorkflowState {
+  const days = [0, 1, 2, 3, 4, 5, 6] as const
+  const schedule = { days, minute: 540, due_ms: monday_9, on, from, until }
   const id = '000000000000000a'
   const input = { id, name: 'Digest', board, recipe: 'Sum up.', schedule }
   const added = workflow_add(workflows_empty(), input, 1)
@@ -49,4 +50,19 @@ test('a workflow past the run bound only moves on', () => {
   const past = schedule_fire(full, monday_9 + workflow_runs_max * day_ms, ids, () => 0)
   expect(past.decided).toEqual([])
   expect(due_of(past.state)).toBe(monday_9 + (workflow_runs_max + 1) * day_ms)
+})
+
+test('one switched off decides nothing; one outside its window only moves on', () => {
+  const off = schedule_fire(daily(false), monday_9 + 60_000, ids, () => 0)
+  expect(off.decided).toEqual([])
+  expect(due_of(off.state)).toBe(monday_9)
+  const early = schedule_fire(daily(true, '2026-12-15'), monday_9, ids, () => 0)
+  expect(early.decided).toEqual([])
+  expect(due_of(early.state)).toBe(monday_9 + day_ms)
+  const first = schedule_fire(daily(true, '2026-12-14', '2026-12-14'), monday_9, ids, () => 0)
+  expect(first.decided.length).toBe(1)
+
+  // Its last day over, a time missed on it runs nothing.
+  const late = schedule_fire(daily(true, null, '2026-12-14'), monday_9 + day_ms, ids, () => 0)
+  expect(late.decided).toEqual([])
 })

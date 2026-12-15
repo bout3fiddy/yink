@@ -160,7 +160,13 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
 
 // What the page asks of a workflow. Play takes a key of its own each press: the same key would
 // be the same run.
-export type ScheduleAsked = { readonly days: readonly number[]; readonly minute: number }
+export type ScheduleAsked = {
+  readonly days: readonly number[]
+  readonly minute: number
+  readonly from: string | null
+  readonly until: string | null
+  readonly on: boolean
+}
 
 export const workflow_play = (id: string) =>
   workflow_post({ action: 'play', id, key: crypto.randomUUID() })
@@ -171,9 +177,13 @@ export const workflow_stop = async (run: string) => {
   return stopped
 }
 
-// The schedule on, as asked, or off: played by hand alone.
-export const workflow_schedule = (id: string, schedule: ScheduleAsked | null) =>
+// The schedule's settings, as asked: its days, time, window, and whether it is on.
+export const workflow_schedule = (id: string, schedule: ScheduleAsked) =>
   workflow_post({ action: 'change', id, schedule })
+
+// The schedule switched on or off, its settings kept for when it is on again.
+export const workflow_scheduled = (id: string, on: boolean) =>
+  workflow_post({ action: 'change', id, scheduled: on })
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 

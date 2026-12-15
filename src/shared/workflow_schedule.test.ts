@@ -7,6 +7,10 @@ import {
   schedule_days_read,
   schedule_minute_read,
   schedule_said,
+  schedule_date_valid,
+  schedule_day_start_ms,
+  schedule_ended,
+  schedule_within,
 } from './workflow_schedule'
 
 // Friday 2026-12-11, 10:00 UTC.
@@ -42,4 +46,27 @@ test('days and a time of day read as typed', () => {
   expect(schedule_minute_read('18:30')).toBe(1110)
   expect(schedule_minute_read('24:00')).toBeNull()
   expect(schedule_minute_read('9 am')).toBeNull()
+})
+
+test('a window bounds the days a schedule runs, by this computer clock', () => {
+  expect(schedule_date_valid('2027-01-31')).toBe(true)
+  expect(schedule_date_valid('2027-02-30')).toBe(false)
+  expect(schedule_date_valid('31/01/2027')).toBe(false)
+  const berlin = () => 60
+  expect(schedule_day_start_ms('2026-12-11', berlin)).toBe(Date.UTC(2026, 11, 10, 23, 0))
+  const schedule = {
+    days: [5] as const,
+    minute: 600,
+    due_ms: friday_10,
+    on: true,
+    from: '2026-12-11',
+    until: '2026-12-11',
+  }
+  expect(schedule_within(schedule, friday_10, friday_10, () => 0)).toBe(true)
+  expect(schedule_within(schedule, friday_10, friday_10 + day_ms, () => 0)).toBe(false)
+  const later = { ...schedule, from: '2026-12-12', until: null }
+  expect(schedule_within(later, friday_10, friday_10, () => 0)).toBe(false)
+  expect(schedule_ended(schedule, friday_10, () => 0)).toBe(false)
+  expect(schedule_ended(schedule, Date.UTC(2026, 11, 12), () => 0)).toBe(true)
+  expect(schedule_ended({ ...schedule, until: null }, friday_10 + 99 * day_ms, () => 0)).toBe(false)
 })

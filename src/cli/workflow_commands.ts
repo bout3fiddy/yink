@@ -7,9 +7,13 @@ import { board_id_pattern, board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
 import { uuid_v7 } from '../runtime/runtime'
 import {
+  schedule_date_valid,
   schedule_days_read,
+  schedule_ended,
   schedule_minute_read,
   schedule_said,
+  zone_local,
+  type Schedule,
 } from '../shared/workflow_schedule'
 import {
   path_workflows,
@@ -95,12 +99,19 @@ function refused(answer: Answer, command: string, fallback: string): Outcome {
   return failure(code, message, { action: 'fix_usage', command: `yink ${command} --help` })
 }
 
-// Played by hand always; its schedule too when it has one.
-export function when_said(workflow: Workflow): string {
+// Played by hand always; its schedule too when it is on, and said ended past its last day.
+export function when_said(workflow: Workflow, now_ms = Date.now()): string {
   const schedule = workflow.schedule
-  return schedule === null
-    ? 'Manual'
-    : `Manual and ${schedule_said(schedule.days, schedule.minute)}`
+
+  if (schedule === null || !schedule.on) return 'Manual'
+
+  const said = `Manual and ${schedule_said(schedule.days, schedule.minute)}`
+  const window = [
+    schedule.from === null ? '' : ` from ${schedule.from}`,
+    schedule.until === null ? '' : ` until ${schedule.until}`,
+  ].join('')
+  const ended = schedule_ended(schedule, now_ms, zone_local) ? ', ended' : ''
+  return `${said}${window}${ended}`
 }
 
 function run_said(run: Run | undefined): string {
@@ -130,50 +141,72 @@ export async function workflow_list(options: Options): Promise<Outcome> {
   const shown = state.workflows.filter((w) => board === undefined || w.board === board)
   const lines = [`${shown.length} workflows:`, ...shown.map((w) => line_of(w, state))]
   const quiet = shown.map(
-    (w) => `${w.id}\t${w.schedule === null ? 'manual' : 'scheduled'}\t${w.name}`,
+    (w) => `${w.id}\t${w.schedule?.on === true ? 'scheduled' : 'manual'}\t${w.name}`,
   )
   const runs = state.runs.filter((r) => shown.some((w) => w.id === r.workflow))
   return success('workflows', lines.join('\n'), quiet.join('\n'), { workflows: shown, runs })
 }
 
-// The schedule the options ask for: --at <HH:MM> with --days, or --no-schedule to switch it
-// off. Undefined when neither is asked; a usage failure when one is malformed.
+const date_of = (value: string | undefined, kept: string | null) =>
+  value === undefined ? kept : value === 'none' ? null : schedule_date_valid(value) ? value : false
+
+// The schedule's settings the options ask for, over those it has: --at, --days, --from and
+// --until. Undefined when none is asked; a usage failure when one is malformed.
 function schedule_of(
   options: Options,
   command: string,
-): Record<string, unknown> | null | undefined | Outcome {
-  if (options.no_schedule === true) {
-    return options.at === undefined && options.days === undefined
-      ? null
-      : usage(command, 'Pass --no-schedule, or --at with --days, not both.')
-  }
+  prior: Schedule | null,
+): Record<string, unknown> | undefined | Outcome {
+  const asked = [options.at, options.days, options.from, options.until]
 
-  if (options.at === undefined) {
-    return options.days === undefined ? undefined : usage(command, 'Pass --at with --days.')
-  }
+  if (asked.every((one) => one === undefined)) return undefined
 
-  const minute = schedule_minute_read(options.at)
-  const days = schedule_days_read(options.days ?? 'daily')
+  const minute = options.at === undefined ? prior?.minute : schedule_minute_read(options.at)
+  const days = options.days === undefined ? prior?.days : schedule_days_read(options.days)
+  const from = date_of(options.from, prior?.from ?? null)
+  const until = date_of(options.until, prior?.until ?? null)
+
+  if (minute === undefined) return usage(command, 'Pass --at with the time of day it runs.')
 
   if (minute === null) return usage(command, '--at takes a time of day such as 09:00.')
 
   if (days === null) return usage(command, '--days takes daily, weekdays or names like mon,thu.')
 
-  return { days, minute }
+  if (from === false || until === false) {
+    return usage(command, '--from and --until take a day such as 2027-01-31, or none.')
+  }
+
+  const on = prior?.on ?? true
+  return { days: days ?? schedule_days_read('daily'), minute, from, until, on }
 }
 
-// The fields an add or a change sends: its words and its schedule.
-function fields_of(options: Options, command: string): Record<string, unknown> | Outcome {
-  const schedule = schedule_of(options, command)
+// --schedule on or off: the schedule switched, its settings kept.
+function scheduled_of(options: Options, command: string): boolean | undefined | Outcome {
+  if (options.schedule === undefined) return undefined
 
-  if (schedule !== null && schedule !== undefined && schedule.kind === 'failure') {
-    return schedule as Outcome
-  }
+  if (options.schedule === 'on' || options.schedule === 'off') return options.schedule === 'on'
+
+  return usage(command, '--schedule takes on or off.')
+}
+
+// The fields an add or a change sends: its words, its schedule, and the schedule switched.
+function fields_of(
+  options: Options,
+  command: string,
+  prior: Schedule | null,
+): Record<string, unknown> | Outcome {
+  const schedule = schedule_of(options, command, prior)
+  const scheduled = scheduled_of(options, command)
+
+  if (schedule !== undefined && schedule.kind === 'failure') return schedule as Outcome
+
+  if (typeof scheduled === 'object') return scheduled
 
   return {
     ...(options.name !== null && { name: options.name }),
     ...(options.recipe !== undefined && { recipe: options.recipe }),
     ...(schedule !== undefined && { schedule }),
+    ...(scheduled !== undefined && { scheduled }),
   }
 }
 
@@ -193,13 +226,15 @@ async function post(options: Options, command: string, body: Record<string, unkn
 
 export async function workflow_add(options: Options): Promise<Outcome> {
   const command = 'workflow-add'
-  const fields = fields_of(options, command)
+  const fields = fields_of(options, command, null)
 
   if ('kind' in fields) return fields as Outcome
 
   if (options.name === null || options.recipe === undefined) {
     return usage(command, 'Pass --name <words> and --recipe <what to do>.')
   }
+
+  if (fields.scheduled !== undefined) return usage(command, 'Pass --schedule to a change.')
 
   if (options.binding === undefined && !board_id_pattern.test(options.board ?? '')) {
     return usage(command, 'Pass --board <id> from session-list, or --binding <file>.')
@@ -230,14 +265,22 @@ function id_of(options: Options, command: string): string | Outcome {
 export async function workflow_change(options: Options): Promise<Outcome> {
   const command = 'workflow-change'
   const id = id_of(options, command)
-  const fields = fields_of(options, command)
 
   if (typeof id !== 'string') return id
+
+  const prior = await schedule_kept(options, command, id)
+
+  if (prior !== null && 'kind' in prior) return prior
+
+  const fields = fields_of(options, command, prior)
 
   if ('kind' in fields) return fields as Outcome
 
   if (Object.keys(fields).length === 0) {
-    return usage(command, 'Pass what to change: --name, --recipe, --at, or --no-schedule.')
+    return usage(
+      command,
+      'Pass what to change: --name, --recipe, --at, --from, --until or --schedule.',
+    )
   }
 
   const answer = await post(options, command, { action: 'change', id, ...fields })
@@ -247,6 +290,24 @@ export async function workflow_change(options: Options): Promise<Outcome> {
   const workflow = answer.workflow as Workflow
   assert(workflow.id === id, 'the workflow changed is the one named')
   return success('workflow_changed', `Changed: ${workflow.name}`, workflow.id, { workflow })
+}
+
+// The schedule a workflow has, for a change of some of its settings to keep the rest.
+async function schedule_kept(options: Options, command: string, id: string) {
+  const asked = await asked_as(options, command)
+
+  if ('kind' in asked) return asked
+
+  const answer = await ask(asked, null)
+
+  if (answer === null) return not_running()
+
+  if (answer.status !== 200) return refused(answer, command, 'Could not read workflows.')
+
+  const state = answer.body as unknown as WorkflowState
+  const workflow = state.workflows.find((w) => w.id === id)
+  assert(workflow === undefined || workflow.id === id, 'the workflow found is the one named')
+  return workflow?.schedule ?? null
 }
 
 export async function workflow_play(options: Options): Promise<Outcome> {

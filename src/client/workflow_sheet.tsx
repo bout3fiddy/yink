@@ -155,7 +155,11 @@ function Detail({ one, state, sheet, onMode }: DetailProps) {
             </Button>
           </div>
           <div className="settings__list workflow-sheet__rows">
-            <OpenRow name="When" value={when_words(one)} onOpen={() => onMode({ kind: 'when' })} />
+            <OpenRow
+              name="When"
+              value={when_words(one, now_ms)}
+              onOpen={() => onMode({ kind: 'when' })}
+            />
           </div>
           <RecentRuns runs={runs} now_ms={now_ms} />
           {save.error !== null && (

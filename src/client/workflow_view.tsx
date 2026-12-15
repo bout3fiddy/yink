@@ -185,7 +185,7 @@ function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen
   const runs = runs_of(state, workflow.id)
   const stands = standing(runs, now_ms)
   const week = runs_this_week(runs, now_ms)
-  const when = when_words(workflow)
+  const when = when_words(workflow, now_ms)
   const stand_shown = project !== null || stands.kind !== 'done' ? stand_said(stands) : null
   const count = count_said(project === null ? week : runs.length, project !== null)
   const named = [workflow.name, board, stand_said(stands) ?? when, `${runs_said(week)} this week`]

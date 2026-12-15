@@ -1,13 +1,17 @@
 // The `/api/workflows` route, behind the flag `workflows`. GET reads the workflows and their
 // runs, or with `?after=<seq>` the board event stream past a cursor. POST adds a workflow,
-// changes one (its words, or its schedule on, changed or off), removes one, plays one, or stops
-// a run. An agent, by its board binding, writes and plays its own board's workflows only, and a
-// run it plays is named as its; the person may do any.
+// changes one (its words, its schedule, or the schedule on or off), removes one, plays one, or
+// stops a run. An agent, by its board binding, writes and plays its own board's workflows
+// only, and a run it plays is named as its; the person may do any.
 
 import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
-import { schedule_days_valid, schedule_minute_valid } from '../shared/workflow_schedule'
+import {
+  schedule_date_valid,
+  schedule_days_valid,
+  schedule_minute_valid,
+} from '../shared/workflow_schedule'
 import {
   path_workflows,
   workflow_id_pattern,
@@ -98,45 +102,60 @@ function change_response(change: WorkflowChange): Response {
   return json_no_store({ ...(run && { run }), ...(workflow && { workflow }), state: change.state })
 }
 
-// A schedule as asked: its days and time of day, or null for none.
-export function schedule_read(value: unknown): ScheduleAsked | null | undefined {
+const date_read = (value: unknown) =>
+  value === undefined || value === null ? null : schedule_date_valid(value) ? value : undefined
+
+// A schedule as asked: its days and time of day, its window's first and last days (each may be
+// left out), and whether it is on (on when left out). Undefined when malformed.
+export function schedule_read(value: unknown): ScheduleAsked | undefined {
   const t = value as Record<string, unknown> | null
 
-  if (t === null) return null
-
-  if (typeof t !== 'object') return undefined
+  if (t === null || typeof t !== 'object') return undefined
 
   const { days, minute } = t
+  const [from, until] = [date_read(t.from), date_read(t.until)]
+  const on = t.on === undefined ? true : t.on
   const days_sorted = Array.isArray(days) ? [...new Set(days)].sort() : null
-  const valid = schedule_days_valid(days_sorted) && schedule_minute_valid(minute)
+  const window = from !== undefined && until !== undefined && (!from || !until || from <= until)
+  const valid = schedule_days_valid(days_sorted) && schedule_minute_valid(minute) && window
   assert(!valid || days_sorted.length <= 7, 'a week has seven days')
-  assert(!valid || Number.isInteger(minute), 'a time of day is in whole minutes')
-  return valid ? { days: days_sorted, minute } : undefined
+
+  if (!valid || typeof on !== 'boolean') return undefined
+
+  assert(from !== undefined && until !== undefined, 'a window read is whole')
+  assert(from === null || until === null || from <= until, 'a window read runs forward')
+  return { days: days_sorted, minute, from, until, on }
 }
 
 // The person, or an agent by its board and its name.
 type Asker = { readonly board: string | null; readonly who: string | null }
 
-// The words and schedule an add or a change asks for; a refusal for any malformed. Left out, a
-// change keeps it, and an add has no schedule.
+// The words and schedule an add or a change asks for, and a schedule switched on or off; a
+// refusal for any malformed. Left out, a change keeps it, and an add has no schedule.
 function fields_read(input: Record<string, unknown>, adding: boolean) {
   const name = input.name === undefined && !adding ? undefined : workflow_name_clean(input.name)
   const recipe =
     input.recipe === undefined && !adding ? undefined : workflow_recipe_clean(input.recipe)
-  const asked = input.schedule === undefined && adding ? null : input.schedule
-  const schedule = asked === undefined ? undefined : schedule_read(asked)
+  const asked = input.schedule
+  const schedule = asked === undefined || asked === null ? undefined : schedule_read(asked)
+  const scheduled = input.scheduled
   assert(typeof input === 'object' && input !== null, 'fields are read from an object')
 
   if (name === null) return json_error(400, 'invalid_name', 'Give the workflow a short name.')
 
   if (recipe === null) return json_error(400, 'invalid_recipe', 'Give a recipe in plain words.')
 
-  if (asked !== undefined && schedule === undefined) {
-    return json_error(400, 'invalid_schedule', 'A schedule has days 0 to 6 and a minute of day.')
+  if ((asked !== undefined && asked !== null) !== (schedule !== undefined)) {
+    const message = 'A schedule has days 0 to 6, a minute of day, and its days as 2027-01-31.'
+    return json_error(400, 'invalid_schedule', message)
+  }
+
+  if (scheduled !== undefined && (adding || typeof scheduled !== 'boolean')) {
+    return json_error(400, 'invalid_scheduled', 'Switch a schedule with true or false.')
   }
 
   assert(!adding || (name !== undefined && recipe !== undefined), 'an add has its words')
-  return { name, recipe, schedule }
+  return { name, recipe, schedule, scheduled: scheduled as boolean | undefined }
 }
 
 function post_add(input: Record<string, unknown>, asker: Asker, registry: BoardRegistry) {
@@ -151,8 +170,8 @@ function post_add(input: Record<string, unknown>, asker: Asker, registry: BoardR
   }
 
   const { name, recipe, schedule } = fields
-  assert(name !== undefined && recipe !== undefined && schedule !== undefined, 'all asked')
-  const added = { name, board, recipe, schedule }
+  assert(name !== undefined && recipe !== undefined, 'the words are asked')
+  const added = { name, board, recipe, schedule: schedule ?? null }
   return change_response(registry.workflows().add(added))
 }
 

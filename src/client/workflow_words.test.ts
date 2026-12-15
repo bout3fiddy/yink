@@ -13,7 +13,9 @@ import {
   chat_since,
   clock_said,
   count_said,
+  date_said,
   day_ms,
+  minute_said,
   minute_text,
   run_by_said,
   run_open,
@@ -23,10 +25,13 @@ import {
   runs_this_week,
   schedule_chosen,
   schedule_hint,
+  schedule_stands,
+  schedule_write,
   standing,
   took_said,
   two_weeks,
   when_words,
+  window_said,
 } from './workflow_words'
 
 const hour_ms = 60 * 60_000
@@ -75,10 +80,25 @@ const state = (workflows: Workflow[], runs: Run[] = []): WorkflowState => ({
   runs,
 })
 
+const daily: Schedule = {
+  days: [0, 1, 2, 3, 4, 5, 6],
+  minute: 9 * 60,
+  due_ms: 0,
+  on: true,
+  from: null,
+  until: null,
+}
+
 test('when it runs is said as the list says it, and who started a run', () => {
-  expect(when_words(workflow(1))).toBe('Manual')
-  const daily: Schedule = { days: [0, 1, 2, 3, 4, 5, 6], minute: 9 * 60, due_ms: 0 }
-  expect(when_words(workflow(2, daily))).toBe('Daily 9 am')
+  expect(when_words(workflow(1), now_ms)).toBe('Manual')
+  expect(when_words(workflow(2, daily), now_ms)).toBe('Daily 9 am')
+  expect(when_words(workflow(2, { ...daily, on: false }), now_ms)).toBe('Manual')
+  expect(when_words(workflow(2, { ...daily, until: '2026-12-31' }), now_ms)).toBe('Daily 9 am')
+  expect(when_words(workflow(2, { ...daily, until: '2026-12-11' }), now_ms)).toBe('Ended 11 Dec')
+  expect(schedule_stands(null, now_ms)).toBe('none')
+  expect(schedule_stands({ ...daily, on: false, until: '2026-12-11' }, now_ms)).toBe('off')
+  expect(schedule_stands({ ...daily, until: '2026-12-16' }, now_ms)).toBe('on')
+  expect(schedule_stands({ ...daily, until: '2026-12-15' }, now_ms)).toBe('ended')
   expect(run_by_said({ kind: 'person' })).toBe('You')
   expect(run_by_said({ kind: 'agent', name: 'Fern' })).toBe('Fern')
   expect(run_by_said({ kind: 'schedule' })).toBe('Schedule')
@@ -191,4 +211,46 @@ test('Edit and Investigate show only what is said after they open, never a workf
   expect(shown.items!.map((one) => one.id)).toEqual(['i3'])
   expect(shown.messages.map((one) => one.answer_seq)).toEqual([2])
   expect(chat_since({ ...after, items: null }, seen).items).toBeNull()
+})
+
+test('the days of a window, and a time, are said as the schedule says them', () => {
+  expect(date_said('2026-01-31', now_ms)).toBe('31 Jan')
+  expect(date_said('2027-01-31', now_ms)).toBe('31 Jan 2027')
+  expect(minute_said(18 * 60)).toBe('6 pm')
+  expect(minute_said(8 * 60 + 30)).toBe('8:30 am')
+  expect(minute_said(0)).toBe('12 am')
+  expect(window_said(null, null, now_ms)).toBeNull()
+  expect(window_said('2026-12-20', null, now_ms)).toBe('From 20 Dec')
+  expect(window_said(null, '2027-01-31', now_ms)).toBe('Until 31 Jan 2027')
+  expect(window_said('2026-12-20', '2027-01-31', now_ms)).toBe('20 Dec to 31 Jan 2027')
+})
+
+test('Done switches a kept schedule, keeping its settings, or sets them as asked', () => {
+  const kept = { ...daily, days: [5] as const, minute: 18 * 60, until: '2027-01-31' }
+  const asked = { on: true, days: [5], time: '18:00', from: null, until: '2027-01-31' }
+  expect(schedule_write(kept, asked)).toEqual({ kind: 'none' })
+  expect(schedule_write(kept, { ...asked, on: false })).toEqual({ kind: 'switch', on: false })
+  expect(schedule_write({ ...kept, on: false }, asked)).toEqual({ kind: 'switch', on: true })
+  expect(schedule_write(kept, { ...asked, time: '09:30' })).toEqual({
+    kind: 'set',
+    days: [5],
+    minute: 9 * 60 + 30,
+    from: null,
+    until: '2027-01-31',
+    on: true,
+  })
+  expect(schedule_write(null, { ...asked, on: false })).toEqual({ kind: 'none' })
+  expect(schedule_write(null, asked)).toMatchObject({ kind: 'set', on: true })
+  expect(schedule_write(kept, { ...asked, days: [] })).toEqual({
+    kind: 'missing',
+    missing: 'Choose at least one day.',
+  })
+  expect(schedule_write(kept, { ...asked, on: false, days: [] })).toEqual({
+    kind: 'switch',
+    on: false,
+  })
+  expect(schedule_write(kept, { ...asked, from: '2027-02-01' })).toEqual({
+    kind: 'missing',
+    missing: 'The first day comes before the last.',
+  })
 })

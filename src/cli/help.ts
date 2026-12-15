@@ -998,17 +998,18 @@ request event that asked for the reminder; unasked follow-ups must use todo-sugg
   'workflow-list': `Usage: yink workflow-list [--binding <file>] [--board <id>] [--json]
 List the workflows, when each runs, and how its last run ended. --json adds the runs.`,
   'workflow-add': `Usage: yink workflow-add (--binding <file> | --board <id>) --name <words>
-    --recipe <what to do> [--at <HH:MM> [--days <days>]] [--json]
+    --recipe <what to do> [--at <HH:MM> [--days <days>] [--from <day>] [--until <day>]] [--json]
 Add a workflow: a recipe the board's agent runs as a request marked with the workflow's name.
 It runs whenever it is played, by the person's Play or by an agent's workflow-play, and with
 --at on a schedule too, on this computer's clock (--at 09:00, --days daily, weekdays, weekends
-or names like mon,thu; daily when left out). A bound agent adds to its own board only. To run
-workflows one after another, have the first run play the next.`,
+or names like mon,thu; daily when left out). --from and --until (2027-01-31) bound the days it
+runs; past --until the schedule has ended and only a play runs it. A bound agent adds to its
+own board only. To run workflows one after another, have the first run play the next.`,
   'workflow-change': `Usage: yink workflow-change [--binding <file>] --id <workflow-id>
-    [--name <words>] [--recipe <what to do>] [--at <HH:MM> [--days <days>] | --no-schedule]
-    [--json]
-Change a workflow. Only what is passed changes. --no-schedule switches its schedule off; it can
-still be played.`,
+    [--name <words>] [--recipe <what to do>] [--at <HH:MM>] [--days <days>]
+    [--from <day>|none] [--until <day>|none] [--schedule on|off] [--json]
+Change a workflow. Only what is passed changes. --schedule off switches its schedule off and
+keeps its days, time and window; --schedule on brings them back. It can always be played.`,
   'workflow-play': `Usage: yink workflow-play [--binding <file>] --id <workflow-id> [--key <key>]
     [--json]
 Run a workflow now. The same --key is the same run, whoever plays it, so a retried play starts it

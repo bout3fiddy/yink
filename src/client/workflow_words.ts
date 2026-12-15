@@ -6,9 +6,14 @@
 import { assert } from '../shared/assert'
 import type { AgentMessage, AskedItem, ChatItem } from '../shared/board_chat'
 import {
+  schedule_date_valid,
   schedule_days_valid,
+  schedule_ended,
   schedule_minute_read,
   schedule_said,
+  zone_local,
+  type Schedule,
+  type ScheduleDate,
   type Weekday,
 } from '../shared/workflow_schedule'
 import type { Run, RunBy, Workflow, WorkflowState } from '../shared/workflows'
@@ -31,10 +36,75 @@ export function run_open(runs: readonly Run[]): Run | null {
   return runs.find((run) => run.phase !== 'ended') ?? null
 }
 
-// When it runs, as the list and the When row say it: by hand, or on its schedule too.
-export function when_words(workflow: Workflow): string {
+// Where a schedule stands: never set, switched off, past its last day, or on.
+export type ScheduleStands = 'none' | 'off' | 'ended' | 'on'
+
+export function schedule_stands(schedule: Schedule | null, now_ms: number): ScheduleStands {
+  if (schedule === null) return 'none'
+
+  if (!schedule.on) return 'off'
+
+  return schedule_ended(schedule, now_ms, zone_local) ? 'ended' : 'on'
+}
+
+// When it runs, as the list and the When row say it: by hand, on its schedule too, or by hand
+// again once the schedule's last day has passed: "Manual", "Fridays 6 pm", "Ended 31 Jan".
+export function when_words(workflow: Workflow, now_ms: number): string {
   const schedule = workflow.schedule
-  return schedule === null ? 'Manual' : schedule_said(schedule.days, schedule.minute)
+  const stands = schedule_stands(schedule, now_ms)
+
+  if (schedule === null || stands === 'none' || stands === 'off') return 'Manual'
+
+  if (stands === 'ended') return `Ended ${date_said(schedule.until!, now_ms)}`
+
+  return schedule_said(schedule.days, schedule.minute)
+}
+
+// A day of the window as the sheet and the lists say it: "31 Jan", and its year where it is not
+// this one, "31 Jan 2027".
+export function date_said(date: ScheduleDate, now_ms: number): string {
+  assert(schedule_date_valid(date), 'a day is named as year, month and day')
+  const at_ms = Date.parse(`${date}T12:00:00Z`)
+  const year = new Date(now_ms).getFullYear()
+  const format = date.startsWith(`${year}-`) ? day_month_utc : day_month_year_utc
+  return format.format(at_ms)
+}
+
+const day_month_utc = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+})
+const day_month_year_utc = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+// A time of day as the schedule says it: "6 pm", "8:30 am".
+export function minute_said(minute: number): string {
+  assert(Number.isInteger(minute) && minute >= 0 && minute < 24 * 60, 'a time of day')
+  const hour = Math.floor(minute / 60)
+  const twelve = hour % 12 === 0 ? 12 : hour % 12
+  const half = hour < 12 ? 'am' : 'pm'
+  const at = minute % 60
+  return at === 0 ? `${twelve} ${half}` : `${twelve}:${String(at).padStart(2, '0')} ${half}`
+}
+
+// The window in words, where it has one: "From 3 Jan", "Until 31 Jan", "3 Jan to 31 Jan".
+export function window_said(
+  from: ScheduleDate | null,
+  until: ScheduleDate | null,
+  now_ms: number,
+): string | null {
+  if (from === null && until === null) return null
+
+  if (from === null) return `Until ${date_said(until!, now_ms)}`
+
+  if (until === null) return `From ${date_said(from, now_ms)}`
+
+  return `${date_said(from, now_ms)} to ${date_said(until, now_ms)}`
 }
 
 // Who started a run: the person, an agent by its name, or the schedule.
@@ -190,6 +260,56 @@ export function schedule_chosen(
   if (minute === null) return { missing: 'Choose a time of day.' }
 
   return { days: sorted, minute }
+}
+
+// What Done on the When sheet writes: nothing, the schedule switched on or off with its settings
+// kept, or its settings as now set; or what is missing for them, in words.
+export type ScheduleWrite =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'switch'; readonly on: boolean }
+  | {
+      readonly kind: 'set'
+      readonly days: readonly Weekday[]
+      readonly minute: number
+      readonly from: ScheduleDate | null
+      readonly until: ScheduleDate | null
+      readonly on: boolean
+    }
+  | { readonly kind: 'missing'; readonly missing: string }
+
+type Asked = {
+  readonly on: boolean
+  readonly days: readonly number[]
+  readonly time: string
+  readonly from: ScheduleDate | null
+  readonly until: ScheduleDate | null
+}
+
+export function schedule_write(kept: Schedule | null, asked: Asked): ScheduleWrite {
+  const chosen = schedule_chosen(asked.days, asked.time)
+  const { from, until, on } = asked
+
+  if ('missing' in chosen) {
+    if (on) return { kind: 'missing', missing: chosen.missing }
+
+    return kept?.on === true ? { kind: 'switch', on: false } : { kind: 'none' }
+  }
+
+  if (from !== null && until !== null && from > until) {
+    return { kind: 'missing', missing: 'The first day comes before the last.' }
+  }
+
+  const same =
+    kept !== null &&
+    kept.minute === chosen.minute &&
+    kept.days.join() === chosen.days.join() &&
+    kept.from === from &&
+    kept.until === until
+
+  if (!same)
+    return kept === null && !on ? { kind: 'none' } : { kind: 'set', ...chosen, from, until, on }
+
+  return kept.on === on ? { kind: 'none' } : { kind: 'switch', on }
 }
 
 // A time of day as the time field holds it, on a 24 hour clock: "09:00".

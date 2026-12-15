@@ -11,7 +11,12 @@ import { board_id_pattern } from './board_session'
 import { member_label_valid } from './board_member'
 import { run_outcome_valid, type RunOutcome } from './run_outcome'
 import { request_id_pattern, request_text_valid, text_code_points_max } from './whiteboard'
-import { schedule_days_valid, schedule_minute_valid, type Schedule } from './workflow_schedule'
+import {
+  schedule_date_valid,
+  schedule_days_valid,
+  schedule_minute_valid,
+  type Schedule,
+} from './workflow_schedule'
 
 export const path_workflows = '/api/workflows'
 
@@ -155,11 +160,11 @@ export type WorkflowEdit = {
   readonly name?: string
   readonly recipe?: string
 
-  // A schedule, or null to switch it off.
-  readonly schedule?: Schedule | null
+  // A schedule: its settings, and whether it is on. Off, it keeps its settings.
+  readonly schedule?: Schedule
 }
 
-// A workflow changed: its words, or its schedule switched on, changed or off.
+// A workflow changed: its words, or its schedule set, switched on or switched off.
 export function workflow_change(state: WorkflowState, id: string, edit: WorkflowEdit) {
   const prior = state.workflows.find((w) => w.id === id)
 
@@ -221,11 +226,17 @@ function schedule_valid(value: unknown): value is Schedule {
 
   if (t === null || typeof t !== 'object') return false
 
+  const from_ok = t.from === null || schedule_date_valid(t.from)
+  const until_ok = t.until === null || schedule_date_valid(t.until)
   return (
-    Object.keys(t).length === 3 &&
+    Object.keys(t).length === 6 &&
     schedule_days_valid(t.days) &&
     schedule_minute_valid(t.minute) &&
-    Number.isSafeInteger(t.due_ms)
+    Number.isSafeInteger(t.due_ms) &&
+    typeof t.on === 'boolean' &&
+    from_ok &&
+    until_ok &&
+    (t.from === null || t.until === null || (t.from as string) <= (t.until as string))
   )
 }
 

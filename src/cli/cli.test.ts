@@ -889,6 +889,7 @@ test('protocol 4 host links, polls, answers and reopens its private native room'
 test('workflow commands are off with their flag, and add, play, stop and remove on', async () => {
   const dir = directory_create()
   const run = async (...args: string[]) => (await cli(dir, ...args, '--json')).json
+  expect((await run('feature-off', '--name', 'workflows')).status).toBe('success')
   expect((await run('workflow-list')).code).toBe('feature_off')
   expect((await run('feature-on', '--name', 'workflows')).status).toBe('success')
   const port = await disposable_port()
@@ -908,8 +909,15 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   const changed = await run('workflow-change', '--id', id, '--days', 'weekdays', '--at', '18:30')
   expect(changed.workflow.schedule).toMatchObject({ days: [1, 2, 3, 4, 5], minute: 1110 })
   expect((await cli(dir, 'workflow-list')).stdout).toContain('Manual and Weekdays 6:30 pm')
-  const off = await run('workflow-change', '--id', id, '--no-schedule')
-  expect(off.workflow.schedule).toBeNull()
+  const window = ['--from', '2026-01-01', '--until', '2026-01-31']
+  const bounded = await run('workflow-change', '--id', id, ...window)
+  expect(bounded.workflow.schedule).toMatchObject({ minute: 1110, until: '2026-01-31' })
+  expect((await cli(dir, 'workflow-list')).stdout).toContain('until 2026-01-31, ended')
+  const off = await run('workflow-change', '--id', id, '--schedule', 'off')
+  expect(off.workflow.schedule).toMatchObject({ on: false, minute: 1110, from: '2026-01-01' })
+  const on = await run('workflow-change', '--id', id, '--schedule', 'on', '--until', 'none')
+  expect(on.workflow.schedule).toMatchObject({ on: true, minute: 1110, until: null })
+  expect((await run('workflow-change', '--id', id, '--from', '1 May')).code).toBe('usage_error')
   expect((await run('workflow-change', '--id', id, '--after', id)).code).toBe('usage_error')
 
   // The person plays it; the agent's play with the same key is the same run, and its own key

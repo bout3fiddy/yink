@@ -131,10 +131,10 @@ export const features = {
     commands: [],
     places: ['files'],
   },
-  // Agent-written recipes that run once on their own and report back: a workflow and its
-  // trigger (Play, or after another's run ended done), on the board event stream.
+  // Agent-written recipes that run once on their own and report back: played by the person or
+  // an agent, and on a schedule if it is on. On for everyone since 2026-12-15.
   workflows: {
-    on: false,
+    on: true,
     asked: '2026-12-15',
     decide_by: '2027-01-15',
     needs: null,

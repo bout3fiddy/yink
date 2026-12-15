@@ -16,6 +16,7 @@ import { VirtualTime } from '../simulation/virtual_time'
 import { BoardEvents } from './board_events'
 import { BoardRegistry } from './board_registry'
 import { BoardStream } from './board_stream'
+import { schedule_ended } from '../shared/workflow_schedule'
 import { Workflows } from './workflow_store'
 
 const board = 'default'
@@ -276,6 +277,9 @@ function answer(events: BoardEvents, request_id: string, message = 'Done.') {
   events.ack(event.id, 'updated', message)
 }
 
+const daily_at = (minute: number) =>
+  ({ days: [0, 1, 2, 3, 4, 5, 6], minute, from: null, until: null, on: true }) as const
+
 test('switched off while running, nothing more starts; switched on, it does', () => {
   let on = true
   const time = new VirtualTime()
@@ -284,7 +288,7 @@ test('switched off while running, nothing more starts; switched on, it does', ()
     name: 'Daily',
     board,
     recipe: 'd',
-    schedule: { days: [0, 1, 2, 3, 4, 5, 6], minute: 0 },
+    schedule: daily_at(0),
   })
   assert(added.ok && added.workflow !== undefined, 'added')
   on = false
@@ -305,7 +309,7 @@ test('a scheduled workflow runs once per due time, and can still be played', () 
     name: 'Daily',
     board,
     recipe: 'd',
-    schedule: { days: [0, 1, 2, 3, 4, 5, 6], minute: 0 },
+    schedule: daily_at(0),
   })
   assert(added.ok && added.workflow !== undefined, 'added')
   const id = added.workflow.id
@@ -320,11 +324,57 @@ test('a scheduled workflow runs once per due time, and can still be played', () 
   const schedule = host.workflows.read().workflows[0]!.schedule!
   expect(schedule.due_ms).toBeGreaterThan(time.now_ms())
 
-  // Switched off, it is played by hand only.
-  expect(host.workflows.change(id, { schedule: null })).toMatchObject({ ok: true })
+  // Switched off, it is played by hand only, and keeps its settings.
+  const off = host.workflows.change(id, { scheduled: false })
+  expect(off).toMatchObject({ ok: true, workflow: { schedule: { on: false, minute: 0 } } })
   time.run_next(time.now_ms() + 3 * 24 * 60 * 60_000)
   host.workflows.pump()
   expect(host.workflows.read().runs.length).toBe(2)
+
+  // Switched on again, its settings come back and its next time is ahead: nothing missed runs.
+  const on = host.workflows.change(id, { scheduled: true })
+  assert(on.ok && on.workflow?.schedule !== undefined && on.workflow.schedule !== null, 'on')
+  expect(on.workflow.schedule).toMatchObject({ on: true, minute: 0, days: daily_at(0).days })
+  expect(on.workflow.schedule.due_ms).toBeGreaterThan(time.now_ms())
+  host.workflows.pump()
+  expect(host.workflows.read().runs.length).toBe(2)
+})
+
+test('a schedule runs only inside its window, and a time missed inside it runs once', () => {
+  const time = new VirtualTime()
+  const day = 24 * 60 * 60_000
+  const date = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+  const host = bench(new SimulatedDisk(), time)
+  const from = date(time.now_ms() + 3 * day)
+  const until = date(time.now_ms() + 5 * day)
+  const added = host.workflows.add({
+    name: 'Window',
+    board,
+    recipe: 'w',
+    schedule: { ...daily_at(12 * 60), from, until },
+  })
+  assert(added.ok && added.workflow !== undefined, 'added')
+  const scheduled = () => host.workflows.read().runs.filter((r) => r.by.kind === 'schedule')
+  for (let n = 0; n < 2; n++) {
+    time.run_next(time.now_ms() + day)
+    host.workflows.pump()
+  }
+  expect(scheduled()).toEqual([])
+
+  // Two days inside it pass with the host off: on return, one run.
+  time.run_next(time.now_ms() + 2 * day)
+  host.workflows.pump()
+  expect(scheduled().length).toBe(1)
+  for (let n = 0; n < 3; n++) {
+    time.run_next(time.now_ms() + day)
+    host.workflows.pump()
+  }
+  expect(scheduled().length).toBe(2)
+  const at = host.workflows.read().workflows[0]!.schedule!
+  expect(schedule_ended(at, time.now_ms(), () => 0)).toBe(true)
+
+  // Ended, it can still be played.
+  expect(host.workflows.play(added.workflow.id, 'late', you)).toMatchObject({ ok: true })
 })
 
 test('a run is marked as the workflow in the chat, not as the person', () => {

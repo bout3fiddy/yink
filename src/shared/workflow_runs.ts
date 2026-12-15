@@ -5,7 +5,7 @@ import { assert } from './assert'
 import type { StreamEntry } from './board_stream'
 import type { RunOutcome } from './run_outcome'
 import { request_id_pattern } from './whiteboard'
-import { schedule_after, type ZoneOffset } from './workflow_schedule'
+import { schedule_after, schedule_within, type ZoneOffset } from './workflow_schedule'
 import {
   workflow_runs_max,
   workflows_state_valid,
@@ -142,8 +142,8 @@ export function stream_consume(state: WorkflowState, entry: StreamEntry): Workfl
 }
 
 // Each scheduled workflow due by now decides one run, and its due time moves past now in the
-// same state: a time missed while the host was off runs once. One past the run bound only moves
-// on.
+// same state: a time missed while the host was off runs once. One switched off decides nothing,
+// and one outside its window, or past the run bound, only moves on.
 export function schedule_fire(
   state: WorkflowState,
   now_ms: number,
@@ -157,13 +157,15 @@ export function schedule_fire(
   for (const workflow of state.workflows) {
     const schedule = workflow.schedule
 
-    if (schedule === null || schedule.due_ms > now_ms) continue
+    if (schedule === null || !schedule.on || schedule.due_ms > now_ms) continue
 
+    // Outside its window a due time only moves on.
     const cause = `due:${schedule.due_ms}`
     const decision = { ...ids(), workflow: workflow.id, cause, by: { kind: 'schedule' } as const }
-    const made = run_decide(next, decision, now_ms)
+    const within = schedule_within(schedule, schedule.due_ms, now_ms, zone)
+    const made = within ? run_decide(next, decision, now_ms) : null
 
-    if (made.ok) {
+    if (made?.ok) {
       next = made.state
       decided.push(made.run.id)
     }

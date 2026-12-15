@@ -57,7 +57,10 @@ test('workflows show on Home when on, and switched off nothing of them is there'
   browser,
 }) => {
   await board_pad(browser, async ({ ipad, cli, bound, file, session, origin }) => {
-    expect(cli('feature-on', '--name', 'workflows')).toMatchObject({ code: 'feature_on' })
+    // On for everyone: nothing to switch on first.
+    expect(cli('feature-list').features).toContainEqual(
+      expect.objectContaining({ name: 'workflows', on: true }),
+    )
     await ipad.setViewportSize(ipad_landscape)
     await ipad.goto(`${origin}/draw`)
     const home = ipad.getByRole('main', { name: 'Home' })
@@ -76,6 +79,8 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     const links = await add(long_name, { days: [5], minute: 18 * 60 })
     const release = await add('Release check', null)
     await add('Log workout', null)
+    // A schedule whose last day has passed: it has ended, and Play still runs it.
+    const old = await add('Old digest', { days: [1], minute: 9 * 60, until: day_of(-10) })
 
     // A run of the first fails, having said two steps on the way.
     const played = await asked('POST', { action: 'play', id: links, key: 'first' })
@@ -112,14 +117,16 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     const list = home.getByRole('region', { name: 'Workflows' })
     const row = list.getByRole('listitem').filter({ hasText: long_name })
     await expect(row).toContainText('Failed', { timeout: navigation_ms })
-    await expect(list.getByRole('listitem')).toHaveCount(3)
+    await expect(list.getByRole('listitem')).toHaveCount(4)
     await expect(list.getByRole('button', { name: 'Run Release check' })).toBeVisible()
     await expect(row).toContainText('Fridays 6 pm')
     await expect(list.getByRole('listitem').filter({ hasText: 'Log workout' })).toContainText(
       'Manual',
     )
     await expect(home).not.toContainText('paused')
-    await expect(tab).toHaveText('Workflows3')
+    await expect(tab).toHaveText('Workflows4')
+    const ended_row = list.getByRole('listitem').filter({ hasText: 'Old digest' })
+    await expect(ended_row).toContainText('Ended')
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
     await shot(ipad, '1-list-ipad-wide')
@@ -163,20 +170,43 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     const schedule = async () =>
       (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === links)
         ?.schedule
+    const friday = { days: [5], minute: 18 * 60 }
+
+    // Switched off, it keeps its days and time; switched on again, they come back.
     await scheduled.click()
     await expect(scheduled).toHaveAttribute('aria-checked', 'false')
     await expect(when.getByRole('group', { name: 'Days' })).toHaveCount(0)
     await shot(ipad, '3b-when-off-ipad-wide')
     await when.getByRole('button', { name: 'Done' }).click()
-    await expect.poll(schedule).toBeNull()
+    await expect.poll(schedule).toMatchObject({ ...friday, on: false })
     await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Manual')
     await sheet.getByRole('button', { name: /^When/ }).click()
     await expect(scheduled).toHaveAttribute('aria-checked', 'false')
     await scheduled.click()
-    await expect(when).toContainText('Weekdays at 9 am')
+    await expect(when.getByRole('button', { name: 'Friday' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(when.locator('.workflow-when__well').first()).toHaveText('6 pm')
     await when.getByRole('button', { name: 'Done' }).click()
-    await expect.poll(schedule).toMatchObject({ days: [1, 2, 3, 4, 5], minute: 9 * 60 })
-    await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Weekdays 9 am')
+    await expect.poll(schedule).toMatchObject({ ...friday, on: true, from: null, until: null })
+    await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Fridays 6 pm')
+
+    // Its first and last days, each said in words, saved, and one cleared again.
+    await sheet.getByRole('button', { name: /^When/ }).click()
+    const [from, until] = [day_of(1), day_of(60)]
+    await when.getByLabel('From', { exact: true }).fill(from)
+    await when.getByLabel('Until', { exact: true }).fill(until)
+    await expect(when.getByRole('button', { name: 'Clear Until' })).toBeVisible()
+    await expect(when.locator('.workflow-when__note')).toContainText('Fridays at 6 pm, ')
+    await expect(when).not.toContainText(until)
+    await shot(ipad, '3c-when-window-ipad-wide')
+    await when.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(schedule).toMatchObject({ ...friday, on: true, from, until })
+    await sheet.getByRole('button', { name: /^When/ }).click()
+    await when.getByRole('button', { name: 'Clear From' }).click()
+    await when.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(schedule).toMatchObject({ ...friday, on: true, from: null, until })
 
     // Edit opens a new conversation in the sheet: one plain line for the agent in its composer,
     // and nothing of the board's earlier talk, the workflow's run among it.
@@ -198,11 +228,13 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
     await shot(ipad, '5-list-ipad-upright')
+    await when_seen(ipad, row, '5b-when-ipad-upright')
     await ipad.setViewportSize(phone)
     await expect(row).toBeVisible()
     await name_within(ipad, row)
     expect(await pans(ipad)).toBe(false)
     await shot(ipad, '6-list-phone')
+    await when_seen(ipad, row, '6b-when-phone')
     // The run the agent started says so, by the agent's name.
     await list.getByRole('button', { name: /^Release check/ }).click()
     const release_sheet = ipad.getByRole('group', { name: 'Release check' })
@@ -235,6 +267,14 @@ test('workflows show on Home when on, and switched off nothing of them is there'
     await expect(asked_sheet).not.toContainText('Why did')
     await shot(ipad, '7b-ask-phone')
     await asked_sheet.getByRole('button', { name: 'Close' }).click()
+
+    // Play still runs the workflow whose schedule has ended.
+    await home.getByRole('tab', { name: /^Workflows/ }).click()
+    await ended_row.getByRole('button', { name: 'Run Old digest' }).click()
+    const old_run = async () =>
+      (await asked('GET')).body.runs.find((run: { workflow: string }) => run.workflow === old)
+    await expect.poll(async () => (await old_run())?.phase).not.toBeUndefined()
+    expect((await asked('POST', { action: 'stop', run: (await old_run()).id })).status).toBe(200)
 
     // Off: at the next look the tab is gone, and the route with it, and the run is not on Home.
     expect(cli('feature-off', '--name', 'workflows')).toMatchObject({ code: 'feature_off' })
@@ -273,3 +313,23 @@ const command_bound =
   (cli: (...args: string[]) => any, file: string) =>
   (action: string, ...args: string[]) =>
     cli(action, '--binding', file, ...args)
+
+// A day this many days from today on this computer's calendar, as a date field holds it.
+function day_of(ahead: number): string {
+  const day = new Date()
+  day.setDate(day.getDate() + ahead)
+  const month = String(day.getMonth() + 1).padStart(2, '0')
+  return `${day.getFullYear()}-${month}-${String(day.getDate()).padStart(2, '0')}`
+}
+
+// The When sheet of a line, looked at and put away as it was.
+async function when_seen(page: Page, row: ReturnType<Page['locator']>, name: string) {
+  await row.getByRole('button', { name: /^Check broken links/ }).click()
+  await page.getByRole('button', { name: /^When/ }).click()
+  const when = page.getByRole('group', { name: 'When' })
+  await expect(when.getByLabel('Until', { exact: true })).toBeAttached()
+  expect(await pans(page)).toBe(false)
+  await shot(page, name)
+  await when.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Close' }).click()
+}

@@ -77,14 +77,26 @@ test('on, a workflow is added, its schedule switched, and Play queues one reques
     post(origin, { action: 'add', name, board: 'default', recipe: `Do ${name}.`, schedule })
   const first = await (await add('Read')).json()
   expect(first.workflow.schedule).toBeNull()
-  const change = (schedule: unknown) =>
-    post(origin, { action: 'change', id: first.workflow.id, schedule })
-  const on = await (await change({ days: [5, 1], minute: 540 })).json()
-  expect(on.workflow.schedule).toMatchObject({ days: [1, 5], minute: 540 })
-  expect((await (await change(null)).json()).workflow.schedule).toBeNull()
-  const bad = await change({ days: [9], minute: 540 })
-  expect(bad.status).toBe(400)
-  expect(await bad.json()).toMatchObject({ code: 'invalid_schedule' })
+  const nothing = await post(origin, { action: 'change', id: first.workflow.id, scheduled: true })
+  expect(nothing.status).toBe(400)
+  const change = (fields: unknown) =>
+    post(origin, { action: 'change', id: first.workflow.id, ...(fields as object) })
+  const settings = { days: [5, 1], minute: 540, until: '2027-01-31' }
+  const on = await (await change({ schedule: settings })).json()
+  expect(on.workflow.schedule).toMatchObject({ days: [1, 5], minute: 540, on: true, from: null })
+  const off = await (await change({ scheduled: false })).json()
+  expect(off.workflow.schedule).toMatchObject({ days: [1, 5], until: '2027-01-31', on: false })
+  const back = await (await change({ scheduled: true })).json()
+  expect(back.workflow.schedule).toMatchObject({ days: [1, 5], until: '2027-01-31', on: true })
+  for (const bad of [
+    { schedule: { days: [9], minute: 540 } },
+    { schedule: { ...settings, from: '2027-02-01' } },
+    { schedule: { ...settings, until: '31/01/2027' } },
+    { scheduled: 'yes' },
+  ]) {
+    const refused = await change(bad)
+    expect(refused.status).toBe(400)
+  }
   const after = await add('Draw', { kind: 'after', workflow: first.workflow.id })
   expect(after.status).toBe(400)
 

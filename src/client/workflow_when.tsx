@@ -1,21 +1,34 @@
 // When a workflow runs, on the panel its sheet stands on. It is always played by hand, with Play
-// on Home: that row is on and stays on. A schedule can be switched on too, some days of the week
-// at a time of day on the Mac's clock, and off again. Done saves it, and a refusal is said here.
-// Nothing else starts a workflow (formal/Workflows.md).
+// on Home: that row is on and stays on. A schedule can be switched on too: some days of the week
+// at a time of day on the Mac's clock, from a first day and until a last one, each left open if
+// the person likes. Switched off, it keeps its days, time and days between for when it is on
+// again. Past its last day it has ended, and Play still runs the workflow. Done saves it, and a
+// refusal is said here. Nothing else starts a workflow (formal/Workflows.md).
 
 import { useState, type ReactNode } from 'react'
-import {
-  schedule_days_valid,
-  schedule_minute_read,
-  type Weekday,
-} from '../shared/workflow_schedule'
+import { schedule_minute_read, type Weekday } from '../shared/workflow_schedule'
 import type { Workflow } from '../shared/workflows'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { icon_check_small } from './icons'
 import { SwitchRow } from './settings_parts'
-import { minute_text, schedule_chosen, schedule_hint } from './workflow_words'
-import { use_write, workflow_schedule } from './workflows_data'
+import {
+  date_said,
+  minute_said,
+  minute_text,
+  schedule_chosen,
+  schedule_hint,
+  schedule_stands,
+  schedule_write,
+  window_said,
+  type ScheduleWrite,
+} from './workflow_words'
+import {
+  use_write,
+  workflow_schedule,
+  workflow_scheduled,
+  type WorkflowWrite,
+} from './workflows_data'
 
 type Sheet = {
   open: boolean
@@ -38,22 +51,41 @@ const week: readonly { day: Weekday; name: string; said: string }[] = [
   { day: 0, name: 'Sun', said: 'Sunday' },
 ]
 
-export function WhenChoices({ workflow, sheet, done }: Props) {
+// What Done sends for a write, where it sends anything.
+function sent(id: string, write: ScheduleWrite): (() => Promise<WorkflowWrite>) | null {
+  if (write.kind === 'switch') return () => workflow_scheduled(id, write.on)
+
+  if (write.kind !== 'set') return null
+
+  const { kind: _, ...schedule } = write
+  return () => workflow_schedule(id, schedule)
+}
+
+// The sheet's settings, as the schedule kept them or as a new one starts: weekdays at 9 am.
+function use_asked(workflow: Workflow) {
   const kept = workflow.schedule
-  const [on, on_set] = useState(kept !== null)
+  const [on, on_set] = useState(kept?.on === true)
   const [days, days_set] = useState<number[]>(kept === null ? [1, 2, 3, 4, 5] : [...kept.days])
   const [time, time_set] = useState(kept === null ? '09:00' : minute_text(kept.minute))
+  const [from, from_set] = useState<string | null>(kept?.from ?? null)
+  const [until, until_set] = useState<string | null>(kept?.until ?? null)
+  const asked = { on, days, time, from, until }
+  const set = { on_set, days_set, time_set, from_set, until_set }
+  return { asked, set }
+}
+
+export function WhenChoices({ workflow, sheet, done }: Props) {
+  const { asked, set } = use_asked(workflow)
   const [missing, missing_set] = useState<string | null>(null)
   const save = use_write()
   const finish = () => {
-    if (!on) return save.run(() => workflow_schedule(workflow.id, null), done)
+    const write = schedule_write(workflow.schedule, asked)
 
-    const chosen = schedule_chosen(days, time)
-
-    if ('missing' in chosen) return missing_set(chosen.missing)
+    if (write.kind === 'missing') return missing_set(write.missing)
 
     missing_set(null)
-    save.run(() => workflow_schedule(workflow.id, chosen), done)
+    const send = sent(workflow.id, write)
+    return send === null ? done() : save.run(send, done)
   }
   const foot = (
     <div className="sheet-foot">
@@ -76,13 +108,17 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
             <span className="visually-hidden">On, always</span>
           </span>
         </div>
-        <SwitchRow className="workflow-when__choice" on={on} onToggle={() => on_set(!on)}>
+        <SwitchRow
+          className="workflow-when__choice"
+          on={asked.on}
+          onToggle={() => set.on_set(!asked.on)}
+        >
           <span className="workflow-when__words">
             <span className="workflow-when__name">On a schedule</span>
-            {!on && <span className="workflow-when__hint">Some days, at a time</span>}
+            {!asked.on && <span className="workflow-when__hint">Some days, at a time</span>}
           </span>
         </SwitchRow>
-        {on && <Schedule {...{ days, days_set, time, time_set }} />}
+        {asked.on && <Schedule workflow={workflow} asked={asked} set={set} />}
       </div>
       {error !== null && (
         <p className="todo__error" role="alert">
@@ -93,17 +129,17 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   )
 }
 
-type ScheduleProps = {
-  days: readonly number[]
-  days_set: (days: number[]) => void
-  time: string
-  time_set: (time: string) => void
-}
+type Asked = ReturnType<typeof use_asked>
 
-// The days, each pressed in or out, the time of day in a field, and the schedule said whole.
-function Schedule({ days, days_set, time, time_set }: ScheduleProps) {
+// The days, each pressed in or out; the time and the first and last days, each in a well that
+// says it as the schedule does; and the schedule said whole, or that it has ended.
+function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
+  const now_ms = Date.now()
+  const { days, time, from, until } = asked
   const toggle = (day: number) =>
-    days_set(days.includes(day) ? days.filter((one) => one !== day) : [...days, day])
+    set.days_set(days.includes(day) ? days.filter((one) => one !== day) : [...days, day])
+  const minute = schedule_minute_read(time)
+  const ended = schedule_stands(workflow.schedule, now_ms) === 'ended'
   return (
     <div className="workflow-when__more">
       <div className="workflow-when__days" role="group" aria-label="Days">
@@ -120,26 +156,83 @@ function Schedule({ days, days_set, time, time_set }: ScheduleProps) {
           </Button>
         ))}
       </div>
-      <label className="workflow-when__time">
-        <span>At</span>
-        <input
-          className="settings__field"
-          type="time"
-          value={time}
-          onChange={(event) => time_set(event.target.value)}
-        />
-      </label>
-      <p className="workflow-when__note">{schedule_shown(days, time)}</p>
+      <div className="workflow-when__fields">
+        <Well name="At" type="time" value={time} onPick={(value) => set.time_set(value ?? '')}>
+          {minute === null ? 'Choose a time' : minute_said(minute)}
+        </Well>
+        <Well name="From" type="date" value={from} onPick={set.from_set}>
+          {from === null ? 'Not set' : date_said(from, now_ms)}
+        </Well>
+        <Well name="Until" type="date" value={until} onPick={set.until_set}>
+          {until === null ? 'Not set' : date_said(until, now_ms)}
+        </Well>
+      </div>
+      <p className="workflow-when__note" data-ended={ended || undefined}>
+        {ended
+          ? `Ended ${date_said(workflow.schedule!.until!, now_ms)}. Play still runs it.`
+          : schedule_note(days, time, from, until, now_ms)}
+      </p>
     </div>
   )
 }
 
-// The schedule as it will run, "Fridays at 6 pm", while the days and time make one.
-function schedule_shown(days: readonly number[], time: string): string {
-  const minute = schedule_minute_read(time)
-  const sorted = [...days].sort((a, b) => a - b) as Weekday[]
+type WellProps = {
+  name: string
+  type: 'time' | 'date'
+  value: string | null
+  onPick: (value: string | null) => void
+  children: ReactNode
+}
 
-  if (minute === null || !schedule_days_valid(sorted)) return 'Choose the days and a time.'
+// A time or a day in a well, said in words; the system's own picker opens from it. A day can be
+// cleared, which leaves that end of the schedule open.
+function Well({ name, type, value, onPick, children }: WellProps) {
+  return (
+    <div className="workflow-when__field">
+      <span className="workflow-when__label">{name}</span>
+      <label className="settings__field workflow-when__well" data-empty={!value || undefined}>
+        {children}
+        <input
+          type={type}
+          aria-label={name}
+          value={value ?? ''}
+          onClick={(event) => picker_show(event.currentTarget)}
+          onChange={(event) => onPick(event.currentTarget.value || null)}
+        />
+      </label>
+      {type === 'date' && value !== null && (
+        <Button kind="quiet" aria-label={`Clear ${name}`} onClick={() => onPick(null)}>
+          Clear
+        </Button>
+      )}
+    </div>
+  )
+}
 
-  return schedule_hint(sorted, minute)
+// A pointer opens the picker wherever the well is pressed, not only on its small mark.
+function picker_show(input: HTMLInputElement) {
+  try {
+    input.showPicker?.()
+  } catch {
+    // A browser that will not show it here leaves the field to the keyboard.
+  }
+}
+
+// The schedule as it will run, "Fridays at 6 pm, until 31 Jan", while the days and time make one.
+function schedule_note(
+  days: readonly number[],
+  time: string,
+  from: string | null,
+  until: string | null,
+  now_ms: number,
+): string {
+  const chosen = schedule_chosen(days, time)
+
+  if ('missing' in chosen) return chosen.missing
+
+  const window = window_said(from, until, now_ms)
+  const hint = schedule_hint(chosen.days, chosen.minute)
+  return window === null
+    ? hint
+    : `${hint}, ${window.replace(/^(From|Until)/u, (w) => w.toLowerCase())}`
 }

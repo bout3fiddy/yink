@@ -1,7 +1,9 @@
 // When a scheduled workflow is due: on some days of the week, at a time of day, on this
-// computer's clock. The next due time is kept with the workflow, and moved past now in the
-// same write that decides its run (formal/Schedule.tla): a due time runs at most once, and a
-// host that was off across several runs once when it starts.
+// computer's clock, within an optional window of a first and a last day. Switched off, it
+// keeps all of that for when it is switched on again. The next due time is kept with the
+// workflow, and moved past now in the same write that decides its run (formal/Schedule.tla):
+// a due time runs at most once, and a host that was off across several runs once when it
+// starts.
 
 import { assert } from './assert'
 
@@ -13,10 +15,18 @@ assert(day_ms === minutes_in_day * 60_000, 'a day is its minutes')
 // Sunday is 0, as Date counts.
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
+// A day as the person names it, on this computer's calendar: "2027-01-31".
+export type ScheduleDate = string
+
 export type Schedule = {
   readonly days: readonly Weekday[]
   readonly minute: number
   readonly due_ms: number
+  readonly on: boolean
+
+  // The window: nothing runs before the first day nor after the last. Either may be left open.
+  readonly from: ScheduleDate | null
+  readonly until: ScheduleDate | null
 }
 
 // How far this computer's clock is ahead of UTC at a moment, in minutes: east is positive.
@@ -127,4 +137,59 @@ export function schedule_minute_read(text: string): number | null {
   const minute = Number(match[1]) * 60 + Number(match[2])
   assert(schedule_minute_valid(minute), 'a time read is a time of day')
   return minute
+}
+
+const date_pattern = /^(\d{4})-(\d{2})-(\d{2})$/u
+
+export function schedule_date_valid(value: unknown): value is ScheduleDate {
+  const match = typeof value === 'string' ? date_pattern.exec(value) : null
+
+  if (match === null) return false
+
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  )
+}
+
+// The first moment of a day on this computer's clock.
+export function schedule_day_start_ms(date: ScheduleDate, zone: ZoneOffset): number {
+  assert(schedule_date_valid(date), 'a day is named as year, month and day')
+  const local = Date.parse(`${date}T00:00:00Z`)
+  const start_ms = local - zone(local) * 60_000
+  assert(Number.isSafeInteger(start_ms), 'a day starts at a moment')
+  return start_ms
+}
+
+// The window's ends as moments: from the first moment of `from` to the first moment after
+// `until`. An open end is no bound.
+function window_of(schedule: Schedule, zone: ZoneOffset) {
+  const start_ms = schedule.from === null ? -Infinity : schedule_day_start_ms(schedule.from, zone)
+  const end_ms =
+    schedule.until === null ? Infinity : schedule_day_start_ms(schedule.until, zone) + day_ms
+  assert(start_ms < end_ms, 'a window runs forward')
+  assert(end_ms - start_ms >= day_ms - 2 * 60 * 60_000, 'a window holds its last day')
+  return { start_ms, end_ms }
+}
+
+// Whether a due time runs, found at `now_ms` (formal/Schedule.tla, Within): the due time is in
+// the window and the window has not closed.
+export function schedule_within(
+  schedule: Schedule,
+  due_ms: number,
+  now_ms: number,
+  zone: ZoneOffset,
+): boolean {
+  assert(now_ms >= due_ms, 'a due time is looked at once it has come')
+  assert(schedule_days_valid(schedule.days), 'a schedule looked at names its days')
+  const { start_ms, end_ms } = window_of(schedule, zone)
+  return start_ms <= due_ms && due_ms < end_ms && now_ms < end_ms
+}
+
+// Past its last day: the schedule shows as ended, and only Play runs the workflow.
+export function schedule_ended(schedule: Schedule, now_ms: number, zone: ZoneOffset): boolean {
+  assert(Number.isSafeInteger(now_ms), 'the clock reads a time')
+  assert(schedule.until === null || schedule_date_valid(schedule.until), 'a last day is a day')
+  return now_ms >= window_of(schedule, zone).end_ms
 }

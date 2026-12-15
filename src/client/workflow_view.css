@@ -642,22 +642,67 @@
   color: var(--green);
 }
 
-.workflow-when__time {
+/* The time and the first and last days: a name, then a well on the blotter that says it as the
+   schedule does, the system's picker under it unseen, and Clear where a day is set. */
+.workflow-when__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workflow-when__field {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.workflow-when__label {
+  flex: none;
+  width: var(--row);
   color: var(--lead);
   font: var(--text-body);
 }
 
-.workflow-when__time input {
+.workflow-when__well {
+  position: relative;
+  flex: 1;
   width: auto;
+  min-width: 0;
+  max-width: 240px;
+  cursor: pointer;
+}
+
+.workflow-when__well[data-empty] {
+  color: var(--lead);
+}
+
+.workflow-when__well:focus-within {
+  outline: var(--stroke-firm) solid var(--green);
+  outline-offset: 2px;
+}
+
+.workflow-when__well input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .workflow-when__note {
   margin: 0;
   color: var(--lead);
   font: var(--text-small);
+}
+
+.workflow-when__note[data-ended] {
+  color: var(--ink);
 }
 
 /* A new conversation, clean: no chat's pill or day over it, nor the empty chat's words. What

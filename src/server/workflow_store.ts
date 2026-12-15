@@ -22,7 +22,7 @@ import {
   stream_consume,
   type Decisions,
 } from '../shared/workflow_runs'
-import type { Schedule } from '../shared/workflow_schedule'
+import type { Schedule, ScheduleDate } from '../shared/workflow_schedule'
 import { schedule_after, type Weekday, type ZoneOffset } from '../shared/workflow_schedule'
 import {
   workflow_add,
@@ -52,11 +52,18 @@ const file: StateFile<WorkflowState> = {
   valid: workflows_state_valid,
 }
 
-// A schedule as an asker gives it: its next due time is the host's to work out.
-export type ScheduleAsked = { readonly days: readonly Weekday[]; readonly minute: number }
+// A schedule as an asker gives it: its days, time, window and whether it is on. Its next due
+// time is the host's to work out.
+export type ScheduleAsked = {
+  readonly days: readonly Weekday[]
+  readonly minute: number
+  readonly from: ScheduleDate | null
+  readonly until: ScheduleDate | null
+  readonly on: boolean
+}
 
-// A workflow as an asker adds it, and what a change may ask: its words, and its schedule
-// switched on (given), changed, or off (null).
+// A workflow as an asker adds it, and what a change may ask: its words, its schedule's
+// settings, and its schedule switched on or off with the settings it has.
 export type WorkflowAsked = {
   readonly name: string
   readonly board: string
@@ -67,7 +74,8 @@ export type WorkflowAsked = {
 export type WorkflowEditAsked = {
   readonly name?: string
   readonly recipe?: string
-  readonly schedule?: ScheduleAsked | null
+  readonly schedule?: ScheduleAsked
+  readonly scheduled?: boolean
 }
 
 // How a run's request stands in its board's journal.
@@ -163,6 +171,8 @@ export class Workflows {
     return change
   }
 
+  // Its next due time is worked out from now, so one switched on again runs nothing missed
+  // while it was off.
   private schedule_of(asked: ScheduleAsked | null): Schedule | null {
     if (asked === null) return null
 
@@ -170,7 +180,26 @@ export class Workflows {
     const due_ms = schedule_after(asked.days, asked.minute, now_ms, this.ports.zone)
     assert(due_ms > now_ms, 'a schedule is first due after now')
     assert(asked.days.length > 0, 'a schedule names its days')
-    return { days: asked.days, minute: asked.minute, due_ms }
+    const { days, minute, from, until, on } = asked
+    return { days, minute, due_ms, on, from, until }
+  }
+
+  // The schedule a change asks for: new settings, or the ones it has switched on or off.
+  private schedule_edit(id: string, edit: WorkflowEditAsked): Schedule | undefined | null {
+    const prior = this.read().workflows.find((w) => w.id === id)?.schedule ?? null
+    assert(edit.schedule === undefined || edit.schedule.days.length > 0, 'settings name days')
+
+    if (edit.schedule !== undefined) {
+      return this.schedule_of({ ...edit.schedule, on: edit.scheduled ?? edit.schedule.on })
+    }
+
+    if (edit.scheduled === undefined) return undefined
+
+    // Switched without settings: nothing to switch on is refused.
+    if (prior === null) return edit.scheduled ? null : undefined
+
+    assert(prior.days.length > 0, 'a schedule kept has its days')
+    return edit.scheduled === prior.on ? prior : this.schedule_of({ ...prior, on: edit.scheduled })
   }
 
   add(input: WorkflowAsked) {
@@ -183,9 +212,14 @@ export class Workflows {
 
   change(id: string, edit: WorkflowEditAsked) {
     assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
-    const asked = edit.schedule
-    const schedule = asked === undefined ? undefined : this.schedule_of(asked)
-    const change = this.commit(workflow_change(this.read(), id, { ...edit, schedule }))
+    const schedule = this.schedule_edit(id, edit)
+
+    if (schedule === null) {
+      return { ok: false as const, code: 'invalid' as const, message: 'Give it a schedule first.' }
+    }
+
+    const words = { name: edit.name, recipe: edit.recipe }
+    const change = this.commit(workflow_change(this.read(), id, { ...words, schedule }))
     assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
     return change
   }
