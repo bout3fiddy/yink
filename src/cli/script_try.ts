@@ -474,10 +474,15 @@ class Tasks {
 const turn = () => new Promise<void>((done) => setImmediate(done))
 const enter_script = new vm.Script('__enter()')
 
-// One program, run once against a drawing.
+// A callback may end or fail the program before returning. Leaving the
+// callback must never put an ended program back in the running state.
+type Execution =
+  | { phase: 'running' | 'complete' | 'end' | 'failed' }
+  | { phase: 'callback'; call: () => unknown }
+
 class Run {
   now_ms = 0
-  private ended: 'end' | 'failed' | null = null
+  private execution: Execution = { phase: 'running' }
   private order = 0
   private handle_last = 0
   private nesting = 0
@@ -492,7 +497,6 @@ class Run {
   private grabs: ReadonlySet<string> = new Set()
   private budget = budget_full(0)
   private listener: ((event: object) => unknown) | null = null
-  private pending: (() => unknown) | null = null
   private readonly context: vm.Context
   private readonly inside: (json: string) => unknown
   private readonly counts = new Map<string, number>()
@@ -529,14 +533,15 @@ class Run {
       cancelAnimationFrame: (handle: unknown) => void this.frames.delete(Number(handle)),
       performance: Object.freeze({ now: () => this.now_ms }),
       console: Object.freeze({ log: said, info: said, warn: said, error: said, debug: said }),
-      __enter: () => this.pending?.(),
+      __enter: () => this.execution.phase === 'callback' ? this.execution.call() : undefined,
     }
     globals.self = globals
     return globals
   }
 
   private stopped(): boolean {
-    return this.ended !== null
+    const { phase } = this.execution
+    return phase !== 'running' && phase !== 'callback'
   }
 
   private at(ms: number, run: () => void): void {
@@ -550,7 +555,7 @@ class Run {
   private enter(call: () => unknown): void {
     if (this.stopped()) return
 
-    this.pending = call
+    this.execution = { phase: 'callback', call }
 
     try {
       const timeout = entry_ms_max
@@ -562,7 +567,7 @@ class Run {
     } catch (error) {
       this.fail(message_of(error))
     } finally {
-      this.pending = null
+      if (!this.stopped()) this.execution = { phase: 'running' }
     }
   }
 
@@ -692,11 +697,11 @@ class Run {
 
     if (request.kind === 'failed') {
       this.errors.push({ ms: Math.round(this.now_ms), message: request.message })
-      this.ended = 'failed'
+      this.execution = { phase: 'failed' }
       return
     }
 
-    if (request.kind === 'end') this.ended = 'end'
+    if (request.kind === 'end') this.execution = { phase: 'end' }
     else if (request.kind === 'pose') this.poses_track(request.poses)
     else if (request.kind === 'hide') request.ids.forEach((id) => this.hidden.add(id))
     else if (request.kind === 'show') request.ids.forEach((id) => this.hidden.delete(id))
@@ -879,11 +884,15 @@ class Run {
       next.run()
     }
 
-    if (!this.stopped()) this.now_ms = end_ms
+    if (!this.stopped()) {
+      this.now_ms = end_ms
+      this.execution = { phase: 'complete' }
+    }
   }
 
   tried(): Tried {
     const seconds = this.now_ms / 1000
+    const { phase } = this.execution
     const poses = this.counts.get('pose') ?? 0
     return {
       calls: this.listed.calls,
@@ -897,7 +906,7 @@ class Run {
         poses_per_second: seconds > 0 ? Math.round((poses / seconds) * 10) / 10 : 0,
         edits: { kept: this.tally.kept, refused: this.tally.unkept },
         refused: this.tally.refused,
-        ended: this.ended,
+        ended: phase === 'end' || phase === 'failed' ? phase : null,
       },
     }
   }

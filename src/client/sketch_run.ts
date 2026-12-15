@@ -1,6 +1,6 @@
 // One local instrument on a drawing page. The sandbox knows only the named roles.
 // Its edits stop here as previews until the person presses Apply outside the sandbox.
-import { atom, type Editor, type TLRecord, type TLShape, type TLShapeId } from 'tldraw'
+import { atom, computed, type Editor, type TLRecord, type TLShape, type TLShapeId } from 'tldraw'
 import {
   pose_back,
   type Drag,
@@ -133,19 +133,43 @@ function scene(editor: Editor, sketch: Sketch, parts: TLShape[], roles: Map<stri
   })
 }
 
+// Readers can refresh their scene. A writer must never propose a move
+// based on an older input set after a document change.
+export function revision_change(was: string, now: string, writers: number) {
+  if (was === now) return 'same'
+  return writers === 0 ? 'refresh' : 'stale'
+}
+
 type Pending = { call: number; moves: readonly ShapeChange[] }
+
+// Review freezes the worker's input. While a write is in flight, stopping
+// retires its preview but keeps its place until that write settles.
+type Run =
+  | { phase: 'idle' }
+  | { phase: 'running'; sandbox: Sandbox }
+  | { phase: 'review' | 'sending'; sandbox: Sandbox; pending: Pending }
+  | { phase: 'retiring' | 'stopped'; notice: string }
 
 export class SketchRun {
   readonly paths = atom<SketchPaths>('local sketch lines', [])
   readonly labels = atom<ReadonlyMap<string, string>>('sketch labels', new Map())
-  readonly pending = atom<Pending | null>('sketch preview', null)
-  readonly notice = atom('sketch notice', '')
-  readonly sending = atom('applying sketch', false)
+  private readonly run = atom<Run>('local sketch', { phase: 'idle' })
+  readonly pending = computed('sketch preview', () => {
+    const run = this.run.get()
+    return 'pending' in run ? run.pending : null
+  })
+  readonly notice = computed('sketch notice', () => {
+    const run = this.run.get()
+    return 'notice' in run ? run.notice : ''
+  })
+  readonly sending = computed('applying sketch', () => {
+    const { phase } = this.run.get()
+    return phase === 'sending' || phase === 'retiring'
+  })
   readonly poses = new Map<string, Pose>()
   // The named roles and, while it runs, the marks gathered into them.
   readonly roles = atom<ReadonlyMap<string, string>>('sketch roles', new Map())
   private revision = ''
-  private sandbox: Sandbox | null = null
   private timer = 0
   private unlisten?: () => void
 
@@ -158,6 +182,7 @@ export class SketchRun {
   ) {}
 
   start() {
+    if (this.run.get().phase !== 'idle') return
     const inputs = sketch_inputs(this.editor, this.owner, this.sketch)
     if (!inputs) return this.stop('A part is missing. Reconnect the drawing.')
     if (this.editor.getSelectedShapeIds().length > 0) {
@@ -168,8 +193,9 @@ export class SketchRun {
     this.tones.wake()
     try {
       const detail = scene(this.editor, this.sketch, inputs.parts, inputs.roles)
-      this.sandbox = new Sandbox(this.sketch.source, (request) => this.hear(request), true)
-      this.sandbox.tell({ kind: 'event', name: 'scene', detail })
+      const sandbox = new Sandbox(this.sketch.source, (request) => this.hear(request), true)
+      this.run.set({ phase: 'running', sandbox })
+      sandbox.tell({ kind: 'event', name: 'scene', detail })
     } catch {
       return this.stop('Cannot start. Try a smaller drawing.')
     }
@@ -188,16 +214,18 @@ export class SketchRun {
   }
 
   private refresh() {
+    const run = this.run.get()
+    if (run.phase !== 'running' && run.phase !== 'review') return
     const inputs = sketch_inputs(this.editor, this.owner, this.sketch)
     if (!inputs) return this.stop('A part is missing. Reconnect the drawing.')
-    if (this.revision === inputs.revision) return
-    // A worker able to propose moves must never use a stale response against a newer drawing.
-    if (this.sketch.writable.size) return this.stop(stale)
+    const next = revision_change(this.revision, inputs.revision, this.sketch.writable.size)
+    if (next === 'same') return
+    if (next === 'stale') return this.stop(stale)
     try {
       this.revision = inputs.revision
       this.roles.set(inputs.roles)
       const detail = scene(this.editor, this.sketch, inputs.parts, inputs.roles)
-      this.sandbox?.tell({ kind: 'event', name: 'scene', detail })
+      run.sandbox.tell({ kind: 'event', name: 'scene', detail })
     } catch {
       this.stop('Choose a smaller drawing.')
     }
@@ -208,32 +236,36 @@ export class SketchRun {
   }
 
   stop(reason = '') {
+    const run = this.run.get()
+    if (run.phase === 'retiring' || run.phase === 'stopped') return
+    const phase = run.phase === 'sending' ? 'retiring' : 'stopped'
+    this.run.set({ phase, notice: reason })
     document.removeEventListener('visibilitychange', this.visibility)
     this.unlisten?.()
     this.paths.set([])
     window.clearTimeout(this.timer)
-    this.sandbox?.stop()
-    this.sandbox = null
+    if ('sandbox' in run) run.sandbox.stop()
     this.tones.hush(this.owner)
     this.store.preview([])
     this.labels.set(new Map())
-    this.pending.set(null)
-    this.notice.set(reason)
+    this.poses.clear()
   }
 
   input(
     name: 'tap' | 'drag',
     detail: Drag | { id: string; x: number; y: number; initial: boolean },
   ) {
-    if (this.pending.get() || this.sending.get()) return
+    const run = this.run.get()
+    if (run.phase !== 'running') return
     const role = this.roles.get().get(detail.id)
     if (role && this.sketch.controls.has(role)) {
-      this.sandbox?.tell({ kind: 'event', name, detail: { ...detail, role } })
+      run.sandbox.tell({ kind: 'event', name, detail: { ...detail, role } })
     }
   }
 
   private hear(request: ScriptRequest) {
-    if (this.pending.get() || this.sending.get()) return
+    const run = this.run.get()
+    if (run.phase !== 'running') return
     const roles = this.roles.get()
     switch (request.kind) {
       case 'paths':
@@ -263,9 +295,10 @@ export class SketchRun {
         return
       case 'edit': {
         const moves = sketch_moves(this.sketch, request.edit)
-        if (!moves) return this.reject(request.call)
+        if (!moves) return this.reject(run.sandbox, request.call)
         if (!this.current()) return this.stop(stale)
-        this.pending.set({ call: request.call, moves })
+        const pending = { call: request.call, moves }
+        this.run.set({ phase: 'review', sandbox: run.sandbox, pending })
         this.store.preview([...moves])
         return
       }
@@ -279,27 +312,28 @@ export class SketchRun {
     }
   }
 
-  private reject(call: number) {
+  private reject(sandbox: Sandbox, call: number) {
     const result = { ok: false, reason: 'Move declined' }
-    this.sandbox?.tell({ kind: 'answer', call, result })
+    sandbox.tell({ kind: 'answer', call, result })
   }
 
   discard() {
-    const pending = this.pending.get()
-    if (!pending || this.sending.get()) return
-    this.pending.set(null)
+    const run = this.run.get()
+    if (run.phase !== 'review') return
+    this.run.set({ phase: 'running', sandbox: run.sandbox })
     this.poses.clear()
     this.store.preview([])
-    this.reject(pending.call)
+    this.reject(run.sandbox, run.pending.call)
   }
 
   async apply(session: string) {
-    const pending = this.pending.get()
-    if (!pending || this.sending.get() || !this.sandbox) return
+    const run = this.run.get()
+    if (run.phase !== 'review') return
     if (!this.current()) return this.stop(stale)
 
-    this.sending.set(true)
-    const edit = { update: pending.moves }
+    const posting = { ...run, phase: 'sending' } as const
+    this.run.set(posting)
+    const edit = { update: run.pending.moves }
     const payload = { id: this.owner, revision: this.revision, edit }
     try {
       const url = sketch_path + '?session=' + encodeURIComponent(session)
@@ -309,15 +343,16 @@ export class SketchRun {
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(15000),
       })
-      if (!this.sandbox) return
+      if (this.run.get() !== posting) return
       if (response.status === 412) return this.stop('Reload the board and try again.')
       if (response.status === 409) return this.stop(stale)
       if (!response.ok || !(await response.json()).ok) throw new Error('Not confirmed')
-      if (this.sandbox) this.stop('Applied. Undo restores the drawing.')
+      if (this.run.get() === posting) this.stop('Applied. Undo restores the drawing.')
     } catch {
-      if (this.sandbox) this.stop('Check the board before trying again.')
+      if (this.run.get() === posting) this.stop('Check the board before trying again.')
     } finally {
-      this.sending.set(false)
+      const retired = this.run.get()
+      if (retired.phase === 'retiring') this.run.set({ phase: 'stopped', notice: retired.notice })
     }
   }
 }

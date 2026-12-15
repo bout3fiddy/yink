@@ -34,19 +34,15 @@ export type Grips = {
   stop(script: string): void
 }
 
-// `id` is the shape held, and null while the script that may grab it is not running or has only
-// been started: `asleep` is that script before this drag starts it, and `woken` after. `lifted`
-// is a drag over before then.
-type Held = {
-  readonly contact: Contact
-  id: string | null
-  asleep: string | null
-  woken: string | null
-  begun: boolean
-  lifted: boolean
-  woken_ms: number
-  at: VecLike
-}
+// A script started by this contact may still be waking when the finger
+// lifts. Only a target with a shape can start a drag or receive a cancel.
+type Target = { phase: 'armed' | 'dragging'; id: string; woken: string | null }
+type Grip =
+  | { phase: 'asleep'; script: string }
+  | { phase: 'waking' | 'released'; script: string; since_ms: number }
+  | Target
+
+type Held = { readonly contact: Contact; grip: Grip; at: VecLike }
 
 // Whether a finger or the mouse is free for the drawing's own controls, as a tap on one is
 // (`finger.ts`).
@@ -89,11 +85,9 @@ class Drags {
     }
   }
 
-  private tell(held: Held, phase: Drag['phase'], at: VecLike): void {
-    if (held.id === null) return
-
+  private tell(target: Target, phase: Drag['phase'], at: VecLike): void {
     const { x, y } = this.editor.screenToPage(at)
-    this.told({ id: held.id, phase, x, y })
+    this.told({ id: target.id, phase, x, y })
   }
 
   private began = (contact: Contact) => {
@@ -113,12 +107,13 @@ class Drags {
     const point = this.editor.screenToPage(contact)
     const id = this.grips.under(point)
     const waking = isPenMode || finger_uses_board(this.editor)
-    const asleep = id === null && waking ? this.grips.asleep(point) : null
-
-    if (id === null && asleep === null) return
-
-    const fresh = { woken: null, woken_ms: 0, begun: false, lifted: false }
-    this.held = { contact, id, asleep, at: contact, ...fresh }
+    if (id !== null) {
+      this.held = { contact, at: contact, grip: { phase: 'armed', id, woken: null } }
+    } else {
+      const script = waking ? this.grips.asleep(point) : null
+      if (script === null) return
+      this.held = { contact, at: contact, grip: { phase: 'asleep', script } }
+    }
     const taken = !isPenMode || this.editor.getCurrentToolId() === 'select'
     this.taken = taken ? contact.id : null
   }
@@ -131,43 +126,44 @@ class Drags {
     if (event.type === 'pointerup') this.taken = null
   }
 
-  private begin(held: Held): void {
-    if (held.begun) return
-
-    held.begun = true
-    this.tell(held, 'start', held.contact)
+  private begin(target: Target, contact: Contact): void {
+    if (target.phase === 'dragging') return
+    target.phase = 'dragging'
+    this.tell(target, 'start', contact)
   }
 
-  // Starts the script of a drawing dragged while it was still, and looks each frame whether the
-  // script now grabs what the finger went down on. Then all of the drag so far is told at once.
-  private wake(held: Held): void {
+  // Wait out a possible pinch, then wait for the worker to name its grips.
+  // Read the latest state on each frame in case the finger lifted meanwhile.
+  private wake(held: Held, lifted = false): void {
     const now = performance.now()
-
-    if (held.asleep !== null && (held.lifted || now - held.contact.at_ms >= pinch_ms)) {
-      this.grips.start(held.asleep)
-      held.woken = held.asleep
-      held.asleep = null
-      held.woken_ms = now
+    const { grip, contact } = held
+    if (grip.phase === 'asleep' && (lifted || now - contact.at_ms >= pinch_ms)) {
+      const phase = lifted ? 'released' : 'waking'
+      held.grip = { phase, script: grip.script, since_ms: now }
+      this.grips.start(grip.script)
+    } else if (grip.phase === 'waking' && lifted) {
+      grip.phase = 'released'
     }
 
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0
+      if (this.held !== held) return
+      const waiting = held.grip
+      if (waiting.phase === 'asleep') return this.wake(held)
+      if ('id' in waiting) return
+      const id = this.grips.under(this.editor.screenToPage(contact))
 
-      if (held.asleep !== null) return this.wake(held)
-
-      held.id = this.grips.under(this.editor.screenToPage(held.contact))
-
-      if (held.id === null) {
-        if (performance.now() - held.woken_ms < wake_max_ms) this.wake(held)
+      if (id === null) {
+        if (performance.now() - waiting.since_ms < wake_max_ms) this.wake(held)
         else this.rest()
-
         return
       }
 
-      this.begin(held)
-      this.tell(held, held.lifted ? 'end' : 'move', held.at)
-
-      if (held.lifted) this.rest()
+      const target: Target = { phase: 'armed', id, woken: waiting.script }
+      held.grip = target
+      this.begin(target, contact)
+      this.tell(target, waiting.phase === 'released' ? 'end' : 'move', held.at)
+      if (waiting.phase === 'released') this.rest()
     })
   }
 
@@ -175,21 +171,23 @@ class Drags {
   private move = (event: PointerEvent) => {
     const held = this.held
 
-    if (held === null || held.lifted || event.pointerId !== held.contact.id) return
+    if (held === null || event.pointerId !== held.contact.id) return
+    const { grip } = held
+    if (grip.phase === 'released') return
 
     const { clientX: x, clientY: y } = event
     const far = Math.hypot(x - held.contact.x, y - held.contact.y) >= begin_px
 
-    if (!held.begun && !far) return
+    if (grip.phase !== 'dragging' && !far) return
 
     held.at = { x, y }
 
-    if (held.id === null) return this.wake(held)
+    if (!('id' in grip)) return this.wake(held)
 
-    this.begin(held)
+    this.begin(grip, held.contact)
     this.frame ||= requestAnimationFrame(() => {
       this.frame = 0
-      this.tell(held, 'move', held.at)
+      if (this.held === held) this.tell(grip, 'move', held.at)
     })
   }
 
@@ -202,19 +200,19 @@ class Drags {
 
     if (ending.reason !== 'up') return this.drop()
 
-    if (held.id === null) {
+    const { grip } = held
+    if (!('id' in grip)) {
       const { x, y } = ending
       const still = Math.hypot(x - held.contact.x, y - held.contact.y) < begin_px
       held.at = { x, y }
-      held.lifted = true
 
       // A press that stayed still is a tap, which starts the script and is told as one.
-      return still && held.asleep !== null ? this.rest() : this.wake(held)
+      return still && grip.phase === 'asleep' ? this.rest() : this.wake(held, true)
     }
 
-    this.begin(held)
+    this.begin(grip, held.contact)
     this.rest()
-    this.tell(held, 'end', ending)
+    this.tell(grip, 'end', ending)
   }
 
   private rest(): void {
@@ -229,9 +227,14 @@ class Drags {
     const held = this.held
     this.rest()
 
-    if (held?.begun) this.tell(held, 'cancel', held.at)
-
-    if (held?.woken != null && !held.lifted) this.grips.stop(held.woken)
+    if (!held) return
+    const { grip } = held
+    if (grip.phase === 'dragging') {
+      this.tell(grip, 'cancel', held.at)
+      if (grip.woken !== null) this.grips.stop(grip.woken)
+    } else if (grip.phase === 'waking') {
+      this.grips.stop(grip.script)
+    }
   }
 }
 

@@ -23,6 +23,7 @@ import {
   points_keyed,
   script_edit_refused,
   script_meta,
+  script_key,
   script_poses_max,
   script_read,
   script_scene_shapes_max,
@@ -41,7 +42,17 @@ import { Sandbox } from './script_sandbox'
 import { Tones } from './script_tones'
 
 export type ScriptState = 'idle' | 'running' | { readonly failed: string; readonly hash: string }
+// A failed source stays failed through unrelated changes. Starting it
+// explicitly clears the failure. A new source needs its own permission.
+export function activation(
+  prior: ScriptState | undefined, hash: string, allowed: readonly string[],
+): 'start' | Exclude<ScriptState, 'running'> {
+  if (typeof prior === 'object' && prior.hash === hash) return prior
+  return allowed.includes(hash) ? 'start' : 'idle'
+}
+
 type Running = {
+  readonly source: string
   readonly hash: string
   readonly sandbox: Sandbox
   readonly hidden: Set<string>
@@ -202,7 +213,7 @@ export class BoardScripts {
   readonly standing = atom<ReadonlyMap<string, Standing>>('script stops standing', new Map())
   readonly poses = new ShapePoses()
   private sketch_poses: readonly Pose[] = []
-  private pose_frame = 0
+  private pose_frame: 'idle' | number = 'idle'
   private readonly blends = new Map<string, number>()
   private readonly running = new Map<string, Running>()
   private readonly key: string
@@ -356,6 +367,7 @@ export class BoardScripts {
       for (const id of [...this.running.keys()]) this.halt(id)
 
       this.publish()
+      this.cancel_preview()
       unpose()
 
       for (const blend of this.blends.values()) window.clearTimeout(blend)
@@ -373,17 +385,15 @@ export class BoardScripts {
       if (found.get(id)?.hash !== run.hash) this.halt(id)
     }
 
-    for (const [id, script] of found) {
-      if (!this.running.has(id) && this.allowed.includes(script.hash)) this.run(editor, id, script)
-    }
-
     const states = new Map<string, ScriptState>()
-
-    // A failure is that script's: a shape whose script has changed carries a new one.
     for (const [id, script] of found) {
-      const prior = this.states.get().get(id)
-      const failed = typeof prior === 'object' && prior.hash === script.hash ? prior : 'idle'
-      states.set(id, this.running.has(id) ? 'running' : failed)
+      if (this.running.has(id)) {
+        states.set(id, 'running')
+        continue
+      }
+      const state = activation(this.states.get().get(id), script.hash, this.allowed)
+      if (state === 'start') this.run(editor, id, script)
+      states.set(id, state === 'start' ? 'running' : state)
     }
 
     if (!same(states, this.states.get())) this.states.set(states)
@@ -426,7 +436,7 @@ export class BoardScripts {
       poses: new Map<string, Pose>(),
       grabs: new Set<string>(),
     }
-    this.running.set(id, { hash: script.hash, sandbox, ...shown, budget })
+    this.running.set(id, { ...script, sandbox, ...shown, budget })
     assert(this.running.size <= script_scene_shapes_max, 'one script a shape')
   }
 
@@ -476,9 +486,16 @@ export class BoardScripts {
     this.pose_soon()
   }
 
+  private cancel_preview(): void {
+    if (this.pose_frame !== 'idle') cancelAnimationFrame(this.pose_frame)
+    this.pose_frame = 'idle'
+    this.sketch_poses = []
+  }
+
   private pose_soon(): void {
-    this.pose_frame ||= requestAnimationFrame(() => {
-      this.pose_frame = 0
+    if (this.pose_frame !== 'idle') return
+    this.pose_frame = requestAnimationFrame(() => {
+      this.pose_frame = 'idle'
       const poses = new Map([...this.running.values()].flatMap((run) => [...run.poses]))
       for (const pose of this.sketch_poses) poses.set(pose.id, pose)
       this.poses.set(poses)
@@ -550,14 +567,14 @@ export class BoardScripts {
     } else if (request.kind === 'end') {
       return this.stop(editor, id)
     } else if (request.kind === 'edit') {
-      const result = this.edit(editor, run, request.edit)
+      const result = this.edit(editor, id, run, request.edit)
       run.sandbox.tell({ kind: 'answer', call: request.call, result })
     }
 
     this.publish()
   }
 
-  private edit(editor: Editor, run: Running, edit: ScriptEdit): { ok: boolean; reason?: string } {
+  private edit(editor: Editor, id: string, run: Running, edit: ScriptEdit) {
     if (this.role !== 'draw') return { ok: false, reason: script_edit_refused.screen }
 
     const budget = budget_spend(run.budget, performance.now())
@@ -565,6 +582,14 @@ export class BoardScripts {
     if (budget === null) return { ok: false, reason: script_edit_refused.rate }
 
     run.budget = budget
+    // Reconciliation is debounced. During that gap a retired worker
+    // must not write on behalf of a changed or removed script.
+    const owner = editor.getShape(id as TLShapeId)
+    const source = owner?.meta[script_key] as { source?: unknown } | undefined
+    if (!owner || source?.source !== run.source ||
+      editor.getAncestorPageId(owner) !== editor.getCurrentPageId()) {
+      return { ok: false, reason: script_edit_refused.shapes }
+    }
     return edit_apply(editor, edit)
   }
 }
