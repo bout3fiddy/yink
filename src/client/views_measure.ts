@@ -9,6 +9,16 @@ import { after_paint } from './after_paint'
 
 const slice_ms = 6
 
+// A slow machine can yield after a single shape. Let the pinned text manager
+// borrow the same detached markup in the next slice of this pass only. It
+// still mounts it and reads geometry for every shape, even if a font changed.
+type Labels = Map<string, HTMLElement>
+const active = new WeakMap<object, Labels>()
+
+export function view_labels(editor: object) {
+  return active.get(editor)
+}
+
 export type Slices = {
   now_ms(): number
   later(run: () => void): () => void
@@ -22,21 +32,33 @@ export function views_measure(
   slices = browser_slices,
 ): () => void {
   const ids = [...editor.getCurrentPageShapeIds()]
+  const labels: Labels = new Map()
   let next = 0
   let cancel = () => {}
   const slice = () => {
     assert(next <= ids.length, 'a page is measured once')
     const end_ms = slices.now_ms() + slice_ms
-
-    // Always one shape, so a slow clock or a costly shape cannot stall the count.
-    do {
-      const id = ids[next++]
-
-      if (id !== undefined) editor.getShapePageBounds(id)
-    } while (next < ids.length && slices.now_ms() < end_ms)
-
-    if (next < ids.length) cancel = slices.later(slice)
+    assert(!active.has(editor), 'only one slice can measure this editor at a time')
+    let scheduled = false
+    active.set(editor, labels)
+    try {
+      // Always one shape, so a slow clock or a costly shape cannot stall the count.
+      do {
+        const id = ids[next++]
+        if (id !== undefined) editor.getShapePageBounds(id)
+      } while (next < ids.length && slices.now_ms() < end_ms)
+      if (next < ids.length) {
+        cancel = slices.later(slice)
+        scheduled = true
+      }
+    } finally {
+      active.delete(editor)
+      if (!scheduled) labels.clear()
+    }
   }
   cancel = slices.later(slice)
-  return () => cancel()
+  return () => {
+    cancel()
+    labels.clear()
+  }
 }

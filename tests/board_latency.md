@@ -724,3 +724,19 @@ The cellular simulation starts with the paired line open.
 
 The WebKit stage pause still warrants investigation. A faster first
 frame need not shorten the later pause while preparing its picture.
+
+## Hidden words across frames
+
+The first paint skips labels hidden by view controls. Once the board opens,
+a six-millisecond slice measures more shapes for the next view choice. A
+loaded Chromium runner rebuilt the same markup 177 times in 342 reads.
+An editor used to discard it on every yield. On a slow turn even one
+shape can use the whole slice.
+
+Run `bun test tests/latency_labels.test.ts src/client/views_measure.test.ts`
+to force that schedule with a simulated clock. With one shape per turn the
+same label went from 342 builds to one. All 342 fresh rectangle reads remain.
+A pass can reuse up to eight detached labels keyed by HTML and styles.
+They leave the DOM between turns. Finishing, stopping or throwing retires them.
+After a production build, `bunx playwright test tests/board_open.e2e.ts`
+checks first paint, hidden markup and the last label scrolling into view.

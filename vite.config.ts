@@ -17,8 +17,9 @@ function generateHTML(doc, extensions) {
 
 // The pinned editor rewrites one hidden element before every measurement. On a sheet of
 // repeated labels this makes the browser lay out the same words hundreds of times in a row.
-// Keep a few short labels in place for one synchronous batch. Still read each rectangle and
-// scroll width from the page, so a change of font or layout always reaches the drawing.
+// Mount a short label for one synchronous batch. A view measured in slices
+// can also reuse eight detached labels, always keyed by markup and styles.
+// Read each rectangle and scroll width live for changes to font or layout.
 const label_rewritten = `  measureHtml(html, opts) {
     const { elm } = this;
     const restoreStyles = this.setElementStyles(elm, this.getMeasureStyles(opts));
@@ -28,14 +29,20 @@ const label_kept = `  measurementLabels = new Map();
   prepareText(html, opts) {
     if (html.length <= 1024) this.prepareLabel(html, this.getMeasureStyles(opts), 1200);
   }
-  prepareLabel(html, styles, limit = 8) {
+  prepareLabel(html, styles, batch) {
     const labels = this.measurementLabels;
     const key = JSON.stringify([html, styles]);
     if (labels.has(key)) return labels.get(key);
+    const limit = batch ?? 8;
     if (labels.size >= limit) return;
-    const label = this.createMeasurementEl();
-    this.setElementStyles(label, styles);
-    label.innerHTML = html;
+    const pass = batch === undefined ? view_labels(this.editor) : undefined;
+    let label = pass?.get(key);
+    if (!label) {
+      label = this.createMeasurementEl();
+      this.setElementStyles(label, styles);
+      label.innerHTML = html;
+      if (pass && pass.size < limit) pass.set(key, label);
+    }
     this.editor.getContainer().appendChild(label);
     if (!labels.size) {
       queueMicrotask(() => {
@@ -272,8 +279,14 @@ const embedder_file = '/@tldraw/editor/dist-esm/lib/exports/StyleEmbedder.mjs'
 const export_file = '/@tldraw/editor/dist-esm/lib/exports/exportToSvg.mjs'
 const rich_text_schema_kept = () =>
   source_changed('rich-text-schema-kept', tiptap_file, [schema_built_each_time, schema_kept])
+const view_import = 'import { view_labels } from "/src/client/views_measure.ts";'
 const labels_kept = () =>
-  source_changed('labels-kept', text_file, [label_rewritten, label_kept])
+  source_changed(
+    'labels-kept',
+    text_file,
+    ['class TextManager extends', view_import + '\nclass TextManager extends'],
+    [label_rewritten, label_kept],
+  )
 const sync_at_screen_pace = () =>
   source_changed('sync-at-screen-pace', sync_file, [sync_paced, sync_prompt])
 // The first WebKit canvas readback can take over a second even on a
