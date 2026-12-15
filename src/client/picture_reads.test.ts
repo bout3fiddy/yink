@@ -71,6 +71,25 @@ test('two stalled reads free their slots and failures do not start an unmetered 
   expect(clock.run_next(until)).toBe(false)
 })
 
+test('zoom waits for decoded pixels and cancellation wins over a late decode', async () => {
+  for (const cancel of [false, true]) {
+    const clock = new VirtualTime()
+    const gone = new AbortController()
+    let ready!: () => void
+    const decoded = new Promise<void>((done) => { ready = done })
+    const stub = { removeAttribute: () => {}, decode: () => decoded }
+    const image = stub as unknown as HTMLImageElement
+    const pending = picture_load('large', gone.signal, () => image, clock)
+    expect(image.decoding).toBe('async')
+    image.onload!(new Event('load'))
+    expect(await Promise.race([pending, Promise.resolve('waiting')])).toBe('waiting')
+    if (cancel) gone.abort()
+    ready()
+    expect(await pending).toBe(cancel ? null : 'large')
+    expect(clock.run_next(clock.now_ms() + 30_000)).toBe(false)
+  }
+})
+
 test('a browser read keeps its slot until the SDK can take the image', async () => {
   const turns: (() => void)[] = []
   const loads: string[] = []

@@ -19,11 +19,18 @@ const picture = { width: 2880, height: 1800 }
 // WebKit can stall for a second even copying four pixels to a fresh canvas.
 // Check the decoded dimensions in the actual page. Read the same four pixels
 // from that image's response on the runner, without requesting another copy.
-function watch_pictures(page: Page) {
+async function watch_pictures(page: Page) {
+  // Match a reported frame gap to the request, decode or zoom that was
+  // happening at the time. Never log the picture address or the board id.
+  const origin = await page.evaluate(() => performance.timeOrigin)
+  const stamp = () => Math.round(Date.now() - origin)
+  console.log('Picture fixture starts at', stamp())
   const served = new Map<string, Response>()
   page.on('response', (response) => {
     if (new URL(response.url()).pathname === path_picture && response.ok()) {
       served.set(response.url(), response)
+      const width = new URL(response.url()).searchParams.get('w') ?? 'original'
+      console.log('Picture response', width, 'at', stamp())
     }
   })
   const images = page.locator('.tl-shape[data-shape-type="image"] img')
@@ -65,14 +72,15 @@ async function drawn_at(page: Page, drawn_px: number) {
     const bounds = editor.getShapePageBounds(shape!)!
     const zoom = drawn_px / bounds.w
     editor.setCamera({ x: 40 / zoom - bounds.x, y: 40 / zoom - bounds.y, z: zoom })
-  }, drawn_px)
+    return Math.round(performance.now())
+  }, drawn_px).then((at) => console.log('Picture zoom', drawn_px, 'at', at))
 }
 
 test('a picture is fetched at the width it is drawn, and sharper as the view comes closer', async ({
   browser,
 }) => {
   await board_linked(browser, async ({ ipad, bound, root }) => {
-    const loaded = watch_pictures(ipad)
+    const loaded = await watch_pictures(ipad)
     const design = path.join(root, 'design.png')
     fs.writeFileSync(design, screen_quarters(picture.width, picture.height))
     const kept = bound('picture', '--file', design)

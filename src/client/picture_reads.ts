@@ -83,9 +83,13 @@ export function picture_load(
   make = () => new Image(),
   time: Time = time_real,
 ): Promise<string | null> {
+  if (signal.aborted) return Promise.resolve(null)
   const image = make()
   return new Promise((done) => {
+    let active = true
     const finish = (loaded: boolean) => {
+      if (!active) return
+      active = false
       time.timeout_clear(timer)
       signal.removeEventListener('abort', stop)
       image.onload = image.onerror = null
@@ -95,7 +99,13 @@ export function picture_load(
     const stop = () => finish(false)
     const timer = time.timeout_set(stop, picture_wait_ms)
     signal.addEventListener('abort', stop, { once: true })
-    image.onload = () => finish(true)
+    // Load only tells us the file arrived. On a zoom the canvas can otherwise
+    // stop to decode an entire screenshot in the first frame that displays it.
+    image.decoding = 'async'
+    image.onload = () => {
+      if (typeof image.decode !== 'function') return finish(true)
+      void image.decode().then(() => finish(true), stop)
+    }
     image.onerror = stop
     image.src = src
   })
