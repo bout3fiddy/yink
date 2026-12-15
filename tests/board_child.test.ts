@@ -4,7 +4,17 @@
 
 import { expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { child_exited, child_start, child_stop } from './board_child'
+import { board_port, child_exited, child_start, child_stop } from './board_child'
+
+test('parallel browsers never pick the same listener or an outgoing connection number', () => {
+  const ports = new Set<number>()
+  for (let worker = 0; worker < 2; worker++) {
+    for (let n = 0; n < 1000; n++) ports.add(board_port(worker, (n + 0.5) / 1000))
+  }
+  expect(ports.size).toBe(2000)
+  expect(Math.min(...ports)).toBeGreaterThan(1024)
+  expect(Math.max(...ports)).toBeLessThan(32768)
+})
 
 function idle_child(ignore_term: boolean): ChildProcess {
   const handler = ignore_term ? "process.on('SIGTERM', () => {});" : ''

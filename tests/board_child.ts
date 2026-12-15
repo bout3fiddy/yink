@@ -43,12 +43,20 @@ function child_exit_wait(child: ChildProcess, wait_ms: number): Promise<boolean>
 const child_ready_wait_ms = 20_000
 const ports_tried_max = 3
 
-const port_lowest = 49152
-const port_highest = 65535
+// Between probing a port and the disposable daemon binding it, an outbound
+// browser connection can take that number. Keep below both runners' ephemeral
+// ranges and give each parallel worker its own set even during simultaneous starts.
+const port_lowest = 16000
+const port_count = 16000
+const lanes = 16
 const port_tries_max = 64
 
+export function board_port(index: number, random: number) {
+  return port_lowest + lanes * Math.floor(random * (port_count / lanes)) + index % lanes
+}
+
 async function port_open(port: number): Promise<boolean> {
-  const probe = net.createServer()
+  const probe = net.createServer((caller) => caller.destroy())
   const opened = await new Promise<boolean>((resolve) => {
     probe.once('error', () => resolve(false))
     probe.listen(port, '0.0.0.0', () => resolve(true))
@@ -60,13 +68,14 @@ async function port_open(port: number): Promise<boolean> {
 }
 
 export async function port_free(): Promise<number> {
+  const index = Number(process.env.TEST_PARALLEL_INDEX ?? 0)
   for (let tries = 0; tries < port_tries_max; tries += 1) {
-    const port = port_lowest + Math.floor(Math.random() * (port_highest - port_lowest + 1))
+    const port = board_port(index, Math.random())
 
     if (await port_open(port)) return port
   }
 
-  throw new Error('no free port leaves room for its https port')
+  throw new Error('No free port for the disposable board')
 }
 
 // Waits until the child answers at `url`: false when it leaves instead. One that does neither
