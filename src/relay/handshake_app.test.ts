@@ -58,7 +58,9 @@ test('a build is fetched once, by the name it is published under, and kept', asy
   const { id, pack } = await build()
   const asked = published({ [`app-${id}.pack`]: pack })
   const env = env_with()
-  const first = await app_pack(env, id, 0)
+  const loading = app_pack(env, id, 0)
+  expect(app_pack(env, id, 0)).toBe(loading)
+  const first = await loading
   expect([...first!.keys()].sort()).toEqual(['/assets/index-a1.js', '/icon.svg', '/index.html'])
   expect(asked).toEqual([`https://releases.example/download/app/app-${id}.pack`])
   expect(env.kept.has(`app:${id}`)).toBe(true)
