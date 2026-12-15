@@ -82,7 +82,7 @@ test('mid-turn messages wait for their own turn so attachments stay open and rep
   expect(to_agy).toHaveLength(1)
   expect(acks).toEqual([
     { kind: 'ack', id: 'req1', state: 'received' },
-    { kind: 'ack', id: 'req1', state: 'working' },
+    { kind: 'ack', id: 'req1', state: 'working', turn: { id: 'req1', part: 'active' } },
     { kind: 'ack', id: 'req2', state: 'received' },
     { kind: 'ack', id: 'req3', state: 'received' },
   ])
@@ -92,21 +92,32 @@ test('mid-turn messages wait for their own turn so attachments stay open and rep
   finish('Answer 1')
   expect(to_agy).toHaveLength(2)
   expect(acks).toEqual([
-    { kind: 'ack', id: 'req1', state: 'updated', message: 'Answer 1' },
-    { kind: 'ack', id: 'req2', state: 'working' },
+    {
+      kind: 'ack', id: 'req1', state: 'updated', message: 'Answer 1',
+      turn: { id: 'req1', part: 'answer' },
+    },
+    { kind: 'ack', id: 'req2', state: 'working', turn: { id: 'req2', part: 'active' } },
   ])
 
   acks.length = 0
   finish('Answer 2')
   expect(to_agy).toHaveLength(3)
   expect(acks).toEqual([
-    { kind: 'ack', id: 'req2', state: 'updated', message: 'Answer 2' },
-    { kind: 'ack', id: 'req3', state: 'working' },
+    {
+      kind: 'ack', id: 'req2', state: 'updated', message: 'Answer 2',
+      turn: { id: 'req2', part: 'answer' },
+    },
+    { kind: 'ack', id: 'req3', state: 'working', turn: { id: 'req3', part: 'active' } },
   ])
 
   acks.length = 0
   finish('Answer 3')
-  expect(acks).toEqual([{ kind: 'ack', id: 'req3', state: 'updated', message: 'Answer 3' }])
+  expect(acks).toEqual([
+    {
+      kind: 'ack', id: 'req3', state: 'updated', message: 'Answer 3',
+      turn: { id: 'req3', part: 'answer' },
+    },
+  ])
   expect(host.busy()).toBe(false)
 })
 

@@ -148,7 +148,12 @@ test('a request is worked: its steps are shown, and its final words are the answ
 
   host.codex(turn_started())
   host.codex(started(user_item(client)))
-  expect(host.acks()).toEqual([{ kind: 'ack', id: 'e1', state: 'working' }])
+  expect(host.acks()).toEqual([
+    {
+      kind: 'ack', id: 'e1', state: 'working',
+      turn: { id: 'e1', part: 'active' },
+    },
+  ])
 
   host.codex(completed(answer('I’ll look at the folder.', 'commentary')))
   host.codex(
@@ -178,7 +183,10 @@ test('a request is worked: its steps are shown, and its final words are the answ
     { kind: 'ack', id: 'e1', state: 'working', said: 'I’ll look at the folder.' },
     { kind: 'ack', id: 'e1', state: 'working', message: "Running `ls -la; echo 'done'`" },
     { kind: 'ack', id: 'e1', state: 'working', message: 'Editing `a.txt`' },
-    { kind: 'ack', id: 'e1', state: 'updated', message: 'Two files: a.txt and b.txt.' },
+    {
+      kind: 'ack', id: 'e1', state: 'updated', message: 'Two files: a.txt and b.txt.',
+      turn: { id: 'e1', part: 'answer' },
+    },
   ])
 })
 
@@ -199,8 +207,14 @@ test('a message sent while Codex works goes into its turn, and both are answered
   host.codex(completed(answer('All pass, browser ones too.')))
   host.codex(turn_completed('completed'))
   expect(host.acks().slice(-2)).toEqual([
-    { kind: 'ack', id: 'e1', state: 'updated', message: expect.stringContaining('Carried on') },
-    { kind: 'ack', id: 'e2', state: 'updated', message: 'All pass, browser ones too.' },
+    {
+      kind: 'ack', id: 'e1', state: 'updated', message: expect.stringContaining('Carried on'),
+      turn: { id: 'e1', part: 'carried' },
+    },
+    {
+      kind: 'ack', id: 'e2', state: 'updated', message: 'All pass, browser ones too.',
+      turn: { id: 'e1', part: 'answer' },
+    },
   ])
 })
 
@@ -234,6 +248,7 @@ test('Stop on the board interrupts the turn in hand', () => {
     id: 'e2',
     state: 'failed',
     message: stopped_along_message,
+    turn: { id: 'e2', part: 'stopped' },
   })
 })
 
@@ -249,6 +264,7 @@ test('a turn that fails is answered with why', () => {
     id: 'e1',
     state: 'failed',
     message: 'You have hit your usage limit.',
+    turn: { id: 'e1', part: 'answer' },
   })
 
   // A message Codex refuses outright is answered the same way.
@@ -260,6 +276,7 @@ test('a turn that fails is answered with why', () => {
     id: 'e2',
     state: 'failed',
     message: 'Thread gone.',
+    turn: { id: 'e2', part: 'answer' },
   })
 })
 
