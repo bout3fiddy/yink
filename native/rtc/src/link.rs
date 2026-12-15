@@ -6,6 +6,11 @@ use rtc::peer_connection::message::RTCMessage;
 use rtc::peer_connection::transport::RTCIceCandidateInit;
 use rtc::peer_connection::{RTCPeerConnection, RTCPeerConnectionBuilder};
 use rtc::sansio::Protocol;
+use rtc::shared::{TaggedBytesMut, TransportContext};
+use rtc::stun::attributes::{ATTR_ICE_CONTROLLING, ATTR_PRIORITY, ATTR_USERNAME};
+use rtc::stun::fingerprint::FINGERPRINT;
+use rtc::stun::integrity::MessageIntegrity;
+use rtc::stun::message::{Message, Setter, TransactionId, BINDING_REQUEST, BINDING_SUCCESS};
 use std::time::{Duration, Instant};
 
 const BOARD: u16 = 0;
@@ -39,7 +44,7 @@ struct Link {
 }
 
 impl Link {
-    fn open() -> Result<Self> {
+    fn negotiated() -> Result<Self> {
         let now = Instant::now();
         let (mut phone, phone_ids) = endpoint(now, 5000)?;
         let (mut mac, ids) = endpoint(now, 5001)?;
@@ -50,16 +55,20 @@ impl Link {
         let answer = mac.create_answer(None)?;
         mac.set_local_description(now, answer.clone())?;
         phone.set_remote_description(now, answer)?;
-        let mut link = Self {
+        Ok(Self {
             now,
             ids,
             mac,
             phone,
             received: Vec::new(),
-        };
+        })
+    }
+
+    fn open() -> Result<Self> {
+        let mut link = Self::negotiated()?;
         link.advance(500)?;
         for peer in [&mut link.mac, &mut link.phone] {
-            for id in ids {
+            for id in link.ids {
                 let lane = peer.data_channel(id).unwrap();
                 assert_eq!(lane.ready_state(), RTCDataChannelState::Open);
             }
@@ -101,6 +110,69 @@ fn deliver(from: &mut RTCPeerConnection, to: &mut RTCPeerConnection, now: Instan
         packet.now = now;
         to.handle_read(packet)?;
     }
+    Ok(())
+}
+
+fn check(name: &str, password: Option<&str>) -> Result<Message> {
+    let mut request = Message::new();
+    request.build(&[Box::new(BINDING_REQUEST), Box::new(TransactionId::new())])?;
+    request.add(ATTR_USERNAME, name.as_bytes());
+    request.add(ATTR_PRIORITY, &100u32.to_be_bytes());
+    request.add(ATTR_ICE_CONTROLLING, &42u64.to_be_bytes());
+    if let Some(password) = password {
+        let provider = rtc::crypto::default_provider()?;
+        MessageIntegrity::new_short_term_integrity_with_provider(
+            password.to_owned(),
+            provider.crypto(),
+        )
+        .add_to(&mut request)?;
+    }
+    FINGERPRINT.add_to(&mut request)?;
+    Ok(request)
+}
+
+#[test]
+fn only_an_authenticated_check_from_a_new_address_gets_an_answer() -> Result<()> {
+    check_new_address(Link::negotiated()?)?;
+    check_new_address(Link::open()?)
+}
+
+fn check_new_address(mut link: Link) -> Result<()> {
+    let ice = link.mac.sctp().unwrap().transport().ice_transport();
+    let known = ice.get_remote_candidates().len();
+    let local = ice.get_local_parameters().unwrap();
+    let remote = ice.get_remote_parameters().unwrap();
+    let name = format!("{}:{}", local.username_fragment, remote.username_fragment);
+    let password = Some(local.password.as_str());
+    let route = TransportContext {
+        local_addr: "127.0.0.1:5001".parse()?,
+        peer_addr: "127.0.0.1:5002".parse()?,
+        ..Default::default()
+    };
+    let packet = |msg: &Message| TaggedBytesMut {
+        now: link.now,
+        transport: route,
+        message: BytesMut::from(msg.raw.as_slice()),
+    };
+    for bad in [
+        check(&name, None)?,
+        check(&name, Some("other"))?,
+        check("different:meeting", password)?,
+    ] {
+        link.mac.handle_read(packet(&bad))?;
+        assert!(link.mac.poll_write().is_none());
+        let ice = link.mac.sctp().unwrap().transport().ice_transport();
+        assert_eq!(ice.get_remote_candidates().len(), known);
+    }
+    // The same route must work for the paired phone. Otherwise silence proves nothing.
+    let valid = check(&name, password)?;
+    link.mac.handle_read(packet(&valid))?;
+    let reply = link.mac.poll_write().expect("missing STUN response");
+    assert_eq!(reply.transport.peer_addr, route.peer_addr);
+    let mut response = Message::new();
+    response.unmarshal_binary(&reply.message)?;
+    assert_eq!(response.typ, BINDING_SUCCESS);
+    assert_eq!(response.transaction_id, valid.transaction_id);
     Ok(())
 }
 

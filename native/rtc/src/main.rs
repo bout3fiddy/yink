@@ -151,14 +151,7 @@ async fn answer(
         .local_description()
         .await
         .ok_or("no local description")?;
-    if !description
-        .sdp
-        .lines()
-        .any(|line| line.starts_with("a=candidate:"))
-    {
-        return Err("no local candidates".into());
-    }
-    Ok(Bytes::from(description.sdp))
+    Ok(Bytes::from(network::data_answer(&description.sdp)?))
 }
 
 struct Session<'a> {
