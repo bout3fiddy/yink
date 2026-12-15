@@ -434,7 +434,7 @@ function Rail(props: RailProps) {
   )
 }
 
-// The open board's files, when it has some: a place among the rows, opening them in a sheet.
+// The open board's files: a place among the rows, opening them in a sheet.
 function FilesRow({ onOpen }: { onOpen: (() => void) | null }) {
   const files = use_board_files()
 

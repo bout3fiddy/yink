@@ -79,6 +79,18 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     await expect(list).toHaveCount(0)
     await ipad.screenshot({ path: test.info().outputPath('3-gone-to.png') })
 
+    // On a phone the same row is in the list of boards, and the sheet rises from the foot.
+    await ipad.setViewportSize({ width: 390, height: 844 })
+    await ipad.keyboard.press('Escape')
+    await strip_open(ipad)
+    await boards.click()
+    await ipad.screenshot({ path: test.info().outputPath('4-phone-list.png') })
+    await files.click()
+    await expect(list).toBeVisible()
+    await ipad.screenshot({ path: test.info().outputPath('4-phone.png') })
+    await list.getByRole('button', { name: 'Done' }).click()
+    await expect(list).toHaveCount(0)
+
     // Off: the PDF is the plain card it was, and the list of boards has no Files.
     expect(cli('feature-off', '--name', 'files')).toMatchObject({
       code: 'feature_off',
