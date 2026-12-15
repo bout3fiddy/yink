@@ -234,11 +234,11 @@ function shutdown_install(
 ) {
   assert(path.isAbsolute(root), 'the board stops in its own data directory')
   assert(servers().length >= 1, 'the board serves at least plain http')
-  let stopping = false
+  let phase: 'accepting' | 'draining' | 'closing' = 'accepting'
   const stop = async () => {
-    if (stopping) return
+    if (phase !== 'accepting') return
 
-    stopping = true
+    phase = 'draining'
     const drained = work.close()
     direct_peers_forget()
     // Each meeting gave its way in back as it ended: the router is given a moment to hear it.
@@ -246,6 +246,7 @@ function shutdown_install(
     await Promise.race([given, new Promise((moment) => setTimeout(moment, ways_given_wait_ms))])
     for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, wake.close()])
+    phase = 'closing'
     registry.close()
     server_state_release(root)
     process.exit(0)

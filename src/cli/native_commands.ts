@@ -376,9 +376,11 @@ function agent_logs_prune(directory: string, now_ms: number): void {
     const pid = /^[0-9a-f]{16}-(\d{1,10})\.log$/u.exec(name)?.[1]
     const file = path.join(directory, name)
 
-    if (pid === undefined || now_ms - mtime_ms(file) <= agent_log_kept_ms) continue
+    if (pid === undefined) continue
 
-    if (!process_running(Number(pid))) fs.rmSync(file, { force: true })
+    const state = now_ms - mtime_ms(file) <= agent_log_kept_ms ? 'retained'
+      : process_running(Number(pid)) ? 'protected' : 'eligible'
+    if (state === 'eligible') fs.rmSync(file, { force: true })
   }
 }
 

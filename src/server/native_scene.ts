@@ -118,11 +118,14 @@ type Room = Pick<
   'getCurrentSnapshot' | 'getRecord' | 'updateStore' | 'getCurrentDocumentClock'
 >
 
+type WriteState =
+  | { phase: 'ready' | 'recovering' }
+  | { phase: 'writing'; member: string | null }
+
 export class NativeScene {
   private tail: Promise<unknown> = Promise.resolve()
   private queued = 0
-  private writer: string | null = null
-  private recovery_needed = false
+  private state: WriteState = { phase: 'ready' }
 
   private constructor(
     private readonly disk: Disk,
@@ -249,7 +252,7 @@ export class NativeScene {
   }
 
   writing(member: string) {
-    return this.writer === member
+    return this.state.phase === 'writing' && this.state.member === member
   }
 
   edit(edit: NativeEdit, authorized: () => boolean): Promise<NativeOutcome> {
@@ -260,7 +263,7 @@ export class NativeScene {
 
       const window = replay_window(this.journal, edit)
 
-      if (window !== null) return { kind: window }
+      if (window === 'base_unknown' || window === 'replay_expired') return { kind: window }
 
       const action: RevisionAction = {
         kind: 'edit',
@@ -272,19 +275,11 @@ export class NativeScene {
 
       // A prepared intent must settle before the operator revokes this writer. Requests still
       // queued behind it recheck their own binding, not this one, before preparing an intent.
-      assert(this.writer === null, 'only one prepared intent can be writing')
-      this.writer = edit.author?.id ?? 'initial'
-      let result: RevisionWriteResult
-
-      try {
-        result = await this.write(action, edit.dry === true)
-      } finally {
-        assert(this.writer === (edit.author?.id ?? 'initial'), 'the write never changes owners')
-        this.writer = null
-      }
+      const result = await this.write(action, edit.dry === true)
 
       if (result.kind !== 'replayed') return outcome(result)
 
+      assert(window === 'retained', 'only a known request can replay')
       // The ids and hashes the revision gave, as it wrote them: the records may have changed
       // since, and an edit from these hashes is then refused as stale.
       const entry = this.journal.entries.find((candidate) => candidate.sequence === result.sequence)
@@ -320,7 +315,7 @@ export class NativeScene {
     this.queued += 1
     assert(this.queued <= writes_queued_max, 'queued writes are bounded')
     const run = this.tail.then(async (): Promise<NativeOutcome> => {
-      if (this.recovery_needed) {
+      if (this.state.phase === 'recovering') {
         const problem = this.recover()
 
         if (problem !== null) return { kind: 'unavailable', reason: problem }
@@ -331,7 +326,7 @@ export class NativeScene {
       } catch (error) {
         if (error instanceof AssertionError) throw error
 
-        assert(this.recovery_needed, 'a failed save leaves the scene to recover')
+        assert(this.state.phase === 'recovering', 'a failed save leaves the scene to recover')
         return { kind: 'unavailable', reason: 'storage_failure' }
       }
     })
@@ -344,10 +339,12 @@ export class NativeScene {
   }
 
   private async write(action: RevisionAction, dry = false): Promise<RevisionWriteResult> {
-    assert(!this.recovery_needed, 'a write starts from a settled journal')
+    assert(this.state.phase === 'ready', 'only one settled writer can admit the next')
     assert(this.journal.pending === null, 'a write starts with nothing pending')
     assert(!dry || action.kind === 'edit', 'only an edit is tried dry')
 
+    const member = action.kind === 'edit' ? action.author?.id ?? 'initial' : null
+    this.state = { phase: 'writing', member }
     try {
       const result = await revision_write({
         room: this.room,
@@ -360,14 +357,15 @@ export class NativeScene {
         ...(dry && { check: plan_fits }),
       })
       assert(!dry || result.journal === this.journal, 'a dry run leaves the journal alone')
+      assert(this.state.member === member, 'the write never changes owners')
       this.journal = result.journal
-      this.recovery_needed = result.journal.pending !== null
+      this.state = { phase: result.journal.pending === null ? 'ready' : 'recovering' }
       return result
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
       // A save failed somewhere: what is on disk, not what is in memory, decides what happened.
-      this.recovery_needed = true
+      this.state = { phase: 'recovering' }
       throw error
     }
   }
@@ -393,14 +391,14 @@ export class NativeScene {
       if (journal.pending !== null) journal_save(this.disk, settled.journal)
 
       this.journal = journal.pending === null ? journal : settled.journal
-      this.recovery_needed = false
+      this.state = { phase: 'ready' }
       assert(this.journal.pending === null, 'recovery settles what was pending')
       return null
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
       // Said in a word: the message may name a path, and a paired pad hears the reason.
-      this.recovery_needed = true
+      this.state = { phase: 'recovering' }
       return error instanceof StorageError ? 'storage_damaged' : 'storage_failure'
     }
   }
@@ -411,7 +409,7 @@ export class NativeScene {
 function replay_window(
   journal: RevisionJournal,
   edit: NativeEdit,
-): 'replay_expired' | 'base_unknown' | null {
+): 'replay_expired' | 'base_unknown' | 'retained' | 'fresh' {
   assert(journal.pending === null, 'the window is read from a settled journal')
 
   if (edit.base_sequence > journal.sequence_next) return 'base_unknown'
@@ -423,11 +421,11 @@ function replay_window(
         (entry.author?.id ?? 'initial') === (edit.author?.id ?? 'initial'),
     )
   )
-    return null
+    return 'retained'
 
   const oldest = journal.entries[0]?.sequence ?? journal.sequence_next
   assert(oldest <= journal.sequence_next, 'retained revisions are in the past')
-  return edit.base_sequence < oldest ? 'replay_expired' : null
+  return edit.base_sequence < oldest ? 'replay_expired' : 'fresh'
 }
 
 // The adds of an edit are its first changes, in request order, so a replay names the same ids.

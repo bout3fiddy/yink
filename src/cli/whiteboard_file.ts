@@ -45,7 +45,9 @@ export function private_text(file: string, recover_binding = false): string {
 
     if (stat.uid !== uid || (stat.mode & 0o777) !== 0o600) throw refused()
 
-    if (stat.nlink !== 1 && !(recover_binding && stat.nlink === 2)) throw refused()
+    const link = stat.nlink === 1 ? 'installed'
+      : recover_binding && stat.nlink === 2 ? 'recovering' : 'refused'
+    if (link === 'refused') throw refused()
 
     const result = descriptor_read_bounded(fd, 4096)
 
@@ -53,7 +55,7 @@ export function private_text(file: string, recover_binding = false): string {
 
     const text = new TextDecoder().decode(result.bytes)
 
-    if (stat.nlink === 2) retire_partial(file, text, fd, stat)
+    if (link === 'recovering') retire_partial(file, text, fd, stat)
 
     return text
   } finally {
