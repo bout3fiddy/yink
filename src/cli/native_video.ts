@@ -202,7 +202,7 @@ async function native_pdf(port: number, binding: Binding, file: string, page: st
   const shape = {
     id: 'shape:new-pdf', type: 'geo', parentId: page, x: 0, y: 0,
     meta: { pdf: hash, filename, bytes },
-    props: { text: filename, font: 'sans', size: 's', w: 300, h: 140, fill: 'semi' },
+    props: { text: filename, font: 'sans', size: 's', w: 380, h: 132, fill: 'semi' },
   }
   const data = { session: binding.session, hash, bytes, type: pdf_type, shape }
   return success('pdf_kept', 'Kept ' + filename, hash, data)

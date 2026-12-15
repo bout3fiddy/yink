@@ -32,7 +32,7 @@ import {
   type TLStore,
 } from 'tldraw'
 import { SurfaceText } from './board_block'
-import { CardGeoShapeUtil } from './card_geo'
+import { FileGeoShapeUtil } from './file_card'
 import { BoardVideoShapeUtil, video_taps_install } from './canvas_video'
 import { block_scroll_install } from './block_scroll'
 import { dot_gap_px, grid_tile } from './dot_grid'
@@ -166,7 +166,7 @@ function unmeasured_while_hidden<Util extends TLAnyShapeUtilConstructor>(Base: U
 const surface_own: TLAnyShapeUtilConstructor[] = [
   SurfaceDraw,
   SurfaceText,
-  CardGeoShapeUtil,
+  FileGeoShapeUtil,
   BoardVideoShapeUtil,
 ]
 const stock_shapes = defaultShapeUtils.filter(

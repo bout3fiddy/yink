@@ -95,6 +95,17 @@ export const features = {
     commands: [],
     places: [],
   },
+  // A file an agent shares shows what it is and how to take it: a card on the canvas, a line in
+  // the answer that pins it, and the board's files from a button in the corner.
+  files: {
+    on: false,
+    asked: '2026-12-15',
+    decide_by: '2027-01-15',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: ['files'],
+  },
 } as const satisfies Record<string, Flag>
 
 export type Feature = keyof typeof features

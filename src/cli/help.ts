@@ -950,7 +950,9 @@ the scene again before editing; do not blindly retry stale record hashes.`,
     [--page <page:id>] --json
 Upload a PNG (up to ${picture_megabytes} MiB, ${picture_edge_max} px per side) or PDF or MP4/MOV
 (up to ${video_megabytes} MiB) to display on the canvas. PDF uploads return pdf_kept and a
-ready-to-add file label. Hold the label, picture or video to download the file.
+ready-to-add file card, which shows its name, size and Download. Put a file's card at the head of
+what it belongs to, as above a PDF's pages, never loose. In the answer, pin a comment to the
+card's shape: the chat offers the file there. Hold a card, picture or video to download it too.
 
 JSON returns picture_kept or video_kept with asset_id, width, height, and a ready-to-add shape
 object targeting --page. Adjust x/y and scale props.w/props.h proportionally before submitting via

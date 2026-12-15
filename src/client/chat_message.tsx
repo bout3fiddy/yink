@@ -34,6 +34,7 @@ import {
 } from './chat_markup'
 import { icon_copied, icon_copy, icon_recenter } from './icons'
 import { PlaceGo } from './place_go'
+import { AnswerFile } from './answer_file'
 import { TalkSlip } from './talk_card'
 import { text_copy } from './text_copy'
 import './chat_message.css'
@@ -118,6 +119,7 @@ function CommentRow({ comment, n }: { comment: ShapeComment; n: number }) {
 
   return (
     <li data-place="true">
+      <AnswerFile ids={comment.ids} />
       <button
         type="button"
         className="chat__place"

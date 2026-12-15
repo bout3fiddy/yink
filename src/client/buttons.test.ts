@@ -36,6 +36,7 @@ const apart = new Set([
   'views__pill',
   'views__button',
   'chat-toggle__button',
+  'board-files__button',
   'chat__newest',
   'pages-pill__button',
   'rail-toggle',

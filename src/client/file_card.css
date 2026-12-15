@@ -1,0 +1,215 @@
+/* A file on the canvas: a card standing on the page, a page's likeness at its left, its name,
+   what it is, and Download in evergreen. Its size is the shape's, in the page's units. */
+.file-card {
+  display: flex;
+  gap: 16px;
+  box-sizing: border-box;
+  padding: 16px 16px 4px;
+  overflow: hidden;
+  border-radius: var(--corner-card);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+  color: var(--ink);
+  font-family: var(--face-app);
+}
+
+.file-card__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-card__name {
+  display: -webkit-box;
+  overflow: hidden;
+  font: var(--text-body);
+  font-weight: 600;
+  line-height: 22px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.file-card__said {
+  padding-top: 2px;
+  overflow: hidden;
+  color: var(--lead);
+  font: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The likeness: a white page with a title and lines, a picture's hill, or a video's play mark. */
+.file-glyph {
+  display: flex;
+  position: relative;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 56px;
+  height: 72px;
+  padding: 10px 8px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner);
+  background: var(--white);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+.file-glyph[data-small] {
+  gap: 2px;
+  width: 36px;
+  height: 46px;
+  padding: 6px;
+}
+
+.file-glyph:is([data-kind='Picture'], [data-kind='Video']) {
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+}
+
+.file-glyph[data-kind='Picture'] {
+  background: var(--moss);
+  color: var(--green);
+}
+
+.file-glyph__sun {
+  fill: var(--amber);
+}
+
+.file-glyph[data-kind='Video'] {
+  background: var(--dark);
+  color: var(--white);
+}
+
+.file-glyph i {
+  display: block;
+  flex: none;
+  height: 2px;
+  border-radius: var(--corner-hair);
+  background: var(--rule);
+}
+
+.file-glyph .file-glyph__rule {
+  width: 40%;
+  background: var(--green);
+}
+
+.file-glyph .file-glyph__head {
+  width: 85%;
+  height: 5px;
+  background: var(--ink);
+  opacity: 0.75;
+}
+
+.file-glyph[data-small] .file-glyph__head {
+  height: 4px;
+}
+
+.file-glyph .file-glyph__head--short {
+  width: 62%;
+}
+
+.file-glyph .file-glyph__line {
+  width: 92%;
+}
+
+.file-glyph .file-glyph__line--short {
+  width: 55%;
+}
+
+.file-glyph__tag {
+  position: absolute;
+  bottom: 8px;
+  left: -6px;
+  padding: 0 6px;
+  border-radius: var(--corner-2xs);
+  background: var(--dark);
+  color: var(--white);
+  font: var(--text-count);
+  line-height: 16px;
+}
+
+/* Download and what follows it: words a finger presses, each 44 tall. */
+.file-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: var(--control);
+  pointer-events: all;
+}
+
+.file-actions__word {
+  flex: none;
+  gap: 6px;
+  pointer-events: all;
+}
+
+.file-actions__state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--control);
+  font: var(--text-label);
+}
+
+.file-actions__state {
+  color: var(--ink);
+}
+
+.file-actions__tick {
+  display: inline-flex;
+  color: var(--green);
+}
+
+.file-ring {
+  flex: none;
+  fill: none;
+  stroke-width: 2.25;
+}
+
+.file-ring__track {
+  stroke: var(--rule);
+}
+
+.file-ring__done {
+  stroke: var(--green);
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--quick) var(--ease);
+}
+
+.file-icon-action {
+  flex: none;
+  pointer-events: all;
+}
+
+/* A file in a line: its likeness, its name over what it is, and Download at the end. */
+.file-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row);
+}
+
+.file-line__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-line__name {
+  overflow: hidden;
+  font: var(--text-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.answer-file {
+  padding: 0 0 4px 12px;
+  font-family: var(--face-app);
+}
