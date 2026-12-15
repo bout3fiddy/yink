@@ -91,7 +91,7 @@ export function requests(limit: typeof limits, report: Report, direct = false) {
 // Keep only the route and timings, never a request, response, body or header.
 export function network_events(limit: typeof limits, report: Report) {
   type Timing = { startTime: number; responseEnd: number }
-  type Event = { at: number; apply: (at: number) => void }
+  type Event = { at: number; apply: (at: number) => void; read?: boolean; retired?: number }
   const events: Event[] = []
   const active = new Map<unknown, Event>()
   const meter = requests(limit, report)
@@ -101,9 +101,17 @@ export function network_events(limit: typeof limits, report: Report) {
     },
     start(key: unknown, url: URL, method: string, at: number, http = true) {
       if (!url.pathname.startsWith('/api/')) return
-      const event: Event = { at, apply: (now) => meter.start(event, url, method, now, http) }
+      const read = http && (method === 'GET' || method === 'HEAD')
+      const event: Event = { at, read, apply: (now) => meter.start(event, url, method, now, http) }
       events.push(event)
       active.set(key, event)
+    },
+    response(key: unknown) {
+      const event = active.get(key)
+      if (event) event.read = false
+    },
+    document_end(at: number) {
+      for (const event of active.values()) event.retired ??= at
     },
     finish(key: unknown, at: number, timing?: Timing) {
       const event = active.get(key)
@@ -118,6 +126,14 @@ export function network_events(limit: typeof limits, report: Report) {
       events.push({ at: Math.max(at, event.at), apply: (now) => meter.finish(event, now) })
     },
     sample(at: number) {
+      // On a whole-document navigation a browser can discard an unsent GET
+      // without emitting requestfailed. Its trace has neither headers nor an
+      // end. Preserve any actual late response, stalled body or same-page leak.
+      for (const event of active.values()) {
+        if (event.read && event.retired !== undefined) {
+          events.push({ at: event.retired, apply: (now) => meter.finish(event, now) })
+        }
+      }
       events.sort((a, b) => a.at - b.at)
       for (const event of events) event.apply(event.at)
       meter.sample(at)

@@ -43,6 +43,21 @@ test('a route held before dispatch counts once and cannot finish after its own c
   }
 })
 
+test('only an abandoned read with no network reply ends at document replacement', () => {
+  for (const end of ['dropped', 'late', 'body', 'turn']) {
+    const faults = new Set<Check>()
+    const screen = network_events(limits, (check) => faults.add(check))
+    screen.visit(url('/s/default'), 1)
+    screen.start(1, url('/api/status?session=default'), 'GET', 5)
+    if (end !== 'turn') screen.document_end(15)
+    screen.visit(url('/draw'), 15)
+    if (end === 'late') screen.finish(1, 500)
+    if (end === 'body') screen.response(1)
+    screen.sample(600)
+    expect([...faults]).toEqual(end === 'dropped' ? [] : ['lifetime'])
+  }
+})
+
 test('a stalled request without a final timing is still charged at teardown', () => {
   const faults = new Set<Check>()
   const screen = network_events(limits, (check) => faults.add(check))

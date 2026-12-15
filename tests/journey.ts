@@ -23,6 +23,7 @@ function observe(page: Page, report: Report) {
   const sockets = new Set<ReturnType<typeof held_questions>>()
   let document = ''
   page.on('response', (response) => {
+    meter.response(response.request())
     if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
       document = response.url().split('#')[0]!
     }
@@ -31,6 +32,7 @@ function observe(page: Page, report: Report) {
     if (frame !== page.mainFrame()) return
     const now = time()
     if (document && frame.url().split('#')[0] === document) {
+      meter.document_end(now)
       for (const socket of sockets) socket.close(now)
       sockets.clear()
       document = ''
