@@ -1,13 +1,14 @@
-// Only the benchmark host loads this adapter. The browser uses its native WebRTC.
+// Each admitted meeting owns one helper. The browser uses its native WebRTC.
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { part_bytes_max } from '../../src/shared/line_parts'
+import { line_word, part_bytes_max, whole_bytes_max } from '../../src/shared/line_parts'
 import type { Rtc } from '../../src/server/direct'
 
 type Peer = ReturnType<Rtc['connect']>
 type Lane = Parameters<Parameters<Peer['onDataChannel']['subscribe']>[0]>[0]
 
 const queue_bytes_max = 8 * 1024 * 1024
+const queue_writes_max = 4096
 const exit_ms_max = 5000
 export const rust_binary = fileURLToPath(
   new URL('./rtc_trial/target/release/yink-rtc-trial', import.meta.url),
@@ -53,8 +54,33 @@ type Negotiation =
   | { phase: 'answered'; answer: Answer }
   | { phase: 'closed' }
 
-export function child_start(launch = spawn) {
-  return launch(rust_binary, [], { env: {}, stdio: ['pipe', 'pipe', 'inherit'] })
+type Mode = 'loopback' | 'network'
+
+export function child_start(
+  binary: string,
+  mode: Mode,
+  stun: readonly string[],
+  whole_frames: boolean,
+  launch = spawn,
+) {
+  const args = [mode === 'network' ? '--network' : '--loopback']
+  if (stun.length) {
+    if (mode !== 'network' || stun.length !== 1 || stun[0] !== 'stun:stun.cloudflare.com:3478') {
+      throw new Error('Unsupported RTC server')
+    }
+    args.push('--stun')
+  }
+  if (whole_frames) args.push('--frames')
+  return launch(binary, args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
+}
+
+function allowed(tag: number, size: number, whole: boolean, incoming: boolean) {
+  if (tag === 0 || (!incoming && tag === 7)) return size > 0 && size <= part_bytes_max
+  if (tag === 1 || tag === 2) {
+    if (whole) return size === 1 || (size >= 5 && size <= whole_bytes_max)
+    return size > 0 && size <= part_bytes_max
+  }
+  return size === 0 && tag >= (incoming ? 3 : 5) && tag <= 6
 }
 
 export class RustPeer implements Peer {
@@ -63,10 +89,13 @@ export class RustPeer implements Peer {
   readonly connectionStateChange = new EventOf<string>()
   private meeting: Negotiation = { phase: 'new' }
   private lanes = new Map<number, RustLane>()
-  private bytes = Buffer.alloc(0)
+  private bytes: Buffer = Buffer.alloc(0)
   private exited: Promise<void>
 
-  constructor(private proc = child_start()) {
+  private queued_bytes = 0
+  private queued_writes = 0
+
+  constructor(private proc: ReturnType<typeof child_start>, readonly whole_frames = false) {
     this.exited = new Promise((resolve) => {
       proc.once('close', () => {
         resolve()
@@ -96,26 +125,39 @@ export class RustPeer implements Peer {
 
   private push: Push = (type, data = Buffer.alloc(0)) => {
     if (this.meeting.phase === 'closed') throw new Error('RTC peer closed')
-    const queued = this.proc.stdin.writableLength + 5 + data.length
-    if (data.length > part_bytes_max || queued > queue_bytes_max) {
+    const size = 5 + data.length
+    const word = this.whole_frames && (type === 1 || type === 2) && data.length === 1
+    const valid = allowed(type, data.length, this.whole_frames, false)
+    if (!valid || (word && line_word(data) !== 'pong')) {
+      throw new Error('Invalid RTC frame')
+    }
+    if (this.queued_bytes + size > queue_bytes_max || this.queued_writes >= queue_writes_max) {
       this.failed()
       throw new Error('RTC helper queue full')
     }
     const header = Buffer.alloc(5)
     header.writeUInt8(type)
     header.writeUInt32BE(data.length, 1)
-    this.proc.stdin.write(Buffer.concat([header, data]))
+    // Bun can report writableLength zero with pending pipe writes. Include the
+    // incoming write before handing it off. Its callback may be synchronous.
+    this.queued_bytes += size
+    this.queued_writes++
+    this.proc.stdin.write(Buffer.concat([header, data]), (error) => {
+      this.queued_bytes -= size
+      this.queued_writes--
+      if (error) this.failed()
+    })
   }
 
   private receive(data: Buffer) {
     if (this.meeting.phase === 'closed') return
     // Carry only the last incomplete frame across pipe reads.
-    this.bytes = Buffer.concat([this.bytes, data])
+    this.bytes = this.bytes.length ? Buffer.concat([this.bytes, data]) : data
     while (this.bytes.length >= 5) {
       const size = this.bytes.readUInt32BE(1)
-      if (size > part_bytes_max) return this.failed()
-      if (this.bytes.length < size + 5) return
       const type = this.bytes[0]!
+      if (!allowed(type, size, this.whole_frames, true)) return this.failed()
+      if (this.bytes.length < size + 5) return
       const payload = this.bytes.subarray(5, 5 + size)
       this.bytes = this.bytes.subarray(5 + size)
       if (!this.take(type, payload)) return this.failed()
@@ -124,10 +166,19 @@ export class RustPeer implements Peer {
 
   private take(type: number, payload: Buffer) {
     const meeting = this.meeting
-    if ((type < 3) !== (payload.length > 0)) return false
     if (type === 0 && meeting.phase === 'waiting') {
       const answer = { type: 'answer', sdp: payload.toString() } as const
       this.meeting = { phase: 'answered', answer }
+      // A single SDP answer includes the host and reflexive candidates learned
+      // before the gather deadline. DirectPeers also needs them for /more and
+      // deciding when to rest a slow STUN lookup.
+      const lines = answer.sdp.split(/\r?\n/)
+      const mid = lines.find((line) => line.startsWith('a=mid:'))?.slice(6)
+      for (const line of lines) {
+        if (line.startsWith('a=candidate:')) {
+          this.onIceCandidate.tell({ candidate: line.slice(2), sdpMid: mid, sdpMLineIndex: 0 })
+        }
+      }
       meeting.resolve(answer)
       return true
     }
@@ -141,14 +192,19 @@ export class RustPeer implements Peer {
       this.onDataChannel.tell(opened)
     } else if (!lane || lane.readyState === 'closed') return false
     else if (type >= 5) lane.end()
-    else if (lane.readyState === 'open') lane.onMessage.tell(payload)
+    else if (lane.readyState === 'open') {
+      if (this.whole_frames && payload.length === 1 && line_word(payload) !== 'ping') return false
+      lane.onMessage.tell(payload)
+    }
     else return false
     return true
   }
 
   async setRemoteDescription(offer: { type: 'offer'; sdp: string }) {
     if (this.meeting.phase !== 'new' || offer.sdp.length === 0) throw new Error('Bad offer')
-    this.meeting = { phase: 'offered', bytes: Buffer.from(offer.sdp) }
+    const bytes = Buffer.from(offer.sdp)
+    if (bytes.length > part_bytes_max) throw new Error('Offer too long')
+    this.meeting = { phase: 'offered', bytes }
   }
 
   async createAnswer(): Promise<Answer> {
@@ -175,9 +231,13 @@ export class RustPeer implements Peer {
     this.meeting = { phase: 'closed' }
     this.bytes = Buffer.alloc(0)
     if (meeting.phase === 'waiting') meeting.reject(new Error('Peer closed'))
+    // Cancellation must not wait behind queued data or the STUN deadline.
+    // The child has no durable resources. Only signal this instance while live.
+    const running = () => this.proc.pid && this.proc.exitCode === null && !this.proc.signalCode
+    if (running() && meeting.phase !== 'new') this.proc.kill('SIGTERM')
     this.proc.stdin.end()
     const timer = setTimeout(() => {
-      if (this.proc.pid && this.proc.exitCode === null) this.proc.kill('SIGKILL')
+      if (running()) this.proc.kill('SIGKILL')
     }, exit_ms_max)
     for (const lane of this.lanes.values()) lane.end()
     this.lanes.clear()
@@ -186,9 +246,10 @@ export class RustPeer implements Peer {
   }
 }
 
-export const rust_rtc = async (): Promise<Rtc> => ({
-  connect(stun) {
-    if (stun.length) throw new Error('This benchmark only runs on a local fixture')
-    return new RustPeer()
-  },
-})
+export async function rust_rtc(binary: string, mode: Mode, whole_frames = false): Promise<Rtc> {
+  return {
+    connect(stun) {
+      return new RustPeer(child_start(binary, mode, stun, whole_frames), whole_frames)
+    },
+  }
+}

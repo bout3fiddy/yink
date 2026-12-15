@@ -13,7 +13,7 @@ import { index_key } from '../../src/server/canvas_records'
 import { Devices } from '../../src/server/devices'
 import { server_start, static_files_load } from '../../src/server/http'
 import { agents_serve } from '../../src/server/http_agents'
-import { rust_rtc } from './rtc_trial'
+import { rust_binary, rust_rtc } from './rtc_trial'
 import { direct_peers } from '../../src/server/http_direct'
 import { test_pair } from '../../src/server/own_https_fixture'
 import { pairing_create } from '../../src/server/pairing'
@@ -102,7 +102,9 @@ const picture = process.env.BOARD_RTC_LOAD === '1' ? await image_file() : undefi
 const devices = Devices.open(disk)
 agents_serve(devices)
 const trial = process.env.BOARD_RTC === 'rust'
-direct_peers({ stun: [], ...(trial && { rtc: rust_rtc }) })
+const whole = process.env.BOARD_RTC_FRAMES === '1'
+const native = () => rust_rtc(rust_binary, 'loopback', whole)
+direct_peers({ stun: [], ...(trial && { rtc: native }) })
 if (trial) console.error('RTC experiment uses Rust on loopback')
 const common = {
   registry,

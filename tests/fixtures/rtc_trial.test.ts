@@ -12,7 +12,7 @@ function fixture() {
     stdout: new PassThrough(),
     pid: undefined,
   })
-  const peer = new RustPeer(pipe as unknown as ReturnType<typeof spawn>)
+  const peer = new RustPeer(pipe as unknown as ReturnType<typeof child_start>)
   const heard: string[] = []
   peer.connectionStateChange.subscribe((name) => heard.push(name))
   peer.onDataChannel.subscribe((lane) => {
@@ -25,7 +25,7 @@ function fixture() {
     pipe.emit('close', 0)
   }
   pipe.stdin.on('finish', end)
-  return { peer, heard, end, receive: (b: Buffer) => pipe.stdout.emit('data', b) }
+  return { peer, pipe, heard, end, receive: (b: Buffer) => pipe.stdout.emit('data', b) }
 }
 
 function frame(type: number, size = 0) {
@@ -105,5 +105,53 @@ test('the helper receives no environment credentials', () => {
   const capture = (_: string, __: string[], options: { env?: NodeJS.ProcessEnv }) => {
     expect(options.env).toEqual({})
   }
-  child_start(capture as unknown as typeof spawn)
+  child_start('/test', 'loopback', [], false, capture as unknown as typeof spawn)
+})
+
+test('pending writes count even with zero writableLength', async () => {
+  const { peer, pipe, receive, heard } = fixture()
+  await peer.setRemoteDescription(offer)
+  const pending = peer.createAnswer()
+  receive(frame(0, 1))
+  await pending
+  let next: ((error?: Error | null) => void) | undefined
+  let writes = 0
+  pipe.stdin.write = ((_: Buffer, cb: typeof next) => {
+    writes++
+    next = cb
+    return false
+  }) as typeof pipe.stdin.write
+  const lane = Buffer.alloc(part_bytes_max)
+  peer.onDataChannel.subscribe((channel) => {
+    // At 512 parts the headers alone put the final part over the limit.
+    for (let i = 0; i < 511; i++) channel.send(lane)
+    expect(pipe.stdin.writableLength).toBe(0)
+    next?.()
+    channel.send(lane)
+    expect(() => channel.send(lane)).toThrow()
+  })
+  receive(frame(3))
+  expect(writes).toBe(512)
+  expect(heard).toEqual(['failed'])
+  await peer.close()
+})
+
+test('answer publishes host and reflexive candidates before mapping', async () => {
+  const { peer, receive } = fixture()
+  await peer.setRemoteDescription(offer)
+  const pending = peer.createAnswer()
+  const seen: unknown[] = []
+  peer.onIceCandidate.subscribe((value) => seen.push(value))
+  const host = 'candidate:1 1 udp 7 192.0.2.1 345 typ host'
+  const other = 'candidate:2 1 udp 8 203.0.113.1 345 typ srflx raddr 192.0.2.1 rport 345'
+  const lines = ['v=0', 'a=mid:data', 'a=' + host, 'a=' + other]
+  const sdp = lines.join('\r\n') + '\r\n'
+  const answer = frame(0, sdp.length)
+  answer.write(sdp, 5)
+  receive(answer)
+  expect((await pending).sdp).toBe(sdp)
+  expect(seen).toEqual([host, other].map((candidate) => ({
+    candidate, sdpMid: 'data', sdpMLineIndex: 0,
+  })))
+  await peer.close()
 })

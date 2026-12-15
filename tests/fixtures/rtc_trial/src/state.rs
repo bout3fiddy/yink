@@ -138,7 +138,15 @@ mod tests {
                 let mut next = states[i];
                 let effect = next.step(event);
                 if effect == Effect::Stop {
-                    for late in [Offer, Answer, Ice, Open(Live), Data(Board), Close(Live), Stop] {
+                    for late in [
+                        Offer,
+                        Answer,
+                        Ice,
+                        Open(Live),
+                        Data(Board),
+                        Close(Live),
+                        Stop,
+                    ] {
                         assert_eq!(next.step(late), Effect::Stop);
                     }
                 }
@@ -173,7 +181,10 @@ fn cancellation_preempts_answer_at_every_phase() {
     use Lane::*;
     for count in 0..=4 {
         let mut state = State::default();
-        for action in [Offer, Answer, Open(Board), Open(Live)].into_iter().take(count) {
+        for action in [Offer, Answer, Open(Board), Open(Live)]
+            .into_iter()
+            .take(count)
+        {
             assert_ne!(state.step(action), Effect::Stop);
         }
         assert_eq!(state.step(Stop), Effect::Stop);
