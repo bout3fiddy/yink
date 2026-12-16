@@ -12,13 +12,15 @@
 // All agents start here. Remembering a path neither changes that nor grants access to it.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { shape_is_guest } from '../shared/multiplayer'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
+import { text_write } from './context_files'
+
+export { context_home, text_write } from './context_files'
 
 export const brief_chars_max = 8000
 const page_words_max = 40
@@ -36,15 +38,6 @@ export const agents_rule = [
   'Replace stale points and combine duplicates. Skip completed work, dates of past changes,',
   'commit IDs and test results.',
 ].join(' ')
-
-// Where the folders are: ~/tldraw-sync for the board's own data, and beside the data of any
-// other board, as a test's or a throwaway board's, so those never reach the person's folder.
-export function context_home(data: string, data_own: string, home_dir = os.homedir()): string {
-  const own = path.resolve(data) === path.resolve(data_own)
-  const home = own ? path.join(home_dir, 'tldraw-sync') : path.join(path.resolve(data), 'home')
-  assert(path.isAbsolute(home), 'the context home is a definite place')
-  return home
-}
 
 // A name that is safe as one part of a path, and still reads as the name.
 export function name_cleaned(name: string): string {
@@ -216,12 +209,6 @@ export function note_write(folder: string, page_name: string, text: string): voi
   const note = text.trim().slice(0, note_chars_max)
   assert(note !== '', 'a note has words')
   text_write(note_file(folder, page_name), `${note}\n`)
-}
-
-export function text_write(file: string, text: string): void {
-  const temporary = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temporary, text, { mode: 0o600 })
-  fs.renameSync(temporary, file)
 }
 
 // ---- The brief: the board as it is now, from its records and its chat. ----

@@ -15,16 +15,14 @@ import {
   native_request_id_pattern,
   native_route_edit,
   native_route_scene,
+  scene_operations_max,
   sequence_valid,
 } from '../shared/native_scene'
-import { area_parse } from '../shared/board_render'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { page_id_pattern } from '../shared/take'
-import { page_items, type SceneRecord } from './board_context'
-import { boxes_touch } from './board_map'
+import type { SceneRecord } from './board_context'
 import { error_reason } from '../shared/error_reason'
 import { record_hash_pattern } from '../server/native_room_view'
-import { scene_operations_max } from '../server/native_scene_request'
 import { api_request, type ApiAnswer } from './board_client'
 import { data_directory } from './board_process'
 import { output_directory, type Options } from './commands'
@@ -70,15 +68,14 @@ export async function scene_fetch(port: number, binding: Binding): Promise<Scene
   return { session, base_sequence, records, hashes: hashed, view_controls }
 }
 
-const scene_usage = (message: string) =>
-  failure('usage_error', message, { action: 'fix_usage', command: scene_help })
-
 export async function native_scene(port: number, binding: Binding, options: Options) {
   const whole = await scene_fetch(port, binding)
 
   if ('kind' in whole) return whole
 
-  const scene = options.area === undefined ? whole : scene_part(whole, options.area, options.page)
+  // Only an area needs the page geometry and tldraw's stroke decoder.
+  const scene = options.area === undefined ? whole
+    : (await import('./whiteboard_map')).scene_part(whole, options.area, options.page)
 
   if ('kind' in scene) return scene
 
@@ -96,45 +93,6 @@ export async function native_scene(port: number, binding: Binding, options: Opti
 }
 
 const scene_page = (scene: SceneRead) => scene.records.find((r) => r.typeName === 'page')?.id
-
-// One part of a page: the shapes whose boxes touch the area, with the groups and frames they
-// sit in, the bindings between them, and the page. Enough to change that part, and no more.
-export function scene_part(whole: SceneRead, area_flag: string, page_flag?: string) {
-  const area = area_parse(area_flag)
-  const pages = whole.records.filter((record) => record.typeName === 'page')
-  const page = page_flag === undefined && pages.length === 1 ? pages[0]!.id : page_flag
-
-  if (area === null) return scene_usage('Give --area=<x,y,w,h> in page units, w and h above 0.')
-
-  if (page === undefined || !pages.some((record) => record.id === page)) {
-    return scene_usage('Give --page <page:id> with --area: a page of this board, from its brief.')
-  }
-
-  const by_id = new Map(whole.records.map((record) => [record.id, record]))
-  const kept = new Set<string>([page])
-
-  for (const { id } of page_items(whole.records, page, by_id).filter((item) =>
-    boxes_touch(item.box, area),
-  )) {
-    let at = by_id.get(id)
-
-    for (let depth = 0; depth < 64 && at?.typeName === 'shape'; depth++) {
-      kept.add(at.id)
-      at = by_id.get(at.parentId ?? '')
-    }
-  }
-
-  const records = whole.records.filter((record) => {
-    const ends = record as { fromId?: string; toId?: string }
-    return record.typeName === 'binding'
-      ? kept.has(ends.fromId ?? '') && kept.has(ends.toId ?? '')
-      : kept.has(record.id)
-  })
-  const hashes = Object.fromEntries(
-    records.flatMap(({ id }) => (id in whole.hashes ? [[id, whole.hashes[id]!]] : [])),
-  )
-  return { ...whole, records, hashes }
-}
 
 // An edit is read from its file, or from the command's own input when the file is "-", so an
 // edit is written and applied in one step.

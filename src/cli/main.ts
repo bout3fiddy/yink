@@ -10,19 +10,11 @@ import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
 import { fetch_drawing, serve, start, status, stop, type Options } from './commands'
 import { next_main } from './listen_spool'
-import { listen_main } from './whiteboard_listen'
-import { agent_host_main } from './agent_host'
-import { install_main, pair_main, unpair_main } from './install'
-import { update_main } from './update'
-import { script_try_main } from './script_try'
-import { whiteboard } from './whiteboard_commands'
 import { uuid_v7 } from '../runtime/runtime'
-import { commands, help_commands, help_top, type Command } from './help'
+import { commands, type Command } from './command_names'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
 import { command_refusal, feature_list, feature_switched } from './feature_commands'
-import { todo_add, todo_list, todo_suggest } from './todo_commands'
 import { workflow_command, workflow_commands, type WorkflowCommand } from './workflow_commands'
-import { pack_fetch, pack_given, pack_list, pack_removed } from './pack_commands'
 import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
@@ -199,6 +191,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const [name, ...rest] = argv
 
   if (name === undefined || name === 'help' || name === '--help' || name === '-h') {
+    const { help_commands, help_top } = await import('./help')
     const topic = commands.find((command) => command === rest[0])
     console.log(topic === undefined ? help_top : help_commands[topic])
     return 0
@@ -217,25 +210,35 @@ async function main(argv: readonly string[]): Promise<number> {
 
   // Each command explains itself, whatever else is on its line.
   if (rest.includes('--help') || rest.includes('-h')) {
-    console.log(help_commands[command])
+    console.log((await import('./help')).help_commands[command])
     return 0
   }
 
-  if (command === 'whiteboard-listen') return listen_main(rest)
+  // Help, hosting and sketches load tldraw. A short-lived poll, edit or
+  // acknowledgement must not initialise the drawing schema on every call.
+  return dispatch(command, rest, mode)
+}
 
-  if (command === 'agent-host') return agent_host_main(rest)
+async function dispatch(command: Command, rest: string[], mode: OutputMode): Promise<number> {
+  if (command === 'whiteboard-listen') {
+    return (await import('./whiteboard_listen')).listen_main(rest)
+  }
 
-  if (command === 'install') return install_main(rest)
+  if (command === 'agent-host') return (await import('./agent_host')).agent_host_main(rest)
 
-  if (command === 'update') return update_main(rest)
+  if (command === 'install') return (await import('./install')).install_main(rest)
 
-  if (command === 'pair') return pair_main()
+  if (command === 'update') return (await import('./update')).update_main(rest)
 
-  if (command === 'unpair') return unpair_main()
+  if (command === 'pair') return (await import('./install')).pair_main()
 
-  if (command === 'whiteboard-next') return next_main(rest, help_commands[command])
+  if (command === 'unpair') return (await import('./install')).unpair_main()
 
-  if (command === 'script-try') return script_try_main(rest)
+  if (command === 'whiteboard-next') {
+    return next_main(rest, (await import('./help')).help_commands[command])
+  }
+
+  if (command === 'script-try') return (await import('./script_try')).script_try_main(rest)
 
   if (command === 'whiteboard-key') {
     console.log(uuid_v7())
@@ -247,7 +250,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if ('outcome' in parsed) return outcome_print(parsed.outcome, mode)
 
   if (parsed.help) {
-    console.log(help_commands[command])
+    console.log((await import('./help')).help_commands[command])
     return 0
   }
 
@@ -354,7 +357,9 @@ async function command_run(command: Command, options: Options): Promise<Outcome>
 }
 
 async function command_open(command: Command, options: Options): Promise<Outcome> {
-  if (command.startsWith('whiteboard-')) return whiteboard(command, options)
+  if (command.startsWith('whiteboard-')) {
+    return (await import('./whiteboard_commands')).whiteboard(command, options)
+  }
 
   if (command === 'feature-list') return feature_list()
 
@@ -366,11 +371,12 @@ async function command_open(command: Command, options: Options): Promise<Outcome
     return workflow_command(command as WorkflowCommand, options)
   }
 
-  if (command === 'todo-list') return todo_list(options)
-
-  if (command === 'todo-suggest') return todo_suggest(options)
-
-  if (command === 'todo-add') return todo_add(options)
+  if (command.startsWith('todo-')) {
+    const { todo_add, todo_list, todo_suggest } = await import('./todo_commands')
+    if (command === 'todo-list') return todo_list(options)
+    if (command === 'todo-suggest') return todo_suggest(options)
+    if (command === 'todo-add') return todo_add(options)
+  }
 
   if (command === 'start') return start(options)
 
@@ -392,15 +398,14 @@ async function command_open(command: Command, options: Options): Promise<Outcome
 
   if (command === 'project-move') return project_move(options)
 
-  if (command === 'pack-list') return pack_list()
-
-  if (command === 'pack-get') return pack_fetch(options)
-
-  if (command === 'pack-remove') return pack_removed(options)
-
-  if (command === 'pack-give') return pack_given(options, true)
-
-  if (command === 'pack-take') return pack_given(options, false)
+  if (command.startsWith('pack-')) {
+    const { pack_fetch, pack_given, pack_list, pack_removed } = await import('./pack_commands')
+    if (command === 'pack-list') return pack_list()
+    if (command === 'pack-get') return pack_fetch(options)
+    if (command === 'pack-remove') return pack_removed(options)
+    if (command === 'pack-give') return pack_given(options, true)
+    if (command === 'pack-take') return pack_given(options, false)
+  }
 
   if (command === 'stop') return stop()
 

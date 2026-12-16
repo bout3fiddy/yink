@@ -1,3 +1,5 @@
+import type { Command } from './command_names'
+export { commands, type Command } from './command_names'
 import { video_bytes_max } from '../shared/chat_video'
 import {
   script_edit_changes_max,
@@ -86,72 +88,6 @@ const video_megabytes = video_bytes_max / (1024 * 1024)
 const ids_max = render_ids_count_max
 const extent_max = render_extent_units_max
 const take_minutes = take_seconds_max / 60
-
-export const commands = [
-  'start',
-  'fetch',
-  'status',
-  'stop',
-  'serve',
-  'session-list',
-  'session-create',
-  'session-rename',
-  'session-move',
-  'project-list',
-  'project-create',
-  'project-move',
-  'pack-list',
-  'pack-get',
-  'pack-remove',
-  'pack-give',
-  'pack-take',
-  'feature-list',
-  'feature-on',
-  'feature-off',
-  'todo-list',
-  'todo-suggest',
-  'todo-add',
-  'workflow-list',
-  'workflow-add',
-  'workflow-change',
-  'workflow-play',
-  'workflow-stop',
-  'workflow-remove',
-  'whiteboard-link',
-  'whiteboard-wake',
-  'whiteboard-directives',
-  'whiteboard-join',
-  'whiteboard-members',
-  'whiteboard-revoke',
-  'whiteboard-replace',
-  'whiteboard-inspect',
-  'whiteboard-attach',
-  'whiteboard-crop',
-  'whiteboard-voice',
-  'whiteboard-video',
-  'whiteboard-take',
-  'whiteboard-poll',
-  'whiteboard-listen',
-  'whiteboard-next',
-  'whiteboard-say',
-  'whiteboard-key',
-  'whiteboard-ask',
-  'whiteboard-draw',
-  'whiteboard-ack',
-  'whiteboard-scene',
-  'whiteboard-map',
-  'whiteboard-edit',
-  'whiteboard-picture',
-  'whiteboard-show',
-  'whiteboard-render',
-  'script-try',
-  'agent-host',
-  'install',
-  'pair',
-  'unpair',
-  'update',
-] as const
-export type Command = (typeof commands)[number]
 
 const pinned_help = `To pin comments to shapes on the canvas, end with an empty line and:
   Comments on shapes:

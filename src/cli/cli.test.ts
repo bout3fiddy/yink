@@ -753,6 +753,16 @@ test('paths are read from the folder a command runs in; edits say what to do nex
   const [group, box] = drawn.minted.map((pair: Json) => pair.id)
   expect(Object.keys(drawn.hashes).sort()).toEqual([group, box].sort())
 
+  // The map and area commands load the geometry code in separate, fresh processes.
+  const found = await run('whiteboard-map', '--binding', relative, '--find', 'hi')
+  expect(found).toMatchObject({ code: 'map_found', found: [{ id: box }] })
+  const { page, area } = found.found[0]
+  const part = await run('whiteboard-scene', '--binding', relative, '--page', page,
+    '--area=' + area, '--out', 'part.json')
+  expect(part).toMatchObject({ code: 'scene_read', base_sequence: drawn.base_sequence })
+  const kept = JSON.parse(fs.readFileSync(part.scene_path, 'utf8'))
+  expect(kept.records.map((r: Json) => r.id).sort()).toEqual([page, group, box].sort())
+
   const alone = await edit('alone.json', {
     base_sequence: drawn.base_sequence,
     deletes: [{ id: group, base_hash: drawn.hashes[group] }],
