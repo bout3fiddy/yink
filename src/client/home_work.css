@@ -494,9 +494,8 @@
   width: 48px;
 }
 
-/* A quiet board's line is a busy one's, its name alone: as tall, in the same column. */
+/* A quiet board's line is a busy one's, its name quieter. */
 .work__line[data-quiet] {
-  grid-template-columns: minmax(0, 1fr);
   color: var(--lead);
 }
 
@@ -545,10 +544,6 @@
   .work__line {
     grid-template-columns: minmax(0, 1fr) 96px 36px;
     min-height: 52px;
-  }
-
-  .work__line[data-quiet] {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .work__line-latest {

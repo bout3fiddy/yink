@@ -326,7 +326,7 @@ export function boards_asks(
   boards: readonly BoardSession[],
   asks: readonly Ask[],
   now_ms: number,
-): { readonly busy: readonly BoardAsks[]; readonly quiet: readonly BoardSession[] } {
+): { readonly busy: readonly BoardAsks[]; readonly quiet: readonly BoardAsks[] } {
   const rows = boards.map((board) => {
     const mine = asks.filter((ask) => ask.board === board.id)
     const { working, check } = asks_now(mine)
@@ -338,7 +338,7 @@ export function boards_asks(
   const busy = rows
     .filter((row) => open(row) + row.done.length > 0)
     .sort((a, b) => open(b) - open(a) || b.done.length - a.done.length)
-  const quiet = rows.filter((row) => !busy.includes(row)).map((row) => row.board)
+  const quiet = rows.filter((row) => !busy.includes(row))
   assert(busy.length + quiet.length === boards.length, 'each board is shown once')
   return { busy, quiet }
 }

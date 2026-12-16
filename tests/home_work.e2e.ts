@@ -389,9 +389,9 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await expect(lines.locator('.work__line-latest')).toBeHidden()
 
     // Opened, a quiet board is a busy board's line, quieter: as tall, its name in the same
-    // column, no chevron. On the iPhone they came as project rows, half again as tall, each
-    // with a chevron, their names at the margin while the busy ones stood after their discs
-    // (2026-12-16).
+    // column, its two weeks and none done, no chevron. On the iPhone they came as project rows,
+    // half again as tall, each with a chevron, their names at the margin while the busy ones
+    // stood after their discs; then as bare names, which looked empty (2026-12-16).
     await harbour.getByRole('button', { name: '1 quiet board' }).click()
     const quiet = harbour.locator('.work__quiet').getByRole('link', { name: 'Breakwater' })
     await expect(quiet).toBeVisible()
@@ -405,6 +405,8 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     expect((await quiet.boundingBox())!.height).toBe((await lines.first().boundingBox())!.height)
     expect(await name_x(quiet)).toBe(await name_x(lines.first()))
     await expect(quiet.locator('svg')).toHaveCount(0)
+    await expect(quiet.locator('.work__bars')).toBeVisible()
+    await expect(quiet.locator('.work__line-done')).toHaveText(/^0/)
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'project-quiet')
 

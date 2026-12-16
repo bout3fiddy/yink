@@ -164,7 +164,7 @@ test('a project’s boards come busiest first, and the quiet apart', () => {
       [board_b, 1, 1, 0],
       [board_a, 0, 0, 1],
     ])
-  expect(quiet.map((one) => one.id)).toEqual([board_c])
+  expect(quiet.map((row) => row.board.id)).toEqual([board_c])
 })
 
 test('a board’s latest ask is its newest, wherever it stands', () => {

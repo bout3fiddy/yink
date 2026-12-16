@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
-import type { Ask } from '../shared/board_asks'
+import { ask_days_count, type Ask } from '../shared/board_asks'
 import { projects_within, type BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { PageSheets } from './page_sheets'
@@ -117,7 +117,9 @@ function ProjectBody(props: BodyProps) {
           {latest !== null && busy.length > 0 && (
             <Lines busy={busy} asks={asks} days={days} onChoose={props.onChoose} />
           )}
-          {quiet.length > 0 && <Quiet boards={quiet} onChoose={props.onChoose} />}
+          {quiet.length > 0 && (
+            <Quiet rows={quiet} asks={asks} days={days} onChoose={props.onChoose} />
+          )}
         </>
       )}
     </>
@@ -246,23 +248,32 @@ type LineProps = {
   row: BoardAsks
   latest: Ask | null
 
-  // Its asks on each of the last two weeks' days, when the computer tells them.
+  // Its asks on each of the last two weeks' days; none told is none had.
   days: readonly number[] | undefined
+  quiet?: boolean
   onChoose: (id: string) => void
 }
 
+// The computer leaves out a board with no asks in two weeks: its days are all empty.
+const days_none: readonly number[] = Array.from({ length: ask_days_count }, () => 0)
+
 // One board: who worked there and its name, which opens it; its latest ask, left out on a
-// phone; its two weeks in bars; how many it had done this week.
-function Line({ row, latest, days, onChoose }: LineProps) {
+// phone; its two weeks in bars; how many it had done this week. A quiet board's line is the
+// same, quieter, and names who asked last there, as nobody did this week.
+function Line({ row, latest, days, quiet = false, onChoose }: LineProps) {
   const { board, working, check, done } = row
+  const now = asks_who([...working, ...check, ...done])
+  const who = now.length > 0 || latest === null ? now : asks_who([latest])
   return (
-    <a className="work__line" {...opens(board.id, onChoose)}>
+    <a className="work__line" data-quiet={quiet || undefined} {...opens(board.id, onChoose)}>
       <span className="work__board-name">
-        <Discs names={asks_who([...working, ...check, ...done]).slice(0, 2)} />
+        <Discs names={who.slice(0, 2)} />
         <span>{board_label(board)}</span>
       </span>
       <span className="work__line-latest">{latest?.title}</span>
-      <span>{days !== undefined && <DayBars days={days} />}</span>
+      <span>
+        <DayBars days={days ?? days_none} />
+      </span>
       <span className="work__line-done">
         {done.length}
         <span className="visually-hidden"> done this week</span>
@@ -272,10 +283,15 @@ function Line({ row, latest, days, onChoose }: LineProps) {
 }
 
 // The boards with nothing open and nothing done this week, folded into one line. Opened, each is
-// a board's line as above, its name in the same column, quieter: no bars, no count, no chevron.
-type QuietProps = { boards: readonly BoardSession[]; onChoose: (id: string) => void }
+// a board's line as above, quieter: who asked last, its latest ask, its two weeks, none done.
+type QuietProps = {
+  rows: readonly BoardAsks[]
+  asks: readonly Ask[]
+  days: ReadonlyMap<string, readonly number[]>
+  onChoose: (id: string) => void
+}
 
-function Quiet({ boards, onChoose }: QuietProps) {
+function Quiet({ rows, asks, days, onChoose }: QuietProps) {
   const [open, open_set] = useState(false)
   return (
     <div className="work__quiet">
@@ -288,18 +304,19 @@ function Quiet({ boards, onChoose }: QuietProps) {
         <span className="home__fold" data-open={open || undefined} aria-hidden="true">
           {icon_row_opens}
         </span>
-        {boards.length === 1 ? '1 quiet board' : `${boards.length} quiet boards`}
+        {rows.length === 1 ? '1 quiet board' : `${rows.length} quiet boards`}
       </Button>
       <Fold open={open}>
         <ul className="work__lines">
-          {boards.map((board) => (
-            <li key={board.id}>
-              <a className="work__line" data-quiet="" {...opens(board.id, onChoose)}>
-                <span className="work__board-name">
-                  <Discs names={[]} />
-                  <span>{board_label(board)}</span>
-                </span>
-              </a>
+          {rows.map((row) => (
+            <li key={row.board.id}>
+              <Line
+                row={row}
+                latest={ask_latest(asks, row.board.id)}
+                days={days.get(row.board.id)}
+                quiet
+                onChoose={onChoose}
+              />
             </li>
           ))}
         </ul>
