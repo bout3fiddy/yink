@@ -342,10 +342,14 @@ jobs:
         if: steps.tools.outputs.controls == 'true'
         run: bun run quick:controls --output=test-results/controls
       - name: Run independent journeys
+        id: journeys
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           YINK_CONTROLS_RAN: ${{ steps.controls.outcome == 'success' || steps.controls.outcome == 'failure' }}
-        run: bunx playwright test --project chromium --workers=2 --output=test-results/journeys
+        run: bash .github/journeys.sh bunx playwright test --project chromium --workers=2 --output=test-results/journeys
+      - name: Finish after ${{ steps.journeys.outputs.first }}
+        if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
+        run: bash .github/journeys.sh
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()

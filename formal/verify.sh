@@ -76,6 +76,8 @@ mutate Gate DropSecond Covered
 mutate Gate SkipUI AllScreens
 mutate Gate AcceptBranch MainOnly
 mutate Gate TrustLocal Preliminary
+mutate Gate AbortOnNotice KeepRunning
+mutate Gate ForgetNotice StillFailed
 mutate Gate IgnoreFailure Complete
 
 check Requests Requests pass

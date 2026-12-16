@@ -36,11 +36,14 @@ export const main_jobs = [
   ...[1, 2, 3].map((n) => 'browser ' + n + ' of 3, Mac WebKit'),
 ]
 
-export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion'>
+export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion' | 'steps'>
+
+function passed(job: Result) {
+  return job.status === 'completed' && job.conclusion === 'success' && !first_failure(job)
+}
 
 function missing_jobs(jobs: Result[], required: string[]) {
-  const passed = jobs.filter((job) => job.status === 'completed' && job.conclusion === 'success')
-  const names = new Set(passed.map((job) => job.name))
+  const names = new Set(jobs.filter(passed).map((job) => job.name))
   return required.filter((name) => !names.has(name))
 }
 
@@ -72,13 +75,32 @@ const milestones = new Set([
   'Simulate 1000 seeds', 'Compare board speed',
 ])
 
+// The step following an early failure names the first unexpected test. It
+// can still be running. Do not copy arbitrary process output to the terminal.
+function first_failure(job: Result) {
+  for (const step of job.steps ?? []) {
+    if (step.status !== 'in_progress' && step.status !== 'completed') continue
+    if (step.conclusion === 'skipped') continue
+    const match = /^Finish after (tests\/[\w./-]+\.e2e\.ts:\d+|browser)$/i.exec(step.name)
+    if (match) return match[1]
+  }
+}
+
 export function progress(run: GateRun, seen: Set<string>) {
   const lines: string[] = []
   for (const job of run.jobs) {
     const url = run.url + '/job/' + job.databaseId
     const failed = job.databaseId + '/failed'
+    const first = first_failure(job)
+    if (first && !seen.has(failed + '/first')) {
+      seen.add(failed + '/first')
+      seen.add(failed)
+      lines.push(`failure  ${job.name} / ${first}  ${url}`)
+    }
     for (const step of job.steps ?? []) {
       if (step.status !== 'completed') continue
+      if (first && (step.name === 'Run independent journeys' ||
+        step.name === 'Finish after ' + first)) continue
       if (step.conclusion !== 'failure' &&
         !(step.conclusion === 'success' && milestones.has(step.name))) continue
       const key = job.databaseId + '/' + step.name
@@ -107,7 +129,8 @@ function job_line(job: GateJob): string {
   const seconds = job_seconds(job)
   const took = seconds === null ? '' : `  ${Math.floor(seconds / 60)}m${seconds % 60}s`
   const word = job.status !== 'completed' ? 'running' : (job.conclusion ?? 'unknown')
-  return `  ${word.padEnd(9)} ${job.name}${took}`
+  const first = first_failure(job)
+  return `  ${word.padEnd(9)} ${job.name}${took}` + (first ? '  failed ' + first : '')
 }
 
 export function gate_report(run: GateRun): GateReport {
@@ -119,8 +142,7 @@ export function gate_report(run: GateRun): GateReport {
   }
   // A branch can intentionally omit jobs. Main must provide the full set.
   const asked = run.jobs.filter((job) => job.conclusion !== 'skipped')
-  const jobs_passed = asked.every((job) =>
-    job.status === 'completed' && job.conclusion === 'success')
+  const jobs_passed = asked.every(passed)
   if (run.conclusion === 'success' && jobs_passed && asked.length > 0) {
     const missing = missing_jobs(asked, required_jobs(run))
     if (missing.length) {
@@ -129,7 +151,7 @@ export function gate_report(run: GateRun): GateReport {
     }
     return { exit_code: 0, text: `Gate passed for ${head}: ${run.url}\n${lines.join('\n')}` }
   }
-  const failed_count = asked.filter((job) => job.conclusion !== 'success').length
+  const failed_count = asked.filter((job) => !passed(job)).length
   const text = `Gate FAILED for ${head}, ${failed_count} of ${asked.length} jobs: ${run.url}`
   return { exit_code: 1, text: `${text}\n${lines.join('\n')}` }
 }

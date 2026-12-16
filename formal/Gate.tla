@@ -3,9 +3,10 @@ EXTENDS Naturals
 \* Two independent journey files stand for any two parts of the Linux suite.
 \* A verified main base is required to narrow a push. An identical commit can
 \* have both a green branch run and a red main run.
-CONSTANTS TrustMissing, DropSecond, SkipUI, AcceptBranch, IgnoreFailure, TrustLocal
-VARIABLES source, changes, verified, selected, remaining, failed, green, released
-vars == <<source, changes, verified, selected, remaining, failed, green, released>>
+CONSTANTS TrustMissing, DropSecond, SkipUI, AcceptBranch, IgnoreFailure, TrustLocal,
+          AbortOnNotice, ForgetNotice
+VARIABLES source, changes, verified, selected, remaining, failed, green, released, noticed
+vars == <<source, changes, verified, selected, remaining, failed, green, released, noticed>>
 
 Journeys == {"a", "b"}
 Web == Journeys \cup {"unit", "speed"}
@@ -21,27 +22,34 @@ Init == /\ source \in {"main", "branch", "manual", "local"}
         /\ changes \in SUBSET (Journeys \cup {"unit", "unknown", "ui"})
         /\ verified \in BOOLEAN
         /\ selected = {} /\ remaining = {} /\ failed = FALSE
-        /\ green = FALSE /\ released = FALSE
+        /\ green = FALSE /\ released = FALSE /\ noticed = FALSE
 
 Schedule == /\ selected = {}
             /\ selected' = Plan /\ remaining' = Plan
-            /\ UNCHANGED <<source, changes, verified, failed, green, released>>
+            /\ UNCHANGED <<source, changes, verified, failed, green, released, noticed>>
+
+\* A test fails while its job is running. Publishing the location cannot
+\* consume any of the selected work or replace the final process result.
+Notice == /\ remaining \cap Journeys # {} /\ ~noticed
+          /\ noticed' = TRUE /\ failed' = TRUE
+          /\ remaining' = IF AbortOnNotice THEN {} ELSE remaining
+          /\ UNCHANGED <<source, changes, verified, selected, green, released>>
 
 Finish == /\ remaining # {}
           /\ \E job \in remaining : remaining' = remaining \ {job}
-          /\ failed' \in {TRUE, failed}
-          /\ UNCHANGED <<source, changes, verified, selected, green, released>>
+          /\ failed' \in {TRUE, failed /\ ~(noticed /\ ForgetNotice)}
+          /\ UNCHANGED <<source, changes, verified, selected, green, released, noticed>>
 
 Pass == /\ selected # {} /\ remaining = {} /\ (~failed \/ IgnoreFailure)
         /\ (source # "local" \/ TrustLocal)
         /\ green' = TRUE
-        /\ UNCHANGED <<source, changes, verified, selected, remaining, failed, released>>
+        /\ UNCHANGED <<source, changes, verified, selected, remaining, failed, released, noticed>>
 
 Release == /\ green /\ (source = "main" \/ AcceptBranch)
            /\ released' = TRUE
-           /\ UNCHANGED <<source, changes, verified, selected, remaining, failed, green>>
+           /\ UNCHANGED <<source, changes, verified, selected, remaining, failed, green, noticed>>
 
-Next == Schedule \/ Finish \/ Pass \/ Release \/ UNCHANGED vars
+Next == Schedule \/ Notice \/ Finish \/ Pass \/ Release \/ UNCHANGED vars
 Spec == Init /\ [][Next]_vars
 
 Conservative == selected # {} /\ selected # Full /\ source # "local" =>
@@ -51,5 +59,7 @@ Covered == selected # {} /\ source # "local" =>
 AllScreens == selected # {} /\ "ui" \in changes /\ source # "local" => Web \subseteq selected
 Preliminary == source = "local" => ~green
 Complete == green => selected # {} /\ remaining = {} /\ ~failed
+StillFailed == noticed => failed
+KeepRunning == [][Notice => UNCHANGED remaining]_vars
 MainOnly == released => source = "main" /\ selected = Full /\ green
 =============================================================================

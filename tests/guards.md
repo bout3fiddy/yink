@@ -63,8 +63,12 @@ GitHub always runs a full gate on main and on manual runs. Mac coverage stays on
 and on explicit Mac runs. A release must have a successful main push at the tag's commit.
 The run summary shows the plan, reason and base. The CLI compares the plan in the
 scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
-During the wait, a failure links straight to its job. As each failed job finishes,
-the command prints its errors. It checks for a late log once more at the end.
+During the wait, a failure links straight to its job. On the full Chromium shards
+Playwright reports the first unexpected test through a pipe. The step fails and
+the next step names the file and line while it waits for the same process to
+finish every other case and save its traces. The CLI shows the location on its
+next poll, then the errors as each failed job finishes. It checks for a late log
+once more at the end. Neither the notice nor the log determines success.
 
 ## In the browser
 

@@ -185,6 +185,33 @@ test('an early check is reported once per job and never passes the gate', () => 
   expect(gate_report(run('completed', 'failure', jobs)).exit_code).toBe(1)
 })
 
+test('a first failing file is visible while other tests run and cannot turn green', () => {
+  const seen = new Set<string>()
+  const name = 'browser 1 of 6, Linux Chromium'
+  const shard = job(name, null, 'in_progress')
+  const first = 'tests/faults.e2e.ts:97'
+  const finish = { name: 'Finish after ' + first, status: 'in_progress', conclusion: null }
+  shard.steps = [
+    { name: 'Run independent journeys', status: 'completed', conclusion: 'failure' },
+    finish,
+  ]
+  const active = run('in_progress', null, [shard])
+  const message = 'failure  ' + name + ' / ' + first + '  https://x/7/job/1'
+  expect(progress(active, seen)).toEqual([message])
+  expect(progress(active, seen)).toEqual([])
+  expect(gate_report(active).text).toContain(first)
+  expect(gate_report(active).exit_code).toBe(2)
+  const jobs = main_jobs.map((name) => job(name, 'success'))
+  const one = jobs.find((entry) => entry.name === name)!
+  one.steps = [{ ...finish, status: 'completed', conclusion: 'success' }]
+  const final = { ...run('completed', 'success', jobs), headBranch: 'main' }
+  expect(gate_report(final).exit_code).toBe(1)
+  one.steps = [{ ...finish, status: 'completed', conclusion: 'skipped' }]
+  expect(gate_report(final).exit_code).toBe(0)
+  one.steps = [{ ...finish, status: 'skipped', conclusion: 'skipped' }]
+  expect(progress(final, new Set())).toEqual([])
+})
+
 test('a job that times out without a step result has an immediate link too', () => {
   const seen = new Set<string>()
   const failed = run('in_progress', null, [job('browser', 'timed_out')])

@@ -32,7 +32,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   workers: 1,
   retries: 0,
-  reporter: [['list']],
+  reporter: process.env.YINK_FIRST_FAILURE
+    ? [['list'], ['./src/dev/gate_notice.ts']]
+    : [['list']],
   use: { trace: 'retain-on-failure' },
   projects: [
     {
