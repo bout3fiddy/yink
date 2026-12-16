@@ -4,7 +4,14 @@
 // for stillness, nothing moves and nothing waits on motion.
 
 import { expect, test, type Locator, type Page } from './journey'
-import { answers, board_pad, chat_button, chat_open, chat_send } from './whiteboard_board'
+import {
+  answers,
+  board_pad,
+  chat_button,
+  chat_open,
+  chat_send,
+  panel_arrived,
+} from './whiteboard_board'
 import { strip_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -24,15 +31,21 @@ const glides_record = () => {
 const glides = (page: Page) =>
   page.evaluate(() => (window as unknown as { glides: string[] }).glides.slice())
 
+// The width the drawing gives up on its right.
+const room = (page: Page) =>
+  page.locator('.surface').evaluate((surface) => getComputedStyle(surface).right)
+
 // A round trip after the click can take longer than the entire animation. Sample
-// the departing element in the same turn that marks it, before it can disappear.
+// the departing element in the same turn that marks it, before it can disappear, with the room
+// the drawing has then.
 async function close_with_motion(panel: Locator, close: () => Promise<void>) {
   const sample = await panel.evaluateHandle((node) => {
-    const state = { leaving: false, moving: 0 }
+    const state = { leaving: false, moving: 0, room: '' }
     const observer = new MutationObserver(() => {
       if (!node.hasAttribute('data-leaving')) return
       state.leaving = true
       state.moving = node.getAnimations().length
+      state.room = getComputedStyle(document.querySelector('.surface')!).right
       observer.disconnect()
     })
     observer.observe(node, { attributeFilter: ['data-leaving'] })
@@ -44,6 +57,34 @@ async function close_with_motion(panel: Locator, close: () => Promise<void>) {
   await sample.dispose()
   expect(closing.leaving).toBe(true)
   expect(closing.moving).toBeGreaterThan(0)
+  return closing
+}
+
+// Sampled in the turn it appears, as leaving is: the motions it comes in by, and the room the
+// drawing has then. It is measured once it has come to rest.
+async function open_with_motion(page: Page, panel: string, open: () => Promise<void>) {
+  const sample = await page.evaluateHandle((selector) => {
+    const state = { motions: [] as string[], room: '' }
+    const observer = new MutationObserver(() => {
+      const node = document.querySelector(selector)
+
+      if (node === null) return
+
+      const moving = node.getAnimations().filter((one) => {
+        return Number(one.effect?.getComputedTiming().duration) > 0
+      })
+      state.motions = moving.map((one) => (one as CSSAnimation).animationName)
+      state.room = getComputedStyle(document.querySelector('.surface')!).right
+      observer.disconnect()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return state
+  }, panel)
+  await open()
+  await panel_arrived(page.locator(panel))
+  const opening = await sample.jsonValue()
+  await sample.dispose()
+  return opening
 }
 
 const drawer_width = (page: Page) =>
@@ -73,11 +114,17 @@ async function edge_pull(page: Page, by: number, step_ms: number) {
 
 test('the chat slides away when closed, and its edge pulls it away', async ({ browser }) => {
   await board_pad(browser, async ({ ipad }) => {
-    await chat_open(ipad)
+    // It comes in from its edge over the drawing, which gives it the room only once it is in.
+    const opening = await open_with_motion(ipad, '.drawer', () => chat_button(ipad).click())
+    expect(opening).toEqual({ motions: ['from-right'], room: '0px' })
     const width = await drawer_width(ipad)
+    await expect.poll(() => room(ipad)).toBe(`${width}px`)
 
-    // Closed, it leaves rather than vanishes: still there and moving, then gone.
-    await close_with_motion(ipad.locator('.drawer'), () => chat_button(ipad).click())
+    // Closed, it leaves rather than vanishes: still there and moving, then gone. The drawing
+    // has its room back as it starts to go.
+    const drawer = ipad.locator('.drawer')
+    const closing = await close_with_motion(drawer, () => chat_button(ipad).click())
+    expect(closing.room).toBe('0px')
 
     // Pulled past its narrowest, it follows the finger; let go short and slowly, it goes back.
     await chat_open(ipad)

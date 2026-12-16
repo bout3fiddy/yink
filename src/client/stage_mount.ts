@@ -18,13 +18,14 @@ import { time_real } from '../shared/time'
 import { drawing_uploader_create } from './drawing_uploader'
 import {
   follow_idle_ms,
-  follow_move_ms,
   follow_moves,
   follow_rest_ms,
   grown_past,
   zoom_fitting,
   type Box,
 } from './stage_follow'
+import { motion_ms } from './motion'
+import { motion_curve } from './view_glide'
 import { preview_turn } from './after_paint'
 import { page_quiet_start } from './page_quiet'
 import { export_lane, preview_changes } from './export_lane'
@@ -223,7 +224,8 @@ function frame_strays(editor: Editor): boolean {
   return follow_moves(bounds, editor.getViewportPageBounds(), editor.getZoomLevel(), zoom_fit)
 }
 
-// What the frame answers to: the drawing's bounds, and the window it is shown in.
+// What the frame answers to: the drawing's bounds, the window it is shown in, and whether the
+// chat has taken its room beside the drawing, which it does once it has come in.
 function stage_seen(editor: Editor, board: HTMLElement | null) {
   const ink = editor.getCurrentPageBounds()
   const viewport = editor.getViewportScreenBounds()
@@ -231,15 +233,16 @@ function stage_seen(editor: Editor, board: HTMLElement | null) {
 
   // Follow a resized window, not movements of the chat divider.
   const width = board?.clientWidth ?? viewport.w
-  return { ink, ink_key, layout: [width, viewport.h, board?.dataset.chat].join(' ') }
+  return { ink, ink_key, window: [width, viewport.h].join(' '), beside: viewport.w < width - 1 }
 }
 
-// While following, keep the whole drawing framed: at once for a board just opened, a window
-// resized or a frame given back, and otherwise once the pen has rested, and only when the
-// drawing has left the frame or shrunk well inside it. A frame someone moved is given back
-// to following when the drawing grows past it and nobody has been at the Mac for a while.
+// While following, keep the whole drawing framed: at once for a board just opened or a window
+// resized, gliding for a frame given back or the room the chat takes and gives back, and
+// otherwise once the pen has rested, and only when the drawing has left the frame or shrunk
+// well inside it. A frame someone moved is given back to following when the drawing grows past
+// it and nobody has been at the Mac for a while.
 function fit_start(editor: Editor, following: Atom<boolean>) {
-  let layout_fitted = ''
+  let fitted_for = { window: '', beside: false }
   let ink_seen = ''
   let released: Box | null = null
 
@@ -256,7 +259,7 @@ function fit_start(editor: Editor, following: Atom<boolean>) {
 
     fitted = true
     editor.updateViewportScreenBounds(editor.getContainer())
-    const animation = moving ? { duration: follow_move_ms } : undefined
+    const animation = moving ? { duration: motion_ms('open'), easing: motion_curve() } : undefined
     editor.zoomToBounds(bounds, { inset: fit_inset_px, targetZoom: fit_zoom_max, animation })
   }
 
@@ -283,19 +286,20 @@ function fit_start(editor: Editor, following: Atom<boolean>) {
 
   const react_stop = react('stage fit', () => {
     const follows = following.get()
-    const { ink, ink_key, layout } = stage_seen(editor, board)
+    const { ink, ink_key, ...seen } = stage_seen(editor, board)
 
     // A frame just let go remembers the drawing it was let go on.
     if (!follows && mode !== 'detached') released = ink ?? null
 
     if (follows && mode === 'detached') fit_soon(true)
-    else if (follows && (!fitted || layout !== layout_fitted)) fit_soon(false)
+    else if (follows && (!fitted || seen.window !== fitted_for.window)) fit_soon(false)
+    else if (follows && seen.beside !== fitted_for.beside) fit_soon(true)
     else if (ink_key !== ink_seen) {
       window.clearTimeout(timer)
       timer = window.setTimeout(rested, follow_rest_ms)
     }
 
-    if (follows) layout_fitted = layout
+    if (follows) fitted_for = seen
 
     mode = follows ? 'following' : 'detached'
     ink_seen = ink_key

@@ -13,7 +13,6 @@ export const follow_rest_ms = 600
 
 // Nobody is at the Mac when it has gone this long without a press, key or scroll.
 export const follow_idle_ms = 12_000
-export const follow_move_ms = 280
 
 // The frame closes in only when the drawing could be shown this much larger.
 const loose_ratio = 1.5

@@ -57,8 +57,11 @@
   box-shadow: var(--lift-near);
 }
 
+/* Under the chat, it waits until the chat has come in over it, and is there again at once as the
+   chat starts to go. */
 .board[data-chat='true'] .mp-pill {
-  display: none;
+  visibility: hidden;
+  transition: visibility 0s var(--open);
 }
 
 /* On a phone the top row is full: the stone stands under Chat, its disc alone, the words said
