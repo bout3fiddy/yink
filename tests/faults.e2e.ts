@@ -251,8 +251,8 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const ask = news.asks.find((item) => item.title === tapped)
   if (!ask) throw new Error('Expected the seeded answer on Home')
   expect(ask.state).toBe('check')
-  const before = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a2', title: newer }
-  const after = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a0', title: older }
+  const before = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a2', title: newer, who: 'Alder' }
+  const after = { ...ask, id: '018f1f2e-7b3c-7a11-8a22-0123456789a0', title: older, who: 'Birch' }
   news.asks = [before, ask, after]
   await page.route(path, (route) => route.fulfill({ json: news }))
   await page.goto(host.origin + '/draw')

@@ -315,7 +315,9 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     for (const [at, who] of bindings.entries()) {
       const n = at + 1
       await chat_send(ipad, `@${who.name} Measure the harbour wall, part ${n}`)
-      const polled = cli('whiteboard-poll', '--binding', who.file).events as { id: string }[]
+      const polled = cli('whiteboard-poll', '--binding', who.file, '--protocol', '4').events as {
+        id: string
+      }[]
       const event = polled.at(-1)!
       expect(
         cli('whiteboard-ack', '--binding', who.file, '--event', event.id, '--state', 'received')
