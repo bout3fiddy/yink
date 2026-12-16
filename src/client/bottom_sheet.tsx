@@ -2,11 +2,19 @@
 // choice made there: on a phone held upright, which agent to start; anywhere, which agent
 // carries an earlier chat on. A tap on the tint, Escape, or the sheet pulled down by its head
 // puts it away, and it slides back down as it goes. It rises in the nearest positioned box
-// round it, the chat.
+// round it, the chat. A panel that shows one sheet after another in one place turns from one to
+// the next: the sheet stands, and only what it holds changes.
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { assert } from '../shared/assert'
-import { Presence } from './motion'
+import { Presence, rise_in } from './motion'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
 import './bottom_sheet.css'
 
@@ -35,23 +43,39 @@ type Props = {
   // What a tap on the tint does, where it is not simply put away: put away unless something
   // typed on it would be lost.
   away?: () => void
+
+  // Shown in the place of another sheet of the same panel, which stood there until now: it does
+  // not rise again, and what it holds comes in as the chat's does turning to another chat.
+  turned?: boolean
 }
+
+// How a panel stands the sheets it shows one after another in one place.
+export type SheetPlace = Pick<Props, 'open' | 'close' | 'pull' | 'away' | 'turned'>
 
 export function BottomSheet(props: Props) {
   const { open, title, line, lead, close, children, foot, pull = true, away = close } = props
+  const turned = props.turned === true
   use_escape(open, close)
   const pulling = use_pull_down(close)
+  const sheet = use_turned_in(turned)
   // Scrolled, the body runs on under the head: a line says where it is cut.
   const [scrolled, scrolled_set] = useState(false)
 
   return (
     <Presence show={open}>
-      <div className="bottom-sheet__tint" aria-hidden="true" onClick={away} />
       <div
+        className="bottom-sheet__tint"
+        aria-hidden="true"
+        data-turned={turned || undefined}
+        onClick={away}
+      />
+      <div
+        ref={sheet}
         className="bottom-sheet"
         role="group"
         aria-label={title}
         data-scrolled={scrolled || undefined}
+        data-turned={turned || undefined}
       >
         <div className="bottom-sheet__head" {...(pull ? pulling : {})}>
           <span className="bottom-sheet__grabber" aria-hidden="true" />
@@ -69,6 +93,22 @@ export function BottomSheet(props: Props) {
       </div>
     </Presence>
   )
+}
+
+// Turned to, the sheet's head, body and foot come in from a little below, as a chat's messages
+// do turning to another chat, once, as it is first drawn.
+function use_turned_in(turned: boolean) {
+  const sheet = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!turned || sheet.current === null) return
+
+    for (const part of sheet.current.children) {
+      if (part instanceof HTMLElement) rise_in(part)
+    }
+    // Only as it is first drawn: a sheet turned to stays turned to until it is put away.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return sheet
 }
 
 // Escape puts the sheet away, and only it, wherever the focus is: the chat stays open. But for

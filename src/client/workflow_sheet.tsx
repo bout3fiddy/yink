@@ -1,10 +1,11 @@
 // One workflow opened from the Workflows tab, on the sheet an ask and a to-do open on: its
-// board, its name, its recipe in the agent's words, how its last run failed when it did, Edit
-// (and Investigate after a failure), when it runs and which model runs it, and its recent runs,
-// each saying who started it and which agent ran it, and opening to that agent's work as an
-// ask's sheet shows it: live, with Stop, while it runs, and its steps folded over its answer
-// after. Delete and Run at its foot. When, Model, Edit and Investigate open on the same panel,
-// each with its way back (workflow_when.tsx, workflow_model.tsx, workflow_chat.tsx).
+// board, its name, how its last run failed when it did, Edit (and Investigate after a failure)
+// before its recipe in the agent's words, however long, then when it runs and which model runs
+// it, and its recent runs, each saying who started it and which agent ran it, and opening to
+// that agent's work as an ask's sheet shows it: live, with Stop, while it runs, and its steps
+// folded over its answer after. Delete and Run at its foot. When, Model, Edit and Investigate
+// open on the same panel, which turns to them in place, each with its way back
+// (workflow_when.tsx, workflow_model.tsx, workflow_chat.tsx); opened again, it is where it was.
 
 import { useRef, useState, type MutableRefObject } from 'react'
 import { assert } from '../shared/assert'
@@ -14,7 +15,7 @@ import { board_label } from '../shared/board_session'
 import type { ChatItem } from '../shared/board_chat'
 import type { Run, Workflow, WorkflowState } from '../shared/workflows'
 import { Answered, ask_side_query, Drafted, SheetBy, use_board_item, Work } from './ask_sheet'
-import { BottomSheet } from './bottom_sheet'
+import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { Button } from './button'
 import { AnswerText } from './chat_message'
 import { time_of } from './clock'
@@ -62,20 +63,34 @@ type Mode =
 
 const detail: Mode = { kind: 'detail' }
 
-// A workflow opened starts on its detail; put away, the panel keeps what it showed as it goes.
+// The chat each workflow's panel showed last, while the page is open: a chat is gone on with,
+// where a choice made (When, Model) is done once the panel is put away.
+const shown_last = new Map<string, Mode>()
+
+const mode_kept = (id: string | null): Mode =>
+  id === null ? detail : (shown_last.get(id) ?? detail)
+
+// What the panel shows of the workflow open on it. Put away, it keeps what it showed as it goes;
+// opened again, it shows the chat it showed, Edit or Investigate, and else its detail, as does
+// another workflow. `turned` says the panel turned to what it shows from another of its pages,
+// or from another workflow's, standing: that is drawn in its place, not brought in again. The
+// id is kept with the mode, so a render React discards never marks a workflow shown while
+// another's page is still mounted.
 function use_mode(id: string | null) {
-  const [mode, mode_set] = useState<Mode>(detail)
-  // Keep the id with the mode. A render React discards must not mark the
-  // new workflow as shown while the previous one's Edit is still mounted.
-  const [shown, show] = useState(id)
+  const [at, at_set] = useState(() => ({ id, mode: mode_kept(id), turned: false }))
+  let now = at
 
-  if (shown !== id) {
-    show(id)
-
-    if (id !== null && mode.kind !== 'detail') mode_set(detail)
+  if (at.id !== id) {
+    now = id === null ? { ...at, id } : { id, mode: mode_kept(id), turned: at.id !== null }
+    at_set(now)
   }
 
-  return [mode, mode_set] as const
+  const turn = (mode: Mode) => {
+    if (now.id !== null) shown_last.set(now.id, mode.kind === 'chat' ? mode : detail)
+
+    at_set({ ...now, mode, turned: true })
+  }
+  return { mode: now.mode, turned: now.turned, turn }
 }
 
 export function WorkflowSheet(props: Props) {
@@ -86,24 +101,24 @@ export function WorkflowSheet(props: Props) {
 
   const one = workflow ?? kept.current
   const side = use_media(ask_side_query)
-  const [mode, mode_set] = use_mode(workflow?.id ?? null)
+  const { mode, turned, turn } = use_mode(workflow?.id ?? null)
 
   if (one === null || state === null) return null
 
   const board = boards.find((each) => each.id === one.board)
   const where = board === undefined ? 'A board' : board_label(board)
-  const back = () => mode_set(detail)
+  const back = () => turn(detail)
   // The shade over the page puts it away, but not over words typed in its chat.
   const away = () => {
     if (!props.typed.current()) onClose()
   }
-  const sheet = { open: workflow !== null, line: null, close: onClose, pull: !side, away }
+  const sheet = { open: workflow !== null, line: null, close: onClose, pull: !side, away, turned }
   const named = <SheetBy back={back} words={one.name} onClose={onClose} />
   const place = { chat: 'workflow-chat', model: 'workflow-model', when: 'workflow-when' }
 
   if (mode.kind === 'detail') {
     const lead = <SheetBy words={where} onClose={onClose} />
-    return <Detail {...props} one={one} sheet={{ ...sheet, lead }} onMode={mode_set} />
+    return <Detail {...props} one={one} sheet={{ ...sheet, lead }} onMode={turn} />
   }
 
   return (
@@ -124,14 +139,7 @@ export function WorkflowSheet(props: Props) {
   )
 }
 
-type Sheet = {
-  open: boolean
-  lead: React.ReactNode
-  line: null
-  close: () => void
-  pull: boolean
-  away: () => void
-}
+type Sheet = SheetPlace & { lead: React.ReactNode; line: null }
 
 type DetailProps = Props & { one: Workflow; sheet: Sheet; onMode: (mode: Mode) => void }
 
@@ -156,7 +164,6 @@ function Detail({ one, state, sheet, agents, onMode }: DetailProps) {
     <>
       <div className="ask-sheet workflow-sheet" data-place="workflow-sheet">
         <BottomSheet {...sheet} title={one.name} foot={foot}>
-          <p className="workflow-sheet__recipe">{one.recipe}</p>
           {failed !== null && stands.kind === 'failed' && (
             <Failure words={stands.words} />
           )}
@@ -170,6 +177,7 @@ function Detail({ one, state, sheet, agents, onMode }: DetailProps) {
               Edit
             </Button>
           </div>
+          <p className="workflow-sheet__recipe">{one.recipe}</p>
           <div className="settings__list workflow-sheet__rows">
             <OpenRow
               name="When"

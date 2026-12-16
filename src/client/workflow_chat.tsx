@@ -7,7 +7,7 @@
 import { useEffect, useMemo, type MutableRefObject } from 'react'
 import type { Run, Workflow, WorkflowAbout } from '../shared/workflows'
 import { SheetBy } from './ask_sheet'
-import { BottomSheet } from './bottom_sheet'
+import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { ChatPane } from './chat_pane'
 import { use_board_chat, type AgentActions } from './chat_state'
 import { use_linked } from './use_linked'
@@ -16,13 +16,7 @@ import { run_when_said } from './workflow_words'
 export type ChatWhy =
   { readonly kind: 'edit' } | { readonly kind: 'investigate'; readonly run: Run }
 
-type Sheet = {
-  open: boolean
-  line: null
-  close: () => void
-  pull: boolean
-  away: () => void
-}
+type Sheet = SheetPlace & { line: null }
 
 type Props = {
   workflow: Workflow

@@ -37,6 +37,12 @@
   transition: none;
 }
 
+/* Turned to from another sheet of its panel, which stood just there, it is in place already:
+   neither it nor its tint arrives again (bottom_sheet.tsx). Put away, it goes as any does. */
+.presence:not([data-leaving]) > :is(.bottom-sheet, .bottom-sheet__tint)[data-turned] {
+  animation: none;
+}
+
 /* Put away, it slides down from wherever it is, and the tint goes with it. */
 .presence[data-leaving] > .bottom-sheet {
   animation: bottom-sheet-leave var(--standard) var(--ease-away) forwards;

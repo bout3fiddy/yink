@@ -698,16 +698,18 @@ test('Edit and Investigate are the board chat, kept to their own chats, which st
     await page.reload()
     await home.getByRole('tab', { name: /^Workflows/ }).click()
     const list = home.getByRole('region', { name: 'Workflows' })
+    const row = (name: string) =>
+      list.getByRole('button', { name: new RegExp('^' + name.slice(0, 12)) })
     // A sheet slides in as it opens: pressed before it has arrived, a press and its lift can
-    // fall either side of a frame, and the lift lands where the button no longer is.
+    // fall either side of a frame, and the lift lands where the button no longer is. Turned to
+    // Edit or Investigate, the panel stands: it does not come in again.
     const open = async (name: string, button: 'Edit' | 'Investigate') => {
-      await list.getByRole('button', { name: new RegExp('^' + name.slice(0, 12)) })
-        .click({ position: { x: 24, y: 16 } })
+      await row(name).click({ position: { x: 24, y: 16 } })
       const detail = page.getByRole('group', { name })
       await panel_arrived(detail)
       await detail.getByRole('button', { name: button }).click()
       const panel = page.getByRole('group', { name: button, exact: true })
-      await panel_arrived(panel)
+      expect(await panel.evaluate((sheet) => sheet.getAnimations().length)).toBe(0)
       return panel
     }
     const send = async (words: string) => {
@@ -735,10 +737,12 @@ test('Edit and Investigate are the board chat, kept to their own chats, which st
     await send('Say hello')
     await expect(edit).toContainText(said('Say hello'), { timeout: navigation_ms })
 
-    // Put away, its agent stays; opened again, its chat is as it was, and goes on.
+    // Put away, its agent stays; opened again, it is on Edit, its chat as it was, and goes on.
     await page.getByRole('button', { name: 'Close', exact: true }).click()
     expect(members()).toEqual(expect.arrayContaining([busy, agent]))
-    const again = await open('Release check', 'Edit')
+    await row('Release check').click({ position: { x: 24, y: 16 } })
+    const again = page.getByRole('group', { name: 'Edit', exact: true })
+    await panel_arrived(again)
     await expect(again).toContainText(said('Say hello'), { timeout: navigation_ms })
     await expect(pill_name(page)).toHaveText(agent)
     await send('And again')
@@ -784,10 +788,21 @@ test('on a phone a run folds in place, and a long recipe is cut clean under the 
     await expect(line).toHaveAccessibleName(/Failed/, { timeout: navigation_ms })
     await line.click()
     const sheet = page.getByRole('group', { name: 'Update documentation' })
+    // Measured once it is up: rising, what is under the title moves as it is read.
+    await panel_arrived(sheet)
     const body = sheet.locator('.bottom-sheet__body')
     const recipe_box = sheet.locator('.workflow-sheet__recipe')
     const top = async (box: Locator) => (await box.boundingBox())!.y
-    expect(await top(recipe_box)).toBeGreaterThanOrEqual((await top(body)) - 1)
+    // However long the recipe, what to do with it comes first: Investigate and Edit are in sight
+    // unscrolled, under the title and not cut by it, and the recipe follows them.
+    const shown = (await body.boundingBox())!
+    for (const name of ['Investigate', 'Edit']) {
+      const button = (await sheet.getByRole('button', { name, exact: true }).boundingBox())!
+      expect(button.y).toBeGreaterThanOrEqual(shown.y - 1)
+      expect(button.y + button.height).toBeLessThanOrEqual(shown.y + shown.height + 1)
+    }
+    const edit_top = await top(sheet.getByRole('button', { name: 'Edit', exact: true }))
+    expect(await top(recipe_box)).toBeGreaterThan(edit_top)
     await expect(sheet).not.toHaveAttribute('data-scrolled')
 
     // Scrolled to its runs, the cut under the head has its rule.

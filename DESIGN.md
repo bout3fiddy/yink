@@ -234,6 +234,10 @@ No other shadow. A shadow with no blur may draw a line or a ring: a disc's cut, 
 | `--tick` | 1s: a clock's tick, as a code running out. |
 
 The first three are 0ms where the reader asks for stillness, and `motion.tsx` reads the same.
+A panel arrives once: turned to another of its sheets (Edit from a workflow, back), the sheet
+stands and only what it holds rises in, as the chat turns to another chat (`turned` on
+`BottomSheet`). What makes room for a panel takes it once the panel is in, and gives it back
+at once as the panel goes, under it: nothing beside a panel moves while it does.
 The creatures and the plant keep their own time (`cast.css`, `rail_plant.css`).
 
 ## Parts

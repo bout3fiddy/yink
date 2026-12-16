@@ -774,8 +774,12 @@
 }
 
 @media (min-width: 900px) {
-  .shell:not([data-rail='docked']) .home:has(~ .ask-sheet .bottom-sheet) {
+  /* Beside a panel at the side the page gives it its room once it has come in, so nothing moves
+     under it as it comes, and takes the room back at once as it starts to go, under it. */
+  .shell:not([data-rail='docked'])
+    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
     right: 460px;
+    transition: right 0s var(--open);
   }
 
   .shell:not([data-rail='docked']) .ask-sheet .bottom-sheet__tint {
@@ -784,8 +788,10 @@
 }
 
 @media (min-width: 1180px) {
-  .shell[data-rail='docked'] .home:has(~ .ask-sheet .bottom-sheet) {
+  .shell[data-rail='docked']
+    .home:has(~ .ask-sheet .presence:not([data-leaving]) > .bottom-sheet) {
     right: 460px;
+    transition: right 0s var(--open);
   }
 
   .shell[data-rail='docked'] .ask-sheet .bottom-sheet__tint {

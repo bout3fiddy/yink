@@ -18,7 +18,7 @@ import { today_iso } from '../shared/todos'
 import { schedule_minute_read } from '../shared/workflow_schedule'
 import type { Workflow } from '../shared/workflows'
 import { SheetBy } from './ask_sheet'
-import { BottomSheet } from './bottom_sheet'
+import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { Button } from './button'
 import { icon_back, icon_next } from './icons'
 import { Fold } from './motion'
@@ -57,14 +57,7 @@ import {
   type WorkflowWrite,
 } from './workflows_data'
 
-type Sheet = {
-  open: boolean
-  lead: ReactNode
-  line: null
-  close: () => void
-  pull: boolean
-  away: () => void
-}
+type Sheet = SheetPlace & { lead: ReactNode; line: null }
 
 type Props = {
   workflow: Workflow

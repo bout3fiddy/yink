@@ -8,7 +8,7 @@
 import { useMemo, type ReactNode } from 'react'
 import type { Thinkers } from '../shared/agent_models'
 import type { Workflow, WorkflowThinking } from '../shared/workflows'
-import { BottomSheet } from './bottom_sheet'
+import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { AgentRows, level_name, use_thinkers } from './chat_agents'
 import { agent_models } from './chat_delivery'
 import { OpenRow } from './settings_parts'
@@ -54,14 +54,7 @@ export function ModelRow({ workflow, onOpen }: { workflow: Workflow; onOpen: () 
   return <OpenRow name="Model" value={said} onOpen={onOpen} />
 }
 
-type Sheet = {
-  open: boolean
-  lead: ReactNode
-  line: null
-  close: () => void
-  pull: boolean
-  away: () => void
-}
+type Sheet = SheetPlace & { lead: ReactNode; line: null }
 
 type Props = { workflow: Workflow; sheet: Sheet }
 

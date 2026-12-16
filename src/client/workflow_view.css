@@ -308,10 +308,21 @@
   grid-template-rows: auto;
 }
 
+/* The same at every width beside the sheet: nothing of a phone's line (above) holds here, so
+   no line moves as the page makes room for the sheet or takes it back. */
 .workflows[data-sheet] .workflows__body {
+  display: flex;
   grid-row: 1;
   grid-column: 1;
   padding-block: 8px;
+}
+
+.workflows[data-sheet] .workflows__name {
+  padding-top: 0;
+}
+
+.workflows[data-sheet] .workflows__meta {
+  padding-bottom: 0;
 }
 
 .workflows[data-sheet] .workflows__board {
@@ -328,6 +339,7 @@
 
 .workflows[data-sheet] .workflows__play {
   grid-row: 1;
+  margin-bottom: 0;
 }
 
 /* Where the page dims beside a workflow's sheet, as on an iPad held upright, a tap on the shade
@@ -353,7 +365,7 @@
 }
 
 .workflow-sheet__recipe {
-  margin: 0;
+  margin: 16px 0 0;
   color: var(--ink);
   font: var(--text-agent);
   white-space: pre-wrap;
@@ -364,7 +376,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 20px;
 }
 
 .workflow-sheet__failure p {
@@ -377,7 +388,8 @@
   font-weight: 600;
 }
 
-/* Investigate and Edit, words under what they are about, over a rule. */
+/* Investigate and Edit, first under the title, over a rule: the recipe they are about is under
+   it, however long. */
 .workflow-sheet__words {
   display: flex;
   align-items: center;
