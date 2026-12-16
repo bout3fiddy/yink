@@ -6,8 +6,10 @@
 // it away and nothing opens under it. When and Model have their way back and save what is set;
 // the model is ticked and saved as it is pressed. Edit and Investigate start one agent of their
 // own, on a board with an agent or none, put the line in that agent's composer, and end it with
-// the sheet. At an iPad's sizes and a phone's, by touch. Switched off on the computer, its route
-// is not there and the page shows nothing of it, its runs among the asks neither.
+// the sheet. Every agent Start offers is a choice, Antigravity too, and a run on its Gemini model
+// at a level starts agy at that level's variant. At an iPad's sizes and a phone's, by touch.
+// Switched off on the computer, its route is not there and the page shows nothing of it, its runs
+// among the asks neither.
 //
 // Run: bun run build && bunx playwright test tests/workflows.e2e.ts
 
@@ -79,17 +81,19 @@ type Board = {
   cli: (...args: string[]) => any
 }
 
-// A disposable computer whose one agent is the fake Claude, a board on it with no agent, and a
-// touch screen at the size given, on Home.
+// A disposable computer whose one agent is the fake Claude (and, asked, a stand-in Antigravity
+// after it), a board on it with no agent, and a touch screen at the size given, on Home.
 async function models_board(
   browser: import('@playwright/test').Browser,
   journey: (board: Board) => Promise<void>,
+  more: 'antigravity' | null = null,
 ) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflows-e2e-')))
   const config = path.join(root, 'config', 'tldraw-sync')
   fs.mkdirSync(config, { recursive: true })
   const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
   const agents = ['[Claude]', `start = "${fake}"`, 'permissions = "never-ask"', `folder = "${root}"`]
+  if (more === 'antigravity') agents.push('', ...antigravity(root))
   fs.writeFileSync(path.join(config, 'agents.toml'), [...agents, ''].join('\n'))
   const env_keys = ['XDG_CONFIG_HOME', 'TLDRAW_SYNC_WARM_AGENTS'] as const
   const saved = Object.fromEntries(env_keys.map((key) => [key, process.env[key]]))
@@ -125,6 +129,37 @@ async function models_board(
 
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
+}
+
+// A stand-in for Antigravity's agy: it lists Gemini 4 Neon at four levels, names itself Fern,
+// and answers anything else with the model it was started with.
+function antigravity(root: string) {
+  const file = path.join(root, 'agy')
+  const variants = ['High', 'XHigh', 'Medium', 'Low'].map(
+    (level) => `gemini-4-neon-${level.toLowerCase()}\tGemini 4 Neon (${level})`,
+  )
+  const answer = (words: string) =>
+    `echo '{"event":"result","result":{"status":"SUCCESS","response":"'"${words}"'"}}'`
+  const program = [
+    '#!/bin/sh',
+    'if [ "$1" = models ]; then',
+    "cat <<'EOF'",
+    ...variants,
+    'EOF',
+    'exit 0',
+    'fi',
+    'model=default',
+    'while [ $# -gt 0 ]; do [ "$1" = --model ] && model="$2"; shift; done',
+    'echo \'{"event":"init","conversation_id":"testing"}\'',
+    'while read -r line; do',
+    '  case "$line" in',
+    `    *"Choose a name"*) ${answer('Fern')} ;;`,
+    `    *) ${answer('I work with $model.')} ;;`,
+    '  esac',
+    'done',
+  ]
+  fs.writeFileSync(file, program.join('\n') + '\n', { mode: 0o700 })
+  return ['[Antigravity]', `start = "${file}"`, 'permissions = "never-ask"', `folder = "${root}"`]
 }
 
 async function hosts_gone(pids: number[]) {
@@ -514,6 +549,61 @@ test('When and Model have their way back, say what is wrong, and keep what is se
     const cleared = await asked('POST', { action: 'change', id: check.id, thinking: null })
     expect(cleared.status).toBe(400)
   })
+})
+
+test('Antigravity is a Model choice as on Start, and a run on it starts agy at its level', async ({
+  browser,
+}) => {
+  await models_board(
+    browser,
+    async ({ page, session, asked }) => {
+      const home = page.getByRole('main', { name: 'Home' })
+      const check = await add(asked, session, 'Gemini check', 'Which model?')
+      // The default stays the first agent Start offers: Claude.
+      expect(check.thinking).toMatchObject({ agent: 'Claude' })
+      await home.getByRole('tab', { name: /^Workflows/ }).click()
+      const list = home.getByRole('region', { name: 'Workflows' })
+      const sheet = page.getByRole('group', { name: 'Gemini check' })
+      const thinking = async () => (await workflow_of(asked, check.id))?.thinking
+
+      for (const [size, name] of [
+        [ipad_landscape, 'ipad-wide'],
+        [phone, 'phone'],
+      ] as const) {
+        await page.setViewportSize(size)
+        await list.getByRole('button', { name: /^Gemini check/ }).click({
+          position: { x: 24, y: 16 },
+        })
+        await sheet.getByRole('button', { name: /^Model/ }).click()
+        const model = page.getByRole('group', { name: 'Model' })
+        // Start's rows, in Start's order: Claude, then Antigravity.
+        const rows = model.locator('.chat__start-row')
+        await expect(rows).toHaveCount(2)
+        await expect(rows.last()).toContainText('Antigravity')
+        expect(await pans(page)).toBe(false)
+        await shot(page, `4-model-antigravity-${name}`)
+        await page.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(sheet).toHaveCount(0)
+      }
+
+      // Neon at Extra high, pressed as on Start, is saved at once.
+      const open = { position: { x: 24, y: 16 } }
+      await list.getByRole('button', { name: /^Gemini check/ }).click(open)
+      await sheet.getByRole('button', { name: /^Model/ }).click()
+      const gemini = page.getByRole('group', { name: 'Model' }).getByRole('listitem').last()
+      await gemini.getByRole('button', { name: /^Thinking:/ }).click()
+      await gemini.getByRole('radio', { name: /^Extra high/ }).click()
+      const neon = expect.stringMatching(/^gemini-4-neon-/)
+      await expect.poll(thinking).toEqual({ agent: 'Antigravity', model: neon, effort: 'xhigh' })
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+      // Played, a fresh agy takes the run at that level's own model, answers, and leaves.
+      await played(asked, check.id, 'gemini-run', 'done')
+      const run = await run_of(asked, check.id)
+      expect(run.outcome.output).toContain('I work with gemini-4-neon-xhigh.')
+    },
+    'antigravity',
+  )
 })
 
 test('a running run shows its agent at work, live, with Stop, as Home and the chat do', async ({

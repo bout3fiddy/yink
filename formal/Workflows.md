@@ -109,7 +109,7 @@ pick another model, never none.
 - The agent ends once its run has ended.
 - After a restart a `starting` run gets an agent started again; one started before the restart
   may still ask, and whichever asks first takes it.
-- No Claude or ChatGPT set up, or its model no longer offered: the run ends `failed` at once,
+- No agent set up, or its model no longer offered: the run ends `failed` at once,
   saying so. A run no agent took within two minutes ends `failed`, as a refused one does.
 
 Who started the run is kept as before: the start is unchanged, only who queues it is.

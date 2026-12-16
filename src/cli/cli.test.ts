@@ -931,11 +931,11 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   expect((await cli(dir, 'workflow-list')).stdout).not.toContain(' at ')
 
   // The person plays it; the agent's play with the same key is the same run, and its own key
-  // is a run named as the agent's. No Claude or ChatGPT is set up here: no board agent takes
-  // it in their place, and it fails at once, saying why.
+  // is a run named as the agent's. No agent is set up here: no board agent takes it in
+  // their place, and it fails at once, saying why.
   const played = await run('workflow-play', '--id', id, '--key', 'once')
   expect(played.run.by).toEqual({ kind: 'person' })
-  const failed = { outcome: 'failed', output: expect.stringContaining('No Claude or ChatGPT') }
+  const failed = { outcome: 'failed', output: expect.stringContaining('No agent is set up') }
   expect(played.run.outcome).toMatchObject(failed)
   const by_agent = ['workflow-play', '--binding', file, '--id', id]
   expect((await run(...by_agent, '--key', 'once')).run.id).toBe(played.run.id)

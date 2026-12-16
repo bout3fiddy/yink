@@ -13,11 +13,11 @@ import { path_workflows } from '../shared/workflows'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { whiteboard_protocol } from '../shared/whiteboard'
 import { SimulatedDisk } from '../simulation/simulated_disk'
-import { claude_listed } from './agent_models'
+import { agy_listed, claude_listed } from './agent_models'
 import type { AgentConfig } from './agents_config'
 import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
-import { agents_serve } from './http_agents'
+import { agents_serve, workflow_no_agent } from './http_agents'
 import { server_start, static_files_load } from './http'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
@@ -119,15 +119,15 @@ test('on, a workflow is added, its schedule switched, and Play starts an agent',
   const after = await add('Draw', { kind: 'after', workflow: first.workflow.id })
   expect(after.status).toBe(400)
 
-  // No Claude or ChatGPT here: the run fails at once, saying so, and nothing is queued for the
-  // board's agents to take.
+  // No agent set up here: the run fails at once, saying so, and nothing is
+  // queued for the board's agents to take.
   const play = { action: 'play', id: first.workflow.id, key: 'monday' }
   const ran = await (await post(origin, play)).json()
   expect(ran.run).toMatchObject({
     phase: 'ended',
     workflow: first.workflow.id,
     by: { kind: 'person' },
-    outcome: { outcome: 'failed', output: 'No Claude or ChatGPT is set up on this computer.' },
+    outcome: { outcome: 'failed', output: workflow_no_agent },
   })
   expect((await (await post(origin, play)).json()).run.id).toBe(ran.run.id)
   const lookup = registry!.board('default')
@@ -137,18 +137,22 @@ test('on, a workflow is added, its schedule switched, and Play starts an agent',
   expect(stream.entries).toEqual([])
 })
 
-// A workflow's own model is one this computer's agents offer: Claude's from its program's list,
-// ChatGPT's own; never another agent's, nor a level its model lacks. A run of it starts an
-// agent at that model for the run alone, which takes it by its binding.
+// A workflow's own model is one Start offers: any agent set up here, at a model its program
+// lists (Claude's and Antigravity's) or its own (ChatGPT's); never a level its model lacks. A
+// run of it starts an agent at that model for the run alone, which takes it by its binding.
 const agents: AgentConfig[] = [
   { name: 'Claude', start: 'claude', permissions: 'ask', folder: '/tmp' },
   { name: 'ChatGPT', start: 'codex', permissions: 'ask', folder: '/tmp', model: 'gpt-6' },
-  { name: 'Gemini', start: 'agy', permissions: 'ask', folder: '/tmp', model: 'gemini-3' },
+  { name: 'Gemini', start: 'agy', permissions: 'ask', folder: '/tmp' },
 ]
+const neon = ['High', 'XHigh', 'Medium'].map(
+  (level) => `gemini-4-neon-${level.toLowerCase()}\tGemini 4 Neon (${level})`,
+)
 
 function agents_offered() {
   const launched: (string | undefined)[][] = []
   const listed = claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }])
+  const gemini = agy_listed(neon.join('\n'))
   agents_serve(
     Devices.open(new SimulatedDisk()),
     (...args) => {
@@ -158,7 +162,8 @@ function agents_offered() {
     () => agents,
     Date.now,
     {
-      ask: async (agent) => (agent.name === 'Claude' ? listed : null),
+      ask: async (agent) =>
+        agent.name === 'Claude' ? listed : agent.name === 'Gemini' ? gemini : null,
       save: () => true,
       settings: () => '',
       thinking: () => true,
@@ -182,6 +187,7 @@ test('a model is one offered here, the default where none is asked, and never no
     { ...opus, model: 'nope' },
     { ...opus, agent: 'Nobody' },
     { agent: 'Gemini', model: 'gemini-3' },
+    { agent: 'Gemini', model: 'gemini-4-neon-high', effort: 'low' },
     { ...opus, effort: 'loud' },
     'opus',
   ]) {
@@ -273,4 +279,26 @@ test('a run of its own model starts an agent for it, which takes it by its bindi
   const lookup = registry!.board(board)
   const events = lookup.kind === 'board' ? lookup.board.events.chat().events : []
   expect(events.map((e) => e.held_for?.label)).toEqual(['Wren'])
+})
+
+// Antigravity runs a workflow as Start starts it: a Gemini model and level are offered, and the
+// run's agent is started at the variant agy takes for that level, with no level of its own.
+test('an Antigravity model is offered, and a run of it starts agy at that level', async () => {
+  const { origin } = await setup(true)
+  const { launched, board } = agents_offered()
+  const thinking = { agent: 'Gemini', model: 'gemini-4-neon-high', effort: 'xhigh' }
+  const add = { action: 'add', name: 'Neon', board, recipe: 'Do it.', thinking }
+  const added = (await (await post(origin, add)).json()).workflow
+  expect(added.thinking).toEqual(thinking)
+  const ran = await (await post(origin, { action: 'play', id: added.id, key: 'k' })).json()
+  expect(ran.run).toMatchObject({ phase: 'starting' })
+  const { request_id } = ran.run
+  const variant = 'gemini-4-neon-xhigh'
+  const started = [board, 'Gemini', undefined, variant, undefined, undefined, request_id]
+  expect(launched).toEqual([started])
+
+  // Named by its model alone, the agent that offers it is the one that runs it.
+  const unnamed = { ...add, name: 'Neon two', thinking: { model: 'gemini-4-neon-high' } }
+  const second = (await (await post(origin, unnamed)).json()).workflow
+  expect(second.thinking).toEqual({ agent: 'Gemini', model: 'gemini-4-neon-high', effort: null })
 })

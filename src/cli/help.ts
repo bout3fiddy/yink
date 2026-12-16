@@ -1009,9 +1009,9 @@ or names like mon,thu; daily when left out). --from and --until (2027-01-31) bou
 runs; past --until the schedule has ended and only a play runs it. A bound agent adds to its
 own board only. To run workflows one after another, have the first run play the next.
 Each run is run by a fresh agent, started for the run and ended after it, never by the board's
-agents: at --model (such as opus, or a ChatGPT model) and --thinking (low, medium, high...) if
-given. Only the models and levels this computer's Claude and ChatGPT offer are taken. Without
---model it takes the first Claude set up here, else the first ChatGPT, at its usual model.`,
+agents: at --model (such as opus, or a ChatGPT or Gemini model) and --thinking (low, medium,
+high...) if given. Any agent a board's Start offers can run it, at the models and levels its
+program offers. Without --model it takes the first agent set up here, at its usual model.`,
   'workflow-change': `Usage: yink workflow-change [--binding <file>] --id <workflow-id>
     [--name <words>] [--recipe <what to do>] [--at <HH:MM>] [--days <days>]
     [--from <day>|none] [--until <day>|none] [--schedule on|off]

@@ -12,7 +12,6 @@ import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
 import { member_label_valid } from '../shared/board_member'
 import {
-  agent_speaks,
   agents_config_path,
   agents_max,
   agents_read,
@@ -236,6 +235,30 @@ export function devices_serving(): { devices: Devices; now_ms: () => number } | 
 
 type StartRequest = { agent?: unknown; chat?: unknown; model?: unknown; effort?: unknown }
 
+// The model and level an agent is started at, as Start asks it and a workflow's run alike: the
+// agent's own or one its program offers, and a level that model offers, as its program takes it
+// (agy takes a Gemini level as the variant's own model). No model is the agent's own.
+export function start_pick(
+  agent: AgentConfig,
+  model: unknown,
+  effort: unknown,
+): { model?: string; effort?: Effort } | 'unknown_model' | 'unknown_effort' {
+  assert(state !== null, 'agents are started by a board serving them')
+  const named = typeof model === 'string' && model_pattern.test(model)
+
+  if (model !== undefined && !(named && state.models.allows(agent, model))) return 'unknown_model'
+
+  if (effort === undefined) return named ? { model: model as string } : {}
+
+  const pick =
+    named && effort_valid(effort) && state.models.resolve_effort(agent, model as string, effort)
+
+  if (!pick) return 'unknown_effort'
+
+  assert(model_pattern.test(pick.model), 'a level travels with a model')
+  return pick.effort === undefined ? { model: pick.model } : pick
+}
+
 export async function agent_start_route(
   request: Request,
   registry: BoardRegistry,
@@ -258,18 +281,13 @@ export async function agent_start_route(
 
   if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent here.')
 
-  // A model is the agent's own, or one its program offers.
-  const named = typeof model === 'string' && model_pattern.test(model)
+  const pick = start_pick(agent, model, effort)
 
-  if (model !== undefined && !(named && state.models.allows(agent, model))) {
+  if (pick === 'unknown_model') {
     return json_error(400, 'unknown_model', 'That model is not one this agent offers.')
   }
 
-  const pick =
-    effort === undefined
-      ? { model, effort }
-      : named && effort_valid(effort) && state.models.resolve_effort(agent, model, effort)
-  if (!pick) {
+  if (pick === 'unknown_effort') {
     return json_error(400, 'unknown_effort', 'Choose a thinking level this model offers.')
   }
 
@@ -295,7 +313,7 @@ export async function agent_start_route(
   // A level travels with a model name. Starting at Medium must not pin the program's own
   // choice in agents.toml when the person left the model alone.
   const current = agent.model ?? state.models.asked(agent).listed?.usual
-  if (model !== undefined && model !== current && !state.save(agent.name, model)) {
+  if (typeof model === 'string' && model !== current && !state.save(agent.name, model)) {
     console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
   }
 
@@ -483,9 +501,9 @@ export const unpaired = () => {
   return json_error(403, 'unpaired', words)
 }
 
-// The model and level a workflow names, as one of this computer's agents offers them now: Claude
-// or ChatGPT, a model its program lists, and a level that model offers. With no agent named, the
-// first that offers the model. Null when not offered; unavailable on a board that starts none.
+// The model and level a workflow names, as Start offers them now: an agent set up here (the
+// first that offers the model when none is named), a model its program lists, and a level that
+// model offers. Null when not offered; unavailable on a board that starts none.
 export async function workflow_thinking_offered(
   name: string | null,
   model: string,
@@ -495,47 +513,47 @@ export async function workflow_thinking_offered(
 
   if (state === null) return 'unavailable'
 
-  const { models } = state
-  const named = (agent: AgentConfig) => name === null || agent.name === name
-  const agents = state.agents().filter((one) => named(one) && agent_speaks(one) !== 'agy')
+  const agents = state.agents().filter((one) => name === null || one.name === name)
   assert(agents.length <= agents_max, 'the agents set up are few')
 
   if (agents.length === 0 || !model_pattern.test(model)) return null
 
+  await models_asked(agents)
+  const asked = effort ?? undefined
+  const agent = agents.find((one) => typeof start_pick(one, model, asked) !== 'string')
+
+  if (agent === undefined) return null
+
+  assert(state.models.allows(agent, model), 'the agent named offers the model')
+  return { agent: agent.name, model, effort }
+}
+
+// What each agent's program offers, asked of it, or as much as it says in a few seconds.
+async function models_asked(agents: readonly AgentConfig[]): Promise<void> {
+  assert(state !== null, 'models are asked of a board serving agents')
+  assert(agents.length <= agents_max, 'the agents set up are few')
+  const { models } = state
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
   await Promise.race([Promise.all(agents.map((agent) => models.offered(agent))), late])
   clearTimeout(timer)
-
-  const offers = (agent: AgentConfig) =>
-    models.allows(agent, model) &&
-    (effort === null || models.resolve_effort(agent, model, effort) !== null)
-  const agent = agents.find(offers)
-
-  if (agent === undefined) return null
-
-  assert(agent_speaks(agent) !== 'agy', 'only Claude and ChatGPT run workflows')
-  return { agent: agent.name, model, effort }
 }
 
-// The agent that runs a workflow which names none: the first Claude set up on this computer,
-// else the first ChatGPT. Never another kind. Null when there is neither.
+// The agent that runs a workflow which names none: the first Start offers, as agents.toml lists
+// them (Claude, then ChatGPT, then Antigravity, as install writes it). Null when none is set up.
 function agent_default_config(): AgentConfig | null {
   if (state === null) return null
 
   const agents = state.agents()
   assert(agents.length <= agents_max, 'the agents set up are few')
-  const found =
-    agents.find((one) => agent_speaks(one) === 'claude') ??
-    agents.find((one) => agent_speaks(one) === 'codex') ??
-    null
-  assert(found === null || agent_speaks(found) !== 'agy', 'only Claude and ChatGPT run workflows')
+  const found = agents[0] ?? null
+  assert(found === null || agents.includes(found), 'the default is one set up here')
   return found
 }
 
 export const workflow_agent_default = (): string | null => agent_default_config()?.name ?? null
 
-export const workflow_no_agent = 'No Claude or ChatGPT is set up on this computer.'
+export const workflow_no_agent = 'No agent is set up on this computer.'
 
 // A new workflow's model, or an older one's that has none: the default agent at the model its
 // program starts with, at its usual level. Null where no agent offers one.
@@ -555,9 +573,10 @@ export async function workflow_thinking_default(): Promise<WorkflowThinking | nu
   return { agent: agent.name, model: offer.chosen, effort: null }
 }
 
-// An agent started for one workflow run, at the run's model and level, or the default agent at
-// its own where the workflow names none, to take that run alone (workflow_store.ts). Says why
-// not when there is no such agent or its model or level is no longer offered.
+// An agent started for one workflow run, as Start starts one, at the run's model and level, or
+// the default agent at its own where the workflow names none, to take that run alone
+// (workflow_store.ts). Says why not when there is no such agent or its model or level is no
+// longer offered.
 export function workflow_agent_launch(
   session: string,
   thinking: WorkflowThinking | null,
@@ -568,26 +587,17 @@ export function workflow_agent_launch(
 
   if (state === null) return 'Agents cannot be started on this board.'
 
-  if (thinking === null) {
-    const agent = agent_default_config()
+  const name = thinking?.agent ?? agent_default_config()?.name
+  const agent = state.agents().find((known) => known.name === name)
 
-    if (agent === null) return workflow_no_agent
+  if (name === undefined) return workflow_no_agent
 
-    state.launch(session, agent.name, undefined, undefined, undefined, undefined, request_id)
-    return 'launched'
-  }
+  if (agent === undefined) return `${name} is not set up on this computer.`
 
-  const agent = state.agents().find((known) => known.name === thinking.agent)
+  const effort = thinking?.effort ?? undefined
+  const pick = thinking === null ? {} : start_pick(agent, thinking.model, effort)
 
-  if (agent === undefined) return `${thinking.agent} is not set up on this computer.`
-
-  const { effort } = thinking
-  const pick =
-    effort === null
-      ? { model: thinking.model, effort: undefined }
-      : state.models.resolve_effort(agent, thinking.model, effort)
-
-  if (!pick) return 'That model or level is no longer offered here.'
+  if (typeof pick === 'string') return 'That model or level is no longer offered here.'
 
   state.launch(session, agent.name, undefined, pick.model, pick.effort, undefined, request_id)
   return 'launched'
