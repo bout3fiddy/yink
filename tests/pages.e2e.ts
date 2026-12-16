@@ -11,6 +11,9 @@ import { board_linked, board_pad, chat_open, chat_send, draw, ipad_landscape, st
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
+// Each case owns its disposable board, screens and files. Either worker can take it.
+test.describe.configure({ mode: 'parallel' })
+
 // The pages stone, in the pen's row opened first: on the pen it folds into Menu.
 async function pill(page: Page) {
   await strip_open(page)
