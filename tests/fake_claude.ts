@@ -4,6 +4,7 @@
 //
 //   "Choose a name"  -> names itself Pip; Ash, when it carries on Pip's chat and has read it
 //   "slow:"          -> takes a step that lasts until it is interrupted
+//   "fail:"          -> takes two steps, then fails, saying the words after "fail:"
 //   "ask:"           -> asks before running a command, then runs it or not
 //   "Which model?"   -> answers with the model it was started with, or "default"
 //   "What were you told?" -> whether it was told the board and given the primer
@@ -168,6 +169,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       steering = null
       result('Built: ' + turn.join(' / '))
     }, 5000)
+  } else if (words.includes('fail:')) {
+    tool('Bash', { command: 'curl -s localhost:4321', description: 'Looked for the preview host' })
+    await Bun.sleep(200)
+    tool('Read', { file_path: '/repo/preview.log' })
+    await Bun.sleep(200)
+    result(words.replace(/^.*fail:\s*/su, ''), 'error_during_execution')
   } else if (words.includes('slow:')) {
     slow = true
     tool('Bash', { command: 'sleep 600', description: 'Wait for the slow thing' })

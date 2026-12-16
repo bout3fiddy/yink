@@ -1,11 +1,13 @@
 // Workflows are behind a flag (src/shared/features.ts). On, Home has a Workflows tab: empty, it
-// says how one comes; with workflows, a line each with Play, a long name kept within its line,
-// a run that failed opening to its agent's steps, the When sheet with its three choices, Edit
-// opening a new conversation with one line for the agent, the run on Home named by its
-// workflow, at an iPad's sizes and a phone's. Every part of a line but Play opens it, and a tap
-// outside an open sheet puts it away, unless its chat holds typed words. Switched off on the
-// computer, its route is not there and the page shows nothing of it, its runs among the asks
-// neither.
+// says how one comes; with workflows, a line each with Play, a long name kept within its line.
+// Every run is a fresh agent of the workflow's own model (the fake Claude here), which leaves
+// after: a run that fails opens to its agent's steps; one running shows that agent's work live,
+// with Stop, on its line and its sheet. The sheet is the page's one sheet: a change of tab puts
+// it away and nothing opens under it. When and Model have their way back and save what is set;
+// the model is ticked and saved as it is pressed. Edit and Investigate start one agent of their
+// own, on a board with an agent or none, put the line in that agent's composer, and end it with
+// the sheet. At an iPad's sizes and a phone's, by touch. Switched off on the computer, its route
+// is not there and the page shows nothing of it, its runs among the asks neither.
 //
 // Run: bun run build && bunx playwright test tests/workflows.e2e.ts
 
@@ -13,10 +15,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { hosts_stop } from './agent_processes'
-import { expect, test, type Page } from './journey'
+import { expect, test, type Locator, type Page } from './journey'
 import { shot_checked } from './layout_faults'
 import {
-  board_pad,
   command,
   field,
   ipad_landscape,
@@ -25,12 +26,13 @@ import {
   start_disposable,
 } from './whiteboard_board'
 
-test.use({ trace: 'off' })
+test.use({ trace: 'off', actionTimeout: 20_000 })
 
 const phone = { width: 390, height: 844 }
 // WORKFLOWS_SHOTS=<folder> keeps a copy of each screen for an audit against the designs.
 const shots = process.env.WORKFLOWS_SHOTS ?? null
 const long_name = 'Check broken links across the landing page and all the docs'
+const failure = 'Could not reach the preview host. Start it, then run again.'
 
 // The record for the person, and a copy where an auditor compares it with the designs.
 async function shot(page: Page, name: string) {
@@ -62,280 +64,561 @@ function asker(page: Page) {
     )
 }
 
+type Asker = ReturnType<typeof asker>
+
 // Nothing on the page reaches past its right edge.
 const pans = (page: Page) =>
   page.evaluate(() => document.scrollingElement!.scrollWidth > window.innerWidth)
 
-test('workflows show on Home when on, and switched off nothing of them is there', async ({
+type Board = {
+  page: Page
+  root: string
+  session: string
+  asked: Asker
+  members: () => string[]
+  cli: (...args: string[]) => any
+}
+
+// A disposable computer whose one agent is the fake Claude, a board on it with no agent, and a
+// touch screen at the size given, on Home.
+async function models_board(
+  browser: import('@playwright/test').Browser,
+  journey: (board: Board) => Promise<void>,
+) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflows-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
+  const agents = ['[Claude]', `start = "${fake}"`, 'permissions = "never-ask"', `folder = "${root}"`]
+  fs.writeFileSync(path.join(config, 'agents.toml'), [...agents, ''].join('\n'))
+  const env_keys = ['XDG_CONFIG_HOME', 'TLDRAW_SYNC_WARM_AGENTS'] as const
+  const saved = Object.fromEntries(env_keys.map((key) => [key, process.env[key]]))
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  const context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
+  const page = await context.newPage()
+
+  try {
+    await start_disposable(root)
+    const cli = (...args: string[]) => command(root, ...args)
+    const created = cli('session-create', '--name', 'Website')
+    const session = String(created.session.id)
+    const port = new URL(String(created.stage_url)).port
+    const members = () =>
+      (cli('whiteboard-members', '--session', session).members as { label: string }[]).map(
+        (one) => one.label,
+      )
+    expect(members()).toEqual([])
+    await page.goto(`http://127.0.0.1:${port}/draw`)
+    await journey({ page, root, session, asked: asker(page), members, cli })
+  } finally {
+    await context.close()
+    hosts_stop(root)
+
+    for (const key of env_keys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
+}
+
+async function add(asked: Asker, session: string, name: string, recipe: string, when?: unknown) {
+  const schedule = when ?? null
+  const added = await asked('POST', { action: 'add', name, board: session, recipe, schedule })
+  expect(added.status).toBe(200)
+  return added.body.workflow as { id: string; thinking: unknown }
+}
+
+const run_of = async (asked: Asker, id: string) =>
+  (await asked('GET')).body.runs.find((run: { workflow: string }) => run.workflow === id)
+
+const workflow_of = async (asked: Asker, id: string) =>
+  (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === id)
+
+// A run played, and waited for until it has ended as asked.
+async function played(asked: Asker, id: string, key: string, outcome: string) {
+  expect((await asked('POST', { action: 'play', id, key })).status).toBe(200)
+  await expect
+    .poll(async () => (await run_of(asked, id))?.outcome?.outcome, { timeout: 90_000 })
+    .toBe(outcome)
+}
+
+test('every run is a fresh agent: a failed one opens to its steps, and the list says it', async ({
   browser,
 }) => {
-  await board_pad(browser, async ({ ipad, cli, bound, file, session, origin }) => {
-    // On for everyone: nothing to switch on first.
+  await models_board(browser, async ({ page, session, asked, members, cli }) => {
     expect(cli('feature-list').features).toContainEqual(
       expect.objectContaining({ name: 'workflows', on: true }),
     )
-    await ipad.setViewportSize(ipad_landscape)
-    await ipad.goto(`${origin}/draw`)
-    const home = ipad.getByRole('main', { name: 'Home' })
+    const home = page.getByRole('main', { name: 'Home' })
     const tab = home.getByRole('tab', { name: /^Workflows/ })
     await tab.click()
     const empty = home.getByRole('region', { name: 'Empty' })
     await expect(empty).toContainText('No workflows yet')
-    // The hint is one line on an iPad: it was held to 480 wide and broke in two.
     const hint = await empty.locator('p').evaluate((p) => ({
       height: p.getBoundingClientRect().height,
       line: parseFloat(getComputedStyle(p).lineHeight),
     }))
     expect(hint.height).toBeLessThan(hint.line * 1.5)
-    await shot(ipad, '0-empty-ipad-wide')
+    await shot(page, '0-empty-ipad-wide')
 
-    const asked = asker(ipad)
-    const add = async (name: string, schedule: unknown) => {
-      const recipe = `${name}: do it and report back in one line.`
-      const added = await asked('POST', { action: 'add', name, board: session, recipe, schedule })
-      expect(added.status).toBe(200)
-      return added.body.workflow.id as string
-    }
-    const links = await add(long_name, { days: [5], minute: 18 * 60 })
-    const release = await add('Release check', null)
-    await add('Log workout', null)
-    // A schedule whose last day has passed: it has ended, and Play still runs it.
-    const old = await add('Old digest', { days: [1], minute: 9 * 60, until: day_of(-10) })
+    // Added with no model, a workflow has the default: the computer's Claude.
+    const links = await add(asked, session, long_name, `fail: ${failure}`, {
+      days: [5],
+      minute: 18 * 60,
+    })
+    expect(links.thinking).toMatchObject({ agent: 'Claude' })
+    const release = await add(asked, session, 'Release check', 'All green?')
+    await add(asked, session, 'Log workout', 'Note the workout.')
+    await add(asked, session, 'Old digest', 'Digest.', {
+      days: [1],
+      minute: 9 * 60,
+      until: day_of(-10),
+    })
 
-    // A run of the first fails, having said two steps on the way.
-    const played = await asked('POST', { action: 'play', id: links, key: 'first' })
-    expect(played.body.run).toMatchObject({ phase: 'started' })
-    const [event] = bound('poll').events
-    const ack = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
-    expect(ack('--state', 'received')).toBe('success')
-    expect(ack('--state', 'working', '--message', 'Looked for the preview host')).toBe('success')
-    expect(ack('--state', 'working', '--message', 'Connection refused on port 4321')).toBe(
-      'success',
-    )
-    const failure = 'Could not reach the preview host. Start it, then run again.'
-    expect(ack('--state', 'failed', '--message', failure)).toBe('success')
-    const ended = async () =>
-      (await asked('GET')).body.runs.find((run: { workflow: string }) => run.workflow === links)
-        ?.outcome?.outcome
-    await expect.poll(ended, { timeout: navigation_ms }).toBe('failed')
+    // Its run is a fresh agent's, never the board's, and it leaves after: the board has none.
+    await played(asked, links.id, 'first', 'failed')
+    const run = await run_of(asked, links.id)
+    expect(run.agent).toEqual(expect.any(String))
+    expect(run.outcome.output).toContain('preview host')
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    await played(asked, release.id, 'first', 'done')
 
-    // An agent plays another, by its binding: the run is said to be the agent's.
-    const by_agent = command_bound(cli, file)('workflow-play', '--id', release)
-    expect(by_agent).toMatchObject({ code: 'workflow_played' })
-    const [agent_event] = bound('poll').events
-    for (const state of ['received', 'updated']) {
-      const said = ['--state', state, ...(state === 'updated' ? ['--message', 'All green'] : [])]
-      expect(bound('ack', '--event', agent_event.id, ...said).status).toBe('success')
-    }
-    const agent_run = async () =>
-      (await asked('GET')).body.runs.find((run: { workflow: string }) => run.workflow === release)
-    await expect.poll(async () => (await agent_run())?.outcome?.outcome).toBe('done')
-    const agent = (await agent_run()).by
-    expect(agent.kind).toBe('agent')
-
-    // The list: a line each with Play, the long name kept to its line.
     const list = home.getByRole('region', { name: 'Workflows' })
     const row = list.getByRole('listitem').filter({ hasText: long_name })
     await expect(row).toContainText('Failed', { timeout: navigation_ms })
     await expect(list.getByRole('listitem')).toHaveCount(4)
-    await expect(list.getByRole('button', { name: 'Run Release check' })).toBeVisible()
     await expect(row).toContainText('Fridays 6 pm')
     await expect(list.getByRole('listitem').filter({ hasText: 'Log workout' })).toContainText(
       'Manual',
     )
-    await expect(home).not.toContainText('paused')
     await expect(tab).toHaveText('Workflows4')
-    const ended_row = list.getByRole('listitem').filter({ hasText: 'Old digest' })
-    await expect(ended_row).toContainText('Ended')
-    await name_within(ipad, row)
-    expect(await pans(ipad)).toBe(false)
-    // No week column, nor chevron: the bars say the week, and the count is in the line's name.
-    await expect(list.locator('.workflows__heads')).not.toContainText(/this week/i)
-    await expect(list.getByText(/this week/i).filter({ visible: true })).toHaveCount(0)
-    await expect(list.locator('.workflows__chevron')).toHaveCount(0)
-    await expect(row.getByRole('button', { name: /, 1 run this week$/ })).toBeVisible()
-    await shot(ipad, '1-list-ipad-wide')
-    await row_opens_whole(ipad, list, 'Log workout')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Old digest' })).toContainText(
+      'Ended',
+    )
+    // The two weeks are Home's own bars, the failed day in rose.
+    await expect(row.locator('.work__bars .work__bar[data-failed]')).toHaveCount(1)
+    await columns_aligned(list)
+    await name_within(page, row)
+    expect(await pans(page)).toBe(false)
+    await shot(page, '1-list-ipad-wide')
 
-    // The failed workflow's sheet: the failure, Investigate, and its run opening to its steps.
+    // The failed sheet: the failure, Investigate, and its run, the agent that ran it named,
+    // opening to its steps under the chat's own fold, its times the chat's.
     await row.getByRole('button', { name: new RegExp(`^${long_name}`) }).click()
-    const sheet = ipad.getByRole('group', { name: long_name })
+    const sheet = page.getByRole('group', { name: long_name })
     await expect(sheet.getByRole('button', { name: 'Investigate' })).toBeVisible()
     await expect(sheet).toContainText(failure)
+    await expect(sheet).not.toContainText('Board’s agent')
     const runs = sheet.getByRole('region', { name: 'Recent runs' })
-    await runs.getByRole('button').first().click()
+    const first = runs.getByRole('listitem').first()
+    await expect(first).toContainText(run.agent)
+    await expect(first).toContainText(/Today \d\d:\d\d/)
+    const opener = first.getByRole('button').first()
+    await opener.click()
+    await expect(opener).toHaveAttribute('aria-expanded', 'true')
+    await expect(first.locator('.home__fold[data-open]')).toHaveCount(1)
     const log = runs.getByRole('group', { name: 'Work log' })
-    await expect(log).toContainText('Connection refused on port 4321')
+    await log.getByRole('button', { name: /^Show 2 steps/ }).click()
     await expect(log).toContainText('Looked for the preview host')
-    await expect(runs.getByRole('listitem').first()).toContainText('You')
-    await expect(sheet.getByRole('switch')).toHaveCount(0)
-    await expect(sheet).not.toContainText('Chain')
-    await shot(ipad, '2-failed-sheet-ipad-wide')
-
-    // When: Manual is always on; the schedule is switched off and saved, then on again.
-    await sheet.getByRole('button', { name: /^When/ }).click()
-    const when = ipad.getByRole('group', { name: 'When' })
-    const manual = when.getByRole('group', { name: 'Manual' })
-    await expect(manual).toContainText('Play on Home')
-    await expect(manual).toContainText('On, always')
-    const scheduled = when.getByRole('switch', { name: /On a schedule/ })
-    await expect(scheduled).toHaveAttribute('aria-checked', 'true')
-    await expect(when.getByRole('button', { name: 'Friday' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await expect(when).toContainText('Fridays at 6 pm')
-    await expect(when).toContainText(long_name)
-    await expect(when.getByRole('button', { name: 'Back' })).toHaveCount(0)
-    await expect(when.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
-    await expect(when.getByRole('radio')).toHaveCount(0)
-    for (const gone of ['After another workflow', 'In your own words', 'After a merge']) {
-      await expect(when).not.toContainText(gone)
+    for (const time of await log.locator('time').allTextContents()) {
+      expect(time).toMatch(/^\d\d:\d\d$/)
     }
-    await shot(ipad, '3-when-ipad-wide')
-    const schedule = async () =>
-      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === links)?.schedule
-    const friday = { days: [5], minute: 18 * 60 }
+    await expect(page.locator('.workflow-sheet__fold-disc')).toHaveCount(0)
+    await shot(page, '2-failed-sheet-ipad-wide')
 
-    // Switched off, it keeps its days and time; switched on again, they come back.
-    await scheduled.click()
-    await expect(scheduled).toHaveAttribute('aria-checked', 'false')
-    await expect(when.getByRole('group', { name: 'Days' })).toHaveCount(0)
-    await shot(ipad, '3b-when-off-ipad-wide')
-    await when.getByRole('button', { name: 'Done' }).click()
-    await expect.poll(schedule).toMatchObject({ ...friday, on: false })
-    await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Manual')
-    await sheet.getByRole('button', { name: /^When/ }).click()
-    await expect(scheduled).toHaveAttribute('aria-checked', 'false')
-    await scheduled.click()
-    await expect(when.getByRole('button', { name: 'Friday' })).toHaveAttribute(
-      'aria-pressed',
+    // The app opened again lands on the tab it was left on.
+    await page.reload()
+    await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveAttribute(
+      'aria-selected',
       'true',
     )
-    await expect(when.locator('.workflow-when__well').first()).toHaveText('6 pm')
-    await when.getByRole('button', { name: 'Done' }).click()
-    await expect.poll(schedule).toMatchObject({ ...friday, on: true, from: null, until: null })
-    await expect(sheet.getByRole('button', { name: /^When/ })).toContainText('Fridays 6 pm')
-
-    // Its first and last days, each said in words, saved, and one cleared again.
-    await sheet.getByRole('button', { name: /^When/ }).click()
-    const [from, until] = [day_of(1), day_of(60)]
-    await when.getByLabel('From', { exact: true }).fill(from)
-    await when.getByLabel('Until', { exact: true }).fill(until)
-    await expect(when.getByRole('button', { name: 'Clear Until' })).toBeVisible()
-    await expect(when.locator('.workflow-when__note')).toContainText('Fridays at 6 pm, ')
-    await expect(when).not.toContainText(until)
-    await shot(ipad, '3c-when-window-ipad-wide')
-    await when.getByRole('button', { name: 'Done' }).click()
-    await expect.poll(schedule).toMatchObject({ ...friday, on: true, from, until })
-    await sheet.getByRole('button', { name: /^When/ }).click()
-    await when.getByRole('button', { name: 'Clear From' }).click()
-    await when.getByRole('button', { name: 'Done' }).click()
-    await expect.poll(schedule).toMatchObject({ ...friday, on: true, from: null, until })
-
-    // Edit opens a new conversation in the sheet: one plain line for the agent in its composer,
-    // and nothing of the board's earlier talk, the workflow's run among it.
-    await sheet.getByRole('button', { name: 'Edit' }).click()
-    await expect(field(ipad)).toContainText(`Change the workflow ${long_name}:`, {
-      timeout: navigation_ms,
-    })
-    await expect(field(ipad)).not.toContainText(links)
-    const pane = ipad.locator('.workflow-sheet__pane')
-    await expect(pane.locator('.chat__run')).toHaveCount(0)
-    await expect(pane.locator('.chat__switch')).toBeHidden()
-    await expect(pane.locator('.chat__day')).toBeHidden()
-    await shot(ipad, '4-edit-chat-ipad-wide')
-    await ipad.getByRole('button', { name: 'Close' }).click()
 
     // An iPad held upright, then a phone: the same lines, said over two or three.
-    await ipad.setViewportSize(ipad_portrait)
+    await page.setViewportSize(ipad_portrait)
     await expect(row).toBeVisible()
-    await name_within(ipad, row)
-    expect(await pans(ipad)).toBe(false)
+    await name_within(page, row)
+    await columns_aligned(list)
+    expect(await pans(page)).toBe(false)
     await expect(row.getByText('1 run this week')).toBeVisible()
-    await shot(ipad, '5-list-ipad-upright')
-    await when_seen(ipad, row, '5b-when-ipad-upright')
-    await ipad.setViewportSize(phone)
+    await shot(page, '5-list-ipad-upright')
+    await page.setViewportSize(phone)
     await expect(row).toBeVisible()
-    await name_within(ipad, row)
-    expect(await pans(ipad)).toBe(false)
-    await row_opens_whole(ipad, list, 'Log workout')
-    await shot(ipad, '6-list-phone')
-    await when_seen(ipad, row, '6b-when-phone')
-    // The run the agent started says so, by the agent's name.
-    await list.getByRole('button', { name: /^Release check/ }).click()
-    const release_sheet = ipad.getByRole('group', { name: 'Release check' })
-    await expect(release_sheet.getByRole('region', { name: 'Recent runs' })).toContainText(
-      agent.name,
-    )
-    await shot(ipad, '7-sheet-phone')
-    await ipad.getByRole('button', { name: 'Close' }).click()
-
-    // Investigate asks the agent one plain line; left unsent, the line goes with the sheet.
-    await row.getByRole('button', { name: new RegExp(`^${long_name}`) }).click()
-    await sheet.getByRole('button', { name: 'Investigate' }).click()
-    await expect(field(ipad)).toContainText(`Why did ${long_name} fail?`, {
-      timeout: navigation_ms,
-    })
-    await shot(ipad, '7c-investigate-phone')
-    await ipad.getByRole('button', { name: 'Close' }).click()
-
-    // The latest run waits on Home to be checked, named by its workflow, and its sheet says the
-    // workflow asked, not the person.
-    await home.getByRole('tab', { name: 'Overview' }).click()
-    const now = home.getByRole('region', { name: 'Now' })
-    await expect(now).toContainText('Release check', { timeout: navigation_ms })
-    await expect(now).not.toContainText('Run the workflow')
-    await now.getByText('Release check').click()
-    const asked_sheet = ipad.locator('.ask-sheet:has([data-place="workflow-mark"])')
-    await expect(asked_sheet.locator('[data-place="workflow-mark"]')).toContainText(
-      'Workflow Release check',
-    )
-    await expect(asked_sheet).not.toContainText('Why did')
-    await shot(ipad, '7b-ask-phone')
-    await asked_sheet.getByRole('button', { name: 'Close' }).click()
-
-    // A tap outside a sheet, at each size. Play there still runs the workflow whose schedule
-    // has ended, and leaves the sheet as it was.
-    await home.getByRole('tab', { name: /^Workflows/ }).click()
-    const old_run = async () =>
-      (await asked('GET')).body.runs.find(
-        (run: { workflow: string; outcome: unknown }) =>
-          run.workflow === old && run.outcome === null,
-      )
-    const played_old = async () => {
-      await ended_row.getByRole('button', { name: 'Run Old digest' }).click()
-      await expect.poll(async () => (await old_run())?.phase).not.toBeUndefined()
-      expect((await asked('POST', { action: 'stop', run: (await old_run()).id })).status).toBe(200)
-      await expect(ended_row.getByRole('button', { name: 'Run Old digest' })).toBeVisible({
-        timeout: navigation_ms,
-      })
-    }
-    await ipad.setViewportSize(ipad_landscape)
-    await outside_tapped(ipad, list, { rows: true, played: played_old })
-    await ipad.setViewportSize(ipad_portrait)
-    await outside_tapped(ipad, list, { rows: true, played: null })
-    await ipad.setViewportSize(phone)
-    await outside_tapped(ipad, list, { rows: false, played: null })
+    await name_within(page, row)
+    expect(await pans(page)).toBe(false)
+    await row_opens_whole(page, list, 'Log workout')
+    await shot(page, '6-list-phone')
 
     // Off: at the next look the tab is gone, and the route with it, and the run is not on Home.
     expect(cli('feature-off', '--name', 'workflows')).toMatchObject({ code: 'feature_off' })
-    await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveCount(0)
-    await expect(ipad.locator('[data-place^="workflow"]')).toHaveCount(0)
+    await expect(page.locator('[data-place^="workflow"]')).toHaveCount(0)
     await expect(home).not.toContainText('Release check')
-    await expect(home).not.toContainText('Run the workflow')
     expect((await asked('GET')).status).toBe(404)
-    expect(cli('feature-list').features).toContainEqual(
-      expect.objectContaining({ name: 'workflows', on: false }),
-    )
-    await shot(ipad, '8-off-phone')
   })
 })
 
-// A long name keeps within its line: no wider than the line that holds it, nor the screen. The
-// page may still be settling into a new size, so it is asked until it has.
-async function name_within(page: Page, row: ReturnType<Page['locator']>) {
+test('the sheet is the page’s one: tabs, asks, the shade and the list put it away', async ({
+  browser,
+}) => {
+  await models_board(browser, async ({ page, session, asked }) => {
+    const home = page.getByRole('main', { name: 'Home' })
+    const release = await add(asked, session, 'Release check', 'All green?')
+    await add(asked, session, long_name, 'Look for broken links.')
+    await played(asked, release.id, 'first', 'done')
+    const list = home.getByRole('region', { name: 'Workflows' })
+    const opened = (name: RegExp) =>
+      list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
+    const sheet = page.getByRole('group', { name: long_name })
+    const sheets = page.locator('.bottom-sheet')
+
+    for (const size of [ipad_landscape, ipad_portrait, phone]) {
+      await page.setViewportSize(size)
+      await home.getByRole('tab', { name: /^Workflows/ }).click()
+      // Wide, the page keeps room beside the sheet and its tabs take a finger. Narrower the shade
+      // lies over them, and the tab is turned as a keyboard turns it.
+      const tab_to = (name: string | RegExp) => {
+        const tab = home.getByRole('tab', { name })
+        return size === ipad_landscape ? tab.click() : tab.dispatchEvent('click')
+      }
+
+      // Overview puts it away, and it is not there on coming back.
+      await opened(/^Check broken links/)
+      await expect(sheet).toBeVisible()
+      await tab_to('Overview')
+      await expect(sheets).toHaveCount(0)
+      await tab_to(/^Workflows/)
+      await expect(sheets).toHaveCount(0)
+
+      if (size === phone) {
+        await opened(/^Check broken links/)
+        await page.mouse.click(size.width / 2, 6)
+        await expect(sheet).toHaveCount(0)
+      }
+
+      // An ask opened from Overview stands alone, never over or under a workflow's sheet.
+      await opened(/^Check broken links/)
+      await expect(sheet).toBeVisible()
+      await tab_to('Overview')
+      const now = home.getByRole('region', { name: 'Now' })
+      await now.getByText('Release check').first().click()
+      await expect(sheets).toHaveCount(1)
+      await expect(page.locator('[data-place="workflow-mark"]')).toContainText(
+        'Workflow Release check',
+      )
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(sheets).toHaveCount(0)
+      await home.getByRole('tab', { name: /^Workflows/ }).click()
+      await expect(sheets).toHaveCount(0)
+    }
+
+    // Upright, the shade over the lines puts the sheet away and opens nothing under it.
+    await page.setViewportSize(ipad_portrait)
+    await opened(/^Check broken links/)
+    await expect(sheet).toBeVisible()
+    await page.mouse.click(60, 400)
+    await expect(sheets).toHaveCount(0)
+
+    // Wide, the list's Home puts it away; a line beside it opens another.
+    await page.setViewportSize(ipad_landscape)
+    await opened(/^Check broken links/)
+    await opened(/^Release check/)
+    await expect(page.getByRole('group', { name: 'Release check' })).toBeVisible()
+    await expect(sheet).toHaveCount(0)
+    await page.locator('a.rail__place', { hasText: 'Home' }).click()
+    await expect(sheets).toHaveCount(0)
+  })
+})
+
+test('When and Model have their way back, say what is wrong, and keep what is set', async ({
+  browser,
+}) => {
+  await models_board(browser, async ({ page, session, asked }) => {
+    const home = page.getByRole('main', { name: 'Home' })
+    const links = await add(asked, session, long_name, 'Look for broken links.', {
+      days: [5],
+      minute: 18 * 60,
+    })
+    await home.getByRole('tab', { name: /^Workflows/ }).click()
+    const list = home.getByRole('region', { name: 'Workflows' })
+    const sheet = page.getByRole('group', { name: long_name })
+    const schedule = async () => (await workflow_of(asked, links.id))?.schedule
+    const thinking = async () => (await workflow_of(asked, links.id))?.thinking
+
+    for (const [size, name] of [
+      [ipad_landscape, 'ipad-wide'],
+      [ipad_portrait, 'ipad-upright'],
+      [phone, 'phone'],
+    ] as const) {
+      await page.setViewportSize(size)
+      await list.getByRole('button', { name: /^Check broken links/ }).click({
+        position: { x: 24, y: 16 },
+      })
+      const when_row = sheet.getByRole('button', { name: /^When/ })
+      await when_row.click()
+      const when = page.getByRole('group', { name: 'When' })
+      await expect(when.getByRole('group', { name: 'Manual' })).toContainText('Always')
+      await days_centred(when)
+      expect(await pans(page)).toBe(false)
+      await shot(page, `3-when-${name}`)
+
+      // Back saves what was set, as Done does.
+      const days = (await schedule()).days as number[]
+      await when.getByRole('button', { name: 'Monday' }).click()
+      await when.getByRole('button', { name: 'Back' }).click()
+      const toggled = days.includes(1) ? days.filter((d) => d !== 1) : [...days, 1].sort()
+      await expect.poll(async () => (await schedule()).days).toEqual(toggled)
+      await expect(sheet.getByRole('region', { name: 'Recent runs' })).toBeVisible()
+
+      // The cross saves it too, and the sheet goes as it was, never turning to its detail.
+      await when_row.click()
+      await when.getByRole('button', { name: 'Monday' }).click()
+      const turned = await closed_showing(page, 'Recent runs')
+      expect(turned).toBe(false)
+      await expect.poll(async () => (await schedule()).days).toEqual(days)
+
+      // Model: the computer's agents as Start offers them, the one in use ticked, its model
+      // checked in its list; a press saves it at once.
+      await list.getByRole('button', { name: /^Check broken links/ }).click({
+        position: { x: 24, y: 16 },
+      })
+      await sheet.getByRole('button', { name: /^Model/ }).click()
+      const model = page.getByRole('group', { name: 'Model' })
+      await expect(model).not.toContainText('Board’s agent')
+      await expect(model.getByRole('img', { name: 'Claude in use' })).toBeVisible()
+      await model.getByRole('button', { name: /^Model: / }).click()
+      await expect(model.getByRole('radio', { checked: true })).toHaveCount(1)
+      await shot(page, `4-model-${name}`)
+      await model.getByRole('radio', { name: /^Sonnet/ }).click()
+      await expect.poll(thinking).toEqual({ agent: 'Claude', model: 'sonnet', effort: null })
+      await model.getByRole('button', { name: /^Model: / }).click()
+      await expect(model.getByRole('radio', { name: /^Sonnet/ })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      await expect(model.getByRole('radio', { checked: true })).toHaveCount(1)
+      await model.getByRole('radio', { name: /^Opus/ }).click()
+      await model.getByRole('button', { name: /^Thinking: / }).click()
+      await model.getByRole('radio', { name: /^High/ }).click()
+      await expect.poll(thinking).toEqual({ agent: 'Claude', model: 'opus', effort: 'high' })
+      await model.getByRole('button', { name: 'Back' }).click()
+      await expect(sheet.getByRole('button', { name: /^Model/ })).toContainText(
+        'Opus, Thinking High',
+      )
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(sheet).toHaveCount(0)
+    }
+
+    // A window whose first day is after its last, or a last day passed, says so, and Done
+    // keeps the sheet until it is right.
+    await page.setViewportSize(ipad_landscape)
+    await list.getByRole('button', { name: /^Check broken links/ }).click({
+      position: { x: 24, y: 16 },
+    })
+    await sheet.getByRole('button', { name: /^When/ }).click()
+    const when = page.getByRole('group', { name: 'When' })
+    await when.getByLabel('From', { exact: true }).fill(day_of(60))
+    await when.getByLabel('Until', { exact: true }).fill(day_of(1))
+    const note = when.locator('.workflow-when__note')
+    await expect(note).toHaveText('The first day is after the last.')
+    await expect(note).toHaveAttribute('role', 'alert')
+    await when.getByRole('button', { name: 'Done' }).click()
+    await expect(when).toBeVisible()
+    await when.getByRole('button', { name: 'Clear From' }).click()
+    const past = day_of(-400)
+    await when.getByLabel('Until', { exact: true }).fill(past)
+    await expect(note).toContainText(`${past.slice(0, 4)} has passed`)
+    await shot(page, '5-when-passed-ipad-wide')
+    await when.getByRole('button', { name: 'Done' }).click()
+    await expect(when).toBeVisible()
+    await when.getByRole('button', { name: 'Clear Until' }).click()
+    await when.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(async () => (await schedule()).until).toBeNull()
+
+    // Played with its own model: a fresh agent answers as that model, then leaves.
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    const check = await add(asked, session, 'Model check', 'Which model?')
+    const opus = { agent: 'Claude', model: 'opus', effort: 'high' }
+    expect((await asked('POST', { action: 'change', id: check.id, thinking: opus })).status).toBe(
+      200,
+    )
+    await played(asked, check.id, 'model-run', 'done')
+    expect((await run_of(asked, check.id)).outcome.output).toContain('I work with opus.')
+    // A workflow always has a model: none is refused.
+    const cleared = await asked('POST', { action: 'change', id: check.id, thinking: null })
+    expect(cleared.status).toBe(400)
+  })
+})
+
+test('a running run shows its agent at work, live, with Stop, as Home and the chat do', async ({
+  browser,
+}) => {
+  await models_board(browser, async ({ page, session, asked, members }) => {
+    const home = page.getByRole('main', { name: 'Home' })
+    const slow = await add(asked, session, 'Slow audit', 'slow: audit every page.')
+    await home.getByRole('tab', { name: /^Workflows/ }).click()
+    expect((await asked('POST', { action: 'play', id: slow.id, key: 'live' })).status).toBe(200)
+    await expect.poll(async () => (await run_of(asked, slow.id))?.agent, { timeout: 90_000 })
+      .toEqual(expect.any(String))
+    const agent = (await run_of(asked, slow.id)).agent as string
+    const list = home.getByRole('region', { name: 'Workflows' })
+    const row = list.getByRole('listitem').filter({ hasText: 'Slow audit' })
+    await expect(row).toContainText(agent, { timeout: navigation_ms })
+    await expect(row).toContainText('Wait for the slow thing', { timeout: navigation_ms })
+
+    for (const size of [ipad_landscape, phone]) {
+      await page.setViewportSize(size)
+      await list.getByRole('button', { name: /^Slow audit/ }).click({ position: { x: 24, y: 16 } })
+      const sheet = page.getByRole('group', { name: 'Slow audit' })
+      const log = sheet.getByRole('group', { name: 'Work log' })
+      await expect(log).toContainText('Wait for the slow thing', { timeout: navigation_ms })
+      await expect(log).not.toContainText('Working on it.')
+      await expect(log.getByRole('button', { name: 'Stop' })).toBeVisible()
+      await shot(page, `6-running-${size === phone ? 'phone' : 'ipad-wide'}`)
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+    }
+
+    // Stop from the run's own tray ends it stopped, and its agent leaves.
+    await list.getByRole('button', { name: /^Slow audit/ }).click({ position: { x: 24, y: 16 } })
+    await page.getByRole('group', { name: 'Work log' }).getByRole('button', { name: 'Stop' }).click()
+    await expect
+      .poll(async () => (await run_of(asked, slow.id))?.outcome?.outcome, { timeout: 60_000 })
+      .toBe('stopped')
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+  })
+})
+
+test('Edit and Investigate start one agent of their own, and end it with the sheet', async ({
+  browser,
+}) => {
+  await models_board(browser, async ({ page, session, asked, members }) => {
+    const home = page.getByRole('main', { name: 'Home' })
+    const links = await add(asked, session, long_name, `fail: ${failure}`)
+    const release = await add(asked, session, 'Release check', 'All green?')
+    await played(asked, links.id, 'first', 'failed')
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    await home.getByRole('tab', { name: /^Workflows/ }).click()
+    const list = home.getByRole('region', { name: 'Workflows' })
+    const open = (name: RegExp) =>
+      list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
+    const refused: string[] = []
+    page.on('response', (answer) => {
+      if (answer.status() === 403 && answer.url().includes('/chat')) refused.push(answer.url())
+    })
+    const most = watch_members(members)
+
+    // A board with no agent: one starts, the line waits in its composer, and it goes with the
+    // sheet. The board's chat is not asked before an agent is there to answer.
+    await open(/^Release check/)
+    await page.getByRole('group', { name: 'Release check' }).getByRole('button', { name: 'Edit' })
+      .click()
+    await expect(field(page)).toContainText('Change the workflow Release check:', {
+      timeout: navigation_ms,
+    })
+    expect(members()).toHaveLength(1)
+    await shot(page, '7-edit-no-agent-ipad-wide')
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    expect(refused).toEqual([])
+
+    // Opened and closed at once, it still starts no more than one, and that one is ended.
+    await open(/^Release check/)
+    await page.getByRole('group', { name: 'Release check' }).getByRole('button', { name: 'Edit' })
+      .click()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect.poll(members, { timeout: 90_000 }).toEqual([])
+
+    // A board with an agent at work: another starts for the sheet, and the line is in its
+    // composer, not the working one's. Sent, the sheet shows its answer, from the new agent.
+    const slow = await add(asked, session, 'Slow audit', 'slow: audit every page.')
+    expect((await asked('POST', { action: 'play', id: slow.id, key: 'busy' })).status).toBe(200)
+    await expect.poll(async () => (await run_of(asked, slow.id))?.agent, { timeout: 90_000 })
+      .toEqual(expect.any(String))
+    const busy = (await run_of(asked, slow.id)).agent as string
+    await page.setViewportSize(phone)
+    await open(/^Check broken links/)
+    const sheet = page.getByRole('group', { name: long_name })
+    await sheet.getByRole('button', { name: 'Investigate' }).click()
+    await expect(field(page)).toContainText(`Why did ${long_name} fail?`, {
+      timeout: navigation_ms,
+    })
+    await expect.poll(members).toHaveLength(2)
+    await shot(page, '8-investigate-busy-board-phone')
+    await field(page).fill('Why did it fail? Say hello.')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    // Sent to the new agent: where the board has two, the chat names it, never the busy one.
+    await expect(sheet).toContainText(/You said: (@\S+ )?Why did it fail\? Say hello\./, {
+      timeout: navigation_ms,
+    })
+    await expect(sheet).not.toContainText(`@${busy}`)
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([busy])
+    expect(refused).toEqual([])
+    expect(most()).toBeLessThanOrEqual(2)
+    void release
+  })
+})
+
+test('on a phone a run folds in place, and a long recipe is cut clean under the title', async ({
+  browser,
+}) => {
+  await models_board(browser, async ({ page, session, asked }) => {
+    const home = page.getByRole('main', { name: 'Home' })
+    const recipe = Array.from(
+      { length: 24 },
+      (_, n) => `${n + 1}. Check the page and say what is broken there, if anything is.`,
+    ).join('\n')
+    const long = await add(asked, session, 'Update documentation', `fail: ${failure}`)
+    expect(
+      (await asked('POST', { action: 'change', id: long.id, recipe: `${recipe}\nfail: no` }))
+        .status,
+    ).toBe(200)
+    await played(asked, long.id, 'first', 'failed')
+    await page.setViewportSize(phone)
+    await home.getByRole('tab', { name: /^Workflows/ }).click()
+    // The page reads the workflows every few seconds: the line says the run once it has read it.
+    const line = home.getByRole('button', { name: /^Update documentation/ })
+    await expect(line).toHaveAccessibleName(/Failed/, { timeout: navigation_ms })
+    await line.click()
+    const sheet = page.getByRole('group', { name: 'Update documentation' })
+    const body = sheet.locator('.bottom-sheet__body')
+    const recipe_box = sheet.locator('.workflow-sheet__recipe')
+    const top = async (box: Locator) => (await box.boundingBox())!.y
+    expect(await top(recipe_box)).toBeGreaterThanOrEqual((await top(body)) - 1)
+    await expect(sheet).not.toHaveAttribute('data-scrolled')
+
+    // Scrolled to its runs, the cut under the head has its rule.
+    const runs = sheet.getByRole('region', { name: 'Recent runs' })
+    await runs.scrollIntoViewIfNeeded()
+    await expect(page.locator('.bottom-sheet[data-scrolled]')).toHaveCount(1)
+    const ruled = await sheet
+      .locator('.bottom-sheet__head')
+      .evaluate((head) => getComputedStyle(head).boxShadow)
+    expect(ruled).not.toBe('none')
+
+    // A run opens in place, its work in sight above the foot, and folds without a jump.
+    const opener = runs.getByRole('button').first()
+    await opener.click()
+    const log = runs.getByRole('group', { name: 'Work log' })
+    await expect(log).toBeVisible()
+    await settle(page)
+    const room = (await body.boundingBox())!
+    const seen = (await log.boundingBox())!
+    expect(seen.y + seen.height).toBeLessThanOrEqual(room.y + room.height + 1)
+    const at = await top(opener)
+    await opener.click()
+    await expect(log).toHaveCount(0)
+    await settle(page)
+    expect(Math.abs((await top(opener)) - at)).toBeLessThanOrEqual(2)
+    await shot(page, '9-folded-phone')
+  })
+})
+
+// A long name keeps within its line: no wider than the line that holds it, nor the screen.
+async function name_within(page: Page, row: Locator) {
   const name = row.locator('.workflows__name')
   const fits = () =>
     name.evaluate((node) => {
@@ -350,10 +633,21 @@ async function name_within(page: Page, row: ReturnType<Page['locator']>) {
   await expect.poll(fits).toBe(true)
 }
 
-// Every part of a line but Play opens its sheet: its far left, just beside Play's target, and
-// its right edge over Play, where a chevron once stood and opened nothing. Each time, the sheet
-// is put away again.
-async function row_opens_whole(page: Page, list: ReturnType<Page['locator']>, name: string) {
+// The heads stand over their columns: each line's bars start where "Two weeks" does.
+async function columns_aligned(list: Locator) {
+  const heads = list.locator('.workflows__heads')
+
+  if (!(await heads.isVisible())) return
+
+  const head = await list.locator('.workflows__col-bars').boundingBox()
+  const bars = await list.locator('.workflows__bars').evaluateAll((all) =>
+    all.map((one) => one.getBoundingClientRect().left),
+  )
+  for (const left of bars) expect(Math.abs(left - head!.x)).toBeLessThanOrEqual(1)
+}
+
+// Every part of a line but Play opens its sheet: its far left, beside Play, and its right edge.
+async function row_opens_whole(page: Page, list: Locator, name: string) {
   const row = list.getByRole('listitem').filter({ hasText: name })
   const sheet = page.getByRole('group', { name })
   const line = (await row.boundingBox())!
@@ -371,66 +665,68 @@ async function row_opens_whole(page: Page, list: ReturnType<Page['locator']>, na
   }
 }
 
-// With a workflow's sheet open: a tap on another line opens that one, Play on a line plays and
-// leaves the sheet, words typed in its chat keep it open through a tap outside, and with the chat
-// empty a tap outside puts it away. On an iPad held upright the sheet lies over the lines' ends,
-// Play among them, and on a phone over all of them: there only what shows is tapped.
-async function outside_tapped(
-  page: Page,
-  list: ReturnType<Page['locator']>,
-  reach: { rows: boolean; played: (() => Promise<void>) | null },
-) {
-  const sheet = page.getByRole('group', { name: long_name })
-  const release = page.getByRole('group', { name: 'Release check' })
-  // Pressed near its start, which the sheet leaves in view where it lies over the page.
-  const opened = (name: RegExp) =>
-    list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
-  await opened(/^Check broken links/)
-  await expect(sheet).toBeVisible()
+// Each day's word stands in the middle of its button.
+async function days_centred(when: Locator) {
+  const off = await when
+    .getByRole('group', { name: 'Days' })
+    .getByRole('button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const range = document.createRange()
+        range.selectNodeContents(button)
+        const words = range.getBoundingClientRect()
+        const box = button.getBoundingClientRect()
+        return Math.max(
+          Math.abs(words.left + words.width / 2 - (box.left + box.width / 2)),
+          Math.abs(words.top + words.height / 2 - (box.top + box.height / 2)),
+        )
+      }),
+    )
+  for (const by of off) expect(by).toBeLessThanOrEqual(1.5)
+}
 
-  if (reach.rows) {
-    await opened(/^Release check/)
-    await expect(release).toBeVisible()
-    await expect(sheet).toHaveCount(0)
+// The sheet closed by its cross, watched frame by frame as it goes: whether it showed these
+// words on the way.
+function closed_showing(page: Page, words: string) {
+  return page.evaluate((words) => {
+    const close = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (one) => one.getAttribute('aria-label') === 'Close' && one.closest('.bottom-sheet'),
+    )!
+    close.click()
+    return new Promise<boolean>((done) => {
+      const until = performance.now() + 600
+      let seen = false
+      const look = () => {
+        const sheets = [...document.querySelectorAll('.bottom-sheet')]
+        seen ||= sheets.some((sheet) => sheet.textContent?.includes(words))
 
-    if (reach.played !== null) await reach.played()
+        if (performance.now() < until) requestAnimationFrame(look)
+        else done(seen)
+      }
+      look()
+    })
+  }, words)
+}
 
-    await expect(release).toBeVisible()
-    await tap_outside(page, list)
-    await expect(release).toHaveCount(0)
-    await opened(/^Check broken links/)
+// The most agents seen on the board at once, looked at every half second until asked.
+function watch_members(members: () => string[]) {
+  let most = members().length
+  const timer = setInterval(() => {
+    most = Math.max(most, members().length)
+  }, 500)
+  return () => {
+    clearInterval(timer)
+    return Math.max(most, members().length)
   }
-
-  await sheet.getByRole('button', { name: 'Edit' }).click()
-  await expect(field(page)).toContainText('Change the workflow', { timeout: navigation_ms })
-  await field(page).fill('Run it on Mondays too')
-  await tap_outside(page, list)
-  await expect(sheet).toBeVisible()
-  await expect(field(page)).toContainText('Run it on Mondays too')
-  await field(page).fill('')
-  await tap_outside(page, list)
-  await expect(sheet).toHaveCount(0)
-  await opened(/^Check broken links/)
-  await tap_outside(page, list)
-  await expect(sheet).toHaveCount(0)
 }
 
-// A tap on the page where nothing is: under the lines, or on a phone, where the sheet covers
-// them, in the shade above it.
-async function tap_outside(page: Page, list: ReturnType<Page['locator']>) {
-  const size = page.viewportSize()!
-
-  if (size.width < 760) return page.mouse.click(size.width / 2, 6)
-
-  const lines = (await list.boundingBox())!
-  await page.mouse.click(lines.x + 40, lines.y + lines.height + 24)
-}
-
-// A workflow command as a bound agent gives it, through its binding.
-const command_bound =
-  (cli: (...args: string[]) => any, file: string) =>
-  (action: string, ...args: string[]) =>
-    cli(action, '--binding', file, ...args)
+// Whatever glides has come to rest.
+const settle = (page: Page) =>
+  page.waitForFunction(
+    () => document.getAnimations().every((one) => one.playState !== 'running'),
+    undefined,
+    { timeout: 5_000 },
+  )
 
 // A day this many days from today on this computer's calendar, as a date field holds it.
 function day_of(ahead: number): string {
@@ -438,131 +734,4 @@ function day_of(ahead: number): string {
   day.setDate(day.getDate() + ahead)
   const month = String(day.getMonth() + 1).padStart(2, '0')
   return `${day.getFullYear()}-${month}-${String(day.getDate()).padStart(2, '0')}`
-}
-
-// The When sheet of a line, looked at and put away as it was.
-async function when_seen(page: Page, row: ReturnType<Page['locator']>, name: string) {
-  await row.getByRole('button', { name: /^Check broken links/ }).click()
-  await page.getByRole('button', { name: /^When/ }).click()
-  const when = page.getByRole('group', { name: 'When' })
-  await expect(when.getByLabel('Until', { exact: true })).toBeAttached()
-  expect(await pans(page)).toBe(false)
-  await shot(page, name)
-  await when.getByRole('button', { name: 'Done' }).click()
-  await page.getByRole('button', { name: 'Close' }).click()
-}
-
-// A workflow's own model: chosen on its sheet from what this computer's Claude offers, and
-// kept; cleared back to the board's agent; and played, a fresh agent of that model and level
-// takes the run alone, answers, and leaves the board. The Claude here is the fake one.
-test('a workflow runs with a model of its own, by a fresh agent that leaves after', async ({
-  browser,
-}) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-model-e2e-')))
-  const config = path.join(root, 'config', 'tldraw-sync')
-  fs.mkdirSync(config, { recursive: true })
-  const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
-  const agents = [
-    '[Claude]',
-    `start = "${fake}"`,
-    'permissions = "never-ask"',
-    `folder = "${root}"`,
-  ]
-  fs.writeFileSync(path.join(config, 'agents.toml'), [...agents, ''].join('\n'))
-  const env_keys = ['XDG_CONFIG_HOME', 'TLDRAW_SYNC_WARM_AGENTS'] as const
-  const saved = Object.fromEntries(env_keys.map((key) => [key, process.env[key]]))
-  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
-  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
-  const context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
-  const page = await context.newPage()
-
-  try {
-    await start_disposable(root)
-    const created = command(root, 'session-create', '--name', 'Models')
-    const session = String(created.session.id)
-    const port = new URL(String(created.stage_url)).port
-    const members = () =>
-      command(root, 'whiteboard-members', '--session', session).members as unknown[]
-    expect(members()).toEqual([])
-    await page.goto(`http://127.0.0.1:${port}/draw`)
-    const asked = asker(page)
-    const recipe = 'Which model?'
-    const added = await asked('POST', {
-      action: 'add',
-      name: 'Model check',
-      board: session,
-      recipe,
-    })
-    expect(added.status).toBe(200)
-    const id = added.body.workflow.id as string
-    const thinking = async () =>
-      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === id)?.thinking
-    await model_chosen(page, thinking)
-
-    // Played with its own model: a fresh agent answers as that model, then leaves.
-    const opus = { agent: 'Claude', model: 'opus', effort: 'high' }
-    expect((await asked('POST', { action: 'change', id, thinking: opus })).status).toBe(200)
-    const played = await asked('POST', { action: 'play', id, key: 'model-run' })
-    expect(played.status).toBe(200)
-    const run = async () =>
-      (await asked('GET')).body.runs.find((one: { workflow: string }) => one.workflow === id)
-    await expect.poll(async () => (await run())?.outcome?.outcome, { timeout: 90_000 }).toBe('done')
-    expect((await run()).outcome.output).toContain('I work with opus.')
-    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
-  } finally {
-    await context.close()
-    hosts_stop(root)
-
-    for (const key of env_keys) {
-      if (saved[key] === undefined) delete process.env[key]
-      else process.env[key] = saved[key]
-    }
-
-    fs.rmSync(root, { recursive: true, force: true })
-  }
-})
-
-// On the sheet, at each size: the Model row says the board's agent; Opus at High is chosen with
-// the board's own Start row and kept; then the board's agent is chosen again, and it is cleared.
-async function model_chosen(page: Page, thinking: () => Promise<unknown>) {
-  const home = page.getByRole('main', { name: 'Home' })
-  await home.getByRole('tab', { name: /^Workflows/ }).click()
-  const sheets = [
-    { size: ipad_landscape, name: 'ipad-wide' },
-    { size: ipad_portrait, name: 'ipad-upright' },
-    { size: phone, name: 'phone' },
-  ]
-
-  for (const { size, name } of sheets) {
-    await page.setViewportSize(size)
-    await home.getByRole('button', { name: /^Model check/ }).click({ position: { x: 24, y: 16 } })
-    const sheet = page.getByRole('group', { name: 'Model check' })
-    const row = sheet.getByRole('button', { name: /^Model/ })
-    await expect(row).toContainText('Board’s agent')
-    await row.click()
-    const choice = page.getByRole('group', { name: 'Model' })
-    await expect(choice.getByRole('radio', { name: /Board’s agent/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    await choice.getByRole('button', { name: /^Model: / }).click()
-    await choice.getByRole('radio', { name: /^Opus/ }).click()
-    await choice.getByRole('button', { name: /^Thinking: / }).click()
-    await choice.getByRole('radio', { name: /^High/ }).click()
-    await shot(page, `9-model-${name}`)
-    await choice.getByRole('button', { name: 'Use Claude' }).click()
-    await expect(row).toContainText('Opus, Thinking High')
-    await expect.poll(thinking).toEqual({ agent: 'Claude', model: 'opus', effort: 'high' })
-    await shot(page, `9b-model-set-${name}`)
-
-    // Opened again, Opus at High is still ticked; the board's agent clears it.
-    await row.click()
-    await expect(choice.getByRole('button', { name: /^Model: / })).toHaveText(/Opus/)
-    await expect(choice.getByRole('button', { name: /^Thinking: / })).toHaveText(/High/)
-    await choice.getByRole('radio', { name: /Board’s agent/ }).click()
-    await expect(row).toContainText('Board’s agent')
-    await expect.poll(thinking).toBeNull()
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(sheet).toHaveCount(0)
-  }
 }
