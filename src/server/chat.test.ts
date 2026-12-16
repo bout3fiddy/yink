@@ -842,9 +842,12 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   await host('ack', { event: id, state: 'received' })
   expect((await ask({ ...question, choices: ['Allow'] })).status).toBe(400)
   expect((await ask({ ...question, chosen: 1 })).status).toBe(400)
+
+  // The board alone says how many answers came before it, for the list of boards' tally.
+  expect((await ask({ ...question, after: 3 })).status).toBe(400)
   expect((await ask(question)).status).toBe(200)
   const [shown] = (await (await pad('chat')).json()).items
-  expect(shown.question).toEqual(question)
+  expect(shown.question).toEqual({ ...question, after: 0 })
 
   // Only the person's own devices allow it: a page elsewhere may not.
   const elsewhere = await choose(1, question_key, false)

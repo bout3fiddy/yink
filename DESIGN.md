@@ -93,11 +93,6 @@ person's green slip sets `--ink` to white); `--white` and `--dark` never turn.
 | `--grid` | The squared paper's faint line. |
 | `--grid-major` | Its firmer line, every fifth. |
 | `--heart` | The cast's heart, a drawing. |
-| `--leaf` | The plant beside a board at work: a leaf. |
-| `--leaf-shade` | The leaf's shade. |
-| `--bud` | A bud. |
-| `--bud-shade` | The bud's shade. |
-| `--stem` | The stem. |
 
 Green for the one action to take, lead for labels, ink for words. Never a second accent for
 headings, a colour picked by eye, `white` or `#fff` where `--white` or `--sheet` means it, a mix
@@ -238,7 +233,7 @@ A panel arrives once: turned to another of its sheets (Edit from a workflow, bac
 stands and only what it holds rises in, as the chat turns to another chat (`turned` on
 `BottomSheet`). What makes room for a panel takes it once the panel is in, and gives it back
 at once as the panel goes, under it: nothing beside a panel moves while it does.
-The creatures and the plant keep their own time (`cast.css`, `rail_plant.css`).
+The creatures keep their own time (`cast.css`).
 
 ## Parts
 
@@ -283,6 +278,16 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
 - **Boards and projects**: what a project holds stands one step in from the project's name. A
   new board or project is named in a field where it will stand, before it is made; a board left
   unnamed is a Scratch pad.
+- **A board's tally** (`RailMark`): right after a board's name in the list, and a folded
+  project's, summed over its boards, a short slanted stroke for each thing waiting, in the order
+  it came: an answer not yet read in evergreen, a question an agent waits on the person to
+  answer in amber. Every fifth is tied across the four before it. Past ten, their number in
+  `--text-label`, amber while a question waits, else evergreen. While an agent works, one sprout
+  stroke follows: its nib lands, it draws itself, fades and draws again, a `--pulse` apart, and
+  the answer takes its place in evergreen; a question draws itself in once and then stays
+  still. Still for a reader who asked for stillness. The name cuts itself short for it; it never
+  shrinks. Nothing on the row turns bold: the tally alone says something is new. Its words are
+  the row's: agent working, 2 questions, 3 new answers.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several
   things to set end with Done.
 - **Chosen**: one of a few has a green tick; where you are in a list of places is pale moss.

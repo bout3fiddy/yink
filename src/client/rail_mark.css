@@ -1,0 +1,106 @@
+/* The tally right after a board's name, or a folded project's (`rail_mark.tsx`). It never
+   shrinks: the name cuts itself short to make room for it. */
+
+.rail__mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.rail__tally {
+  display: block;
+  overflow: visible;
+}
+
+/* A short hand stroke: an answer evergreen, a question amber, the work going on in sprout. */
+.rail__tally-stroke {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: var(--stroke-firm);
+  stroke-linecap: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+}
+
+.rail__tally-stroke[data-kind='question'] {
+  stroke: var(--amber);
+}
+
+.rail__tally-stroke[data-kind='working'] {
+  stroke: var(--sprout);
+}
+
+/* The nib shows only as it lands, while the stroke is drawn over and over. */
+.rail__tally-nib {
+  fill: var(--sprout);
+  opacity: 0;
+}
+
+/* Past ten, their number: amber while a question waits. */
+.rail__tally-count {
+  color: var(--green);
+  font: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail__tally-count[data-asks] {
+  color: var(--amber);
+}
+
+/* A question draws itself in once, then stays still: stillness waits on the person. The work
+   lands its nib, draws its stroke, fades and draws it again for as long as it goes on. */
+@media (prefers-reduced-motion: no-preference) {
+  .rail__tally-stroke[data-kind='question'] {
+    animation: rail-tally-draws var(--spin) var(--ease) both;
+  }
+
+  .rail__tally-stroke[data-kind='working'] {
+    animation: rail-tally-works var(--pulse) linear infinite;
+  }
+
+  .rail__tally-nib {
+    animation: rail-tally-nib var(--pulse) linear infinite;
+  }
+}
+
+@keyframes rail-tally-draws {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes rail-tally-works {
+  0%,
+  8% {
+    opacity: 1;
+    stroke-dashoffset: 1;
+  }
+
+  64% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  88%,
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rail-tally-nib {
+  0% {
+    opacity: 0;
+  }
+
+  6%,
+  64% {
+    opacity: 1;
+  }
+
+  88%,
+  100% {
+    opacity: 0;
+  }
+}

@@ -120,8 +120,8 @@ test('a line is a hair, a stroke or a firm line', () => {
   expect(wrong.map(where)).toEqual([])
 })
 
-// The creatures and the plant keep their own time.
-const own_time = new Set(['cast.css', 'rail_plant.css'])
+// The creatures keep their own time.
+const own_time = new Set(['cast.css'])
 
 test("motion takes the board's times and eases", () => {
   const motion = /^(transition|animation)(-duration|-delay|-timing-function)?$/

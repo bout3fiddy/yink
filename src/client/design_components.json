@@ -1053,12 +1053,6 @@
       "draws": [".rail__place"]
     },
     {
-      "name": "RailPlant",
-      "paper": "CaW",
-      "file": "rail_plant.tsx",
-      "draws": ["RailPlant"]
-    },
-    {
       "name": "RailProblem",
       "paper": "Cb1Y",
       "file": "styles.css",

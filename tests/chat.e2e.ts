@@ -90,7 +90,7 @@ test('a board with unread answers is marked in the list of boards on another boa
     const say = (n: number) =>
       bound('say', '--idempotency-key', `00000000-0000-7000-8000-00000000000${n}`, '--message', 'x')
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
-    const marks = boards.getByTestId('rail-unread')
+    const marks = boards.getByTestId('rail-tally')
     await sketch_open(ipad)
     await expect(unread(ipad)).toHaveCount(0)
     await strip_open(ipad)
@@ -103,10 +103,11 @@ test('a board with unread answers is marked in the list of boards on another boa
     await expect(boards.locator('.rail__link')).toHaveCount(3)
     await expect(marks).toHaveCount(0)
 
-    // Two answers come while another board is on screen: its row counts them.
+    // Two answers come while another board is on screen: its row tallies them, a stroke each.
     expect(say(2).code).toBe('message_sent')
     expect(say(3).code).toBe('message_sent')
-    await expect(marks).toHaveText('2')
+    await expect(marks).toHaveAttribute('data-answers', '2')
+    await expect(marks.locator('[data-kind="answer"]')).toHaveCount(2)
     await expect(boards.getByRole('link', { name: /2 new answers/ })).toHaveCount(1)
     await shot_checked(ipad, 'rail-unread.png')
 
@@ -190,12 +191,12 @@ test('a dot stands before a board in the list while an agent is there, at work o
   })
 })
 
-test('a plant stands in the list of boards where an agent is at work, while it is there', async ({
+test("a sprout stroke is drawn after a board's name while an agent works there", async ({
   browser,
 }) => {
   await board_pad(browser, async ({ root, file, ipad, bound, session, origin }) => {
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
-    const plants = boards.locator('.rail__plant')
+    const strokes = boards.locator('.rail__tally-working')
     // Boards at work: a folded project's name, a link too, says so on its own.
     const at_work = boards.getByRole('listitem').getByRole('link', { name: /, agent working/ })
     const open = async () => {
@@ -203,12 +204,6 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       await ipad.getByRole('button', { name: 'Boards', exact: true }).click()
     }
 
-    // Within what it lies in, so that neither the wind nor the list sliding in is measured.
-    const place = (mark: string) =>
-      boards.locator(mark).evaluate((element: HTMLElement) => {
-        const { offsetLeft: left, offsetTop: top, offsetWidth: width } = element
-        return { left, top, width }
-      })
     await chat_send(ipad, 'Build it')
     let agent = await agent_there(root, file)
 
@@ -221,38 +216,40 @@ test('a plant stands in the list of boards where an agent is at work, while it i
 
       // On the board itself, and from another one.
       await expect(at_work).toHaveCount(1)
-      await expect(plants).toHaveCount(1)
-      await shot_checked(ipad, 'rail-plant-here.png')
+      await expect(strokes).toHaveCount(1)
+      await shot_checked(ipad, 'rail-tally-here.png')
       await rail_new(boards, 'New board')
       await expect(ipad).not.toHaveURL(`${origin}/s/${session}/draw`)
       await open()
       await expect(at_work).toHaveCount(1)
       const moving = () =>
-        plants.evaluate((plant) => plant.getAnimations({ subtree: true }).length)
+        strokes.evaluate((stroke) => stroke.getAnimations({ subtree: true }).length)
       expect(await moving()).toBeGreaterThan(0)
       await ipad.emulateMedia({ reducedMotion: 'reduce' })
       expect(await moving()).toBe(0)
+      await expect(strokes.locator('path')).toBeVisible()
       await ipad.emulateMedia({ reducedMotion: 'no-preference' })
 
-      // With answers waiting it grows round their count, in the same place.
-      await expect(plants).toHaveAttribute('data-plant', 'sprig')
-      // Clear of the row's round end, which it once touched.
-      const end = await boards.locator('.rail__mark').evaluate((mark) => {
-        const row = mark.parentElement?.getBoundingClientRect()
-        return row ? row.right - mark.getBoundingClientRect().right : 0
-      })
-      expect(end).toBeGreaterThanOrEqual(10)
-      const alone = await place('.rail__mark')
+      // Right after the name, not at the row's end.
+      const row = boards.locator(`[data-board="${session}"]`)
+      const gap = async () => {
+        const name = await row.locator('.rail__name').boundingBox()
+        const mark = await row.getByTestId('rail-tally').boundingBox()
+        return mark!.x - (name!.x + name!.width)
+      }
+      expect(await gap()).toBeGreaterThanOrEqual(0)
+      expect(await gap()).toBeLessThanOrEqual(12)
+
+      // An answer comes while it works: an evergreen stroke, and the sprout still after it.
       const key = '00000000-0000-7000-8000-000000000004'
       expect(bound('say', '--idempotency-key', key, '--message', 'Halfway').status).toBe('success')
       const both = boards.getByRole('link', { name: /, agent working, 1 new answer/ })
       await expect(both).toHaveCount(1)
-      await expect(plants).toHaveAttribute('data-plant', 'wreath')
-      expect(await place('.rail__mark')).toEqual(alone)
-      const count = await place('.rail__unread')
-      expect(Math.abs(2 * count.left + count.width - alone.width)).toBeLessThanOrEqual(1)
-      expect(count.width).toBeLessThan(alone.width - 6)
-      await shot_checked(ipad, 'rail-plant.png')
+      const kinds = row.locator('.rail__tally-stroke')
+      await expect(kinds).toHaveCount(2)
+      await expect(kinds.first()).toHaveAttribute('data-kind', 'answer')
+      await expect(kinds.last()).toHaveAttribute('data-kind', 'working')
+      await shot_checked(ipad, 'rail-tally.png')
 
       // Folded away in a project, its heading has both.
       await rail_new(boards, 'New project')
@@ -264,18 +261,18 @@ test('a plant stands in the list of boards where an agent is at work, while it i
       const heading = boards.getByRole('link', { name: /^Garden.*, agent working, 1 new answer/ })
       await expect(heading).toBeVisible()
       await expect(at_work).toHaveCount(0)
-      await shot_checked(ipad, 'rail-plant-project.png')
+      await shot_checked(ipad, 'rail-tally-project.png')
       await boards.getByRole('button', { name: 'Fold Garden' }).click()
       await expect(at_work).toHaveCount(1)
-      await expect(plants).toHaveCount(1)
+      await expect(strokes).toHaveCount(1)
 
       // An agent that went away is not at work; one that comes back to it is, until it ends.
       await agent.leave()
-      await expect(plants).toHaveCount(0)
+      await expect(strokes).toHaveCount(0)
       agent = await agent_there(root, file)
       await expect(at_work).toHaveCount(1)
       ack(bound, agent.event, 'updated', '--message', 'Built')
-      await expect(plants).toHaveCount(0)
+      await expect(strokes).toHaveCount(0)
       await expect(boards.getByRole('link', { name: /, 2 new answers/ })).toHaveCount(1)
     } finally {
       await agent.leave()

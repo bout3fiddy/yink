@@ -773,9 +773,10 @@ async function question_route(scoped: ScopedRequest, current: () => boolean, mem
 
   if (asked.shell === false) delete question.shell
 
-  if (typeof event !== 'string' || !question_valid(question) || question.chosen !== undefined) {
-    return invalid()
-  }
+  const unasked = question_valid(question) && question.chosen === undefined
+  const board_says = question_valid(question) && question.after === undefined
+
+  if (typeof event !== 'string' || !unasked || !board_says) return invalid()
 
   const lookup = registry.board(session)
 

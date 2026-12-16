@@ -48,7 +48,7 @@ import {
   session_rename,
   type SessionsState,
 } from './board_sessions'
-import { news_unread } from './chat_lanes'
+import { news_tally } from './chat_lanes'
 import { read_key, reads_stored } from './chat_state'
 import { use_follow_reads_tick } from './follow_client'
 import {
@@ -63,7 +63,7 @@ import {
 } from './icons'
 import { use_name_finish } from './name_finish'
 import { NameField, ProjectSection } from './rail_projects'
-import { mark_words, RailMark } from './rail_mark'
+import { mark_words, RailMark, tally_none, tally_sum, type Tally } from './rail_mark'
 import { use_rail_drag, type Drag } from './rail_drag'
 import type { Held, Place } from './rail_place'
 import { BoardActions, menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
@@ -811,7 +811,7 @@ function RailList(props: ListProps) {
   // the project holding the board on screen is open, and so is one with nothing in it yet, and
   // standing in a project, so are the projects directly in it: they are what the person went to.
   const [folds, folds_set] = useState<Readonly<Record<string, boolean>>>({})
-  const unread = use_unread(sessions, active)
+  const tally = use_tally(sessions, active)
   const listed: Filing = {
     projects: sessions.projects,
     loose: boards_loose(sessions.projects, sessions.list ?? [], sessions.arranged).map((b) => b.id),
@@ -849,8 +849,8 @@ function RailList(props: ListProps) {
   const loose = stood === null ? filing.loose.flatMap((id) => list.filter((s) => s.id === id)) : []
   const own = stood === null ? loose : project_boards(stood, list)
   const headed = stood === null && projects.length > 0
-  const row = rail_row(props, unread, drag?.held ?? null, menu)
-  const parts = { props, list, filing, listed, drag, opened, fold, unread, row, menu, board_field }
+  const row = rail_row(props, tally, drag?.held ?? null, menu)
+  const parts = { props, list, filing, listed, drag, opened, fold, tally, row, menu, board_field }
   const section = rail_section(parts)
   return (
     <nav
@@ -954,7 +954,7 @@ type SectionParts = {
   drag: Drag | null
   opened(project: BoardProject): boolean
   fold(id: string, open: boolean): void
-  unread(id: string): number
+  tally(id: string): Tally
   row(session: BoardSession): ReactNode
   menu: RowMenu
 
@@ -965,7 +965,7 @@ type SectionParts = {
 // A project under its heading, with the projects and boards in it. A held project is shown
 // folded, and the held one in a folded project shows under its name, where it latched.
 function rail_section(parts: SectionParts) {
-  const { props, list, filing, listed, drag, opened, fold, unread, row, menu, board_field } = parts
+  const { props, list, filing, listed, drag, opened, fold, tally, row, menu, board_field } = parts
   const { projects } = filing
   const holds = (kind: Held['kind'], id: string) => drag?.held.kind === kind && drag.held.id === id
   const section = (project: BoardProject): ReactNode => {
@@ -990,7 +990,7 @@ function rail_section(parts: SectionParts) {
         open={open}
         count={within.length}
         empty={within.length === 0 && inner.length === 0}
-        unread={within.reduce((sum, id) => sum + unread(id), 0)}
+        tally={tally_sum(within.map(tally))}
         working={within.some((id) => props.sessions.working.includes(id))}
         held={holds('project', project.id)}
         target={drag?.target === project.id}
@@ -1057,9 +1057,10 @@ function RailStatus({ sessions }: { sessions: SessionsState }) {
   )
 }
 
-// How many answers wait unread on a board, as this device knows it. The board on screen has
-// its own count on Chat, kept as answers arrive, and none here. What another tab reads is read.
-function use_unread(sessions: SessionsState, active: string | null): (id: string) => number {
+// What waits on a board, as this device knows it: answers unread and questions waiting. The
+// board on screen has its own count of answers on Chat, kept as they arrive, and none here; a
+// question waits there as anywhere. What another tab reads is read.
+function use_tally(sessions: SessionsState, active: string | null): (id: string) => Tally {
   const [, read_set] = useState(0)
   use_follow_reads_tick()
   useEffect(() => {
@@ -1071,14 +1072,21 @@ function use_unread(sessions: SessionsState, active: string | null): (id: string
   }, [])
   return (id) => {
     const news = sessions.news[id]
-    return id === active || news === undefined ? 0 : news_unread(news, reads_stored(id))
+
+    if (news === undefined) return tally_none
+
+    const tally = news_tally(news, reads_stored(id))
+
+    if (id !== active) return tally
+
+    return { marks: tally.marks.filter((kind) => kind === 'question'), more: false }
   }
 }
 
 // One board's row.
 function rail_row(
   props: ListProps,
-  unread: (id: string) => number,
+  tally: (id: string) => Tally,
   held: Held | null,
   row_menu: RowMenu,
 ) {
@@ -1092,7 +1100,7 @@ function rail_row(
         session={session}
         active={session.id === active}
         held={held?.kind === 'board' && held.id === session.id}
-        unread={unread(session.id)}
+        tally={tally(session.id)}
         working={sessions.working.includes(session.id)}
         listening={sessions.listening.includes(session.id)}
         sleeping={all_sleeping(sessions.presence[session.id])}
@@ -1115,7 +1123,7 @@ type ItemProps = {
 
   // Held, to be put in another place.
   held: boolean
-  unread: number
+  tally: Tally
   working: boolean
 
   // An agent is there, at work or waiting for words.
@@ -1135,7 +1143,7 @@ type ItemProps = {
 const none: readonly BoardMenuItem[] = []
 
 function RailItem(props: ItemProps) {
-  const { session, active, held, unread, working, listening, menu, menu_open } = props
+  const { session, active, held, listening, menu, menu_open } = props
   const { onMenu, onMenuOpen, onRenamed, onRemoved } = props
   const link = useRef<HTMLAnchorElement>(null)
   const [editing, editing_set] = useState(false)
@@ -1183,7 +1191,6 @@ function RailItem(props: ItemProps) {
           />
         )}
         <BoardLink {...props} link={link} />
-        <RailMark unread={unread} working={working} />
       </BoardActions>
       {problem !== null && (
         <p className="rail__problem rail__problem--board" role="status">
@@ -1198,7 +1205,7 @@ type LinkProps = ItemProps & { link: RefObject<HTMLAnchorElement> }
 
 // The board's name, as its link. Its menu is its second thing, asked for by hand: see rail_drag.
 function BoardLink(props: LinkProps) {
-  const { role, session, active, unread, working, listening, link, onChoose } = props
+  const { role, session, active, tally, working, listening, link, onChoose } = props
   const href = role === 'draw' ? board_draw_path(session.id) : board_stage_path(session.id)
   return (
     <a
@@ -1220,11 +1227,12 @@ function BoardLink(props: LinkProps) {
       }}
     >
       <span className="rail__name">{board_label(session)}</span>
+      <RailMark tally={tally} working={working} />
       {session.name === null && session.id !== board_default_id && (
         <span className="rail__meta">{created_text(session.created_at_ms)}</span>
       )}
       <span className="visually-hidden">
-        {mark_words({ unread, working, listening, sleeping: props.sleeping })}
+        {mark_words({ tally, working, listening, sleeping: props.sleeping })}
       </span>
     </a>
   )
@@ -1311,8 +1319,9 @@ function use_stored_flag(key: string): [boolean, (value: boolean) => void] {
 
 // What waits unread behind the button for the list, over every other board.
 function use_waiting(sessions: SessionsState, active: string | null): number {
-  const unread = use_unread(sessions, active)
-  return (sessions.list ?? []).reduce((sum, board) => sum + unread(board.id), 0)
+  const tally = use_tally(sessions, active)
+  const answers = (id: string) => tally(id).marks.filter((kind) => kind === 'answer').length
+  return (sessions.list ?? []).reduce((sum, board) => sum + answers(board.id), 0)
 }
 
 // Its count at the button's corner, so the person sees from any page that an answer waits.

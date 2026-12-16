@@ -1236,6 +1236,7 @@ export class BoardEvents {
   // before. Asked again the same, it stays as it is.
   question(id: string, member: string, asked: Question): BoardEvent | 'missing' | 'transition' {
     assert(question_valid(asked) && asked.chosen === undefined, 'a question is asked unanswered')
+    assert(asked.after === undefined, 'only the board says when a question came')
     const prior = this.events.find((event) => event.id === id)
 
     if (!prior || lane(prior) !== member) return 'missing'
@@ -1244,7 +1245,8 @@ export class BoardEvents {
 
     if (prior.question?.key === asked.key) return prior
 
-    const updated: BoardEvent = { ...prior, question: asked }
+    const question = { ...asked, after: this.counts.answers_count }
+    const updated: BoardEvent = { ...prior, question }
     assert(event_valid(updated), 'a question is replayable')
     this.commit(this.events.map((item) => (item === prior ? updated : item)))
     assert(this.events.includes(updated), 'the question is durable')

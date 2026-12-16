@@ -224,6 +224,10 @@ export type Question = {
   folder?: string
   choices: string[]
   chosen?: number
+
+  // How many answers the board had given when it was asked, so the list of boards shows the
+  // question after them. The board alone sets it; missing on questions asked before it did.
+  after?: number
 }
 
 export const question_choices_max = 4
@@ -243,7 +247,7 @@ export function question_valid(value: unknown): value is Question {
 
   if (!q || typeof q !== 'object' || Array.isArray(q)) return false
 
-  const known = ['key', 'text', 'detail', 'shell', 'folder', 'choices', 'chosen']
+  const known = ['key', 'text', 'detail', 'shell', 'folder', 'choices', 'chosen', 'after']
   const choices = q.choices
   return (
     Object.keys(q).every((key) => known.includes(key)) &&
@@ -258,7 +262,8 @@ export function question_valid(value: unknown): value is Question {
     choices.length <= question_choices_max &&
     choices.every((choice) => words_short(choice, 24)) &&
     new Set(choices).size === choices.length &&
-    (q.chosen === undefined || choice_valid(q.chosen, choices.length))
+    (q.chosen === undefined || choice_valid(q.chosen, choices.length)) &&
+    (q.after === undefined || (Number.isSafeInteger(q.after) && (q.after as number) >= 0))
   )
 }
 

@@ -15,7 +15,7 @@ import { menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
 import { project_delete, project_rename, projects_with, type SessionsState } from './board_sessions'
 import { icon_delete, icon_fold, icon_plus, icon_rename } from './icons'
 import { ConfirmDelete } from './confirm_delete'
-import { mark_words, RailMark } from './rail_mark'
+import { mark_words, RailMark, type Tally } from './rail_mark'
 import { Fold, open_into_view } from './motion'
 import { use_name_finish } from './name_finish'
 import { project_href } from './rail_stand'
@@ -31,7 +31,7 @@ type SectionProps = {
   empty: boolean
 
   // Answers not yet read on this device, on all the project's boards together.
-  unread: number
+  tally: Tally
 
   // Whether an agent is at work on any of them.
   working: boolean
@@ -161,7 +161,7 @@ function ProjectNew({ name, creating, onCreate }: NewProps) {
 // The project's name, as its own link. Folded, it says how many boards it holds and what
 // waits on them.
 function ProjectOpen(props: SectionProps & { link: RefObject<HTMLAnchorElement> }) {
-  const { role, project, open, count, unread, working, onStand } = props
+  const { role, project, open, count, tally, working, onStand } = props
   return (
     <a
       ref={props.link}
@@ -179,9 +179,9 @@ function ProjectOpen(props: SectionProps & { link: RefObject<HTMLAnchorElement> 
       }}
     >
       <span className="rail__project-name">{project.name}</span>
+      {!open && <RailMark tally={tally} working={working} />}
       {!open && <span className="rail__project-count">{boards_text(count)}</span>}
-      {!open && <RailMark unread={unread} working={working} />}
-      {!open && <span className="visually-hidden">{mark_words({ unread, working })}</span>}
+      {!open && <span className="visually-hidden">{mark_words({ tally, working })}</span>}
     </a>
   )
 }

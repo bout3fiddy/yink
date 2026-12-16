@@ -1,18 +1,31 @@
-// What a board has answered lately, sent with the list of boards so the list can mark the
-// ones that hold something unread. Which answers are unread is the reading device's own
-// knowledge and stays there: the board sends only each late answer's place among its answers
-// and the chat it is in, never its words.
+// What a board has answered lately, and what its agents wait on the person to answer, sent with
+// the list of boards so the list can mark the ones that hold something new. Which answers are
+// unread is the reading device's own knowledge and stays there: the board sends only each late
+// answer's place among its answers and the chat it is in, and of each question waiting, how many
+// answers came before it and its chat, never their words.
 
 import { assert } from './assert'
 import { addressed_to } from './addressed'
 import { chats_by_id, member_chat, type BoardMember, type ChatsRead } from './board_member'
 import { event_kind_retired, event_state_terminal, type EventState } from './whiteboard'
 
-// A mark counts to nine and then says "9+": no reader needs more than the last ten.
+// No reader needs more than the last ten answers: past ten the list says a number.
 export const news_answers_max = 10
 
+// Nor more than ten questions waiting on them, the oldest.
+export const news_questions_max = 10
+
 export type NewsAnswer = readonly [seq: number, chat: string | null]
-export type BoardNews = readonly NewsAnswer[]
+
+// A question an agent waits on the person to answer: how many of the board's answers came
+// before it, and its chat.
+export type NewsQuestion = readonly [after: number, chat: string | null, kind: 'asks']
+
+// Newest first, a question among the answers where it came.
+export type BoardNews = readonly (NewsAnswer | NewsQuestion)[]
+
+export const news_asks = (line: NewsAnswer | NewsQuestion): line is NewsQuestion =>
+  line.length === 3
 
 // The board's agents now, as their chats know them: each by its id and name, with the chat it
 // carries on when it carries on one another agent began.
@@ -86,6 +99,9 @@ export type AnswerAsked = {
 
   // Ticked checked by the person, on any device: read on every one, so never news.
   readonly checked_at_ms?: number
+
+  // What the agent asks the person while it holds the request; `chosen` once they answered.
+  readonly question?: { readonly chosen?: number; readonly after?: number }
 }
 export type AnswerSaid = { readonly answer_seq: number; readonly author?: Who }
 
@@ -135,33 +151,79 @@ export function answers_latest<E extends AnswerAsked, M extends AnswerSaid>(
 }
 
 // Those answers as the list of boards sends them: each one's place and chat, never its words.
-// An answer the person ticked checked is read, wherever they ticked it.
+// An answer the person ticked checked is read, wherever they ticked it. Among them, newest
+// first as they came, the questions agents wait on the person to answer.
 export function board_news(
   events: readonly AnswerAsked[],
   messages: readonly AnswerSaid[],
   joined: Joined,
 ): BoardNews {
-  const news = answers_latest(events, messages, joined)
+  const latest = answers_latest(events, messages, joined)
+  const answers = latest
     .filter(({ request }) => request?.checked_at_ms === undefined)
-    .map(({ seq, chat }) => [seq, chat] as const)
-  assert(news.length <= news_answers_max, 'only the latest answers are sent')
-  assert(news.every(([seq]) => seq > 0), 'an answer has a place among the answers')
-  assert(news.every(([, chat]) => chat === null || chat.length > 0), 'a chat is named')
+    .map(({ seq, chat }): NewsAnswer => [seq, chat])
+  const questions = questions_waiting(events, joined, latest[0]?.seq ?? 0).reverse()
+
+  // A question stands after the answers that came before it, and before the next.
+  const place = (line: NewsAnswer | NewsQuestion) => (news_asks(line) ? line[0] + 0.5 : line[0])
+  const news = [...answers, ...questions].sort((a, b) => place(b) - place(a))
+  assert(answers.length <= news_answers_max, 'only the latest answers are sent')
+  assert(questions.length <= news_questions_max, 'only the oldest questions are sent')
+  assert(news.every(line_valid), 'news made here is news a page accepts')
   return news
 }
+
+// The questions on the person's open requests that they have not answered, the oldest first.
+// One asked before the board counted the answers it came after stands after them all.
+function questions_waiting(
+  events: readonly AnswerAsked[],
+  joined: Joined,
+  newest: number,
+): NewsQuestion[] {
+  assert(Number.isSafeInteger(newest) && newest >= 0, 'answers are counted')
+  const read = chats_heard(events, joined)
+  const here = joined.map(read)
+  const waiting = events.filter(
+    ({ state, question }) =>
+      !event_state_terminal(state) && question !== undefined && question.chosen === undefined,
+  )
+  const questions = waiting.slice(0, news_questions_max).map((event): NewsQuestion => {
+    const chat = chat_of(here, event.claim && read(event.claim), event.text)
+    return [event.question?.after ?? newest, chat, 'asks']
+  })
+  assert(questions.length <= waiting.length, 'each question is a request')
+  return questions
+}
+
+const chat_valid = (value: unknown) =>
+  value === null || (typeof value === 'string' && value.length > 0)
 
 const answer_valid = (value: unknown): value is NewsAnswer =>
   Array.isArray(value) &&
   value.length === 2 &&
   Number.isSafeInteger(value[0]) &&
   value[0] > 0 &&
-  (value[1] === null || (typeof value[1] === 'string' && value[1].length > 0))
+  chat_valid(value[1])
+
+const question_valid = (value: unknown): value is NewsQuestion =>
+  Array.isArray(value) &&
+  value.length === 3 &&
+  Number.isSafeInteger(value[0]) &&
+  value[0] >= 0 &&
+  chat_valid(value[1]) &&
+  value[2] === 'asks'
+
+const line_valid = (value: unknown) => answer_valid(value) || question_valid(value)
 
 // Read by the page from the network: every board's news is checked before it is counted.
 export function news_valid(value: unknown): value is Readonly<Record<string, BoardNews>> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
 
   return Object.values(value).every(
-    (news) => Array.isArray(news) && news.length <= news_answers_max && news.every(answer_valid),
+    (news) =>
+      Array.isArray(news) &&
+      news.every(line_valid) &&
+      news.filter(answer_valid).length <= news_answers_max &&
+      news.filter(question_valid).length <= news_questions_max,
   )
 }

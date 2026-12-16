@@ -204,9 +204,9 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     expect(told('--state', 'updated', '--message', 'Title: Tides\n\nHere are the tides.')).toBe(
       'success',
     )
-    const rail = ipad.getByTestId('rail-unread')
+    const rail = ipad.getByTestId('rail-tally')
     const chat = stage.getByTestId('chat-unread')
-    await expect(rail).toHaveText('1')
+    await expect(rail).toHaveAttribute('data-answers', '1')
     await expect(chat).toHaveText('1')
     await now.getByRole('button', { name: /^Tides/ }).click()
     const sheet = ipad.getByRole('group', { name: 'Tides' })

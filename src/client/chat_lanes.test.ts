@@ -8,7 +8,7 @@ import { expect, test } from 'bun:test'
 import { agents_shown_max } from '../shared/addressed'
 import { chat_item_valid, type AskedItem, type ChatItem } from '../shared/board_chat'
 import { chats_by_id } from '../shared/board_member'
-import { board_news, news_answers_max, news_valid } from '../shared/board_news'
+import { board_news, news_answers_max, news_questions_max, news_valid } from '../shared/board_news'
 import {
   chat_named,
   chat_rooms,
@@ -18,6 +18,7 @@ import {
   lane_words,
   lanes_unread,
   lane_chat,
+  news_tally,
   news_unread,
   reads_advanced,
   reads_by_chat,
@@ -496,6 +497,62 @@ test('only the latest answers are sent, and news that is not news is refused', (
 
   expect(news_valid({ a: [...news, [26, null]] })).toBe(false)
   expect(news_valid({})).toBe(true)
+})
+
+// The list of boards tallies a board's news as it came: an agent's question waiting on the
+// person stands among the answers after the ones that came before it, and stays until it is
+// answered, whatever this device has read. Asked 2026-12-16.
+test('questions waiting stand among the unread answers in the order they came', () => {
+  const asking = (n: number, by: string, after?: number, chosen?: number) => ({
+    ...event(item(n, { text: `@${by} ask ${n}`, claim: member(by), state: 'working' })),
+    question: { ...(after !== undefined && { after }), ...(chosen !== undefined && { chosen }) },
+  })
+  const answers = [answered(1, 'Builder', 1), answered(2, 'Reviewer', 2), answered(3, 'Tester', 3)]
+  const events = [
+    ...answers.map(event),
+    asking(4, 'Builder', 1),
+    asking(5, 'Reviewer', 3),
+    asking(6, 'Tester', 1, 0),
+    asking(7, 'Tester'),
+  ]
+  const news = board_news(events, [], joined)
+  expect(news).toEqual([
+    [3, id_of('Tester'), 'asks'],
+    [3, id_of('Reviewer'), 'asks'],
+    [3, id_of('Tester')],
+    [2, id_of('Reviewer')],
+    [1, id_of('Builder'), 'asks'],
+    [1, id_of('Builder')],
+  ])
+  expect(news_valid({ a: news })).toBe(true)
+  const marks = ['answer', 'question', 'answer', 'answer', 'question', 'question'] as const
+  expect(news_tally(news, seen(0))).toEqual({ marks, more: false })
+  expect(news_unread(news, seen(0))).toBe(3)
+
+  // Read, the answers go and the questions stay; a board never read holds only its questions.
+  expect(news_tally(news, seen(3)).marks).toEqual(['question', 'question', 'question'])
+  expect(news_tally(news, reads_none).marks).toEqual(['question', 'question', 'question'])
+
+  // A question once answered, or on a request that has ended, waits no more.
+  const ended = { ...asking(8, 'Builder', 3), state: 'updated' as const }
+  expect(board_news([...answers.map(event), ended], [], joined).length).toBe(3)
+
+  // Only the oldest are sent, and news holding more is refused.
+  const many = Array.from({ length: 14 }, (_, n) => asking(n + 1, 'Builder', n))
+  const sent = board_news(many, [], joined)
+  expect(sent).toHaveLength(news_questions_max)
+  expect(sent.at(-1)).toEqual([0, id_of('Builder'), 'asks'])
+  expect(news_valid({ a: [...sent, [12, null, 'asks']] })).toBe(false)
+  expect(news_valid({ a: [[1, null, 'answer']] })).toBe(false)
+  expect(news_valid({ a: [[-1, null, 'asks']] })).toBe(false)
+})
+
+// Every answer sent unread may stand for more past them.
+test('a tally of the most answers sent says there may be more', () => {
+  const many = Array.from({ length: 12 }, (_, n) => answered((n % 9) + 1, 'Builder', n + 1))
+  const news = board_news(many.map(event), [], joined)
+  expect(news_tally(news, seen(0)).more).toBe(true)
+  expect(news_tally(news, seen(3)).more).toBe(false)
 })
 
 test('reading an ended agent clears unread even when the lane map is full', () => {

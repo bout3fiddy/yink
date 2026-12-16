@@ -11,7 +11,15 @@
 
 import { assert } from '../shared/assert'
 import { address_set, addressed_to, agents_shown_max } from '../shared/addressed'
-import { lane_chat, lane_named, lane_of, type BoardNews, type Joined } from '../shared/board_news'
+import {
+  lane_chat,
+  lane_named,
+  lane_of,
+  news_answers_max,
+  news_asks,
+  type BoardNews,
+  type Joined,
+} from '../shared/board_news'
 import { member_chat } from '../shared/board_member'
 import type { Entry } from './chat_thread'
 
@@ -281,11 +289,24 @@ export const unread_total = (entries: readonly Entry[], reads: Reads): number =>
 // boards, from the marks as the device keeps them, by chat, as the news names chats. A board
 // this device has never read holds history, not news.
 export function news_unread(news: BoardNews, reads: Reads): number {
-  if (reads.all === null) return 0
+  return news_tally(news, reads).marks.filter((kind) => kind === 'answer').length
+}
 
-  const unread = news.filter(([seq, lane]) => seq > read_mark(reads, lane)).length
-  assert(unread <= news.length, 'only the answers sent are counted')
-  return unread
+// What waits on a board as its row in the list of boards tallies it, in the order it came: each
+// answer this device has not seen, and each question an agent waits on the person to answer,
+// which no reading clears. Past the latest answers the board sends there may be more (`more`).
+export type Tally = { readonly marks: readonly ('answer' | 'question')[]; readonly more: boolean }
+
+export function news_tally(news: BoardNews, reads: Reads): Tally {
+  const fresh = (line: BoardNews[number]) =>
+    news_asks(line) || (reads.all !== null && line[0] > read_mark(reads, line[1]))
+  const marks = news
+    .filter(fresh)
+    .map((line): Tally['marks'][number] => (news_asks(line) ? 'question' : 'answer'))
+    .reverse()
+  const answers = marks.filter((kind) => kind === 'answer').length
+  assert(marks.length <= news.length, 'only the news sent is counted')
+  return { marks, more: answers === news_answers_max }
 }
 
 // The words as they are sent from a lane: for its agent here, unless they already name one.

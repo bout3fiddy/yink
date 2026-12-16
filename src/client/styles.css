@@ -55,13 +55,8 @@
   --shell-name: #946a1e;
   --shell-flag: #6e3f5c;
   --shell-string: #9a4a2a;
-  /* Drawings: the cast's heart, and the plant beside a board at work. */
+  /* Drawings: the cast's heart. */
   --heart: #e07a66;
-  --leaf: #6fa24c;
-  --leaf-shade: #44834a;
-  --bud: #8db85a;
-  --bud-shade: #639a48;
-  --stem: #3f7a48;
   /* The squared paper: a faint line every square, a firmer one every fifth. */
   --grid: rgb(38 35 30 / 0.1);
   --grid-major: rgb(38 35 30 / 0.17);
@@ -132,8 +127,7 @@
   /* A dial finding its detent: a touch past, then back. */
   --ease-detent: cubic-bezier(0.25, 1.35, 0.4, 1);
   /* What goes on by itself: a breath for what waits or listens, a turn for what loads, a mark
-     that lingers then fades, the tick of a clock. The creatures and the plant keep their own
-     time (cast.css, rail_plant.css). */
+     that lingers then fades, the tick of a clock. The creatures keep their own time (cast.css). */
   --pulse: 1.6s;
   --breathe: ease-in-out;
   --spin: 0.9s;
@@ -3666,13 +3660,9 @@ button {
   text-decoration: none;
 }
 
-.rail__link[aria-current='page'] {
-  font-weight: 700;
-}
-
 /* An agent is there, at work or waiting for words: a green dot in the slot before the name,
    where a project's caret stands, so the boards with one are read down a single column. What
-   it is doing and what it has said stay at the other end, in the mark. It lies over the
+   it is doing and what it has said follow the name, in the tally. It lies over the
    link's own margin and takes no room from it, and a press there is a press on the link. */
 .rail__listening {
   --dot: 9px;
@@ -3692,38 +3682,6 @@ button {
   background: var(--moon);
 }
 
-/* What waits on a board, in one place in every row: a stone, a ring, or the one in the other. */
-.rail__mark {
-  position: relative;
-  display: grid;
-  flex: none;
-  align-self: center;
-  place-items: center;
-  min-width: 26px;
-  height: 26px;
-}
-
-/* At the end of a board's row it stands in from the round end, its middle where the middle of
-   a project's caret is from the other end, and clear of the curve. */
-.rail__row > .rail__mark {
-  margin-right: 12px;
-}
-
-/* Answers not yet read on this device: their count on an evergreen stone, as on Chat. */
-.rail__unread {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  min-width: var(--count);
-  height: var(--count);
-  padding: 0 6px;
-  border-radius: var(--round);
-  background: var(--green);
-  color: var(--white);
-  font: var(--text-count);
-  font-variant-numeric: tabular-nums;
-}
-
 .rail__name,
 .rail__meta {
   display: block;
@@ -3733,13 +3691,14 @@ button {
 }
 
 .rail__name {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
 /* When an untitled board was made, at the end of its one line. */
 .rail__meta {
   flex: none;
+  margin-left: auto;
   max-width: 45%;
   color: var(--lead);
   font: var(--text-small);
@@ -3916,7 +3875,7 @@ button {
 }
 
 .rail__project-name {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font: var(--text-body);
@@ -3928,6 +3887,7 @@ button {
 /* Folded, a project says how many boards it holds, in the place its plus has when open. */
 .rail__project-count {
   flex: none;
+  margin-left: auto;
   color: var(--lead);
   font: var(--text-small);
   font-variant-numeric: tabular-nums;
@@ -4063,7 +4023,6 @@ button {
   .rail__input,
   .undo-log__lines,
   .chat__newest,
-  .rail__unread,
   .chat-toggle__unread {
     outline: var(--stroke-hair) solid CanvasText;
   }
