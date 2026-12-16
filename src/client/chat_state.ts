@@ -98,6 +98,9 @@ export type Chat = {
   readonly startable: readonly string[]
   readonly starting: string | null
 
+  // The agent the person last started here, by its name, once the board knows which it is.
+  readonly started?: string
+
   // Every agent of the board, even one alone, by name, and as the board knows each: with its id,
   // and the chat it carries on when it carries on one another agent began.
   readonly crew: readonly string[]
@@ -251,6 +254,7 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   const { items, listening, sleeping, answers_count } = chat
   const startable = chat.startable ?? []
   const starting = chat.starting ?? null
+  const started = chat.started
   const crew = chat.crew ?? []
   const members = chat.members ?? []
   const thinking = thinking_read(chat.thinking)
@@ -259,7 +263,7 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
   if (items !== null) {
     const messages = chat.messages ?? []
     const asked = chat.asked ?? []
-    const offer = { startable, starting, crew, members, sleeping, thinking, gauges }
+    const offer = { startable, starting, started, crew, members, sleeping, thinking, gauges }
     return { items, messages, asked, agents, listening, answers_count, denied: false, ...offer }
   }
 
@@ -274,8 +278,9 @@ function chat_news(shown: ChatShown | null, chat: ChatResponse): ChatShown | nul
     JSON.stringify(shown.members) === JSON.stringify(members) &&
     JSON.stringify(shown.thinking) === JSON.stringify(thinking) &&
     JSON.stringify(shown.gauges) === JSON.stringify(gauges) &&
-    shown.starting === starting
-  const offer = { startable, starting, crew, members, thinking, gauges }
+    shown.starting === starting &&
+    shown.started === started
+  const offer = { startable, starting, started, crew, members, thinking, gauges }
   return same ? null : { ...shown, agents, listening, sleeping, ...offer }
 }
 

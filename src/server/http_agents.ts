@@ -70,12 +70,17 @@ export const models_wait_ms = 8_000
 
 type Starting = { agent: string; at_ms: number; members: number }
 
+// An agent the person started, as the board came to know it: who was there before, and the one
+// that joined after who is not a workflow run's own agent, once that is sure.
+type Started = { agent: string; before: readonly string[]; label: string | null }
+
 type AgentsState = {
   devices: Devices
   launch: Launch
   agents: () => readonly AgentConfig[]
   now_ms: () => number
   starting: Map<string, Starting>
+  started: Map<string, Started>
   models: ModelBook
   save: Models['save']
 
@@ -106,7 +111,8 @@ export function agents_serve(
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
   const { at_work, gauges } = kept_read(models.kept)
   state = {
-    devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save,
+    devices, launch, agents, now_ms, starting: new Map(), started: new Map(), models: book,
+    save: models.save,
     at_work, gauges, kept: models.kept,
   }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
@@ -140,6 +146,39 @@ export function agents_offer(registry: BoardRegistry, session: string) {
     ...(startable.length > 0 && { startable }),
     ...(still && { starting: still.agent }),
   }
+}
+
+const labels = (registry: BoardRegistry, session: string) =>
+  registry.members(session).map((member) => member.label)
+
+// The agent the person last started on this board, by its name there, once the board knows it
+// for sure: one that joined after the start and is no workflow run's agent, decided only while
+// no run of the board waits for its own agent to take it (that one may be joining).
+export function agent_started(registry: BoardRegistry, session: string): { started?: string } {
+  const started = state?.started.get(session)
+
+  if (started === undefined) return {}
+
+  if (started.label !== null) return { started: started.label }
+
+  // Runs still open: an ended run's agent has gone, and its name may be given again.
+  const runs = registry.workflows_on()
+    ? registry.workflows().read().runs.filter((run) => run.board === session && !run.outcome)
+    : []
+
+  if (runs.some((run) => run.phase === 'starting')) return {}
+
+  const taken = new Set(runs.map((run) => run.agent))
+  const label = registry
+    .members(session)
+    .map((member) => member.label)
+    .find((one) => !started.before.includes(one) && !taken.has(one))
+  assert(label === undefined || !started.before.includes(label), 'the one started came after')
+
+  if (label === undefined) return {}
+
+  started.label = label
+  return { started: label }
 }
 
 export function agents_power(request: Request, local: boolean): boolean {
@@ -217,9 +256,7 @@ export async function agent_start_route(
   const agent = state.agents().find((known) => known.name === name)
   assert(agent === undefined || typeof name === 'string', 'an agent is started by its name')
 
-  if (agent === undefined) {
-    return json_error(404, 'unknown_agent', 'No such agent on this computer.')
-  }
+  if (agent === undefined) return json_error(404, 'unknown_agent', 'No such agent here.')
 
   // A model is the agent's own, or one its program offers.
   const named = typeof model === 'string' && model_pattern.test(model)
@@ -252,6 +289,7 @@ export async function agent_start_route(
     members: registry.members(session).length,
   }
   state.starting.set(session, starting)
+  state.started.set(session, { agent: agent.name, before: labels(registry, session), label: null })
   assert(agents_offer(registry, session).starting === agent.name, 'the board says it is starting')
 
   // A level travels with a model name. Starting at Medium must not pin the program's own

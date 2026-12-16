@@ -171,6 +171,9 @@ export type ChatResponse = AgentPresence & {
   readonly startable?: readonly string[]
   readonly starting?: string
 
+  // The agent the person last started here, by its name, once the board knows which it is.
+  readonly started?: string
+
   // Every agent of the board by name, even one alone: the ones the person can end.
   readonly crew?: readonly string[]
 

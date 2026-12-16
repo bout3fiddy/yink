@@ -158,6 +158,31 @@ test('an agent started into an earlier chat carries it on, and joins into it', a
   registry.close()
 })
 
+// A page that started an agent knows it by name only once it is sure: a workflow run's own agent
+// may join in between, and a run's agent that has left may give its name to the new one.
+test('the board names the agent the person started, not a run agent joined meanwhile', async () => {
+  const { registry, session, route, chat } = await board()
+  const workflows = registry.workflows()
+  const added = workflows.add({ name: 'Audit', board: session, recipe: 'Audit.', schedule: null })
+  if (!added.ok || added.workflow === undefined) throw Error('expected a workflow')
+  const played = workflows.play(added.workflow.id, 'first', { kind: 'person' })
+  if (!played.ok || played.run === undefined) throw Error('expected a run')
+  expect((await route(post('agent/start', session, { agent: 'Claude' }), true)).status).toBe(200)
+
+  // The run's agent joins first: while its run waits for it, nobody is named.
+  const rook = member_joined(registry, session, 'Rook')
+  expect(await chat()).not.toHaveProperty('started')
+  expect(workflows.take(played.run.request_id, rook, 'Claude')).toBe('taken')
+  expect(await chat()).not.toHaveProperty('started')
+
+  // The one started joins: it is named, and stays named.
+  member_joined(registry, session, 'Wren')
+  expect(await chat()).toMatchObject({ started: 'Wren', crew: ['Rook', 'Wren'] })
+  member_joined(registry, session, 'Sage')
+  expect(await chat()).toMatchObject({ started: 'Wren' })
+  registry.close()
+})
+
 // An agent started from the plus took the name of one that had left, and the board put it in
 // that agent's chat. It is in a chat of its own: its id, and no chat carried on.
 test('an agent started by the name of one that has left begins a chat of its own', async () => {

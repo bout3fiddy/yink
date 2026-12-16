@@ -65,7 +65,7 @@ export function WorkflowChat({ workflow, why, sheet, back, typed }: Props) {
   ) : undefined
   const lead = <SheetBy back={back} words={workflow.name} onClose={sheet.close} />
   return (
-    <BottomSheet {...sheet} lead={lead} title={workflow.name} foot={foot}>
+    <BottomSheet {...sheet} lead={lead} title={chat_title[why.kind]} foot={foot}>
       {why.kind === 'investigate' && <p className="workflow-sheet__from">{from_words(why.run)}</p>}
       <FreshSaid fresh={fresh} thinking={thinking} />
       {sent !== null && <SentWork item={sent} board={board} who={fresh.name} />}
@@ -74,6 +74,9 @@ export function WorkflowChat({ workflow, why, sheet, back, typed }: Props) {
 }
 
 const no_canvas = () => undefined
+
+// The panel is named for what it is for; the workflow's name stands over it, beside Back.
+const chat_title = { edit: 'Edit', investigate: 'Investigate' } as const
 
 // Where the agent stands until its composer does: starting, or why it could not.
 function FreshSaid({ fresh, thinking }: { fresh: Fresh; thinking: WorkflowThinking | null }) {
@@ -152,8 +155,9 @@ type FreshAsked = {
 }
 
 // One agent started for the panel, once: as soon as it is known who is on the board already
-// (nobody, or the crew its chat names), at the workflow's model. The one that joins after is
-// it: the chat turns to it, and the words go in its composer, unless the person wrote there.
+// (nobody, or the crew its chat names), at the workflow's model. The one the board names as
+// started is it, never a run's own agent that joined meanwhile. The chat turns to it, and the
+// words go in its composer, unless the person wrote there.
 // Put away, the panel ends it: at once once joined, else as soon as it joins.
 function use_fresh_agent({ board, known, talk, words, thinking, open }: FreshAsked): Fresh {
   const [fresh, fresh_set] = useState<Fresh>({ phase: 'waiting', name: null })
@@ -217,17 +221,17 @@ function use_joined(
   fresh_set: (fresh: Fresh) => void,
   words: string,
 ) {
-  const { crew } = talk.chat
+  const { started } = talk.chat
   useEffect(() => {
     if (fresh.phase !== 'starting' || before.current === null) return
 
-    const joined = crew.find((one) => !before.current!.includes(one))
+    const joined = started_here(started, before.current)
 
-    if (joined === undefined) return
+    if (joined === null) return
 
     name.current = joined
     fresh_set({ phase: 'joined', name: joined })
-  }, [crew, fresh.phase])
+  }, [started, fresh.phase])
   const filled = useRef(false)
   useEffect(() => {
     if (fresh.phase !== 'joined') return
@@ -240,6 +244,12 @@ function use_joined(
 
     if (talk.composer.text.trim() === '') talk.composer.change(words)
   }, [fresh, talk.lane])
+}
+
+// The agent this panel started, as the board names it: the one the person last started there,
+// never one that was there before (workflow runs' own agents the board leaves out itself).
+function started_here(started: string | undefined, before: readonly string[]): string | null {
+  return started === undefined || before.includes(started) ? null : started
 }
 
 // How long an agent started for a panel put away is waited for, to end it: as long as Start
@@ -261,8 +271,7 @@ function fresh_end(board: string, name: string | null, before: readonly string[]
       .then((answer) => (answer.ok ? answer.json() : null))
       .catch(() => null)
     const chat = status?.linked === true ? await chat_fetch(board, null).catch(() => null) : null
-    const joined =
-      chat && !('denied' in chat) ? (chat.crew ?? []).find((one) => !before.includes(one)) : null
+    const joined = chat && !('denied' in chat) ? started_here(chat.started, before) : null
 
     if (joined) return void agent_end(board, joined).catch(() => false)
 
