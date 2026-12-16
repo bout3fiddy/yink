@@ -129,10 +129,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
 
   # Check the two helpers in the existing parallel job. No cargo work on browser shards.
+  # Only an explicit narrower result can omit work. If the output goes
+  # missing or a new scope arrives, still run every regular Linux job.
   rust:
     name: Rust peer
     needs: scope
-    if: needs.scope.outputs.scope == 'full'
+    if: >-
+      needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused' &&
+      needs.scope.outputs.scope != 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -154,7 +158,9 @@ jobs:
   simulate:
     name: simulation
     needs: scope
-    if: needs.scope.outputs.scope == 'full'
+    if: >-
+      needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused' &&
+      needs.scope.outputs.scope != 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -181,7 +187,9 @@ jobs:
   handshake:
     name: handshake server
     needs: scope
-    if: needs.scope.outputs.scope == 'full'
+    if: >-
+      needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused' &&
+      needs.scope.outputs.scope != 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -211,7 +219,7 @@ jobs:
   benchmark:
     name: board speed, ${{ matrix.suite }}, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.scope == 'web'
+    if: needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'
     strategy:
       fail-fast: false
       matrix:
@@ -257,7 +265,7 @@ jobs:
   browser:
     name: browser ${{ matrix.shard }} of 6, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.scope == 'web'
+    if: needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'
     strategy:
       fail-fast: false
       matrix:

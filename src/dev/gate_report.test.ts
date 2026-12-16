@@ -11,7 +11,10 @@ test('a branch run at the same commit never qualifies a tag for release', () => 
   const release = readFileSync('.github/workflows/release.yml', 'utf8')
   expect(release).toContain('gh run list --workflow gate.yml ' +
     push_filter('"$GITHUB_SHA"', 'main').join(' '))
-  expect(release).toContain("--limit 1 --json conclusion --jq '.[0].conclusion'")
+  expect(release).toContain("--limit 1 --json databaseId --jq '.[0].databaseId'")
+  const fields = 'headSha,headBranch,event,status,conclusion,jobs'
+  expect(release).toContain('gh run view "$run" --json ' + fields)
+  expect(release).toContain('env -u GH_TOKEN bun src/dev/gate_changes.ts "$GITHUB_SHA"')
   expect(readFileSync('src/dev/release.ts', 'utf8')).toContain("run_await(sha, 'main')")
 })
 
@@ -46,6 +49,39 @@ test('a job the workflow left out neither passes nor fails the run', () => {
   const failed = [job('unit', 'failure'), job('browser, Mac WebKit', 'skipped')]
   expect(gate_report(run('completed', 'failure', failed)).text).toContain('1 of 1 jobs')
   expect(gate_report(run('completed', 'success', [job('unit', 'skipped')])).exit_code).toBe(1)
+})
+
+// Derive the names independently from the actual workflow so a new machine,
+// a missing one or a rename forces a review of the expected set as well.
+test('a green summary without every scheduled machine cannot certify main', () => {
+  type Machine = { name: string; strategy?: { matrix: Record<string, string[] | string> } }
+  const text = readFileSync('.github/workflows/gate.yml', 'utf8')
+  const workflow = Bun.YAML.parse(text) as { jobs: Record<string, Machine> }
+  const jobs: GateJob[] = []
+  for (const [key, machine] of Object.entries(workflow.jobs)) {
+    if (key === 'focused') continue
+    const matrix = machine.strategy?.matrix
+    if (!matrix) {
+      jobs.push(job(machine.name, 'success'))
+      continue
+    }
+    const [axis] = Object.keys(matrix)
+    const values = matrix[axis!]!
+    const hosts = Array.isArray(values) ? values : JSON.parse(values.match(/\[.*?\]/)![0])
+    for (const host of hosts) {
+      const name = machine.name.replace('${{ matrix.' + axis + ' }}', host)
+      jobs.push(job(name, 'success'))
+    }
+  }
+  const main = { ...run('completed', 'success', jobs), headBranch: 'main' }
+  expect(gate_report(main).exit_code).toBe(0)
+  for (const required of jobs) {
+    const rest = jobs.filter((one) => one !== required)
+    const skipped = { ...required, conclusion: 'skipped' }
+    expect(gate_report({ ...main, jobs: rest }).exit_code).toBe(1)
+    expect(gate_report({ ...main, jobs: [...rest, skipped] }).exit_code).toBe(1)
+    expect(gate_report({ ...main, jobs: [...rest, rest[0]!] }).exit_code).toBe(1)
+  }
 })
 
 test('a run stopped or let go of is not a pass', () => {

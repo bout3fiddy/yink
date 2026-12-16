@@ -1,6 +1,7 @@
 // Read unquoted paths. A missing merge base, truncated output or an unfamiliar
 // record is never an empty set of changes that might excuse a check.
 import { command, push_filter } from './gate_github'
+import { missing_main, type Result } from './gate_report'
 
 export type Change = { path: string; edit: boolean }
 
@@ -48,23 +49,40 @@ export function main_base(): string | null {
 
 type MainRun = {
   headSha: string; headBranch: string; event: string; status: string; conclusion: string
+  jobs: Result[]
 }
 
-export function verified_main(sha: string, runs: MainRun[]): boolean {
-  const run = runs[0]
-  return runs.length === 1 && run?.headSha === sha && run.headBranch === 'main' &&
-    run.event === 'push' && run.status === 'completed' && run.conclusion === 'success'
+export function verified_main(sha: string, run: MainRun): boolean {
+  return run?.headSha === sha && run.headBranch === 'main' && run.event === 'push' &&
+    run.status === 'completed' && run.conclusion === 'success' && Array.isArray(run.jobs) &&
+    run.jobs.every((job) => job.status === 'completed' &&
+      (job.conclusion === 'skipped' || job.conclusion === 'success')) &&
+    missing_main(run.jobs).length === 0
 }
 
 export function main_passed(sha: string): boolean {
   const result = command('gh', [
     'run', 'list', '--workflow', 'gate.yml', ...push_filter(sha, 'main'), '--limit', '1',
-    '--json', 'headSha,headBranch,event,status,conclusion',
+    '--json', 'databaseId', '--jq', '.[0].databaseId',
   ])
-  if (!result.ok) return false
+  const id = result.out.trim()
+  if (!result.ok || !/^\d+$/.test(id)) return false
+  const run = command('gh', [
+    'run', 'view', id, '--json', 'headSha,headBranch,event,status,conclusion,jobs',
+  ])
+  if (!run.ok) return false
   try {
-    return verified_main(sha, JSON.parse(result.out))
+    return verified_main(sha, JSON.parse(run.out))
   } catch {
     return false
+  }
+}
+
+// The tag workflow reads the result itself and passes no token to this process.
+if (import.meta.main) {
+  const sha = process.argv[2] ?? ''
+  if (!/^[a-f0-9]{40}$/.test(sha) || !verified_main(sha, await Bun.stdin.json())) {
+    console.error('The full main gate has not passed on this commit.')
+    process.exit(1)
   }
 }

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { main_jobs } from './gate_report'
 
 test('a focused gate needs an ordinary edit, the current base and a passing main push', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'gate-'))
@@ -35,11 +36,13 @@ function check_repository(cwd: string) {
   git('checkout', '-qb', 'work')
   const run = {
     headSha: base, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
+    jobs: main_jobs.map((name) => ({ name, status: 'completed', conclusion: 'success' })),
   }
-  writeFileSync(join(cwd, 'gh'), '#!/bin/sh\necho "$RUN"\n', { mode: 0o700 })
+  const gh = '#!/bin/sh\nif [ "$2" = list ]; then echo 123; else echo "$RUN"; fi\n'
+  writeFileSync(join(cwd, 'gh'), gh, { mode: 0o700 })
   save('tests/phone.e2e.ts', 'edit')
   git('add', 'tests/phone.e2e.ts')
-  const scope = (reply = JSON.stringify([run]), full = 'false') => {
+  const scope = (reply = JSON.stringify(run), full = 'false') => {
     const env = { PATH: cwd + ':' + process.env.PATH, GATE_FULL: full, RUN: reply }
     return execFileSync(process.execPath, [join(import.meta.dir, 'gate_scope.ts'), base], {
       cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
@@ -48,6 +51,7 @@ function check_repository(cwd: string) {
   expect(scope()).toStartWith('scope=full')
   git('commit', '-qm', 'journey')
   expect(scope()).toBe('scope=focused\njourneys=["phone"]')
+  expect(scope(JSON.stringify({ ...run, jobs: run.jobs.slice(1) }))).toStartWith('scope=full')
   expect(scope('[]')).toStartWith('scope=full')
   expect(scope('unavailable')).toStartWith('scope=full')
   expect(scope(undefined, 'true')).toStartWith('scope=full')

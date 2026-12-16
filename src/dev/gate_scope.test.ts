@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { buildSync } from 'esbuild'
 import { readFileSync } from 'node:fs'
 import { changes_parse, verified_main } from './gate_changes'
+import { main_jobs } from './gate_report'
 import { branch_plan, candidate } from './gate_scope'
 import { quick_files, unit_groups } from './gate_unit'
 
@@ -85,14 +86,15 @@ test('only the exact green main push can support a smaller plan', () => {
   const base = '1'.repeat(40)
   const run = {
     headSha: base, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
+    jobs: main_jobs.map((name) => ({ name, status: 'completed', conclusion: 'success' })),
   }
-  expect(verified_main(base, [run])).toBe(true)
-  expect(verified_main(base, [])).toBe(false)
-  expect(verified_main(base, [run, run])).toBe(false)
+  expect(verified_main(base, run)).toBe(true)
   for (const change of [
     { headSha: '2'.repeat(40) }, { headBranch: 'branch' }, { event: 'workflow_dispatch' },
     { conclusion: 'failure' }, { conclusion: 'cancelled' }, { status: 'in_progress' },
-  ]) expect(verified_main(base, [{ ...run, ...change }])).toBe(false)
+    { jobs: [] }, { jobs: run.jobs.slice(1) },
+    { jobs: [...run.jobs, { name: 'extra', status: 'completed', conclusion: 'failure' }] },
+  ]) expect(verified_main(base, { ...run, ...change })).toBe(false)
   const proposal = plan('tests/home_work.e2e.ts')
   expect(branch_plan(base, proposal, () => base, () => true)).toEqual(proposal)
   expect(branch_plan(base, proposal, () => base, () => false).scope).toBe('full')
@@ -110,9 +112,9 @@ test('the workflow runs all application checks for web, and everything on main',
     "github.ref == 'refs/heads/main' || github.event_name != 'push'",
   )
   expect(jobs.browser_mac!.if).toContain("github.ref == 'refs/heads/main' || inputs.mac")
-  const full = "needs.scope.outputs.scope == 'full'"
+  const web = "needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'"
+  const full = web + " && needs.scope.outputs.scope != 'web'"
   for (const job of ['rust', 'simulate', 'handshake']) expect(jobs[job]!.if).toBe(full)
-  const web = full + " || needs.scope.outputs.scope == 'web'"
   for (const job of ['benchmark', 'browser']) expect(jobs[job]!.if).toBe(web)
   expect(jobs.focused!.if).toBe("needs.scope.outputs.scope == 'focused'")
 })

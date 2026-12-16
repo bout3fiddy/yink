@@ -23,6 +23,24 @@ export type GateRun = {
 
 export type GateReport = { exit_code: 0 | 1 | 2; text: string }
 
+// GitHub can call a workflow successful even when a condition omitted a job.
+// Check the names, so a duplicate shard cannot stand in for the one missing.
+export const main_jobs = [
+  'scope', 'unit, ubuntu-24.04', 'unit, macos-latest', 'Rust peer',
+  'handshake server', 'simulation', 'board speed, presentation, Linux Chromium',
+  'board speed, boards, Linux Chromium',
+  ...[1, 2, 3, 4, 5, 6].map((n) => 'browser ' + n + ' of 6, Linux Chromium'),
+  ...[1, 2, 3].map((n) => 'browser ' + n + ' of 3, Mac WebKit'),
+]
+
+export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion'>
+
+export function missing_main(jobs: Result[]) {
+  const passed = jobs.filter((job) => job.status === 'completed' && job.conclusion === 'success')
+  const names = new Set(passed.map((job) => job.name))
+  return main_jobs.filter((name) => !names.has(name))
+}
+
 // gh already returns steps on each poll. A milestone can help someone correct a bad
 // change while the other jobs run. Only gate_report makes the final decision.
 const milestones = new Set([
@@ -66,11 +84,16 @@ export function gate_report(run: GateRun): GateReport {
     const text = `Gate still running for ${head}: ${run.url}\n${lines.join('\n')}`
     return { exit_code: 2, text }
   }
-  // A run counts as passed only when GitHub says so and no job says otherwise. A job the
-  // workflow left out, as it does the Mac's on a branch, was not asked and says nothing.
+  // A branch can intentionally omit jobs. Main must provide the full set.
   const asked = run.jobs.filter((job) => job.conclusion !== 'skipped')
-  const jobs_passed = asked.every((job) => job.conclusion === 'success')
+  const jobs_passed = asked.every((job) =>
+    job.status === 'completed' && job.conclusion === 'success')
   if (run.conclusion === 'success' && jobs_passed && asked.length > 0) {
+    const missing = run.headBranch === 'main' ? missing_main(asked) : []
+    if (missing.length) {
+      const text = `Incomplete main gate at ${head}: ${run.url}\nMissing: ${missing.join(' / ')}`
+      return { exit_code: 1, text }
+    }
     return { exit_code: 0, text: `Gate passed for ${head}: ${run.url}\n${lines.join('\n')}` }
   }
   const failed_count = asked.filter((job) => job.conclusion !== 'success').length
