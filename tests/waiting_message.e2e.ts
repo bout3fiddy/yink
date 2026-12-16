@@ -9,7 +9,7 @@
 //
 // Run: bun run build && npx playwright test tests/waiting_message.e2e.ts
 
-import { expect, test, type Page } from './journey'
+import { expect, test, type APIResponse, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import { layout_faults } from './layout_faults'
@@ -167,9 +167,14 @@ test('a message that never confirms holds no composer with no way out', async ({
     // The last place was Pip's chat. Deliver it only after the other agent's reply opens.
     // The first follow snapshot can come from the read or a write of the read marks.
     const follow = Promise.withResolvers<void>()
+    const snapshot = Promise.withResolvers<APIResponse>()
     await ipad.route('**/api/follow', async (route) => {
+      // Read the intercepted body here. Chromium can discard its copy on delivery.
+      const reply = route.request().method() === 'GET' ? await route.fetch() : null
       await follow.promise
-      await route.continue()
+      if (reply === null) return route.continue()
+      await route.fulfill({ response: reply })
+      snapshot.resolve(reply)
     })
     await ipad.goto(`${origin}/draw`)
     await microphone_tone(ipad)
@@ -177,11 +182,8 @@ test('a message that never confirms holds no composer with no way out', async ({
     await card.click({ timeout: navigation_ms })
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
-    const snapshot = ipad.waitForResponse((response) =>
-      response.url().endsWith('/api/follow') && response.request().method() === 'GET',
-    )
     follow.resolve()
-    const { place } = await (await snapshot).json()
+    const { place } = await (await snapshot.promise).json()
     expect(place.board).toBe(session)
     expect(place.lane).toBeTruthy()
     await panel_arrived(sheet)
