@@ -412,18 +412,32 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
     // the chat came, and the X went up from under the finger (2026-12-10).
     await ipad.goto(`${origin}/draw`)
+    // Hold the real response until the first measurement. A timer could expire
+    // during the slide and let us compare two measurements of the loaded sheet.
     const chat_read = '**/api/whiteboard/chat?**'
+    const hold = Promise.withResolvers<void>()
+    let requested = false
     await ipad.route(chat_read, async (route) => {
-      await new Promise((done) => setTimeout(done, 1000))
-      await route.continue().catch(() => {})
+      requested = true
+      await hold.promise
+      await route.continue()
     })
-    await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
-    await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
     const close = sheet.getByRole('button', { name: 'Close' })
-    const coming = await close.boundingBox()
+    let coming
+    try {
+      await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+      await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
+      await expect.poll(() => requested).toBe(true)
+      await expect(sheet).not.toContainText('Measured.')
+      await expect(close).toBeInViewport({ ratio: 1 })
+      coming = await close.boundingBox()
+      expect(coming).not.toBeNull()
+    } finally {
+      hold.resolve()
+      await ipad.unrouteAll({ behavior: 'wait' })
+    }
     await expect(sheet).toContainText('Measured.')
     expect(await close.boundingBox()).toEqual(coming)
-    await ipad.unroute(chat_read)
     const looks = await ipad.evaluate(() => ({
       corner: getComputedStyle(document.querySelector('.ask-sheet .bottom-sheet')!)
         .borderTopLeftRadius,
