@@ -22,7 +22,7 @@ import {
   send_button,
   sketch_open,
 } from './whiteboard_board'
-import { layout_faults } from './layout_faults'
+import { layout_faults, settled } from './layout_faults'
 
 test.use({ trace: 'off' })
 
@@ -43,19 +43,7 @@ function listener(root: string, binding: string) {
 // Taken once whatever moves has come to rest, as a sheet sliding in; what moves for as long as
 // an agent works never rests.
 async function shot(page: Page, name: string) {
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .getAnimations()
-          .some(
-            (animation) =>
-              animation.playState === 'running' &&
-              animation.effect?.getTiming().iterations !== Infinity,
-          ),
-      ),
-    )
-    .toBe(false)
+  await settled(page)
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 

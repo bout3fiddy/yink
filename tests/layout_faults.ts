@@ -395,7 +395,7 @@ export async function shot_checked(page: Page, file: string) {
 // Once whatever glides has come to rest, as a fold opening or rows making room; what moves for
 // as long as an agent works never rests, so it is not waited on. What a finger holds is left
 // out of the check: it lies over the rest on purpose.
-async function settled(page: Page) {
+export async function settled(page: Page) {
   await page.waitForFunction(
     () =>
       !document.getAnimations().some(

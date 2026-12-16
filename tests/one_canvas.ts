@@ -39,18 +39,23 @@ export async function box_of(page: Page, selector: string): Promise<string> {
   )
 }
 
-// Waits until `selector` stops moving: a camera at rest.
-export async function at_rest(page: Page, selector: string): Promise<string> {
+// Three matching readings at least 100ms apart from first to last. A moving camera needs
+// another reading soon, even after a long glide. Playwright's default backs off to 1s.
+export async function steady_box(read: () => Promise<string>): Promise<string> {
   let last = ''
-  await expect
-    .poll(async () => {
-      const now = await box_of(page, selector)
-      const still = now === last
-      last = now
-      return still
-    })
-    .toBe(true)
+  let matches = 0
+  const sample = async () => {
+    const now = await read()
+    matches = now === last ? matches + 1 : 1
+    last = now
+    return matches
+  }
+  await expect.poll(sample, { intervals: [50] }).toBe(3)
   return last
+}
+
+export function at_rest(page: Page, selector: string): Promise<string> {
+  return steady_box(() => box_of(page, selector))
 }
 
 // Runs one action from the board's own menu: the menu of the board on screen's row in the list,
