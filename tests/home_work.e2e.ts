@@ -229,7 +229,7 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     // The next answer still waits, on both screens.
     expect(bound('ack', '--event', next.id, '--state', 'updated', '--message', 'Added.').status)
       .toBe('success')
-    await expect(rail).toHaveText('1')
+    await expect(rail).toHaveAttribute('data-answers', '1')
     await expect(chat).toHaveText('1')
   })
 })
