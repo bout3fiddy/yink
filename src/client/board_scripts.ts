@@ -36,6 +36,7 @@ import {
   type ScriptRequest,
 } from '../shared/board_script'
 import type { Role } from '../shared/constants'
+import { motion_ms } from './motion'
 import { place_go } from './place_go'
 import { ShapePoses } from './script_poses'
 import { Sandbox } from './script_sandbox'
@@ -79,9 +80,10 @@ const allowed_max = 32
 const scene_settle_ms = 60
 const labels_max = 64
 
-// Longer than the stop takes to come or go (`scripts_layer.css`), so that it is whole when the
-// shape under it is taken away, however the frames fall.
-const blend_ms = 460
+// A quick moment longer than the stop takes to come or go, an opening's time
+// (`scripts_layer.css`), so that it is whole when the shape under it is taken away, however the
+// frames fall. Where the reader asks for stillness, nothing comes or goes, and nothing waits.
+const blend_ms = () => motion_ms('open') + motion_ms('quick')
 
 // The shapes of the page, as a script is told them. Positions are those an edit sets, and the
 // size is the shape's own, before it turns: what a pose's scale stretches.
@@ -460,7 +462,7 @@ export class BoardScripts {
       if (phase === 'there' || phase === prior.get(id)?.phase) continue
 
       window.clearTimeout(this.blends.get(id))
-      this.blends.set(id, window.setTimeout(() => this.blended(id), blend_ms))
+      this.blends.set(id, window.setTimeout(() => this.blended(id), blend_ms()))
     }
 
     this.standing.set(next)

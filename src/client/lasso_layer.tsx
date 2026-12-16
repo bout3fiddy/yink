@@ -49,7 +49,12 @@ export function LassoLayer({ lasso, take }: { lasso: Lasso; take: TalkTake }) {
         />
       ))}
       {shown.trails.map((trail) => (
-        <path key={trail.id} className="lasso-layer__trail" d={trail.d} />
+        <path
+          key={trail.id}
+          className="lasso-layer__trail"
+          d={trail.d}
+          onAnimationEnd={() => lasso.trail_faded(trail.id)}
+        />
       ))}
       {shown.active_d !== '' && <path className="lasso-layer__active" d={shown.active_d} />}
     </svg>

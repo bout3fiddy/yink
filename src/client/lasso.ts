@@ -11,7 +11,7 @@ import type { TalkTake } from './talk_take'
 
 export const lasso_tool = 'lasso'
 
-const trail_fade_ms = 1250
+// Trails fading at once, at most: each goes when its fade ends (`lasso.css`).
 const trails_max = 8
 const preview_interval_ms = 32
 
@@ -41,7 +41,6 @@ export class Lasso {
   incomplete?: (message: string) => void
   private trail_serial = 0
   private preview_at_ms = 0
-  private readonly timers = new Set<number>()
   private take: TalkTake | null = null
 
   bind_take(take: TalkTake): void {
@@ -146,17 +145,16 @@ export class Lasso {
     const id = (this.trail_serial += 1)
     const next = [...this.trails.get(), { id, points }].slice(-trails_max)
     this.trails.set(next)
-    const timer = window.setTimeout(() => {
-      this.timers.delete(timer)
-      this.trails.set(this.trails.get().filter((trail) => trail.id !== id))
-    }, trail_fade_ms)
-    this.timers.add(timer)
   }
 
-  dispose(): void {
-    for (const timer of this.timers) window.clearTimeout(timer)
+  // A trail has faded all the way out: it goes.
+  trail_faded(id: number): void {
+    this.trails.set(this.trails.get().filter((trail) => trail.id !== id))
+  }
 
-    this.timers.clear()
+  // Put away, it leaves no trail behind.
+  dispose(): void {
+    this.trails.set([])
   }
 }
 

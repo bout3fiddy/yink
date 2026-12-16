@@ -17,6 +17,7 @@ import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
 import { after_arrival, board_loading } from './board_loading'
 import { sheet_lower_event } from './chat_sheet'
 import { camera_fit } from './surface_fit'
+import { motion_ms } from './motion'
 import type { Go, Place } from './place_context'
 import { in_front, shapes_page } from './page_in_front'
 
@@ -150,25 +151,24 @@ function canvas_covered(editor: Editor): boolean {
 // A phone's chat pulled up the whole screen is asked to rest halfway (`chat_sheet.tsx`), the
 // canvas in sight above it, so the place and the words about it are seen together.
 const lowered_wait_ms = 1200
-const lowered_settle_ms = 300
-const lowered_poll_ms = 50
 
 function sheet_full(editor: Editor): HTMLElement | null {
   const board = editor.getContainer().closest<HTMLElement>('.board')
   return board?.dataset.sheet === 'full' ? board : null
 }
 
-// Runs `then` once the lowered sheet has given the canvas its room, or not at all when it
-// never does in time.
+// Runs `then` as the lowered sheet comes to rest, the canvas given its room: the sheet glides
+// down at the board's time for a change of place from when it is asked to. Not at all when the
+// canvas never has its room in time.
 function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
-  const until = performance.now() + lowered_wait_ms
+  const asked = performance.now()
   const look = () => {
     if (board.dataset.sheet === 'half' && !canvas_covered(editor)) {
-      setTimeout(then, lowered_settle_ms)
+      setTimeout(then, Math.max(0, asked + motion_ms('standard') - performance.now()))
       return
     }
 
-    if (performance.now() < until) setTimeout(look, lowered_poll_ms)
+    if (performance.now() < asked + lowered_wait_ms) requestAnimationFrame(look)
   }
   look()
 }
