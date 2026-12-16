@@ -78,10 +78,11 @@ can delay its reply.</p>
 old agent and start another in the same chat after updating.</p>
 <h2 id="folder">The board’s folder</h2>
 <p>Every board has a folder under <code>~/tldraw-sync/boards/&lt;Board name&gt; (&lt;board-id&gt;)/</code>.
-If the folder has a <code>code</code> link to a repository (set from <code>folder</code> in
-<code>agents.toml</code> or inherited from another board in the same project), agents start in that
-code directory with the board’s context added up front; otherwise they start in the board’s own
-folder.</p>
+Agents and workflows start there. No setup or Git repository is required. When a task needs
+files elsewhere, the agent looks for the relevant folders and asks if the choice is unclear.</p>
+<p>The agent records useful paths in <code>folders.txt</code> on this computer. Each board keeps
+its own list. On older boards, a <code>?</code> marks an unverified path from the previous
+<code>code</code> link. Remembering a folder grants no additional access.</p>
 <dl class="rows">
 <div><dt><code>AGENTS.md</code></dt><dd>Home shows the board’s purpose from the <code>About:</code>
 line. Keep standing instructions, preferences, current decisions and open questions here.

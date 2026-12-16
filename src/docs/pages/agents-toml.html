@@ -8,7 +8,7 @@ characters, editable in <a href="home-settings.html#settings">Settings</a>).</p>
 <dl class="rows">
 <div><dt><code>start</code></dt><dd>Command to launch (matches the program basename, so full paths and extra flags work). <code>codex</code> runs via <code>codex app-server</code>; <code>agy</code> runs Antigravity via <code>stream-json</code>; any other command is launched as Claude Code.</dd></div>
 <div><dt><code>permissions</code></dt><dd><code>ask</code>, <code>auto</code>, or <code>never-ask</code>. Defaults to <code>ask</code>. Changing an agent’s permissions in Settings updates this field.</dd></div>
-<div><dt><code>folder</code></dt><dd>Absolute path or <code>~</code>-prefixed working directory (defaults to <code>~</code>). When set to a directory other than <code>~</code>, new boards link <code>code</code> to it and agents start there; otherwise they start in the board’s own folder.</dd></div>
+<div><dt><code>folder</code></dt><dd>Where Yink checks available models. Defaults to <code>~</code>. Agents start in <a href="agents.html#folder">each board’s own folder</a>.</dd></div>
 <div><dt><code>model</code></dt><dd>Model used by the agent. Switching models in the board UI updates this field. Available models refresh hourly and immediately when <code>agents.toml</code> or Claude Code / Codex settings files change.</dd></div>
 <div><dt><code>notes</code></dt><dd>Optional model for idle background work. Claude writes page notes; Claude and Codex can shorten the board’s <code>AGENTS.md</code> when it passes 1,000 characters. <code>yink install</code> sets <code>"haiku"</code> for Claude by default. Existing <code>desk</code> entries still work as a fallback for <code>notes</code> only (if both are present, <code>notes</code> wins); remove both to disable automatic notes and shortening.</dd></div>
 <div><dt><code>drawer</code></dt><dd>Optional model for drawings and simple living sketches the agent delegates via <a href="cli-whiteboard-draw.html"><code>whiteboard-draw</code></a> (see <a href="architecture-agents.html#drawer">The drawer</a>). Supported for Claude Code, ChatGPT (Codex), and Antigravity. <code>yink install</code> sets <code>"sonnet"</code> for Claude by default.</dd></div>
@@ -19,14 +19,12 @@ characters, editable in <a href="home-settings.html#settings">Settings</a>).</p>
 [Claude]
 <b>start</b> = <em>"claude"</em>
 <b>permissions</b> = <em>"auto"</em>
-<b>folder</b> = <em>"~/Projects/app"</em>
 <b>notes</b> = <em>"haiku"</em>
 <b>drawer</b> = <em>"sonnet"</em>
 
 [ChatGPT]
 <b>start</b> = <em>"codex"</em>
 <b>permissions</b> = <em>"ask"</em>
-<b>folder</b> = <em>"~/Projects/app"</em>
 
 [Antigravity]
 <b>start</b> = <em>"agy"</em>

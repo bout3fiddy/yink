@@ -159,6 +159,9 @@ bun "$source_dir/clients.ts"
 bun "$source_dir/communication.ts"
 bun "$source_dir/host.ts"
 
+check Folders Folders pass
+mutate Folders Inherit BoardStart
+
 check Agents Agents pass
 mutate Agents ShortWalk NoRing
 mutate Agents LoseQueue NoRing

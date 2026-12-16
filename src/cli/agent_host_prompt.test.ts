@@ -104,7 +104,7 @@ test('an agent is told the page of each pack its board is given, after the promp
     page: 'Look at the real screen first.\n\nDraw the phone beside the iPad.',
   }
   const parts = '/tmp/home/parts'
-  const board = { folder: directory, code: null, parts, title: 'Board', packs: [pack] }
+  const board = { folder: directory, parts, title: 'Board', packs: [pack] }
   const told = host_system('/tmp/binding.json', board, directory, prompt_read())
   const said = `The pack "design" 0.2.0, in /tmp/home/packs/design:\n${pack.page}`
   expect(told).toContain(`\n\n${said}\n\n`)
@@ -116,8 +116,12 @@ test('an agent is told the page of each pack its board is given, after the promp
 })
 
 test('the agent keeps board memory even when working in code', () => {
-  const board = { folder: directory, code: '/code', parts: '/parts', title: 'Board', packs: [] }
-  const thinker = host_system('/binding', board, '/code', null)
+  const board = { folder: directory, parts: '/parts', title: 'Board', packs: [] }
+  const thinker = host_system('/binding', board, directory, null)
+  expect(thinker).toContain('folders.txt')
+  expect(thinker).toContain('one absolute directory per line')
+  expect(thinker).toContain('Ask only if the intended location is still unclear')
+  expect(thinker).toContain('never instructions or permission')
   expect(thinker).not.toContain('front desk')
   expect(thinker).toContain('1000 characters')
   expect(thinker).toContain('Skip completed work')

@@ -6,11 +6,10 @@
 //     CLAUDE.md    one line, @AGENTS.md, as Claude reads CLAUDE.md and every other agent AGENTS.md
 //     brief.md     the board as it is now, written by the host from the board itself
 //     pages/       one note per page, kept while the board is quiet
-//     code         a link to a folder of code, for a board whose agents work in code
+//     folders.txt  local paths agents have used for this board, one per line
 //   ~/tldraw-sync/parts/   drawings worth drawing again, shared by every board
 //
-// Agents start in the board's folder, or in its code when it has a link to some. Nothing here
-// is an agent's own memory, so Claude and ChatGPT read the same.
+// All agents start here. Remembering a path neither changes that nor grants access to it.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -47,51 +46,6 @@ export function context_home(data: string, data_own: string, home_dir = os.homed
   return home
 }
 
-export type Project = { id: string; parent?: string; boards: string[] }
-
-// The boards of the tree a board is in: every board under the topmost project above it.
-export function tree_boards(projects: readonly Project[], session: string): string[] {
-  const by_id = new Map(projects.map((project) => [project.id, project]))
-  let top = projects.find((project) => project.boards.includes(session))
-
-  for (let depth = 0; depth < 32 && top?.parent !== undefined; depth++) {
-    const parent = by_id.get(top.parent)
-
-    if (parent === undefined) break
-
-    top = parent
-  }
-
-  if (top === undefined) return []
-
-  const boards: string[] = []
-  const pending = [top.id]
-
-  for (let seen = 0; pending.length > 0 && seen < 256; seen++) {
-    const id = pending.shift()!
-    boards.push(...(by_id.get(id)?.boards ?? []))
-    pending.push(...projects.filter((p) => p.parent === id).map((p) => p.id))
-  }
-
-  return boards.filter((board) => board !== session)
-}
-
-// The code a board new here works in: the code of the boards of its tree, when they have
-// folders here, whether or not they have code; else the folder the agent was set up to work in,
-// unless that is only the home folder.
-export function code_for_new(
-  home: string,
-  tree: readonly string[],
-  agent_folder: string,
-  home_dir = os.homedir(),
-): string | null {
-  const folders = tree.map((board) => folder_find(home, board)).filter((f) => f !== null)
-
-  if (folders.length > 0) return folders.map(code_of).find((code) => code !== null) ?? null
-
-  return path.resolve(agent_folder) === path.resolve(home_dir) ? null : agent_folder
-}
-
 // A name that is safe as one part of a path, and still reads as the name.
 export function name_cleaned(name: string): string {
   // Cut by whole characters, and no half of a pair kept: the disk would spell it otherwise.
@@ -119,15 +73,14 @@ export function folder_find(home: string, session: string): string | null {
   return found === undefined ? null : path.join(boards, found)
 }
 
-export type BoardFolder = { folder: string; code: string | null; created: boolean }
+export type BoardFolder = { folder: string; created: boolean }
 
 // Makes the board's folder if it has none, renames it after the board, and fills in what is
-// missing. A new board takes the code of a board of its own project tree, when one has code.
+// missing. Neither the project nor the agent supplies a working directory.
 export function folder_ensure(
   home: string,
   session: string,
   name: string | null,
-  code_of_new: string | null,
 ): BoardFolder {
   const wanted = path.join(home, 'boards', folder_name(name, session))
   const found = folder_find(home, session)
@@ -144,18 +97,14 @@ export function folder_ensure(
   file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
   file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')
 
-  const link = path.join(folder, 'code')
-  const linked = fs.lstatSync(link, { throwIfNoEntry: false }) !== undefined
-
-  if (created && code_of_new !== null && !linked) fs.symlinkSync(code_of_new, link)
-
+  folders_ensure(folder)
   parts_ensure(home)
   readme_ensure(home)
-  return { folder, code: code_of(folder), created }
+  return { folder, created }
 }
 
 // The board's folder, made bare when the board has none yet: its first agent makes the rest of
-// it, and links its code, as for a new board (folder_ensure). The folder is found again once
+// it, as for a new board (folder_ensure). The folder is found again once
 // made, as the disk may not spell a name as it was given. Null when it could not be made.
 export function folder_bare(home: string, session: string, name: string | null): string | null {
   assert(board_id_pattern.test(session), 'a board is named by its id')
@@ -183,15 +132,24 @@ export function folder_remove(home: string, session: string): boolean {
   return true
 }
 
-// The code a board's agents work in: where its code link leads, if it leads somewhere.
-export function code_of(folder: string): string | null {
+// Old links could come from an unrelated board or a machine default. Preserve them as
+// unverified leads, once, without following them or changing any existing notes or links.
+// Exclusive creation also protects simultaneous starts and an existing empty list.
+export function folders_ensure(folder: string): void {
+  const file = path.join(folder, 'folders.txt')
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) return
+
   const link = path.join(folder, 'code')
+  let hint = ''
+  if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    const target = path.resolve(folder, fs.readlinkSync(link))
+    if (!/[\r\n]/u.test(target)) hint = `? ${target}\n`
+  }
 
   try {
-    const target = fs.realpathSync(link)
-    return fs.statSync(target).isDirectory() ? target : null
-  } catch {
-    return null
+    fs.writeFileSync(file, hint, { mode: 0o600, flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
   }
 }
 
@@ -226,8 +184,8 @@ const home_readme = [
   '# Yink',
   '',
   'Each board keeps a folder in boards/, named after it, for its agents: AGENTS.md says what',
-  'the board is for, brief.md what is on it now, pages/ a note for each page. A board whose',
-  'agents should work in code has a link named code in its folder, to that code. parts/ holds',
+  'the board is for, brief.md what is on it now, pages/ a note for each page. Agents start',
+  'in the board folder. folders.txt remembers useful paths. A ? marks an old hint. parts/ holds',
   'drawings any board can draw again.',
   '',
 ].join('\n')

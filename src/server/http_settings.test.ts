@@ -308,15 +308,13 @@ test("a board's prompt is its AGENTS.md, in a folder made when first written", a
   expect(folder).toBe(path.join(home, 'boards', `Trains (${id})`))
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(text)
 
-  // The folder holds the words alone, so the board's first agent finds it new: it makes the
-  // rest of it and links the code it was set up to work in.
+  // The first agent completes the board folder without attaching another directory.
   expect(fs.readdirSync(folder)).toEqual(['AGENTS.md'])
-  const code = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-code-'))
-  expect(folder_ensure(home, id, 'Trains', code)).toMatchObject({ folder, created: true })
-  expect(fs.realpathSync(path.join(folder, 'code'))).toBe(fs.realpathSync(code))
+  expect(folder_ensure(home, id, 'Trains')).toMatchObject({ folder, created: true })
+  expect(fs.existsSync(path.join(folder, 'code'))).toBe(false)
   expect(fs.readFileSync(path.join(folder, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n')
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(text)
-  expect(folder_ensure(home, id, 'Trains', null)).toMatchObject({ created: false })
+  expect(folder_ensure(home, id, 'Trains')).toMatchObject({ created: false })
   expect(await json(await fetch(`${origin}${address}`))).toEqual({ text })
 
   // Written again, it is the same folder, and the words are the new ones.

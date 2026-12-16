@@ -37,7 +37,7 @@ test('a note is asked for with the words and the earlier note, as content', () =
 
 test('a note run writes the note and the words it read; one stopped keeps nothing', async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'page-notes-')))
-  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics', null)
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
   const plan = page('Plan', ['a', 'b', 'c'])
   const writes = ['sh', '-c', 'cat > /dev/null; printf "The plan, in short.\\n"']
   expect(await note_run(writes, folder, 'Mechanics', plan).done).toBe(true)

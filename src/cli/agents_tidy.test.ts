@@ -11,7 +11,7 @@ const long = (extra: string) => `# Mechanics\n\nAbout: how the board works.\n\n$
 
 function board(text: string): string {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agents-tidy-')))
-  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics', null)
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
   fs.writeFileSync(path.join(folder, 'AGENTS.md'), text)
   return folder
 }
