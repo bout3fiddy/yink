@@ -281,6 +281,7 @@ Usage: yink <command> [options]
   workflow-play   Run a workflow now
   workflow-stop   Stop a workflow's run
   workflow-remove Remove a workflow and its ended runs
+  telemetry-summary Summarise the person's taps: screens, controls, repeats, Home's load
 
 Linked whiteboards (one board per host binding):
   whiteboard-wake        Route requests to a named local Unix-socket receiver
@@ -965,6 +966,13 @@ Run a workflow now. The same --key is the same run, whoever plays it, so a retri
 once. A run an agent plays is named as the agent's.`,
   'workflow-stop': `Usage: yink workflow-stop [--binding <file>] --run <run-id> [--json]
 Stop a run. It ends stopped, and nothing that follows it starts.`,
+  'telemetry-summary': `Usage: yink telemetry-summary [--days <1-14>] [--json | --quiet]
+Summarise what the person pressed, and where, over the last days (7 when left out): devices,
+time on each screen, the controls pressed most, a control pressed 3 or more times within 4 s,
+screens left and come back to within 15 s, taps by hour, and how long Home took to show its
+data. Read from the files the board keeps, one a day, in the data folder's telemetry/
+(taps-YYYY-MM-DD.jsonl, one JSON record a line), so it reads while the board is down too.
+A record names a control and a screen, never anything typed, said, drawn or written.`,
   'workflow-remove': `Usage: yink workflow-remove [--binding <file>] --id <workflow-id> [--json]
 Remove a workflow and its ended runs.`,
   'whiteboard-show': `Usage: yink whiteboard-show --binding <file> --file <path>

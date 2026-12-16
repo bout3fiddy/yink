@@ -40,7 +40,7 @@ export function WorkflowChat({ workflow, why, sheet, back, open_board, typed }: 
   use_typed(typed, talk.composer.text)
   const lead = <SheetBy back={back} words={workflow.name} onClose={sheet.close} />
   return (
-    <BottomSheet {...sheet} lead={lead} title={chat_title[why.kind]}>
+    <BottomSheet name="workflow-chat" {...sheet} lead={lead} title={chat_title[why.kind]}>
       {why.kind === 'investigate' && <p className="workflow-sheet__from">{from_words(why.run)}</p>}
       <div className="workflow-sheet__chat">
         <ChatPane

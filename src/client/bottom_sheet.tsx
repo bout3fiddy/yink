@@ -44,6 +44,10 @@ type Props = {
   // typed on it would be lost.
   away?: () => void
 
+  // What the sheet is, in the app's own words, never its title, which may be the person's: the
+  // name tap telemetry gives it (telemetry.ts).
+  name: string
+
   // Shown in the place of another sheet of the same panel, which stood there until now: it does
   // not rise again, and what it holds comes in as the chat's does turning to another chat.
   turned?: boolean
@@ -74,6 +78,7 @@ export function BottomSheet(props: Props) {
         className="bottom-sheet"
         role="group"
         aria-label={title}
+        data-sheet={props.name}
         data-scrolled={scrolled || undefined}
         data-turned={turned || undefined}
       >

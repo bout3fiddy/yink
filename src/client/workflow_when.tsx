@@ -114,7 +114,7 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
   const lead = <SheetBy back={finish} words={workflow.name} onClose={sheet.close} />
   const error = save.error
   return (
-    <BottomSheet {...sheet} lead={lead} title="When" foot={foot}>
+    <BottomSheet name="when" {...sheet} lead={lead} title="When" foot={foot}>
       <div className="workflow-when">
         <SwitchRow
           className="workflow-when__choice"

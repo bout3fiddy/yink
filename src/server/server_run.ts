@@ -31,6 +31,7 @@ import { app_files, app_id } from '../shared/app_pack'
 import { handshake_keep, type HandshakeKeep } from './handshake_keep'
 import { rtc_compatible, rust_rtc } from './rtc'
 import { tally_keep } from './direct_tally'
+import { TelemetryStore } from './telemetry_store'
 import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
 import { direct_peers, direct_peers_forget } from './http_direct'
@@ -190,6 +191,11 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     secure_origin: secure_discovery(),
     canvas_license: license_read(options.data_directory),
     handshake_origin: () => handshake.keep?.origin() ?? null,
+    telemetry: new TelemetryStore({
+      directory: path.join(options.data_directory, 'telemetry'),
+      now_ms: time_real.now_ms,
+      log: (line) => console.error(line),
+    }),
     on_fatal,
   }
   let server

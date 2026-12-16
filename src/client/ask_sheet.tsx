@@ -83,6 +83,7 @@ function AskPanel(props: Props) {
   return (
     <div className="ask-sheet">
       <BottomSheet
+        name="ask"
         open={ask !== null}
         title={one.title}
         lead={<By ask={one} board={board} onClose={() => onOpen(null)} />}

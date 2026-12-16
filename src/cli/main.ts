@@ -177,6 +177,7 @@ const options_by_command = {
   'workflow-play': { ...bound, id: string_option, key: string_option },
   'workflow-stop': { ...bound, run: string_option },
   'workflow-remove': { ...bound, id: string_option },
+  'telemetry-summary': { ...options_common, days: string_option },
 } as const
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -375,6 +376,10 @@ async function command_open(command: Command, options: Options): Promise<Outcome
     if (command === 'todo-list') return todo_list(options)
     if (command === 'todo-suggest') return todo_suggest(options)
     if (command === 'todo-add') return todo_add(options)
+  }
+
+  if (command === 'telemetry-summary') {
+    return (await import('./telemetry_summary')).telemetry_summary(options)
   }
 
   if (command === 'start') return start(options)

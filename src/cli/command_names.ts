@@ -34,6 +34,7 @@ export const commands = [
   'todo-suggest',
   'todo-add',
   ...workflow_commands,
+  'telemetry-summary',
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',

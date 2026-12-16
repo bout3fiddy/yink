@@ -4,7 +4,7 @@
 // Beside the list of boards on a wide screen; on a narrow one the list opens over it from the
 // button at its top left, where a board keeps its own.
 
-import { useContext } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import { assert } from '../shared/assert'
 import { about_words, pages_words, type BoardAbout } from '../shared/board_about'
 import type { AgentNow } from '../shared/board_agents_now'
@@ -31,6 +31,7 @@ import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
 import { UpdateWaiting } from './update_data'
 import { Button } from './button'
+import { telemetry_home_shown } from './telemetry'
 import { TodoView } from './todo_view'
 import { PageTabs, use_page_views, workflows_shown, WorkflowsView } from './workflow_view'
 
@@ -102,6 +103,7 @@ const all_todos = <T,>(items: T) => items
 
 export function HomePage({ sessions, onChoose, onGo }: Props) {
   const latest = use_latest()
+  use_home_timed(latest !== null)
   use_follow_reads_tick()
   const list = sessions.list ?? []
   const boards = latest === null ? [] : carry_on(latest, list)
@@ -157,6 +159,14 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
       />
     </>
   )
+}
+
+// How long Home takes to show its data, told once each time it is opened (telemetry.ts).
+function use_home_timed(shown: boolean): void {
+  const opened_ms = useRef(performance.now())
+  useEffect(() => {
+    if (shown) telemetry_home_shown(opened_ms.current)
+  }, [shown])
 }
 
 function HomeTop({ onGo }: { onGo: (to: Place) => void }) {

@@ -149,6 +149,7 @@ function CarryBar({ left, startable, joining, models, busy, told, start }: Carry
         )}
       </div>
       <BottomSheet
+        name="agent-add"
         open={choosing && joining === null}
         title="Add an agent"
         line="It reads this chat first, then carries it on."
@@ -317,7 +318,13 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
 
   if (phone) {
     return (
-      <BottomSheet open={open} title={start_title} line={start_line} close={cancel}>
+      <BottomSheet
+        name="agent-start"
+        open={open}
+        title={start_title}
+        line={start_line}
+        close={cancel}
+      >
         {offer}
       </BottomSheet>
     )

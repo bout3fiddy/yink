@@ -163,7 +163,7 @@ function Detail({ one, state, sheet, agents, onMode }: DetailProps) {
   return (
     <>
       <div className="ask-sheet workflow-sheet" data-place="workflow-sheet">
-        <BottomSheet {...sheet} title={one.name} foot={foot}>
+        <BottomSheet name="workflow" {...sheet} title={one.name} foot={foot}>
           {failed !== null && stands.kind === 'failed' && (
             <Failure words={stands.words} />
           )}

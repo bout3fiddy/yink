@@ -66,7 +66,7 @@ export function ModelChoice({ workflow, sheet }: Props) {
   const chosen = (thinking: WorkflowThinking) =>
     save.run(() => workflow_thinking(workflow.id, thinking))
   return (
-    <BottomSheet {...sheet} title="Model">
+    <BottomSheet name="model" {...sheet} title="Model">
       {thinkers === null ? (
         <p className="home__none" role="status">
           Asking your Mac for its models.

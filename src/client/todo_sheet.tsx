@@ -338,6 +338,7 @@ export function TodoDetailSheet(props: DetailProps) {
     <>
       <div className="ask-sheet">
         <BottomSheet
+          name="todo"
           open={item !== null}
           title={one.title}
           lead={lead}

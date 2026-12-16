@@ -1,0 +1,311 @@
+// What the person presses, and where, told to their own Mac alone (shared/telemetry.ts) so an
+// agent can find where the app is in their way. On for everyone, by the person's word
+// (2026-12-16), and never behind a flag. A record names a control by what the code calls it: its
+// accessible name before any colon, or a short word of a kind that only ever holds the app's
+// own words. Nothing typed, said, drawn or written in a message is read: a field is named by its
+// label alone, never its value, and the canvas is no control.
+//
+// Records wait in a bounded buffer, the oldest going first, and go every few seconds, and as the
+// page is hidden, in batches the Mac bounds again. A page refused by the Mac stops telling it.
+
+import { assert } from '../shared/assert'
+import { board_page_parse } from '../shared/board_session'
+import {
+  telemetry_batch_records_max,
+  telemetry_body_bytes_max,
+  telemetry_path,
+  telemetry_word,
+  type TelemetryDevice,
+  type TelemetryRecord,
+} from '../shared/telemetry'
+import { place_named } from './home_place'
+import { page_write, reply_unused } from './page_generation'
+
+export const telemetry_buffer_records_max = 500
+const send_every_ms = 5000
+const screen_look_ms = 2000
+const screen_after_tap_ms = 400
+const name_words_max = 6
+
+export function device_kind(agent: string, touch_points: number): TelemetryDevice {
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touch_points > 1)) return 'ipad'
+  if (/iPhone|iPod|Mobile/.test(agent)) return 'phone'
+  if (/Macintosh|Mac OS X/.test(agent)) return 'mac'
+  return 'other'
+}
+
+// What a control says of itself, read from the page, so naming it can be checked apart from one.
+export type ControlFacts = {
+  readonly tap: string | null
+  readonly aria: string | null
+  readonly title: string | null
+  readonly placeholder: string | null
+  readonly text: string
+  readonly kind: string | null
+  readonly role: string | null
+  readonly tag: string
+  readonly classes: string
+}
+
+// The kinds of button whose words are always the app's own: a name or a title is never one.
+const kinds_worded = new Set([
+  'main', 'firm', 'action', 'quiet', 'danger', 'pill', 'pill-quiet', 'stop', 'stop-edged',
+  'play-edged', 'day', 'date', 'word',
+])
+const roles_worded = new Set(['tab', 'menuitem', 'radio', 'option', 'switch'])
+
+// A name as kept: before any colon, which is where a label goes on to quote the person's words
+// ("Done: <title>"), its numbers as #, and a few words at most.
+export function control_name(said: string): string {
+  const before = said.split(/:\s/)[0] ?? ''
+  const short = before.replace(/\d+/g, '#').split(/\s+/).filter(Boolean).slice(0, name_words_max)
+  return telemetry_word(short.join(' '))
+}
+
+export function control_named(facts: ControlFacts): { name: string; kind: string; comp: string } {
+  const kind = facts.kind ?? facts.role ?? facts.tag
+  const worded = (facts.kind !== null && kinds_worded.has(facts.kind)) ||
+    (facts.role !== null && roles_worded.has(facts.role))
+  const text = worded && facts.text.split(/\s+/).filter(Boolean).length <= 4 ? facts.text : ''
+  const said = facts.tap ?? facts.aria ?? facts.title ?? facts.placeholder ?? text
+  const comp = facts.classes.split(/\s+/).find((one) => one !== '' && one !== 'button') ?? ''
+  return { name: control_name(said), kind: telemetry_word(kind), comp: telemetry_word(comp) }
+}
+
+// The records waiting to go, the oldest dropped past the cap and counted.
+export class TelemetryBuffer {
+  records: TelemetryRecord[] = []
+  dropped = 0
+
+  constructor(readonly records_max: number = telemetry_buffer_records_max) {
+    assert(records_max > 0, 'a buffer holds something')
+  }
+
+  push(record: TelemetryRecord): void {
+    this.records.push(record)
+    this.trim()
+  }
+
+  // The next batch, the oldest first, within a batch's records and bytes; taken out of the buffer.
+  take(): { records: TelemetryRecord[]; dropped: number; body: string } | null {
+    if (this.records.length === 0 && this.dropped === 0) return null
+
+    const records: TelemetryRecord[] = []
+    let bytes = 64
+
+    for (const record of this.records.slice(0, telemetry_batch_records_max)) {
+      bytes += JSON.stringify(record).length + 1
+
+      if (bytes > telemetry_body_bytes_max) break
+
+      records.push(record)
+    }
+
+    this.records = this.records.slice(records.length)
+    const body = JSON.stringify({ records, dropped: this.dropped })
+    assert(new TextEncoder().encode(body).byteLength <= telemetry_body_bytes_max, 'a batch fits')
+    return { records, dropped: this.dropped, body }
+  }
+
+  // A batch the Mac took: its count of dropped records is told.
+  sent(dropped: number): void {
+    this.dropped = Math.max(0, this.dropped - dropped)
+  }
+
+  // A batch that did not go waits again, ahead of what came since, within the cap.
+  returned(records: readonly TelemetryRecord[]): void {
+    this.records = [...records, ...this.records]
+    this.trim()
+  }
+
+  private trim(): void {
+    const over = this.records.length - this.records_max
+
+    if (over > 0) {
+      this.records = this.records.slice(over)
+      this.dropped += over
+    }
+
+    assert(this.records.length <= this.records_max, 'the buffer is bounded')
+  }
+}
+
+const control_selector = [
+  '[data-tap]', 'button', 'a[href]', '[role=button]', '[role=tab]', '[role=menuitem]',
+  '[role=option]', '[role=radio]', '[role=checkbox]', '[role=switch]', 'input', 'textarea',
+  'select', 'summary', '[contenteditable=true]', '.bottom-sheet__tint',
+].join(',')
+
+function facts_of(control: Element): ControlFacts {
+  const typed = control.matches('input:not([type=checkbox]):not([type=radio]), textarea') ||
+    (control instanceof HTMLElement && control.isContentEditable)
+  // Only a control's own text, and none of a field's: what is typed is never read.
+  const text = typed ? '' : (control.textContent ?? '').trim().slice(0, 200)
+  return {
+    tap: control.getAttribute('data-tap'),
+    aria: control.getAttribute('aria-label'),
+    title: control.getAttribute('title'),
+    placeholder: control.getAttribute('placeholder'),
+    text,
+    kind: typed ? 'field' : control.getAttribute('data-kind'),
+    role: control.getAttribute('role'),
+    tag: control.tagName.toLowerCase(),
+    classes: control.getAttribute('class') ?? '',
+  }
+}
+
+type Where = { scr: string; sheet: string | null; board: string | null }
+
+// Where the page is: the address says the place and the board, the page its tab and its sheet.
+export function where_now(page: Document, at: Location): Where {
+  const parsed = board_page_parse(at.pathname)
+  const board = parsed?.id ?? null
+  const tab = page.querySelector('[role=tablist][aria-label="View"] [aria-selected="true"]')
+  const tab_word = (tab?.firstChild?.textContent ?? 'overview').trim().toLowerCase()
+  const tab_said = tab_word === 'to do' ? 'todo' : tab_word
+  const place = place_named(at.search)
+  const scr = board !== null ? (parsed?.role === 'draw' ? 'board' : 'stage')
+    : parsed?.role === 'stage' ? 'stage'
+    : place === 'home' ? `home/${tab_said}`
+    : place.startsWith('project-') ? `project/${tab_said}`
+    : place
+  return { scr: telemetry_word(scr), sheet: sheet_on_top(page), board }
+}
+
+function sheet_on_top(page: Document): string | null {
+  const open = [...page.querySelectorAll('.bottom-sheet, [role=dialog]')]
+  const top = open.at(-1)
+
+  if (top === undefined) return null
+
+  const named = top.getAttribute('data-sheet') ??
+    (top.getAttribute('role') === 'dialog' ? top.getAttribute('aria-label') : null)
+  return control_name(named ?? 'sheet')
+}
+
+type Telling = {
+  readonly buffer: TelemetryBuffer
+  readonly page: string
+  readonly dev: TelemetryDevice
+  where: Where
+  since_ms: number
+  sending: boolean
+  refused: boolean
+  home_told: boolean
+}
+
+let telling: Telling | null = null
+
+const where_key = (where: Where) => `${where.scr}|${where.sheet ?? ''}|${where.board ?? ''}`
+const where_said = (where: Where) =>
+  where.sheet === null ? where.scr : `${where.scr}+${where.sheet}`
+
+function record(told: Telling, fields: Partial<TelemetryRecord> & Pick<TelemetryRecord, 'ev'>) {
+  if (told.refused) return
+
+  const { scr, sheet, board } = told.where
+  told.buffer.push({
+    t: Date.now(),
+    page: told.page,
+    dev: told.dev,
+    scr,
+    ...(sheet === null ? {} : { sheet }),
+    ...(board === null ? {} : { board }),
+    ...fields,
+  })
+}
+
+function screen_look(told: Telling, away = false): void {
+  const now: Where = away
+    ? { scr: 'away', sheet: null, board: null }
+    : where_now(document, location)
+
+  if (where_key(now) === where_key(told.where)) return
+
+  const from = where_said(told.where)
+  const ms = performance.now() - told.since_ms
+  told.where = now
+  told.since_ms = performance.now()
+  record(told, { ev: 'screen', from, ms })
+}
+
+async function send(told: Telling, leaving: boolean): Promise<void> {
+  if (told.sending || told.refused) return
+
+  const batch = told.buffer.take()
+
+  if (batch === null) return
+
+  told.sending = true
+  const headers = { 'content-type': 'application/json' }
+  const init = { method: 'POST', headers, body: batch.body, cache: 'no-store', keepalive: leaving }
+
+  try {
+    const response = await page_write(telemetry_path, init as RequestInit)
+    reply_unused(response)
+
+    if (response.ok) told.buffer.sent(batch.dropped)
+    else if (response.status === 429 || response.status >= 500) told.buffer.returned(batch.records)
+    else told.refused = true
+  } catch {
+    told.buffer.returned(batch.records)
+  } finally {
+    told.sending = false
+  }
+}
+
+function tapped(told: Telling, event: Event): void {
+  const target = event.target instanceof Element ? event.target : null
+  const control = target?.closest(control_selector) ?? null
+
+  if (control === null) return
+
+  screen_look(told)
+  record(told, { ev: 'tap', ...control_named(facts_of(control)) })
+  setTimeout(() => screen_look(told), screen_after_tap_ms)
+}
+
+export function telemetry_install(page: Document): void {
+  if (telling !== null) return
+
+  const id = new Uint8Array(4)
+  crypto.getRandomValues(id)
+  const told: Telling = {
+    buffer: new TelemetryBuffer(),
+    page: [...id].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+    dev: device_kind(navigator.userAgent, navigator.maxTouchPoints ?? 0),
+    where: where_now(page, location),
+    since_ms: performance.now(),
+    sending: false,
+    refused: false,
+    home_told: false,
+  }
+  telling = told
+  record(told, { ev: 'screen', from: 'opened', ms: 0 })
+  page.addEventListener('click', (event) => tapped(told, event), { capture: true, passive: true })
+  window.addEventListener('popstate', () => screen_look(told))
+  page.addEventListener('visibilitychange', () => {
+    screen_look(told, page.visibilityState === 'hidden')
+
+    if (page.visibilityState === 'hidden') void send(told, true)
+  })
+  window.addEventListener('pagehide', () => void send(told, true))
+  setInterval(() => {
+    if (page.visibilityState === 'visible') screen_look(told)
+  }, screen_look_ms)
+  setInterval(() => void send(told, false), send_every_ms)
+}
+
+// Home has shown its data: how long after the page opened, the first time, and else how long
+// after Home was opened again.
+export function telemetry_home_shown(opened_ms: number): void {
+  const told = telling
+
+  if (told === null) return
+
+  const first = !told.home_told
+  told.home_told = true
+  screen_look(told)
+  const ms = first ? performance.now() : performance.now() - opened_ms
+  record(told, { ev: 'load', name: first ? 'first' : 'again', ms })
+}

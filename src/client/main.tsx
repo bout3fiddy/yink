@@ -10,6 +10,7 @@ import { App } from './app'
 import { generation_valid } from '../shared/generation'
 import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
+import { telemetry_install } from './telemetry'
 import { Notice } from './notice'
 import { hidden_frames_install } from './hidden_frames'
 import { stage_lent_install } from './stage_lent'
@@ -79,6 +80,9 @@ function device_paired(): void {
 
 document.documentElement.dataset.role = page.role
 focus_press_install(document)
+
+// What is pressed, and where, told to the person's own Mac (telemetry.ts): on for everyone.
+if (native) telemetry_install(document)
 
 // Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
 

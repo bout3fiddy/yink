@@ -123,6 +123,9 @@ import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
 import { voice_report_route } from './http_voice_report'
 import { voice_report_path } from '../shared/chat_voice'
+import { telemetry_route } from './http_telemetry'
+import { telemetry_path } from '../shared/telemetry'
+import type { TelemetryStore } from './telemetry_store'
 import { update_path, update_route } from './http_update'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
@@ -172,6 +175,9 @@ export type ServerOptions = {
   // The handshake server's origin, once this computer is connected to it: the address its stage's
   // QR shows first.
   readonly handshake_origin?: () => string | null
+
+  // Where the person's taps are kept (http_telemetry.ts). None in tests: they are taken, unkept.
+  readonly telemetry?: TelemetryStore
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -659,6 +665,9 @@ function api_route(
 
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
+  if (url.pathname === telemetry_path) {
+    return telemetry_route(request, options.telemetry, () => Date.now())
+  }
   if (workspace_paths.includes(url.pathname)) return workspace_route(request, url, options)
   if (url.pathname.startsWith(path_multiplayer)) {
     return route_multiplayer(request, url, server, options)
