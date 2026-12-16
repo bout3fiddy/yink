@@ -521,9 +521,15 @@ function recorder_end(
   return { finish, cancel }
 }
 
+const nothing_spent = { seconds: 0, bytes: 0 }
+
 // Starts recording. `full` is called when the recording has reached its length or size, for
-// its holder to finish it.
-export async function voice_record(session: string, full: () => void): Promise<Recording> {
+// its holder to finish it. `spent` is what the recording it goes on from already holds.
+export async function voice_record(
+  session: string,
+  full: () => void,
+  spent = nothing_spent,
+): Promise<Recording> {
   const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
 
   if (format === undefined) {
@@ -546,7 +552,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
     session_back()
   }
   const limit = window.setInterval(() => {
-    if (said_ms() >= voice_seconds_max * 1000) full()
+    if (said_ms() >= (voice_seconds_max - spent.seconds) * 1000) full()
   }, 250)
   const pause = () => {
     if (!clock.live() || recorder.state !== 'recording') return
@@ -567,7 +573,7 @@ export async function voice_record(session: string, full: () => void): Promise<R
     early.add(event.data)
 
     // Stop while what is recorded still fits, with a second's worth to spare.
-    if (bytes > voice_bytes_max - 2 * (voice_bits_per_second / 8)) full()
+    if (bytes > voice_bytes_max - spent.bytes - 2 * (voice_bits_per_second / 8)) full()
   }
   const draft = (seconds: number) => voice_draft(session, parts, seconds, levels, early.named())
   const { finish, cancel } = recorder_end(recorder, release, draft, said_ms)

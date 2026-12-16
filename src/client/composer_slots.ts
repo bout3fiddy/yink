@@ -108,11 +108,20 @@ function slots_idle_drop(): void {
   for (const slot of [...slots.values()]) slot_release(slot)
 }
 
-// A chat nobody shows and nothing is sent for is let go: its draft is on the device.
+// Words and attachments as they are with a recording put in, or taken out: shapes go without
+// one, and so does the preview of shapes.
+export function draft_voiced(draft: Draft, voice: Draft['voice']): Draft {
+  const selection = voice ? undefined : draft.selection
+  const preview = voice && !draft.crop ? undefined : draft.preview
+  return { ...draft, selection, preview, voice, strip: undefined }
+}
+
+// A chat nobody shows and nothing is sent for is let go: its draft is on the device. One the
+// device could not keep is held for the visit, or its recording would be gone.
 export function slot_release(slot: Slot): void {
   const key = slot_key(slot.session, slot.chat)
 
-  if (slot.watchers.size > 0 || slot_phase(slot) === 'posting') return
+  if (slot.watchers.size > 0 || slot_phase(slot) === 'posting' || !slot.view.stored) return
   if (slots.get(key) === slot) slots.delete(key)
 }
 

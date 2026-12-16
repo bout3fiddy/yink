@@ -5,6 +5,7 @@
 
 import type { WorkflowAbout } from '../shared/workflows'
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
+import { voice_strip_valid, type VoiceStrip } from './voice_strip'
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
 import { agent_names_valid, presence_valid } from './agent_presence'
 import { member_label_valid, member_valid } from '../shared/board_member'
@@ -86,6 +87,9 @@ export type Draft = {
   crop?: CropDraft
   crops?: CropDraft[]
   voice?: VoiceDraft
+
+  // How that recording's strip was drawn, to show it again. Never sent.
+  strip?: VoiceStrip
 
   // A video the board already holds, for the message to name.
   video?: VideoRef
@@ -257,9 +261,10 @@ const draft_prefix = 'tldraw-sync.chat.'
 const boards_lightened_max = 256
 
 // A device's storage is small, and a picture is most of a draft. When a save does not fit,
-// the pictures waiting unsent in other boards' drafts are let go, words and all else kept:
-// the message being written now matters more than a picture parked elsewhere. Returns
-// whether anything was freed. A request already made is never touched.
+// the pictures waiting unsent in other drafts are let go, words and all else kept: the
+// message being written now matters more than a picture parked elsewhere. A recording is
+// never let go: it cannot be made again. Returns whether anything was freed. A request
+// already made is never touched.
 export function drafts_lighten(
   storage: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'>,
   keep_key: string,
@@ -279,11 +284,11 @@ export function drafts_lighten(
     try {
       const draft = JSON.parse(storage.getItem(key) ?? 'null') as Partial<Draft> | null
 
-      const heavy = draft !== null && typeof draft === 'object' && (draft.crop ?? draft.voice)
+      const heavy = draft !== null && typeof draft === 'object' && draft.crop
 
       if (!heavy) continue
 
-      const light = { ...draft, crop: undefined, crops: undefined, voice: undefined }
+      const light = { ...draft, crop: undefined, crops: undefined }
       storage.setItem(key, JSON.stringify(light))
       freed = true
     } catch {
@@ -366,6 +371,7 @@ function draft_parse(raw: string, legacy: boolean, session: string): Draft {
     ...(crop && { crop }),
     ...(crops && { crops }),
     ...(voice && { voice }),
+    ...(voice && voice_strip_valid(draft.strip) && { strip: draft.strip }),
     ...(video && { video }),
     ...(preview && { preview }),
     ...(selection && { selection }),

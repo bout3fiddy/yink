@@ -142,7 +142,7 @@ function Plate({ attachment, last, field, ...props }: PlateProps) {
 function enter_send(talk: TalkDrafted, voice: Voice, words_send: (() => void) | null): void {
   if (talk.held !== null || talk.live) return talk_send(talk, voice)
 
-  if (voice.open && !voice.blocked) return voice.send()
+  if (voice.capturing && !voice.blocked) return voice.send()
 
   words_send?.()
 }
@@ -151,7 +151,7 @@ function enter_send(talk: TalkDrafted, voice: Voice, words_send: (() => void) | 
 function talk_send(talk: TalkDrafted, voice: Voice): void {
   if (talk.blocked) return
 
-  if (voice.open) return voice.kept_then(talk.send)
+  if (voice.capturing) return voice.kept_then(talk.send)
 
   talk.send()
 }
@@ -198,8 +198,9 @@ function Last(props: LastProps) {
   const { voice, talk, ready } = props
   const taken = talk.held !== null || talk.live
   const shown = last_shown(props)
-  const press = taken ? () => talk_send(talk, voice) : voice.open ? voice.send : props.composer.send
-  const held_back = taken ? talk.blocked : voice.open ? voice.blocked : !ready
+  const send = voice.capturing ? voice.send : props.composer.send
+  const press = taken ? () => talk_send(talk, voice) : send
+  const held_back = taken ? talk.blocked : voice.capturing ? voice.blocked : !ready
   return (
     <>
       {shown.voice && <VoiceButton voice={voice} />}

@@ -57,6 +57,9 @@ export function use_attachment(props: ChatProps) {
   const select = async () => {
     if (!editor) return
 
+    // Shapes go without a recording, and one that waits is not thrown away for them.
+    if (composer.voice) return fail('Send or remove the recording before attaching shapes.')
+
     const current = ++ticket.current
 
     try {

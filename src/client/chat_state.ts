@@ -59,6 +59,7 @@ import { media_forget, media_keep } from './media_kept'
 import { use_film, type Film, type FilmLanded } from './chat_film'
 import {
   board_draft_split,
+  draft_voiced,
   slot_get,
   slot_keep,
   slot_phase,
@@ -816,7 +817,7 @@ function use_composer(props: ComposerProps) {
   const { readable, stored, busy, refusal, returned } = view
   const acts = { send, send_led, retry, discard, without, change, carry, aside, returned_set }
   const shown = { ...view.draft, readable, stored, busy, refusal, locals, returned, thumbs }
-  return { ...shown, film, ...acts, ...carried }
+  return { ...shown, at: on, film, ...acts, ...carried }
 }
 
 function composer_change(slot: Slot, text: string): void {
@@ -918,12 +919,6 @@ function draft_attached(draft: Draft, fields: Pick<Draft, 'selection' | 'preview
   const voice = selection ? undefined : draft.voice
   const video = selection ? undefined : draft.video
   return { ...draft, selection, preview, crop: undefined, crops: undefined, voice, video }
-}
-
-function draft_voiced(draft: Draft, voice: Draft['voice']): Draft {
-  const selection = voice ? undefined : draft.selection
-  const preview = voice && !draft.crop ? undefined : draft.preview
-  return { ...draft, selection, preview, voice }
 }
 
 // What this device holds that the board's chat may not show yet. A confirmed request is shown

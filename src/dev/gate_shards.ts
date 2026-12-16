@@ -28,7 +28,7 @@ const seconds: Record<Engine, Record<string, number>> = {
     projects_nested: 16, real_setup: 9, remove_attachment: 3, render: 20, scenes: 2,
     script_look: 4, sessions: 44, showcase: 4, site: 12, stage_camera: 31, stage_open: 13,
     stage_takeover: 2, staged_open: 7, talk: 95, todos: 7, toolbar_paste: 2, tools: 13,
-    top_bar: 6, tray_steering: 4, view_kept: 3, voice: 65, voice_recovery: 24,
+    top_bar: 6, tray_steering: 4, view_kept: 3, voice: 65, voice_kept: 25, voice_recovery: 24,
     waiting_message: 16, webkit_board: 6, whiteboard: 10, workflows: 65,
   },
   webkit: {
@@ -38,7 +38,8 @@ const seconds: Record<Engine, Record<string, number>> = {
     hung_reconnect: 26, living_sketch: 61, motion: 14, multiplayer: 30, packs: 17,
     paired_open: 7, pairing_long_name: 13, phone: 39, phone_agents: 24, picture: 32,
     picture_copies: 7, projects_nested: 33, real_setup: 8, render: 30, site: 26,
-    tray_steering: 4, voice_recovery: 30, waiting_message: 23, webkit_board: 10, workflows: 62,
+    tray_steering: 4, voice_kept: 30, voice_recovery: 30, waiting_message: 23,
+    webkit_board: 10, workflows: 62,
   },
 }
 
@@ -64,6 +65,7 @@ export const webkit_journeys = [
   '**/chat_latency.e2e.ts',
   '**/chat_video.e2e.ts',
   '**/voice_recovery.e2e.ts',
+  '**/voice_kept.e2e.ts',
   '**/chat_return.e2e.ts',
   '**/canvas_video.e2e.ts',
   '**/canvas_editor.e2e.ts',
@@ -84,7 +86,8 @@ export const webkit_journeys = [
 // The startup cost of ffmpeg belongs to the machine, once, in worker seconds.
 // Group these files before filling the remaining space with the other journeys.
 const media = new Set([
-  'canvas_video', 'chat_video', 'direct', 'real_setup', 'talk', 'voice', 'voice_recovery',
+  'canvas_video', 'chat_video', 'direct', 'real_setup', 'talk', 'voice', 'voice_kept',
+  'voice_recovery',
 ])
 
 export function needs_ffmpeg(file: string) {
