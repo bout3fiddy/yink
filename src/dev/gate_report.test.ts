@@ -102,7 +102,9 @@ test('every job announced by the branch must finish even if GitHub calls it gree
   for (const plan of ['focused []', 'unit ["phone"]', 'changed []', 'focused ["a/b"]', '']) {
     expect(exit(planned(plan))).toBe(1)
   }
-  const linux = main_jobs.filter((name) => !/Mac WebKit|macos/.test(name))
+  const linux = main_jobs.filter((name) => !/Mac WebKit|macos|^browser /.test(name))
+  for (let n = 1; n <= 8; n++) linux.push('browser ' + n + ' of 8, Linux Chromium')
+  expect(exit(main_jobs.map((name) => job(name, 'success')))).toBe(1)
   const jobs = linux.map((name) => job(name, 'success'))
   expect(exit(jobs)).toBe(0)
   for (const required of jobs) expect(exit(jobs.filter((one) => one !== required))).toBe(1)
@@ -132,6 +134,7 @@ test('a green summary without every scheduled machine cannot certify main', () =
     const hosts = Array.isArray(values) ? values : JSON.parse(values.match(/\[.*?\]/)![0])
     for (const host of hosts) {
       const name = machine.name.replace('${{ matrix.' + axis + ' }}', host)
+        .replace('${{ strategy.job-total }}', String(hosts.length))
       jobs.push(job(name, 'success'))
     }
   }

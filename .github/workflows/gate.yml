@@ -286,18 +286,19 @@ jobs:
             tests/handshake_stand_in.ts ../main
           bun src/dev/board_speed.ts ../main "${{ matrix.suite }}"
 
-  # Every journey in Chromium, split by file over six machines. The pinned Playwright installs
-  # its browsers on Ubuntu 24.04, and not yet on a newer one.
+  # Branches finish with Chromium. Spread those files over eight machines,
+  # keeping two workers on each to leave room for frames. On main WebKit
+  # takes longer, so six Linux machines suffice for exactly the same files.
   browser:
-    name: browser ${{ matrix.shard }} of 6, Linux Chromium
+    name: browser ${{ matrix.shard }} of ${{ strategy.job-total }}, Linux Chromium
     needs: scope
     if: needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '[1,2,3,4,5,6]' || '[1,2,3,4,5,6,7,8]') }}
     env:
-      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/6
+      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -346,7 +347,7 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           YINK_CONTROLS_RAN: ${{ steps.controls.outcome == 'success' || steps.controls.outcome == 'failure' }}
-          workers: ${{ steps.tools.outputs.workers }}
+          workers: '2'
           YINK_FRAME_SAMPLE: '1'
         run: |
           echo "Chromium trial: $workers workers on $(nproc) logical CPUs"

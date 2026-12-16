@@ -26,13 +26,17 @@ export type GateReport = { exit_code: 0 | 1 | 2; text: string }
 // GitHub can call a workflow successful even when a condition omitted a job.
 // Check the names, so a duplicate shard cannot stand in for the one missing.
 const unit_jobs = ['scope', 'unit, ubuntu-24.04']
-const web_jobs = [
+const checks = [
   ...unit_jobs, 'board speed, presentation, Linux Chromium', 'board speed, boards, Linux Chromium',
-  ...[1, 2, 3, 4, 5, 6].map((n) => 'browser ' + n + ' of 6, Linux Chromium'),
 ]
-const linux_jobs = [...web_jobs, 'Rust peer', 'handshake server', 'simulation']
+const chromium = (count: number) => Array.from(
+  { length: count }, (_, n) => 'browser ' + (n + 1) + ' of ' + count + ', Linux Chromium',
+)
+const services = ['Rust peer', 'handshake server', 'simulation']
+const web_jobs = [...checks, ...chromium(8)]
+const linux_jobs = [...web_jobs, ...services]
 export const main_jobs = [
-  ...linux_jobs, 'unit, macos-latest',
+  ...checks, ...chromium(6), ...services, 'unit, macos-latest',
   ...[1, 2, 3].map((n) => 'browser ' + n + ' of 3, Mac WebKit'),
 ]
 
