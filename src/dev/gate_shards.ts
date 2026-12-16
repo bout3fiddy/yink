@@ -31,11 +31,14 @@ const seconds: Record<Engine, Record<string, number>> = {
     top_bar: 9, tray_steering: 4, view_kept: 4, voice: 76, voice_recovery: 25,
     waiting_message: 14, webkit_board: 6, whiteboard: 14, workflows: 78,
   },
+  // Agent host took 55s and 53s on 49711887961 and 49727411399. For living
+  // sketches allow 54s (77s on 49759361774 times the local 30/42.5 ratio,
+  // compared with 48s on the branch). These are weights, never timeouts.
   webkit: {
-    agent_ask: 21, agent_host: 36, agent_presence: 16, board_latency: 5, board_pose: 37,
+    agent_ask: 21, agent_host: 54, agent_presence: 16, board_latency: 5, board_pose: 37,
     board_script: 1, canvas_editor: 5, canvas_video: 43, chat_latency: 41, chat_return: 4,
     chat_video: 19, components: 6, direct: 34, field_hint: 4, home_settings: 16, home_work: 54,
-    hung_reconnect: 28, living_sketch: 74, motion: 24, multiplayer: 23, packs: 19, paired_open: 7,
+    hung_reconnect: 28, living_sketch: 54, motion: 24, multiplayer: 23, packs: 19, paired_open: 7,
     pairing_long_name: 14, phone: 48, phone_agents: 31, picture: 31, picture_copies: 8,
     projects_nested: 25, real_setup: 12, render: 51, site: 25, tray_steering: 6,
     voice_recovery: 34, waiting_message: 23, webkit_board: 11, workflows: 79,
