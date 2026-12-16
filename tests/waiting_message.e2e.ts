@@ -9,9 +9,10 @@
 //
 // Run: bun run build && npx playwright test tests/waiting_message.e2e.ts
 
-import { expect, test, type APIResponse, type Page } from './journey'
+import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
+import type { FollowState } from '../src/shared/follow_state'
 import { layout_faults } from './layout_faults'
 import {
   board_linked,
@@ -144,6 +145,32 @@ async function sends_steered(page: Page) {
   return (how: 'lost' | 'late') => void ahead.push(how)
 }
 
+// Navigation can cancel the earlier tab's write of Pip's lane. Have another tab
+// select Pip on the real board and deliver that snapshot only once the reply is open.
+// A concurrent post of read marks can also deliver the initial state, so hold both.
+async function hold_follow(page: Page, origin: string, session: string) {
+  const follow = Promise.withResolvers<FollowState>()
+  const delivered = Promise.withResolvers<void>()
+  await page.route('**/api/follow', async (route) => {
+    const state = await follow.promise
+    if (route.request().method() !== 'GET') return route.continue()
+    await route.fulfill({ json: state })
+    delivered.resolve()
+  })
+  return async () => {
+    const generation = await page.evaluate(() => document.documentElement.dataset.boardGeneration)
+    const reply = await page.request.post(origin + '/api/follow', {
+      headers: { origin, 'x-board-generation': String(generation) },
+      data: { kind: 'place', board: session, lane: 'Pip', writer: 'tab_previous' },
+    })
+    expect(reply.ok()).toBe(true)
+    const { state } = await reply.json()
+    expect(state.place).toMatchObject({ board: session, lane: 'Pip' })
+    follow.resolve(state)
+    await delivered.promise
+  }
+}
+
 test('a message that never confirms holds no composer with no way out', async ({ browser }) => {
   await board_linked(browser, async (board) => {
     const { root, cli, session, ipad, origin, bound } = board
@@ -164,28 +191,14 @@ test('a message that never confirms holds no composer with no way out', async ({
 
     // On the phone, the first agent's ask: its composer is free, whatever waits in Pip's.
     await ipad.setViewportSize(phone)
-    // The last place was Pip's chat. Deliver it only after the other agent's reply opens.
-    // The first follow snapshot can come from the read or a write of the read marks.
-    const follow = Promise.withResolvers<void>()
-    const snapshot = Promise.withResolvers<APIResponse>()
-    await ipad.route('**/api/follow', async (route) => {
-      // Read the intercepted body here. Chromium can discard its copy on delivery.
-      const reply = route.request().method() === 'GET' ? await route.fetch() : null
-      await follow.promise
-      if (reply === null) return route.continue()
-      await route.fulfill({ response: reply })
-      snapshot.resolve(reply)
-    })
+    const late_place = await hold_follow(ipad, origin, session)
     await ipad.goto(`${origin}/draw`)
     await microphone_tone(ipad)
     const card = to_check(ipad).getByRole('button', { name: /^Measure the paired board/ })
     await card.click({ timeout: navigation_ms })
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
-    follow.resolve()
-    const { place } = await (await snapshot.promise).json()
-    expect(place.board).toBe(session)
-    expect(place.lane).toBeTruthy()
+    await late_place()
     await panel_arrived(sheet)
     await ipad.unroute('**/api/follow')
     expect(await sheet.locator('.ask-sheet__gone').count()).toBe(0)
