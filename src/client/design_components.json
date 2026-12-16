@@ -3,124 +3,10 @@
   "paper_file": "01M9PCQ7RNPXTEJVHSH4F56VW2",
   "components": [
     {
-      "name": "Icon",
-      "paper": "Ca1",
-      "file": "icons.tsx",
-      "draws": ["icon_plus"]
-    },
-    {
-      "name": "Button",
-      "paper": "Ca2",
-      "file": "button.tsx",
-      "draws": ["Button", "ButtonLink"]
-    },
-    {
-      "name": "Switch",
-      "paper": "Ca3",
-      "file": "buttons.css",
-      "draws": [".button__switch"]
-    },
-    {
-      "name": "OpenRow",
-      "paper": "Ca4",
-      "file": "settings_parts.tsx",
-      "draws": ["OpenRow"]
-    },
-    {
-      "name": "SaidRow",
-      "paper": "Ca5",
-      "file": "settings_parts.tsx",
-      "draws": ["SaidRow"]
-    },
-    {
-      "name": "Choices",
-      "paper": "Ca6",
-      "file": "settings_parts.tsx",
-      "draws": ["Choices"]
-    },
-    {
-      "name": "SwitchRow",
-      "paper": "Ca7",
-      "file": "settings_parts.tsx",
-      "draws": ["SwitchRow"]
-    },
-    {
-      "name": "Section",
-      "paper": "Ca8",
-      "file": "settings_parts.tsx",
-      "draws": ["Section"]
-    },
-    {
-      "name": "SettingsFrame",
-      "paper": "Ca9",
-      "file": "settings_parts.tsx",
-      "draws": ["SettingsFrame"]
-    },
-    {
-      "name": "KeptField",
-      "paper": "CaA",
-      "file": "settings_parts.tsx",
-      "draws": ["KeptField"]
-    },
-    {
-      "name": "Menu",
-      "paper": "CaB",
-      "file": "board_actions.tsx",
-      "draws": ["ActionMenu"]
-    },
-    {
-      "name": "Tabs",
-      "paper": "CaC",
-      "file": "todo_view.tsx",
-      "draws": ["TodoTabs"]
-    },
-    {
-      "name": "SheetFoot",
-      "paper": "CaD",
-      "file": "buttons.css",
-      "draws": [".sheet-foot"]
-    },
-    {
-      "name": "Sheet",
-      "paper": "CaE",
-      "file": "styles.css",
-      "draws": [".rail__confirm"]
-    },
-    {
-      "name": "ModelRow",
-      "paper": "CaF",
-      "file": "chat_agents.css",
-      "draws": [".chat__model"]
-    },
-    {
-      "name": "ModelLine",
-      "paper": "CaG",
-      "file": "chat_agents.css",
-      "draws": [".chat__start-model"]
-    },
-    {
-      "name": "QrCode",
-      "paper": "CaH",
-      "file": "qr_code.tsx",
-      "draws": ["QrCode"]
-    },
-    {
-      "name": "PersonDisc",
-      "paper": "CaI",
-      "file": "multiplayer_owner.tsx",
-      "draws": ["PersonDisc"]
-    },
-    {
-      "name": "Count",
-      "paper": "CaJ",
-      "file": "styles.css",
-      "draws": [".chat-toggle__unread"]
-    },
-    {
-      "name": "ThinkingTuner",
-      "paper": "CaK",
-      "file": "thinking_dial.tsx",
-      "draws": ["ThinkingDial"]
+      "name": "AgentCard",
+      "paper": "Ca3F",
+      "file": "home_work.tsx",
+      "draws": ["AgentCard"]
     },
     {
       "name": "AgentDisc",
@@ -129,22 +15,226 @@
       "draws": ["AgentDisc"]
     },
     {
+      "name": "AgentMarker",
+      "paper": "Ca4O",
+      "file": "agent_marks.css",
+      "draws": [".agent-marks__marker"]
+    },
+    {
+      "name": "AgentMarksLayer",
+      "paper": "Ca4T",
+      "file": "agent_marks_layer.tsx",
+      "draws": ["AgentMarksLayer"]
+    },
+    {
+      "name": "AgentPage",
+      "paper": "Ca74",
+      "file": "settings_page.tsx",
+      "draws": ["AgentPage"]
+    },
+    {
+      "name": "AgentRow",
+      "paper": "Cb24",
+      "file": "chat_agents.tsx",
+      "draws": ["AgentRow", "RowEnd", "ChoiceGone"]
+    },
+    {
+      "name": "AgentRows",
+      "paper": "Cb27",
+      "file": "chat_agents.tsx",
+      "draws": ["AgentRows"]
+    },
+    {
+      "name": "Agents",
+      "paper": "Ca1F",
+      "file": "chat_composer.tsx",
+      "draws": ["Agents"]
+    },
+    {
+      "name": "AgentsCrew",
+      "paper": "Ca3C",
+      "file": "chat_agents.tsx",
+      "draws": ["AgentsCrew"]
+    },
+    {
+      "name": "AgentSheet",
+      "paper": "Ca41",
+      "file": "agent_sheet.tsx",
+      "draws": ["AgentSheet", "Sheet"]
+    },
+    {
+      "name": "AgentsStart",
+      "paper": "Cb2C",
+      "file": "chat_agents.tsx",
+      "draws": ["AgentsStart"]
+    },
+    {
+      "name": "AnswerFile",
+      "paper": "Cb1X",
+      "file": "answer_file.tsx",
+      "draws": ["AnswerFile"]
+    },
+    {
+      "name": "AnswerFrom",
+      "paper": "Cb2D",
+      "file": "styles.css",
+      "draws": [".chat__from"]
+    },
+    {
+      "name": "AnswerMessage",
+      "paper": "Ca2I",
+      "file": "chat_pane.tsx",
+      "draws": ["AnswerMessage"]
+    },
+    {
       "name": "AnswerTable",
       "paper": "CaM",
       "file": "chat_message.css",
       "draws": [".chat-table"]
     },
     {
-      "name": "Notice",
-      "paper": "CaN",
-      "file": "notice.tsx",
-      "draws": ["Notice"]
+      "name": "AnswerText",
+      "paper": "Cb23",
+      "file": "chat_message.tsx",
+      "draws": ["AnswerText"]
     },
     {
-      "name": "ConfirmDelete",
-      "paper": "CaO",
-      "file": "confirm_delete.tsx",
-      "draws": ["ConfirmDelete"]
+      "name": "AnswerTrack",
+      "paper": "Ca5I",
+      "file": "chat_track.tsx",
+      "draws": ["AnswerTrack"]
+    },
+    {
+      "name": "AskCard",
+      "paper": "Ca34",
+      "file": "home_work.tsx",
+      "draws": ["AskCard"]
+    },
+    {
+      "name": "AskCounts",
+      "paper": "Ca44",
+      "file": "home_work.tsx",
+      "draws": ["AskCounts"]
+    },
+    {
+      "name": "AskedLine",
+      "paper": "Ca5S",
+      "file": "chat_asked.tsx",
+      "draws": ["AskedLine"]
+    },
+    {
+      "name": "AskFoot",
+      "paper": "Ca70",
+      "file": "ask_sheet.tsx",
+      "draws": ["Foot"]
+    },
+    {
+      "name": "AskGone",
+      "paper": "Ca73",
+      "file": "home_work.css",
+      "draws": [".ask-sheet__gone"]
+    },
+    {
+      "name": "AskQuestion",
+      "paper": "Ca6Z",
+      "file": "home_work.css",
+      "draws": [".ask-sheet__question"]
+    },
+    {
+      "name": "AskSaid",
+      "paper": "Ca6Y",
+      "file": "ask_sheet.tsx",
+      "draws": ["Said"]
+    },
+    {
+      "name": "AskSheet",
+      "paper": "Ca75",
+      "file": "ask_sheet.tsx",
+      "draws": ["AskSheet"]
+    },
+    {
+      "name": "AskSquare",
+      "paper": "Ca42",
+      "file": "home_work.css",
+      "draws": [".work__square"]
+    },
+    {
+      "name": "AskSquares",
+      "paper": "Ca43",
+      "file": "home_work.tsx",
+      "draws": ["AskSquares"]
+    },
+    {
+      "name": "AskWords",
+      "paper": "Ca72",
+      "file": "ask_sheet.tsx",
+      "draws": ["Words"]
+    },
+    {
+      "name": "AttachChoices",
+      "paper": "Ca6G",
+      "file": "chat_attachment.tsx",
+      "draws": ["Choices"]
+    },
+    {
+      "name": "AttachInspect",
+      "paper": "Ca6H",
+      "file": "chat_attachment.tsx",
+      "draws": ["Inspect"]
+    },
+    {
+      "name": "AtTheDoor",
+      "paper": "Ca1D",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["AtTheDoor"]
+    },
+    {
+      "name": "BlockView",
+      "paper": "Cb1S",
+      "file": "chat_message.tsx",
+      "draws": ["BlockView"]
+    },
+    {
+      "name": "BoardBlock",
+      "paper": "Ca4B",
+      "file": "board_block.tsx",
+      "draws": ["BlockFace", "BlockWindow"]
+    },
+    {
+      "name": "BoardLine",
+      "paper": "Ca4F",
+      "file": "project_page.tsx",
+      "draws": ["Line"]
+    },
+    {
+      "name": "BoardLines",
+      "paper": "Ca4I",
+      "file": "project_page.tsx",
+      "draws": ["Lines"]
+    },
+    {
+      "name": "BoardPacks",
+      "paper": "Ca7F",
+      "file": "board_packs.tsx",
+      "draws": ["BoardPacks"]
+    },
+    {
+      "name": "BoardPrompt",
+      "paper": "Ca7G",
+      "file": "board_prompt.tsx",
+      "draws": ["BoardPrompt"]
+    },
+    {
+      "name": "BoardsWaiting",
+      "paper": "Ca3K",
+      "file": "session_rail.tsx",
+      "draws": ["BoardsWaiting"]
+    },
+    {
+      "name": "BoardVideo",
+      "paper": "Ca3N",
+      "file": "canvas_video.tsx",
+      "draws": ["BoardVideo", "PlayMark"]
     },
     {
       "name": "BottomSheet",
@@ -153,16 +243,1342 @@
       "draws": ["BottomSheet"]
     },
     {
+      "name": "BrandMark",
+      "paper": "Ca3E",
+      "file": "guest_page.tsx",
+      "draws": ["BrandMark"]
+    },
+    {
+      "name": "Button",
+      "paper": "Ca2",
+      "file": "button.tsx",
+      "draws": ["Button", "ButtonLink"]
+    },
+    {
+      "name": "CanvasLine",
+      "paper": "Cb2E",
+      "file": "styles.css",
+      "draws": [".chat__canvas"]
+    },
+    {
+      "name": "CarryBar",
+      "paper": "Ca2T",
+      "file": "chat_agents.tsx",
+      "draws": ["CarryBar"]
+    },
+    {
+      "name": "Cast",
+      "paper": "Ca3A",
+      "file": "cast.tsx",
+      "draws": ["Cast"]
+    },
+    {
+      "name": "ChatAttachment",
+      "paper": "CaY",
+      "file": "chat_attachment.tsx",
+      "draws": ["ChatAttachment"]
+    },
+    {
+      "name": "ChatButton",
+      "paper": "Ca69",
+      "file": "chat_drawer.tsx",
+      "draws": ["ChatButton"]
+    },
+    {
+      "name": "ChatComposer",
+      "paper": "Cb1Q",
+      "file": "chat_composer.tsx",
+      "draws": ["ChatComposer"]
+    },
+    {
+      "name": "ChatDay",
+      "paper": "Ca5Z",
+      "file": "styles.css",
+      "draws": [".chat__day"]
+    },
+    {
+      "name": "ChatDrawer",
+      "paper": "Ca6Q",
+      "file": "chat_drawer.tsx",
+      "draws": ["ChatDrawer"]
+    },
+    {
+      "name": "ChatEmpty",
+      "paper": "Ca62",
+      "file": "chat_pane.tsx",
+      "draws": ["ChatEmpty"]
+    },
+    {
+      "name": "ChatHead",
+      "paper": "Ca71",
+      "file": "chat_pane.tsx",
+      "draws": ["ChatHead"]
+    },
+    {
+      "name": "ChatPane",
+      "paper": "Ca6O",
+      "file": "chat_pane.tsx",
+      "draws": ["ChatPane"]
+    },
+    {
+      "name": "ChatSize",
+      "paper": "Ca6B",
+      "file": "chat_resize.tsx",
+      "draws": ["ChatSize"]
+    },
+    {
+      "name": "ChatsSheet",
+      "paper": "Ca48",
+      "file": "chat_rooms.tsx",
+      "draws": ["ChatsSheet"]
+    },
+    {
+      "name": "ChatSwitch",
+      "paper": "Ca3P",
+      "file": "chat_rooms.tsx",
+      "draws": ["ChatSwitch"]
+    },
+    {
+      "name": "ChoiceRow",
+      "paper": "Ca4H",
+      "file": "view_switch.tsx",
+      "draws": ["ChoiceRow", "RowLabel", "ChoiceOption"]
+    },
+    {
+      "name": "Choices",
+      "paper": "Ca6",
+      "file": "settings_parts.tsx",
+      "draws": ["Choices"]
+    },
+    {
+      "name": "CodeBlock",
+      "paper": "Cb21",
+      "file": "chat_message.tsx",
+      "draws": ["CodeBlock", "CodeCopy"]
+    },
+    {
+      "name": "ColumnHead",
+      "paper": "Ca2X",
+      "file": "home_work.tsx",
+      "draws": ["ColumnHead"]
+    },
+    {
+      "name": "ConfirmDelete",
+      "paper": "CaO",
+      "file": "confirm_delete.tsx",
+      "draws": ["ConfirmDelete"]
+    },
+    {
+      "name": "Count",
+      "paper": "CaJ",
+      "file": "styles.css",
+      "draws": [".chat-toggle__unread"]
+    },
+    {
+      "name": "CrewButton",
+      "paper": "Ca35",
+      "file": "chat_agents.tsx",
+      "draws": ["CrewButton"]
+    },
+    {
+      "name": "CrewRow",
+      "paper": "Ca4U",
+      "file": "chat_dock.tsx",
+      "draws": ["CrewRow"]
+    },
+    {
+      "name": "CropDialog",
+      "paper": "Ca5L",
+      "file": "crop_dialog.tsx",
+      "draws": ["CropDialog"]
+    },
+    {
+      "name": "DayArc",
+      "paper": "Ca6D",
+      "file": "workflow_when.tsx",
+      "draws": ["DayArc"]
+    },
+    {
+      "name": "DayBars",
+      "paper": "Ca4A",
+      "file": "home_work.tsx",
+      "draws": ["DayBars"]
+    },
+    {
+      "name": "DemoPage",
+      "paper": "Ca7H",
+      "file": "demo_page.tsx",
+      "draws": ["DemoPage"]
+    },
+    {
+      "name": "DeviceRow",
+      "paper": "Ca64",
+      "file": "settings_page.css",
+      "draws": [".settings__forget"]
+    },
+    {
+      "name": "DevicesSection",
+      "paper": "Ca66",
+      "file": "settings_devices.tsx",
+      "draws": ["DevicesSection"]
+    },
+    {
+      "name": "Disc",
+      "paper": "Ca2L",
+      "file": "home_work.tsx",
+      "draws": ["Disc"]
+    },
+    {
+      "name": "Discs",
+      "paper": "Ca2R",
+      "file": "home_work.tsx",
+      "draws": ["Discs"]
+    },
+    {
+      "name": "Door",
+      "paper": "Ca3T",
+      "file": "guest_page.tsx",
+      "draws": ["Door"]
+    },
+    {
+      "name": "DotGrid",
+      "paper": "Cb2F",
+      "file": "surface.tsx",
+      "draws": ["DotGrid"]
+    },
+    {
+      "name": "DownloadSheet",
+      "paper": "Cb2B",
+      "file": "download_sheet.tsx",
+      "draws": ["DownloadSheet"]
+    },
+    {
+      "name": "DuePicker",
+      "paper": "Ca5R",
+      "file": "todo_sheet.tsx",
+      "draws": ["DuePicker"]
+    },
+    {
+      "name": "EndAsk",
+      "paper": "Ca45",
+      "file": "chat_agents.tsx",
+      "draws": ["EndAsk"]
+    },
+    {
+      "name": "Field",
+      "paper": "CaX",
+      "file": "chat_composer.tsx",
+      "draws": ["Field"]
+    },
+    {
+      "name": "FileActions",
+      "paper": "Ca1K",
+      "file": "file_card.tsx",
+      "draws": ["FileActions"]
+    },
+    {
+      "name": "FileCard",
+      "paper": "Cb1V",
+      "file": "file_card.tsx",
+      "draws": ["FileCardOr"]
+    },
+    {
+      "name": "FileGlyph",
+      "paper": "Ca17",
+      "file": "file_card.tsx",
+      "draws": ["FileGlyph"]
+    },
+    {
+      "name": "FileIconAction",
+      "paper": "Ca1H",
+      "file": "file_card.tsx",
+      "draws": ["FileIconAction"]
+    },
+    {
+      "name": "FileLine",
+      "paper": "Cb1N",
+      "file": "file_card.css",
+      "draws": [".file-line"]
+    },
+    {
+      "name": "FileRing",
+      "paper": "Ca19",
+      "file": "file_card.tsx",
+      "draws": ["FileRing"]
+    },
+    {
+      "name": "FileSaid",
+      "paper": "Ca1E",
+      "file": "file_card.tsx",
+      "draws": ["FileSaid", "FileLineSaid"]
+    },
+    {
+      "name": "FilesByPage",
+      "paper": "Cb20",
+      "file": "board_files.tsx",
+      "draws": ["FilesByPage"]
+    },
+    {
+      "name": "FocusFrame",
+      "paper": "Ca4M",
+      "file": "agent_marks_layer.tsx",
+      "draws": ["FocusFrame"]
+    },
+    {
+      "name": "Fortnight",
+      "paper": "Ca6F",
+      "file": "workflow_when.tsx",
+      "draws": ["Fortnight"]
+    },
+    {
+      "name": "FreshSaid",
+      "paper": "Ca65",
+      "file": "workflow_chat.tsx",
+      "draws": ["FreshSaid"]
+    },
+    {
+      "name": "Gauge",
+      "paper": "Ca3S",
+      "file": "agent_sheet.tsx",
+      "draws": ["Gauge"]
+    },
+    {
+      "name": "GuestAsk",
+      "paper": "Cb22",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["GuestAsk"]
+    },
+    {
+      "name": "GuestBar",
+      "paper": "Ca4V",
+      "file": "multiplayer.css",
+      "draws": [".mp-guest-bar"]
+    },
+    {
+      "name": "GuestChat",
+      "paper": "Ca5Q",
+      "file": "guest_page.tsx",
+      "draws": ["GuestChat"]
+    },
+    {
+      "name": "GuestsLine",
+      "paper": "Cb1P",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["GuestsLine"]
+    },
+    {
+      "name": "GuestsStone",
+      "paper": "Cb1T",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["GuestsStone"]
+    },
+    {
+      "name": "Headline",
+      "paper": "Ca3Q",
+      "file": "session_rail.tsx",
+      "draws": ["Headline", "Title"]
+    },
+    {
       "name": "HomeCard",
       "paper": "CaQ",
       "file": "home_page.css",
       "draws": [".home__card-link"]
     },
     {
+      "name": "HomePart",
+      "paper": "Ca3R",
+      "file": "home_page.css",
+      "draws": [".home__part"]
+    },
+    {
+      "name": "HomeTop",
+      "paper": "Ca4Q",
+      "file": "home_page.tsx",
+      "draws": ["HomeTop"]
+    },
+    {
+      "name": "Icon",
+      "paper": "Ca1",
+      "file": "icons.tsx",
+      "draws": ["icon_plus"]
+    },
+    {
+      "name": "InlineList",
+      "paper": "Ca1J",
+      "file": "chat_message.tsx",
+      "draws": ["InlineList"]
+    },
+    {
+      "name": "InTheRoom",
+      "paper": "Ca1G",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["InTheRoom"]
+    },
+    {
+      "name": "InviteCode",
+      "paper": "Ca18",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["InviteCode"]
+    },
+    {
+      "name": "InviteSheet",
+      "paper": "Ca1I",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["InviteSheet"]
+    },
+    {
+      "name": "JoiningChip",
+      "paper": "Cb28",
+      "file": "chat_agents.tsx",
+      "draws": ["JoiningChip"]
+    },
+    {
+      "name": "KeptField",
+      "paper": "CaA",
+      "file": "settings_parts.tsx",
+      "draws": ["KeptField"]
+    },
+    {
+      "name": "KeyForm",
+      "paper": "Ca6T",
+      "file": "settings_page.css",
+      "draws": [".settings__key"]
+    },
+    {
+      "name": "KnockForm",
+      "paper": "Ca3H",
+      "file": "guest_page.tsx",
+      "draws": ["KnockForm"]
+    },
+    {
+      "name": "LaneEmpty",
+      "paper": "Ca38",
+      "file": "todo_view.tsx",
+      "draws": ["LaneEmpty"]
+    },
+    {
+      "name": "LaneOffline",
+      "paper": "Ca3B",
+      "file": "todo_view.tsx",
+      "draws": ["LaneOffline"]
+    },
+    {
+      "name": "LassoLayer",
+      "paper": "Ca5O",
+      "file": "lasso_layer.tsx",
+      "draws": ["LassoLayer"]
+    },
+    {
+      "name": "LineNotice",
+      "paper": "Ca61",
+      "file": "line_notice.tsx",
+      "draws": ["LineNotice"]
+    },
+    {
+      "name": "LinkRow",
+      "paper": "Ca6P",
+      "file": "settings_page.css",
+      "draws": [".settings__row-end"]
+    },
+    {
+      "name": "ListView",
+      "paper": "Cb1W",
+      "file": "chat_message.tsx",
+      "draws": ["ListView"]
+    },
+    {
+      "name": "MacSection",
+      "paper": "Ca6S",
+      "file": "settings_page.tsx",
+      "draws": ["MacSection"]
+    },
+    {
+      "name": "MediaSent",
+      "paper": "Ca2U",
+      "file": "chat_media.tsx",
+      "draws": ["MediaSent"]
+    },
+    {
+      "name": "MediaViewer",
+      "paper": "Ca6L",
+      "file": "chat_media.tsx",
+      "draws": ["Viewer"]
+    },
+    {
+      "name": "Mention",
+      "paper": "Ca1C",
+      "file": "styles.css",
+      "draws": [".chat__mention"]
+    },
+    {
+      "name": "Menu",
+      "paper": "CaB",
+      "file": "board_actions.tsx",
+      "draws": ["ActionMenu"]
+    },
+    {
+      "name": "MineMessage",
+      "paper": "Ca30",
+      "file": "chat_mine.tsx",
+      "draws": ["MineMessage"]
+    },
+    {
+      "name": "ModelChoice",
+      "paper": "Ca6M",
+      "file": "workflow_model.tsx",
+      "draws": ["ModelChoice"]
+    },
+    {
+      "name": "ModelChoices",
+      "paper": "Cb1Z",
+      "file": "chat_agents.tsx",
+      "draws": ["ModelChoices"]
+    },
+    {
+      "name": "ModelLine",
+      "paper": "CaG",
+      "file": "chat_agents.css",
+      "draws": [".chat__start-model"]
+    },
+    {
+      "name": "ModelRow",
+      "paper": "CaF",
+      "file": "chat_agents.css",
+      "draws": [".chat__model"]
+    },
+    {
+      "name": "MuteOffer",
+      "paper": "Ca59",
+      "file": "todo_view.css",
+      "draws": [".todo__quiet-offer"]
+    },
+    {
+      "name": "NameField",
+      "paper": "Cb1U",
+      "file": "rail_projects.tsx",
+      "draws": ["NameField"]
+    },
+    {
+      "name": "NameSection",
+      "paper": "Ca6V",
+      "file": "settings_page.tsx",
+      "draws": ["NameSection"]
+    },
+    {
+      "name": "Newest",
+      "paper": "Ca63",
+      "file": "chat_pane.tsx",
+      "draws": ["Newest"]
+    },
+    {
+      "name": "NoneLine",
+      "paper": "Ca2Z",
+      "file": "home_page.css",
+      "draws": [".home__none"]
+    },
+    {
+      "name": "NoteBox",
+      "paper": "Ca4R",
+      "file": "agent_marks_layer.tsx",
+      "draws": ["NoteBox"]
+    },
+    {
+      "name": "Notice",
+      "paper": "CaN",
+      "file": "notice.tsx",
+      "draws": ["Notice"]
+    },
+    {
+      "name": "NowPart",
+      "paper": "Ca3V",
+      "file": "home_work.tsx",
+      "draws": ["NowPart"]
+    },
+    {
+      "name": "OpenFailure",
+      "paper": "Ca5A",
+      "file": "stage_preview.tsx",
+      "draws": ["OpenFailure"]
+    },
+    {
+      "name": "OpenRow",
+      "paper": "Ca4",
+      "file": "settings_parts.tsx",
+      "draws": ["OpenRow"]
+    },
+    {
+      "name": "PackFailed",
+      "paper": "Ca7B",
+      "file": "packs_page.tsx",
+      "draws": ["PackFailed"]
+    },
+    {
+      "name": "PackKept",
+      "paper": "Ca7D",
+      "file": "packs_page.tsx",
+      "draws": ["PackKept"]
+    },
+    {
+      "name": "PackMore",
+      "paper": "Ca7C",
+      "file": "packs_page.tsx",
+      "draws": ["PackMore"]
+    },
+    {
+      "name": "PacksPage",
+      "paper": "Ca7E",
+      "file": "packs_page.tsx",
+      "draws": ["PacksPage"]
+    },
+    {
+      "name": "PacksStatus",
+      "paper": "Ca7A",
+      "file": "packs_page.tsx",
+      "draws": ["PacksStatus"]
+    },
+    {
+      "name": "PackWords",
+      "paper": "Ca79",
+      "file": "packs_page.tsx",
+      "draws": ["PackWords"]
+    },
+    {
+      "name": "PageItem",
+      "paper": "Ca2O",
+      "file": "board_pages_view.tsx",
+      "draws": ["PageItem", "PageWords"]
+    },
+    {
+      "name": "PageNew",
+      "paper": "Ca2Q",
+      "file": "board_pages_view.tsx",
+      "draws": ["PageNew"]
+    },
+    {
+      "name": "PagePicture",
+      "paper": "Ca2H",
+      "file": "board_pages_view.tsx",
+      "draws": ["PagePicture"]
+    },
+    {
+      "name": "PagesBox",
+      "paper": "Ca37",
+      "file": "board_pages_view.tsx",
+      "draws": ["PagesOpen"]
+    },
+    {
+      "name": "PagesHead",
+      "paper": "Ca32",
+      "file": "board_pages_view.tsx",
+      "draws": ["PagesHead"]
+    },
+    {
+      "name": "PagesPill",
+      "paper": "Ca2W",
+      "file": "board_pages_view.tsx",
+      "draws": ["BoardPages"]
+    },
+    {
+      "name": "PaintedWeek",
+      "paper": "Ca6A",
+      "file": "workflow_when.tsx",
+      "draws": ["PaintedWeek"]
+    },
+    {
+      "name": "PairPage",
+      "paper": "Ca77",
+      "file": "settings_devices.tsx",
+      "draws": ["PairPage"]
+    },
+    {
+      "name": "PairSheet",
+      "paper": "Ca4Z",
+      "file": "stage_page.tsx",
+      "draws": ["PairSheet"]
+    },
+    {
+      "name": "PeopleChip",
+      "paper": "Ca5N",
+      "file": "multiplayer.css",
+      "draws": [".mp-people-chip"]
+    },
+    {
+      "name": "PeopleComposer",
+      "paper": "Ca4G",
+      "file": "people_chat.tsx",
+      "draws": ["PeopleComposer"]
+    },
+    {
+      "name": "PeopleDisc",
+      "paper": "Ca3W",
+      "file": "chat_rooms.tsx",
+      "draws": ["PeopleDisc"]
+    },
+    {
+      "name": "PeopleLine",
+      "paper": "Ca49",
+      "file": "people_chat.tsx",
+      "draws": ["Mine", "Said"]
+    },
+    {
+      "name": "PeopleSwitch",
+      "paper": "Ca40",
+      "file": "chat_rooms.tsx",
+      "draws": ["PeopleSwitch"]
+    },
+    {
+      "name": "PeopleThread",
+      "paper": "Ca4D",
+      "file": "people_chat.tsx",
+      "draws": ["PeopleThread"]
+    },
+    {
+      "name": "PersonDisc",
+      "paper": "CaI",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["PersonDisc"]
+    },
+    {
+      "name": "PersonRow",
+      "paper": "Ca1B",
+      "file": "multiplayer.css",
+      "draws": [".mp-person"]
+    },
+    {
+      "name": "PictureRow",
+      "paper": "Ca16",
+      "file": "chat_composer.tsx",
+      "draws": ["PictureRow"]
+    },
+    {
+      "name": "PlaceWash",
+      "paper": "Ca5T",
+      "file": "place_go.tsx",
+      "draws": ["PlaceWash"]
+    },
+    {
+      "name": "PlayOrStop",
+      "paper": "Ca2S",
+      "file": "workflow_view.tsx",
+      "draws": ["PlayOrStop"]
+    },
+    {
+      "name": "ProjectNow",
+      "paper": "Ca3X",
+      "file": "project_page.tsx",
+      "draws": ["ProjectNow"]
+    },
+    {
+      "name": "ProjectPicker",
+      "paper": "Ca6I",
+      "file": "todo_sheet.tsx",
+      "draws": ["ProjectPicker"]
+    },
+    {
+      "name": "ProjectRow",
+      "paper": "Ca47",
+      "file": "home_work.css",
+      "draws": [".work__project"]
+    },
+    {
+      "name": "ProjectSection",
+      "paper": "Ca2G",
+      "file": "rail_projects.tsx",
+      "draws": [
+        "ProjectSection",
+        "ProjectFold",
+        "ProjectOpen",
+        "ProjectNew",
+        "ProjectActions"
+      ]
+    },
+    {
+      "name": "QrCode",
+      "paper": "CaH",
+      "file": "qr_code.tsx",
+      "draws": ["QrCode"]
+    },
+    {
+      "name": "QuestionCard",
+      "paper": "Ca3L",
+      "file": "chat_agents.tsx",
+      "draws": ["QuestionCard", "shell_parts"]
+    },
+    {
+      "name": "QuietBoards",
+      "paper": "Ca4K",
+      "file": "project_page.tsx",
+      "draws": ["Quiet"]
+    },
+    {
+      "name": "Rail",
+      "paper": "Ca3G",
+      "file": "session_rail.tsx",
+      "draws": ["Rail", "RailList", "RailStatus", "PlacesUnder"]
+    },
+    {
+      "name": "RailEmpty",
+      "paper": "Ca36",
+      "file": "session_rail.tsx",
+      "draws": ["RailEmpty"]
+    },
+    {
+      "name": "RailHeader",
+      "paper": "Ca2Y",
+      "file": "session_rail.tsx",
+      "draws": ["RailHeader", "AddMenu"]
+    },
+    {
+      "name": "RailItem",
+      "paper": "Cb1M",
+      "file": "session_rail.tsx",
+      "draws": ["RailItem", "BoardLink", "RenameField"]
+    },
+    {
+      "name": "RailLoose",
+      "paper": "Cb25",
+      "file": "styles.css",
+      "draws": [".rail__loose"]
+    },
+    {
+      "name": "RailMark",
+      "paper": "CaZ",
+      "file": "rail_mark.tsx",
+      "draws": ["RailMark"]
+    },
+    {
       "name": "RailPlace",
       "paper": "CaR",
       "file": "home_page.css",
       "draws": [".rail__place"]
+    },
+    {
+      "name": "RailPlant",
+      "paper": "CaW",
+      "file": "rail_plant.tsx",
+      "draws": ["RailPlant"]
+    },
+    {
+      "name": "RailProblem",
+      "paper": "Cb1Y",
+      "file": "styles.css",
+      "draws": [".rail__problem"]
+    },
+    {
+      "name": "RailScrim",
+      "paper": "Ca3M",
+      "file": "styles.css",
+      "draws": [".rail-scrim"]
+    },
+    {
+      "name": "Receipt",
+      "paper": "Ca2M",
+      "file": "styles.css",
+      "draws": [".chat__receipt"]
+    },
+    {
+      "name": "RecentRuns",
+      "paper": "Ca5M",
+      "file": "workflow_sheet.tsx",
+      "draws": ["RecentRuns"]
+    },
+    {
+      "name": "RoomRow",
+      "paper": "Ca46",
+      "file": "chat_rooms.tsx",
+      "draws": ["RoomRow", "PeopleRow"]
+    },
+    {
+      "name": "RunBars",
+      "paper": "Ca2N",
+      "file": "workflow_view.tsx",
+      "draws": ["RunBars"]
+    },
+    {
+      "name": "RunLog",
+      "paper": "Ca57",
+      "file": "workflow_sheet.tsx",
+      "draws": ["RunLog"]
+    },
+    {
+      "name": "RunRow",
+      "paper": "Ca5F",
+      "file": "workflow_sheet.tsx",
+      "draws": ["RunRow"]
+    },
+    {
+      "name": "SaidRow",
+      "paper": "Ca5",
+      "file": "settings_parts.tsx",
+      "draws": ["SaidRow"]
+    },
+    {
+      "name": "Schedule",
+      "paper": "Ca6J",
+      "file": "workflow_when.tsx",
+      "draws": ["Schedule"]
+    },
+    {
+      "name": "ScriptLabel",
+      "paper": "Ca52",
+      "file": "scripts_layer.css",
+      "draws": [".scripts__label"]
+    },
+    {
+      "name": "ScriptMarker",
+      "paper": "Ca4P",
+      "file": "scripts_layer.css",
+      "draws": [".scripts__marker"]
+    },
+    {
+      "name": "Section",
+      "paper": "Ca8",
+      "file": "settings_parts.tsx",
+      "draws": ["Section"]
+    },
+    {
+      "name": "SeenByGuests",
+      "paper": "Ca5V",
+      "file": "multiplayer.css",
+      "draws": [".settings__seen"]
+    },
+    {
+      "name": "SettingsFrame",
+      "paper": "Ca9",
+      "file": "settings_parts.tsx",
+      "draws": ["SettingsFrame"]
+    },
+    {
+      "name": "SettingsPage",
+      "paper": "Ca6W",
+      "file": "settings_page.tsx",
+      "draws": ["SettingsPage"]
+    },
+    {
+      "name": "SettingsRefusal",
+      "paper": "Ca6U",
+      "file": "settings_page.css",
+      "draws": [".settings__refusal"]
+    },
+    {
+      "name": "Sheet",
+      "paper": "CaE",
+      "file": "styles.css",
+      "draws": [".rail__confirm"]
+    },
+    {
+      "name": "SheetBy",
+      "paper": "Ca4X",
+      "file": "ask_sheet.tsx",
+      "draws": ["SheetBy"]
+    },
+    {
+      "name": "SheetEdge",
+      "paper": "Ca6C",
+      "file": "chat_sheet.tsx",
+      "draws": ["SheetEdge"]
+    },
+    {
+      "name": "SheetFoot",
+      "paper": "CaD",
+      "file": "buttons.css",
+      "draws": [".sheet-foot"]
+    },
+    {
+      "name": "SheetTint",
+      "paper": "Ca7I",
+      "file": "bottom_sheet.css",
+      "draws": [".bottom-sheet__tint"]
+    },
+    {
+      "name": "SketchDecision",
+      "paper": "Ca5E",
+      "file": "sketch_layer.tsx",
+      "draws": ["Decision"]
+    },
+    {
+      "name": "SketchHandle",
+      "paper": "Ca5H",
+      "file": "sketch_layer.tsx",
+      "draws": ["Handle"]
+    },
+    {
+      "name": "SketchLabel",
+      "paper": "Ca54",
+      "file": "sketch_layer.css",
+      "draws": [".sketch__label"]
+    },
+    {
+      "name": "SketchPath",
+      "paper": "Ca5K",
+      "file": "sketch_layer.css",
+      "draws": [".sketch__paths"]
+    },
+    {
+      "name": "SlipComments",
+      "paper": "Ca5Y",
+      "file": "chat_message.tsx",
+      "draws": ["SlipComments", "CommentRow"]
+    },
+    {
+      "name": "Spinner",
+      "paper": "Ca67",
+      "file": "settings_page.tsx",
+      "draws": ["Spinner"]
+    },
+    {
+      "name": "StagePreview",
+      "paper": "Ca56",
+      "file": "stage_preview.tsx",
+      "draws": ["StagePreview"]
+    },
+    {
+      "name": "StageStone",
+      "paper": "Ca4S",
+      "file": "stage_page.tsx",
+      "draws": ["StageFit", "StagePair"]
+    },
+    {
+      "name": "StandingLine",
+      "paper": "Ca60",
+      "file": "chat_pane.tsx",
+      "draws": ["StandingLine"]
+    },
+    {
+      "name": "StandWords",
+      "paper": "Ca2P",
+      "file": "workflow_view.tsx",
+      "draws": ["StandWords"]
+    },
+    {
+      "name": "StartOffer",
+      "paper": "Ca39",
+      "file": "chat_agents.tsx",
+      "draws": ["StartOffer"]
+    },
+    {
+      "name": "StateLine",
+      "paper": "Ca6X",
+      "file": "ask_sheet.tsx",
+      "draws": ["StateLine"]
+    },
+    {
+      "name": "StepsList",
+      "paper": "Cb26",
+      "file": "chat_work.tsx",
+      "draws": ["StepsList"]
+    },
+    {
+      "name": "StepsRow",
+      "paper": "Ca4J",
+      "file": "view_switch.tsx",
+      "draws": ["StepsRow"]
+    },
+    {
+      "name": "StripButton",
+      "paper": "Ca33",
+      "file": "tool_strip.tsx",
+      "draws": ["StripButton", "PenCell"]
+    },
+    {
+      "name": "SuggestedRow",
+      "paper": "Ca55",
+      "file": "todo_view.tsx",
+      "draws": ["SuggestedRow"]
+    },
+    {
+      "name": "SuggestedTray",
+      "paper": "Ca5C",
+      "file": "todo_view.tsx",
+      "draws": ["SuggestedTray"]
+    },
+    {
+      "name": "Switch",
+      "paper": "Ca3",
+      "file": "buttons.css",
+      "draws": [".button__switch"]
+    },
+    {
+      "name": "SwitchList",
+      "paper": "Ca4L",
+      "file": "view_switch.tsx",
+      "draws": ["SwitchList", "SwitchFrame", "SwitchRows"]
+    },
+    {
+      "name": "SwitchPager",
+      "paper": "Ca4E",
+      "file": "view_switch.tsx",
+      "draws": ["use_window"]
+    },
+    {
+      "name": "SwitchPill",
+      "paper": "Ca4C",
+      "file": "view_switch.tsx",
+      "draws": ["SwitchPill"]
+    },
+    {
+      "name": "SwitchPlaced",
+      "paper": "Ca4N",
+      "file": "view_switch.tsx",
+      "draws": ["SwitchPlaced"]
+    },
+    {
+      "name": "SwitchRow",
+      "paper": "Ca7",
+      "file": "settings_parts.tsx",
+      "draws": ["SwitchRow"]
+    },
+    {
+      "name": "Tabs",
+      "paper": "CaC",
+      "file": "todo_view.tsx",
+      "draws": ["TodoTabs"]
+    },
+    {
+      "name": "TalkCard",
+      "paper": "Cb2A",
+      "file": "talk_card.tsx",
+      "draws": ["TalkCard", "TalkFold"]
+    },
+    {
+      "name": "TalkDraft",
+      "paper": "Ca2K",
+      "file": "talk_card.tsx",
+      "draws": ["TalkDraft"]
+    },
+    {
+      "name": "TalkMarks",
+      "paper": "Cb1L",
+      "file": "talk_board.tsx",
+      "draws": ["TalkMarks"]
+    },
+    {
+      "name": "TalkPhrase",
+      "paper": "Cb1R",
+      "file": "talk_card.tsx",
+      "draws": ["TalkPhrases"]
+    },
+    {
+      "name": "TalkRunning",
+      "paper": "CaV",
+      "file": "talk_board.tsx",
+      "draws": ["TalkRunning"]
+    },
+    {
+      "name": "TalkSlip",
+      "paper": "Ca3Z",
+      "file": "talk_card.tsx",
+      "draws": ["TalkSlip"]
+    },
+    {
+      "name": "TalkStrip",
+      "paper": "Ca10",
+      "file": "talk_board.tsx",
+      "draws": ["TalkStrip"]
+    },
+    {
+      "name": "TalkThread",
+      "paper": "Ca13",
+      "file": "talk.css",
+      "draws": [".talk-thread"]
+    },
+    {
+      "name": "TalkThumb",
+      "paper": "Cb1O",
+      "file": "talk_card.tsx",
+      "draws": ["TalkThumb"]
+    },
+    {
+      "name": "ThinkingTuner",
+      "paper": "CaK",
+      "file": "thinking_dial.tsx",
+      "draws": ["ThinkingDial"]
+    },
+    {
+      "name": "TickRing",
+      "paper": "Ca2V",
+      "file": "home_work.css",
+      "draws": [".work__tick"]
+    },
+    {
+      "name": "TimeLeft",
+      "paper": "Ca15",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["TimeLeft"]
+    },
+    {
+      "name": "TodoDetailSheet",
+      "paper": "Ca6N",
+      "file": "todo_sheet.tsx",
+      "draws": ["TodoDetailSheet"]
+    },
+    {
+      "name": "TodoNote",
+      "paper": "Ca5P",
+      "file": "todo_view.css",
+      "draws": [".todo-sheet__note"]
+    },
+    {
+      "name": "TodoRow",
+      "paper": "Ca4Y",
+      "file": "todo_view.tsx",
+      "draws": ["TodoRow"]
+    },
+    {
+      "name": "TodoView",
+      "paper": "Ca78",
+      "file": "todo_view.tsx",
+      "draws": ["TodoView"]
+    },
+    {
+      "name": "ToolStrip",
+      "paper": "Ca3J",
+      "file": "tool_strip.tsx",
+      "draws": ["ToolStrip"]
+    },
+    {
+      "name": "TopStrip",
+      "paper": "Ca3Y",
+      "file": "top_strip_view.tsx",
+      "draws": ["TopStrip", "StripName"]
+    },
+    {
+      "name": "TrackStop",
+      "paper": "Ca5G",
+      "file": "styles.css",
+      "draws": [".chat__stop"]
+    },
+    {
+      "name": "TrayFold",
+      "paper": "Ca4W",
+      "file": "chat_dock.tsx",
+      "draws": ["TrayFold"]
+    },
+    {
+      "name": "UndoLogPanel",
+      "paper": "Ca5W",
+      "file": "undo_log_panel.tsx",
+      "draws": ["UndoLogPanel"]
+    },
+    {
+      "name": "UpdateRow",
+      "paper": "Ca6R",
+      "file": "settings_page.tsx",
+      "draws": ["UpdateRow"]
+    },
+    {
+      "name": "VideoTake",
+      "paper": "Ca1A",
+      "file": "chat_composer.tsx",
+      "draws": ["VideoTake"]
+    },
+    {
+      "name": "VideoViewer",
+      "paper": "Ca3U",
+      "file": "canvas_video.tsx",
+      "draws": ["CanvasVideoViewer"]
+    },
+    {
+      "name": "VoiceBars",
+      "paper": "CaU",
+      "file": "talk_board.tsx",
+      "draws": ["VoiceBars"]
+    },
+    {
+      "name": "VoiceButton",
+      "paper": "Ca11",
+      "file": "chat_voice.tsx",
+      "draws": ["VoiceButton"]
+    },
+    {
+      "name": "VoicePage",
+      "paper": "Ca76",
+      "file": "settings_page.tsx",
+      "draws": ["VoicePage"]
+    },
+    {
+      "name": "VoiceTake",
+      "paper": "Ca14",
+      "file": "chat_voice.tsx",
+      "draws": ["VoiceTake", "VoiceLive"]
+    },
+    {
+      "name": "Wave",
+      "paper": "Ca12",
+      "file": "chat_voice.tsx",
+      "draws": ["Wave", "LiveWave"]
+    },
+    {
+      "name": "WhenChoices",
+      "paper": "Ca6K",
+      "file": "workflow_when.tsx",
+      "draws": ["WhenChoices"]
+    },
+    {
+      "name": "WorkColumn",
+      "paper": "Ca3O",
+      "file": "home_work.tsx",
+      "draws": ["Folded"]
+    },
+    {
+      "name": "WorkDock",
+      "paper": "Ca50",
+      "file": "chat_dock.tsx",
+      "draws": ["WorkDock"]
+    },
+    {
+      "name": "WorkDone",
+      "paper": "Cb29",
+      "file": "chat_work.tsx",
+      "draws": ["WorkDone", "DoneCount"]
+    },
+    {
+      "name": "WorkDot",
+      "paper": "Ca2J",
+      "file": "home_work.css",
+      "draws": [".work__dot"]
+    },
+    {
+      "name": "WorkflowAsked",
+      "paper": "Ca6E",
+      "file": "chat_mine.tsx",
+      "draws": ["WorkflowAsked"]
+    },
+    {
+      "name": "WorkflowChat",
+      "paper": "Ca68",
+      "file": "workflow_chat.tsx",
+      "draws": ["WorkflowChat"]
+    },
+    {
+      "name": "WorkflowFailure",
+      "paper": "Ca5U",
+      "file": "workflow_sheet.tsx",
+      "draws": ["Failure"]
+    },
+    {
+      "name": "WorkflowHeads",
+      "paper": "Ca3D",
+      "file": "workflow_view.tsx",
+      "draws": ["Heads"]
+    },
+    {
+      "name": "WorkflowRow",
+      "paper": "Ca31",
+      "file": "workflow_view.tsx",
+      "draws": ["WorkflowRow"]
+    },
+    {
+      "name": "WorkflowSheet",
+      "paper": "Ca5X",
+      "file": "workflow_sheet.tsx",
+      "draws": ["WorkflowSheet"]
+    },
+    {
+      "name": "WorkflowsView",
+      "paper": "Ca3I",
+      "file": "workflow_view.tsx",
+      "draws": ["WorkflowsView"]
     }
   ]
 }
