@@ -763,7 +763,7 @@ ${request_workflow}`,
     [--model <name> [--effort <level>]] [--chat <id>]
 Run one hosted agent for a board until ended. The server runs this automatically when you tap
 Start on a board; run it manually to start an agent from a terminal. It launches the agent from
-~/.config/tldraw-sync/agents.toml (the first entry if --agent is omitted) in its configured folder,
+~/.config/tldraw-sync/agents.toml (the first entry if --agent is omitted) in the board's folder,
 lets it pick a one-word name, joins the board, and relays requests, progress, and replies. Uses
 --model if passed, otherwise the model in agents.toml, otherwise the CLI default; picking a model
 in the board UI updates agents.toml. With thinking enabled, --effort sets a supported level for
@@ -773,7 +773,8 @@ Logs are written under data/agents/.`,
     [--voice here|openai|groq]
 Configure agents for your boards. Creates ~/.config/tldraw-sync/agents.toml once (preserving an
 existing file): adds Claude Code, ChatGPT when codex is on PATH, and Antigravity when agy is on
-PATH, using --folder (defaults to your home directory). Codex runs via codex app-server; agy runs
+PATH. --folder sets where to check available models (default: home). Board agents always start
+in the board's folder. Codex runs via codex app-server; agy runs
 via stream-json (headless agy cannot prompt, so "ask" rejects actions requiring
 approval); any other command runs as Claude Code.
 

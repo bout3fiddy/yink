@@ -6,7 +6,6 @@ import {
   brief_chars_max,
   brief_text,
   chat_lines,
-  code_for_new,
   context_home,
   folder_ensure,
   folder_remove,
@@ -14,7 +13,6 @@ import {
   note_write,
   pages_seen,
   rich_plain,
-  tree_boards,
   type SceneRecord,
 } from './board_context'
 
@@ -45,10 +43,10 @@ describe('the board folder', () => {
   test('is made once, renamed with the board, and keeps its code link and notes', () => {
     const home = temporary()
     const code = temporary()
-    const made = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics', code)
+    const made = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
     expect(made.created).toBe(true)
     expect(path.basename(made.folder)).toBe('Mechanics (acc4ecca1f00000c)')
-    expect(made.code).toBe(code)
+    fs.symlinkSync(code, path.join(made.folder, 'code'))
     expect(fs.readFileSync(path.join(made.folder, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n')
     const memory = fs.readFileSync(path.join(made.folder, 'AGENTS.md'), 'utf8')
     expect(memory.trim()).toBe('# Mechanics\n\nAbout:')
@@ -56,38 +54,34 @@ describe('the board folder', () => {
     note_write(made.folder, 'Context: what joining costs', 'What joining a board costs.')
     fs.writeFileSync(path.join(made.folder, 'AGENTS.md'), 'Kept.\n')
 
-    const renamed = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics / How', null)
+    const renamed = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics / How')
     expect(renamed.created).toBe(false)
     expect(path.basename(renamed.folder)).toBe('Mechanics - How (acc4ecca1f00000c)')
     expect(fs.existsSync(made.folder)).toBe(false)
-    expect(renamed.code).toBe(code)
+    expect(fs.realpathSync(path.join(renamed.folder, 'code'))).toBe(code)
     expect(fs.readFileSync(path.join(renamed.folder, 'AGENTS.md'), 'utf8')).toBe('Kept.\n')
     expect(note_read(renamed.folder, 'Context: what joining costs')).toBe(
       'What joining a board costs.',
     )
   })
 
-  test('a new board works in the code of its tree, or in none when its tree has none', () => {
+  test('old links become hints once, local to the board, even across renames', () => {
     const home = temporary()
+    const old = 'a000000000000001'
     const code = temporary()
-    const projects = [
-      { id: 'top', boards: ['a000000000000001'] },
-      { id: 'tech', parent: 'top', boards: ['a000000000000002', 'a000000000000003'] },
-      { id: 'music', boards: ['b000000000000001', 'b000000000000002'] },
-    ]
-    expect(tree_boards(projects, 'a000000000000003').sort()).toEqual([
-      'a000000000000001',
-      'a000000000000002',
-    ])
-    expect(tree_boards(projects, 'c000000000000001')).toEqual([])
-    folder_ensure(home, 'a000000000000001', 'Vision', code)
-    folder_ensure(home, 'b000000000000001', 'Scales', null)
-    const tech = tree_boards(projects, 'a000000000000003')
-    const music = tree_boards(projects, 'b000000000000002')
-    expect(code_for_new(home, tech, '/Users/p/app', '/Users/p')).toBe(code)
-    expect(code_for_new(home, music, '/Users/p/app', '/Users/p')).toBeNull()
-    expect(code_for_new(home, [], '/Users/p/app', '/Users/p')).toBe('/Users/p/app')
-    expect(code_for_new(home, [], '/Users/p', '/Users/p')).toBeNull()
+    const { folder } = folder_ensure(home, old, 'Vision')
+    const file = path.join(folder, 'folders.txt')
+    fs.unlinkSync(file)
+    fs.symlinkSync(code, path.join(folder, 'code'))
+    folder_ensure(home, old, 'Vision')
+    expect(fs.readFileSync(file, 'utf8')).toBe(`? ${code}\n`)
+    const notes = `${temporary()}\n${temporary()}\n`
+    fs.writeFileSync(file, notes)
+    const renamed = folder_ensure(home, old, 'Photos')
+    expect(fs.readFileSync(path.join(renamed.folder, 'folders.txt'), 'utf8')).toBe(notes)
+    const other = folder_ensure(home, 'a000000000000002', 'Algebra')
+    expect(fs.readFileSync(path.join(other.folder, 'folders.txt'), 'utf8')).toBe('')
+    expect(fs.existsSync(path.join(other.folder, 'code'))).toBe(false)
   })
 })
 
@@ -95,8 +89,9 @@ test("a deleted board's folder goes, but not its code or the parts it saved", ()
   const home = temporary()
   const code = temporary()
   fs.writeFileSync(path.join(code, 'main.ts'), 'kept')
-  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics', code)
-  folder_ensure(home, 'aacb8acda6000014', 'Test Board', null)
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  fs.symlinkSync(code, path.join(folder, 'code'))
+  folder_ensure(home, 'aacb8acda6000014', 'Test Board')
   fs.mkdirSync(path.join(home, 'parts', 'staff'))
   note_write(folder, 'Plan', 'A note.')
   expect(folder_remove(home, 'acc4ecca1f00000c')).toBe(true)

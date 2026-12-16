@@ -129,7 +129,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     result('Drew it myself.')
   } else if (words.includes('What were you told?')) {
     const primed = system.includes('whiteboard-edit --binding')
-    result(`Told the board: ${told_board ? 'yes' : 'no'}. Primed: ${primed ? 'yes' : 'no'}.`)
+    const here = process.cwd().endsWith(`/boards/Agents (${process.env.YINK_BOARD})`)
+    const told = `Told the board: ${told_board ? 'yes' : 'no'}. Primed: ${primed ? 'yes' : 'no'}.`
+    result(`${told} Here: ${here ? 'yes' : 'no'}.`)
   } else if (words.includes('Which packs?')) {
     const changes = [...text.matchAll(/The pack "([a-z-]+)" (?:\S+ )?is switched (on|off)/g)]
     const now = /Packs on for this board now: ([^(]+) \(/.exec(text)?.[1] ?? 'none'

@@ -283,7 +283,8 @@ test('capture follows home, but explicit retired targets never do', async () => 
   // The board's folder goes with it, and nothing its code link leads to.
   const home = path.join(dir, 'home')
   const code = fs.mkdtempSync(path.join(dir, 'code-'))
-  const { folder } = folder_ensure(home, id, 'Mine', code)
+  const { folder } = folder_ensure(home, id, 'Mine')
+  fs.symlinkSync(code, path.join(folder, 'code'))
   await remove(id)
   expect(fs.existsSync(folder)).toBe(false)
   expect(fs.existsSync(code)).toBe(true)

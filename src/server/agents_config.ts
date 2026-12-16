@@ -1,16 +1,16 @@
 // The agents a person can start from a board, each as they set it up once with `install`: what
-// it is called, the command that starts it, whether it asks before it acts, and the folder it
-// works in. One file per person, `~/.config/tldraw-sync/agents.toml`; nothing here is shared.
+// it is called, the command that starts it, whether it asks before it acts, and where it
+// checks models. One file per person, `~/.config/tldraw-sync/agents.toml`; nothing here is shared.
 //
 //   [Claude]
 //   start = "claude"
 //   permissions = "never-ask"   # or "ask", or "auto"
-//   folder = "~/Projects/git/yink"
+//   folder = "~"
 //
 //   [ChatGPT]
 //   start = "codex"
 //   permissions = "never-ask"
-//   folder = "~/Projects/git/yink"
+//   folder = "~"
 
 import fs from 'node:fs'
 import os from 'node:os'

@@ -164,8 +164,7 @@ function use_preference(refresh: () => void) {
 
 type AgentProps = { agent: AgentSet; onBack: () => void; onKept: () => void }
 
-// One agent: how it asks before it acts, which the person chooses here, and its model and
-// folder, which are said as its start on the Mac set them.
+// Each agent starts in its board folder, regardless of the model or permission choice.
 function AgentPage({ agent, onBack, onKept }: AgentProps) {
   const { refusal, save } = use_preference(onKept)
   const choose = (permissions: Asks) =>
@@ -185,7 +184,7 @@ function AgentPage({ agent, onBack, onKept }: AgentProps) {
         <Section name="Set on the computer">
           <div className="settings__list">
             <SaidRow name="Model" value={agent.model ?? 'Its own'} />
-            <SaidRow name="Works in" value={agent.folder} />
+            <SaidRow name="Starts in" value="Board folder" />
           </div>
         </Section>
       </div>

@@ -149,6 +149,10 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await start_disposable(root)
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
+    // An older board linked to the configured directory must start here too.
+    const folder = path.join(root, 'home', 'boards', `Agents (${session})`)
+    fs.mkdirSync(folder, { recursive: true })
+    fs.symlinkSync(root, path.join(folder, 'code'))
     const port = new URL(String(created.stage_url)).port
     const origin = `http://${address}:${port}`
     // An iPad not paired with the Mac is told how to pair, even at home, and sees no board.
@@ -236,10 +240,10 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     // keeps written, and knows the commands without reading any help.
     await field(ipad).fill('What were you told?')
     await send_button(ipad).click()
-    await expect(answers(ipad, /Told the board: yes\. Primed: yes\./)).toBeVisible({
+    await expect(answers(ipad, /Told the board: yes\. Primed: yes\. Here: yes\./)).toBeVisible({
       timeout: joined_ms,
     })
-    const folder = path.join(root, 'home', 'boards', `Agents (${session})`)
+    expect(fs.readFileSync(path.join(folder, 'folders.txt'), 'utf8')).toBe(`? ${root}\n`)
     expect(fs.readFileSync(path.join(folder, 'CLAUDE.md'), 'utf8')).toBe('@AGENTS.md\n')
     expect(fs.existsSync(path.join(folder, 'AGENTS.md'))).toBe(true)
     const brief = () => fs.readFileSync(path.join(folder, 'brief.md'), 'utf8')
