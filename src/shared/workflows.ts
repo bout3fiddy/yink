@@ -57,6 +57,10 @@ export type Workflow = {
   readonly thinking?: WorkflowThinking | null
 }
 
+// What an agent started from a workflow's Edit or Investigate panel is for: that workflow, and
+// for Investigate the run it asks about.
+export type WorkflowAbout = { readonly workflow: string; readonly run?: string }
+
 // One of this computer's agents (as agents.toml names it), a model it offers and, if chosen, a
 // level that model offers.
 export type WorkflowThinking = {

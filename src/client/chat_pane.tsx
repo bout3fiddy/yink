@@ -95,6 +95,23 @@ export type ChatProps = {
 
   // The people's chat, on a board with guests: a chat of the list, which no agent hears.
   people?: PeopleRoom
+
+  // One agent's chat alone, as a workflow's Edit panel holds it: what was said with that agent,
+  // by its name, and what is for no chat yet since it was opened, such as a message not yet
+  // taken; no head, list of chats or agents to start. The panel is its head.
+  alone?: Alone
+}
+
+export type Alone = { readonly name: string; readonly since_ms: number }
+
+// What the chat on screen holds: its lane's, or one agent's chat alone.
+function entries_shown(all: readonly Entry[], lane: string | null, { alone, reads }: ChatProps) {
+  if (alone === undefined) return lane_entries(all, lane, reads)
+
+  const { name, since_ms } = alone
+  return lane_entries(all, name, reads).filter(
+    (entry) => entry.lane === name || (entry.lane === null && entry.at_ms >= since_ms),
+  )
 }
 
 const day_format = new Intl.DateTimeFormat('en-GB', {
@@ -121,7 +138,7 @@ function Conversation(props: ChatProps) {
   const rooms = chat_rooms(all, props.joined, props.reads)
   const named = chat_named(props.joined, rooms)
   const room = room_open(rooms, lane)
-  const shown = lane_entries(all, lane, props.reads)
+  const shown = entries_shown(all, lane, props)
   const { entries, tray } = work_split(shown, named, props.stop, time_of)
   const waiting = composer.pending?.request_id
   const waiting_shown = entries.some((entry) => entry.type === 'mine' && entry.key === waiting)
@@ -129,7 +146,7 @@ function Conversation(props: ChatProps) {
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
   const growth = writing === null ? 0 : writing.text.length + (writing.status?.length ?? 0)
-  const carry = carry_here(props, room)
+  const carry = props.alone === undefined ? carry_here(props, room) : null
   const size = entries.length * 100_000 + growth
   const follow = use_follow(size, lane, last?.type === 'answer', carry !== null)
   use_read_away(follow.scroller)
@@ -142,24 +159,14 @@ function Conversation(props: ChatProps) {
 
   return (
     <div className="chat" ref={root}>
-      <ChatHead {...view} />
+      {props.alone === undefined && <ChatHead {...view} />}
       {people?.line}
       <div className="chat__scroll" ref={follow.scroller}>
         {in_people ? (
           people.thread
         ) : (
           <>
-            {startable_here(props) && entries.length === 0 && (
-              <AgentsStart
-                startable={chat.startable}
-                starting={chat.starting}
-                actions={props.actions!}
-              />
-            )}
-            {chat.items !== null &&
-              entries.length === 0 &&
-              !startable_here(props) &&
-              !props.extra && <ChatEmpty role={props.role} />}
+            {entries.length === 0 && <ChatNone {...props} />}
             <div className="chat__lane" ref={turned}>
               <ol className="chat__log" role="log" aria-label="Messages">
                 {entries.map((entry, index) => (
@@ -364,7 +371,29 @@ function StandingLine({ standing }: { standing: Standing }) {
 }
 
 // A chat with nothing in it yet says so, and what a first message can carry from this screen.
-function ChatEmpty({ role }: { role: Role }) {
+// A chat with nothing said in it: an agent to start, where none is here, else a line.
+function ChatNone(props: ChatProps) {
+  const { chat, actions, alone } = props
+  const start = alone === undefined && startable_here(props)
+
+  if (start) {
+    return <AgentsStart startable={chat.startable} starting={chat.starting} actions={actions!} />
+  }
+
+  if (chat.items === null || props.extra) return null
+
+  return <ChatEmpty role={props.role} alone={alone !== undefined} />
+}
+
+function ChatEmpty({ role, alone }: { role: Role; alone: boolean }) {
+  if (alone) {
+    return (
+      <div className="chat__empty">
+        <p className="chat__empty-title">Nothing said yet.</p>
+      </div>
+    )
+  }
+
   return (
     <div className="chat__empty">
       <p className="chat__empty-title">Nothing said yet.</p>

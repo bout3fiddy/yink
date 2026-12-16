@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { workflow_id_pattern, type WorkflowAbout } from '../shared/workflows'
 import { parseArgs } from 'node:util'
 import {
   idle_decide,
@@ -160,6 +161,7 @@ export const host_system = (
   prompt: string | null,
   draws = false,
   person: string | null = null,
+  about: WorkflowAbout | null = null,
 ) =>
   [
     [
@@ -177,6 +179,7 @@ export const host_system = (
       `You work in ${folder}.`,
     ].join(' '),
     ...person_said(person),
+    ...(about === null ? [] : [about_said(binding_file, about)]),
     ...(prompt === null ? [] : [prompt_said(prompt)]),
     ...packs_said(board?.packs ?? []),
     primer(binding_file),
@@ -200,6 +203,30 @@ function drawer_said(binding_file: string): string {
     'job back:',
     `  yink whiteboard-draw --binding ${binding_file} --message-file <what-to-draw>`,
     '--json',
+  ].join(' ')
+}
+
+// What an agent started from a workflow's Edit or Investigate panel is there for. The panel is
+// the board's chat for that agent alone: the person talks it through there, turn by turn.
+export function about_said(binding_file: string, { workflow, run }: WorkflowAbout): string {
+  const read = `yink workflow-list --binding ${binding_file} --json`
+  const change = `yink workflow-change --binding ${binding_file} --id ${workflow}`
+  const why = run === undefined
+    ? [
+      `You were started from the Edit panel of the workflow ${workflow} on this board, to change`,
+      'it with the person.',
+    ]
+    : [
+      `You were started from the Investigate panel of the workflow ${workflow} on this board, to`,
+      `find out with the person how its run ${run} went and why, and to change the workflow if`,
+      'that helps.',
+    ]
+  return [
+    ...why,
+    'Your chat is that panel: talk it through turn by turn; it need not be done in one go.',
+    `Read the workflow, its recipe, schedule, model and last run with: ${read}.`,
+    `Change it with: ${change} (see yink workflow-change --help). Look at its earlier runs and`,
+    'what they produced when the person asks, or when that helps. Say what you changed.',
   ].join(' ')
 }
 
@@ -249,6 +276,8 @@ const host_options = {
   adopt: { type: 'string' },
   resume: { type: 'string' },
   take: { type: 'string' },
+  workflow: { type: 'string' },
+  run: { type: 'string' },
 } as const
 
 function host_args(args: string[]): Partial<Record<keyof typeof host_options, string>> {
@@ -269,20 +298,10 @@ export async function agent_host_main(args: string[]): Promise<number> {
     return refused(`usage_error: use agent-host ${usage}`)
   }
 
-  // A chat carried on is named by the id of the agent that began it.
-  if (values.chat !== undefined && !member_label_valid(values.chat)) {
-    return refused('usage_error: name the chat to carry on by the id of the agent that began it')
-  }
+  // What it carries on, takes or is for, each by its id.
+  const about = host_about(values)
 
-  // A workflow's run this agent is started for alone, by its request id: it takes that run and
-  // nothing else, and ends once the run has.
-  if (values.take !== undefined && !request_id_pattern.test(values.take)) {
-    return refused('usage_error: name the run to take by its request id')
-  }
-
-  if (values.take !== undefined && (values.adopt !== undefined || values.chat !== undefined)) {
-    return refused('usage_error: an agent for a run begins on its own')
-  }
+  if (typeof about === 'string') return refused(about)
 
   // A model chosen on a board, for this start; else the agent's own, or its program's.
   if (values.model !== undefined && !model_pattern.test(values.model)) {
@@ -326,8 +345,43 @@ export async function agent_host_main(args: string[]): Promise<number> {
     model,
     adopt: adopt ?? undefined,
     take: values.take,
+    about,
   })
   return host.run()
+}
+
+// The chat it carries on, the run it takes or the workflow it is for, or the usage refused.
+function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null | string {
+  // A chat carried on is named by the id of the agent that began it.
+  if (values.chat !== undefined && !member_label_valid(values.chat)) {
+    return 'usage_error: name the chat to carry on by the id of the agent that began it'
+  }
+
+  // A workflow's run this agent is started for alone, by its request id: it takes that run and
+  // nothing else, and ends once the run has.
+  if (values.take !== undefined && !request_id_pattern.test(values.take)) {
+    return 'usage_error: name the run to take by its request id'
+  }
+
+  if (values.take !== undefined && (values.adopt !== undefined || values.chat !== undefined)) {
+    return 'usage_error: an agent for a run begins on its own'
+  }
+
+  // A workflow's Edit or Investigate panel: the workflow it is about, and the run asked about.
+  const { workflow, run } = values
+  const invalid = 'usage_error: --workflow <id> [--run <id>], by their ids'
+
+  if (workflow === undefined) return run === undefined ? null : invalid
+
+  if (!workflow_id_pattern.test(workflow)) return invalid
+
+  if (run !== undefined && !workflow_id_pattern.test(run)) return invalid
+
+  if ((values.take ?? values.adopt ?? values.chat) !== undefined) {
+    return 'usage_error: an agent for a workflow begins a chat of its own'
+  }
+
+  return run === undefined ? { workflow } : { workflow, run }
 }
 
 // The agent set up in agents.toml by its name, with the model and thinking level chosen for this
@@ -410,6 +464,9 @@ type Place = {
 
   // The workflow run it was started for alone, by its request id; none for an agent of the board.
   take?: string
+
+  // The workflow whose Edit or Investigate panel started it; none for an agent of the board.
+  about?: WorkflowAbout | null
 }
 
 type Adopt = {
@@ -713,6 +770,7 @@ class AgentHost {
       prompt_read(),
       this.draws(),
       person_name(),
+      this.place.about ?? null,
     )
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'

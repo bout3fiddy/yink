@@ -2,6 +2,7 @@
 // Mac, or a device paired with it), what the page is told while one starts, and what is kept.
 // Method: drive `whiteboard_route` on a simulated registry, with the host's launch recorded.
 
+import type { WorkflowAbout } from '../shared/workflows'
 import { afterAll, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -68,11 +69,22 @@ async function board(models?: Models) {
   const launched: string[] = []
   let ended = () => {}
   const devices = Devices.open(new SimulatedDisk())
-  const launch = (board: string, agent: string, chat?: string, model?: string, effort?: string) => {
+  const launch = (
+    board: string,
+    agent: string,
+    chat?: string,
+    model?: string,
+    effort?: string,
+    _asleep?: string,
+    _take?: string,
+    about?: WorkflowAbout,
+  ) => {
     const thinking = model === undefined ? '' : `@${model}`
     const carried = chat === undefined ? '' : ':' + chat
     const level = effort === undefined ? '' : '/' + effort
-    launched.push(board + ':' + agent + carried + thinking + level)
+    const run = about?.run === undefined ? '' : '#' + about.run
+    const purpose = about === undefined ? '' : ` for ${about.workflow}${run}`
+    launched.push(board + ':' + agent + carried + thinking + level + purpose)
     return { ended: new Promise<void>((resolve) => (ended = resolve)) }
   }
   let later_ms = 0
@@ -156,6 +168,39 @@ test('an agent started into an earlier chat carries it on, and joins into it', a
   expect(await chat()).toMatchObject({ crew: ['Fern', 'Moss'], members: [ash, moss] })
   expect(registry.members(session).map((member) => member.chat)).toEqual([fern.id, undefined])
   registry.close()
+})
+
+// A workflow's Edit or Investigate panel tells the agent it starts which workflow, and run, it
+// is for; that agent begins a chat of its own.
+test('an agent started from a workflow panel is told which workflow and run', async () => {
+  const { session, launched, route, end } = await board()
+  const start = (body: object) => route(post('agent/start', session, body), true)
+  const workflow = 'a'.repeat(16)
+  const run = 'b'.repeat(16)
+  const refused = [
+    { workflow: 'one' },
+    { workflow, run: 7 },
+    { workflow, extra: true },
+    [workflow],
+    'about',
+  ]
+
+  for (const about of refused) {
+    const answer = await start({ agent: 'Claude', about })
+    expect(answer.status).toBe(400)
+    expect((await answer.json()).code).toBe('invalid_about')
+  }
+
+  const carried = await start({ agent: 'Claude', chat: 'c'.repeat(16), about: { workflow } })
+  expect(carried.status).toBe(400)
+  expect(launched).toEqual([])
+  expect((await start({ agent: 'Claude', about: { workflow } })).status).toBe(200)
+  end()
+  expect((await start({ agent: 'Claude', about: { workflow, run } })).status).toBe(200)
+  expect(launched).toEqual([
+    `${session}:Claude for ${workflow}`,
+    `${session}:Claude for ${workflow}#${run}`,
+  ])
 })
 
 // A page that started an agent knows it by name only once it is sure: a workflow run's own agent

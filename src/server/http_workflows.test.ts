@@ -179,8 +179,8 @@ function agents_offered() {
   const gemini = agy_listed(neon.join('\n'))
   agents_serve(
     Devices.open(new SimulatedDisk()),
-    (...args) => {
-      launched.push(args)
+    (...[session, agent, chat, model, effort, asleep, take]) => {
+      launched.push([session, agent, chat, model, effort, asleep, take])
       return { ended: new Promise(() => {}) }
     },
     () => agents,

@@ -701,15 +701,20 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     page.on('response', (answer) => {
       if (answer.ok() && answer.url().includes('/agent/start')) starts += 1
     })
+    const abouts: unknown[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/agent/start')) abouts.push(request.postDataJSON()?.about)
+    })
 
-    // A board with no agent: one starts, the line waits in its composer, and it goes with the
-    // sheet. The board's chat is not asked before an agent is there to answer.
+    // A board with no agent: one starts, told which workflow it is for, and its chat opens with
+    // nothing put in the field. It goes with the sheet. The board's chat is not asked before an
+    // agent is there to answer.
     await open(/^Release check/)
     await page.getByRole('group', { name: 'Release check' }).getByRole('button', { name: 'Edit' })
       .click()
-    await expect(field(page)).toContainText('Change the workflow Release check:', {
-      timeout: navigation_ms,
-    })
+    await expect(field(page)).toBeVisible({ timeout: navigation_ms })
+    await expect(field(page)).toHaveText('')
+    expect(abouts).toEqual([{ workflow: release.id }])
     // Named for what it is for, the workflow's name beside Back, once.
     const edit = page.getByRole('group', { name: 'Edit' })
     await expect(edit.locator('.bottom-sheet__title')).toHaveText('Edit')
@@ -744,9 +749,10 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     await open(/^Check broken links/)
     const sheet = page.getByRole('group', { name: long_name })
     await sheet.getByRole('button', { name: 'Investigate' }).click()
-    await expect(field(page)).toContainText(`Why did ${long_name} fail?`, {
-      timeout: navigation_ms,
-    })
+    await expect(field(page)).toBeVisible({ timeout: navigation_ms })
+    await expect(field(page)).toHaveText('')
+    const failed = await run_of(asked, links.id)
+    expect(abouts.at(-1)).toEqual({ workflow: links.id, run: failed.id })
     await expect.poll(members).toHaveLength(2)
     await shot(page, '8-investigate-busy-board-phone')
     await field(page).fill('Why did it fail? Say hello.')
@@ -757,6 +763,15 @@ test('Edit and Investigate start one agent of their own, and end it with the she
       timeout: navigation_ms,
     })
     await expect(investigate).not.toContainText(`@${busy}`)
+    // A chat, turn by turn: the next message and its answer stand under the first.
+    await field(page).fill('And the second link?')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(investigate).toContainText(/You said: (@\S+ )?And the second link\?/, {
+      timeout: navigation_ms,
+    })
+    await expect(investigate).toContainText(/You said: (@\S+ )?Why did it fail\? Say hello\./)
+    await expect(investigate).not.toContainText('Slow audit')
+    await shot(page, '9-investigate-two-turns-phone')
     await page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect.poll(members, { timeout: navigation_ms }).toEqual([busy])
     expect(refused).toEqual([])
@@ -801,7 +816,8 @@ test('a late Edit cannot end the next workflow chat', async ({ browser }) => {
     } finally {
       release()
     }
-    await expect(field(page)).toContainText('Change the workflow Two:', { timeout: navigation_ms })
+    await expect(field(page)).toBeVisible({ timeout: navigation_ms })
+    await expect(field(page)).toHaveText('')
     expect(actions).toEqual(['start', 'end', 'start'])
     expect(members()).toHaveLength(1)
     await field(page).fill('Check both pictures.')

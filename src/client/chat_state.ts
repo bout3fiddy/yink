@@ -3,6 +3,7 @@
 // board's link reads and sends. Each belongs to one board: another board's page starts with its
 // own.
 
+import type { WorkflowAbout } from '../shared/workflows'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
 import { assert, AssertionError } from '../shared/assert'
@@ -670,8 +671,14 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
 // says how it went, for the place it was pressed: done, refused, or this device not paired.
 export type AgentActions = {
   // In a new chat, or carrying on the chat named by the id of the agent that began it; with the
-  // model chosen, or the agent's own.
-  start: (agent: string, chat?: string, model?: string, effort?: Effort) => Promise<AgentOutcome>
+  // model chosen, or the agent's own; for a workflow's Edit or Investigate panel, told which.
+  start: (
+    agent: string,
+    chat?: string,
+    model?: string,
+    effort?: Effort,
+    about?: WorkflowAbout,
+  ) => Promise<AgentOutcome>
   end: (agent: string) => Promise<AgentOutcome>
   choose: (id: string, key: string, choice: number) => Promise<AgentOutcome>
 
@@ -696,9 +703,9 @@ function use_agent_actions(session: string, refresh: () => void, follow: () => v
       return outcome ? 'done' : 'refused'
     }
     return {
-      start: (agent, chat, model, effort) => {
+      start: (agent, chat, model, effort, about) => {
         follow()
-        return told(agent_start(session, agent, chat, model, effort))
+        return told(agent_start(session, agent, chat, model, effort, about))
       },
       end: (agent) => told(agent_end(session, agent)),
       choose: (id, key, choice) => told(question_choose(session, id, key, choice)),

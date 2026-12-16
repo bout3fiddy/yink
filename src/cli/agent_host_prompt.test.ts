@@ -140,6 +140,21 @@ test('each part of an agent is told the name from Settings, and nothing when non
   for (const told of parts(null)) expect(told).not.toContain('The person you work for')
 })
 
+test("an agent from a workflow's panel is told the workflow, its run, and how to change it", () => {
+  const workflow = 'a'.repeat(16)
+  const run = 'b'.repeat(16)
+  const edit = host_system('/binding', null, directory, null, false, null, { workflow })
+  expect(edit).toContain(`Edit panel of the workflow ${workflow}`)
+  expect(edit).toContain('turn by turn')
+  expect(edit).toContain('yink workflow-list --binding /binding --json')
+  expect(edit).toContain(`yink workflow-change --binding /binding --id ${workflow}`)
+  expect(edit).not.toContain('Investigate')
+  const why = host_system('/binding', null, directory, null, false, null, { workflow, run })
+  expect(why).toContain(`Investigate panel of the workflow ${workflow}`)
+  expect(why).toContain(`its run ${run}`)
+  expect(host_system('/binding', null, directory, null)).not.toContain('panel of the workflow')
+})
+
 test('a request says who wrote it: the person by name, a guest or an agent by theirs', () => {
   const request = { id: 'r1', state: 'queued', text: 'Hello' }
   expect(request_words(request, 'Maya')).toStartWith('Maya says on the board')

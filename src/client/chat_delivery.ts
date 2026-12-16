@@ -3,6 +3,7 @@
 // closed tab loses no words and a retry is the same request, never a second one. Words alone
 // never read shape content. Only an explicit Attach reads the records to pin the selection hash.
 
+import type { WorkflowAbout } from '../shared/workflows'
 import { voice_draft_valid, voice_ref_valid, type VoiceDraft } from '../shared/chat_voice'
 import { video_ref_valid, video_same, type VideoRef } from '../shared/chat_video'
 import { agent_names_valid, presence_valid } from './agent_presence'
@@ -650,19 +651,21 @@ async function agents_post(session: string, action: string, body: object) {
 }
 
 // An agent starts in a new chat, or carries on the chat named, by the id of the agent that began
-// it; with the model chosen for it, or its own.
+// it; with the model chosen for it, or its own; for a workflow's panel, told which workflow.
 export const agent_start = (
   session: string,
   agent: string,
   chat?: string,
   model?: string,
   effort?: Effort,
+  about?: WorkflowAbout,
 ) =>
   agents_post(session, 'agent/start', {
     agent,
     ...(chat !== undefined && { chat }),
     ...(model !== undefined && { model }),
     ...(effort !== undefined && { effort }),
+    ...(about !== undefined && { about }),
   })
 
 // The level a working agent thinks at from the person's next message, by the agent's id.

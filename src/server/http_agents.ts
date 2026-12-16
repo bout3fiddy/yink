@@ -29,7 +29,7 @@ import {
   type ThinkingWanted,
 } from '../shared/agent_models'
 import { request_id_pattern } from '../shared/whiteboard'
-import type { WorkflowThinking } from '../shared/workflows'
+import { workflow_id_pattern, type WorkflowAbout, type WorkflowThinking } from '../shared/workflows'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -41,7 +41,7 @@ export const starting_ms_max = 120_000
 
 // Runs the host for one agent on one board, in a new chat or carrying on the one named, with
 // the model given or its own, or for one workflow run alone (`take`, its request id); says when
-// it has ended.
+// it has ended. A workflow's Edit or Investigate panel names the workflow it is `about`.
 export type Launch = (
   session: string,
   agent: string,
@@ -50,6 +50,7 @@ export type Launch = (
   effort?: Effort,
   asleep?: string,
   take?: string,
+  about?: WorkflowAbout,
 ) => { ended: Promise<void> }
 
 // How the models an agent may work with are found, and how the one chosen is kept for its next
@@ -233,7 +234,32 @@ export function devices_serving(): { devices: Devices; now_ms: () => number } | 
   return state === null ? null : { devices: state.devices, now_ms: state.now_ms }
 }
 
-type StartRequest = { agent?: unknown; chat?: unknown; model?: unknown; effort?: unknown }
+type StartRequest = {
+  agent?: unknown
+  chat?: unknown
+  model?: unknown
+  effort?: unknown
+  about?: unknown
+}
+
+// What a workflow's panel says its agent is for: the workflow, and the run it asks about.
+export function about_valid(about: unknown): WorkflowAbout | null | 'invalid' {
+  if (about === undefined) return null
+
+  if (typeof about !== 'object' || about === null || Array.isArray(about)) return 'invalid'
+
+  const { workflow, run, ...rest } = about as Record<string, unknown>
+
+  if (Object.keys(rest).length > 0) return 'invalid'
+
+  if (typeof workflow !== 'string' || !workflow_id_pattern.test(workflow)) return 'invalid'
+
+  if (run === undefined) return { workflow }
+
+  if (typeof run !== 'string' || !workflow_id_pattern.test(run)) return 'invalid'
+
+  return { workflow, run }
+}
 
 // The model and level an agent is started at, as Start asks it and a workflow's run alike: the
 // agent's own or one its program offers, and a level that model offers, as its program takes it
@@ -259,6 +285,21 @@ export function start_pick(
   return pick.effort === undefined ? { model: pick.model } : pick
 }
 
+// What a start says its agent is for, or the refusal: a workflow's agent begins its own chat.
+function about_checked(asked: unknown, chat: unknown): WorkflowAbout | null | Response {
+  const about = about_valid(asked)
+
+  if (about === 'invalid') {
+    return json_error(400, 'invalid_about', 'Name the workflow, and the run, by their ids.')
+  }
+
+  if (about !== null && chat !== undefined) {
+    return json_error(400, 'invalid_about', 'An agent for a workflow begins a chat of its own.')
+  }
+
+  return about
+}
+
 export async function agent_start_route(
   request: Request,
   registry: BoardRegistry,
@@ -275,7 +316,7 @@ export async function agent_start_route(
 
   if (!agents_power(request, local)) return unpaired()
 
-  const { agent: name, chat, model, effort } = (body.value ?? {}) as StartRequest
+  const { agent: name, chat, model, effort, about: asked } = (body.value ?? {}) as StartRequest
   const agent = state.agents().find((known) => known.name === name)
   assert(agent === undefined || typeof name === 'string', 'an agent is started by its name')
 
@@ -295,6 +336,10 @@ export async function agent_start_route(
   if (chat !== undefined && !member_label_valid(chat)) {
     return json_error(400, 'invalid_chat', 'Name the chat by the id of the agent that began it.')
   }
+
+  const about = about_checked(asked, chat)
+
+  if (about instanceof Response) return about
 
   if (agents_offer(registry, session).starting !== undefined) {
     return json_error(409, 'starting', 'An agent is starting here already.')
@@ -317,7 +362,8 @@ export async function agent_start_route(
     console.error(`agents: ${agent.name}'s model is not kept in ${agents_config_path()}`)
   }
 
-  const { ended } = state.launch(session, agent.name, chat, pick.model, pick.effort)
+  const { ended } = state.launch(session, agent.name, chat, pick.model, pick.effort, undefined,
+    undefined, about ?? undefined)
   void ended.then(() => {
     if (state?.starting.get(session) === starting) state.starting.delete(session)
   })
@@ -616,8 +662,12 @@ function host_launch(
   effort?: Effort,
   asleep?: string,
   take?: string,
+  about?: WorkflowAbout,
 ) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
+  assert(about === undefined || workflow_id_pattern.test(about.workflow), 'a workflow by its id')
+  assert(about?.run === undefined || workflow_id_pattern.test(about.run), 'a run by its id')
+  assert(about === undefined || (chat === undefined && asleep === undefined), 'about starts anew')
   assert(take === undefined || request_id_pattern.test(take), 'a run taken is named by its id')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
   assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
@@ -630,11 +680,13 @@ function host_launch(
   assert(asleep === undefined || (chat === undefined && model === undefined), 'a record says all')
   const woken = asleep === undefined ? [] : ['--adopt', asleep]
   if (take !== undefined) woken.push('--take', take)
+  const purpose = about === undefined ? [] : ['--workflow', about.workflow]
+  if (about?.run !== undefined) purpose.push('--run', about.run)
   const child = spawn(
     process.execPath,
     [
       ...[cli_entry, 'agent-host', '--session', session, '--agent', agent],
-      ...[...carried, ...thinking, ...woken],
+      ...[...carried, ...thinking, ...woken, ...purpose],
     ],
     {
       cwd: repo_root,
