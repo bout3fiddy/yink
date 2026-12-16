@@ -65,10 +65,12 @@ const detail: Mode = { kind: 'detail' }
 // A workflow opened starts on its detail; put away, the panel keeps what it showed as it goes.
 function use_mode(id: string | null) {
   const [mode, mode_set] = useState<Mode>(detail)
-  const shown = useRef<string | null>(id)
+  // Keep the id with the mode. A render React discards must not mark the
+  // new workflow as shown while the previous one's Edit is still mounted.
+  const [shown, show] = useState(id)
 
-  if (shown.current !== id) {
-    shown.current = id
+  if (shown !== id) {
+    show(id)
 
     if (id !== null && mode.kind !== 'detail') mode_set(detail)
   }

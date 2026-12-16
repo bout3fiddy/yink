@@ -3,15 +3,18 @@ EXTENDS Naturals
 \* Two successive sheets on one page, for the same board. Start can answer late
 \* or be refused. A sheet can close before its agent joins. The board tells of
 \* the most recent start, excluding agents running workflows.
-CONSTANTS Overlap, EndRefusal
+CONSTANTS Overlap, EndRefusal, EarlyEnd
 VARIABLES page, requested, accepted, joined, released, refused, ended, wrong
 vars == <<page, requested, accepted, joined, released, refused, ended, wrong>>
 Sheets == {1, 2}
 Init == /\ page = 1 /\ requested = {} /\ accepted = {} /\ joined = {}
         /\ released = {} /\ refused = {} /\ ended = {} /\ wrong = FALSE
 
+\* In Strict Mode cleanup runs once before a start exists. If it consumes
+\* the end then, closing the sheet later forgets its outstanding request.
 Close == /\ page \in Sheets /\ page' = page + 1
-         /\ UNCHANGED <<requested, accepted, joined, released, refused, ended, wrong>>
+         /\ released' = IF EarlyEnd /\ page \in requested THEN released \cup {page} ELSE released
+         /\ UNCHANGED <<requested, accepted, joined, refused, ended, wrong>>
 
 Start == /\ page \in Sheets /\ page \notin requested
          /\ (Overlap \/ requested = released)

@@ -220,10 +220,11 @@ function use_ended(
   const ended = useRef(false)
   const end = useRef(() => {})
   end.current = () => {
-    if (ended.current) return
+    // Strict Mode can run cleanup before the first start. There is nothing
+    // to end yet, and a later start must still be ended when the sheet goes.
+    if (ended.current || !opening.current) return
 
     ended.current = true
-    if (!opening.current) return
     const done = fresh_end(board, name.current, opening.current)
     closing.set(board, done)
     void done.then(() => { if (closing.get(board) === done) closing.delete(board) })
