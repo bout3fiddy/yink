@@ -342,6 +342,10 @@ test('the sheet is the page’s one: tabs, asks, the shade and the list put it a
     const release = await add(asked, session, 'Release check', 'All green?')
     await add(asked, session, long_name, 'Look for broken links.')
     await played(asked, release.id, 'first', 'done')
+    // Open with both saved workflows. The empty-to-four and phone cases
+    // above and below rely on live updates without a reload.
+    await page.reload()
+    await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
     const list = home.getByRole('region', { name: 'Workflows' })
     const opened = (name: RegExp) =>
       list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
@@ -675,6 +679,9 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     const release = await add(asked, session, 'Release check', 'All green?')
     await played(asked, links.id, 'first', 'failed')
     await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    // Start the chat journey with the failed run already saved.
+    await page.reload()
+    await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
     await home.getByRole('tab', { name: /^Workflows/ }).click()
     const list = home.getByRole('region', { name: 'Workflows' })
     const open = (name: RegExp) =>
@@ -758,6 +765,8 @@ test('a late Edit cannot end the next workflow chat', async ({ browser }) => {
   await models_board(browser, async ({ page, session, asked, members }) => {
     await add(asked, session, 'One', 'Look for links.')
     await add(asked, session, 'Two', 'Check the pictures.')
+    await page.reload()
+    await expect(page.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
     await page.getByRole('tab', { name: /^Workflows/ }).click()
     const list = page.getByRole('region', { name: 'Workflows' })
     const edit = async (name: string) => {
