@@ -220,6 +220,10 @@ mutate Workflows IgnoreOff StartsOnlyOn
 mutate Workflows TakeTaken OneTaker
 mutate Workflows BoardTakes OwnModel
 
+check Panels Panels pass
+mutate Panels Overlap OwnEnd
+mutate Panels EndRefusal OwnEnd
+
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
 mutate Schedule CatchUp MissedOnce

@@ -749,6 +749,53 @@ test('Edit and Investigate start one agent of their own, and end it with the she
   })
 })
 
+// The first Start is still travelling when its sheet closes. The next sheet must
+// wait for that exact start and its end. Both agents may take the same name.
+test('a late Edit cannot end the next workflow chat', async ({ browser }) => {
+  await models_board(browser, async ({ page, session, asked, members }) => {
+    await add(asked, session, 'One', 'Look for links.')
+    await add(asked, session, 'Two', 'Check the pictures.')
+    await page.getByRole('tab', { name: /^Workflows/ }).click()
+    const list = page.getByRole('region', { name: 'Workflows' })
+    const edit = async (name: string) => {
+      await list.getByRole('button', { name: new RegExp('^' + name) }).click({
+        position: { x: 24, y: 16 },
+      })
+      const sheet = page.getByRole('group', { name })
+      await sheet.getByRole('button', { name: 'Edit' }).click()
+      await expect(page.getByRole('group', { name: 'Edit', exact: true })).toBeVisible()
+    }
+    const close = () => page.getByRole('button', { name: 'Close', exact: true }).click()
+    const actions: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((done) => { release = done })
+    await page.route(/\/agent\/(start|end)\?/, async (route) => {
+      const path = new URL(route.request().url()).pathname
+      actions.push(path.split('/').at(-1)!)
+      if (actions.length === 1) await held
+      await route.continue()
+    })
+    try {
+      await edit('One')
+      await expect.poll(() => actions).toEqual(['start'])
+      await close()
+      await edit('Two')
+    } finally {
+      release()
+    }
+    await expect(field(page)).toContainText('Change the workflow Two:', { timeout: navigation_ms })
+    expect(actions).toEqual(['start', 'end', 'start'])
+    expect(members()).toHaveLength(1)
+    await field(page).fill('Check both pictures.')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const second = page.getByRole('group', { name: 'Edit', exact: true })
+    await expect(second).toContainText('You said: Check both pictures.', { timeout: navigation_ms })
+    await close()
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    expect(actions).toEqual(['start', 'end', 'start', 'end'])
+  })
+})
+
 test('on a phone a run folds in place, and a long recipe is cut clean under the title', async ({
   browser,
 }) => {
