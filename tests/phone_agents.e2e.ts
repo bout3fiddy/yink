@@ -357,7 +357,10 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     await page.keyboard.press('Escape')
     await expect(offer).toHaveCount(0)
     await full_names(page, offer)
-    await neon_start(page, offer, root)
+    const board = path.join(root, 'home', 'boards', `Agents (${session})`)
+    await neon_start(page, offer, board)
+    expect(fs.existsSync(path.join(board, 'code'))).toBe(false)
+    expect(fs.readFileSync(path.join(board, 'folders.txt'), 'utf8')).toBe('')
   } finally {
     await context.close()
     // A listener left reconnecting to this board, once stopped, is ended with it; its host
@@ -426,13 +429,13 @@ async function full_names(page: Page, offer: Locator) {
   await rows_aligned(offer)
 }
 
-async function neon_start(page: Page, offer: Locator, root: string) {
+async function neon_start(page: Page, offer: Locator, board: string) {
   const gemini = offer.getByRole('listitem').last()
   await gemini.getByRole('button', { name: /^Thinking:/ }).tap()
   await gemini.getByRole('radio', { name: /^Extra high/ }).tap()
   await gemini.getByRole('button', { name: 'Start Antigravity' }).tap()
   await expect(pill_name(page)).toHaveText('Fern', { timeout: joined_ms })
-  const argv = fs.readFileSync(path.join(root, 'launched'), 'utf8')
+  const argv = fs.readFileSync(path.join(board, 'launched'), 'utf8')
   expect(argv).toContain('--model gemini-4-neon-xhigh')
   expect(argv).not.toContain('--effort')
 }
