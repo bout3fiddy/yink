@@ -9,7 +9,7 @@
 
 import { Vec, type Editor, type VecLike } from 'tldraw'
 import { assert } from '../shared/assert'
-import { motion_ease, motion_ms } from './motion'
+import { motion_curve, motion_ms } from './motion'
 
 // A view by the page point at its middle and how wide it is on the page.
 export type View = { readonly x: number; readonly y: number; readonly w: number }
@@ -25,19 +25,6 @@ const rho = Math.SQRT2
 // its way, up to so many openings' time in all.
 const glide_share_per_length = 0.65
 const glide_openings_max = 2.5
-
-// The board's curve for what arrives, or for what leaves, as a function of time from 0 to 1. It
-// is read off a motion that never plays, so what is moved a frame at a time, as a camera, eases
-// as everything else on the board does.
-export function motion_curve(away = false): (t: number) => number {
-  const timing = { duration: 1000, easing: motion_ease(away), fill: 'both' as const }
-  const curve = new KeyframeEffect(null, null, timing)
-  const clock = new Animation(curve)
-  return (t) => {
-    clock.currentTime = 1000 * Math.min(1, Math.max(0, t))
-    return curve.getComputedTiming().progress ?? t
-  }
-}
 
 // The board's own clock, as the page reads it now.
 export function board_clock(): Clock {

@@ -24,8 +24,7 @@ import {
   zoom_fitting,
   type Box,
 } from './stage_follow'
-import { motion_ms } from './motion'
-import { motion_curve } from './view_glide'
+import { motion_curve, motion_ms } from './motion'
 import { preview_turn } from './after_paint'
 import { page_quiet_start } from './page_quiet'
 import { export_lane, preview_changes } from './export_lane'

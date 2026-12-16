@@ -20,7 +20,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 
-export type MotionToken = 'quick' | 'standard' | 'open'
+// --linger is how long a mark stays to be seen, not a motion: it is not stilled.
+export type MotionToken = 'quick' | 'standard' | 'open' | 'linger'
 
 // How long a token runs here, in ms.
 export function motion_ms(token: MotionToken): number {
@@ -36,6 +37,19 @@ export function motion_ms(token: MotionToken): number {
 export function motion_ease(away = false): string {
   const name = away ? '--ease-away' : '--ease'
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'ease'
+}
+
+// The board's curve for what arrives, or for what leaves, as a function of time from 0 to 1. It
+// is read off a motion that never plays, so what is moved a frame at a time, as a camera, eases
+// as everything else on the board does.
+export function motion_curve(away = false): (t: number) => number {
+  const timing = { duration: 1000, easing: motion_ease(away), fill: 'both' as const }
+  const curve = new KeyframeEffect(null, null, timing)
+  const clock = new Animation(curve)
+  return (t) => {
+    clock.currentTime = 1000 * Math.min(1, Math.max(0, t))
+    return curve.getComputedTiming().progress ?? t
+  }
 }
 
 // Whatever leaves is gone by then, even where its motion never ends.

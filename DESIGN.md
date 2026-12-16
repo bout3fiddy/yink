@@ -238,8 +238,9 @@ Everything moves by five rules, so that the same kind of change looks the same e
    `--ease`, and out at `--standard` with `--ease-away` (`from-right`/`to-right`,
    `from-foot`/`to-foot`, `from-left`/`to-left`); a shade fades with them
    (`fade-in`/`fade-out`). A dialog is a sheet: from the foot on a phone, popped in at the
-   centre elsewhere. What opens from a control (a menu, a list, a notice, a viewer) pops at
-   `--quick` (`pop-in`/`pop-out`). Each leaves through `Presence` or `use_presence`, as it
+   centre elsewhere. What opens from a control (a menu, a list, a notice) pops at `--quick`
+   (`pop-in`/`pop-out`); what covers the whole screen (a picture or video, the pages on a
+   phone) fades in and out whole. Each leaves through `Presence` or `use_presence`, as it
    came: nothing vanishes in a frame.
 2. **Turned in place, the place stands.** Turned to another of what it shows (another chat,
    tab, page, item, or another sheet of the same panel), what it holds rises in (`use_turn`,
@@ -253,8 +254,9 @@ Everything moves by five rules, so that the same kind of change looks the same e
    glides to its height with `Grow`; rows that change place glide there with `reflow`. Nothing
    pushes what is beside it in a frame.
 5. **One clock.** Only the tokens above, with the shared motions in `styles.css`; in code,
-   `motion_ms` and `motion_ease`, which also keep still where the reader asks for stillness.
-   No part has a motion, a timing or a stillness check of its own.
+   `motion_ms`, `motion_ease` and `motion_curve` (for what moves a frame at a time, as the
+   camera), which also keep still where the reader asks for stillness. No part has a motion, a
+   timing or a stillness check of its own.
 
 ## Parts
 

@@ -16,7 +16,7 @@ import { assert } from '../shared/assert'
 import { Button } from './button'
 import type { PeopleRoom } from './chat_rooms'
 import { ConfirmDelete, use_dialog } from './confirm_delete'
-import { Grow } from './motion'
+import { Grow, motion_ms } from './motion'
 import type { InviteInfo } from './multiplayer_data'
 import { PeopleComposer, PeopleThread, names_said, type PeopleLine } from './people_chat'
 import { QrCode, qr_modules } from './qr_code'
@@ -146,7 +146,7 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
   const copy = () => {
     void navigator.clipboard?.writeText(invite.url).then(() => {
       copied_set(true)
-      window.setTimeout(() => copied_set(false), linger_ms())
+      window.setTimeout(() => copied_set(false), motion_ms('linger'))
     })
   }
   return (
@@ -172,12 +172,6 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
   )
 }
 
-// How long "Copied" stays before the press says Copy link again: one --linger, as long as the
-// chat's tick stays on a copied code.
-function linger_ms(): number {
-  const linger = getComputedStyle(document.documentElement).getPropertyValue('--linger').trim()
-  return parseFloat(linger) * (linger.endsWith('ms') ? 1 : 1000)
-}
 
 // How long the code still works, as a thin bar that empties and the minutes left.
 function TimeLeft({ expires_ms }: { expires_ms: number }) {

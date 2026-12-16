@@ -8,8 +8,7 @@
 import type { Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { sheet_query } from './chat_sheet'
-import { motion_ms } from './motion'
-import { motion_curve } from './view_glide'
+import { motion_curve, motion_ms } from './motion'
 
 type Camera = { readonly x: number; readonly y: number; readonly z: number }
 
