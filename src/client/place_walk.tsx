@@ -10,7 +10,8 @@ import { assert } from '../shared/assert'
 import { place_key, type ShapeComment } from '../shared/shape_comments'
 import { Button } from './button'
 import { icon_step_back, icon_step_next } from './icons'
-import { PlaceGo } from './place_context'
+import { Fold, motion_ms } from './motion'
+import { PlaceGo, type Go } from './place_context'
 import './place_walk.css'
 
 export type Walk = {
@@ -70,18 +71,26 @@ function line_show(key: string) {
   const words = [...document.querySelectorAll<HTMLElement>('[data-place-key]')].find(
     (element) => element.dataset.placeKey === key,
   )
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const still = motion_ms('standard') === 0
   words?.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
 }
 
-// `turn` names where the conversation is: a walk lasts until it moves on.
+// `turn` names where the conversation is: a walk lasts until it moves on. The line folds open
+// over the field as the walk begins, and shut as it ends.
 export function PlaceWalk({ turn }: { turn: string }) {
   const current = use_walk()
   const go = useContext(PlaceGo)
   useEffect(() => walk_end, [turn])
+  return (
+    <Fold open={current !== null && go !== null}>
+      {current !== null && go !== null && <WalkLine current={current} go={go} />}
+    </Fold>
+  )
+}
 
-  if (current === null || go === null) return null
+type LineProps = { current: Walk; go: Go }
 
+function WalkLine({ current, go }: LineProps) {
   const { places, at } = current
   const place = places[at]!
   const step = (by: number) => {

@@ -13,6 +13,7 @@ import { agent_tint } from './agent_color'
 import { use_end_hold } from './chat_agents'
 import type { Room } from './chat_lanes'
 import { icon_fold, icon_people } from './icons'
+import { use_turn } from './motion'
 import './chat_rooms.css'
 import { Button } from './button'
 
@@ -66,8 +67,10 @@ export function PeopleSwitch({
   toggle: () => void
 }) {
   const told = news > 0 ? `, ${news} new in other chats` : ''
+  const turned = use_turn<HTMLButtonElement>(open)
   return (
     <button
+      ref={turned}
       type="button"
       className="chat__agent chat__switch mp-people-switch"
       aria-label={`People${told}. Chats`}
@@ -118,9 +121,12 @@ export function ChatSwitch(props: SwitchProps) {
   const sleeping = use_agent_status(room.here) === 'sleeping'
   const away = connected === false ? ', not connected' : sleeping ? ', sleeping' : ''
   const told = news > 0 ? `, ${news} new in other chats` : ''
+  // Turned to the list, or to another chat, it rises in with what the chat shows under it.
+  const turned = use_turn<HTMLButtonElement>(`${open}:${room.lane}`)
   assert(others.length < rooms.length, 'the open chat is not among the others')
   return (
     <button
+      ref={turned}
       type="button"
       className="chat__agent chat__switch"
       aria-label={`${name}${working(room) ? ', working' : ''}${away}${told}. Chats`}

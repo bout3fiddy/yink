@@ -107,7 +107,7 @@ test('an agent’s steps are one row in the tray that opens into the list', asyn
       'Fix the paste while recording.',
     ])
     const hide = place.getByRole('button', { name: 'Hide 1 message' })
-    expect(await turned(hide)).toBe('none')
+    await expect.poll(() => turned(hide)).toBe('none')
     await place.getByRole('button', { name: 'Show 2 steps' }).click()
     const list = place.locator('.chat__task-steps li')
     await expect(list).toHaveText([

@@ -35,7 +35,7 @@ import {
   start_disposable,
   surface,
 } from './whiteboard_board'
-import { layout_faults } from './layout_faults'
+import { layout_faults, settled } from './layout_faults'
 import { strip_menu, strip_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -146,6 +146,8 @@ async function message_field(page: Page) {
     'and the names get cut off.',
   ]
   await input.fill(five.join('\n'))
+  // The well glides to its new height: measured where it comes to stand.
+  await settled(page)
   const words = await box(input)
   expect([words.x, words.width]).toEqual([plate.x + 4, plate.width - 8])
   expect(words.height).toBe(5 * 24)

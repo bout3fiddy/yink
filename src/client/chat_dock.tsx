@@ -201,8 +201,7 @@ function WorkDock({ answers, titles, agents, stop, time_of }: DockProps) {
   if (crews.length === 0) return null
 
   const freshest = crews.reduce((a, b) => (crew_moved_ms(b) > crew_moved_ms(a) ? b : a))
-  const shown = folds && !all ? [freshest] : crews
-  const folded = crews.filter((crew) => !shown.includes(crew))
+  const folded = crews.filter((crew) => crew !== freshest)
   const row = (crew: Crew) => (
     <CrewRow
       key={crew.author ?? ''}
@@ -218,9 +217,14 @@ function WorkDock({ answers, titles, agents, stop, time_of }: DockProps) {
       <div className="chat__lane">
         <div className="chat__tray">
           <div className="chat__tray-window scroll-ends" {...held.props}>
-            <ul className="chat__tray-list">{shown.map(row)}</ul>
+            <ul className="chat__tray-list">{folds ? row(freshest) : crews.map(row)}</ul>
             {folds && (
-              <TrayFold folded={folded} agents={agents} open={all} press={() => all_set(!all)} />
+              <>
+                <Fold open={all}>
+                  <ul className="chat__tray-list chat__tray-more">{folded.map(row)}</ul>
+                </Fold>
+                <TrayFold folded={folded} agents={agents} open={all} press={() => all_set(!all)} />
+              </>
             )}
           </div>
         </div>

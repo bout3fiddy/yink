@@ -15,6 +15,7 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { assert } from '../shared/assert'
 import type { CropDraft } from '../shared/chat_crop'
 import { address_matches, address_set, addressed_to } from '../shared/addressed'
 import { agent_tint } from './agent_color'
@@ -34,6 +35,7 @@ import { icon_film, icon_retry, icon_send } from './icons'
 import { plain_text_focus, plain_text_line_break, use_plain_text } from './plain_text'
 import { use_scroll_ends } from './scroll_ends'
 import { Button } from './button'
+import { Fold, Grow, Presence } from './motion'
 
 export const composer_field_id = 'chat-field'
 const caption_id = 'chat-caption'
@@ -60,6 +62,8 @@ function use_sent_by_itself(voice: Voice, composer: ChatProps['composer']): void
   })
 }
 
+// The field, and what stands on it. What comes and goes beside it folds open and shut, and the
+// names an @ calls up pop over it, as the attach menu does: the field never moves in a frame.
 export function ChatComposer(props: ChatProps) {
   const composer = use_lane_names(props)
   const { composer_props, role, chat } = props
@@ -101,12 +105,11 @@ export function ChatComposer(props: ChatProps) {
   return (
     <div className="chat__foot">
       <div className="chat__lane">
-        {!props.online && composer_props.linked && (
+        <Fold open={!props.online && composer_props.linked}>
           <p className="chat__notice" role="status">
             {lost_text[role]}
           </p>
-        )}
-        {matches.length > 0 && <Agents {...named} matches={matches} marked={names.marked} />}
+        </Fold>
         <Waiting {...props} />
         <TalkDraft talk={talk} />
         <div
@@ -117,10 +120,15 @@ export function ChatComposer(props: ChatProps) {
           onKeyDown={(event) => event.stopPropagation()}
           {...drop.events}
         >
+          <Presence show={matches.length > 0}>
+            <Agents {...named} matches={matches} marked={names.marked} />
+          </Presence>
           <Held {...props} voice={voice} />
           <Plate {...named} attachment={attachment} last={{ voice, talk, ready }} field={field} />
         </div>
-        {caption && <Caption text={caption} reload={caption === voice.caption && voice.reload} />}
+        <Fold open={!!caption}>
+          {caption && <Caption text={caption} reload={caption === voice.caption && voice.reload} />}
+        </Fold>
       </div>
     </div>
   )
@@ -154,12 +162,15 @@ function Plate({ attachment, last, field, ...props }: PlateProps) {
   // words is as wide as the field is beside them.
   const beside = last_shown({ ...props, ...last })
   const trail = Number(beside.voice) + Number(beside.send)
+  // Grown past a line, or by one, its height glides there.
   return (
-    <div className="chat__plate" data-grown={grown} style={{ '--trail': trail } as CSSProperties}>
-      <ChatAttachment {...props} attachment={attachment} />
-      <Field {...props} {...field} mirror={mirror} />
-      <Last {...props} {...last} />
-    </div>
+    <Grow stands>
+      <div className="chat__plate" data-grown={grown} style={{ '--trail': trail } as CSSProperties}>
+        <ChatAttachment {...props} attachment={attachment} />
+        <Field {...props} {...field} mirror={mirror} />
+        <Last {...props} {...last} />
+      </div>
+    </Grow>
   )
 }
 
@@ -253,7 +264,7 @@ function Last(props: LastProps) {
 }
 
 // What is held for the message, each in rows of its own above the field: the pictures, a video
-// and a recording.
+// and a recording. Each folds open over the field as it is taken, and shut as it goes.
 function Held(props: ChatProps & { voice: Voice }) {
   return (
     <>
@@ -277,14 +288,16 @@ function PictureRows({ composer }: ChatProps) {
     if (rows.current) rows.current.scrollTop = rows.current.scrollHeight
   }, [count, rows])
 
-  if (count === 0) return null
-
   return (
-    <div className="chat__takes scroll-ends" {...held.props}>
-      {pictures.map((crop, index) => (
-        <PictureRow key={index} composer={composer} crop={crop} index={index} count={count} />
-      ))}
-    </div>
+    <Fold open={count > 0}>
+      <Grow stands>
+        <div className="chat__takes scroll-ends" {...held.props}>
+          {pictures.map((crop, index) => (
+            <PictureRow key={index} composer={composer} crop={crop} index={index} count={count} />
+          ))}
+        </div>
+      </Grow>
+    </Fold>
   )
 }
 
@@ -315,11 +328,16 @@ function PictureRow({ composer, crop, index, count }: PictureRowProps) {
 // The message's video, in a row of its own as a picture's is: a frame of it where this browser
 // can play it, how far it has gone to the Mac while it goes, and why it did not get there.
 function VideoTake({ composer }: Pick<ChatProps, 'composer'>) {
-  const { arriving, frame_of, retry, remove } = composer.film
   const video = composer.video ?? composer.pending?.video
+  const shown = composer.film.arriving !== null || video !== undefined
+  return <Fold open={shown}>{shown && <VideoRow composer={composer} video={video} />}</Fold>
+}
 
-  if (arriving === null && video === undefined) return null
+type VideoProps = Pick<ChatProps, 'composer'> & { video: VideoRef | undefined }
 
+function VideoRow({ composer, video }: VideoProps) {
+  const { arriving, frame_of, retry, remove } = composer.film
+  assert(arriving !== null || video !== undefined, 'a video row holds a video')
   const frame = arriving ? arriving.frame : frame_of(video!.sha256)
   const failed = arriving?.state === 'failed'
   return (

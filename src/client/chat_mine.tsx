@@ -19,6 +19,7 @@ import {
 } from './chat_thread'
 import { Wave } from './chat_voice'
 import { icon_boards, icon_play, icon_retry } from './icons'
+import { Fold } from './motion'
 
 import { time_of } from './clock'
 
@@ -136,23 +137,23 @@ function Unconfirmed({ composer, composer_props }: Pick<ChatProps, 'composer' | 
 }
 
 // The message of this chat that waits, where no thread above the composer shows it: as the
-// chat shows it, with its ways on, so it never holds the composer with no way out.
+// chat shows it, with its ways on, so it never holds the composer with no way out. It folds
+// open over the field, and shut once it goes.
 export function Waiting(props: ChatProps) {
   const { composer, chat, lane } = props
   const pending = composer.pending
-
-  if (pending === null || props.waiting_shown === true) return null
-
-  const local = composer.locals.filter((one) => one.send.request_id === pending.request_id)
-  const [mine] = thread_entries([], local, null)
-
-  if (mine === undefined || mine.type !== 'mine') return null
-
+  const waits = pending !== null && props.waiting_shown !== true
+  const local = composer.locals.filter((one) => one.send.request_id === pending?.request_id)
+  const [mine] = waits ? thread_entries([], local, null) : []
   const in_lane = lane === null ? [] : [lane]
   return (
-    <ol className="chat__log chat__waiting" aria-label="Waiting to be sent">
-      <MineMessage {...props} mine={mine} named={chat.agents} in_lane={in_lane} />
-    </ol>
+    <Fold open={mine?.type === 'mine'}>
+      {mine?.type === 'mine' && (
+        <ol className="chat__log chat__waiting" aria-label="Waiting to be sent">
+          <MineMessage {...props} mine={mine} named={chat.agents} in_lane={in_lane} />
+        </ol>
+      )}
+    </Fold>
   )
 }
 

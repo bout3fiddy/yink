@@ -22,6 +22,7 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
@@ -44,8 +45,14 @@ import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
 import { ThinkingDial } from './thinking_dial'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
-import { Grow, use_turn } from './motion'
-import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
+import { Fold, Grow, Presence, glide_from, motion_ms, rise_in } from './motion'
+import {
+  AgentsCrew,
+  AgentsStart,
+  QuestionCard,
+  type ChatsToggle,
+  type CrewSheet,
+} from './chat_agents'
 import {
   ChatSwitch,
   ChatsSheet,
@@ -117,10 +124,11 @@ export function ChatPane(props: ChatProps) {
   )
 }
 
-function Conversation(props: ChatProps) {
+// The chat as it is read: its chats, the one open, what is said in it, and the tray.
+function thread_of(props: ChatProps) {
   const { chat, composer, lane } = props
-  const items = chat.items ?? []
   const { messages, asked } = chat
+  const items = chat.items ?? []
   const all = thread_entries(items, composer.locals, props.read_seq, messages, props.joined, asked)
   const rooms = chat_rooms(all, props.joined, props.reads)
   const named = chat_named(props.joined, rooms)
@@ -129,6 +137,12 @@ function Conversation(props: ChatProps) {
   const { entries, tray } = work_split(shown, named, props.stop, time_of)
   const waiting = composer.pending?.request_id
   const waiting_shown = entries.some((entry) => entry.type === 'mine' && entry.key === waiting)
+  return { rooms, named, room, shown, entries, tray, waiting_shown }
+}
+
+function Conversation(props: ChatProps) {
+  const { chat, lane, people } = props
+  const { rooms, named, room, shown, entries, tray, waiting_shown } = thread_of(props)
   // An answer being written grows in place: the newest words are kept in sight too.
   const last = entries.at(-1)
   const writing = last?.type === 'answer' && last.writing ? last : null
@@ -139,15 +153,20 @@ function Conversation(props: ChatProps) {
   use_read_away(follow.scroller)
   const root = use_keyboard_inset()
   use_tray_handoff(root, shown.filter(work_docked).map((entry) => entry.key))
-  const turned = use_turn(lane)
-  const view = { ...props, rooms, room, named }
-  const people = props.people
+  const [sheet, sheet_set] = useState<CrewSheet>(null)
   const in_people = people?.open === true
+  const listing = sheet === 'chats' && (room !== null || people !== undefined)
+  const shows = listing ? 'list' : in_people ? 'people' : `chat:${lane}`
+  use_chat_turn(root, shows, listing || in_people ? shows : carry ? `carry:${carry.chat}` : 'field')
+  use_sent_glide(root, shows)
+  const view = { ...props, rooms, room, named }
 
   return (
     <div className="chat" ref={root}>
-      <ChatHead {...view} />
-      {people?.line}
+      <ChatHead {...view} sheet={sheet} sheet_set={sheet_set} />
+      <Fold open={people !== undefined} className="chat__guests">
+        <Grow>{people?.line}</Grow>
+      </Fold>
       <div className="chat__scroll" ref={follow.scroller}>
         {in_people ? (
           people.thread
@@ -164,7 +183,7 @@ function Conversation(props: ChatProps) {
               entries.length === 0 &&
               !startable_here(props) &&
               !props.extra && <ChatEmpty role={props.role} words={props.empty} />}
-            <div className="chat__lane" ref={turned}>
+            <div className="chat__lane">
               <ol className="chat__log" role="log" aria-label="Messages">
                 {entries.map((entry, index) => (
                   <ChatEntry
@@ -180,12 +199,67 @@ function Conversation(props: ChatProps) {
           </>
         )}
       </div>
-      {!in_people && follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
+      <Newest away={!in_people && follow.away} fresh={follow.fresh} press={follow.newest} />
       {!in_people && <Grow stands>{tray}</Grow>}
       {!in_people && <PlaceWalk turn={`${lane}:${entries.length}`} />}
       <ChatFoot props={{ ...props, waiting_shown }} carry={carry} />
     </div>
   )
+}
+
+// Turned to another of what the chat shows (one of its chats, the people's, or the list of
+// them), the head stands and what is under it rises in. The foot rises only as it turns into
+// another, as the field into the bar that carries a chat on; who is at the door, as the list
+// is put away.
+function use_chat_turn(root: RefObject<HTMLElement>, shows: string, foot: string) {
+  const was = useRef({ shows, foot })
+  useLayoutEffect(() => {
+    const chat = root.current
+    const turned = was.current.shows !== shows
+    const back = was.current.shows === 'list'
+    const footed = was.current.foot !== foot
+    was.current = { shows, foot }
+
+    if (chat === null || !(turned || footed)) return
+
+    const list = chat.querySelector<HTMLElement>('.chat__rooms')
+
+    if (shows === 'list') return void (list && rise_in(list))
+
+    const rises = (part: Element) =>
+      part.matches('.chat__guests') ? back : part.matches('.chat__foot') ? footed : turned
+
+    for (const part of chat.children) {
+      if (part instanceof HTMLElement && !part.matches('.chat__head') && rises(part)) {
+        rise_in(part)
+      }
+    }
+  }, [root, shows, foot])
+}
+
+// The person's message goes up from the field into the thread as it is sent, as an answer
+// comes down into it from the tray: it glides from where the field stood. Called after what
+// scrolls the thread for the same change, so it is measured where it ends.
+function use_sent_glide(root: RefObject<HTMLElement>, shows: string) {
+  type Seen = { shows: string; rows: ReadonlySet<Element>; field: DOMRect | undefined }
+  const seen = useRef<Seen | null>(null)
+  useLayoutEffect(() => {
+    const chat = root.current
+
+    if (chat === null) return
+
+    const was = seen.current
+    const sent = '[role="log"] > .chat__mine[data-local="true"]:not(.chat__run)'
+    const rows = new Set(chat.querySelectorAll(sent))
+    const field = chat.querySelector('.chat__composer')?.getBoundingClientRect()
+    seen.current = { shows, rows, field }
+
+    if (was === null || was.field === undefined || was.shows !== shows) return
+
+    for (const row of rows) {
+      if (!was.rows.has(row) && row instanceof HTMLElement) glide_from(row, was.field)
+    }
+  })
 }
 
 // What stands under a chat: the people's well, an agent to start that carries the chat on, or
@@ -271,8 +345,10 @@ function HeadSheet(props: ViewProps & { close: () => void }) {
 
 // Who is here, and the say over them, in one line: the open chat in a pill that opens the list
 // of chats, and the plus that starts an agent in a new one. What stands in the way of chatting
-// is said there instead.
-function ChatHead(props: ViewProps) {
+// is said there instead. The chat holds which of the head's sheets is open.
+type HeadProps = ViewProps & { sheet: CrewSheet; sheet_set: (sheet: CrewSheet) => void }
+
+function ChatHead(props: HeadProps) {
   const { chat, rooms, room, named, people } = props
   const standing = standing_text(props)
   const { connected, working } = room_looks(props)
@@ -304,6 +380,8 @@ function ChatHead(props: ViewProps) {
       <h2 className="visually-hidden">Chat for {props.title}</h2>
       {headed ? (
         <AgentsCrew
+          sheet={props.sheet}
+          sheet_set={props.sheet_set}
           agents={named}
           startable={props.actions && props.online ? chat.startable : []}
           starting={chat.starting}
@@ -369,6 +447,10 @@ function ChatEmpty({ role, words }: { role: Role; words: string | undefined }) {
   )
 }
 
+// The scroll a resize brings with it comes within a few frames of it: a move so long after the
+// last is the reader's. It is not the time of a motion, and holds where stillness is asked for.
+const resize_settle_ms = 300
+
 // A phone's chat pulled up gives its head row back to the messages while they are read down, and
 // shows it again at the first move up. Words arriving at the newest never move it: those are
 // followed from the foot, where the reader is not reading down. The head giving its room, or the
@@ -393,7 +475,7 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
       const reading = chat.dataset.reading === 'true'
       top = element.scrollTop
 
-      if (performance.now() - resized_at < 300) return
+      if (performance.now() - resized_at < resize_settle_ms) return
 
       if (!reading && moved > 4 && gap >= 48 && top > 48) {
         head.style.setProperty('--head-h', `${head.offsetHeight}px`)
@@ -409,6 +491,31 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
       element.removeEventListener('scroll', scrolled)
     }
   }, [])
+}
+
+// How far the thread scrolls as it is laid out: to the foot of its last part. What glides into
+// it from below, as a message from the field or an answer from the tray, reaches past that
+// while it moves, and the browser lets the thread be scrolled there: followed there, the
+// thread would fall back as the glide ends.
+function thread_end(thread: HTMLElement): number {
+  const last = thread.lastElementChild
+
+  if (last === null) return 0
+
+  const top = thread.getBoundingClientRect().top + thread.clientTop
+  const foot = thread.scrollTop + last.getBoundingClientRect().bottom - top
+  return Math.max(0, Math.ceil(foot - thread.clientHeight))
+}
+
+// Whether a part beside the thread, as the field or the tray, is gliding to a new height. It
+// measures that height before it holds the old one, and the browser clamps the thread to it for
+// a moment: a thread followed is put back before that is drawn, not taken as the reader's move.
+function beside_resizing(thread: HTMLElement): boolean {
+  const resizing = (one: Animation) =>
+    one.effect instanceof KeyframeEffect && one.effect.getKeyframes().some((key) => 'height' in key)
+  return [...thread.parentElement!.children].some(
+    (part) => part !== thread && part.getAnimations({ subtree: true }).some(resizing),
+  )
 }
 
 function watch_thread(element: HTMLElement, pin: () => void) {
@@ -457,7 +564,9 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     // the last line are followed: an answer set in its type after it arrives, a picture loaded.
     let top = element.scrollTop
     const scrolled = () => {
-      const gap = element.scrollHeight - element.scrollTop - element.clientHeight
+      if (following.current && beside_resizing(element)) element.scrollTop = thread_end(element)
+
+      const gap = thread_end(element) - element.scrollTop
 
       if (gap < 48) following.current = true
       else if (element.scrollTop < top - 1) following.current = false
@@ -467,7 +576,7 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
       else move((was) => was === 'fresh' ? was : 'detached')
     }
     const disconnect = watch_thread(element, () => {
-      if (following.current) element.scrollTop = element.scrollHeight
+      if (following.current) element.scrollTop = thread_end(element)
     })
     element.addEventListener('scroll', scrolled, { passive: true })
     return () => {
@@ -478,7 +587,7 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
   // A new conversation, message or carry bar follows in the same commit.
   useLayoutEffect(() => {
     const element = scroller.current
-    if (element && following.current) element.scrollTop = element.scrollHeight
+    if (element && following.current) element.scrollTop = thread_end(element)
   }, [count, lane, carrying])
   useLayoutEffect(() => {
     if (!following.current && answered) move('fresh')
@@ -487,7 +596,7 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     const element = scroller.current
     assert(element !== null, 'the way back to the newest is pressed in a chat on screen')
     assert(element.scrollHeight >= element.clientHeight, 'a thread holds at least what it shows')
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = motion_ms('standard') === 0
     element.scrollTo({ top: element.scrollHeight, behavior: still ? 'auto' : 'smooth' })
   }
 
@@ -495,22 +604,27 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
 }
 
 // The way back to the newest message, above the field while the reader is scrolled away from
-// it. It says so when an answer has come in below.
-function Newest(props: { fresh: boolean; press: () => void }) {
+// it. It says so when an answer has come in below: the round stone gives way to one that says
+// it. Each pops in where it stands and goes the same way, as what opens from a control does.
+function Newest(props: { away: boolean; fresh: boolean; press: () => void }) {
   assert(typeof props.fresh === 'boolean', 'whether an answer waits below is known')
   assert(typeof props.press === 'function', 'the way back can be pressed')
+  const stone = (fresh: boolean) => (
+    <button
+      type="button"
+      className="chat__newest"
+      data-fresh={fresh}
+      aria-label={fresh ? 'New answer, go to newest message' : 'Go to newest message'}
+      onClick={props.press}
+    >
+      {fresh && <span>New answer</span>}
+      {icon_newest}
+    </button>
+  )
   return (
     <div className="chat__newest-slot">
-      <button
-        type="button"
-        className="chat__newest"
-        data-fresh={props.fresh}
-        aria-label={props.fresh ? 'New answer, go to newest message' : 'Go to newest message'}
-        onClick={props.press}
-      >
-        {props.fresh && <span>New answer</span>}
-        {icon_newest}
-      </button>
+      <Presence show={props.away && !props.fresh}>{stone(false)}</Presence>
+      <Presence show={props.away && props.fresh}>{stone(true)}</Presence>
     </div>
   )
 }
@@ -632,6 +746,16 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
   const request = answer.request
   const question = answer.question
   const open_key = (event: KeyboardEvent<HTMLButtonElement>) => event.stopPropagation()
+  const steps = answer.steps ?? no_steps
+  // Written here, its words grow in a region that glides to each new height, and the thread's
+  // follow rides it; one already whole stands as it is.
+  const [written] = useState(answer.writing === true)
+  const said =
+    answer.said !== undefined ? (
+      <AnswerTrack answer={answer} said={answer.said} time_of={time_of} stop={stop} />
+    ) : work_docked(answer) ? null : (
+      <AnswerText text={answer.text} />
+    )
 
   return (
     <li
@@ -644,8 +768,10 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
       aria-busy={answer.writing === true}
       style={agent_tint(answer.author, agents)}
     >
-      {!answer.writing && answer.said === undefined && (
-        <WorkDone steps={answer.steps ?? no_steps} ended_ms={answer.at_ms} time_of={time_of} />
+      {answer.said === undefined && (
+        <Fold open={!answer.writing && steps.length > 0}>
+          <WorkDone steps={steps} ended_ms={answer.at_ms} time_of={time_of} />
+        </Fold>
       )}
       <p className="chat__from">
         <span className="chat__who">
@@ -655,11 +781,7 @@ function AnswerMessage({ answer, agents, onOpenCanvas, stop, actions }: AnswerPr
         {!answer.writing && <span className="chat__when">{time_of(answer.at_ms)}</span>}
         {answer.unread && <span className="chat__new">New</span>}
       </p>
-      {answer.said !== undefined ? (
-        <AnswerTrack answer={answer} said={answer.said} time_of={time_of} stop={stop} />
-      ) : work_docked(answer) ? null : (
-        <AnswerText text={answer.text} />
-      )}
+      {written ? <Grow>{said}</Grow> : said}
       {question && request !== undefined && actions && (
         <QuestionCard
           question={question}

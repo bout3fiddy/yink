@@ -1848,8 +1848,18 @@ button {
   flex-direction: column;
 }
 
-.chat__answer > .grow--column > .grow__in {
+.chat__answer > .fold > .fold__in > .grow--column > .grow__in {
   gap: 10px;
+}
+
+/* The work line folds open over a finished answer with the gap under it, so nothing under it
+   moves in a frame. */
+.chat__answer > .fold {
+  margin-bottom: -10px;
+}
+
+.chat__answer > .fold > .fold__in {
+  padding-bottom: 10px;
 }
 
 /* For what stands on what is below it, as the tray on the composer: it rises from its foot. */
@@ -1870,7 +1880,8 @@ button {
 /* A small panel opening from a control grows out of it and fades in, and goes back the same
    way: the attach menu from its button below, the views of a drawing from the pill above, the
    code to pair a device from its button, an agent's note from its marker, a sketch's question
-   from its drawing, a notice from the top of the board, and the crop's actions from the foot.
+   from its drawing, a notice from the top of the board, the crop's actions from the foot, the
+   names an @ calls up from the field and the way back to the newest from where it stands.
    The pages pop in the same way at the middle of the board (`.pages__box`). */
 .attachment__menu,
 .attachment__inspect,
@@ -1879,7 +1890,9 @@ button {
 .agent-marks__box,
 .sketch__actions,
 .notice--floating,
-.crop__actions {
+.crop__actions,
+.chat__agents,
+.chat__newest {
   animation: pop-in var(--quick) var(--ease) backwards;
 }
 
@@ -1915,7 +1928,9 @@ button {
     .pair__sheet,
     .agent-marks__box,
     .sketch__actions,
-    .notice--floating
+    .notice--floating,
+    .chat__agents,
+    .chat__newest
   ),
 .pages[data-whole='false'][data-leaving] > .pages__box {
   animation: pop-out var(--quick) var(--ease-away) forwards;
@@ -2019,12 +2034,6 @@ button {
   z-index: 1;
 }
 
-/* While the list of chats is open, the way back to the newest waits: on a phone the list takes
-   the thread's room, and the stone would stand on it. */
-.chat:has(.fold[data-open='true'] .chat__rooms) .chat__newest-slot {
-  display: none;
-}
-
 .chat__newest {
   position: absolute;
   right: calc(env(safe-area-inset-right) + 24px);
@@ -2050,6 +2059,12 @@ button {
   padding: 0 16px 0 20px;
   background: var(--green);
   color: var(--sheet);
+}
+
+/* The two ways back stand in one place, and the one that says an answer came grows out of the
+   round one's place as that goes. */
+.chat__newest {
+  transform-origin: bottom right;
 }
 
 /* An empty chat says so in the middle of the card. */
@@ -2841,6 +2856,25 @@ button {
   gap: 8px;
 }
 
+/* What folds open beside the field brings its gap with it, inside the fold, so the field and
+   what stands on it never move in a frame: above the well the gap under it, below the gap over
+   it. */
+.chat__foot .chat__lane > .fold {
+  margin-bottom: -8px;
+}
+
+.chat__foot .chat__lane > .fold > .fold__in {
+  padding-bottom: 8px;
+}
+
+.chat__foot .chat__composer ~ .fold {
+  margin: -8px 0 0;
+}
+
+.chat__foot .chat__composer ~ .fold > .fold__in {
+  padding: 8px 0 0;
+}
+
 /* The tray: what the agents are doing, just above the composer and as wide as it, one row for
    each agent at work however many messages it has in hand, so the person sees it without
    scrolling up. Rows are parted by space, not lines. What sits inside the tray turns as a
@@ -2880,6 +2914,11 @@ button {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The rest of the work, folded open under the freshest, the same space apart. */
+.chat__tray-more {
+  padding-top: 2px;
 }
 
 .chat__task-head {
@@ -2944,6 +2983,16 @@ button {
 .chat__task-open svg,
 .chat__tray-caret svg {
   transform: rotate(180deg);
+}
+
+/* Every caret of the chat turns as its list opens and shuts, never flips: the chats pill's,
+   the tray's and its rows', a question's, and a model's. */
+.chat__switch-caret,
+.chat__task-open svg,
+.chat__tray-caret svg,
+.chat__asked-caret,
+.chat__start-model svg {
+  transition: transform var(--quick) var(--ease);
 }
 
 .chat__task-open[aria-expanded='true'] svg {
@@ -3095,18 +3144,25 @@ button {
   }
 }
 
-/* While a name is being typed the names are a list, one to a line, standing on the field.
-   The one Enter takes is doubled from the inside. */
+/* While a name is being typed the names are a list, one to a line, over the field as the
+   attach menu is, so nothing on the field moves for it. The one Enter takes is doubled from the
+   inside. */
 .chat__agents[data-typing='true'] {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(304px, 100%);
   flex-direction: column;
   gap: 0;
-  margin-bottom: 6px;
   padding: 4px;
   background: var(--sheet);
   border-radius: var(--corner-3xl);
   corner-shape: var(--corner);
   box-shadow: var(--lift);
   overflow: hidden;
+  transform-origin: bottom left;
 }
 
 /* An agent to send to is a row of the list; the one Return would choose is on the blotter. */
@@ -3366,6 +3422,12 @@ button {
   border: var(--stroke) solid var(--lead);
   border-radius: 50%;
   content: '';
+}
+
+.chat__take[data-paused] {
+  transition:
+    background-color var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
 }
 
 .chat__take[data-paused='false'] {
@@ -4159,13 +4221,20 @@ button {
   }
 }
 
-/* A press sinks a control a little; nothing moves for a reader who asked for stillness. */
+/* A press sinks a control a little, and it rises back as it is let go, over the same quick
+   time; nothing moves for a reader who asked for stillness. An agent's name says its own, as
+   it also swells when held (`chat_agents.css`). */
+:is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button),
+:is(.chat__add, .chat__voice) > :is(svg, img, span),
+.chat__send {
+  transition: transform var(--quick) var(--ease);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :is(.strip__button, .chat-toggle__button, .rail-toggle, .pair__button, .chat__agent):active,
   :is(.chat__add, .chat__voice):active > :is(svg, img, span),
   .chat__send:active {
     transform: scale(0.96);
-    transition: transform var(--quick) var(--ease);
   }
 }
 

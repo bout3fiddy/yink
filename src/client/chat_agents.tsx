@@ -17,7 +17,7 @@ import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
 import { ConfirmDelete } from './confirm_delete'
 import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
-import { Fold } from './motion'
+import { Fold, Grow, open_into_view, use_turn } from './motion'
 import { use_second } from './press_hold'
 import { use_media } from './use_media'
 import './chat_agents.css'
@@ -50,6 +50,8 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
   const [step, tell] = useState<StartFeedback>({ phase: 'choosing', last: null })
   const joining = starting ?? (step.phase === 'joining' ? step.name : null)
   assert(startable.length > 0 || joining !== null, 'a start offers an agent')
+  // The offer turns to the agent joining in its place, rather than at once.
+  const turned = use_turn(joining !== null)
   const press: Press = {
     busy: step.phase === 'sending',
     told: step.phase === 'choosing' ? outcome_text(step.last) : null,
@@ -67,7 +69,7 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
 
   if (joining !== null) {
     return (
-      <div className="chat__start" role="status">
+      <div ref={turned} className="chat__start" role="status">
         <JoiningChip name={joining} />
         <p className="chat__start-note">Joining. It names itself as it does.</p>
       </div>
@@ -76,7 +78,7 @@ export function AgentsStart({ startable, starting, actions, carry }: StartProps)
 
   // The same rows as the plus offers, each with its model, where the chat would be.
   return (
-    <div className="chat__start">
+    <div ref={turned} className="chat__start">
       <p className="chat__empty-title">No agent here yet.</p>
       <div className="chat__start-offer">
         <AgentRows names={startable} verb="Start" models={actions.models} press={press.start} />
@@ -116,6 +118,7 @@ type CarryProps = Press & {
 // offers agents to start.
 function CarryBar({ left, startable, joining, models, busy, told, start }: CarryProps) {
   const [choosing, choosing_set] = useState(false)
+  const turned = use_turn(joining !== null)
   const only = startable.length === 1 ? startable[0]! : null
   const add = (name: string, model?: string, effort?: Effort) => {
     choosing_set(false)
@@ -125,14 +128,16 @@ function CarryBar({ left, startable, joining, models, busy, told, start }: Carry
   return (
     <div className="chat__foot">
       <div className="chat__lane">
-        {told && <p className="chat__start-note">{told}</p>}
+        <Fold open={told !== null}>
+          <p className="chat__start-note">{told}</p>
+        </Fold>
         {joining !== null ? (
-          <div className="chat__carry" role="status">
+          <div ref={turned} className="chat__carry" role="status">
             <JoiningChip name={joining} />
             <p className="chat__carry-line">Joining, having read this chat.</p>
           </div>
         ) : (
-          <div className="chat__carry" role="group" aria-label="Carry this chat on">
+          <div ref={turned} className="chat__carry" role="group" aria-label="Carry this chat on">
             <p className="chat__carry-line">{left} has left this chat</p>
             <Button
               kind="action"
@@ -172,10 +177,16 @@ type Ending = (name: string) => void
 // Whether the list of chats is open, and how it is opened or put away.
 export type ChatsToggle = { open: boolean; toggle: () => void }
 
+// The one sheet of the head open, if any: End for an agent, the offer to start one, or the list
+// of chats. The chat holds it, as the list turns the chat's whole body to it.
+export type CrewSheet = { end: string } | 'start' | 'chats' | null
+
 type CrewProps = {
   // Who is here, as the head shows it, given how to bring up End for one of them and how to
   // open the list of chats.
   children: (end: Ending | undefined, chats: ChatsToggle) => ReactNode
+  sheet: CrewSheet
+  sheet_set: (sheet: CrewSheet) => void
   agents: readonly string[]
   startable: readonly string[]
   starting: string | null
@@ -195,15 +206,14 @@ type CrewProps = {
 
 // Beside the chat at the head: a plus that starts another agent set up on the Mac, in a chat of
 // its own. Holding an agent brings up End for it, which asks first, as deleting a board does;
-// touching the chat opens the list of chats. One sheet is open at a time, and each opens and
-// closes as a fold, but for the offer on a phone held upright, which rises from the foot of the
-// chat.
+// touching the chat opens the list of chats. One sheet is open at a time. The offer opens as a
+// fold under the plus, but on a phone held upright, where it rises from the foot of the chat;
+// the list takes the chat's whole body, and rises into it.
 export function AgentsCrew(props: CrewProps) {
-  const { agents, startable, starting, actions } = props
-  const [open, open_set] = useState<{ end: string } | 'start' | 'chats' | null>(null)
+  const { agents, startable, starting, actions, sheet: open, sheet_set: open_set } = props
   const [outcome, outcome_set] = useState<AgentOutcome | null>(null)
   const told = outcome_text(outcome)
-  const show = (sheet: { end: string } | 'start' | 'chats' | null) => {
+  const show = (sheet: CrewSheet) => {
     open_set(sheet)
     outcome_set(null)
   }
@@ -450,20 +460,12 @@ function level_choices(levels: readonly Effort[], required?: boolean) {
   return required ? choices : [level_choice('default'), ...choices]
 }
 
+// A list opened at the foot of a sheet is kept in sight as it unfolds, and as it turns from the
+// models to the levels.
 function use_reveal(showing: boolean, show_levels: boolean) {
   const place = useRef<HTMLLIElement>(null)
-  // A list opened at the foot of a sheet is brought into sight once it has unfolded.
   useEffect(() => {
-    const row = place.current
-
-    if (!showing || row === null) return
-
-    const motions = row.querySelector('.fold')?.getAnimations() ?? []
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const behavior = still ? 'auto' : 'smooth'
-    void Promise.all(motions.map((motion) => motion.finished.catch(() => null))).then(() => {
-      if (row.isConnected) row.scrollIntoView({ block: 'nearest', behavior })
-    })
+    if (showing && place.current !== null) open_into_view(place.current)
   }, [showing, show_levels])
 
   return place
@@ -578,6 +580,7 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
     }
   }
   const place = use_reveal(showing, show_levels)
+  const options = show_levels ? level_choices(levels, chosen?.level_required) : offered?.models
   return (
     <li className="chat__start-place" ref={place}>
       <div className="chat__start-row">
@@ -603,17 +606,17 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
       </div>
       {unavailable && <ChoiceGone model={chosen ? null : ticked} />}
       <Fold open={showing}>
-        {offered && (
-          <ModelChoices
-            name={name}
-            thinking={show_levels}
-            options={
-              show_levels ? level_choices(levels, chosen?.level_required) : offered.models
-            }
-            chosen={ticks ? (show_levels ? level : chosen?.id) : undefined}
-            choose={choose}
-          />
-        )}
+        <Grow>
+          {options && (
+            <ModelChoices
+              name={name}
+              thinking={show_levels}
+              options={options}
+              chosen={ticks ? (show_levels ? level : chosen?.id) : undefined}
+              choose={choose}
+            />
+          )}
+        </Grow>
       </Fold>
     </li>
   )
@@ -664,11 +667,13 @@ type ChoicesProps = {
   choose: (id: string) => void
 }
 
-// The models an agent may work with, the chosen one ticked.
+// The models an agent may work with, the chosen one ticked. Turned from the models to the
+// levels, the levels rise in where the models were.
 export function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps) {
   const label = name + (thinking ? "'s thinking" : "'s model")
+  const turned = use_turn(thinking)
   return (
-    <div className="chat__models" role="radiogroup" aria-label={label}>
+    <div ref={turned} className="chat__models" role="radiogroup" aria-label={label}>
       {options.map((one) => (
         <Button
           kind="row"

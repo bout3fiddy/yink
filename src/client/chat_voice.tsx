@@ -32,6 +32,7 @@ import {
 import { voice_continuable, voice_keep, voice_spent, voice_strip } from './voice_kept'
 import { strip_level_max, type VoiceStrip } from './voice_strip'
 import { Button } from './button'
+import { Fold, Grow } from './motion'
 
 export type Voice = ReturnType<typeof use_voice>
 
@@ -471,15 +472,26 @@ function LiveWave({ voice }: { voice: Voice }) {
 
 const flat = Array.from({ length: voice_peaks_max }, () => 0)
 
-// What is being said, or was, in its own row above the field until it is sent.
+// What is being said, or was, in its own row above the field until it is sent: it folds open
+// as the recording starts, glides to the height of what was said as it ends, and folds shut as
+// it goes.
 export function VoiceTake({ voice }: { voice: Voice }) {
-  if (voice.open) return <VoiceLive voice={voice} />
+  const held = voice.held
+  return (
+    <Fold open={voice.open || !!held}>
+      <Grow stands>
+        {voice.open ? <VoiceLive voice={voice} /> : held && <VoiceHeld voice={voice} held={held} />}
+      </Grow>
+    </Fold>
+  )
+}
 
-  if (!voice.held) return null
+type HeldProps = { voice: Voice; held: NonNullable<Voice['held']> }
 
+function VoiceHeld({ voice, held }: HeldProps) {
   return (
     <div className="chat__take" role="group" aria-label="Voice message">
-      <Wave peaks={voice.held.peaks ?? flat} />
+      <Wave peaks={held.peaks ?? flat} />
       <Button
         kind="close"
         className="chat__take-remove"

@@ -10,6 +10,7 @@ import path from 'node:path'
 import { marker_write } from './native_marker'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { at_rest } from './one_canvas'
+import { settled } from './layout_faults'
 import {
   attach_shapes,
   selection_button,
@@ -554,6 +555,8 @@ async function keyboard_geometry(page: Page, info: TestInfo) {
   const canvas = surface(page)
   await chat_open(page)
   await field(page).fill('One\nTwo\nThree\nFour\nFive\nSix\nSeven')
+  // The well glides to its new height: measured where it comes to rest.
+  await settled(page)
   const before = await canvas.boundingBox()
   const rested = await composer.boundingBox()
   const visible_px = page.viewportSize()!.height - 245

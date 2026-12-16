@@ -2,12 +2,12 @@
 // it has been silent, Stop, and, once a request is answered, its steps folded to a count over
 // the answer, which still opens. Every word here is the agent's own: the board adds only times.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
 import { StepWords } from './chat_inline'
 import { icon_done, icon_fold } from './icons'
-import { Grow } from './motion'
+import { Grow, motion_ms } from './motion'
 import { Button } from './button'
 
 // A step older than this, with none after it, is silence.
@@ -178,6 +178,8 @@ function DoneCount({ steps, ended_ms, done, open }: CountProps) {
 // Words written out as if by the line that follows them: a status arrives a few letters at a
 // time, quickly, and a new one starts over. One already there when its line appears, as when
 // the tray unfolds or the page loads, stands whole. All at once where motion is unwelcome.
+// The pace is of writing, read letter by letter, not of a thing moving, so it is its own: a
+// letter each 30ms, the longest status whole within 1200ms.
 const typed_step_ms = 30
 const typed_whole_ms = 1200
 
@@ -185,11 +187,12 @@ export function Typed({ text }: { text: string }) {
   const points = [...text]
   const [count, count_set] = useState(points.length)
   const seen = useRef(text)
-  useEffect(() => {
+  // Started over before the new words are drawn, so they never show whole for a frame first.
+  useLayoutEffect(() => {
     if (seen.current === text) return
 
     seen.current = text
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = motion_ms('quick') === 0
     const stride = Math.max(1, Math.ceil(points.length / (typed_whole_ms / typed_step_ms)))
     count_set(still ? points.length : 0)
 

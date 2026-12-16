@@ -100,12 +100,6 @@
   color: var(--lead);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .chat__switch-caret {
-    transition: transform var(--quick) var(--ease);
-  }
-}
-
 /* Every chat of the board, here now and earlier: one place each, no lines between. Open, it is
    the chat's whole body, flush with it, and the conversation waits unseen below: its place in
    the thread is kept, and nothing of it, the newest arrow or the field, lies over the list. */

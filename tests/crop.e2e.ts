@@ -15,6 +15,7 @@ import {
   send_button,
   start_disposable,
 } from './whiteboard_board'
+import { settled } from './layout_faults'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({
@@ -63,6 +64,8 @@ async function geometry(page: Page) {
     await expect(edge).toHaveAttribute('aria-valuenow', String(width))
     for (const n of [1, 2, 5, 9]) {
       await field(page).fill(Array(n).fill('Gate swing').join('\n'))
+      // The well glides to its new height: measured where it comes to stand.
+      await settled(page)
       const input = (await field(page).boundingBox())!
       const left = (await selection_button(page).boundingBox())!
       const send = (await page.locator('.chat__send').boundingBox())!

@@ -31,6 +31,7 @@ import { TalkBoard, VoiceBars } from './talk_board'
 import { outline_path, outlines_box, outlines_of } from './talk_shapes'
 import { take_view, talk_phrases, type TalkHeld, type TalkTake } from './talk_take'
 import { Button } from './button'
+import { Fold, Grow } from './motion'
 
 const shown_first = 2
 const thumb_px = 48
@@ -332,26 +333,33 @@ export function TalkDraft({ talk }: { talk: TalkDrafted }) {
     well.current?.scrollTo({ top: well.current.scrollHeight })
   }, [newest])
 
-  if (take === null || (held === null && !live)) return null
-
+  const shown = take !== null && (held !== null || live)
   const waiting = held ?? []
   const count = waiting.length + (live ? 1 : 0)
 
   // While a take is being recorded it is the open one, unless a waiting one is pressed.
   const open = waiting.some((one) => one.id === pressed) ? pressed : live ? null : newest
+  // The takes fold open over the field as the first is held, and shut as the last goes; the
+  // well glides between, as a take is added or another unfolds.
   return (
-    <div ref={well} className="talk-draft" onKeyDown={(event) => event.stopPropagation()}>
-      {waiting.map((one, index) => (
-        <HeldCard
-          key={one.id}
-          take={take}
-          held={one}
-          place={{ index, count }}
-          unfold={one.id === open ? undefined : () => pressed_set(one.id)}
-        />
-      ))}
-      {live && <LiveCard take={take} place={{ index: waiting.length, count }} well={well} />}
-    </div>
+    <Fold open={shown}>
+      <Grow stands>
+        {take !== null && shown && (
+          <div ref={well} className="talk-draft" onKeyDown={(event) => event.stopPropagation()}>
+            {waiting.map((one, index) => (
+              <HeldCard
+                key={one.id}
+                take={take}
+                held={one}
+                place={{ index, count }}
+                unfold={one.id === open ? undefined : () => pressed_set(one.id)}
+              />
+            ))}
+            {live && <LiveCard take={take} place={{ index: waiting.length, count }} well={well} />}
+          </div>
+        )}
+      </Grow>
+    </Fold>
   )
 }
 

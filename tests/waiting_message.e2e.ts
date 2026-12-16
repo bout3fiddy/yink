@@ -13,7 +13,7 @@ import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FollowState } from '../src/shared/follow_state'
-import { layout_faults } from './layout_faults'
+import { layout_faults, settled } from './layout_faults'
 import {
   board_linked,
   chat_choose,
@@ -231,6 +231,8 @@ test('a message that never confirms holds no composer with no way out', async ({
     await expect(waiting.getByRole('button', { name: 'Send again' })).toBeEnabled()
     await expect(waiting.getByRole('button', { name: 'Discard' })).toBeEnabled()
     await expect(sheet.locator('.chat__caption')).toHaveText('One message is waiting above.')
+    // What waits folds open over the field, and the caption under it: read once they stand.
+    await settled(ipad)
     expect(await layout_faults(ipad)).toEqual([])
     await shot(ipad, '1-recording-waiting-phone')
     const cross = sheet.getByRole('button', { name: 'Remove voice message' })

@@ -30,7 +30,7 @@ import {
   start_disposable,
 } from './whiteboard_board'
 import { chat_reflow } from './chat_reflow'
-import { shot_checked } from './layout_faults'
+import { settled, shot_checked } from './layout_faults'
 
 test.use({ trace: 'off', actionTimeout: action_ms, navigationTimeout: navigation_ms })
 
@@ -210,6 +210,8 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     const carry = page.getByRole('group', { name: 'Carry this chat on' })
     await expect(carry).toHaveText('Pip has left this chatAdd an agent', { timeout: joined_ms })
     await expect(field(page)).toHaveCount(0)
+    // The bar rises into the field's place: measured where it comes to stand.
+    await settled(page)
     const bar = await box(carry)
     expect(bar.height).toBeLessThanOrEqual(well.height + 0.5)
     expect(Math.abs(bar.y + bar.height - (well.y + well.height))).toBeLessThan(1)
