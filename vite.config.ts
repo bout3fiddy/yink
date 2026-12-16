@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -417,10 +418,26 @@ const styles_read_in_turns = () =>
 
 // Text is most of the app, and the iPad fetches it over the tailnet the first time it opens a
 // build. Each script, stylesheet and page is written again beside itself, compressed as small
-// as it goes, for the board to serve to any browser that says it can read it. Done once here,
-// where a few seconds cost nothing, and never while the board is drawing.
+// as it goes, for the board to serve to any browser that says it can read it.
 const compressible = /\.(js|css|html|svg|json)$/
 const compress_bytes_min = 1024
+const brotli = promisify(zlib.brotliCompress)
+const gzip = promisify(zlib.gzip)
+
+// Compress at most two files at a time, largest first. Keep both production
+// encodings and their full quality. A failed write must fail the build.
+async function compress(files: { file: string; size: number }[]) {
+  const quality = { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 }
+  while (files.length > 0) {
+    const { file } = files.pop()!
+    const bytes = fs.readFileSync(file)
+    const [br, gz] = await Promise.all([
+      brotli(bytes, { params: quality }), gzip(bytes, { level: 9 }),
+    ])
+    fs.writeFileSync(`${file}.br`, br)
+    fs.writeFileSync(`${file}.gz`, gz)
+  }
+}
 
 function precompressed(): Plugin {
   let directory = ''
@@ -430,8 +447,9 @@ function precompressed(): Plugin {
     configResolved(config) {
       directory = path.resolve(config.root, config.build.outDir)
     },
-    closeBundle() {
+    async closeBundle() {
       const pending = [directory]
+      const files: { file: string; size: number }[] = []
 
       while (pending.length > 0) {
         const current = pending.pop() as string
@@ -443,15 +461,12 @@ function precompressed(): Plugin {
 
           if (!entry.isFile() || !compressible.test(entry.name)) continue
 
-          const bytes = fs.readFileSync(file)
-
-          if (bytes.length < compress_bytes_min) continue
-
-          const quality = { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 }
-          fs.writeFileSync(`${file}.br`, zlib.brotliCompressSync(bytes, { params: quality }))
-          fs.writeFileSync(`${file}.gz`, zlib.gzipSync(bytes, { level: 9 }))
+          const { size } = fs.statSync(file)
+          if (size >= compress_bytes_min) files.push({ file, size })
         }
       }
+      files.sort((a, b) => a.size - b.size)
+      await Promise.all([compress(files), compress(files)])
     },
   }
 }

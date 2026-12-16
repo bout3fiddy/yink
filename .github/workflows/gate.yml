@@ -195,8 +195,15 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      - run: npm install --global wrangler@4
-      - run: bun run build --logLevel warn
+      # The global tool and the local app write to separate directories.
+      - name: Install Wrangler and build
+        run: |
+          npm install --global wrangler@4 &
+          tool=$!
+          status=0
+          bun run build --logLevel warn || status=1
+          wait "$tool" || status=1
+          exit "$status"
       - run: bun run test:handshake
 
   # Split by journey. Each machine measures both revisions serially and repeats any
