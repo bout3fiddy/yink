@@ -99,6 +99,12 @@ export class AgyBridge {
       this.conversation_id = event.conversation_id
     }
 
+    // The model it works with, as Claude Code says it when it starts, for the agent's sheet.
+    const model = (event.init as Message | undefined)?.model
+    if (event.event === 'init' && typeof model === 'string') {
+      return { host: [{ type: 'system', subtype: 'init', model }], agy: [] }
+    }
+
     if (event.event === 'step_update') {
       return { host: this.stepped((event.step_update ?? {}) as Message), agy: [] }
     }
@@ -285,4 +291,32 @@ function user_text(message: Message): string {
     .filter((block) => block.type === 'text' && typeof block.text === 'string')
     .map((block) => block.text as string)
     .join('\n\n')
+}
+
+// How much of its plan agy has left, from `agy usage --json`, as Claude Code says it: the
+// windows of the group of models the agent works with, each used in part until it is whole
+// again. Nothing when agy said nothing of that group.
+export function agy_quota(said: unknown, model: string | undefined): Message | null {
+  const groups = ((said as Message | null)?.command as Message | undefined)?.data as
+    | Message
+    | undefined
+  const listed = Array.isArray(groups?.groups) ? (groups.groups as Message[]) : []
+  const gemini = model === undefined || model.startsWith('gemini')
+  const group = listed.find((one) => {
+    const name = typeof one?.name === 'string' ? one.name : ''
+    return gemini ? /gemini/iu.test(name) : /claude|gpt/iu.test(name)
+  })
+  const buckets = Array.isArray(group?.buckets) ? (group.buckets as Message[]).slice(0, 8) : []
+  const windows: Record<string, { utilization: number; resetsAt: number }> = {}
+
+  for (const [index, bucket] of buckets.entries()) {
+    const left = bucket?.remaining_fraction
+    const at_ms = typeof bucket?.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN
+    if (typeof left !== 'number' || !(left >= 0 && left <= 1) || !Number.isFinite(at_ms)) continue
+    windows[String(index)] = { utilization: 1 - left, resetsAt: at_ms / 1000 }
+  }
+
+  assert(Object.keys(windows).length <= 8, 'a plan has a few windows')
+  if (Object.keys(windows).length === 0) return null
+  return { type: 'rate_limit_event', rate_limit_info: { unifiedWindows: windows } }
 }

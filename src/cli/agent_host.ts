@@ -5,7 +5,7 @@
 // terminal. Each message goes to the selected agent, even while another step runs.
 // Stop on the board interrupts the agent; End, which revokes the member, ends it and the host.
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -80,7 +80,7 @@ import {
 } from './page_notes'
 import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
-import { AgyBridge, type Bridged as AgyBridged } from './agy_bridge'
+import { AgyBridge, agy_quota, type Bridged as AgyBridged } from './agy_bridge'
 import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
 import type { ThinkingWanted } from '../shared/agent_models'
 import { gauges_line, gauges_of, gauges_told_now, type GaugesRead } from '../shared/agent_gauges'
@@ -754,6 +754,9 @@ class AgentHost {
 
     if (gauges_told_now(message)) void this.gauges_report()
 
+    const turned = message.type === 'result' || message.subtype === 'init'
+    if (turned && agent_speaks(this.place.agent) === 'agy') this.agy_plan()
+
     if (this.helpers_line(message) && !this.helpers_busy() && !this.core.busy()) {
       if (this.thinker.phase === 'rest_pending') this.engine_rest()
     }
@@ -1396,6 +1399,30 @@ class AgentHost {
       this.helpers_retry = null
       void this.helpers_tell()
     }, 5000)
+  }
+
+  // agy says how much of the plan is left only when asked, as its own command: asked once a turn.
+  private agy_plan() {
+    const words = this.place.agent.start.split(/\s+/u)
+    const [program, ...rest] = words
+    if (program === undefined || program === '') return
+
+    execFile(program, [...rest, 'usage', '--json'], { timeout: 20_000 }, (error, out) => {
+      if (error !== null || this.ending) return
+
+      let said: unknown = null
+      try {
+        said = JSON.parse(out)
+      } catch {
+        return
+      }
+
+      const line = agy_quota(said, this.gauges.model)
+      if (line === null) return
+
+      gauges_line(this.gauges, line)
+      void this.gauges_report()
+    })
   }
 
   // The board is told how much the agent has left when a turn ends and it has changed.

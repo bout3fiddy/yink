@@ -3,7 +3,8 @@
 
 import { expect, test } from 'bun:test'
 import { HostCore, type HostAction } from './agent_host_core'
-import { AgyBridge } from './agy_bridge'
+import { AgyBridge, agy_quota } from './agy_bridge'
+import { gauges_line, gauges_of, type GaugesRead } from '../shared/agent_gauges'
 import { agent_speaks, agents_default, agents_parse, agy_argv } from '../server/agents_config'
 
 const user = (uuid: string, text: string) =>
@@ -367,4 +368,43 @@ test("agy's helpers are a step, and listed to the host until its turn ends", () 
   const ended = bridge.agy({ event: 'result', result: { status: 'SUCCESS', response: '1441' } })
   expect(ended.host[0]).toEqual({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
   expect(ended.host[1]).toMatchObject({ type: 'result', result: '1441' })
+})
+
+// What the agent's sheet shows of an Antigravity agent: its model as it starts, and how much of
+// its Gemini plan is left, as `agy usage --json` says it (2026-12-16).
+test("agy's model and plan reach the sheet as Claude Code says them", () => {
+  const bridge = new AgyBridge(null)
+  const init = { event: 'init', conversation_id: 'c', init: { model: 'gemini-4-neon-medium' } }
+  expect(bridge.agy(init).host).toEqual([
+    { type: 'system', subtype: 'init', model: 'gemini-4-neon-medium' },
+  ])
+  expect(bridge.conversation()).toBe('c')
+
+  const bucket = (remaining_fraction: number, reset_time?: string) => ({
+    remaining_fraction,
+    ...(reset_time !== undefined && { reset_time }),
+  })
+  const said = {
+    command: {
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            buckets: [bucket(0.75, '2026-12-20T08:45:49Z'), bucket(0.99, '2026-12-16T04:25:42Z')],
+          },
+          { name: 'Claude and GPT models', buckets: [bucket(1), bucket(1)] },
+        ],
+      },
+    },
+  }
+  const line = agy_quota(said, 'gemini-4-neon-medium')
+  const read: GaugesRead = {}
+  gauges_line(read, line!)
+  expect(gauges_of(read).plan).toEqual({
+    left: 75,
+    whole_at_ms: Date.parse('2026-12-20T08:45:49Z'),
+  })
+  // A group with every window whole says no time to be whole again by: no plan, not a guess.
+  expect(agy_quota(said, 'claude-opus-5-5')).toBeNull()
+  expect(agy_quota({ nonsense: true }, undefined)).toBeNull()
 })

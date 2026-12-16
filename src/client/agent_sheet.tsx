@@ -137,6 +137,7 @@ function Gauge({ name, said, used }: { name: string; said: string; used: number 
 export function plan_name(model: string | undefined): string {
   if (model?.startsWith('claude') === true) return 'Claude plan'
   if (model?.startsWith('gpt') === true) return 'ChatGPT plan'
+  if (model?.startsWith('gemini') === true) return 'Gemini plan'
   return 'Plan'
 }
 
