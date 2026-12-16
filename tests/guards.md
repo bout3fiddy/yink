@@ -20,7 +20,10 @@ the first step of each GitHub unit job. Each can also run alone with `bun test <
 
 The controls use the ordinary browser queue. To check the same controls in WebKit, run
 `bunx playwright test tests/components.e2e.ts --project webkit`. Neither command starts
-the installed board or needs a build. The component bundle stays in memory.
+the installed board or needs a build. A temporary loopback server serves only the
+in-memory script, CSS and fonts. Each page keeps its own fixture replies and storage.
+This keeps large inline bodies out of traces, which could stall on Node 26. To check
+the recorded steps and screenshots too, use `bun run quick:controls --trace on`.
 
 On GitHub one Chromium shard runs the controls first. WebKit runs them with the rest of
 its journeys. The planner assigns each test once per selected engine. `bun run gate`
