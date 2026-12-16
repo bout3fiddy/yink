@@ -6,6 +6,7 @@
 
 import { answer_pinned } from '../shared/agent_marks'
 import {
+  createContext,
   Fragment,
   useContext,
   useEffect,
@@ -17,7 +18,7 @@ import {
   type RefObject,
 } from 'react'
 import { assert, unreachable } from '../shared/assert'
-import { comments_parse, type ShapeComment } from '../shared/shape_comments'
+import { comments_parse, place_key, type ShapeComment } from '../shared/shape_comments'
 import { take_named } from '../shared/take'
 import { code_tokens } from './chat_code'
 import {
@@ -34,6 +35,7 @@ import {
 } from './chat_markup'
 import { icon_copied, icon_copy, icon_recenter } from './icons'
 import { PlaceGo } from './place_go'
+import { place_state, use_walk, walk_to } from './place_walk'
 import { AnswerFile } from './answer_file'
 import { TalkSlip } from './talk_card'
 import { text_copy } from './text_copy'
@@ -46,18 +48,65 @@ function keys_kept(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== 'Escape') event.stopPropagation()
 }
 
+// The places an answer links on its words, numbered as their pins on the canvas are.
+const Places = createContext<readonly ShapeComment[]>([])
+
 // An answer that pins comments to shapes reads as its words, then the comments as the
-// numbered list they are on the canvas.
+// numbered list they are on the canvas. One that links its places in its sentences reads as
+// its words alone, each place pressed where it is said.
 export function AnswerText({ text }: { text: string }) {
   const pinned = useMemo(() => answer_pinned(text), [text])
   const blocks = useMemo(() => markup_blocks(pinned?.lead ?? text), [pinned, text])
+  const listed = pinned !== null && pinned.inline !== true
   return (
-    <div className="chat-text">
-      {blocks.map((block, index) => (
-        <BlockView key={index} block={block} />
-      ))}
-      {pinned && <SlipComments comments={pinned.comments} />}
-    </div>
+    <Places.Provider value={pinned?.comments ?? []}>
+      <div className="chat-text">
+        {blocks.map((block, index) => (
+          <BlockView key={index} block={block} />
+        ))}
+        {listed && <SlipComments comments={pinned.comments} />}
+      </div>
+    </Places.Provider>
+  )
+}
+
+// Words an agent linked to shapes: pressed, the view goes to them, and the walk round the
+// answer's places begins there. Its number is its pin's. Where there is no canvas, or the
+// answer does not number it, it is the words alone.
+function PlaceWords({ text, place }: { text: string; place: ShapeComment }) {
+  const go = useContext(PlaceGo)
+  const places = useContext(Places)
+  const current = use_walk()
+  const [gone, gone_set] = useState(false)
+  const key = place_key(place)
+  const at = places.findIndex((each) => place_key(each) === key)
+
+  if (go === null || at < 0) return <>{text}</>
+
+  const press = () => {
+    const there = go({ ids: place.ids, line: place.line })
+    gone_set(!there)
+
+    if (there) walk_to(places, at)
+  }
+  return (
+    <>
+      <Button
+        kind="word"
+        className="chat-text__place"
+        data-place={gone ? 'gone' : place_state(current, places, key)}
+        data-place-key={key}
+        aria-label={`Show on the canvas: ${text}`}
+        onClick={press}
+        onKeyDown={keys_kept}
+      >
+        {text}
+        <span className="chat-text__place-n" aria-hidden="true">
+          {at + 1}
+        </span>
+      </Button>
+      {gone && <small className="chat-text__place-gone">, not on the board now</small>}
+    </>
   )
 }
 
@@ -264,6 +313,8 @@ function LeafView({ leaf }: { leaf: Leaf }) {
       )
     case 'link':
       return <LinkView text={leaf.text} href={leaf.href} />
+    case 'place':
+      return <PlaceWords text={leaf.text} place={leaf.place} />
     default:
       return unreachable(leaf)
   }

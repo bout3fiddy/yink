@@ -4,6 +4,7 @@
 // that is not recognised, unclosed or unsafe stays the text it was, so no word is lost.
 
 import { assert } from '../shared/assert'
+import { place_link_comment, place_link_source, type ShapeComment } from '../shared/shape_comments'
 import { reference_test } from './chat_reference'
 import { table_cells, table_end, table_starts, type Align } from './chat_table_cells'
 
@@ -27,6 +28,7 @@ export type Leaf =
   | { readonly kind: 'reference'; readonly text: string }
   | { readonly kind: 'code'; readonly text: string }
   | { readonly kind: 'link'; readonly text: string; readonly href: string }
+  | { readonly kind: 'place'; readonly text: string; readonly place: ShapeComment }
 
 export type Inline =
   | Leaf
@@ -500,6 +502,10 @@ function code_span_at(text: string, index: number): Found | null {
 // `[words](url)`. A link to a file or a place in one, which a browser cannot open, shows its
 // words, a path as a reference. Any other unsafe address leaves the whole of it as it was.
 function link_at(text: string, index: number): Found | null {
+  const place = place_at(text, index)
+
+  if (place !== null) return place
+
   link_pattern.lastIndex = index
   const match = link_pattern.exec(text)
 
@@ -516,6 +522,20 @@ function link_at(text: string, index: number): Found | null {
 
   // Words or, with none, the address itself: a link is never empty.
   return { leaf: { kind: 'link', text: (match[1] ?? '').trim() || href, href }, end }
+}
+
+const place_link_pattern = new RegExp(place_link_source, 'uy')
+
+// `[words](shape:a shape:b)`: words an agent links to shapes on the canvas, pressed to go there
+// (`shape_comments.ts`). A link that names no place well stays as it was written.
+function place_at(text: string, index: number): Found | null {
+  place_link_pattern.lastIndex = index
+  const match = place_link_pattern.exec(text)
+  const place = match === null ? null : place_link_comment(match[1]!, match[2]!, match[3])
+
+  if (match === null || place === null) return null
+
+  return { leaf: { kind: 'place', text: place.text, place }, end: index + match[0].length }
 }
 
 const place_suffix_pattern = /(?::\d{1,9}(?:[:-]\d{1,9})?|#[\w-]{1,64})$/

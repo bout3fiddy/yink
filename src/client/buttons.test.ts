@@ -23,6 +23,8 @@ const apart = new Set([
   // Cards and tiles: the whole card opens.
   'work__open',
   'chat__place',
+  // Where the walk round an answer's places is: a place, pressed to read its line.
+  'place-walk__here',
   'media__tile',
   'pages__item',
   'pages__front',

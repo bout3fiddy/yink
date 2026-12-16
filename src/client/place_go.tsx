@@ -15,6 +15,7 @@ import { block_rows_default } from '../shared/block_window'
 import { block_card_box } from './block_reach'
 import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
 import { after_arrival, board_loading } from './board_loading'
+import { sheet_lower_event } from './chat_sheet'
 import { camera_fit } from './surface_fit'
 import { in_front, shapes_page } from './page_in_front'
 
@@ -151,9 +152,35 @@ function canvas_covered(editor: Editor): boolean {
   return getComputedStyle(surface).visibility === 'hidden'
 }
 
-// How a page goes to a place from its chat. Where the chat covers the canvas it closes first,
-// and the view moves once the canvas has its room back. `before` runs ahead of every move:
-// the stage uses it to stop following the board.
+// A phone's chat pulled up the whole screen is asked to rest halfway (`chat_sheet.tsx`), the
+// canvas in sight above it, so the place and the words about it are seen together.
+const lowered_wait_ms = 1200
+const lowered_settle_ms = 300
+const lowered_poll_ms = 50
+
+function sheet_full(editor: Editor): HTMLElement | null {
+  const board = editor.getContainer().closest<HTMLElement>('.board')
+  return board?.dataset.sheet === 'full' ? board : null
+}
+
+// Runs `then` once the lowered sheet has given the canvas its room, or not at all when it
+// never does in time.
+function after_lowered(editor: Editor, board: HTMLElement, then: () => void) {
+  const until = performance.now() + lowered_wait_ms
+  const look = () => {
+    if (board.dataset.sheet === 'half' && !canvas_covered(editor)) {
+      setTimeout(then, lowered_settle_ms)
+      return
+    }
+
+    if (performance.now() < until) setTimeout(look, lowered_poll_ms)
+  }
+  look()
+}
+
+// How a page goes to a place from its chat. A phone's chat lowers to halfway first; where the
+// chat still covers the canvas it closes, and the view moves once the canvas has its room
+// back. `before` runs ahead of every move: the stage uses it to stop following the board.
 export function use_place_go(
   editor: Editor | null,
   chat_open: boolean,
@@ -178,6 +205,14 @@ export function use_place_go(
       before?.()
 
       if (!canvas_covered(editor) && ready) return place_go(editor, place)
+
+      const sheet = ready ? sheet_full(editor) : null
+
+      if (sheet !== null) {
+        sheet.dispatchEvent(new Event(sheet_lower_event))
+        after_lowered(editor, sheet, () => place_go(editor, place))
+        return true
+      }
 
       waiting_set(place)
       chat_close()

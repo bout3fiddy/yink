@@ -39,6 +39,7 @@ import { composer_ready, type Composer } from './chat_state'
 import { row_key, thread_entries, type Answer, type Entry } from './chat_thread'
 import { ChatComposer } from './chat_composer'
 import { AnswerText } from './chat_message'
+import { PlaceWalk } from './place_walk'
 import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
 import { ThinkingDial } from './thinking_dial'
@@ -177,6 +178,7 @@ function Conversation(props: ChatProps) {
       </div>
       {!in_people && follow.away && <Newest fresh={follow.fresh} press={follow.newest} />}
       {!in_people && <Grow stands>{tray}</Grow>}
+      {!in_people && <PlaceWalk turn={`${lane}:${entries.length}`} />}
       <ChatFoot props={{ ...props, waiting_shown }} carry={carry} />
     </div>
   )

@@ -89,16 +89,19 @@ const ids_max = render_ids_count_max
 const extent_max = render_extent_units_max
 const take_minutes = take_seconds_max / 60
 
-const pinned_help = `To pin comments to shapes on the canvas, end with an empty line and:
+const pinned_help = `To point at shapes on the canvas, link your words where you say them:
+  Keep it light: [Pencil always draws](shape:a shape:b), and a finger taps a panel.
+Link two to five of your own words, and do not list them again at the end. The board numbers
+the places as they first come and pins each to its shapes. The person presses the words in
+the chat and their view comes to the shapes; they step on to the next place from there. So
+name what you drew or showed, and they need not look for it. For one block of text from
+whiteboard-show, a line of its file may follow the shapes, and the view comes to that line:
+  The request finds its agent in [its handler](shape:d @144).
+Notes that belong to no sentence may still end an answer, after an empty line:
   Comments on shapes:
   1. [shape:a shape:b] These overlap
   2. [shape:c] Too small to read
-Number from 1, name each comment's shapes once in sorted order, and keep each to one line.
-Each comment is also a place: the person presses it in the chat and their view comes to its
-shapes. So name what you drew or showed, and they need not look for it. For one block of
-text from whiteboard-show, a line of its file may follow the shape, and the view comes to
-that line:
-  3. [shape:d @144] Where a request finds its agent`
+Number from 1, name each comment's shapes once in sorted order, and keep each to one line.`
 
 // How an agent gives a drawing behaviour. Agents learn the board from this text.
 const source_max = script_source_bytes_max

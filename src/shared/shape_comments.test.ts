@@ -10,6 +10,9 @@ import {
   comments_max,
   comments_parse,
   comments_text,
+  place_key,
+  place_link_comment,
+  places_inline,
   type ShapeComment,
 } from './shape_comments'
 
@@ -188,4 +191,19 @@ test('invalid ordered comments are rejected', () => {
   expect(comment_valid({ ids: ['shape:a', 'shape:a'], text: 'x', ordered: true })).toBe(false)
   expect(comment_valid({ ids: ['shape:b', 'shape:a'], text: 'x', ordered: false })).toBe(false)
   expect(comment_valid({ ids: ['shape:b', 'shape:a'], text: 'x', ordered: true })).toBe(true)
+})
+
+test('places linked in an answer are read once each, at most as many as comments', () => {
+  const many = Array.from({ length: 20 }, (_, n) => `[place ${n}](shape:p${n})`).join(' ')
+  const places = places_inline(many)
+
+  expect(places.length).toBe(comments_max)
+  expect(places[0]).toEqual({ ids: ['shape:p0'], text: 'place 0' })
+  expect(place_key({ ids: ['shape:a', 'shape:b'] })).toBe('shape:a shape:b')
+  expect(place_key({ ids: ['shape:d'], line: 144 })).toBe('shape:d @144')
+  expect(place_link_comment('  ', 'shape:a', undefined)).toBeNull()
+  expect(place_link_comment('two\nlines', 'shape:b shape:a shape:b', undefined)).toEqual({
+    ids: ['shape:a', 'shape:b'],
+    text: 'two lines',
+  })
 })

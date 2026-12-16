@@ -20,6 +20,9 @@ export const sheet_half_top = 0.46
 
 export type SheetRest = 'half' | 'full'
 
+// Sent to the board to bring the sheet to its half rest, as a place pressed in it does.
+export const sheet_lower_event = 'yink-sheet-lower'
+
 // A finger that moves less than this is pressing the grip, not pulling it.
 const press_slop_px = 10
 
@@ -353,6 +356,15 @@ export function SheetEdge({ rest, rest_set, controls, close }: Props) {
       grip_held: () => now.current.dragging(),
       go: () => now.current.go,
     })
+  }, [])
+
+  // A place pressed in the chat lowers the sheet halfway, the place in sight above it.
+  useEffect(() => {
+    assert(grip.current !== null, 'the grip is on screen')
+    const board = board_of(grip.current)
+    const lower = () => now.current.go('half')
+    board.addEventListener(sheet_lower_event, lower)
+    return () => board.removeEventListener(sheet_lower_event, lower)
   }, [])
 
   // The board says where the sheet rests, for the canvas above it to give up only that much.

@@ -137,14 +137,14 @@ test('a comment in the chat is pressed to bring the view to its place', async ({
     await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
     await ipad.screenshot({ path: test.info().outputPath('pad_place_half.png') })
 
-    // Pulled up, the chat covers the canvas: it gives way, and the view goes once it has.
-    await ipad.getByRole('separator', { name: 'Chat height' }).press('ArrowUp')
-    await expect(ipad.getByRole('separator', { name: 'Chat height' })).toHaveAttribute(
-      'aria-valuenow',
-      '100',
-    )
+    // Pulled up, the chat covers the canvas: it lowers halfway, still open, and the view goes
+    // once the canvas above it has its room, the place and its words seen together.
+    const grip = ipad.getByRole('separator', { name: 'Chat height' })
+    await grip.press('ArrowUp')
+    await expect(grip).toHaveAttribute('aria-valuenow', '100')
     await place(ipad, 'Line 120 of the long file').click()
-    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
+    await expect(grip).not.toHaveAttribute('aria-valuenow', '100')
+    await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'true')
     await expect.poll(async () => (await seen(ipad, block.shape)).part).toBeGreaterThan(0.5)
     await ipad.screenshot({ path: test.info().outputPath('pad_place.png') })
 
@@ -202,5 +202,52 @@ test('a comment in an answer on Home opens its board at the place', async ({ bro
     await expect(chat_button(ipad)).toHaveAttribute('aria-expanded', 'false')
     await expect.poll(async () => (await seen(ipad, far.shape)).part).toBeGreaterThan(0.99)
     await ipad.screenshot({ path: test.info().outputPath('pad_from_home.png') })
+  })
+})
+
+test('words an answer links to shapes are pressed where they are said, and walked', async ({
+  browser,
+}) => {
+  await board_linked(browser, async ({ ipad, bound, root }) => {
+    const files = ['one.ts', 'two.ts'].map((name) => path.join(root, name))
+    files.forEach((file) => fs.writeFileSync(file, source(3)))
+    const one = bound('show', '--file', files[0]!)
+    const two = bound('show', '--file', files[1]!, '--x=9000', '--y=7000')
+    const said = bound(
+      'say',
+      '--idempotency-key',
+      '00000000-0000-7000-8000-000000000002',
+      '--message',
+      `Start at [the first file](${one.shape}), then read [the second file](${two.shape}).`,
+    )
+    expect(said.code).toBe('message_sent')
+    await expect(ipad.locator('.board-block' + canvas_only)).toHaveCount(2)
+    await chat_open(ipad)
+
+    // The words are the places, numbered as their pins; no list follows the answer.
+    const first = place(ipad, 'the first file')
+    const second = place(ipad, 'the second file')
+    await expect(first).toContainText('1')
+    await expect(second).toContainText('2')
+    await expect(ipad.locator('.chat__comments')).toHaveCount(0)
+    await expect(ipad.getByRole('button', { name: /^Agent comment 1: the first file/ })).toHaveCount(1)
+
+    const editor = await canvas_editor(ipad)
+    await editor.evaluate((editor) => {
+      editor.setCamera({ x: 0, y: 0, z: 1 }, { immediate: true })
+    })
+    await first.click()
+    await expect(first).toHaveAttribute('data-place', 'here')
+    await expect(second).toHaveAttribute('data-place', 'waiting')
+
+    // The walk steps on to the next place without the thread moving.
+    const walk = ipad.getByRole('group', { name: 'Places in the answer' })
+    await expect(walk).toContainText('the first file')
+    await walk.getByRole('button', { name: 'Next place' }).click()
+    await expect.poll(async () => (await seen(ipad, two.shape)).part).toBeGreaterThan(0.99)
+    await expect(second).toHaveAttribute('data-place', 'here')
+    await expect(first).toHaveAttribute('data-place', 'seen')
+    await expect(walk.getByRole('button', { name: 'Next place' })).toBeDisabled()
+    await ipad.screenshot({ path: test.info().outputPath('pad_walk.png') })
   })
 })

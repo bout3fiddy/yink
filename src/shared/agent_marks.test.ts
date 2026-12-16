@@ -98,3 +98,27 @@ test('an answer being written shows no title line, even one not yet ended', () =
   expect(draft_untitled(long)).toBe(long)
   expect(draft_untitled(`${long}\nMore`)).toBe(`${long}\nMore`)
 })
+
+test('an answer that links its places in its sentences pins them, numbered as they come', () => {
+  const text = [
+    'Keep it light: [Pencil always draws](shape:b shape:a), and a finger taps.',
+    'The [Confirm bar](shape:c) stays quiet; [Pencil always draws](shape:a shape:b) again.',
+    'The handler is [here](shape:d @144), and [this](shape:x @3 ) is no place.',
+  ].join('\n\n')
+  const pinned = answer_pinned(text)
+
+  expect(pinned).toEqual({
+    lead: text,
+    inline: true,
+    comments: [
+      { ids: ['shape:a', 'shape:b'], text: 'Pencil always draws' },
+      { ids: ['shape:c'], text: 'Confirm bar' },
+      { ids: ['shape:d'], text: 'here', line: 144 },
+    ],
+  })
+  // A list at the foot is still read as it always was, and wins.
+  const listed = `${text}\n\n${comments_text(comments)}`
+  expect(answer_pinned(listed)?.inline).toBeUndefined()
+  expect(answer_pinned('Plain [words](https://example.com) only.')).toBeNull()
+  expect(answer_pinned('A line on two shapes: [no](shape:a shape:b @3).')).toBeNull()
+})

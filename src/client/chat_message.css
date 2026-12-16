@@ -435,3 +435,22 @@
     color: var(--green);
   }
 }
+
+/* A place's number after its words, as on its pin: the number's own type, never underlined. */
+.chat-text__place-n {
+  display: inline-block;
+  margin-inline-start: 0.2em;
+  font: var(--text-count);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.chat-text__place[data-place='seen'] .chat-text__place-n,
+.chat-text__place[data-place='gone'] .chat-text__place-n {
+  color: var(--lead);
+}
+
+.chat-text__place-gone {
+  color: var(--lead);
+  font: var(--text-small);
+}

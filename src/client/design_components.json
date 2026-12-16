@@ -1215,6 +1215,18 @@
       "draws": [".sketch__paths"]
     },
     {
+      "name": "PlaceWalk",
+      "paper": "CaT",
+      "file": "place_walk.tsx",
+      "draws": ["PlaceWalk"]
+    },
+    {
+      "name": "PlaceWords",
+      "paper": "CaS",
+      "file": "chat_message.tsx",
+      "draws": ["PlaceWords"]
+    },
+    {
       "name": "SlipComments",
       "paper": "Ca5Y",
       "file": "chat_message.tsx",

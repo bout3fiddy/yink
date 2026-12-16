@@ -157,3 +157,59 @@ export function comments_parse(text: string): ShapeComment[] | null {
   assert(comments_text(comments) === text, 'a parsed message is written back the same')
   return comments
 }
+
+// An agent may name a place where it speaks of it instead: the words it is about, in its
+// sentence, linked to the shapes as a Markdown link is to an address. The words are what the
+// reader presses; the shapes and the line are what the view comes to. An answer's places are
+// numbered as they first come, the number its pin wears on the canvas, and a place named
+// again keeps its number.
+//
+//   Keep it light: [Pencil always draws](shape:a shape:b), and a finger taps a panel.
+//   The request is found in [its handler](shape:d @144).
+export const place_link_source =
+  String.raw`\[([^[\]\n]{1,200})\]\((shape:[\w.-]{1,128}(?: shape:[\w.-]{1,128}){0,15})` +
+  String.raw`(?: @([1-9]\d{0,6}))?\)`
+
+// The place a link names, or null for a link that names none well: its shapes read once each
+// in sorted order, its words made one clean line.
+export function place_link_comment(
+  words: string,
+  named: string,
+  at: string | undefined,
+): ShapeComment | null {
+  assert(typeof words === 'string' && typeof named === 'string', 'a link has words and shapes')
+  const ids = [...new Set(named.split(' '))].sort()
+  const text = comment_text_clean(words)
+
+  if (text === '') return null
+
+  const comment: ShapeComment = at === undefined ? { ids, text } : { ids, text, line: Number(at) }
+  return comment_valid(comment) ? comment : null
+}
+
+// Where a place is, as words: the same for the same shapes and line, whatever its words.
+export function place_key(place: { readonly ids: readonly string[]; readonly line?: number }) {
+  assert(place.ids.length > 0, 'a place names a shape')
+  assert(place.line === undefined || place.ids.length === 1, 'only one shape has lines')
+  return place.line === undefined ? place.ids.join(' ') : `${place.ids.join(' ')} @${place.line}`
+}
+
+// The places an answer links in its sentences, each once, in the order they first come.
+export function places_inline(text: string): ShapeComment[] {
+  assert(typeof text === 'string', 'an answer is text')
+  const pattern = new RegExp(place_link_source, 'gu')
+  const places = new Map<string, ShapeComment>()
+
+  for (const match of text.matchAll(pattern)) {
+    const place = place_link_comment(match[1]!, match[2]!, match[3])
+
+    if (place === null || places.has(place_key(place))) continue
+
+    if (places.size === comments_max) break
+
+    places.set(place_key(place), place)
+  }
+
+  assert(places.size <= comments_max, 'an answer names at most as many places as comments')
+  return [...places.values()]
+}

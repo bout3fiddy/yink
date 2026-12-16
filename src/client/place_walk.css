@@ -1,0 +1,60 @@
+/* The walk round an answer's places: a line on the sheet over the message field, no box. */
+.place-walk {
+  display: flex;
+  align-items: center;
+  gap: var(--frame);
+  min-height: var(--row);
+  padding-inline: var(--frame);
+}
+
+/* Where the walk is: pale moss, as where you are in a list of places is, its number on
+   evergreen as on its pin. Pressed, the thread comes back to its words. */
+.place-walk__here {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--control);
+  margin: 0;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner);
+  background: var(--moss);
+  color: var(--ink);
+  font: var(--text-body);
+  text-align: left;
+}
+
+.place-walk__n {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: var(--count);
+  height: var(--count);
+  padding-inline: 6px;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--white);
+  font: var(--text-count);
+  font-variant-numeric: tabular-nums;
+}
+
+.place-walk__words {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-walk__next:not(:disabled) {
+  color: var(--green);
+}
+
+@media (forced-colors: active) {
+  .place-walk__here {
+    outline: var(--stroke-hair) solid CanvasText;
+  }
+}

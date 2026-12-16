@@ -324,6 +324,26 @@
   text-underline-offset: 4px;
 }
 
+/* A place an answer links on its words (`chat_message.tsx`): the answer's own weight on a soft
+   sprout line. The place gone to now takes the word's weight on an evergreen line; one seen
+   goes back to ink on a quiet line, so what is left to look at stands out. */
+.button:where([data-kind='word'])[data-place] {
+  font-weight: inherit;
+  text-decoration-color: var(--sprout-pale);
+  text-decoration-thickness: var(--stroke-firm);
+}
+
+.button:where([data-kind='word'])[data-place='here'] {
+  font-weight: 600;
+  text-decoration-color: var(--green);
+}
+
+.button:where([data-kind='word'])[data-place='seen'],
+.button:where([data-kind='word'])[data-place='gone'] {
+  color: var(--ink);
+  text-decoration-color: var(--ink-quiet);
+}
+
 /* A day of the week to paint: a letter, a share of its line. Painted days that meet join into
    one stroke, square where they meet. */
 .button:where([data-kind='day']) {

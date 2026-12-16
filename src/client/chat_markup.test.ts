@@ -4,6 +4,7 @@
 // hostile Markdown, and seeded random messages checked against the properties.
 
 import { expect, test } from 'bun:test'
+import { assert } from '../shared/assert'
 import {
   address_shown,
   leaves_text,
@@ -460,4 +461,17 @@ test('a link to a file shows its words, never the brackets around them', () => {
   expect(leaves_text(block_leaves(markup_blocks('[run](javascript:alert(1)) [x](data:a)')))).toBe(
     '[run](javascript:alert(1)) [x](data:a)',
   )
+})
+
+test('words linked to shapes are a place; a link that names none well stays as written', () => {
+  const [block] = markup_blocks('See [the Confirm bar](shape:c shape:a) and [x](shape:a @2 @3).')
+  assert(block?.kind === 'paragraph', 'one paragraph')
+  const place = block.content.find((inline) => inline.kind === 'place')
+
+  expect(place).toEqual({
+    kind: 'place',
+    text: 'the Confirm bar',
+    place: { ids: ['shape:a', 'shape:c'], text: 'the Confirm bar' },
+  })
+  expect(block.content.at(-1)).toEqual({ kind: 'text', text: ' and [x](shape:a @2 @3).' })
 })

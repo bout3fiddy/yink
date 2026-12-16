@@ -10,6 +10,11 @@
 //   Comments on shapes:
 //   1. [shape:a shape:b] These overlap
 //
+// Or it may link the words it says about shapes where it says them (`places_inline`), and
+// the board pins those, numbered as they come.
+//
+//   Keep it light: [Pencil always draws](shape:a shape:b), and a finger taps a panel.
+//
 // A status line while working may end with the shapes the agent is working on, in brackets.
 // The board marks them on the canvas until the request ends.
 //
@@ -24,10 +29,22 @@
 
 import { assert } from './assert'
 import { selection_count_max } from './chat_selection'
-import { comments_header, comments_parse, type ShapeComment } from './shape_comments'
+import {
+  comments_header,
+  comments_max,
+  comments_parse,
+  places_inline,
+  type ShapeComment,
+} from './shape_comments'
 import { message_length_max } from './whiteboard'
 
-export type Pinned = { readonly lead: string; readonly comments: readonly ShapeComment[] }
+// What an answer pins: its words before the comments, or the whole answer when its places are
+// linked in its sentences (inline).
+export type Pinned = {
+  readonly lead: string
+  readonly comments: readonly ShapeComment[]
+  readonly inline?: true
+}
 export type Focus = { readonly text: string; readonly ids: readonly string[] }
 
 const block_start = `\n\n${comments_header}\n`
@@ -40,10 +57,20 @@ export function answer_pinned(text: string): Pinned | null {
   const lead = at < 0 ? '' : text.slice(0, at)
   const comments = comments_parse(at < 0 ? text : text.slice(at + 2))
 
-  if (comments === null || (at >= 0 && lead.trim() === '')) return null
+  if (comments === null || (at >= 0 && lead.trim() === '')) return answer_linked(text)
 
   assert(comments.length > 0, 'a pinned answer holds a comment')
   return { lead, comments }
+}
+
+// An answer whose places are linked in its sentences, or null for one that links none.
+function answer_linked(text: string): Pinned | null {
+  const places = places_inline(text)
+
+  if (places.length === 0) return null
+
+  assert(places.length <= comments_max, 'an answer pins at most as many places as comments')
+  return { lead: text, comments: places, inline: true }
 }
 
 // A status line's words, and the shapes it says the agent is working on.
