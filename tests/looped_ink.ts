@@ -126,7 +126,7 @@ async function check_records(expected: TLDrawShape[], editors: Canvas[], scene: 
 }
 
 async function repaint_cycle(page: Page, editor: Canvas) {
-  const camera = await editor.evaluate((e) => e.getCamera())
+  const camera: { x: number; y: number; z: number } = await editor.evaluate((e) => e.getCamera())
   await editor.evaluate((e, c) => {
     e.setCamera({ x: c.x + 24, y: c.y - 64, z: c.z * 1.1 }, { immediate: true })
   }, camera)

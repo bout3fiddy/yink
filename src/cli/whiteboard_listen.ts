@@ -300,6 +300,14 @@ export function listen_hosted(
   return { quiet, sleeping: (sleeping) => sleep.set(sleeping), stop, ended }
 }
 
+// The CLI runs on Bun and Node, whose socket options include request headers.
+export function stream_socket(url: string, headers: Record<string, string>) {
+  type HostOptions = { headers: Record<string, string> }
+  type HostConstructor = new (url: string, options: HostOptions) => WebSocket
+  const HostSocket = WebSocket as unknown as HostConstructor
+  return new HostSocket(url, { headers })
+}
+
 async function attempt_stream(
   binding: Binding,
   signal: AbortSignal,
@@ -339,11 +347,6 @@ async function attempt_stream(
 
   const url = `ws://127.0.0.1:${port}${stream_path}?${query}&protocol=${whiteboard_protocol}`
 
-  // Bun's WebSocket and Node's both take headers, which the browser's type does not know.
-  type HostOptions = { headers: Record<string, string> }
-  type HostConstructor = new (url: string, options: HostOptions) => WebSocket
-  const HostSocket = WebSocket as unknown as HostConstructor
-
   if (signal.aborted) return 'stopped'
 
   const ear = hearer === null ? null : ear_open(binding, port, hearer, signal)
@@ -358,7 +361,7 @@ async function attempt_stream(
   const inline: Inline = (line) => take_inlined(line, binding, port, signal)
 
   try {
-    const socket = new HostSocket(url, { headers })
+    const socket = stream_socket(url, headers)
     // Older servers only understand 'next'. Sending a new frame would disconnect them.
     if (reply.body.sleep === true) sleep?.connect(socket)
     return await stream_session(socket, binding, signal, write, ear, inline, sleep?.idle)

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Editor } from 'tldraw'
+import type { Editor, TLShapeId } from 'tldraw'
 import { native_ink_scope_install } from '../src/client/native_ink_scope'
 import { canvas_editor } from './canvas_editor'
 import { pencil_owned } from './finger'
@@ -50,7 +50,7 @@ async function stored(page: Page, id: string) {
 
   try {
     // As an agent reads it: a stroke's samples as a list of points.
-    const kept = await editor.evaluate((e, id) => e.store.get(id as `shape:${string}`) ?? null, id)
+    const kept = await editor.evaluate((e, id) => e.store.get(id as TLShapeId) ?? null, id)
     return record_plain(kept)
   } finally {
     await editor.dispose()

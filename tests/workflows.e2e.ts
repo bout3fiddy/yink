@@ -256,7 +256,7 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     // The two weeks are Home's own bars, the failed day in rose.
     await expect(row.locator('.work__bars .work__bar[data-failed]')).toHaveCount(1)
     await columns_aligned(list)
-    await name_within(page, row)
+    await name_within(row)
     expect(await pans(page)).toBe(false)
     await shot(page, '1-list-ipad-wide')
 
@@ -297,7 +297,7 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     // An iPad held upright, then a phone: the same lines, said over two or three.
     await page.setViewportSize(ipad_portrait)
     await expect(row).toBeVisible()
-    await name_within(page, row)
+    await name_within(row)
     await columns_aligned(list)
     expect(await pans(page)).toBe(false)
     await expect(row.getByText('1 run this week')).toBeVisible()
@@ -313,7 +313,7 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     await shot(page, '5-list-ipad-upright')
     await page.setViewportSize(phone)
     await expect(row).toBeVisible()
-    await name_within(page, row)
+    await name_within(row)
     expect(await pans(page)).toBe(false)
     await row_opens_whole(page, list, 'Log workout')
     // A short line: its name, then how it stands beside its bars and Play, no line of their own.
@@ -860,7 +860,7 @@ test('on a phone a run folds in place, and a long recipe is cut clean under the 
 })
 
 // A long name keeps within its line: no wider than the line that holds it, nor the screen.
-async function name_within(page: Page, row: Locator) {
+async function name_within(row: Locator) {
   const name = row.locator('.workflows__name')
   const fits = () =>
     name.evaluate((node) => {
