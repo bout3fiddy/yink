@@ -39,9 +39,11 @@ test('every test belongs to one process, including tests in new directories', ()
     'src/server/direct_simulation.test.ts', 'new/code.spec.js', 'test/new_test.mjs',
   ]
   const all = [...files, 'tests/pages.e2e.ts', 'src/server/http_latest.ts', 'tools/test.py']
-  const [cli, rest] = unit_groups(all)
-  expect(cli).toEqual(files.slice(0, 2).map((file) => './' + file))
-  expect(rest).toEqual(files.slice(2).map((file) => './' + file))
+  const groups = unit_groups(all)
+  expect(groups.flat().sort()).toEqual(files.map((file) => './' + file).sort())
+  expect(groups[0]).toEqual(['./src/cli/cli.test.ts'])
+  expect(groups[1]).toEqual(['./tests/guards.test.ts'])
+  expect(groups[2]).toEqual(['./src/server/direct_simulation.test.ts'])
 })
 
 test('the first result moves tests forward exactly once, including new files in the rest', () => {

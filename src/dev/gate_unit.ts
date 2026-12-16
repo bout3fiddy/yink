@@ -1,6 +1,7 @@
-// The gate's slowest unit files do different kinds of work. Run CLI processes alongside
-// the CPU-bound simulations on the same runner. Tests within each process stay serial:
-// some replace the clock or environment. Local bun test keeps its normal discovery.
+// The two simulations use a core. The CLI, listeners and servers spend much of
+// their time waiting on children and sockets. Give those files their own processes
+// on the same runner (timings from 49698586747 and 49702140931). Tests within each
+// stay serial as some replace the clock or environment. Local discovery is unchanged.
 import { git } from './gate_github'
 import { existsSync } from 'node:fs'
 
@@ -22,18 +23,31 @@ export const quick_files = [
   'src/server/approval_journal.test.ts',
 ] as const
 
+export function unit_file(file: string) {
+  return /[._](test|spec)\.[cm]?[jt]sx?$/.test(file)
+}
+
+function lane(file: string) {
+  if (file === 'src/cli/cli.test.ts') return 'cli'
+  if (file.startsWith('tests/')) return 'listeners'
+  if (file === 'src/server/direct_simulation.test.ts' ||
+    file === 'src/relay/relay_simulation.test.ts') return 'transport'
+  if (file.startsWith('src/server/') || file.startsWith('src/runtime/')) return 'server'
+  return 'rest'
+}
+
 export function unit_groups(files: readonly string[], phase: 'all' | 'remaining' = 'all') {
-  const commands: string[] = []
-  const rest: string[] = []
+  const groups: Record<ReturnType<typeof lane>, string[]> = {
+    cli: [], listeners: [], transport: [], server: [], rest: [],
+  }
   const completed = new Set<string>(phase === 'remaining' ? quick_files : [])
   for (const file of files) {
-    if (!/[._](test|spec)\.[cm]?[jt]sx?$/.test(file)) continue
+    if (!unit_file(file)) continue
     if (completed.delete(file)) continue
-    const group = file.startsWith('tests/') || file.startsWith('src/cli/') ? commands : rest
-    group.push('./' + file)
+    groups[lane(file)].push('./' + file)
   }
   if (completed.size) throw new Error('Missing quick tests ' + [...completed].join(', '))
-  return [commands, rest]
+  return Object.values(groups)
 }
 
 async function run(files: string[]) {
