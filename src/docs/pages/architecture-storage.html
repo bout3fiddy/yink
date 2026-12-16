@@ -14,6 +14,11 @@ state file (<code>board.snapshot</code>, <code>native.journal</code>, <code>even
 64-bit <code>wyhash</code> checksum, verified on every read. Media files in <code>pictures/</code>
 and <code>videos/</code> are stored as raw bytes named by their SHA-256, and small metadata files
 are plain JSON.</p>
+<p>Screens ask for pictures at the width they draw them. The board makes those smaller copies on a
+worker thread so drawing never waits, keeps up to 48 MiB of them in memory, and never writes them
+to disk. On macOS (Apple silicon) and Linux x64 installations, large RGB and RGBA pictures are
+scaled by a native helper (<code>yink-png</code>) loaded only from the installation folder. Other formats, and
+any helper failure, fall back to the built-in scaler.</p>
 <h2 id="folders">Board folders and workspace</h2>
 <p>Alongside the server data directory, <code>~/tldraw-sync/</code> holds human- and agent-readable
 workspace files: each board gets a folder under
@@ -36,6 +41,7 @@ automatically. To bound memory, the local transcription daemon caps MLX’s GPU 
 <dl class="rows">
 <div><dt><code>devices.registry</code></dt><dd>SHA-256 digests, names, and timestamps for up to 32 paired devices.</dd></div>
 <div><dt><code>follow.state</code> and <code>todos.state</code></dt><dd>Lazy-loaded cross-device follow state (max 256 KiB) and shared to-dos (max 512 KiB).</dd></div>
+<div><dt><code>workflows.state</code></dt><dd>Every <a href="workflows.html">workflow</a> and its recent runs (max 2 MiB). A damaged file is kept for inspection and never overwritten.</dd></div>
 <div><dt><code>ways_open.json</code></dt><dd>Active and pending-removal home router port mappings, keyed by router hardware address.</dd></div>
 <div><dt><code>https.name</code> and <code>https.door</code></dt><dd>Computer identity credentials and handshake server address.</dd></div>
 <div><dt><code>update.json</code> and <code>direct_tally.json</code></dt><dd>Most recent update result and aggregate remote WebRTC connection counters.</dd></div>

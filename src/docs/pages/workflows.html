@@ -1,0 +1,82 @@
+<section class="part"><div>
+<h1>Workflows</h1>
+<p class="lede">A workflow is a recipe an agent wrote for its board: work to run once on its own
+and report back. You can run it whenever you like, and on a schedule as well.</p>
+<p>Workflows are on by default. Turn them off locally with
+<code>yink feature-off --name workflows</code> and back on with <code>feature-on</code>.</p>
+<h2 id="make">Make one</h2>
+<p>Ask an agent on a board to make a workflow, for example “every weekday at 9 am, read the new
+issues and draw a summary”. The agent adds it with
+<a href="cli-workflow-add.html"><code>workflow-add</code></a>, giving a name (up to 60 characters),
+the recipe (up to 3,000 characters) and, optionally, when it runs. An agent can add workflows only
+to its own board. Up to 32 workflows can exist on one computer.</p>
+<h2 id="tab">The Workflows tab</h2>
+<p>The <strong>Workflows</strong> tab on Home lists every board’s workflows. Each project’s page
+has its own tab with only its boards’ workflows. Each line shows the workflow’s board and status,
+when it runs, bars for the last two weeks of runs (failed days marked), and
+<strong>Play</strong>. While a run is open, <strong>Stop</strong> replaces Play. On a phone or an
+upright tablet, the line wraps over two or three lines and this week’s run count moves next to the
+board name.</p>
+<p>Tap a line to open the workflow’s sheet:</p>
+<dl class="rows">
+<div><dt>Recipe</dt><dd>What the agent is asked to do on each run.</dd></div>
+<div><dt>Edit</dt><dd>Opens a new chat with a fresh agent on the workflow’s board, with
+“Change the workflow …” already typed for you to finish. After a failed run,
+<b>Investigate</b> opens the same kind of chat about that run.</dd></div>
+<div><dt>When</dt><dd><b>Manual</b> is always on. Turn on <b>On a schedule</b> to also run it on
+chosen days at a set time. See <a href="#schedule">Schedules</a>.</dd></div>
+<div><dt>Model</dt><dd><b>Board’s agent</b>, or a model and thinking level from Claude or
+ChatGPT. See <a href="#model">Model</a>.</dd></div>
+<div><dt>Recent runs</dt><dd>Each run’s title, time, length, and who started it: <b>You</b>, an
+agent by name, or <b>Schedule</b>. Open one to see its work log.</dd></div>
+</dl>
+<p><strong>Run</strong> and <strong>Delete</strong> sit at the foot of the sheet. Delete asks once
+and removes the workflow and its runs. Tap outside the sheet to close it, unless you have typed
+something in its chat.</p>
+</div></section>
+<diagram name="workflows"></diagram>
+<section class="part"><div>
+<h2 id="run">A run</h2>
+<p>A run is an ordinary request on the workflow’s board. Its text is “Run the workflow
+<i>name</i> once, on your own, and report back”, followed by the recipe. In the board’s chat, the
+request is marked with the workflow’s name. The agent works on it as on any request, and the run
+ends with the request: <b>done</b>, <b>failed</b>, or <b>stopped</b>. A run that was interrupted
+counts as failed. The sheet keeps the first 1,000 characters of the answer and the last 12 steps.
+Each workflow keeps its most recent runs, up to 64 across all workflows.</p>
+<p>A run is written to disk with its request ID before its request is queued. If your computer
+restarts partway, the same request is queued again and the board returns the first receipt, so a
+run never starts twice. Plays with the same key, whoever makes them, start one run
+(<a href="cli-workflow-play.html"><code>workflow-play --key</code></a>). To chain workflows, have the
+first one’s recipe play the next.</p>
+<h2 id="schedule">Schedules</h2>
+<p>A schedule runs the workflow on chosen days (daily, weekdays, weekends, or particular days) at a
+time on your computer’s clock. A run starts within 30 seconds of that time. A schedule can have a
+first and a last day. Nothing runs outside those days. A time missed while the computer was off
+runs once when the board is back, if it is still inside the window. After the last day, the
+workflow shows as <b>Ended</b> and can still be played. Turning a schedule off keeps its days,
+time, and window for when you turn it on again.</p>
+<h2 id="model">Model</h2>
+<p>By default, the agents on the board take each run the way they take any request. Give a
+workflow its own model, and each run starts a fresh agent at that model and thinking level. That
+agent takes only that run and ends when it does. The agent has 2 minutes to take the run, or the
+run fails. You can choose only models and levels that this computer’s Claude and ChatGPT offer.</p>
+</div><div class="beside">
+<code-block title="From the CLI">
+yink workflow-list
+yink workflow-add --board &lt;board&gt; \
+    --name "Morning issues" \
+    --recipe "Summarize new issues" \
+    --at 09:00 --days weekdays
+yink workflow-change --id &lt;id&gt; \
+    --model opus --thinking high
+yink workflow-change --id &lt;id&gt; \
+    --schedule off
+yink workflow-play --id &lt;id&gt;
+yink workflow-stop --run &lt;run&gt;
+yink workflow-remove --id &lt;id&gt;
+</code-block>
+<code-block title="Where they live">
+# every workflow and its runs, up to 2 MiB
+~/.tldraw-sync/data/workflows.state
+</code-block>
+</div></section>

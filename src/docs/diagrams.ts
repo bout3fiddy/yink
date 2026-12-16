@@ -429,6 +429,51 @@ const agents: Diagram = {
     '(yellow moon) after 30 min and retire after 48 hours; End or board deletion ends one at once.',
 }
 
+const workflows: Diagram = {
+  title: 'A workflow runs once and reports back',
+  sub: 'written down before it is queued, ended with its request',
+  height: 420,
+  zones: [
+    zone('Device', [0, 0, 232, 420], [
+      card('play', 'device', [12, 40, 208, 118], 'Play or schedule',
+        'Play on the Workflows tab, an agent’s workflow-play, or the schedule’s clock.'),
+      card('sheet', 'device', [12, 250, 208, 118], 'Workflow sheet',
+        'Recent runs: who started each, how it ended, its last steps.'),
+    ]),
+    zone('Your computer', [262, 0, 420, 420], [
+      card('host', 'board', [276, 40, 180, 118], 'Workflow host',
+        'Decides the run and its request ID. Checks schedules every 30 s.'),
+      card('board', 'board', [522, 40, 146, 118], 'Board',
+        'Queues the request, marked with the workflow’s name.'),
+      card('state', 'store', [276, 250, 180, 118], 'workflows.state',
+        'Every workflow and its recent runs, on disk before a run is queued.'),
+      card('stream', 'board', [522, 250, 146, 118], 'Event stream',
+        'The run ends with its request: done, failed or stopped.'),
+    ]),
+    zone('Agent', [716, 0, 244, 420], [
+      card('agent', 'agent', [730, 40, 218, 118], 'Board’s agent',
+        'Takes the run as it takes any request.'),
+      card('fresh', 'agent', [730, 250, 218, 118], 'Or a fresh agent',
+        'Started at the workflow’s own model, takes this run only, then ends.'),
+    ]),
+  ],
+  arrows: [
+    arrow('play', 'host', 'play', 'device', [[220, 99], [276, 99]], [248, 86]),
+    arrow('host', 'board', 'queue', 'board', [[456, 99], [522, 99]], [489, 86]),
+    arrow('board', 'agent', 'request', 'board', [[668, 99], [730, 99]], [699, 86]),
+    arrow('host', 'state', 'write', 'store', [[366, 158], [366, 250]], [396, 204]),
+    arrow('host', 'fresh', 'start', 'agent',
+      [[456, 136], [490, 136], [490, 396], [839, 396], [839, 368]], [664, 396]),
+    arrow('agent', 'stream', 'answer', 'agent',
+      [[760, 158], [760, 204], [700, 204], [700, 280], [668, 280]], [730, 204]),
+    arrow('fresh', 'stream', 'answer', 'agent', [[730, 330], [668, 330]], [699, 317]),
+    arrow('stream', 'state', 'ended', 'store', [[522, 309], [456, 309]], [506, 296]),
+    arrow('state', 'sheet', 'runs', 'device', [[276, 309], [220, 309]], [248, 296]),
+  ],
+  foot: 'Computer restarts mid-run → the same request is queued again and the board returns the ' +
+    'first receipt. A fresh agent that does not take its run within 2 min → the run fails.',
+}
+
 export const diagrams: Record<string, Diagram> = {
   overview,
   requests,
@@ -440,4 +485,5 @@ export const diagrams: Record<string, Diagram> = {
   pairing,
   handshake,
   agents,
+  workflows,
 }

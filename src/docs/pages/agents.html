@@ -23,10 +23,23 @@ it wakes. If no models are listed, the arrow starts the agent with this computer
 <p>You can type, speak, or sketch to the agent. Messages sent while Claude Code or Codex is busy
 steer the active turn directly; Antigravity runs one turn at a time and queues mid-turn messages
 until the current turn finishes. <strong>Stop</strong> interrupts the current turn while keeping the
-conversation intact. To remove an agent from the board, hold (or right-click) its name in the chat
-header and confirm <strong>End</strong>. Idle agents shed helpers and hibernate in the background to
+conversation intact. Idle agents shed helpers and hibernate in the background to
 save memory, showing a yellow moon until your next message wakes them transparently (see
 <a href="architecture-agents.html#idle">Idle lifecycle</a>).</p>
+<h2 id="sheet">An agent’s sheet</h2>
+<p>Hold (or right-click) an agent’s name in the chat header to open its sheet. It shows what the
+agent’s program has reported so far:</p>
+<dl class="rows">
+<div><dt>Model</dt><dd>The model the agent works with, as the program reports it, or the model it
+was started with if the program has reported none.</dd></div>
+<div><dt>Thinking</dt><dd>A dial for the thinking level, where the model has levels. Drag it, or use
+the arrow keys, while the agent works. The new level applies from the agent’s next message.</dd></div>
+<div><dt>Memory</dt><dd>How full the agent’s context is.</dd></div>
+<div><dt>Plan</dt><dd>How much of your Claude, ChatGPT or Gemini plan is left, and when it is back
+in full.</dd></div>
+</dl>
+<p><strong>End</strong> at the foot of the sheet asks once, then stops the agent and removes it
+from the board. What it said stays in the chat.</p>
 <p>On first install, <code>yink install</code> adds ChatGPT when <code>codex</code> is on
 <code>PATH</code> and Antigravity when <code>agy</code> is on <code>PATH</code>; you can add or edit
 entries in <a href="agents-toml.html"><code>agents.toml</code></a> at any time. All three engines

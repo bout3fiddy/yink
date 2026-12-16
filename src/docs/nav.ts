@@ -106,6 +106,7 @@ export const groups: Group[] = [
       page('boards', 'Boards, projects and pages'),
       page('multiplayer', 'Guest multiplayer'),
       page('packs', 'Packs'),
+      page('workflows', 'Workflows'),
     ],
   },
   { tab: 'Guides', name: 'Build on it', pages: [page('your-own-agent', 'Connect your own agent')] },

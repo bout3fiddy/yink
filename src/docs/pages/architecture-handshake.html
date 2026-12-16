@@ -31,11 +31,19 @@ computer holds open, and the response returns over the same socket.</li>
 </ol>
 <h2 id="direct">Direct WebRTC connection</h2>
 <p>Once signaling finishes, the browser and your computer open a direct, DTLS-encrypted WebRTC data
-channel (using <code>werift</code> on the host). All board API calls, live canvas sync
+channel. All board API calls, live canvas sync
 (<code>/sync</code>), images, voice recordings, and video uploads travel over this direct channel,
 never through Cloudflare. On handshake origins, a service worker (<code>public/sw.js</code>)
 intercepts browser image, video, and audio requests so they tunnel over the direct WebRTC channel
 too.</p>
+<p>On your computer, each admitted meeting gets its own native peer process (<code>yink-rtc</code>,
+built in Rust on the upstream WebRTC stack). It is shipped with installations for macOS on Apple
+silicon and Linux x64. The board starts it only from its own installation folder, never from
+<code>PATH</code>, and only if the file is owned by you and not writable by others. On other
+platforms, a source checkout, or when the native peer cannot start, the board uses the built-in
+<code>werift</code> peer instead and keeps running. Answers offer only data candidates, and each
+peer checks the address it connects to before admitting it. The board’s log says which peer it
+chose (<code>direct: native peer</code> or <code>direct: built-in peer</code>).</p>
 <p>Updated servers advertise direct-connection support (<code>direct</code>) in their app frame.
 Once advertised, the handshake server returns 404 for all board data routes and permits only static
 GETs, <code>POST /api/devices/pair</code>, <code>POST /api/devices/cookie</code>,
@@ -132,6 +140,6 @@ bytes) with a single <code>Content-Type</code>, <code>X-Content-Type-Options: no
 restrictive CSP sandbox. Redirects, SVG, and HTML are blocked.</p>
 <h2 id="bounds">Bounds</h2>
 <p>Connections are capped at 64 concurrent streams (128 host-side across dual channels), 16 KiB
-header blocks, and 16 MiB messages. Any malformed frame disconnects the server immediately. Build
+header blocks, and messages of 16 MiB in at most 512 pieces, on every relay and direct line. Any malformed frame disconnects the server immediately. Build
 fetches are rate-limited to 20 per minute.</p>
 </div></section>
