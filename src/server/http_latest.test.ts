@@ -171,8 +171,8 @@ test('boards come most recently touched first, and closed ones open a few at a t
   expect(registry.summary(closed.session.id)?.touched_ms).toBe(made_ms)
   expect(registry.open_count()).toBe(open_count)
 
-  // After a restart nothing is in memory. Each request reads two boards, so the answers of
-  // every board are back within a few requests, and no request reads them all at once.
+  // A stop that saves every board keeps what Home shows of each: after the restart the first
+  // request tells of every board, quiet ones too, and opens none of them.
   registry.close()
   const again = BoardRegistry.open(env)
   const kept = again.open_count()
@@ -181,18 +181,27 @@ test('boards come most recently touched first, and closed ones open a few at a t
     true,
     true,
     true,
-    false,
-    false,
+    true,
+    true,
   ])
-  expect(latest_opens_max).toBe(2)
-  expect(cold.entries).toEqual([])
-  expect(cold.boards).toHaveLength(again.list().length)
-  await latest_read(again)
-  const warm = await latest_read(again)
   expect(again.open_count()).toBe(kept)
-  expect(warm.entries.map((entry) => entry.board)).toEqual([answering!.session])
-  expect(warm.boards[0]).toEqual({ id: asked!.session, at_ms: now_ms + 500 })
+  expect(cold.entries.map((entry) => entry.board)).toEqual([answering!.session])
+  expect(cold.boards[0]).toEqual({ id: asked!.session, at_ms: now_ms + 500 })
+  expect(cold).toEqual(latest)
+
+  // One opened and then lost to a stop that saves nothing is not told of as it was: it is
+  // read again, two boards at a request, as every board was before its summary was kept.
+  const reopened = again.board(answering!.session)
+  if (reopened.kind !== 'board') throw new Error('The board did not open.')
+  answered(reopened.board, now_ms + 600, now_ms + 700, 'Again.')
   again.destroy()
+  const crashed = BoardRegistry.open(env)
+  expect(crashed.summary(answering!.session)).toBeNull()
+  expect(crashed.summary(closed.session.id)).not.toBeNull()
+  expect(latest_opens_max).toBe(2)
+  const warm = await latest_read(crashed)
+  expect(warm.entries.map((entry) => entry.text)).toEqual(['Again.', 'Done.'])
+  crashed.destroy()
 })
 
 // Every board Home read stayed open, and Home read them all. Now a board closes when nobody

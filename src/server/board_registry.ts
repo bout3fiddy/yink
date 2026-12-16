@@ -65,6 +65,7 @@ import { helpers_valid, type HelpersReport } from '../shared/agent_helpers'
 import type { Time } from '../shared/time'
 import { Board } from './board'
 import { board_summary, type BoardSummary } from './board_summary'
+import { summaries_read, summaries_write } from './summaries_store'
 import { FollowStore } from './follow_store'
 import { TodoStore } from './todo_store'
 import { BoardStream } from './board_stream'
@@ -186,8 +187,10 @@ export class BoardRegistry {
   // When each open board was last asked for, or last found in use.
   private readonly used_ms = new Map<string, number>()
 
-  // What Home shows of each board closed since the start, until it opens again.
+  // What Home shows of each closed board, until it opens again: kept on the disk too
+  // (summaries_store.ts), and read back from it once, the first time one is asked for.
   private readonly summaries = new Map<string, BoardSummary>()
+  private summaries_loaded = false
   private readonly reconcile_needed = new Set<string>()
   private readonly listener_activity = new Map<string, number>()
   private registry_writes = 0
@@ -1219,7 +1222,7 @@ export class BoardRegistry {
     this.listener_activity.delete(id)
     this.boards.delete(id)
     this.used_ms.delete(id)
-    this.summaries.delete(id)
+    this.summary_forget(id)
     assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()
@@ -1279,7 +1282,7 @@ export class BoardRegistry {
 
     this.boards.set(id, board)
     this.used_ms.set(id, this.now_ms())
-    this.summaries.delete(id)
+    this.summary_forget(id)
     this.board_observed(id, board)
 
     if (this.rosters.has(id)) this.reconcile_needed.add(id)
@@ -1297,7 +1300,10 @@ export class BoardRegistry {
     assert(session !== null, 'only a listed board is summed up')
     const board = this.boards.get(id)
 
-    if (board === undefined) return this.summaries.get(id) ?? null
+    if (board === undefined) {
+      this.summaries_load()
+      return this.summaries.get(id) ?? null
+    }
 
     assert(!this.summaries.has(id), 'an open board is read, never remembered')
     return board_summary(board, session, this.members(id), this.now_ms())
@@ -1374,8 +1380,48 @@ export class BoardRegistry {
     board.close()
     this.boards.delete(id)
     this.used_ms.delete(id)
+    this.summaries_load()
     this.summaries.set(id, summary)
+    this.summaries_save()
     assert(this.board_open(id) === null, 'a closed board is out of memory')
+  }
+
+  // The summaries kept on the disk, read once: each of a board listed and closed, and none
+  // in place of one already in memory, which is newer.
+  private summaries_load(): void {
+    if (this.summaries_loaded) return
+
+    this.summaries_loaded = true
+
+    for (const [id, summary] of summaries_read(this.environment.disk)) {
+      if (this.find(id) === null || this.boards.has(id) || this.summaries.has(id)) continue
+
+      this.summaries.set(id, summary)
+    }
+
+    assert(this.boards.size + this.summaries.size <= this.sessions.length, 'each board once')
+  }
+
+  // Home keeps what it has in memory when the disk refuses: the file is only a cache, and a
+  // board it no longer holds is read again after a restart, as before it was kept.
+  private summaries_save(): void {
+    assert(this.summaries_loaded, 'the kept summaries are read before they are written')
+
+    try {
+      summaries_write(this.environment.disk, this.summaries)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+    }
+  }
+
+  // A board that opens, or goes, is no longer told of as it was: out of memory, and off the
+  // disk at once, so that no stop leaves it there to be told again.
+  private summary_forget(id: string): void {
+    this.summaries_load()
+
+    if (this.summaries.delete(id)) this.summaries_save()
+
+    assert(!this.summaries.has(id), 'a board forgotten is not told of as it was')
   }
 
   // Only a board already in memory: a message for a closed board has nowhere to go. Nothing that
@@ -1414,8 +1460,23 @@ export class BoardRegistry {
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
     this.workflows_held?.close()
+    this.summaries_load()
+    const closing = [...this.boards].filter(([id]) => id !== board_default_id)
+    const told = closing.map(([id, board]) => {
+      const session = this.find(id)
+      assert(session !== null, 'an open board is listed')
+      return [id, board_summary(board, session, this.members(id), this.now_ms())] as const
+    })
 
     for (const board of this.boards.values()) board.close()
+
+    // Every board saved: what Home shows of each is kept with it, for the next start.
+    const kept = new Map([...this.summaries, ...told])
+    try {
+      summaries_write(this.environment.disk, kept)
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+    }
 
     this.boards.clear()
     this.used_ms.clear()

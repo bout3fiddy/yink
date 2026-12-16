@@ -168,7 +168,7 @@ export function latest_merge(
 const time_valid = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0
 
-const entry_valid = (value: unknown): value is LatestEntry => {
+export const entry_valid = (value: unknown): value is LatestEntry => {
   const entry = value as Partial<LatestEntry> | null
   return (
     !!entry &&

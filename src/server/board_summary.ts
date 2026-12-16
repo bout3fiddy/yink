@@ -8,25 +8,28 @@
 
 import { agents_shown_max } from '../shared/addressed'
 import { assert } from '../shared/assert'
-import { board_agents_now, type AgentNow } from '../shared/board_agents_now'
+import { agents_now_valid, board_agents_now, type AgentNow } from '../shared/board_agents_now'
 import {
   ask_days_count,
   ask_times,
   asks_kept_max,
   asks_max,
   asks_merge,
+  asks_valid,
   board_asks,
   type Ask,
 } from '../shared/board_asks'
 import {
   board_latest,
   board_touched,
+  entry_valid,
   latest_board_entries_max,
   type LatestEntry,
 } from '../shared/board_latest'
 import type { BoardMember } from '../shared/board_member'
-import { board_news, type BoardNews } from '../shared/board_news'
+import { board_news, news_valid, type BoardNews } from '../shared/board_news'
 import type { BoardSession } from '../shared/board_session'
+import { page_name_length_max } from '../shared/page_name'
 import { events_count_max } from '../shared/whiteboard'
 import type { Board } from './board'
 
@@ -76,4 +79,45 @@ export function board_summary(
   assert(summary.asks.length <= asks_max, 'a board keeps the asks Home could send')
   assert(summary.asked_ms.length <= events_count_max + asks_kept_max, 'each ask is timed once')
   return summary
+}
+
+// More pages than any board is drawn with: a kept summary with more is not one this made.
+const page_names_kept_max = 1024
+
+const time_valid = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0
+
+// One read back from the disk (summaries_store.ts): checked whole, as a page checks what it is
+// sent, before Home tells of it. Who it is of is checked by whoever keeps it.
+export function summary_valid(value: unknown): value is BoardSummary {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+
+  const s = value as Partial<BoardSummary>
+  return (
+    Array.isArray(s.entries) &&
+    s.entries.length <= latest_board_entries_max &&
+    s.entries.every(entry_valid) &&
+    news_valid({ board: s.news }) &&
+    time_valid(s.touched_ms) &&
+    agents_now_valid(s.agents) &&
+    s.agents.length <= agents_shown_max &&
+    asks_valid(s.asks) &&
+    Array.isArray(s.asked_ms) &&
+    s.asked_ms.length <= events_count_max + asks_kept_max &&
+    s.asked_ms.every(time_valid) &&
+    Array.isArray(s.page_names) &&
+    s.page_names.length <= page_names_kept_max &&
+    s.page_names.every(
+      (name) => typeof name === 'string' && Array.from(name).length <= page_name_length_max,
+    )
+  )
+}
+
+// Whether every line of it is of the one board it is kept for.
+export function summary_of(summary: BoardSummary, id: string): boolean {
+  return (
+    summary.entries.every((entry) => entry.board === id) &&
+    summary.agents.every((agent) => agent.board === id) &&
+    summary.asks.every((ask) => ask.board === id)
+  )
 }

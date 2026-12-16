@@ -79,6 +79,7 @@ export const file_names = [
   'browser.pairings',
   'devices.registry',
   'agents.state',
+  'summaries.state',
 ] as const
 export type FileName = (typeof file_names)[number]
 
@@ -100,6 +101,7 @@ export type EnvelopeKind =
   | 'stream'
   | 'workflows'
   | 'agents'
+  | 'summaries'
 
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.
@@ -123,6 +125,10 @@ export const event_journal_bytes_max = 9 * 1024 * 1024
 // six bytes escaped. 2 KiB leaves room for the page id, turn, times and JSON keys.
 export const asks_kept_bytes_max = asks_kept_max * 2048 + 1024
 
+// What Home shows of every closed board (board_summary.ts): tens of kilobytes each at the most,
+// for every board the list holds.
+export const summaries_bytes_max = 8 * 1024 * 1024
+
 // At most 128 MiB of disposable page pictures across all 64 boards.
 export const previews_bytes_max = 2 * 1024 * 1024
 
@@ -133,6 +139,7 @@ const file_size_limits: Partial<Record<FileName, number>> = {
   'browser.pairings': 8192,
   'devices.registry': 8192,
   'agents.state': 512 * 1024,
+  'summaries.state': summaries_bytes_max,
   'sessions.registry': registry_size_bytes_max,
   'wake.registry': 8192,
   'follow.state': 256 * 1024,
@@ -566,6 +573,8 @@ export function session_storage(root: string) {
         'devices.registry.tmp',
         'agents.state',
         'agents.state.tmp',
+        'summaries.state',
+        'summaries.state.tmp',
         ...board_file_names,
         ...board_file_names.map((name) => `${name}.tmp`),
         'events.state-journal',
