@@ -4150,8 +4150,8 @@ button {
 
 .pages__scroll {
   min-height: 0;
-  margin: 0 -8px -8px;
-  padding: 0 8px 8px;
+  margin: 0 -8px -12px;
+  padding: 0 8px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -4329,13 +4329,14 @@ button {
   min-width: 0;
 }
 
-/* Typed in the label's place, over the space around it, so nothing below moves. */
+/* Typed in the label's place, over the space around it, so nothing below moves: it takes the
+   label's own line, and what hangs under it is inside the scroll's padding, never cut off. */
 .pages__input {
   display: block;
   box-sizing: border-box;
   width: 100%;
   min-height: var(--control);
-  margin: -8px 0 -16px;
+  margin: -8px 0 -12px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--corner-m);
