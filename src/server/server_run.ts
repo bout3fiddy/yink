@@ -112,9 +112,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
       ask: models_ask,
       save: agents_model_save,
       settings: settings_stamp,
-      thinking: () => feature_is_on('thinking', home),
-      thinking_change: () => feature_is_on('thinking_change', home),
-      gauges: () => feature_is_on('agent_gauges', home),
+      thinking: () => true,
       kept: agents_kept(disk),
     }
     agents_serve(devices, undefined, undefined, undefined, models)

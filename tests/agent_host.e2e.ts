@@ -385,18 +385,21 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await chat_choose(ipad, 'Second')
     await agent.hover()
     await ipad.mouse.down()
-    const second_end = ipad.getByRole('dialog', { name: 'End Second?' })
-    await expect(second_end).toBeVisible()
+    // Held, its sheet comes up, and End there asks before it ends.
+    const second_sheet = ipad.getByRole('dialog', { name: 'Second', exact: true })
+    await expect(second_sheet).toBeVisible()
     await ipad.mouse.up()
+    await second_sheet.getByRole('button', { name: 'End Second' }).click()
+    const second_end = ipad.getByRole('dialog', { name: 'End Second?' })
     await expect(second_end.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await shot(ipad, '9b-end-asks')
     await second_end.getByRole('button', { name: 'End Second' }).click()
     await expect(pill_name(ipad)).toHaveText('Pip')
     await expect(agent.locator('.chat__switch-others')).toHaveCount(0)
 
-    // Alone again, the pill is held the same way; a tap opens the list of chats instead, Cancel
-    // puts End away with Pip still here, and from the keyboard it comes up at once.
-    const sheet = ipad.getByRole('dialog', { name: 'End Pip?' })
+    // Alone again, the pill is held the same way; a tap opens the list of chats instead, Done
+    // puts the sheet away with Pip still here, and from the keyboard it comes up at once.
+    const sheet = ipad.getByRole('dialog', { name: 'Pip', exact: true })
     await agent.click()
     await expect(sheet).toHaveCount(0)
     await expect(chats_list(ipad)).toBeVisible()
@@ -406,13 +409,15 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     await ipad.mouse.down()
     await expect(sheet).toBeVisible()
     await ipad.mouse.up()
-    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await sheet.getByRole('button', { name: 'Done' }).click()
     await expect(sheet).toHaveCount(0)
     await expect(agent).toHaveAttribute('data-present', 'true')
     expect(command(root, 'whiteboard-members', '--session', session).members).toHaveLength(1)
     await agent.focus()
     await ipad.keyboard.press('Shift+F10')
     await sheet.getByRole('button', { name: 'End Pip' }).click()
+    const end_pip = ipad.getByRole('dialog', { name: 'End Pip?' })
+    await end_pip.getByRole('button', { name: 'End Pip' }).click()
 
     // Pip's chat stays, and where the field was, it offers to add an agent to carry it on.
     const carry = ipad.getByRole('group', { name: 'Carry this chat on' })
@@ -451,6 +456,8 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     // left: here Pip, whose chat Ash carried on. That chat stays in the list beside it.
     await agent.focus()
     await ipad.keyboard.press('Shift+F10')
+    const ash_sheet = ipad.getByRole('dialog', { name: 'Ash', exact: true })
+    await ash_sheet.getByRole('button', { name: 'End Ash' }).click()
     const end_ash = ipad.getByRole('dialog', { name: 'End Ash?' })
     await end_ash.getByRole('button', { name: 'End Ash' }).click()
     await expect(carry).toContainText('Ash has left this chat', { timeout: joined_ms })

@@ -29,41 +29,6 @@ type Flag = {
 }
 
 export const features = {
-  // The model list offers thinking levels and Start accepts them together.
-  thinking: {
-    on: true,
-    asked: '2026-12-13',
-    decide_by: '2027-01-13',
-    needs: null,
-    routes: [],
-    commands: [],
-    places: [],
-  },
-  // An agent's thinking level is changed in the chat while it works, from the next message.
-  thinking_change: {
-    on: false,
-    asked: '2026-12-15',
-    decide_by: '2027-01-15',
-    needs: 'thinking',
-    // Its two routes are the whiteboard's (agent/thinking, thinking): each answers as one that
-    // is not there while this is off (http_agents.ts), and the chat says nothing of it.
-    routes: [],
-    commands: [],
-    places: ['thinking-dial'],
-  },
-  // An agent's sheet shows its model, how full its memory is and how much of the plan is left,
-  // with End one small word at its foot.
-  agent_gauges: {
-    on: false,
-    asked: '2026-12-15',
-    decide_by: '2027-01-15',
-    needs: null,
-    // Its route is the whiteboard's (gauges): it answers as one that is not there while this is
-    // off (http_agents.ts), and the chat is told no gauges, so the sheet stays as it was.
-    routes: [],
-    commands: [],
-    places: [],
-  },
   sketches: {
     on: true,
     asked: '2026-12-13',

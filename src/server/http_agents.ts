@@ -57,8 +57,6 @@ export type Launch = (
 // start. A board under test asks no program and keeps nothing.
 export type Models = {
   thinking?: () => boolean
-  thinking_change?: () => boolean
-  gauges?: () => boolean
   kept?: Kept
   ask: (agent: AgentConfig) => Promise<Listed | null>
   save: (agent: string, model: string) => boolean
@@ -80,14 +78,12 @@ type AgentsState = {
   starting: Map<string, Starting>
   models: ModelBook
   save: Models['save']
-  changing: () => boolean
 
   // How each working agent thinks, as its host says, by board and member id; and the level the
   // person chose for it that it takes up with their next message.
   at_work: Map<string, Map<string, AtWork>>
 
   // How much each working agent has left, as its host last said, by board and member id.
-  gauging: () => boolean
   gauges: Map<string, Map<string, AgentGauges>>
 
   // Where both are kept, so a board that restarts still shows them.
@@ -108,12 +104,10 @@ export function agents_serve(
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
-  const changing = models.thinking_change ?? (() => false)
-  const gauging = models.gauges ?? (() => false)
   const { at_work, gauges } = kept_read(models.kept)
   state = {
     devices, launch, agents, now_ms, starting: new Map(), models: book, save: models.save,
-    changing, at_work, gauging, gauges, kept: models.kept,
+    at_work, gauges, kept: models.kept,
   }
   assert(state.starting.size === 0, 'a new board serves with no agent starting')
 }
@@ -593,7 +587,7 @@ export async function thinking_report_route(
 
   if (!body.ok) return body.response
 
-  if (state === null || !state.changing()) return json_error(404, 'unavailable', 'Not here.')
+  if (state === null) return json_error(404, 'unavailable', 'Not here.')
 
   const { agent: name, model, effort } = (body.value ?? {}) as Record<string, unknown>
   assert(state.agents().length <= agents_max, 'the agents set up are few')
@@ -649,7 +643,7 @@ export async function thinking_want_route(
 
   if (!body.ok) return body.response
 
-  if (state === null || !state.changing()) return json_error(404, 'unavailable', 'Not here.')
+  if (state === null) return json_error(404, 'unavailable', 'Not here.')
 
   if (!agents_power(request, local)) return unpaired()
 
@@ -691,7 +685,7 @@ export function thinking_shown(
   registry: BoardRegistry,
   session: string,
 ): Record<string, ThinkingShown> | undefined {
-  if (state === null || !state.changing()) return undefined
+  if (state === null) return undefined
 
   const board = state.at_work.get(session)
   if (board === undefined) return undefined
@@ -718,7 +712,7 @@ export function thinking_shown(
 
 // What the agent taking a request is to work with, when the person chose another level.
 export function thinking_wanted(session: string, member: string): ThinkingWanted | undefined {
-  if (state === null || !state.changing()) return undefined
+  if (state === null) return undefined
   const pick = state.at_work.get(session)?.get(member)?.wanted?.pick
   assert(pick === undefined || model_pattern.test(pick.model), 'a level travels with its model')
   return pick
@@ -735,7 +729,7 @@ export async function gauges_report_route(
 
   if (!body.ok) return body.response
 
-  if (state === null || !state.gauging()) return json_error(404, 'unavailable', 'Not here.')
+  if (state === null) return json_error(404, 'unavailable', 'Not here.')
 
   if (!gauges_valid(body.value)) return json_error(400, 'invalid', 'Say the gauges whole.')
 
@@ -755,7 +749,7 @@ export function gauges_shown(
   registry: BoardRegistry,
   session: string,
 ): Record<string, AgentGauges> | undefined {
-  if (state === null || !state.gauging()) return undefined
+  if (state === null) return undefined
 
   const board = state.gauges.get(session)
   const work = state.at_work.get(session)

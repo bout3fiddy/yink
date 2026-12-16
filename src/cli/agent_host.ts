@@ -46,7 +46,6 @@ import {
   prompt_read,
   type AgentConfig,
 } from '../server/agents_config'
-import { feature_is_on } from './features_kept'
 import { profile_name_read } from '../server/profile'
 import { server_state_read, type ServerState } from '../server/server_state'
 import { native_route_scene } from '../shared/native_scene'
@@ -305,7 +304,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
   }
 
   const model = values.model ?? adopt?.model
-  const agent = agent_chosen(values.agent, model, values.effort ?? adopt?.effort, adopt !== null)
+  const agent = agent_chosen(values.agent, model, values.effort ?? adopt?.effort)
 
   if (typeof agent === 'string') return refused(agent)
 
@@ -343,7 +342,6 @@ function agent_chosen(
   name: string | undefined,
   model: string | undefined,
   effort: string | undefined,
-  adopted: boolean,
 ): AgentConfig | string {
   const agents = agents_read()
 
@@ -355,11 +353,6 @@ function agent_chosen(
 
   if (effort !== undefined && (!effort_valid(effort) || model === undefined)) {
     return 'usage_error: choose a thinking level with a model'
-  }
-
-  if (effort !== undefined && !adopted) {
-    const home = context_home(data_directory(), path.join(repo_root, 'data'))
-    if (!feature_is_on('thinking', home)) return 'thinking is switched off'
   }
 
   return { ...named, model: model ?? named.model, effort }

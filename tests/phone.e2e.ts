@@ -1130,7 +1130,7 @@ test("an agent's thinking is tuned on the sheet its held name brings up, over En
     await row_apart(page, { Agent: agent, Start: plus })
     await expect(page.locator('.chat__head-row .thinking__tuner')).toHaveCount(0)
     await agent.click({ button: 'right' })
-    const sheet = page.getByRole('dialog', { name: 'End Fennel?' })
+    const sheet = page.getByRole('dialog', { name: 'Fennel', exact: true })
     const tuner = sheet.getByRole('slider', { name: 'How hard Fennel thinks' })
     await expect(tuner).toHaveAttribute('aria-valuetext', 'Extra high')
     const at = await box(tuner)

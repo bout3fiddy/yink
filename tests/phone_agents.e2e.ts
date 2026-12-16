@@ -186,6 +186,8 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     expect(await chat_reflow(page)).toBeLessThan(1)
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
+    const pip = page.getByRole('dialog', { name: 'Pip', exact: true })
+    await pip.getByRole('button', { name: 'End Pip' }).click()
     const ending = page.getByRole('dialog', { name: 'End Pip?' })
     // WebKit can lay out the thread after removing the field but before
     // inserting the bar. Both are the same height, so a resize observer
@@ -296,11 +298,6 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    const flag = (on: boolean) => {
-      const result = command(root, on ? 'feature-on' : 'feature-off', '--name', 'thinking')
-      expect(result.on).toBe(on)
-    }
-    flag(false)
     await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
     await chat_open(page)
     const rows = page.locator('.chat__start-place')
@@ -310,14 +307,6 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     const pick = (name: RegExp) => row.getByRole('radio', { name }).click()
 
     await expect(model).toHaveAccessibleName('Model: Opus')
-    await expect(thinking).toHaveCount(0)
-    await model.click()
-    await pick(/^Haiku/)
-    await expect(thinking).toHaveCount(0)
-
-    flag(true)
-    await page.reload()
-    await chat_open(page)
     await expect(thinking).toHaveAccessibleName('Thinking: Medium')
     await thinking.click()
     await expect(row.getByRole('radio')).toHaveCount(6)
@@ -344,23 +333,7 @@ test('thinking is optional, follows the model and reaches the agent', async ({ b
     await rested(page)
     await shot(page, 'haiku-low')
 
-    // The feature can change while the chooser is open. Never silently launch at a new level.
-    flag(false)
-    const start = row.getByRole('button', { name: 'Start Claude' })
-    await start.click()
-    await expect(start).toBeDisabled()
-    await expect(thinking).toHaveCount(0)
-    await model.click()
-    await pick(/^Haiku/)
-    await expect(start).toBeEnabled()
-    flag(true)
-    await page.reload()
-    await chat_open(page)
     await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
-    await model.click()
-    await pick(/^Haiku/)
-    await thinking.click()
-    await pick(/^Low/)
     await row.getByRole('button', { name: 'Start Claude' }).click()
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
     await field(page).fill('Which level?')

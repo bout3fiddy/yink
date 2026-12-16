@@ -564,14 +564,12 @@ test("a drawer is the agent's command on a small model, with the tools drawing t
 // The level a working agent thinks at is changed from the chat, for its next message: only to a
 // level its model offers, only from a device with the power, and let go once the agent takes it.
 test('a level chosen for an agent at work waits for it, and is let go once taken', async () => {
-  let on = false
   const listed = claude_listed([{ value: 'opus', supportedEffortLevels: ['low', 'high'] }])
   const { registry, session, route, chat } = await board({
     ask: async () => listed,
     save: () => true,
     settings: () => '',
     thinking: () => true,
-    thinking_change: () => on,
   })
   const fern = member_joined(registry, session, 'Fern')
   const report = (body: object) =>
@@ -579,9 +577,6 @@ test('a level chosen for an agent at work waits for it, and is let go once taken
   const want = (effort: unknown, local = true) =>
     route(post('agent/thinking', session, { member: fern.id, effort }), local)
 
-  expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(404)
-  expect((await want('high')).status).toBe(404)
-  on = true
   // The models are asked of the program once, and kept.
   await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
   expect((await report({ agent: 'Claude', model: 'opus', effort: 'low' })).status).toBe(200)
@@ -602,31 +597,19 @@ test('a level chosen for an agent at work waits for it, and is let go once taken
   registry.close()
 })
 
-// How much a working agent has left, as its host says, is shown in the chat only while the
-// feature is on, and only whole.
-test("an agent's gauges reach the chat while they are switched on", async () => {
-  let on = false
-  const { registry, session, chat } = await board({
-    ask: async () => null,
-    save: () => true,
-    settings: () => '',
-    gauges: () => on,
-  })
+// How much a working agent has left, as its host says, is shown in the chat, only whole.
+test("an agent's gauges reach the chat", async () => {
+  const { registry, session, chat } = await board()
   const fern = member_joined(registry, session, 'Fern')
   const report = (body: object) =>
     gauges_report_route(post('gauges', session, body), registry, session, fern.id)
   const gauges = { model: 'claude-opus-5-5', memory: 62, plan: { left: 41, whole_at_ms: 1 } }
 
-  expect((await report(gauges)).status).toBe(404)
-  expect((await chat()).gauges).toBeUndefined()
-  on = true
-  // Every agent has its sheet once on, before its host has said anything.
+  // Every agent has its sheet, before its host has said anything.
   expect((await chat()).gauges).toEqual({ [fern.id]: {} })
   expect((await report({ memory: 140 })).status).toBe(400)
   expect((await report(gauges)).status).toBe(200)
   expect((await chat()).gauges).toEqual({ [fern.id]: gauges })
-  on = false
-  expect((await chat()).gauges).toBeUndefined()
   registry.close()
 })
 
@@ -640,8 +623,6 @@ test("an agent's model, level and gauges outlive a board that restarts", async (
     save: () => true,
     settings: () => '',
     thinking: () => true,
-    thinking_change: () => true,
-    gauges: () => true,
     kept,
   }
   const { registry, session, route, chat } = await board(models)

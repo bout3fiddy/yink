@@ -64,12 +64,9 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
 
   try {
     await start_disposable(root)
-    const flag = (on: boolean) =>
-      expect(command(root, on ? 'feature-on' : 'feature-off', '--name', 'agent_gauges').on).toBe(on)
     const created = command(root, 'session-create', '--name', 'Agents')
     const session = String(created.session.id)
     const port = new URL(String(created.stage_url)).port
-    flag(true)
     await page.goto(`http://127.0.0.1:${port}/s/${session}/draw`)
     await chat_open(page)
     await page.getByRole('button', { name: 'Start Claude' }).click()
@@ -103,15 +100,6 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
     const wide = await sheet_seen(page, 'agent-sheet-ipad')
     await wide.getByRole('button', { name: 'Done' }).click()
     await expect(wide).toHaveCount(0)
-
-    // Switched off, nothing of it: holding the name asks to end the agent, as before.
-    flag(false)
-    await page.reload()
-    await chat_open(page)
-    await chat_pill(page).focus()
-    await page.keyboard.press('Shift+F10')
-    await expect(page.getByRole('dialog', { name: 'End Pip?' })).toBeVisible()
-    await expect(page.getByText('Claude plan')).toHaveCount(0)
   } finally {
     await context.close()
     hosts_stop(root)
