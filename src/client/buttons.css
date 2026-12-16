@@ -310,8 +310,8 @@
   }
 }
 
-/* A word in a sentence that opens what sets it: the sentence's own type, green and underlined,
-   its reach widened above and below to a finger's. */
+/* Words in a sentence that are pressed: the sentence's own type, green and underlined, wrapping
+   as the words round them do. Padding on text widens its reach and leaves its line as it was. */
 .button:where([data-kind='word']) {
   display: inline;
   padding: 4px 0;

@@ -174,3 +174,17 @@ test('a pinned comment is pressed to go to its place only where there is a canva
   expect(text_of(placed)).toBe(text_of(plain))
   expect(placed).not.toContain('@144')
 })
+
+// On 2026-12-16 words linked in a sentence were a <button>: one solid box, on a line of its own
+// at a finger's height. Goal: they are text in the sentence, and still a button to whoever asks.
+test('words linked to a place are text in their sentence, not a box', () => {
+  const answer = 'Keep it light: [Pencil always draws](shape:a) here.'
+  const html = renderToStaticMarkup(
+    <PlaceGo.Provider value={() => true}>
+      <AnswerText text={answer} />
+    </PlaceGo.Provider>,
+  )
+  expect(html).not.toContain('<button')
+  expect(html).toMatch(/<span role="button" tabindex="0" data-kind="word"[^>]*chat-text__place/)
+  expect(html).toContain('aria-label="Show on the canvas: Pencil always draws"')
+})

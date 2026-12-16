@@ -96,7 +96,9 @@ function close_on_touch(close: () => void) {
   return (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element
 
-    if (target.closest('a, button, pre') || !(window.getSelection()?.isCollapsed ?? true)) return
+    const pressed = target.closest('a, button, pre, [data-kind="word"]')
+
+    if (pressed || !(window.getSelection()?.isCollapsed ?? true)) return
 
     close()
   }

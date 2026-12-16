@@ -254,17 +254,19 @@ export function contact_still(serial: number): boolean {
 // its original button at lift and suppress the duplicate browser action.
 // Keep native mouse, keyboard and Pencil clicks.
 export function button_taps(root: HTMLElement) {
-  type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLButtonElement }
+  type Tap = { phase: 'idle' } | { phase: 'armed'; button: HTMLElement }
   const idle: Tap = { phase: 'idle' }
+  // A word in a sentence is a button too, though not a <button> (button.tsx).
+  const pressed = 'button, [data-kind="word"]'
   let tap_state: Tap = idle
   const stop = contacts_listen({
     began: () => { tap_state = idle },
     ended: ({ contact, tap, x, y }) => {
       if (!tap || contact.type !== 'touch' || !contact.primary || contact.button !== 0) return
       if (!(contact.target instanceof Element)) return
-      const button = contact.target.closest('button')
-      if (!button || !root.contains(button) || button.disabled) return
-      if (button === document.elementFromPoint(x, y)?.closest('button')) {
+      const button = contact.target.closest<HTMLElement>(pressed)
+      if (!button || !root.contains(button) || button.matches(':disabled')) return
+      if (button === document.elementFromPoint(x, y)?.closest(pressed)) {
         tap_state = { phase: 'armed', button }
       }
     },

@@ -11,12 +11,18 @@
 //   stop      the white stone that ends what an agent does; stop-edged, its mark on a line
 //   play-edged  Play on a line, where stop-edged will stand: edged and drawn in green
 //   row       a line of a list or a menu, 48 tall
-//   word      a green word inside a sentence, in the sentence's own type, that opens what sets it
+//   word      green words inside a sentence, in the sentence's own type, that are pressed: text to
+//             look at and to wrap, a button to press
 //   day       a day of the week to paint, a share of its line; date, a day of a month, a disc
 //
 // A name or a count is a word, never a pill: it grows. buttons.test.ts holds every button to it.
 
-import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes } from 'react'
+import {
+  forwardRef,
+  type AnchorHTMLAttributes,
+  type ButtonHTMLAttributes,
+  type KeyboardEvent,
+} from 'react'
 import { icon_close_small } from './icons'
 
 export type ButtonKind =
@@ -49,10 +55,52 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   { kind, className, type = 'button', children, ...rest },
   ref,
 ) {
+  if (kind === 'word') {
+    return (
+      <Word ref={ref} className={classes(className)} {...rest}>
+        {children}
+      </Word>
+    )
+  }
+
   return (
     <button ref={ref} type={type} className={classes(className)} data-kind={kind} {...rest}>
       {kind === 'close' && children === undefined ? icon_close_small : children}
     </button>
+  )
+})
+
+// A <button> is one solid box however it is styled: in a sentence it cannot wrap, and drops to a
+// line of its own at a finger's height. So a word is a span that presses as a button does, by
+// Enter as the key goes down and by Space as it comes up.
+const Word = forwardRef<HTMLSpanElement, ButtonHTMLAttributes<HTMLElement>>(function Word(
+  { onKeyDown, onKeyUp, type: _type, ...rest },
+  ref,
+) {
+  const down = (event: KeyboardEvent<HTMLElement>) => {
+    onKeyDown?.(event)
+
+    if (event.key !== 'Enter' && event.key !== ' ') return
+
+    event.preventDefault()
+
+    if (event.key === 'Enter' && !event.repeat) event.currentTarget.click()
+  }
+  const up = (event: KeyboardEvent<HTMLElement>) => {
+    onKeyUp?.(event)
+
+    if (event.key === ' ') event.currentTarget.click()
+  }
+  return (
+    <span
+      ref={ref}
+      role="button"
+      tabIndex={0}
+      data-kind="word"
+      {...rest}
+      onKeyDown={down}
+      onKeyUp={up}
+    />
   )
 })
 
