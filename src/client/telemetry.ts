@@ -23,6 +23,10 @@ import { page_write, reply_unused } from './page_generation'
 
 export const telemetry_buffer_records_max = 500
 const send_every_ms = 5000
+
+// Under the time a journey counts a request as holding a connection (tests/guards.ts).
+const send_wait_ms = 500
+const rest_ms_max = 120_000
 const screen_look_ms = 2000
 const screen_after_tap_ms = 400
 const name_words_max = 6
@@ -190,6 +194,8 @@ type Telling = {
   where: Where
   since_ms: number
   sending: boolean
+  rest_ms: number
+  rest_until_ms: number
   refused: boolean
   home_told: boolean
 }
@@ -229,8 +235,10 @@ function screen_look(told: Telling, away = false): void {
   record(told, { ev: 'screen', from, ms })
 }
 
+// A batch never holds one of the page's few connections for long: one the Mac does not answer
+// at once is given up, and taken again later, waiting longer each time it is not.
 async function send(told: Telling, leaving: boolean): Promise<void> {
-  if (told.sending || told.refused) return
+  if (told.sending || told.refused || (!leaving && performance.now() < told.rest_until_ms)) return
 
   const batch = told.buffer.take()
 
@@ -238,17 +246,26 @@ async function send(told: Telling, leaving: boolean): Promise<void> {
 
   told.sending = true
   const headers = { 'content-type': 'application/json' }
-  const init = { method: 'POST', headers, body: batch.body, cache: 'no-store', keepalive: leaving }
+  const signal = leaving ? undefined : AbortSignal.timeout(send_wait_ms)
+  const init: RequestInit =
+    { method: 'POST', headers, body: batch.body, cache: 'no-store', keepalive: leaving, signal }
+  const rest = () => {
+    told.buffer.returned(batch.records)
+    told.rest_ms = Math.min(rest_ms_max, told.rest_ms * 2)
+    told.rest_until_ms = performance.now() + told.rest_ms
+  }
 
   try {
-    const response = await page_write(telemetry_path, init as RequestInit)
+    const response = await page_write(telemetry_path, init)
     reply_unused(response)
 
-    if (response.ok) told.buffer.sent(batch.dropped)
-    else if (response.status === 429 || response.status >= 500) told.buffer.returned(batch.records)
+    if (response.ok) {
+      told.buffer.sent(batch.dropped)
+      told.rest_ms = send_every_ms
+    } else if (response.status === 429 || response.status >= 500) rest()
     else told.refused = true
   } catch {
-    told.buffer.returned(batch.records)
+    rest()
   } finally {
     told.sending = false
   }
@@ -277,6 +294,8 @@ export function telemetry_install(page: Document): void {
     where: where_now(page, location),
     since_ms: performance.now(),
     sending: false,
+    rest_ms: send_every_ms,
+    rest_until_ms: 0,
     refused: false,
     home_told: false,
   }
