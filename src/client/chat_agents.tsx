@@ -347,7 +347,10 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
 
 type RowsProps = {
   names: readonly string[]
-  verb: 'Start' | 'Add'
+  verb: 'Start' | 'Add' | 'Use'
+
+  // The model and level chosen before, ticked as the rows open: a workflow's own.
+  kept?: Kept
 
   // What a press does beyond its name, for a reader to hear.
   description?: string
@@ -359,7 +362,7 @@ type RowsProps = {
 // the agents are the computer's. Kept while the page is open, so a sheet opens with them.
 let thinkers_seen: Record<string, Thinkers> | null = null
 
-function use_thinkers(models: Models): Record<string, Thinkers> | null {
+export function use_thinkers(models: Models): Record<string, Thinkers> | null {
   const [thinkers, thinkers_set] = useState(thinkers_seen)
   useEffect(() => {
     let gone = false
@@ -382,7 +385,7 @@ function use_thinkers(models: Models): Record<string, Thinkers> | null {
 // program's few models open under the row, each with what its program says it is for, and the
 // one tapped is ticked and taken by the press. Before the board has said, the row says where
 // the agent runs. One row's models are open at a time.
-function AgentRows({ names, verb, description, models, press }: RowsProps) {
+export function AgentRows({ names, verb, kept, description, models, press }: RowsProps) {
   const thinkers = use_thinkers(models)
   const [open, open_set] = useState<string | null>(null)
   return (
@@ -392,6 +395,7 @@ function AgentRows({ names, verb, description, models, press }: RowsProps) {
           key={name}
           name={name}
           verb={verb}
+          kept={kept?.agent === name ? kept : undefined}
           description={description}
           offered={thinkers?.[name]}
           open={open === name}
@@ -510,9 +514,17 @@ function resolve_pick(
   return { chosen, levels, level, effort, unavailable, model }
 }
 
-function AgentRow({ name, verb, description, offered, open, toggle, press }: RowProps) {
-  const [ticked, ticked_set] = useState<Thinker | null>(null)
-  const [picked, picked_set] = useState<Effort | 'default' | null>(null)
+type Kept = { agent: string; model: string; effort: Effort | null }
+
+// What a row ticks first: the model and level kept, or the agent's own.
+const kept_tick = (kept: Kept | undefined): Thinker | null =>
+  kept ? { id: kept.model, name: kept.model, about: '' } : null
+
+function AgentRow({ name, verb, kept, description, offered, open, toggle, press }: RowProps) {
+  const [ticked, ticked_set] = useState<Thinker | null>(() => kept_tick(kept))
+  const [picked, picked_set] = useState<Effort | 'default' | null>(
+    kept ? (kept.effort ?? 'default') : null,
+  )
   const [thinking, thinking_set] = useState(false)
   const pick = resolve_pick(offered, ticked, picked)
   const { chosen, levels, level, effort, unavailable, model } = pick
@@ -597,7 +609,7 @@ type ChoicesProps = {
 }
 
 // The models an agent may work with, the chosen one ticked.
-function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps) {
+export function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps) {
   const label = name + (thinking ? "'s thinking" : "'s model")
   return (
     <div className="chat__models" role="radiogroup" aria-label={label}>

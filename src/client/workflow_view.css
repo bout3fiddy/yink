@@ -322,9 +322,11 @@
 
 /* What dims the page beside a workflow's sheet takes no press: a row under it opens, Play
    plays, and a tap on the page elsewhere puts the sheet away (workflow_view.tsx). On a phone
-   the page above the sheet is dimmed too. */
-.workflow-sheet .bottom-sheet__tint {
-  pointer-events: none;
+   the sheet covers the rows, and the shade above it is pressed to put it away. */
+@media (min-width: 760px) {
+  .workflow-sheet .bottom-sheet__tint {
+    pointer-events: none;
+  }
 }
 
 @media (max-width: 759px) {
@@ -700,4 +702,27 @@
 /* The thread stands on the sheet's edge, under its title, as the composer does. */
 .workflow-sheet__pane .chat__scroll {
   padding-inline: 0;
+}
+
+/* Who runs a workflow (workflow_model.tsx): the board's agent, ticked in a narrow lane at the
+   sheet's edge, then the board's own Start rows under a quiet heading. */
+.workflow-model {
+  display: grid;
+  gap: 12px;
+}
+
+.workflow-model > .chat__models {
+  padding: 0;
+}
+
+.workflow-model > .chat__models .chat__model {
+  gap: 8px;
+}
+
+.workflow-model > .chat__models .chat__model-tick {
+  flex-basis: 24px;
+}
+
+.workflow-model .workflow-sheet__label {
+  padding-bottom: 0;
 }

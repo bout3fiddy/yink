@@ -9,6 +9,7 @@ import {
   workflows_state_valid,
   type Run,
   type WorkflowState,
+  type WorkflowThinking,
 } from '../shared/workflows'
 import { page_write } from './page_generation'
 import { poll_fetch } from './poll_fetch'
@@ -184,6 +185,10 @@ export const workflow_schedule = (id: string, schedule: ScheduleAsked) =>
 // The schedule switched on or off, its settings kept for when it is on again.
 export const workflow_scheduled = (id: string, on: boolean) =>
   workflow_post({ action: 'change', id, scheduled: on })
+
+// The model and level a fresh agent runs it with, or null for the board's agents.
+export const workflow_thinking = (id: string, thinking: WorkflowThinking | null) =>
+  workflow_post({ action: 'change', id, thinking })
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 

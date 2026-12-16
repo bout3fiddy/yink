@@ -99,7 +99,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   told_board ||= text.includes('The board now, from')
 
   // A request's words are its second paragraph; what the host tells of the board comes after.
-  const words = text.split('\n\n')[1] ?? ''
+  // A workflow's run says which workflow first, and its recipe is the paragraph after.
+  const parts = text.split('\n\n')
+  const workflow = parts[1]?.startsWith('Run the workflow ') === true
+  const words = (workflow ? parts[2] : parts[1]) ?? ''
 
   if (system.includes('the front desk')) {
     result('ANSWER: swallowed')

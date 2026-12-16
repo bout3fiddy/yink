@@ -2,7 +2,8 @@
 // board, its name, its recipe in the agent's words, how its last run failed when it did, Edit
 // (and Investigate after a failure), when it runs, and its recent runs, each saying who started
 // it and opening to its agent's steps and answer; Delete and Run at its foot.
-// When opens the When sheet on the same panel; Edit and Investigate open the board's own chat
+// When opens the When sheet on the same panel, and Model the choice of who runs it
+// (workflow_model.tsx); Edit and Investigate open the board's own chat
 // there, with a fresh agent (workflow_chat.tsx).
 
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
@@ -22,6 +23,7 @@ import { OpenRow } from './settings_parts'
 import { use_media } from './use_media'
 import { WorkflowChat, type ChatWhy } from './workflow_chat'
 import { WhenChoices } from './workflow_when'
+import { ModelChoice, ModelRow } from './workflow_model'
 import {
   run_by_said,
   run_open,
@@ -48,7 +50,8 @@ type Props = {
   typed: MutableRefObject<() => boolean>
 }
 
-type Mode = { kind: 'detail' } | { kind: 'when' } | { kind: 'chat'; why: ChatWhy }
+type Mode =
+  { kind: 'detail' } | { kind: 'when' } | { kind: 'model' } | { kind: 'chat'; why: ChatWhy }
 
 export function WorkflowSheet(props: Props) {
   const { workflow, state, boards, onClose } = props
@@ -67,7 +70,11 @@ export function WorkflowSheet(props: Props) {
   const where = board === undefined ? 'A board' : board_label(board)
   const back = mode.kind === 'detail' ? null : () => mode_set({ kind: 'detail' })
   const lead = <SheetLead where={where} back={back} onClose={onClose} />
-  const sheet = { open: workflow !== null, lead, line: null, close: onClose, pull: !side }
+  // The shade over the page puts it away, but not over words typed in its chat.
+  const away = () => {
+    if (!props.typed.current()) onClose()
+  }
+  const sheet = { open: workflow !== null, lead, line: null, close: onClose, pull: !side, away }
 
   if (mode.kind === 'chat') {
     return (
@@ -84,9 +91,18 @@ export function WorkflowSheet(props: Props) {
     )
   }
 
-  // When is named by its workflow over its title, and Done is the way back.
+  // When and Model are named by their workflow over the title, and a choice is the way back.
+  const named = <SheetLead where={one.name} back={null} onClose={onClose} />
+
+  if (mode.kind === 'model') {
+    return (
+      <div className="ask-sheet workflow-sheet" data-place="workflow-model">
+        <ModelChoice workflow={one} sheet={{ ...sheet, lead: named }} done={back!} />
+      </div>
+    )
+  }
+
   if (mode.kind === 'when') {
-    const named = <SheetLead where={one.name} back={null} onClose={onClose} />
     return (
       <div className="ask-sheet workflow-sheet" data-place="workflow-when">
         <WhenChoices workflow={one} sheet={{ ...sheet, lead: named }} done={back!} />
@@ -103,6 +119,7 @@ type Sheet = {
   line: null
   close: () => void
   pull: boolean
+  away: () => void
 }
 
 // Over the title: the way back, where there is one, the board's name, and the cross.
@@ -168,6 +185,7 @@ function Detail({ one, state, sheet, onMode }: DetailProps) {
               value={when_words(one, now_ms)}
               onOpen={() => onMode({ kind: 'when' })}
             />
+            <ModelRow workflow={one} onOpen={() => onMode({ kind: 'model' })} />
           </div>
           <RecentRuns runs={runs} now_ms={now_ms} />
           {save.error !== null && (

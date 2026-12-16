@@ -10,9 +10,20 @@
 // Run: bun run build && bunx playwright test tests/workflows.e2e.ts
 
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { hosts_stop } from './agent_processes'
 import { expect, test, type Page } from './journey'
 import { shot_checked } from './layout_faults'
-import { board_pad, field, ipad_landscape, ipad_portrait, navigation_ms } from './whiteboard_board'
+import {
+  board_pad,
+  command,
+  field,
+  ipad_landscape,
+  ipad_portrait,
+  navigation_ms,
+  start_disposable,
+} from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -404,17 +415,15 @@ async function outside_tapped(
   await expect(sheet).toHaveCount(0)
 }
 
-// A tap on the page where nothing is: under the lines where they leave room, else above the
-// sheet, in the shade a phone's sheet leaves.
+// A tap on the page where nothing is: under the lines, or on a phone, where the sheet covers
+// them, in the shade above it.
 async function tap_outside(page: Page, list: ReturnType<Page['locator']>) {
-  const lines = (await list.boundingBox())!
   const size = page.viewportSize()!
-  const below = lines.y + lines.height + 24
-  const covered = await page
-    .locator('.workflow-sheet .bottom-sheet')
-    .evaluate((sheet, x) => sheet.getBoundingClientRect().left <= x, lines.x + 40)
-  const at = covered ? { x: size.width / 2, y: 6 } : { x: lines.x + 40, y: below }
-  await page.mouse.click(at.x, at.y)
+
+  if (size.width < 760) return page.mouse.click(size.width / 2, 6)
+
+  const lines = (await list.boundingBox())!
+  await page.mouse.click(lines.x + 40, lines.y + lines.height + 24)
 }
 
 // A workflow command as a bound agent gives it, through its binding.
@@ -441,4 +450,119 @@ async function when_seen(page: Page, row: ReturnType<Page['locator']>, name: str
   await shot(page, name)
   await when.getByRole('button', { name: 'Done' }).click()
   await page.getByRole('button', { name: 'Close' }).click()
+}
+
+// A workflow's own model: chosen on its sheet from what this computer's Claude offers, and
+// kept; cleared back to the board's agent; and played, a fresh agent of that model and level
+// takes the run alone, answers, and leaves the board. The Claude here is the fake one.
+test('a workflow runs with a model of its own, by a fresh agent that leaves after', async ({
+  browser,
+}) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-model-e2e-')))
+  const config = path.join(root, 'config', 'tldraw-sync')
+  fs.mkdirSync(config, { recursive: true })
+  const fake = `${process.env.BUN ?? 'bun'} ${path.resolve('tests/fake_claude.ts')}`
+  const agents = [
+    '[Claude]',
+    `start = "${fake}"`,
+    'permissions = "never-ask"',
+    `folder = "${root}"`,
+  ]
+  fs.writeFileSync(path.join(config, 'agents.toml'), [...agents, ''].join('\n'))
+  const env_keys = ['XDG_CONFIG_HOME', 'TLDRAW_SYNC_WARM_AGENTS'] as const
+  const saved = Object.fromEntries(env_keys.map((key) => [key, process.env[key]]))
+  process.env.XDG_CONFIG_HOME = path.join(root, 'config')
+  process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
+  const context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
+  const page = await context.newPage()
+
+  try {
+    await start_disposable(root)
+    const created = command(root, 'session-create', '--name', 'Models')
+    const session = String(created.session.id)
+    const port = new URL(String(created.stage_url)).port
+    const members = () =>
+      command(root, 'whiteboard-members', '--session', session).members as unknown[]
+    expect(members()).toEqual([])
+    await page.goto(`http://127.0.0.1:${port}/draw`)
+    const asked = asker(page)
+    const recipe = 'Which model?'
+    const added = await asked('POST', {
+      action: 'add',
+      name: 'Model check',
+      board: session,
+      recipe,
+    })
+    expect(added.status).toBe(200)
+    const id = added.body.workflow.id as string
+    const thinking = async () =>
+      (await asked('GET')).body.workflows.find((one: { id: string }) => one.id === id)?.thinking
+    await model_chosen(page, thinking)
+
+    // Played with its own model: a fresh agent answers as that model, then leaves.
+    const opus = { agent: 'Claude', model: 'opus', effort: 'high' }
+    expect((await asked('POST', { action: 'change', id, thinking: opus })).status).toBe(200)
+    const played = await asked('POST', { action: 'play', id, key: 'model-run' })
+    expect(played.status).toBe(200)
+    const run = async () =>
+      (await asked('GET')).body.runs.find((one: { workflow: string }) => one.workflow === id)
+    await expect.poll(async () => (await run())?.outcome?.outcome, { timeout: 90_000 }).toBe('done')
+    expect((await run()).outcome.output).toContain('I work with opus.')
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+  } finally {
+    await context.close()
+    hosts_stop(root)
+
+    for (const key of env_keys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// On the sheet, at each size: the Model row says the board's agent; Opus at High is chosen with
+// the board's own Start row and kept; then the board's agent is chosen again, and it is cleared.
+async function model_chosen(page: Page, thinking: () => Promise<unknown>) {
+  const home = page.getByRole('main', { name: 'Home' })
+  await home.getByRole('tab', { name: /^Workflows/ }).click()
+  const sheets = [
+    { size: ipad_landscape, name: 'ipad-wide' },
+    { size: ipad_portrait, name: 'ipad-upright' },
+    { size: phone, name: 'phone' },
+  ]
+
+  for (const { size, name } of sheets) {
+    await page.setViewportSize(size)
+    await home.getByRole('button', { name: /^Model check/ }).click({ position: { x: 24, y: 16 } })
+    const sheet = page.getByRole('group', { name: 'Model check' })
+    const row = sheet.getByRole('button', { name: /^Model/ })
+    await expect(row).toContainText('Board’s agent')
+    await row.click()
+    const choice = page.getByRole('group', { name: 'Model' })
+    await expect(choice.getByRole('radio', { name: /Board’s agent/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    await choice.getByRole('button', { name: /^Model: / }).click()
+    await choice.getByRole('radio', { name: /^Opus/ }).click()
+    await choice.getByRole('button', { name: /^Thinking: / }).click()
+    await choice.getByRole('radio', { name: /^High/ }).click()
+    await shot(page, `9-model-${name}`)
+    await choice.getByRole('button', { name: 'Use Claude' }).click()
+    await expect(row).toContainText('Opus, Thinking High')
+    await expect.poll(thinking).toEqual({ agent: 'Claude', model: 'opus', effort: 'high' })
+    await shot(page, `9b-model-set-${name}`)
+
+    // Opened again, Opus at High is still ticked; the board's agent clears it.
+    await row.click()
+    await expect(choice.getByRole('button', { name: /^Model: / })).toHaveText(/Opus/)
+    await expect(choice.getByRole('button', { name: /^Thinking: / })).toHaveText(/High/)
+    await choice.getByRole('radio', { name: /Board’s agent/ }).click()
+    await expect(row).toContainText('Board’s agent')
+    await expect.poll(thinking).toBeNull()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
+  }
 }

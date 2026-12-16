@@ -36,6 +36,7 @@ type Sheet = {
   line: null
   close: () => void
   pull: boolean
+  away: () => void
 }
 
 type Props = { workflow: Workflow; sheet: Sheet; done: () => void }

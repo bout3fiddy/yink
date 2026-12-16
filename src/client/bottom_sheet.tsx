@@ -31,16 +31,20 @@ type Props = {
 
   // Whether a finger on its head pulls it down: not when it stands at the side, the whole height.
   pull?: boolean
+
+  // What a tap on the tint does, where it is not simply put away: put away unless something
+  // typed on it would be lost.
+  away?: () => void
 }
 
 export function BottomSheet(props: Props) {
-  const { open, title, line, lead, close, children, foot, pull = true } = props
+  const { open, title, line, lead, close, children, foot, pull = true, away = close } = props
   use_escape(open, close)
   const pulling = use_pull_down(close)
 
   return (
     <Presence show={open}>
-      <div className="bottom-sheet__tint" aria-hidden="true" onClick={close} />
+      <div className="bottom-sheet__tint" aria-hidden="true" onClick={away} />
       <div className="bottom-sheet" role="group" aria-label={title}>
         <div className="bottom-sheet__head" {...(pull ? pulling : {})}>
           <span className="bottom-sheet__grabber" aria-hidden="true" />
