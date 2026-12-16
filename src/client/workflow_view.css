@@ -611,12 +611,6 @@
   background: var(--blotter);
 }
 
-.workflow-when__hint {
-  margin: 0;
-  color: var(--lead);
-  font: var(--text-small);
-}
-
 /* The painted week: seven shares of one line, a painted day pale moss, its letter green. */
 .workflow-when__week {
   display: grid;
@@ -773,9 +767,7 @@
 
 .workflow-when__setter-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
 }
 
 /* The device's own picker lies over the time, unseen: a press on it opens it. */

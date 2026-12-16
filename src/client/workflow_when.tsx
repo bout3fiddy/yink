@@ -327,7 +327,6 @@ function PaintedWeek({ days, set }: PaintedWeekProps) {
           <WeekDay key={day} day={day} days={days} set={set} />
         ))}
       </div>
-      <p className="workflow-when__hint">Drag across the days to paint them.</p>
       <div className="workflow-when__presets">
         {presets.map((preset) => (
           <Button
@@ -444,9 +443,6 @@ function DayArc({ time, set }: DayArcProps) {
         6 pm
       </span>
       <TimeField minute={minute} set={set} />
-      <p className="workflow-when__hint">
-        Slide the bead along the day. It stops every 15 minutes.
-      </p>
     </div>
   )
 }
@@ -613,14 +609,13 @@ function Fortnight({ name, chosen, today, runs, pick, open_end }: FortnightProps
             </span>
           ))}
       </div>
-      <div className="workflow-when__setter-foot">
-        <p className="workflow-when__hint">A green dot is a day it runs.</p>
-        {open_end !== null && chosen !== null && (
+      {open_end !== null && chosen !== null && (
+        <div className="workflow-when__setter-foot">
           <Button kind="action" onClick={open_end}>
             No end
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
