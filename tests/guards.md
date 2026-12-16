@@ -60,15 +60,17 @@ their union. A screen edit always includes the site's journey too.
 |---|---|
 | Recognised Markdown or standalone unit tests | None |
 | Landing page, docs site or an independent browser file | Each affected Chromium file in full, up to four |
-| Screen code | All Chromium journeys and both speed comparisons |
+| Screen code | All Chromium journeys and all three speed comparisons |
 | Simulator or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake and all 1,000 seeds |
 
 Additions, deletions, renames, file type changes, no diff, a stale base or missing
 verification select the full gate. The unit job also builds the simulator and handshake
 entry points in memory and checks that every local input takes the full path.
 GitHub always runs a full gate on main and on manual runs. Mac coverage stays on main
-and on explicit Mac runs. Chromium splits the same files over eight Linux machines
+and on explicit Mac runs. Chromium splits the same files over twelve Linux machines
 on branches and six on main, where WebKit takes longer. Each keeps two workers.
+WebKit splits its files over four Macs, one worker each. With the unit tests' Mac
+they are the five GitHub lends at once, so a second run that asks for Macs waits.
 A release must have a successful main push at the tag's commit.
 The run summary shows the plan, reason and base. The CLI compares the plan in the
 scope step with the jobs that passed. An unreadable plan requires all Linux jobs.

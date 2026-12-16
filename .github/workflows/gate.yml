@@ -107,8 +107,8 @@ jobs:
             echo
             echo "- All unit tests, typecheck and build"
             case "$SCOPE" in
-              full) echo "- All Chromium journeys, both speed comparisons, Rust, handshake and 1,000 seeds" ;;
-              web) echo "- All Chromium journeys and both speed comparisons" ;;
+              full) echo "- All Chromium journeys, all three speed comparisons, Rust, handshake and 1,000 seeds" ;;
+              web) echo "- All Chromium journeys and all three speed comparisons" ;;
               focused) printf '%s `%s`\n' '- Chromium files in full' "$FILES" ;;
               unit) ;;
               *) exit 1 ;;
@@ -249,7 +249,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [presentation, boards]
+        suite: [stage, screens, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -286,7 +286,7 @@ jobs:
             tests/handshake_stand_in.ts ../main
           bun src/dev/board_speed.ts ../main "${{ matrix.suite }}"
 
-  # Branches finish with Chromium. Spread those files over eight machines,
+  # Branches finish with Chromium. Spread those files over twelve machines,
   # keeping two workers on each to leave room for frames. On main WebKit
   # takes longer, so six Linux machines suffice for exactly the same files.
   browser:
@@ -296,7 +296,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '[1,2,3,4,5,6]' || '[1,2,3,4,5,6,7,8]') }}
+        shard: ${{ fromJSON(github.ref == 'refs/heads/main' && '[1,2,3,4,5,6]' || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
     env:
       YINK_JOURNEY_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-24.04
@@ -406,15 +406,15 @@ jobs:
   # WebKit is nobody's browser, so they do not run there.
   browser_mac:
     # Left out, a job keeps its name as written here, with the braces.
-    name: browser ${{ matrix.shard }} of 3, Mac WebKit
+    name: browser ${{ matrix.shard }} of 4, Mac WebKit
     # Both cases are full by definition. Start the longest jobs immediately.
     if: github.ref == 'refs/heads/main' || inputs.mac
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
-      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/3
+      YINK_JOURNEY_SHARD: ${{ matrix.shard }}/4
     # Match the ARM64 host target of Playwright's pinned WebKit 26.0
     # (webkit-mac-15-arm64, revision 2227). Unit tests stay on the latest Mac.
     runs-on: macos-15
@@ -448,7 +448,7 @@ jobs:
       - name: Run independent journeys
         id: journeys
         # Two workers stalled input for 1–2 seconds on this runner even with
-        # single-screen fixtures (49530296090). Keep all three Macs independent.
+        # single-screen fixtures (49530296090). Keep all four Macs independent.
         run: bash .github/journeys.sh bunx playwright test --project webkit --workers=1
       - name: Finish after ${{ steps.journeys.outputs.first }}
         if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}

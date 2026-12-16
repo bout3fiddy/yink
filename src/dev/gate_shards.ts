@@ -1,9 +1,9 @@
 // Assign whole files to machines. Within one, a few long files with independent
 // tests can use both Chromium workers. The heaviest files take a hundred times
-// as long as the shortest. Use rounded medians in worker seconds (49702140931,
-// 49706207225, 49708544856 and Mac runs through 49710536596), adjusted for
-// the early controls, shorter waits and the new workflow case. A file without
-// a measurement is still always assigned.
+// as long as the shortest. These are rounded worker seconds on 49815314396, from
+// its second attempt where a machine ran twice: one Linux machine there took three
+// times as long as it did again. They are weights, never timeouts. A file without a
+// measurement is still always assigned.
 import { readdirSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
@@ -11,37 +11,34 @@ type Engine = 'chromium' | 'webkit'
 export const controls = '**/tests/components.e2e.ts'
 const seconds: Record<Engine, Record<string, number>> = {
   chromium: {
-    agent_ask: 8, agent_drawer: 9, agent_host: 29, agent_idle: 36, agent_marks: 7,
-    agent_presence: 9, agent_sheet: 5, ask_reply: 10, attach: 5, block_scroll: 38, board_block: 4,
-    board_files: 5, board_latency: 2, board_open: 4, board_pose: 70, board_script: 23,
-    brief_drop: 9, canvas_editor: 2, canvas_picture: 4, canvas_video: 19, card_geo: 3, chat: 83,
-    chat_ink: 18, chat_latency: 23, chat_newest: 7, chat_return: 3, chat_track: 6,
-    chat_typography: 12, chat_video: 12, components: 10, crop: 8, demo_board: 2, direct: 27,
-    drawer_timing: 1, eraser_ink_first: 4, faults: 15, field_hint: 2, finger_draws: 12,
-    finger_hold: 8, focus_ring: 4, follow: 11, generation: 6, guest_sketch: 7, home_icon: 3,
-    home_settings: 12, home_work: 42, hung_reconnect: 25, ink: 7, ink_cadence: 24,
-    ink_contact: 14, ink_pace: 4, interactive_authoring: 9, link_chat: 14, living_sketch: 59,
-    motion: 18, multi_member: 26, multiplayer: 16, native_board: 28, native_scene: 5,
-    native_tab_ink: 90, native_view_edit: 20, native_views: 17, one_canvas: 3, packs: 13,
-    pages: 39, paired_open: 6, pairing_long_name: 13, pairing_networks: 3, pencil_selection: 11,
-    phone: 47, phone_agents: 26, picture: 18, picture_copies: 5, place_go: 17,
-    projects_nested: 17, real_setup: 9, remove_attachment: 3, render: 39, scenes: 3,
-    script_look: 5, sessions: 69, showcase: 5, site: 13, stage_camera: 31, stage_open: 18,
-    stage_takeover: 4, staged_open: 8, talk: 111, todos: 6, toolbar_paste: 4, tools: 11,
-    top_bar: 9, tray_steering: 4, view_kept: 4, voice: 76, voice_recovery: 25,
-    waiting_message: 14, webkit_board: 6, whiteboard: 14, workflows: 78,
+    agent_ask: 8, agent_drawer: 8, agent_host: 21, agent_idle: 31, agent_marks: 6,
+    agent_presence: 7, agent_sheet: 4, ask_reply: 10, attach: 4, block_scroll: 34,
+    board_block: 4, board_files: 5, board_latency: 1, board_open: 4, board_pose: 69,
+    board_script: 22, brief_drop: 9, canvas_editor: 2, canvas_picture: 6, canvas_video: 17,
+    card_geo: 3, chat: 60, chat_ink: 16, chat_latency: 29, chat_newest: 6, chat_return: 2,
+    chat_track: 5, chat_typography: 11, chat_video: 15, components: 3, crop: 8, demo_board: 2,
+    direct: 25, drawer_timing: 1, eraser_ink_first: 2, faults: 21, field_hint: 2,
+    finger_draws: 9, finger_hold: 7, focus_ring: 5, follow: 9, generation: 6, guest_sketch: 5,
+    home_icon: 3, home_settings: 7, home_work: 27, hung_reconnect: 21, ink: 6, ink_cadence: 16,
+    ink_contact: 13, ink_pace: 5, interactive_authoring: 10, link_chat: 18, living_sketch: 41,
+    motion: 16, multi_member: 22, multiplayer: 12, native_board: 24, native_scene: 8,
+    native_tab_ink: 84, native_view_edit: 13, native_views: 11, one_canvas: 2, packs: 14,
+    pages: 35, paired_open: 6, pairing_long_name: 8, pairing_networks: 4, pencil_selection: 8,
+    phone: 38, phone_agents: 21, picture: 19, picture_copies: 5, place_go: 15,
+    projects_nested: 16, real_setup: 9, remove_attachment: 3, render: 20, scenes: 2,
+    script_look: 4, sessions: 44, showcase: 4, site: 12, stage_camera: 31, stage_open: 13,
+    stage_takeover: 2, staged_open: 7, talk: 95, todos: 7, toolbar_paste: 2, tools: 13,
+    top_bar: 6, tray_steering: 4, view_kept: 3, voice: 65, voice_recovery: 24,
+    waiting_message: 16, webkit_board: 6, whiteboard: 10, workflows: 65,
   },
-  // Agent host took 55s and 53s on 49711887961 and 49727411399. For living
-  // sketches allow 54s (77s on 49759361774 times the local 30/42.5 ratio,
-  // compared with 48s on the branch). These are weights, never timeouts.
   webkit: {
-    agent_ask: 21, agent_host: 54, agent_presence: 16, board_latency: 5, board_pose: 37,
-    board_script: 1, canvas_editor: 5, canvas_video: 43, chat_latency: 41, chat_return: 4,
-    chat_video: 19, components: 6, direct: 34, field_hint: 4, home_settings: 16, home_work: 54,
-    hung_reconnect: 28, living_sketch: 54, motion: 24, multiplayer: 23, packs: 19, paired_open: 7,
-    pairing_long_name: 14, phone: 48, phone_agents: 31, picture: 31, picture_copies: 8,
-    projects_nested: 25, real_setup: 12, render: 51, site: 25, tray_steering: 6,
-    voice_recovery: 34, waiting_message: 23, webkit_board: 11, workflows: 79,
+    agent_ask: 15, agent_host: 52, agent_presence: 14, board_latency: 6, board_pose: 42,
+    board_script: 1, canvas_editor: 10, canvas_video: 28, chat_latency: 32, chat_return: 3,
+    chat_video: 20, components: 6, direct: 30, field_hint: 4, home_settings: 13, home_work: 32,
+    hung_reconnect: 26, living_sketch: 61, motion: 14, multiplayer: 30, packs: 17,
+    paired_open: 7, pairing_long_name: 13, phone: 39, phone_agents: 24, picture: 32,
+    picture_copies: 7, projects_nested: 33, real_setup: 8, render: 30, site: 26,
+    tray_steering: 4, voice_recovery: 30, waiting_message: 23, webkit_board: 10, workflows: 62,
   },
 }
 
@@ -99,7 +96,8 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   const cost = (file: string) => seconds[engine][file.replace(/\.e2e\.ts$/, '')] ?? 20
   // Break ties identically even if two runners list their directories in different orders.
   const longest_first = files.slice().sort().sort((a, b) => cost(b) - cost(a))
-  const video = shards.slice(0, engine === 'webkit' ? 1 : 2)
+  // Past ten machines two with ffmpeg would carry more than any other.
+  const video = shards.slice(0, engine === 'webkit' ? 1 : count > 10 ? 3 : 2)
   for (const file of longest_first.filter(needs_ffmpeg)) {
     const next = video.reduce((a, b) => a.seconds <= b.seconds ? a : b)
     if (!next.files.length) next.seconds += engine === 'webkit' ? 23 : 26

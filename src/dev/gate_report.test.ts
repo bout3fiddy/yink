@@ -175,7 +175,7 @@ test('every job announced by the branch must finish even if GitHub calls it gree
     expect(exit(planned(plan))).toBe(1)
   }
   const linux = main_jobs.filter((name) => !/Mac WebKit|macos|^browser /.test(name))
-  for (let n = 1; n <= 8; n++) linux.push('browser ' + n + ' of 8, Linux Chromium')
+  for (let n = 1; n <= 12; n++) linux.push('browser ' + n + ' of 12, Linux Chromium')
   expect(exit(main_jobs.map((name) => job(name, 'success')))).toBe(1)
   const jobs = linux.map((name) => job(name, 'success'))
   expect(exit(jobs)).toBe(0)

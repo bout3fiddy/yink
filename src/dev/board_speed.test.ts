@@ -52,11 +52,11 @@ test('a parallel comparison still confirms stalls on the same machine in reverse
     if (calls.length >= 2) expect(journeys).toEqual(['board latency on stage'])
     calls.push(revision)
     return revision === 'main' ? sample : sample.replace(':30}', ':310}')
-  }, 'presentation')
+  }, 'stage')
   expect(calls).toEqual(['main', 'candidate', 'candidate', 'main'])
   expect(rows.filter((row) => row.failed).map((row) => row.name))
     .toEqual(['stage first dense after_gap_ms'])
-  expect(() => compare(() => sample.replace(':30}', ':null}'), 'presentation')).toThrow('invalid')
+  expect(() => compare(() => sample.replace(':30}', ':null}'), 'stage')).toThrow('invalid')
 })
 
 test('one pass each within the larger of the absolute and relative allowances', () => {

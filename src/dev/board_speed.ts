@@ -34,11 +34,11 @@ const probes = [
 type Probe = (typeof probes)[number]
 type Measure = (revision: 'main' | 'candidate', journeys: string[]) => string
 
-// 49568827439 took 41s on stage plus 6s on status reads, and 49s on the
-// two touch screens and Follow. Keep each journey and its confirmation together.
+// On 49789471204 each version took 42s on the stage, 35s on the two touch screens, and 22s
+// on Follow and the status reads. Keep each journey and its confirmation together.
 function partition([journey]: Probe) {
-  if (journey === 'board latency on stage') return 'presentation'
-  return journey.startsWith('presentation requests ') ? 'presentation' : 'boards'
+  if (journey === 'board latency on stage') return 'stage'
+  return journey.startsWith('board latency on ') ? 'screens' : 'windows'
 }
 
 // Ignore Playwright's progress lines, require exactly one finite sample per probe.

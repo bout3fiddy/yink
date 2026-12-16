@@ -30,17 +30,18 @@ export type GateReport = { exit_code: 0 | 1 | 2; text: string }
 // Check the names, so a duplicate shard cannot stand in for the one missing.
 const unit_jobs = ['scope', 'unit, ubuntu-24.04']
 const checks = [
-  ...unit_jobs, 'board speed, presentation, Linux Chromium', 'board speed, boards, Linux Chromium',
+  ...unit_jobs,
+  ...['stage', 'screens', 'windows'].map((suite) => `board speed, ${suite}, Linux Chromium`),
 ]
 const chromium = (count: number) => Array.from(
   { length: count }, (_, n) => 'browser ' + (n + 1) + ' of ' + count + ', Linux Chromium',
 )
 const services = ['Rust peer', 'handshake server', 'simulation']
-const web_jobs = [...checks, ...chromium(8)]
+const web_jobs = [...checks, ...chromium(12)]
 const linux_jobs = [...web_jobs, ...services]
 export const main_jobs = [
   ...checks, ...chromium(6), ...services, 'unit, macos-latest',
-  ...[1, 2, 3].map((n) => 'browser ' + n + ' of 3, Mac WebKit'),
+  ...[1, 2, 3, 4].map((n) => 'browser ' + n + ' of 4, Mac WebKit'),
 ]
 
 export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion' | 'steps'>
