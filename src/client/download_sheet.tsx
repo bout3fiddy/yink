@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { atom, useValue, type Editor, type TLShape } from 'tldraw'
 import { Button } from './button'
+import { use_dialog } from './confirm_delete'
 import { contacts_listen, contact_still, tap_duration_ms_max } from './contacts'
 import {
   download_cancel, download_for, download_press, type Download, type Transfer,
@@ -53,22 +54,17 @@ export function Downloads({ editor, session }: { editor: Editor; session: string
   return file && <DownloadSheet file={file} close={() => show(null)} />
 }
 
+// What a held file is, and its Download. It goes as it came, Downloaded, cancelled or put away,
+// and its transfer stops with it.
 function DownloadSheet({ file, close }: { file: Download; close(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const [owner] = useState(() => atom<Transfer>('download sheet', { kind: 'idle' }))
   const state = useValue(owner)
-  useEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => {
-      download_cancel(owner.get())
-      element.close()
-    }
-  }, [owner])
+  const { dialog, leave } = use_dialog(close, false)
+  useEffect(() => () => download_cancel(owner.get()), [owner])
 
   const save = () => download_press(file, owner.get(), (next) => {
     owner.set(next)
-    if (next.kind === 'done') close()
+    if (next.kind === 'done') leave(close)
   })
   const percent = state.kind === 'loading' ? state.percent : null
   const error = state.kind !== 'failed' ? '' : state.storage
@@ -77,12 +73,11 @@ function DownloadSheet({ file, close }: { file: Download; close(): void }) {
   const size = file.bytes < 1024 * 1024 ? Math.ceil(file.bytes / 1024) + ' KB' :
     (file.bytes / 1024 / 1024).toFixed(1) + ' MB'
   return (
-    <dialog ref={dialog} className="rail__confirm" aria-label="Download file"
-      onCancel={close} onKeyDown={(event) => event.stopPropagation()}>
+    <dialog className="rail__confirm" aria-label="Download file" {...dialog}>
       <h3>{file.name}</h3>
       <p role="status">{error || (percent === null ? size : 'Downloading ' + percent + '%')}</p>
       <div className="sheet-foot">
-        <Button kind="quiet" onClick={close}>Cancel</Button>
+        <Button kind="quiet" onClick={() => leave(close)}>Cancel</Button>
         <Button kind="main" disabled={percent !== null} onClick={save}>
           {state.kind === 'waiting' ? 'Save' : 'Download'}
         </Button>

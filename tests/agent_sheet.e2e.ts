@@ -73,6 +73,7 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', {
       timeout: joined_ms,
     })
+    const dialog = page.locator('dialog.agent-sheet')
     // Its sheet is there as soon as it has joined, before anything is said: what its program
     // said while it chose its name reaches the board once the board knows it (2026-12-16).
     await chat_pill(page).focus()
@@ -80,26 +81,36 @@ test("an agent's sheet shows its model and what it has left, and End asks once",
     const first = page.getByRole('dialog', { name: 'Pip' })
     await expect(first).toBeVisible({ timeout: joined_ms })
     await first.getByRole('button', { name: 'Done' }).click()
+    // The board under the sheet is reached once the sheet has gone.
+    await expect(dialog).toHaveCount(0)
     await field(page).fill('Gauges please')
     await send_button(page).click()
     await expect(answers(page, 'Gauges please')).toBeVisible({
       timeout: joined_ms,
     })
 
-    // On a phone it rises from the foot; End asks once, and Cancel keeps the agent.
+    // On a phone it rises from the foot; End asks once, turning the sheet in place to the
+    // question, and Cancel keeps the agent.
     const sheet = await sheet_seen(page, 'agent-sheet-phone')
+    expect(await dialog.evaluate((one) => getComputedStyle(one).animationName)).toBe('from-foot')
     await sheet.getByRole('button', { name: 'End Pip' }).click()
     const ending = page.getByRole('dialog', { name: 'End Pip?' })
     await expect(ending).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
     await ending.getByRole('button', { name: 'Cancel' }).click()
-    await expect(ending).toHaveCount(0)
+    await expect(dialog).toHaveCount(0)
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true')
 
-    // On an iPad it stands in the middle; Done puts it away.
+    // On an iPad it stands in the middle; Done puts it away, back the way it came, and only
+    // then is it gone. Slowed here so that its going is seen.
     await page.setViewportSize(ipad)
     const wide = await sheet_seen(page, 'agent-sheet-ipad')
+    expect(await dialog.evaluate((one) => getComputedStyle(one).animationName)).toBe('pop-in')
+    await page.evaluate(() => document.documentElement.style.setProperty('--standard', '2s'))
     await wide.getByRole('button', { name: 'Done' }).click()
-    await expect(wide).toHaveCount(0)
+    await expect(dialog).toHaveAttribute('data-leaving', 'true')
+    expect(await dialog.evaluate((one) => getComputedStyle(one).animationName)).toBe('pop-out')
+    await expect(dialog).toHaveCount(0)
   } finally {
     await context.close()
     hosts_stop(root)

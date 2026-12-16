@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { board_linked, ipad_landscape, scan } from './whiteboard_board'
+import { board_linked, ipad_landscape, panel_arrived, scan } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -203,6 +203,8 @@ test('a pack is got, switched on for a board, updated, switched off and removed'
       }
       await row_packs()
       await expect(design).toBeChecked()
+      // Measured where it comes to rest, once it has risen.
+      await panel_arrived(sheet)
       await fits(ipad)
       const box = (await sheet.boundingBox())!
       expect(box.x).toBe(0)

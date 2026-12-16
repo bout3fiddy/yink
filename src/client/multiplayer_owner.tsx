@@ -15,7 +15,8 @@ import {
 import { assert } from '../shared/assert'
 import { Button } from './button'
 import type { PeopleRoom } from './chat_rooms'
-import { ConfirmDelete } from './confirm_delete'
+import { ConfirmDelete, use_dialog } from './confirm_delete'
+import { Grow } from './motion'
 import type { InviteInfo } from './multiplayer_data'
 import { PeopleComposer, PeopleThread, names_said, type PeopleLine } from './people_chat'
 import { QrCode, qr_modules } from './qr_code'
@@ -73,18 +74,14 @@ const asked = (asking: Asking) =>
     : { title: `Remove ${asking.name}?`, said: 'They leave this board at once.', action: 'Remove' }
 
 // The invite: the code on its own side, to scan or type; the people on the other. On a phone
-// the two stand one above the other, in a sheet from the foot of the screen.
+// the two stand one above the other, in a sheet from the foot of the screen. The code comes a
+// moment after the sheet, and people knock and come in while it is open: each side grows to
+// what it holds rather than jumping.
 function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void }) {
   const { board_title, invite, knocks, guests, error, ask, onClose } = props
-  const dialog = useRef<HTMLDialogElement>(null)
   const minted = useRef(false)
   const title_id = useId()
-
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
+  const { dialog, leave } = use_dialog(onClose, true)
 
   useEffect(() => {
     if (invite !== null || minted.current) return
@@ -94,14 +91,7 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
   }, [invite, props.onCreate])
 
   return (
-    <dialog
-      ref={dialog}
-      className="rail__confirm mp-invite"
-      aria-labelledby={title_id}
-      onCancel={onClose}
-      onClick={(event) => event.target === dialog.current && onClose()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
+    <dialog className="rail__confirm mp-invite" aria-labelledby={title_id} {...dialog}>
       <div className="mp-invite__head">
         <p className="mp-label">Invite</p>
         <h3 id={title_id} className="mp-invite__title">
@@ -112,33 +102,37 @@ function InviteDialog(props: InviteSheetProps & { ask: (asking: Asking) => void 
         </p>
       </div>
       <div className="mp-invite__code">
-        {invite ? (
-          <InviteCode invite={invite} onCreate={props.onCreate} />
-        ) : (
-          <p className="mp-quiet">Making a code</p>
-        )}
+        <Grow>
+          {invite ? (
+            <InviteCode invite={invite} onCreate={props.onCreate} />
+          ) : (
+            <p className="mp-quiet">Making a code</p>
+          )}
+        </Grow>
       </div>
       <div className="mp-invite__people">
-        <AtTheDoor
-          knocks={knocks}
-          empty={guests.length === 0}
-          onAdmit={props.onAdmit}
-          onDeny={props.onDeny}
-        />
-        <InTheRoom guests={guests} onRemove={ask} />
-        {error && <p className="mp-error">{error}</p>}
-        <div className="sheet-foot">
-          {guests.length > 0 ? (
-            <Button kind="danger" onClick={() => ask('room')}>
-              End the room
+        <Grow className="grow--column">
+          <AtTheDoor
+            knocks={knocks}
+            empty={guests.length === 0}
+            onAdmit={props.onAdmit}
+            onDeny={props.onDeny}
+          />
+          <InTheRoom guests={guests} onRemove={ask} />
+          {error && <p className="mp-error">{error}</p>}
+          <div className="sheet-foot">
+            {guests.length > 0 ? (
+              <Button kind="danger" onClick={() => ask('room')}>
+                End the room
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Button kind="quiet" onClick={() => leave(onClose)}>
+              Done
             </Button>
-          ) : (
-            <span />
-          )}
-          <Button kind="quiet" onClick={onClose}>
-            Done
-          </Button>
-        </div>
+          </div>
+        </Grow>
       </div>
     </dialog>
   )
@@ -152,7 +146,7 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
   const copy = () => {
     void navigator.clipboard?.writeText(invite.url).then(() => {
       copied_set(true)
-      window.setTimeout(() => copied_set(false), 1800)
+      window.setTimeout(() => copied_set(false), linger_ms())
     })
   }
   return (
@@ -178,6 +172,13 @@ function InviteCode({ invite, onCreate }: { invite: InviteInfo; onCreate: () => 
   )
 }
 
+// How long "Copied" stays before the press says Copy link again: one --linger, as long as the
+// chat's tick stays on a copied code.
+function linger_ms(): number {
+  const linger = getComputedStyle(document.documentElement).getPropertyValue('--linger').trim()
+  return parseFloat(linger) * (linger.endsWith('ms') ? 1 : 1000)
+}
+
 // How long the code still works, as a thin bar that empties and the minutes left.
 function TimeLeft({ expires_ms }: { expires_ms: number }) {
   const [now_ms, now_set] = useState(() => Date.now())
@@ -193,7 +194,7 @@ function TimeLeft({ expires_ms }: { expires_ms: number }) {
   return (
     <div className="mp-time">
       <span className="mp-time__bar" aria-hidden="true">
-        <span style={{ width: `${share * 100}%` }} />
+        <span style={{ scale: `${share} 1` }} />
       </span>
       <span className="mp-time__words">
         <span>Works once</span>

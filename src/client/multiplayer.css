@@ -118,13 +118,21 @@
   border-right: var(--stroke-hair) solid var(--rule);
 }
 
+/* The code, or the words that wait for it, grows to its height across the whole side. */
+.mp-invite__code > .grow {
+  align-self: stretch;
+  text-align: center;
+}
+
 .mp-invite__people {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   min-width: 0;
   padding: 12px 24px 12px;
   grid-area: people;
+}
+
+/* Who knocks and who is in, and the foot: the column grows as they come and go. */
+.mp-invite__people > .grow > .grow__in {
+  gap: 12px;
 }
 
 .mp-invite__title {
@@ -216,11 +224,18 @@
   background: var(--rule);
 }
 
+/* It empties from the right, a tick at a time, smoothly where the reader lets things move. */
 .mp-time__bar > span {
   display: block;
   height: 100%;
   background: var(--green);
-  transition: width var(--tick) linear;
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mp-time__bar > span {
+    transition: scale var(--tick) linear;
+  }
 }
 
 .mp-time__words {

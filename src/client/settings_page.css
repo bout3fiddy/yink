@@ -302,25 +302,23 @@ textarea.settings__field {
 
 /* A board's packs, opened from the board's menu: over the page on an iPad, and from the foot
    of the screen, as wide as it, on a phone. The sheet fills the dialog, so a touch on the
-   dialog itself is a touch outside; its list scrolls and its foot stays. */
+   dialog itself is a touch outside; its list scrolls and its foot stays. The sheet keeps to the
+   dialog's height itself, so the dialog can glide to it as the packs come (board_packs.tsx). */
 .rail__confirm.board-packs {
+  --packs-tall: min(40rem, calc(100dvh - 32px));
   width: min(30rem, calc(100vw - 32px));
-  max-height: min(40rem, calc(100dvh - 32px));
+  max-height: var(--packs-tall);
   padding: 0;
   overflow: hidden;
   font-family: var(--face-app);
 }
 
-.board-packs[open] {
-  display: flex;
-}
-
 .board-packs__sheet {
   display: flex;
-  flex: 1;
   flex-direction: column;
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 0;
+  max-height: var(--packs-tall);
   padding: 24px 24px 12px;
 }
 
@@ -345,7 +343,7 @@ textarea.settings__field {
   }
 
   .rail__confirm.board-packs {
-    max-height: calc(100dvh - 48px);
+    --packs-tall: calc(100dvh - 48px);
     padding: 0;
   }
 

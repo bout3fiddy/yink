@@ -1,16 +1,18 @@
 // The sheet an agent's held name brings up, where its board says how much it has left: who it
 // is and the model it works with, how hard it thinks, how full its memory of the chat is and how
-// much of the plan is left. Ending it is one small word at the foot, which asks once.
+// much of the plan is left. Ending it is one small word at the foot, which asks once: the sheet
+// turns in place to the question, and what it holds rises in.
 //
 // It stands in the middle of the screen on an iPad and rises from the foot on a phone, as every
-// sheet does. A press outside it, or Escape, puts it away.
+// sheet does. A press outside it, or Escape, puts it away; asking, only Escape or Cancel does.
 
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { type AgentGauges, model_said } from '../shared/agent_gauges'
 import { assert } from '../shared/assert'
 import { AgentDisc } from './agent_disc'
 import { Button } from './button'
-import { ConfirmDelete } from './confirm_delete'
+import { Question, use_dialog } from './confirm_delete'
+import { Grow, use_turn } from './motion'
 import './agent_sheet.css'
 
 type Props = {
@@ -29,36 +31,50 @@ type Props = {
 export const end_said = 'It stops and leaves this board. What it said stays here.'
 
 export function AgentSheet(props: Props) {
+  const { agent, done, end } = props
   const [asking, asking_set] = useState(false)
-  const { agent } = props
-
-  if (!asking) return <Sheet {...props} end={() => asking_set(true)} />
-
-  return (
-    <ConfirmDelete
-      title={`End ${agent}?`}
-      said={end_said}
-      action={`End ${agent}`}
-      onCancel={props.done}
-      onConfirm={props.end}
-    />
-  )
-}
-
-function Sheet({ agent, agents, gauges, tuner, done, end, now_ms }: Props) {
-  const { dialog, close, outside } = use_sheet(done)
+  const keep = useRef<HTMLButtonElement>(null)
   const id = useId()
+  const { dialog, leave } = use_dialog(done, !asking, 'dialog')
+  const turned = use_turn<HTMLDivElement>(asking)
+  // Turned to the question, Cancel has the focus, as it has on every question.
+  useLayoutEffect(() => {
+    if (asking) keep.current?.focus()
+  }, [asking])
 
   return (
     <dialog
-      ref={dialog}
       className="rail__confirm agent-sheet"
-      aria-labelledby={`${id}-name`}
+      aria-labelledby={asking ? `${id}-title` : `${id}-name`}
+      aria-describedby={asking ? `${id}-said` : undefined}
       tabIndex={-1}
-      onCancel={close}
-      onClick={outside}
-      onKeyDown={(event) => event.stopPropagation()}
+      {...dialog}
     >
+      <Grow>
+        <div ref={turned} className={asking ? 'agent-sheet__ask' : 'agent-sheet__body'}>
+          {asking ? (
+            <Question
+              id={id}
+              title={`End ${agent}?`}
+              said={end_said}
+              action={`End ${agent}`}
+              keep={keep}
+              cancel={() => leave(done)}
+              confirm={() => leave(end)}
+            />
+          ) : (
+            <Sheet {...props} id={id} end={() => asking_set(true)} done={() => leave(done)} />
+          )}
+        </div>
+      </Grow>
+    </dialog>
+  )
+}
+
+// The sheet itself: who it is, how hard it thinks, what it has left, and the foot: End, Done.
+function Sheet({ id, agent, agents, gauges, tuner, done, end, now_ms }: Props & { id: string }) {
+  return (
+    <>
       <div className="agent-sheet__head">
         <AgentDisc name={agent} agents={agents} />
         <div className="agent-sheet__who">
@@ -83,38 +99,12 @@ function Sheet({ agent, agents, gauges, tuner, done, end, now_ms }: Props) {
         <Button kind="danger" onClick={end}>
           End {agent}
         </Button>
-        <Button kind="main" onClick={close}>
+        <Button kind="main" onClick={done}>
           Done
         </Button>
       </div>
-    </dialog>
+    </>
   )
-}
-
-// The sheet opens as a dialog over everything, and a press outside it puts it away.
-function use_sheet(done: () => void) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    element?.focus()
-    return () => element?.close()
-  }, [])
-
-  const close = () => {
-    dialog.current?.close()
-    done()
-  }
-
-  // A press on the backdrop lands on the dialog itself, outside the box it draws.
-  const outside = (event: MouseEvent<HTMLDialogElement>) => {
-    const box = event.currentTarget.getBoundingClientRect()
-    const { clientX: x, clientY: y } = event
-    const away = x < box.left || x > box.right || y < box.top || y > box.bottom
-    if (event.target === event.currentTarget && away) close()
-  }
-
-  return { dialog, close, outside }
 }
 
 // One line of what is used: its name, how much in words, and a bar under them.
