@@ -25,22 +25,12 @@ import {
   type WorkflowThinking,
 } from '../shared/workflows'
 import { api_request, board_find } from './board_client'
+import { workflow_commands, type WorkflowCommand } from './command_names'
 import { data_directory } from './board_process'
 import type { Options } from './commands'
 import { failure, success, type Outcome } from './output'
 import { binding_read } from './whiteboard_file'
 import { binding_headers, machine_headers } from './whiteboard_scope'
-
-export const workflow_commands = [
-  'workflow-list',
-  'workflow-add',
-  'workflow-change',
-  'workflow-play',
-  'workflow-stop',
-  'workflow-remove',
-] as const
-
-export type WorkflowCommand = (typeof workflow_commands)[number]
 
 type Asked = {
   readonly port: number

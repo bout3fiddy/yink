@@ -1,10 +1,5 @@
 import { status_focused } from '../shared/agent_marks'
 import { membership_command } from './whiteboard_members'
-import { download_crop } from './whiteboard_crop'
-import { download_voice } from './whiteboard_voice'
-import { download_video } from './whiteboard_video'
-import { download_take } from './whiteboard_take'
-import { render_command } from './whiteboard_render'
 import fs from 'node:fs'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
@@ -36,8 +31,6 @@ import {
 } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
 import { browser_open } from './board_process'
-import { native_edit, native_scene } from './native_commands'
-import { native_picture_or_video } from './native_video'
 import { board_port } from './session_commands'
 import { session_find, start, type Options } from './commands'
 import { error_reason, reason_sentence } from '../shared/error_reason'
@@ -123,11 +116,16 @@ const upgrade = () =>
 
 // Commands that need only the binding and their options.
 const bound_commands = new Map<string, (binding: Binding, options: Options) => Promise<Outcome>>([
-  ['whiteboard-crop', download_crop],
-  ['whiteboard-voice', download_voice],
-  ['whiteboard-video', download_video],
-  ['whiteboard-take', download_take],
-  ['whiteboard-render', render_command],
+  ['whiteboard-crop', async (binding, options) =>
+    (await import('./whiteboard_crop')).download_crop(binding, options)],
+  ['whiteboard-voice', async (binding, options) =>
+    (await import('./whiteboard_voice')).download_voice(binding, options)],
+  ['whiteboard-video', async (binding, options) =>
+    (await import('./whiteboard_video')).download_video(binding, options)],
+  ['whiteboard-take', async (binding, options) =>
+    (await import('./whiteboard_take')).download_take(binding, options)],
+  ['whiteboard-render', async (binding, options) =>
+    (await import('./whiteboard_render')).render_command(binding, options)],
   ['whiteboard-map', async (binding, options) =>
     (await import('./whiteboard_map')).map_command(binding, options)],
   ['whiteboard-say', (binding, options) => say(binding, options)],
@@ -172,6 +170,7 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     if (command === 'whiteboard-wake') return await wake_command(options, binding)
 
     if (command === 'whiteboard-picture') {
+      const { native_picture_or_video } = await import('./native_video')
       const port = await board_port()
       return typeof port === 'number' ? await native_picture_or_video(port, binding, options) : port
     }
@@ -183,6 +182,7 @@ export async function whiteboard(command: string, options: Options): Promise<Out
     }
 
     if (command === 'whiteboard-scene' || command === 'whiteboard-edit') {
+      const { native_edit, native_scene } = await import('./native_commands')
       const port = await board_port()
 
       if (typeof port !== 'number') return port

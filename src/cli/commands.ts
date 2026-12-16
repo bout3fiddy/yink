@@ -6,7 +6,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { board_default_id, board_id_pattern, board_query } from '../shared/board_session'
-import { stage_lent_url } from '../shared/board_render'
 import {
   fetch_attempts_count_max,
   path_status,
@@ -17,7 +16,6 @@ import {
   stop_wait_ms_max,
 } from '../shared/constants'
 import type { BoardStatus, DaemonStatus } from '../server/http'
-import { pairing_terminal } from '../server/pairing'
 import { process_alive } from '../server/server_state'
 import {
   api_request, board_find, image_fetch, pairing_get, type Found,
@@ -175,11 +173,12 @@ async function board_ready(status: DaemonStatus, code: string, options: Options)
   assert(code === 'started' || code === 'already_running', 'a board is ready one of two ways')
   const stage_opened = !status.stage_connected && !options.no_open && browser_open(status.stage_url)
   const pairing = options.terminal ? await pairing_get(status.port) : null
+  const code_text = pairing && (await import('../server/pairing')).pairing_terminal(pairing)
   const lines = [
     code === 'started' ? 'The board is running.' : 'The board was already running.',
     '',
     ...(pairing === null ? []
-      : ['Scan with your phone or tablet camera to draw:', '', pairing_terminal(pairing), '']),
+      : ['Scan with your phone or tablet camera to draw:', '', code_text, '']),
     `  Draw      ${status.draw_url}`,
     `  Present   ${status.stage_url}${stage_opened ? '  (opened in your browser)' : ''}`,
     `  Fetch     ${command_fetch}`,
@@ -356,6 +355,7 @@ export async function stage_open(
       'The drawing changed, and the stage that renders it is closed.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
   }
+  const { stage_lent_url } = await import('../shared/board_render')
   if (!opened_before && !browser_open(stage_lent_url(board.stage_url))) {
     return failure('stage_closed', 'The stage that renders the drawing could not be opened.',
       { action: 'ask_human', message: ask }, exit_codes.not_ready)
@@ -411,6 +411,7 @@ export async function serve(options: Options): Promise<Outcome> {
   // Only serve owns a board. A poll or an acknowledgement can run hundreds of
   // times per gate and needs none of the server's sync, storage or HTTP setup.
   const { server_run } = await import('../server/server_run')
+  const { pairing_terminal } = await import('../server/pairing')
   const result = await server_run({ port, data_directory: directory, static_directory })
   if (result.kind === 'held') {
     return failure('already_running', `A board (pid ${result.state.pid}) is already running.`,

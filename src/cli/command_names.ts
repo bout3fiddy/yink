@@ -1,4 +1,14 @@
-// Validating a command name doesn't need the drawing schema used in its help.
+// Validate names without loading the drawing schema or the workflow scheduler.
+export const workflow_commands = [
+  'workflow-list',
+  'workflow-add',
+  'workflow-change',
+  'workflow-play',
+  'workflow-stop',
+  'workflow-remove',
+] as const
+export type WorkflowCommand = (typeof workflow_commands)[number]
+
 export const commands = [
   'start',
   'fetch',
@@ -23,12 +33,7 @@ export const commands = [
   'todo-list',
   'todo-suggest',
   'todo-add',
-  'workflow-list',
-  'workflow-add',
-  'workflow-change',
-  'workflow-play',
-  'workflow-stop',
-  'workflow-remove',
+  ...workflow_commands,
   'whiteboard-link',
   'whiteboard-wake',
   'whiteboard-directives',

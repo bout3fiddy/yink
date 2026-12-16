@@ -9,13 +9,10 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { assert } from '../shared/assert'
 import { fetch_drawing, serve, start, status, stop, type Options } from './commands'
-import { next_main } from './listen_spool'
 import { uuid_v7 } from '../runtime/runtime'
-import { commands, type Command } from './command_names'
+import { commands, workflow_commands, type Command, type WorkflowCommand } from './command_names'
 import { failure, outcome_print, type Outcome, type OutputMode } from './output'
 import { command_refusal, feature_list, feature_switched } from './feature_commands'
-import { workflow_command, workflow_commands, type WorkflowCommand } from './workflow_commands'
-import { project_create, project_list, project_move, session_move } from './project_commands'
 import { session_create, session_list, session_rename } from './session_commands'
 import { board_id_pattern, board_name_clean } from '../shared/board_session'
 import { tailnet_discovery } from '../server/tailnet'
@@ -235,6 +232,7 @@ async function dispatch(command: Command, rest: string[], mode: OutputMode): Pro
   if (command === 'unpair') return (await import('./install')).unpair_main()
 
   if (command === 'whiteboard-next') {
+    const { next_main } = await import('./listen_spool')
     return next_main(rest, (await import('./help')).help_commands[command])
   }
 
@@ -368,6 +366,7 @@ async function command_open(command: Command, options: Options): Promise<Outcome
   if (command === 'feature-off') return feature_switched(options, false)
 
   if (workflow_commands.includes(command as WorkflowCommand)) {
+    const { workflow_command } = await import('./workflow_commands')
     return workflow_command(command as WorkflowCommand, options)
   }
 
@@ -390,13 +389,13 @@ async function command_open(command: Command, options: Options): Promise<Outcome
 
   if (command === 'session-rename') return session_rename(options)
 
-  if (command === 'session-move') return session_move(options)
-
-  if (command === 'project-list') return project_list()
-
-  if (command === 'project-create') return project_create(options)
-
-  if (command === 'project-move') return project_move(options)
+  if (command === 'session-move' || command.startsWith('project-')) {
+    const project = await import('./project_commands')
+    if (command === 'session-move') return project.session_move(options)
+    if (command === 'project-list') return project.project_list()
+    if (command === 'project-create') return project.project_create(options)
+    if (command === 'project-move') return project.project_move(options)
+  }
 
   if (command.startsWith('pack-')) {
     const { pack_fetch, pack_given, pack_list, pack_removed } = await import('./pack_commands')
