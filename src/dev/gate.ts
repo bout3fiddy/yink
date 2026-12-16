@@ -30,10 +30,13 @@ async function main(): Promise<void> {
   if (branch_asked === undefined) {
     const branch = branch_to_push()
     const sha = git(['rev-parse', 'HEAD'])
-    check_changes('push')
+    await check_changes('push')
+    if (branch_to_push() !== branch || git(['rev-parse', 'HEAD']) !== sha) {
+      stop('Branch or commit changed during local checks. Run the gate again.')
+    }
     // A branch brought level with main was rewritten, so its push replaces what GitHub holds,
     // unless someone else pushed there since this checkout last looked. Never main: see above.
-    const target = `HEAD:refs/heads/${branch}`
+    const target = `${sha}:refs/heads/${branch}`
     const pushed = command('git', ['push', '--force-with-lease', 'origin', target])
     if (!pushed.ok) stop(`The push of ${branch} was refused:\n${pushed.out}`)
     run = await run_await(sha, branch)

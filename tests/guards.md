@@ -42,7 +42,11 @@ files for the branch, plus the Chromium controls for client or component edits.
 It adds up to eight nearby files for the current edit and runs duplicates once.
 The current edit includes staged, unstaged and untracked files. On a clean branch
 it is the latest commit. Only paths in the branch diff can add checks this way.
-`bun run gate` does the non-browser part on the committed branch before pushing.
+`bun run gate` runs the non-browser part on the committed branch. It checks
+again for edits or a changed branch before pushing the commit it checked.
+Except for Markdown-only edits, both commands typecheck the project alongside
+the tests. The compiler saves its dependency graph in `tmp/gate.tsbuildinfo`
+for the next edit in this worktree. GitHub always starts with a clean typecheck.
 The import walk helps find quick failures. It cannot see every file read or
 subprocess and never removes a CI check.
 Quick checks and the local unit selection reject `.only`, just as GitHub does.

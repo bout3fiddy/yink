@@ -108,6 +108,8 @@ function check_repository(cwd: string) {
   git('commit', '-qm', 'rename')
   expect(scope()).toStartWith('scope=full')
   check_current_edit(cwd, git, commit)
+  git('remote', 'add', 'origin', join(cwd, 'no-remote'))
+  check_failed_command(cwd, commit)
 }
 
 function check_current_edit(cwd: string, git: (...args: string[]) => string, commit: () => void) {
@@ -131,4 +133,39 @@ function check_current_edit(cwd: string, git: (...args: string[]) => string, com
   expect(tests()).toContain(zoom)
   writeFileSync(file('zoom.ts'), 'export const zoom = 2')
   expect(tests()).toContain(zoom)
+}
+
+// A fast green unit run must not race past a failing compiler or browser.
+function check_failed_command(cwd: string, commit: () => void) {
+  const body = "import { test } from 'bun:test'\ntest('works', () => {})\n"
+  const extra = ['src/tiger_style.test.ts', 'src/client/type.test.ts', 'src/docs/build.test.ts']
+  for (const path of [...quick_files, ...extra]) {
+    mkdirSync(join(cwd, path, '..'), { recursive: true })
+    writeFileSync(join(cwd, path), body)
+  }
+  const scripts = { typecheck: 'bun types.ts', 'quick:controls': 'bun browser.ts' }
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts }))
+  for (const name of ['types', 'browser']) {
+    const body = "console.log('ran " + name + "')\n" +
+      "if (process.env.FAIL === 'edit') await Bun.write('README.md', 'changed')\n" +
+      "if (process.env.FAIL === '" + name + "') process.exit(9)\n"
+    writeFileSync(join(cwd, name + '.ts'), body)
+  }
+  commit()
+  const local = [process.execPath, join(import.meta.dir, 'gate_feedback.ts')]
+  const pass = Bun.spawnSync(local, { cwd, env: { PATH: process.env.PATH } })
+  expect(pass.success, pass.stderr.toString()).toBe(true)
+  for (const [file, FAIL] of [['gate.ts', 'types'], ['gate_feedback.ts', 'browser']] as const) {
+    const args = [process.execPath, join(import.meta.dir, file)]
+    const check = Bun.spawnSync(args, { cwd, env: { PATH: process.env.PATH, FAIL } })
+    expect(check.success).toBe(false)
+    expect(check.stderr.toString()).toContain('Local checks failed before any push')
+    expect(check.stdout.toString()).toContain('ran types')
+    expect(check.stdout.toString().includes('ran browser')).toBe(file === 'gate_feedback.ts')
+  }
+  const gate = [process.execPath, join(import.meta.dir, 'gate.ts')]
+  const edited = Bun.spawnSync(gate, { cwd, env: { PATH: process.env.PATH, FAIL: 'edit' } })
+  expect(edited.success).toBe(false)
+  expect(edited.stderr.toString()).toContain('Commit first')
+  expect(edited.stderr.toString()).toContain('README.md')
 }

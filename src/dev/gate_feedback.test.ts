@@ -1,6 +1,16 @@
 import { expect, test } from 'bun:test'
-import { feedback, nearby } from './gate_feedback'
+import { feedback, local_commands, nearby } from './gate_feedback'
 import { quick_files } from './gate_unit'
+
+test('typecheck code before pushing, keep the browser local to affected', () => {
+  const types = ['typecheck', '--incremental', '--tsBuildInfoFile', 'tmp/gate.tsbuildinfo']
+  const code = ['src/client/chat_delivery.test.ts', 'README.md']
+  expect(local_commands(code, true, true)).toEqual([types, ['quick:controls']])
+  expect(local_commands(code, true, false)).toEqual([types])
+  expect(local_commands(['bun.lock'], false, true)).toEqual([types])
+  expect(local_commands([], false, true)).toEqual([types])
+  expect(local_commands(['README.md'], false, true)).toEqual([])
+})
 
 test('changed tests run first, then direct and indirect users without cycles or duplicates', () => {
   const sources = new Map([

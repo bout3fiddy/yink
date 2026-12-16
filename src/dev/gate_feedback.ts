@@ -103,7 +103,18 @@ function sources_read(local: boolean) {
   return sources
 }
 
-export function check_changes(mode: 'push' | 'plan' | 'local') {
+// TypeScript tracks dependencies and diagnostics across edits in this worktree.
+// The GitHub compiler always starts fresh, without this local build information.
+export function local_commands(paths: string[], controls: boolean, local: boolean) {
+  const commands: string[][] = []
+  if (!paths.length || paths.some((path) => !path.endsWith('.md'))) {
+    commands.push(['typecheck', '--incremental', '--tsBuildInfoFile', 'tmp/gate.tsbuildinfo'])
+  }
+  if (local && controls) commands.push(['quick:controls'])
+  return commands
+}
+
+export async function check_changes(mode: 'push' | 'plan' | 'local') {
   const base = main_base()
   const changes = branch_changes(base ?? 'HEAD', mode !== 'push')
   const paths = changes?.map((change) => change.path) ?? []
@@ -120,7 +131,8 @@ export function check_changes(mode: 'push' | 'plan' | 'local') {
   }
   console.log('GitHub checks the base and can require the full gate.')
   console.log('Local: style, quick and', checks.extra.length, 'related files')
-  if (checks.controls && mode !== 'push') console.log('Chromium: quick:controls')
+  const commands = local_commands(paths, checks.controls, local)
+  for (const command of commands) console.log('Local command:', command[0])
   if (mode === 'plan') console.log(checks.tests.join('\n'))
   if (checks.deferred.length) {
     console.log(checks.deferred.length, 'related unit files left to CI')
@@ -135,15 +147,16 @@ export function check_changes(mode: 'push' | 'plan' | 'local') {
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) stop('Missing local test ' + file)
   }
   const files = checks.tests.map((file) => './' + file)
+  // Overlap compiler startup and any browser queue wait with the small tests.
+  // Show a fault as it happens, then reap every process before a push or exit.
+  const others = commands.map((args) => Bun.spawn(['bun', 'run', ...args], {
+    stdout: 'inherit', stderr: 'inherit',
+  }))
   const result = Bun.spawnSync(unit_command(files))
-  if (!result.success) {
-    stop('Local checks failed before any push.\n' + result.stdout + result.stderr)
-  }
-  if (mode === 'local' && checks.controls) {
-    const browser = Bun.spawnSync(['bun', 'run', 'quick:controls'], {
-      stdout: 'inherit', stderr: 'inherit',
-    })
-    if (!browser.success) stop('Local Chromium controls failed.')
+  if (!result.success) console.error(result.stdout.toString() + result.stderr.toString())
+  const codes = await Promise.all(others.map((child) => child.exited))
+  if (!result.success || codes.some((code) => code !== 0)) {
+    stop('Local checks failed before any push.')
   }
   console.log('Local checks passed. The GitHub gate is still required.')
 }
@@ -153,5 +166,5 @@ if (import.meta.main) {
   if (args.length > 1 || (args.length && args[0] !== '--plan')) {
     stop('Usage: bun run affected [--plan]')
   }
-  check_changes(args.length ? 'plan' : 'local')
+  await check_changes(args.length ? 'plan' : 'local')
 }
