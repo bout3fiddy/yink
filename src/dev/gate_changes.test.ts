@@ -5,6 +5,48 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main_jobs } from './gate_report'
+import { quick_files, unit_groups } from './gate_unit'
+
+test('local quick checks reject a focused test that would hide a failing sibling', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'quick-'))
+  try {
+    const body = "import { test } from 'bun:test'\ntest('works', () => {})\n"
+    for (const path of quick_files) {
+      mkdirSync(join(cwd, path, '..'), { recursive: true })
+      writeFileSync(join(cwd, path), body)
+    }
+    const run = () => Bun.spawnSync([process.execPath, join(import.meta.dir, 'gate_unit.ts'),
+      'quick'], { cwd, env: { PATH: process.env.PATH } })
+    expect(run().success).toBe(true)
+    const focused = "test.only('alone', () => {})\ntest('missed', () => { throw Error() })"
+    writeFileSync(join(cwd, quick_files[0]), body + focused)
+    const result = run()
+    expect(result.success).toBe(false)
+    expect(result.stderr.toString()).toContain('.only is disabled')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('match Bun discovery even for a test written with mixed case', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'discovery-'))
+  try {
+    const names = ['a.test.tsx', 'b.spEc.ts', 'c_Spec.mjs', 'd.Test.ts', 'e_test.cjs', 'f.ts']
+    for (const path of names) {
+      const source = "import { test } from 'bun:test'\ntest('found', () => console.log('found " +
+        path + "'))"
+      writeFileSync(join(cwd, path), source)
+    }
+    const output = execFileSync(process.execPath, ['test'], {
+      cwd, env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: 'pipe',
+    })
+    const found = output.split('\n').filter((s) => s.startsWith('found ')).map((s) => s.slice(6))
+    expect(found).toHaveLength(names.length - 1)
+    expect(unit_groups(names).flat().sort()).toEqual(found.map((name) => './' + name).sort())
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
 
 test('a focused gate needs an ordinary edit, the current base and a passing main push', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'gate-'))

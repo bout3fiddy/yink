@@ -3,9 +3,9 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { branch_changes, main_base } from './gate_changes'
-import { command, git, stop } from './gate_github'
+import { git, stop } from './gate_github'
 import { candidate } from './gate_scope'
-import { quick_files } from './gate_unit'
+import { quick_files, unit_command } from './gate_unit'
 
 const style = ['src/tiger_style.test.ts', 'src/client/type.test.ts']
 const local_test = /^src\/(client|shared|dev|docs|site|names)\/\w+\.test\.tsx?$/
@@ -94,8 +94,10 @@ export function check_changes(mode: 'push' | 'plan' | 'local') {
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) stop('Missing local test ' + file)
   }
   const files = checks.tests.map((file) => './' + file)
-  const result = command('bun', ['test', ...files])
-  if (!result.ok) stop('Local checks failed before any push.\n' + result.out)
+  const result = Bun.spawnSync(unit_command(files))
+  if (!result.success) {
+    stop('Local checks failed before any push.\n' + result.stdout + result.stderr)
+  }
   if (mode === 'local' && checks.controls) {
     const browser = Bun.spawnSync(['bun', 'run', 'quick:controls'], {
       stdout: 'inherit', stderr: 'inherit',

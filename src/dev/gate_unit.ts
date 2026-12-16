@@ -24,7 +24,7 @@ export const quick_files = [
 ] as const
 
 export function unit_file(file: string) {
-  return /[._](test|spec)\.[cm]?[jt]sx?$/.test(file)
+  return /[._](test|spec)\.[cm]?[jt]sx?$/i.test(file)
 }
 
 function lane(file: string) {
@@ -50,9 +50,16 @@ export function unit_groups(files: readonly string[], phase: 'all' | 'remaining'
   return Object.values(groups)
 }
 
-async function run(files: string[]) {
+// Bun rejects .only in CI. Apply the same check to these local units without
+// changing the parent environment (local browsers must still take the queue).
+export function unit_command(files: string[]) {
   if (!files.length) throw new Error('Empty unit test group')
-  const child = Bun.spawn(['bun', 'test', ...files], {
+  return { cmd: [process.execPath, 'test', ...files], env: { ...process.env, CI: 'true' } }
+}
+
+async function run(files: string[]) {
+  const child = Bun.spawn({
+    ...unit_command(files),
     stdout: 'inherit',
     stderr: 'inherit',
   })

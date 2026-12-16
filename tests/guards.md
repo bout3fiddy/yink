@@ -40,6 +40,7 @@ files, plus the Chromium controls for client or component edits. It looks at the
 branch, staged, unstaged and untracked changes. `bun run gate` does the non-browser
 part on the committed branch before pushing. The import walk helps find quick
 failures. It cannot see every file read or subprocess and never removes a CI check.
+Quick checks and the local unit selection reject `.only`, just as GitHub does.
 
 The scope job compares the entire push with the current main tip. A branch can use the
 smaller plans only if that exact tip is its merge base and its push gate succeeded.
