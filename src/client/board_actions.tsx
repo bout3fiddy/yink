@@ -39,7 +39,7 @@ type Props = {
 }
 
 // The sheets a board's menu opens over the page. Its end is asked in a dialog of its own.
-const sheets: Partial<Record<MenuAction, typeof BoardPrompt>> = {
+const sheets = {
   prompt: BoardPrompt,
   packs: BoardPacks,
 }
@@ -50,11 +50,11 @@ const sheets: Partial<Record<MenuAction, typeof BoardPrompt>> = {
 // still opens the board.
 export function BoardActions(props: Props) {
   const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
-  const [asking, asking_set] = useState<'delete' | 'prompt' | 'packs' | null>(null)
+  const [asking, asking_set] = useState<'prompt' | 'packs' | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const { busy, remove } = use_board_delete(link, onRemove, onError)
-  const Sheet = sheets[asking ?? 'delete']
+  const { busy, ending, ending_set, remove } = use_board_delete(link, onRemove, onError)
+  const Sheet = asking === null ? undefined : sheets[asking]
   use_menu_focus(menu, open)
 
   const dismiss = () => {
@@ -63,12 +63,14 @@ export function BoardActions(props: Props) {
   }
   const settle = () => {
     asking_set(null)
+    ending_set(null)
     link.current?.focus()
   }
   const pick = (action: MenuAction) => {
     onOpen(false)
 
     if (action === 'rename') onRename()
+    else if (action === 'delete') ending_set(session)
     else asking_set(action)
   }
 
@@ -104,13 +106,10 @@ export function BoardActions(props: Props) {
           }}
         />
       </Fold>
-      {asking === 'delete' && (
+      {ending !== null && (
         <ConfirmDelete
-          {...board_delete_said(session)}
-          onConfirm={() => {
-            asking_set(null)
-            void remove(session)
-          }}
+          {...board_delete_said(ending)}
+          onConfirm={() => void remove(ending)}
           onCancel={settle}
         />
       )}
@@ -127,14 +126,18 @@ const board_delete_said = (session: BoardSession) => ({
 })
 
 // Deletes a confirmed board: busy while the board answers, then focus goes where the row was.
+// `ending` is the board as it stood when its end was asked about. The list goes on changing
+// under the question, and what is deleted is the name the person read: renamed since, it is kept.
 function use_board_delete(
   link: RefObject<HTMLAnchorElement>,
   onRemove: (id: string) => void,
   onError: () => void,
 ) {
   const [busy, busy_set] = useState(false)
+  const [ending, ending_set] = useState<BoardSession | null>(null)
   const remove = async (selected: BoardSession) => {
     const rail = link.current?.closest('aside')
+    ending_set(null)
     busy_set(true)
     const removed = await session_delete(selected)
     busy_set(false)
@@ -144,7 +147,7 @@ function use_board_delete(
 
     restore_focus(rail, removed ? null : link.current)
   }
-  return { busy, remove }
+  return { busy, ending, ending_set, remove }
 }
 
 // Once React removes the row, restore keyboard focus without stealing it from a new choice.

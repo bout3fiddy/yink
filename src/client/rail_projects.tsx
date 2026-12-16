@@ -208,7 +208,7 @@ type ActionsProps = {
 function ProjectActions(props: ActionsProps) {
   const { project, sessions, open, onOpen, link, onRename, onDeleted, onProblem } = props
   const button = useRef<HTMLButtonElement>(null)
-  const { confirm, confirm_set, remove } = use_project_delete(project, link, onDeleted, onProblem)
+  const { ending, ending_set, remove } = use_project_delete(link, onDeleted, onProblem)
   const menu = useRef<HTMLDivElement>(null)
   const label = `Actions for project ${project.name}`
   use_menu_outside(open ? menu : null, button, () => onOpen(false))
@@ -243,19 +243,19 @@ function ProjectActions(props: ActionsProps) {
           <Button kind="row" role="menuitem" tabIndex={-1} onClick={onRename}>
             {icon_rename} Rename
           </Button>
-          <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => confirm_set(true)}>
+          <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => ending_set(project)}>
             {icon_delete} Delete project
           </Button>
         </div>
       </Fold>
-      {confirm && (
+      {ending !== null && (
         <ConfirmDelete
-          title={`Delete the project “${project.name}”?`}
+          title={`Delete the project “${ending.name}”?`}
           said={kept_text(project, sessions.projects)}
           action="Delete project"
-          onConfirm={() => void remove()}
+          onConfirm={() => void remove(ending)}
           onCancel={() => {
-            confirm_set(false)
+            ending_set(null)
             link.current?.focus()
           }}
         />
@@ -264,29 +264,31 @@ function ProjectActions(props: ActionsProps) {
   )
 }
 
-// Deleting a project, once the person has confirmed it in a dialog of its own.
+// Deleting a project, once the person has confirmed it in a dialog of its own. `ending` is the
+// project as it stood when they were asked: renamed since, its end is refused, as a board's is.
 function use_project_delete(
-  project: BoardProject,
   link: RefObject<HTMLAnchorElement>,
   onDeleted: () => void,
   onProblem: (text: string | null) => void,
 ) {
-  const [phase, phase_set] = useState<'idle' | 'confirming' | 'removing'>('idle')
-  const confirm_set = (show: boolean) => {
-    if (phase !== 'removing') phase_set(show ? 'confirming' : 'idle')
+  const [ending, asked_set] = useState<BoardProject | null>(null)
+  const [removing, removing_set] = useState(false)
+  const ending_set = (project: BoardProject | null) => {
+    if (!removing) asked_set(project)
   }
-  const remove = async () => {
-    if (phase !== 'confirming') return
+  const remove = async (project: BoardProject) => {
+    if (removing) return
 
-    phase_set('removing')
+    asked_set(null)
+    removing_set(true)
     const deleted = await project_delete(project)
-    phase_set('idle')
+    removing_set(false)
     onProblem(deleted ? null : 'Project not deleted. Check the list and try again.')
 
     if (deleted) onDeleted()
     else link.current?.focus()
   }
-  return { confirm: phase === 'confirming', confirm_set, remove }
+  return { ending, ending_set, remove }
 }
 
 // Where what a deleted project holds goes: up to the project it is in, or to the top.

@@ -258,6 +258,10 @@ test('row actions preserve native links, confirm the exact target and isolate ot
     data: { session: second, name: 'Final review' },
   })
   expect(rename.ok()).toBe(true)
+  // The list behind the question has the new name already. The question keeps the one it asked
+  // about, and that board is not deleted under another.
+  await expect(list.locator(`[data-board="${second}"]`)).toContainText('Final review')
+  await expect(confirm).toBeVisible()
   await confirm.getByRole('button', { name: 'Delete board' }).click()
   await expect(list.getByText(/Not deleted/)).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('rail-not-deleted.png') })
@@ -361,20 +365,42 @@ test('a project heads its boards in the rail, files and frees them, and deletes 
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(boards_in(tempo)).toHaveCount(1)
 
-  // Deleting the project leaves every board in the list, at its own address.
-  await head('Tempo').locator('.rail__project-open').click({ button: 'right' })
-  await list.getByRole('menuitem', { name: 'Delete project' }).click()
-  await page
-    .getByRole('dialog', { name: 'Delete the project “Tempo”?' })
-    .getByRole('button', { name: 'Delete project' })
-    .click()
-  await expect(tempo).toHaveCount(0)
+  await project_end(page, origin)
   await expect(list.locator('.rail__link')).toHaveCount(3)
   await expect(page).toHaveURL(`${origin}/s/${inside}/draw`)
   const listed = await (await page.request.get(`${origin}/api/sessions`)).json()
   expect(listed.projects).toEqual([])
   expect(listed.sessions.map((s: { id: string }) => s.id)).toEqual(['default', loose, inside])
 })
+
+// A project renamed elsewhere while its end is asked about is kept: the question stays on the name
+// that was read. Deleted under the new one, it leaves every board in the list.
+async function project_end(page: Page, origin: string) {
+  const list = rail(page)
+  const region = (name: string) => list.getByRole('region', { name })
+  const end = async (name: string) => {
+    await region(name).locator('.rail__project-open').click({ button: 'right' })
+    await list.getByRole('menuitem', { name: 'Delete project' }).click()
+    return page
+      .getByRole('dialog', { name: `Delete the project “${name}”?` })
+      .getByRole('button', { name: 'Delete project' })
+  }
+  const project = await region('Tempo').locator('[data-project]').getAttribute('data-project')
+  const asked = await end('Tempo')
+  await expect(asked).toBeVisible()
+  const renamed = await page.request.post(`${origin}/api/projects/rename`, {
+    headers, data: { project, name: 'Largo' },
+  })
+  expect(renamed.ok()).toBe(true)
+  await expect(list.locator(`[data-project="${project}"]`)).toContainText('Largo')
+  await expect(asked).toBeVisible()
+  await asked.click()
+  await expect(list.getByText(/Project not deleted/)).toBeVisible()
+  await expect(region('Largo')).toBeVisible()
+
+  await (await end('Largo')).click()
+  await expect(region('Largo')).toHaveCount(0)
+}
 
 // A board held and dragged down its project's list changes places, on the page and on the
 // board; a press let go at once, or dragged without holding, is a click or a scroll as before.
