@@ -266,7 +266,7 @@ shape, type and resting colour. Its kinds:
 | `stop-edged` | Stop, where there is no room for the stone. |
 | `play-edged` | Play on a line, where Stop will stand while it runs. |
 | `row` | A row of a list or menu. |
-| `word` | Green underlined words in a sentence, pressed; they wrap and space as the sentence does: the When sheet's days, time and days between; an answer's places, linked on its words, each with its pin's number. |
+| `word` | Green underlined words in a sentence, pressed; they wrap and space as the sentence does: the When sheet's days, time and days between; an answer's places, linked on its words, each with its pin's number; reached with the keys, a place hops and settles askew on a pale sprout swipe, in place of the ring. |
 | `day` | A day of the week to paint; painted, pale moss, a run of days one stroke. |
 | `date` | A day of a month on a disc, to choose; chosen, pale moss. |
 
