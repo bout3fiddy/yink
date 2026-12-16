@@ -20,6 +20,7 @@ type Kept = { readonly version: 1; readonly boards: Readonly<Record<string, Boar
 // Each board's summary as kept, those whole and of their own board only; none for a file
 // missing or damaged.
 export function summaries_read(disk: Disk): Map<string, BoardSummary> {
+  assert(typeof disk.read === 'function', 'summaries are read through the data directory')
   const kept = new Map<string, BoardSummary>()
   let bytes: Uint8Array | null
 
@@ -58,9 +59,11 @@ export function summaries_read(disk: Disk): Map<string, BoardSummary> {
 // Writes every summary now kept, in place of the file. Throws when the disk does.
 export function summaries_write(disk: Disk, summaries: ReadonlyMap<string, BoardSummary>): void {
   assert(summaries.size <= board_sessions_count_max, 'one summary a listed board at most')
+  assert([...summaries.keys()].every((id) => board_id_pattern.test(id)), 'kept by board')
   const kept: Kept = { version: 1, boards: Object.fromEntries(summaries) }
   const payload = new TextEncoder().encode(JSON.stringify(kept))
   const bytes = envelope_encode({ kind: 'summaries', label: '-', payload })
+  assert(bytes.byteLength > payload.byteLength, 'the kept summaries are sealed in an envelope')
 
   // Too many to keep: none is better than some taken for all.
   if (bytes.byteLength > summaries_bytes_max) {

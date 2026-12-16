@@ -1391,6 +1391,7 @@ export class BoardRegistry {
   private summaries_load(): void {
     if (this.summaries_loaded) return
 
+    assert(this.summaries.size <= this.sessions.length, 'one summary a listed board at most')
     this.summaries_loaded = true
 
     for (const [id, summary] of summaries_read(this.environment.disk)) {
@@ -1406,6 +1407,7 @@ export class BoardRegistry {
   // board it no longer holds is read again after a restart, as before it was kept.
   private summaries_save(): void {
     assert(this.summaries_loaded, 'the kept summaries are read before they are written')
+    assert(!this.summaries.has(board_default_id), 'the first board is never closed')
 
     try {
       summaries_write(this.environment.disk, this.summaries)
@@ -1417,6 +1419,7 @@ export class BoardRegistry {
   // A board that opens, or goes, is no longer told of as it was: out of memory, and off the
   // disk at once, so that no stop leaves it there to be told again.
   private summary_forget(id: string): void {
+    assert(id.length > 0, 'a board is named to be forgotten')
     this.summaries_load()
 
     if (this.summaries.delete(id)) this.summaries_save()

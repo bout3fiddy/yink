@@ -28,7 +28,7 @@ import {
 } from '../shared/board_latest'
 import type { BoardMember } from '../shared/board_member'
 import { board_news, news_valid, type BoardNews } from '../shared/board_news'
-import type { BoardSession } from '../shared/board_session'
+import { board_id_pattern, type BoardSession } from '../shared/board_session'
 import { page_name_length_max } from '../shared/page_name'
 import { events_count_max } from '../shared/whiteboard'
 import type { Board } from './board'
@@ -90,6 +90,7 @@ const time_valid = (value: unknown): value is number =>
 // One read back from the disk (summaries_store.ts): checked whole, as a page checks what it is
 // sent, before Home tells of it. Who it is of is checked by whoever keeps it.
 export function summary_valid(value: unknown): value is BoardSummary {
+  assert(latest_board_entries_max > 0, 'a board tells of some answers')
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
 
   const s = value as Partial<BoardSummary>
@@ -115,6 +116,7 @@ export function summary_valid(value: unknown): value is BoardSummary {
 
 // Whether every line of it is of the one board it is kept for.
 export function summary_of(summary: BoardSummary, id: string): boolean {
+  assert(board_id_pattern.test(id), 'a summary is kept for a board')
   return (
     summary.entries.every((entry) => entry.board === id) &&
     summary.agents.every((agent) => agent.board === id) &&

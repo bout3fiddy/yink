@@ -46,6 +46,7 @@ test('a damaged file, or a summary under another board, is no summary', () => {
 
   const broken = { version: 1, boards: { [board]: { ...summary, touched_ms: -1 } } }
   const bad = new TextEncoder().encode(JSON.stringify(broken))
-  disk.write_atomic('summaries.state', envelope_encode({ kind: 'summaries', label: '-', payload: bad }))
+  const sealed = envelope_encode({ kind: 'summaries', label: '-', payload: bad })
+  disk.write_atomic('summaries.state', sealed)
   expect(summaries_read(disk).size).toBe(0)
 })
