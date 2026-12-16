@@ -33,7 +33,7 @@ export function WorkflowChat({ workflow, why, typed, onBoard }: Props) {
   const board = workflow.board
   const linked = use_linked(board)
   const chat = { session: board, linked, online: true, editor: null, viewing: true }
-  const talk = use_board_chat(chat)
+  const talk = use_board_chat(chat, 'sheet')
   const [words] = useState(() => chat_words(workflow, why))
   use_fresh_agent(talk, words)
   use_typed(typed, talk, words)

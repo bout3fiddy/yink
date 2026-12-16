@@ -365,7 +365,7 @@ function Reply({ ask, asks, onOpen, first }: Props & { ask: Ask; first?: ChatRes
   useState(() => who !== null && chat_lane_keep(ask.board, who))
   const linked = use_linked(ask.board)
   const chat = { session: ask.board, linked, online: true, editor: null, viewing: false }
-  const talk = use_board_chat({ ...chat, first })
+  const talk = use_board_chat({ ...chat, first }, 'sheet')
   const only = talk.joined.length === 1 ? talk.joined[0]!.label : null
   const to = talk.lane ?? only
   use_turn_to_sent(talk, ask.board, asks, onOpen, only !== null)

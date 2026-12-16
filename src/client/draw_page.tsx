@@ -246,7 +246,7 @@ function DrawChat({
   people?: PeopleRoom
   onOpenCanvas: (page?: string) => void
 }) {
-  const talk = use_board_chat(chat)
+  const talk = use_board_chat(chat, 'board')
   useEffect(
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],

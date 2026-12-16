@@ -164,13 +164,29 @@ test('a message that never confirms holds no composer with no way out', async ({
 
     // On the phone, the first agent's ask: its composer is free, whatever waits in Pip's.
     await ipad.setViewportSize(phone)
+    // The last place was Pip's chat. Deliver it only after the other agent's reply opens.
+    // The first follow snapshot can come from the read or a write of the read marks.
+    const follow = Promise.withResolvers<void>()
+    await ipad.route('**/api/follow', async (route) => {
+      await follow.promise
+      await route.continue()
+    })
     await ipad.goto(`${origin}/draw`)
     await microphone_tone(ipad)
     const card = to_check(ipad).getByRole('button', { name: /^Measure the paired board/ })
     await card.click({ timeout: navigation_ms })
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
+    const snapshot = ipad.waitForResponse((response) =>
+      response.url().endsWith('/api/follow') && response.request().method() === 'GET',
+    )
+    follow.resolve()
+    const { place } = await (await snapshot).json()
+    expect(place.board).toBe(session)
+    expect(place.lane).toBeTruthy()
     await panel_arrived(sheet)
+    await ipad.unroute('**/api/follow')
+    expect(await sheet.locator('.ask-sheet__gone').count()).toBe(0)
     // A visible field can still be below the phone. Focusing it there scrolls
     // the whole sheet while a press is on its way to the microphone.
     expect(await sheet.evaluate((panel) => panel.getAnimations().length)).toBe(0)

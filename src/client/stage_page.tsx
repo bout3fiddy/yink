@@ -65,7 +65,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
 
   const synced = board.status === 'synced-remote'
   const online = use_steady_online(synced && board.connectionStatus !== 'offline') && synced
-  const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open })
+  const talk = use_board_chat({ session, linked, online, editor, viewing: chat_open }, 'board')
   const marks = useMemo(() => new AgentMarks(session), [session])
   const scripts = useMemo(() => new BoardScripts(session, 'stage', views), [session, views])
   const watch = useMemo(() => new TakeWatch(session), [session])

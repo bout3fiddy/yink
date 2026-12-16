@@ -497,7 +497,9 @@ type LaneSelection =
   | { phase: 'selected' }
   | { phase: 'waiting'; crew: readonly string[]; at_ms: number }
 
-function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
+type ChatSurface = 'board' | 'sheet'
+
+function use_chat_lane(session: string, chat: ChatShown, joined: Joined, surface: ChatSurface) {
   const [chosen, chosen_set] = useState<string | null>(() => lane_stored(session))
   const entries = thread_entries(chat.items ?? [], [], null, chat.messages, joined, chat.asked)
   const lane = lane_open(chat_rooms(entries, joined, reads_none), joined, chosen)
@@ -516,13 +518,14 @@ function use_chat_lane(session: string, chat: ChatShown, joined: Joined) {
     [session, joined, lane_keep],
   )
 
-  useEffect(
-    () =>
-      follow_hub.on_place((place) => {
-        if (place.board === session && place.lane !== null) lane_keep(place.lane)
-      }),
-    [session, lane_keep],
-  )
+  // A board follows another screen's chat. A sheet has its own recipient, chosen
+  // by the ask or workflow. A late place must not change who gets that reply.
+  useEffect(() => {
+    if (surface === 'sheet') return
+    return follow_hub.on_place((place) => {
+      if (place.board === session && place.lane !== null) lane_keep(place.lane)
+    })
+  }, [session, lane_keep, surface])
 
   // The chat chosen is kept by its id once its agent is known here, as the marks of what has
   // been read are: kept by the agent's name, ending the agent of the chat on screen turned the
@@ -614,7 +617,7 @@ type BoardChatProps = {
 
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
 // stays current on the tabs, and a message in flight settles even after the chat is left.
-export function use_board_chat(props: BoardChatProps) {
+export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const { session, linked, viewing } = props
   const live = use_chat(session, linked, viewing)
   // Home has read the conversation to show an answer. Use that same
@@ -627,7 +630,7 @@ export function use_board_chat(props: BoardChatProps) {
     ? { ...first, refresh: live.refresh }
     : live
   const joined = chat.members
-  const { lane, lane_set, follow } = use_chat_lane(session, chat, joined)
+  const { lane, lane_set, follow } = use_chat_lane(session, chat, joined, surface)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)

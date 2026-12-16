@@ -30,7 +30,8 @@ function Home() {
 }
 
 function Chat() {
-  const talk = use_board_chat({ session, linked: true, online: true, editor: null, viewing: true })
+  const chat = { session, linked: true, online: true, editor: null, viewing: true }
+  const talk = use_board_chat(chat, 'board')
   return (
     <div className="board" data-chat="true">
       <ChatDrawer role="draw" open half onClose={() => {}}>
