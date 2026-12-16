@@ -15,7 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { whiteboard_protocol } from '../src/shared/whiteboard'
 import { child_ready, child_start, child_stop, contexts_close } from './board_child'
-import { board_name_enter, pen_take, rail_new, scan } from './whiteboard_board'
+import { board_name_enter, panel_arrived, pen_take, rail_new, scan } from './whiteboard_board'
 import { marker_write } from './native_marker'
 import { rail_hold, rail_slide } from './rail_slide'
 import { shot_checked } from './layout_faults'
@@ -104,10 +104,12 @@ async function stroke(page: Page, offset_px: number): Promise<void> {
 }
 
 const rail = (page: Page) => page.getByRole('complementary', { name: 'Boards' })
+// It comes in from the left: what is pressed next is pressed where it comes to rest.
 const rail_open = async (page: Page) => {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()
   await expect(rail(page)).toBeVisible()
+  await panel_arrived(rail(page))
 }
 const board_link = (page: Page, name: RegExp) => rail(page).getByRole('link', { name })
 const board_id_of = (page: Page) => /\/s\/([0-9a-f]{16})/.exec(page.url())?.[1] ?? ''

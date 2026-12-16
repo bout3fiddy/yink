@@ -325,6 +325,14 @@ button {
   left: var(--rail-width);
 }
 
+/* Pinned or let go while the list stays, the board glides to its new room rather than leaping
+   the list's width in a frame. Where the list comes or goes with the page, as on going Home or
+   to a board, the page stands where it will stay at once, and the list comes in beside it or
+   goes from over it. */
+.shell[data-screen='board']:has(> .rail:not([data-leaving])) .shell__board {
+  transition: left var(--standard) var(--ease);
+}
+
 /* Ink never thins to a hairline. Zoomed far out, a stroke narrower than a pixel and a half
    on the screen is drawn at a pixel and a half: tldraw draws such a stroke as a plain line,
    and gives its canvas the zoom to divide by. Wider strokes are filled shapes, untouched. */
@@ -1734,7 +1742,7 @@ button {
 
 /* A narrow screen, as a phone's: the board's name stays, without its project, and is cut short
    if it must be. The list of boards takes the whole screen, and the Chat button goes while it is
-   open, so nothing lies over the list. */
+   there, leaving too, so nothing lies over the list. */
 @media (max-width: 720px) {
   .title:not(.title--strip) .title__project {
     display: none;
@@ -1744,7 +1752,7 @@ button {
     width: 100%;
   }
 
-  .shell[data-rail='open'] .corner {
+  .shell:has(> .rail) .corner {
     visibility: hidden;
   }
 }
@@ -3558,17 +3566,21 @@ button {
   cursor: pointer;
 }
 
+/* The shade over the board fades as the list comes and goes. */
 .rail-scrim {
   position: absolute;
   inset: 0;
   z-index: var(--layer-scrim);
   background: color-mix(in srgb, var(--dark) 12%, transparent);
-  animation: fade-in var(--standard) var(--ease) backwards;
+  animation: fade-in var(--open) var(--ease) backwards;
 }
 
 .rail-scrim[data-leaving] {
   animation: fade-out var(--standard) var(--ease-away) forwards;
 }
+
+/* It comes in the whole way from the left as it appears, beside the page or over it, and only
+   then: pinned or let go, it stays where it is. */
 .rail {
   position: absolute;
   top: 0;
@@ -3595,10 +3607,7 @@ button {
   --rail-lane: calc(var(--rail-inset) + var(--rail-slot) + 12px);
   /* One level in: what a project holds stands this far right of the project. */
   --rail-step: calc(var(--rail-slot) + 12px);
-}
-
-.shell[data-rail='open'] .rail {
-  animation: rail-arrive var(--standard) var(--ease) backwards;
+  animation: from-left var(--open) var(--ease) backwards;
 }
 
 /* Lying over the board, it follows a finger that pulls it away to the left, goes back if let
@@ -4120,13 +4129,6 @@ button {
 
   .chat-toggle__button:not([aria-expanded='true']):hover .chat-toggle__presence {
     --cut: color-mix(in srgb, var(--ink) 5%, var(--sheet));
-  }
-}
-
-@keyframes rail-arrive {
-  from {
-    transform: translateX(-24px);
-    opacity: 0;
   }
 }
 

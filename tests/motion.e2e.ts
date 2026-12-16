@@ -157,8 +157,11 @@ test('the list of boards is pulled away to the left, and slides away', async ({ 
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const open = ipad.getByRole('button', { name: 'Boards', exact: true })
     await strip_open(ipad)
-    await open.click()
-    await expect(boards).toBeVisible()
+
+    // It comes in from the left, the edge it stands on.
+    expect((await open_with_motion(ipad, '.rail', () => open.click())).motions).toEqual([
+      'from-left',
+    ])
 
     // A finger drawn to the left over the list takes it along, and let go far, puts it away.
     await boards.evaluate(async (rail) => {
