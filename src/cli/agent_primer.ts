@@ -70,8 +70,8 @@ export function primer(
   })
   if (feature_is_on('sketches', home)) lines.push(...sketch_instructions)
   if (feature_is_on('components', home)) {
-    lines.push('Live React: geo 560x420, meta.live={name:"App.tsx",source}. ' +
-      'Default export, react only, local Play.')
+    lines.push('On request add a live React geo 560x420, text App.tsx, ' +
+      'meta.live={name:"App.tsx",source}. Default export, react only, local Play.')
   }
   if (feature_is_on('todos', home)) {
     lines.push(

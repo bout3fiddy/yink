@@ -29,7 +29,7 @@ type Flag = {
 }
 
 export const features = {
-  // Local component previews have one board entry and no server or agent execution path.
+  // Agents place source. Only an explicit local Play runs it.
   components: {
     on: true,
     asked: '2026-12-16',

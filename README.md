@@ -108,8 +108,8 @@ Agents can attach role-scoped **living sketches** (where ink you draw while the 
 
 ## Live React components
 
-Open **Boards**, hold or right-click the current board and choose **Add live component**.
-Edit the example, paste JSX from Paper or use **Import file** to replace it with a single
+Ask a board agent to place a Paper export or a live React component on the canvas.
+Choose **Code** to edit it, paste JSX from Paper or use **Import file** to replace it with a single
 `.tsx`, `.jsx`, `.ts` or `.js` file (up to 128 KiB). Use a default React export or a JSX
 expression. React is included. Add handlers to make a static Paper export interactive.
 Remote images, external stylesheets and other package imports are unavailable.

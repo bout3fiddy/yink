@@ -330,6 +330,7 @@ tokens for a Paper file.
 
 ## Live components
 
+An agent places the component on request. Its controls belong on the component.
 A LiveComponent uses the board's existing rectangle, file label and actions. Its header is one
 `--module` tall on `--sheet`. The file name uses `--text-label` and gives way to the controls.
 Import uses the icon button, Code and Done use quiet words, and Play and Stop share a spot with

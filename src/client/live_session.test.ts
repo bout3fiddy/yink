@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import type { TLShapeId } from 'tldraw'
-import { starter } from './live_example'
 import { live_source_bytes_max } from './live_frame'
 import { live_count_max, LiveSession, read_source, same_file, source_fits } from './live_session'
 
+const starter = { name: 'One.tsx', source: '<b>One</b>' }
 const id = (n: number) => ('shape:' + n) as TLShapeId
 
 test('only bounded files and flat example data can be loaded', () => {

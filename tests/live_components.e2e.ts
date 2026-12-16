@@ -1,12 +1,50 @@
 // A real local board, a TSX file like a Paper export and the same component edited
 // on the canvas. No accounts, remote assets, bundled fixtures or app test interfaces.
 import { expect, test, type Locator, type Page } from './journey'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { TLPageId, TLShapeId } from 'tldraw'
 import { canvas_editor, canvas_only, editor_canvas } from './canvas_editor'
 import { strip_open } from './top_strip'
-import { board_pad, ipad_landscape } from './whiteboard_board'
+import { board_pad, ipad_landscape, type Pad } from './whiteboard_board'
 
 test.use({ trace: 'off' })
+
+// The file the agent places, also used in the design system.
+const starter = {
+  name: 'Greenhouse.tsx',
+  source: `import { useState } from 'react'
+
+export default function Greenhouse() {
+  const [plants, setPlants] = useState(1)
+
+  const style = {
+    background: 'var(--moss)', color: 'var(--green)',
+    border: 0, borderRadius: 'var(--corner-m)',
+    padding: '12px 20px', cursor: 'pointer'
+  }
+
+  return (
+    <main style={{ display: 'grid', height: '100%', placeItems: 'center' }}>
+      <button style={style} onClick={() => setPlants(plants + 1)}>
+        Plants watered {plants}
+      </button>
+    </main>
+  )
+}`,
+}
+
+function agent_places({ bound, root }: Pad, phone = false) {
+  const { base_sequence } = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
+  const file = path.join(root, 'live-edit.json')
+  const adds = [{
+    id: 'shape:new-live', type: 'geo', x: phone ? 35 : 310, y: phone ? 212 : 200,
+    props: { w: phone ? 320 : 560, h: 420, text: starter.name, fill: 'solid' },
+    meta: { live: starter },
+  }]
+  fs.writeFileSync(file, JSON.stringify({ base_sequence, adds }))
+  expect(bound('edit', '--file', file).code).toBe('edit_written')
+}
 
 const paper = `import React from "react"
 export default function Garden() {
@@ -67,8 +105,10 @@ async function scroll_code(page: Page, shape: Locator) {
 }
 
 async function exercise_editor(page: Page) {
-  await (await menu(page)).click()
   const shape = components(page)
+  await expect(shape.locator('pre')).toContainText('function Greenhouse')
+  await expect(shape.locator('iframe')).toHaveCount(0)
+  await control(shape, 'Code').tap()
   await expect(content(shape)).toBeVisible()
   await expect(shape.locator('iframe')).toHaveCount(0)
   await expect(page.getByRole('complementary', { name: 'Boards' })).toBeHidden()
@@ -199,13 +239,17 @@ async function interruption(page: Page) {
 }
 
 test('the phone saves quick edits and returns touch to the board', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+  await board_pad(browser, async board => {
+    const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
     const ed = await canvas_editor(ipad)
-    await ed.evaluate(editor => { editor.updateInstanceState({ isPenMode: false }) })
-    await (await menu(ipad)).tap()
-    await expect(ipad.getByRole('complementary', { name: 'Boards' })).toBeHidden()
+    await ed.evaluate(editor => {
+      editor.updateInstanceState({ isPenMode: false })
+      editor.setCurrentTool('select')
+    })
+    agent_places(board, true)
     const shape = components(ipad)
+    await control(shape, 'Code').tap()
     const box = content(shape)
     await expect(box).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('phone-editor.png') })
@@ -241,7 +285,8 @@ test('the phone saves quick edits and returns touch to the board', async ({ brow
 })
 
 test('live components share source, run locally and release input', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad, cli }) => {
+  await board_pad(browser, async board => {
+    const { ipad, cli } = board
     await ipad.setViewportSize(ipad_landscape)
     const flag = async (on: boolean) => {
       const mode = on ? 'on' : 'off'
@@ -249,8 +294,14 @@ test('live components share source, run locally and release input', async ({ bro
       await ipad.reload()
       await expect(editor_canvas(ipad)).toBeVisible()
     }
-    await flag(false)
+    // Creation is an agent edit. Neither flag state adds an action to the board menu.
+    await flag(true)
     await expect(await menu(ipad)).toHaveCount(0)
+    await flag(false)
+    agent_places(board)
+    const off = await canvas_editor(ipad)
+    await expect.poll(() => off.evaluate(e => e.getCurrentPageShapes().length)).toBe(1)
+    await expect(components(ipad)).toHaveCount(0)
     await flag(true)
     await exercise_editor(ipad)
     const original = await interruption(ipad)
