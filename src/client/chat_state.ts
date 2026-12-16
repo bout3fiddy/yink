@@ -178,7 +178,8 @@ export function chat_reader(session: string, linked: boolean, show: Show, ask = 
   // Whether the board answered with something new, so the next question follows at once.
   const read = async (gone: AbortSignal): Promise<boolean> => {
     const here = shown === null ? undefined : listening_key(shown.listening, shown.sleeping)
-    const chat = window.document.hidden ? null : await ask(session, since, gone, here)
+    const roster = shown === null ? undefined : listening_key(shown.members.map((m) => m.id))
+    const chat = window.document.hidden ? null : await ask(session, since, gone, here, roster)
 
     if (reader.phase === 'ended' || chat === null) return false
 
@@ -308,9 +309,11 @@ function gauges_read(said: unknown): Record<string, AgentGauges> {
 
 const names_same = (a: readonly string[], b: readonly string[]) => a.join('\n') === b.join('\n')
 
-async function chat_read(session: string, since: number | null, gone: AbortSignal, here?: string) {
+async function chat_read(
+  session: string, since: number | null, gone: AbortSignal, here?: string, roster?: string,
+) {
   try {
-    return await chat_fetch(session, since, gone, here)
+    return await chat_fetch(session, since, gone, here, roster)
   } catch (error) {
     if (error instanceof AssertionError) throw error
 

@@ -656,6 +656,48 @@ test('a held reader is told by name when an agent connects and when it goes', as
   registry.close()
 })
 
+// A CLI member has a place in the chat even when it never opens a listener. Neither
+// the conversation number nor the listening names change when it comes or goes.
+test('a held chat sees a member join, change identity and leave without listening', async () => {
+  const { session, pad, registry } = await linked()
+  const read = async (after: string) => (await (await pad('chat?' + after)).json()) as any
+  const { changes_count } = await read('wait=1')
+  const after = `since=${changes_count}&wait=1&here=${listening_key([])}`
+  const revision = () => registry.membership_revision(key, session)
+  const turn = () => new Promise<void>((done) => setImmediate(done))
+  const told = async (change: (() => void) | null, roster = '') => {
+    let reply: any
+    const held = read(after + roster).then((chat) => { reply = chat })
+    await turn()
+    if (change) {
+      expect(reply).toBeUndefined()
+      change()
+    }
+    await turn()
+    expect(reply).toMatchObject({ changes_count, items: null, listening: [] })
+    await held
+    return reply
+  }
+  try {
+    const joined = await told(() => registry.change_members(key, session, 'Second'))
+    expect(joined.crew).toEqual(['Agent', 'Second'])
+    const second = joined.members[1].id
+    const sent = listening_key(['initial', second])
+    // Same names, different agent, between the answer and the next read.
+    registry.change_members(key, session, 'Second', second, revision())
+    const changed = await told(null, '&roster=' + sent)
+    const next = changed.members[1].id
+    expect(next).not.toBe(second)
+    expect(changed.crew).toEqual(joined.crew)
+    const remove = () => registry.change_members(key, session, null, next, revision())
+    const left = await told(remove, '&roster=' + listening_key(['initial', next]))
+    expect(left.crew).toEqual(['Agent'])
+    expect((await pad('chat?roster=zz')).status).toBe(400)
+  } finally {
+    registry.close()
+  }
+})
+
 // An agent can come or go after a reader's answer and before its next question. A reader sends
 // the key of whom it shows connected, and is answered at once when others are; when the same
 // are, it is held as before. A malformed key is refused.
