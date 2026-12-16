@@ -190,9 +190,9 @@ export function new_failures(
   return output
 }
 
-// What a failed job printed about each failure: a unit test's error stands before its
-// "(fail)" line, a journey's after its numbered heading. Then the end of the log, for a job
-// that failed some other way.
+// Bun prints an assertion before its "(fail)" line but a timeout immediately
+// after it. Playwright puts the error after a numbered heading. Keep the end
+// of the log too, for jobs that failed some other way.
 export function failure_lines(lines: string[]): string[] {
   const shown: string[] = []
   let failures_count = 0
@@ -202,6 +202,16 @@ export function failure_lines(lines: string[]): string[] {
     const unit = line.startsWith('(fail)')
     const journey = /^\s+\d+\) \[/.test(line)
     if (!unit && !journey) continue
+    const next = lines[index + 1] ?? ''
+    if (unit && /^\s*\^ this test timed out after /.test(next)) {
+      through = Math.max(through, index + 2)
+      // Bun repeats the same failure and duration at the end of its group.
+      if (!shown.includes(line)) {
+        shown.push(line, next, '')
+        failures_count += 1
+      }
+      continue
+    }
     failures_count += 1
     const from = unit ? Math.max(0, index - failure_lines_max) : index
     const to = unit ? index + 1 : Math.min(lines.length, index + failure_lines_max)

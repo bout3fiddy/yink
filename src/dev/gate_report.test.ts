@@ -261,6 +261,19 @@ test('a job that times out without a step result has an immediate link too', () 
   expect(progress(failed, seen)).toEqual([])
 })
 
+test('a Bun timeout shows its deadline once, even when another group finishes last', () => {
+  const filler = Array.from({ length: 60 }, (_, i) => '(pass) unrelated ' + i)
+  const failed = '(fail) a focused gate [6220.94ms]'
+  const detail = '  ^ this test timed out after 5000ms.'
+  const shown = failure_lines([
+    ...filler, failed, detail, ...filler, '1 tests failed:', failed, detail, ...filler,
+    '##[error]Process completed with exit code 1.',
+  ])
+  expect(shown.slice(0, 2)).toEqual([failed, detail])
+  expect(shown.filter((line) => line === failed)).toHaveLength(1)
+  expect(shown.at(-1)).toContain('exit code 1')
+})
+
 test('a failed job shows each failure with its own error, then the end of the log', () => {
   const filler = Array.from({ length: 100 }, (_, index) => `(pass) test ${index}`)
   const unit = [...filler, 'error: expected 1', '(fail) a unit test [5ms]', ...filler]
