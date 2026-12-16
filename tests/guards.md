@@ -29,6 +29,26 @@ whether the commit passed. A changed or unknown file still follows the scope rul
 `src/dev/gate_scope.ts`. Check the planner and speed comparison with
 `bun test src/dev/gate_scope.test.ts src/dev/gate_shards.test.ts src/dev/board_speed.test.ts`.
 
+## Branch selection
+
+The scope job compares the entire push with the current main tip. A branch can use the
+smaller plans only if that exact tip is its merge base and its push gate succeeded.
+Every plan includes **all** unit files, typecheck and build. Combine changes by taking
+their union. A screen edit always includes the site's journey too.
+
+| Modified inputs | Additional Linux work |
+|---|---|
+| Recognised Markdown or standalone unit tests | None |
+| Landing page, docs site or an independent browser file | Each affected Chromium file in full, up to four |
+| Screen code | All Chromium journeys and both speed comparisons |
+| Simulator or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake and all 1,000 seeds |
+
+Additions, deletions, renames, file type changes, no diff, a stale base or missing
+verification select the full gate. The unit job also builds the simulator and handshake
+entry points in memory and checks that every local input takes the full path.
+GitHub always runs a full gate on main and on manual runs. Mac coverage stays on main
+and on explicit Mac runs. A release must have a successful main push at the tag's commit.
+
 ## In the browser
 
 Import `test` from `./journey`. Every context a journey creates, including a separate
@@ -75,7 +95,7 @@ exercise the full pairing, QR decoding and draft reload path in both engines.
 
 ## Comparing revisions
 
-Main and full gates changing client or server inputs run the
+Main, full gates and screen edits run the
 [latency sampler](board_latency.md) in two parallel Linux jobs. Each uses
 the same browser and probes for both builds. A branch compares with main. A push to main
 compares with the previous tip. A possible slowdown repeats just the affected cases in

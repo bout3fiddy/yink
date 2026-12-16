@@ -1,0 +1,49 @@
+// Exercise git's real raw records, merge base and CLI outputs without a remote or a token.
+import { expect, test } from 'bun:test'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('a focused gate needs an ordinary edit, the current base and a passing main push', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'gate-'))
+  const git = (...args: string[]) => execFileSync('git', [
+    '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args,
+  ], { cwd, encoding: 'utf8' }).trim()
+  const save = (path: string, text = 'initial') => writeFileSync(join(cwd, path), text)
+  const commit = () => {
+    git('add', '--all')
+    git('commit', '-qm', 'change')
+    return git('rev-parse', 'HEAD')
+  }
+
+  git('init', '-q', '-b', 'main')
+  mkdirSync(join(cwd, 'tests'))
+  save('README.md')
+  save('tests/phone.e2e.ts')
+  const base = commit()
+  git('update-ref', 'refs/remotes/origin/main', base)
+  git('checkout', '-qb', 'work')
+  const run = {
+    headSha: base, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
+  }
+  writeFileSync(join(cwd, 'gh'), '#!/bin/sh\necho "$RUN"\n', { mode: 0o700 })
+  save('tests/phone.e2e.ts', 'edit')
+  git('add', 'tests/phone.e2e.ts')
+  const scope = (reply = JSON.stringify([run]), full = 'false') => {
+    const env = { PATH: cwd + ':' + process.env.PATH, GATE_FULL: full, RUN: reply }
+    return execFileSync(process.execPath, [join(import.meta.dir, 'gate_scope.ts'), base], {
+      cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim()
+  }
+  expect(scope()).toStartWith('scope=full')
+  git('commit', '-qm', 'journey')
+  expect(scope()).toBe('scope=focused\njourneys=["phone"]')
+  expect(scope('[]')).toStartWith('scope=full')
+  expect(scope('unavailable')).toStartWith('scope=full')
+  expect(scope(undefined, 'true')).toStartWith('scope=full')
+  git('mv', 'tests/phone.e2e.ts', 'tests/renamed.e2e.ts')
+  git('commit', '-qm', 'rename')
+  expect(scope()).toStartWith('scope=full')
+})

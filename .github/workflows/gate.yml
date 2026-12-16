@@ -2,8 +2,8 @@
 # changed where it works, then `bun run gate` pushes its branch and waits for this.
 # `bun run gate main` says how main stands.
 #
-#   a branch   every test that runs on Linux, at once; less when it changed only words, the
-#              gate's own scripts, the landing page or the docs (src/dev/gate_scope.ts)
+#   a branch   every Linux check, with narrower runs only for independent edits
+#              on a passing main commit (src/dev/gate_scope.ts)
 #   main       all of them and the Mac's: its unit tests and the iPad's journeys in WebKit
 #
 # A Mac minute is priced at ten of Linux's and GitHub lends few Macs at once: in two days of
@@ -51,11 +51,14 @@ jobs:
     name: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     env:
       GATE_FULL: ${{ github.ref == 'refs/heads/main' || github.event_name != 'push' }}
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
-      board_speed: ${{ steps.scope.outputs.board_speed }}
+      journeys: ${{ steps.scope.outputs.journeys }}
       baseline: ${{ steps.scope.outputs.baseline }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -72,6 +75,7 @@ jobs:
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             ref=${BEFORE:-$(git rev-parse HEAD^)}
@@ -80,9 +84,9 @@ jobs:
           fi
           echo "baseline=$ref" >> "$GITHUB_OUTPUT"
           if [[ "$GATE_FULL" == true ]]; then
-            printf 'scope=full\nboard_speed=true\n' >> "$GITHUB_OUTPUT"
+            printf 'scope=full\njourneys=[]\n' >> "$GITHUB_OUTPUT"
           else
-            bun src/dev/gate_scope.ts | tee -a "$GITHUB_OUTPUT"
+            bun src/dev/gate_scope.ts "$ref" | tee -a "$GITHUB_OUTPUT"
           fi
 
   unit:
@@ -200,7 +204,7 @@ jobs:
   benchmark:
     name: board speed, ${{ matrix.suite }}, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope == 'full' && needs.scope.outputs.board_speed == 'true'
+    if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.scope == 'web'
     strategy:
       fail-fast: false
       matrix:
@@ -246,7 +250,7 @@ jobs:
   browser:
     name: browser ${{ matrix.shard }} of 6, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope == 'full'
+    if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.scope == 'web'
     strategy:
       fail-fast: false
       matrix:
@@ -311,11 +315,16 @@ jobs:
           retention-days: 2
           if-no-files-found: ignore
 
-  # A branch that changed only the landing page or the docs: their journey alone.
-  site:
-    name: site journey, Linux Chromium
+  # Independent edits run each affected file in full. Only validated names
+  # (lowercase letters, digits and underscores) enter this matrix.
+  focused:
+    name: ${{ matrix.journey }} journey, Linux Chromium
     needs: scope
-    if: needs.scope.outputs.scope == 'site'
+    if: needs.scope.outputs.scope == 'focused'
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: ${{ fromJSON(needs.scope.outputs.journeys) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -331,11 +340,13 @@ jobs:
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/chromium
       # The file stands first: after --project it is read as a project's name.
-      - run: bunx playwright test tests/site.e2e.ts --project chromium
+      - run: bunx playwright test "/tests/${JOURNEY}\.e2e\.ts$" --project chromium
+        env:
+          JOURNEY: ${{ matrix.journey }}
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: traces-site
+          name: traces-${{ matrix.journey }}
           path: test-results
           retention-days: 2
           if-no-files-found: ignore

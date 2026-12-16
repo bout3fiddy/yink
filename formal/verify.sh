@@ -73,6 +73,7 @@ if [ "${NATIVE_ONLY:-0}" = 1 ]; then exit 0; fi
 check Gate Gate pass
 mutate Gate TrustMissing Conservative
 mutate Gate DropSecond Covered
+mutate Gate SkipUI AllScreens
 mutate Gate AcceptBranch MainOnly
 mutate Gate IgnoreFailure Complete
 
