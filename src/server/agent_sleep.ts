@@ -16,6 +16,7 @@ import {
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { member_id_valid } from '../shared/board_member'
 import { agent_name_pattern } from './agents_config'
+import { env_ms } from './env_wait'
 
 export type SleepRecord = {
   readonly session: string
@@ -162,13 +163,3 @@ export function idle_policy_from_env(): IdlePolicy {
 }
 
 export const idle_tick_from_env = () => env_ms('TLDRAW_SYNC_IDLE_TICK_MS', idle_tick_ms_default, 50)
-
-function env_ms(name: string, fallback: number, min: number): number {
-  assert(/^TLDRAW_SYNC_[A-Z_]+_MS$/.test(name), 'a wait is set in milliseconds by its own name')
-  assert(Number.isSafeInteger(fallback) && fallback >= min, 'the default is a wait allowed')
-  const raw = process.env[name]
-  if (raw === undefined || !/^\d{1,12}$/.test(raw)) return fallback
-
-  const value = Number(raw)
-  return value >= min ? value : fallback
-}

@@ -84,6 +84,7 @@ import type { RenderAnswer, RenderAsk } from '../shared/board_render'
 import { journal_read, journal_records, NativeScene } from './native_scene'
 import { room_view_create } from './native_room_view'
 import { page_name_clean } from '../shared/page_name'
+import { env_ms } from './env_wait'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 import '../shared/card_geo' // the card is a geo value every schema here reads
 
@@ -109,6 +110,11 @@ type Persistence =
   | { phase: 'dirty'; timer: TimerHandle; deadline_ms: number }
 
 const schema = createTLSchema()
+
+// How long a page's connection may send nothing before the board lets it go: the sync library's
+// own limit, four of a page's pings. A journey may shorten it, to no less than one and a little.
+const page_idle_ms = 20_000
+const page_idle_ms_min = 6_000
 
 export class Board {
   private readonly sessions = new Map<string, Session>()
@@ -183,7 +189,9 @@ export class Board {
       },
       shape: (args) => shape_authorize(args, kept, shown, guest_count),
     }
-    this.room = new TLSocketRoom<TLRecord, SyncMeta>({ schema, storage, authorizeRecord })
+    const clientTimeout = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
+    const options = { schema, storage, authorizeRecord, clientTimeout }
+    this.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
     opened = true
     this.clock_saved = this.room.getCurrentDocumentClock()
     this.clock_opened = this.clock_saved

@@ -170,8 +170,10 @@ test('a host renders the shapes it drew and reads each drawn box', async ({ page
   }
 })
 
-// How long the sync library's room keeps a connection that sends nothing.
-const sync_idle_ms = 20_000
+// How long this board keeps a page's connection that sends nothing. A board keeps one for twenty
+// seconds (`page_idle_ms` in server/board.ts), four of the page's pings. Here the limit is less
+// than two, so a stage whose ping is held is let go as surely, and sooner.
+const page_idle_ms = 9_000
 
 type Drawn = {
   root: string
@@ -184,7 +186,7 @@ type Drawn = {
 
 // A board of its own with one rectangle drawn on it, and a stand-in for the Mac's `open` that
 // opens nothing and keeps the address it was given.
-async function board_drawn(run: (drawn: Drawn) => Promise<void>) {
+async function board_drawn(run: (drawn: Drawn) => Promise<void>, idle_ms?: number) {
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-e2e-')))
   const root = path.join(parent, 'board')
   const binding = path.join(parent, 'binding.json')
@@ -200,7 +202,8 @@ async function board_drawn(run: (drawn: Drawn) => Promise<void>) {
   }
 
   try {
-    await start_disposable(root)
+    if (idle_ms !== undefined) process.env.TLDRAW_SYNC_PAGE_IDLE_MS = String(idle_ms)
+    await start_disposable(root).finally(() => delete process.env.TLDRAW_SYNC_PAGE_IDLE_MS)
     const linked = cli('whiteboard-link', '--protocol', protocol, '--owner', 'e2e', '--out', binding)
     expect(linked.code, linked.message).toBe('linked')
     const scene = JSON.parse(fs.readFileSync(bound('scene').scene_path, 'utf8'))
@@ -288,12 +291,13 @@ test('a stage in a hidden tab, its timers held, still renders in time', async ({
       expect(picture.shapes).toEqual([moved])
     }
 
-    // The board lets go of a connection that has not pinged for twenty seconds, and the ping
-    // is an interval. Past that, the stage is on the connection it opened with, and answers.
-    await page.waitForTimeout(sync_idle_ms + 5_000)
+    // The board lets go of a connection that has not pinged for so long, looking every two
+    // seconds, and the ping is an interval. Past that, the stage is on the connection it opened
+    // with, and answers.
+    await page.waitForTimeout(page_idle_ms + 3_000)
     expect(connections).toBe(1)
     expect(bound('render', '--shapes', rectangle, '--no-open').code).toBe('render_saved')
-  })
+  }, page_idle_ms)
 })
 
 const loan = { ...stage_lent_mark, idle_ms: stage_lent_idle_ms }
