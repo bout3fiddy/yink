@@ -7,6 +7,7 @@ import { component_bundle, mount } from './fixtures/component_mount'
 test.use({ viewport: { width: 393, height: 659 }, hasTouch: true, isMobile: true })
 let files: Awaited<ReturnType<typeof component_bundle>>
 test.beforeAll(async () => { files = await component_bundle() })
+test.afterAll(async () => { await files?.close() })
 test.afterEach(async ({ page }) => { expect(await page.pageErrors()).toEqual([]) })
 
 // A locator tap would scroll a clipped control into view. Test where it actually stands.

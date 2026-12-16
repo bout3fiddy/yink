@@ -53,7 +53,9 @@ export async function check_scene(
         expect(s.x).toBe(position(0).x)
         expect(s.props.isPen).toBe(true)
         expect(s.props.segments.map(({ type }) => type)).toEqual(['free'])
-        expect(s.props.segments[0]!.points).toEqual(
+        // The scene API sends points, even when the editor stores a packed path.
+        const segment = s.props.segments[0]!
+        expect('points' in segment && segment.points).toEqual(
           Array.from({ length: count + 1 }, (_, i) => ({
             x: position(i).x - s.x,
             y: position(i).y,

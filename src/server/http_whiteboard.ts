@@ -1153,6 +1153,13 @@ async function chat_held(
     if (here !== listening_key(listening, sleeping)) return read()
   }
 
+  // A member can join, leave or be replaced between reads without ever listening.
+  const roster = url.searchParams.get('roster')
+  if (roster !== null) {
+    const shown = registry.members(session).slice(0, agents_shown_max)
+    if (roster !== listening_key(shown.map((member) => member.id))) return read()
+  }
+
   await wait_for_change(request.signal, events, chat_wait_ms)
   assert(session.length > 0, 'a held reader still names its board')
   return read()
@@ -1163,10 +1170,11 @@ async function chat_held(
 function chat_route(url: URL, registry: BoardRegistry, session: string) {
   const since = url.searchParams.get('since')
   const here = url.searchParams.get('here')
+  const roster = url.searchParams.get('roster')
 
   if (since !== null && !/^\d{1,15}$/.test(since)) return invalid()
-
   if (here !== null && !listening_key_pattern.test(here)) return invalid()
+  if (roster !== null && !listening_key_pattern.test(roster)) return invalid()
 
   const lookup = registry.board(session)
 

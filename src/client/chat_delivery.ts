@@ -778,8 +778,9 @@ export async function chat_fetch(
   since: number | null,
   gone?: AbortSignal,
   here?: string,
+  roster?: string,
 ): Promise<ChatResponse | Denied | null> {
-  if (since !== null || !gone) return chat_request(session, since, gone, here)
+  if (since !== null || !gone) return chat_request(session, since, gone, here, roster)
   gone.throwIfAborted()
   const read = first_read(session)
   read.readers++
@@ -799,9 +800,11 @@ async function chat_request(
   since: number | null,
   gone?: AbortSignal,
   here?: string,
+  roster?: string,
 ): Promise<ChatResponse | Denied | null> {
   const known = here === undefined ? '' : `&here=${here}`
-  const after = since === null ? '' : `&since=${since}&wait=1${known}`
+  const members = roster === undefined ? '' : `&roster=${roster}`
+  const after = since === null ? '' : `&since=${since}&wait=1${known}${members}`
   const limit_ms = since === null ? request_timeout_ms : chat_held_timeout_ms
   // A held question goes with the page's others, on its one held connection (held_fetch.ts).
   const ask = since === null ? board_poll : held_fetch

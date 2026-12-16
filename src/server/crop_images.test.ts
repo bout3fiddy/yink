@@ -129,6 +129,30 @@ test('crop commit, replay, restart and cleanup share one write boundary', async 
   registry.close()
 })
 
+test('only the unfinished picture survives text and out-of-order acknowledgements', async () => {
+  const { body, visit, events, disk, registry } = setup()
+  const id = (n: number) => '00000000-0000-7100-8000-00000000000' + n
+  const words = { kind: 'sketch_notify', include_sketch: false, text: 'first', request_id: id(1) }
+  const text = await (await visit('event/v2', words)).json()
+  const send = async (n: number) => {
+    const crop = { ...body.crop, png: fixture_png(2, n) }
+    return (await visit('event/crop', { ...body, request_id: id(n), crop })).json()
+  }
+  const kept = await send(2)
+  const done = await send(3)
+  const ids = events.poll().map((event) => event.id)
+  expect(ids).toEqual([text.id, kept.id, done.id])
+  for (const id of ids) events.ack(id, 'received')
+  events.ack(text.id, 'updated')
+  events.ack(done.id, 'updated')
+  expect(journal_with(disk).crops).toEqual({ [kept.id]: fixture_png(2, 2) })
+  const restarted = BoardEvents.open(disk)
+  expect(restarted.crop_image(kept.id)?.bytes.toString('base64')).toBe(fixture_png(2, 2))
+  restarted.ack(kept.id, 'updated')
+  expect(journal_with(disk).crops).toBeUndefined()
+  registry.close()
+})
+
 test('crop rejection and handoff never authorize another board, image or binding', async () => {
   const { body, registry, disk, session, visit, key } = setup()
   const other = registry.link('other')

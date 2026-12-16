@@ -5,7 +5,17 @@ import {
 } from '../src/cli/agent_host_core'
 import { holding, join, lift, type Gesture } from '../src/client/gesture'
 import { HeldReads } from '../src/client/held_fetch'
+import { asks_now } from '../src/client/home_asks'
+import { asks, titles } from './fixtures/component_data'
 import { explore } from './fixtures/transitions'
+
+// The phone presses the second row, then the first goes away. Catch a folded
+// or missing row before either component journey waits for an impossible press.
+test('Home keeps all three controls distinct and moves the next under the finger', () => {
+  const rows = (items: typeof asks) => asks_now(items).check.map((ask) => ask.title)
+  assert.deepEqual(rows(asks), titles)
+  assert.deepEqual(rows(asks.slice(1)), [titles[1], titles[2]])
+})
 
 // A positive number joins the pinch, its negative lifts. Finger 2 returns
 // with the same pointer number, possibly while the last finger is draining.

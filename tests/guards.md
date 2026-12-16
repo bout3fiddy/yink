@@ -20,7 +20,10 @@ the first step of each GitHub unit job. Each can also run alone with `bun test <
 
 The controls use the ordinary browser queue. To check the same controls in WebKit, run
 `bunx playwright test tests/components.e2e.ts --project webkit`. Neither command starts
-the installed board or needs a build. The component bundle stays in memory.
+the installed board or needs a build. A temporary loopback server serves only the
+in-memory script, CSS and fonts. Each page keeps its own fixture replies and storage.
+This keeps large inline bodies out of traces, which could stall on Node 26. To check
+the recorded steps and screenshots too, use `bun run quick:controls --trace on`.
 
 On GitHub one Chromium shard runs the controls first. WebKit runs them with the rest of
 its journeys. The planner assigns each test once per selected engine. `bun run gate`
@@ -29,12 +32,67 @@ whether the commit passed. A changed or unknown file still follows the scope rul
 `src/dev/gate_scope.ts`. Check the planner and speed comparison with
 `bun test src/dev/gate_scope.test.ts src/dev/gate_shards.test.ts src/dev/board_speed.test.ts`.
 
+## Branch selection
+
+While editing, `bun run affected --plan` shows the local checks and an estimate of
+the branch plan. It names slower units left to CI and any browser files found by
+edits or imports. Browsers can load other code at runtime, so that list is only
+a starting point. `bun run affected` runs style, quick and up to eight nearby unit
+files for the branch, plus the Chromium controls for client or component edits.
+It adds up to eight nearby files for the current edit and runs duplicates once.
+The current edit includes staged, unstaged and untracked files. On a clean branch
+it is the latest commit. Only paths in the branch diff can add checks this way.
+`bun run gate` runs the non-browser part on the committed branch. It checks
+again for edits or a changed branch before pushing the commit it checked.
+Except for Markdown-only edits, both commands typecheck the project alongside
+the tests. The compiler saves its dependency graph in `tmp/gate.tsbuildinfo`
+for the next edit in this worktree. GitHub always starts with a clean typecheck.
+The import walk helps find quick failures. It cannot see every file read or
+subprocess and never removes a CI check.
+Quick checks and the local unit selection reject `.only`, just as GitHub does.
+
+The scope job compares the entire push with the current main tip. A branch can use the
+smaller plans only if that exact tip is its merge base and its push gate succeeded.
+Every plan includes **all** unit files, typecheck and build. Combine changes by taking
+their union. A screen edit always includes the site's journey too.
+
+| Modified inputs | Additional Linux work |
+|---|---|
+| Recognised Markdown or standalone unit tests | None |
+| Landing page, docs site or an independent browser file | Each affected Chromium file in full, up to four |
+| Screen code | All Chromium journeys and both speed comparisons |
+| Simulator or handshake inputs, media, shared helpers, gate code, configuration or anything unknown | All Linux jobs, including Rust, handshake and all 1,000 seeds |
+
+Additions, deletions, renames, file type changes, no diff, a stale base or missing
+verification select the full gate. The unit job also builds the simulator and handshake
+entry points in memory and checks that every local input takes the full path.
+GitHub always runs a full gate on main and on manual runs. Mac coverage stays on main
+and on explicit Mac runs. Chromium splits the same files over eight Linux machines
+on branches and six on main, where WebKit takes longer. Each keeps two workers.
+A release must have a successful main push at the tag's commit.
+The run summary shows the plan, reason and base. The CLI compares the plan in the
+scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
+During the wait, a failure links straight to its job. In Chromium and WebKit
+the journey reporter sends the first unexpected test through a pipe. The step fails and
+the next step names the file and line while it waits for the same process to
+finish every other case and save its traces. The CLI shows the location on its
+next poll, then the errors as each failed job finishes. While work is running it
+checks the jobs every ten seconds and asks GitHub to send only changed responses.
+It counts jobs as they pass, reads the whole run at the end and checks once more
+for late logs. Only the complete run and the required jobs can establish a pass.
+The timing line separates elapsed time including the queue, the span from first
+job start to last finish, and summed runner seconds across parallel jobs.
+It excludes skipped jobs and omits the line for reruns or incomplete timestamps.
+
 ## In the browser
 
 Import `test` from `./journey`. Every context a journey creates, including a separate
 phone profile, gets the same checks. No extra page, navigation or screenshot is needed.
 The runner checks its counters once on teardown. Documents report their first violation
 as it happens so a reload or an explicit close cannot erase it.
+
+Each worker records the process IDs returned by `start_disposable`. Every one must
+be gone at teardown, even if the journey already removed the board's directory.
 
 - One window may start 16 API requests in a burst. Only two may still hold HTTP
   connections after 750 ms. Two windows then leave two of six free. Requests sharing
@@ -75,7 +133,7 @@ exercise the full pairing, QR decoding and draft reload path in both engines.
 
 ## Comparing revisions
 
-Main and full gates changing client or server inputs run the
+Main, full gates and screen edits run the
 [latency sampler](board_latency.md) in two parallel Linux jobs. Each uses
 the same browser and probes for both builds. A branch compares with main. A push to main
 compares with the previous tip. A possible slowdown repeats just the affected cases in

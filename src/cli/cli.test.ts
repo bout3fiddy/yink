@@ -8,6 +8,7 @@ import { whiteboard_protocol } from '../shared/whiteboard'
 import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
 import { stage_lent_url } from '../shared/board_render'
 import { png_blank } from '../shared/png'
+import { process_alive } from '../server/server_state'
 import { port_answers, port_any, port_free, port_hold } from './board_process'
 import { port_pick } from './commands'
 import { folder_ensure } from './board_context'
@@ -165,6 +166,7 @@ test('start, fetch and stop are idempotent and ink and PNG survive restart', asy
   expect(fs.readFileSync(out)).toEqual(Buffer.from(png))
   expect((await cli(dir, 'fetch', '--no-open', '--quiet', '--out', out)).stdout).toBe(`${out}\n`)
   expect((await run('stop')).code).toBe('stopped')
+  expect(process_alive(started.pid)).toBe(false)
   expect(fs.existsSync(path.join(dir, 'server.json'))).toBe(false)
   expect((await run('stop')).code).toBe('already_stopped')
   await start()
@@ -752,6 +754,16 @@ test('paths are read from the folder a command runs in; edits say what to do nex
   expect(drawn).toMatchObject({ code: 'edit_written', base_sequence: read.base_sequence + 1 })
   const [group, box] = drawn.minted.map((pair: Json) => pair.id)
   expect(Object.keys(drawn.hashes).sort()).toEqual([group, box].sort())
+
+  // The map and area commands load the geometry code in separate, fresh processes.
+  const found = await run('whiteboard-map', '--binding', relative, '--find', 'hi')
+  expect(found).toMatchObject({ code: 'map_found', found: [{ id: box }] })
+  const { page, area } = found.found[0]
+  const part = await run('whiteboard-scene', '--binding', relative, '--page', page,
+    '--area=' + area, '--out', 'part.json')
+  expect(part).toMatchObject({ code: 'scene_read', base_sequence: drawn.base_sequence })
+  const kept = JSON.parse(fs.readFileSync(part.scene_path, 'utf8'))
+  expect(kept.records.map((r: Json) => r.id).sort()).toEqual([page, group, box].sort())
 
   const alone = await edit('alone.json', {
     base_sequence: drawn.base_sequence,

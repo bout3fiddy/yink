@@ -7,7 +7,9 @@ import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { listen_retry, type StreamResult } from '../src/cli/listen_retry'
 import { Prng } from '../src/simulation/prng'
-import { listen_hosted, stream_session } from '../src/cli/whiteboard_listen'
+import {
+  listen_hosted, StreamIdle, stream_session, stream_socket,
+} from '../src/cli/whiteboard_listen'
 import { binding_headers } from '../src/cli/whiteboard_scope'
 import { BoardRegistry } from '../src/server/board_registry'
 import { server_start, static_files_load } from '../src/server/http'
@@ -178,7 +180,7 @@ test('an answer piped to ack --stream is shown as written, then is the answer', 
   child.stdin!.write(' centimetres,\nas drawn. ')
   expect((await shows('Ninety centimetres,\nas drawn.')).state).toBe('working')
   child.stdin!.end()
-  expect(JSON.parse((await out.next()).value)).toMatchObject({ code: 'acknowledged' })
+  expect(JSON.parse((await out.next()).value!)).toMatchObject({ code: 'acknowledged' })
   const ended = await item()
   expect(ended).toMatchObject({ state: 'updated', reply: 'Ninety centimetres,\nas drawn.' })
   expect(ended.draft).toBeUndefined()
@@ -356,7 +358,7 @@ test('CLI catches up then pushes, retries by stable id and stops on takeover', a
   await ack(next.id, 'received')
   expect(poll).not.toHaveBeenCalled()
   expect(scene).not.toHaveBeenCalled()
-  expect(server.pendingWebSockets).toBe(1)
+  expect(socket_count()).toBe(1)
 
   // Same CLI, new server and port; only the nonterminal record replays. A Send before redial
   // must not be lost, whether it lands before or after the new socket opens.
@@ -433,7 +435,7 @@ test('after eight failed dials the caller can consume a queued line and cancel',
       if (++dials <= 8) return 'retry'
 
       expect(dials).toBe(9)
-      const socket = new WebSocket(url + query, { headers: binding_headers(binding) })
+      const socket = stream_socket(url + query, binding_headers(binding))
       return stream_session(socket, binding, signal, (line, done) => {
         ids.push(JSON.parse(line).id)
         controller.abort()
@@ -467,7 +469,7 @@ test('an abort interrupts a pending retry', async () => {
   }
   const waiting = Promise.withResolvers<void>()
   const run = listen_retry(signal, unavailable, (_ms, cancel) => {
-    return new Promise<void>((_resolve, reject) => {
+    return new Promise<never>((_resolve, reject) => {
       cancel.addEventListener('abort', () => reject(new DOMException('stop', 'AbortError')), {
         once: true,
       })
@@ -542,7 +544,7 @@ test('closed stdout fails on write; both unacked events replay', async () => {
   const first = await send('one')
   const reader = listener()
   expect((await read(reader)).id).toBe(first.id)
-  reader.process.stdout.destroy()
+  reader.process.stdout!.destroy()
   const second = await send('after pipe closed')
   expect(await reader.exited).toBe(1)
   expect(reader.diagnostic()).toBe('output_failed\n')
@@ -555,13 +557,21 @@ test('closed stdout fails on write; both unacked events replay', async () => {
   expect(await replacement.exited).toBe(0)
 })
 
+// The shared server interface has no counters. The real Bun server here must.
+function socket_count() {
+  if (!('pendingWebSockets' in server) || typeof server.pendingWebSockets !== 'number') {
+    throw Error('Bun server did not expose its WebSocket count')
+  }
+  return server.pendingWebSockets
+}
+
 // Wait for a condition, not a fixed delay: the bound only limits a broken run.
 async function sockets_open(count: number) {
-  for (let tries = 0; tries < 500 && server.pendingWebSockets !== count; tries++) {
+  for (let tries = 0; tries < 500 && socket_count() !== count; tries++) {
     await Bun.sleep(10)
   }
 
-  expect(server.pendingWebSockets).toBe(count)
+  expect(socket_count()).toBe(count)
 }
 
 test('losing only the spawning parent releases an idle listener without ACK', async () => {
@@ -762,7 +772,7 @@ test.each([
   const endpoint = origin.replace('http:', 'ws:') + stream_path + query
 
   try {
-    const socket = new WebSocket(endpoint, { headers: binding_headers(binding) })
+    const socket = stream_socket(endpoint, binding_headers(binding))
     const delivered = Promise.withResolvers<void>()
     const run = stream_session(socket, binding, controller.signal, (_line, done) => {
       done()
@@ -813,6 +823,55 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true)
 }
 
+// A host newly woken used to fall asleep again if the first dial took an idle
+// interval. Hearing a recording and writing it out are not quiet time either.
+test('only an open listener between deliveries can be quiet', async () => {
+  const clock = spyOn(performance, 'now').mockReturnValue(0)
+  const idle = new StreamIdle()
+  const query = `?protocol=${protocol}&session=${binding.session}`
+  const endpoint = origin.replace('http:', 'ws:') + stream_path + query
+  const controller = new AbortController()
+  const hearing = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const ear = async (line: string) => {
+    hearing.resolve()
+    await release.promise
+    return line
+  }
+  const written = Promise.withResolvers<() => void>()
+  const socket = stream_socket(endpoint, binding_headers(binding))
+  const run = stream_session(socket, binding, controller.signal,
+    (_line, done) => written.resolve(done), ear, null, idle)
+  try {
+    clock.mockReturnValue(450)
+    expect(idle.quiet(300)).toBe(false)
+    await new Promise<void>((ready) => socket.addEventListener('open', () => ready()))
+    clock.mockReturnValue(749)
+    expect(idle.quiet(300)).toBe(false)
+    clock.mockReturnValue(750)
+    expect(idle.quiet(300)).toBe(true)
+    await send('waiting for the ear')
+    await hearing.promise
+    clock.mockReturnValue(2000)
+    expect(idle.quiet(300)).toBe(false)
+    release.resolve()
+    const done = await written.promise
+    expect(idle.quiet(0)).toBe(false)
+    done()
+    expect(idle.quiet(300)).toBe(false)
+    clock.mockReturnValue(2300)
+    expect(idle.quiet(300)).toBe(true)
+    socket.close()
+    await run
+    expect(idle.quiet(0)).toBe(false)
+  } finally {
+    release.resolve()
+    controller.abort()
+    clock.mockRestore()
+    await run
+  }
+})
+
 // The agent host runs its listener in its own process, so an agent costs one runtime: the same
 // requests reach it, the board hears when its agent sleeps, and the host can tell a stop from an
 // end that should end the agent too.
@@ -828,7 +887,9 @@ test('a hosted listener delivers in the host, says when it sleeps, and says why 
     const sleeping = () => registry.sleeping(binding.session, member)
     const first = await send('heard in the host')
     const hosted = listen_hosted(file, null, true, (line) => lines.push(JSON.parse(line)))
+    expect(hosted.quiet(0)).toBe(false)
     await until(() => lines.length === 1)
+    expect(hosted.quiet(0)).toBe(true)
     expect(lines[0]).toMatchObject({ id: first.id, text: 'heard in the host' })
     expect(lines[0]!.arrived_at_ms).toBeGreaterThanOrEqual(first.created_at_ms)
     await until(sleeping)
@@ -836,6 +897,7 @@ test('a hosted listener delivers in the host, says when it sleeps, and says why 
     await until(() => !sleeping())
     hosted.stop()
     expect(await hosted.ended).toBe('')
+    expect(hosted.quiet(0)).toBe(false)
 
     // A board deleted under it ends it for good, as it ends the command.
     const second = await send('before deletion')
@@ -926,16 +988,15 @@ test('socket admission checks board, owner, bearer, origin and generation', asyn
     expect(reader.diagnostic()).toBe(`${why}\n`)
   }
 
-  expect(server.pendingWebSockets).toBe(0)
+  expect(socket_count()).toBe(0)
 }, 10_000)
 
 test('blocked stdout holds one exposure, not the backlog; a broken pipe never acks', async () => {
   const first = await send('one')
   const room = registry.board_open(binding.session)!
   const query = `?protocol=${protocol}&session=${binding.session}`
-  const socket = new WebSocket(origin.replace('http:', 'ws:') + stream_path + query, {
-    headers: binding_headers(binding),
-  })
+  const url = origin.replace('http:', 'ws:') + stream_path + query
+  const socket = stream_socket(url, binding_headers(binding))
   const controller = new AbortController()
   type Drain = (error?: Error | null) => void
   const blocked = Promise.withResolvers<{ line: string; drain: Drain }>()

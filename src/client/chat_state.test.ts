@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { listening_key } from '../shared/board_chat'
+import { initial_member } from '../shared/board_member'
 import { all_sleeping, presence_valid } from './agent_presence'
 import { chat_reader } from './chat_state'
 
@@ -52,7 +53,10 @@ test('a board with no agent is read, also when its first read is ended to ask ag
 // is asked again at once, as for news: a going just after a coming is not left unseen.
 test('who is connected is shown when only that changes, and asked again at once', async () => {
   await in_sight(async () => {
-    const chat = { changes_count: 1, answers_count: 0, messages: [], agents: [] }
+    const chat = {
+      changes_count: 1, answers_count: 0, messages: [], agents: [],
+      members: [initial_member], crew: ['Agent'],
+    }
     const answers = [
       { ...chat, items: [], listening: [] },
       { ...chat, items: null, listening: ['Agent'] },
@@ -63,11 +67,13 @@ test('who is connected is shown when only that changes, and asked again at once'
     let asked = 0
     const shown: string[] = []
     const heres: (string | undefined)[] = []
+    const rosters: (string | undefined)[] = []
 
     // Then held, as a board holds a reader that has seen everything.
-    const ask = ((_session, _since, gone, here) => {
+    const ask = ((_session, _since, gone, here, roster) => {
       asked += 1
       heres.push(here)
+      rosters.push(roster)
       const answer = answers.shift()
 
       if (answer) return Promise.resolve(answer)
@@ -89,6 +95,8 @@ test('who is connected is shown when only that changes, and asked again at once'
     const asleep = listening_key(['Agent'], ['Agent'])
     expect(asleep).not.toBe(awake)
     expect(heres).toEqual([undefined, listening_key([]), awake, asleep, awake])
+    const member = listening_key(['initial'])
+    expect(rosters).toEqual([undefined, member, member, member, member])
     reader.stop()
   })
 })

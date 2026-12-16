@@ -30,8 +30,9 @@ export function runs_ended_remove(system: string): number {
     const match = run_folder_pattern.exec(name)
     if (match === null || process_alive(Number(match[1]))) continue
     const folder = path.join(system, name)
-    const stat = fs.lstatSync(folder)
-    if (!stat.isDirectory() || stat.uid !== process.getuid!()) continue
+    // The five unit processes can find the same stale entry at startup.
+    const stat = fs.lstatSync(folder, { throwIfNoEntry: false })
+    if (!stat?.isDirectory() || stat.uid !== process.getuid!()) continue
     fs.rmSync(folder, { recursive: true, force: true })
     removed++
   }

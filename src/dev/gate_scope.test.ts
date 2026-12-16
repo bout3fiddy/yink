@@ -1,36 +1,122 @@
 import { expect, test } from 'bun:test'
-import { board_speed_needed, gate_scope } from './gate_scope'
+import { buildSync } from 'esbuild'
+import { readFileSync } from 'node:fs'
+import { changes_parse, verified_main } from './gate_changes'
+import { main_jobs } from './gate_report'
+import { branch_plan, candidate } from './gate_scope'
 import { quick_files, unit_groups } from './gate_unit'
 
-test('words and the gate’s own scripts ask for the unit tests alone', () => {
-  expect(gate_scope(['AGENTS.md'])).toBe('unit')
-  expect(gate_scope(['docs/specs/a.md', 'src/dev/gate.ts', 'site/notes.md'])).toBe('unit')
+const plan = (...paths: string[]) => candidate(paths.map((path) => ({ path, edit: true })))
+
+test('known words and ordinary unit tests still run the unit job', () => {
+  expect(plan('AGENTS.md').scope).toBe('unit')
+  expect(plan('docs/specs/a.md', 'src/client/board.test.ts').scope).toBe('unit')
+  expect(plan('tests/guards.test.ts', 'src/server/http.test.ts').scope).toBe('unit')
 })
 
-test('the landing page and the docs ask for the site’s journey', () => {
-  expect(gate_scope(['site/index.html'])).toBe('site')
-  expect(gate_scope(['src/docs/pages/cli.ts', 'README.md', 'tests/site.e2e.ts'])).toBe('site')
-  expect(gate_scope(['src/site/worker.ts', 'wrangler.jsonc'])).toBe('site')
+test('the site and every changed standalone journey run together, once per file', () => {
+  expect(plan('site/index.html').journeys).toEqual(['site'])
+  const docs = plan('src/docs/pages/cli.ts', 'README.md', 'tests/site.e2e.ts')
+  expect(docs.scope).toBe('focused')
+  expect(docs.journeys).toEqual(['site'])
+  expect(plan('src/site/worker.ts', 'wrangler.jsonc').journeys).toEqual(['site'])
+  const work = ['tests/home_work.e2e.ts', 'src/site/worker.ts', 'tests/components.e2e.ts']
+  expect(plan(...work).journeys).toEqual(['components', 'home_work', 'site'])
+  expect(plan(...work)).toEqual(plan(...work.reverse()))
 })
 
-test('anything else, anything unknown, and nothing at all ask for everything', () => {
-  expect(gate_scope(['src/client/chat.ts'])).toBe('full')
-  expect(gate_scope(['site/index.html', 'src/server/board.ts'])).toBe('full')
-  expect(gate_scope(['tests/phone.e2e.ts'])).toBe('full')
-  expect(gate_scope(['.github/workflows/gate.yml'])).toBe('full')
-  expect(gate_scope(['package.json'])).toBe('full')
-  expect(gate_scope(['brand_new/thing.ts'])).toBe('full')
-  expect(gate_scope([])).toBe('full')
+test('a screen change keeps all browser and benchmark jobs', () => {
+  const views = ['src/client/home_work.css', 'src/client/project_page.tsx', 'src/client/chat.ts']
+  for (const file of views) expect(plan(file, 'tests/home_work.e2e.ts').scope).toBe('web')
+  expect(plan(...views, 'src/shared/held.ts').scope).toBe('full')
+  expect(plan(...views, 'src/client/direct_line.ts').scope).toBe('full')
 })
 
-test('only app inputs require a speed comparison on branches', () => {
-  expect(board_speed_needed([])).toBe(true)
-  expect(board_speed_needed(['tests/phone.e2e.ts', 'src/client/board.test.ts'])).toBe(false)
-  expect(board_speed_needed(['site/index.html', 'src/dev/gate.ts'])).toBe(false)
-  for (const file of ['src/server/http.ts', 'src/client/page.tsx', 'src/shared/held.ts',
-    'src/relay/peer.ts', 'vite.config.ts', 'public/sw.js', 'bun.lock']) {
-    expect(board_speed_needed(['README.md', file])).toBe(true)
+test('every local input of a non-browser integration stays on the full path', () => {
+  const entryPoints = [
+    'src/simulation/main.ts', 'src/relay/handshake_e2e.test.ts', 'src/relay/worker.ts',
+    'src/dev/test_preload.ts',
+  ]
+  const { metafile } = buildSync({
+    entryPoints, bundle: true, packages: 'external', platform: 'node', format: 'esm',
+    outdir: 'tmp/gate-inputs', write: false, metafile: true,
+  })
+  const inputs = Object.keys(metafile.inputs)
+  expect(inputs).toContain('src/client/drawing_uploader.ts')
+  expect(inputs).toContain('src/client/direct_line.ts')
+  for (const path of inputs) expect(plan(path).scope, path).toBe('full')
+})
+
+test('app, infrastructure, shared plumbing and benchmarks get the whole gate', () => {
+  for (const file of [
+    'src/client/native_history.ts', 'src/server/board.ts', 'src/cli/main.ts', 'src/shared/held.ts',
+    'src/relay/peer.ts', 'src/relay/handshake_e2e.test.ts', 'src/dev/gate.ts',
+    'src/dev/board_speed.ts', 'src/dev/test_preload.ts', '.github/workflows/gate.yml',
+    'src/simulation/main.ts', 'vite.config.ts', 'package.json', 'bun.lock', 'public/sw.js',
+    'native/rtc/src/lib.rs', 'new/module.ts', 'new/unknown.md', 'tests/board_latency.e2e.ts',
+    'tests/paired_open.e2e.ts', 'tests/fixtures/latency_board.ts', 'tests/whiteboard_board.ts',
+    'tests/nested/foo.e2e.ts', 'tests/talk.e2e.ts', 'tests/canvas_video.e2e.ts',
+    'tests/a\nscope=unit.e2e.ts', 'tests/Bad*.e2e.ts',
+  ]) {
+    expect(plan('README.md', 'tests/site.e2e.ts', file).scope, file).toBe('full')
   }
+  expect(plan().scope).toBe('full')
+  expect(candidate(null).scope).toBe('full')
+  const many = ['a', 'b', 'c', 'd', 'e'].map((name) => 'tests/' + name + '.e2e.ts')
+  expect(plan(...many).scope).toBe('full')
+})
+
+test('only an unambiguous modification to a regular file can narrow a branch', () => {
+  const sha = '1'.repeat(40)
+  const raw = (mode: string, kind: string, path: string) =>
+    ':' + mode + ' ' + sha + ' ' + sha + ' ' + kind + '\0' + path + '\0'
+  const edit = raw('100644 100644', 'M', 'tests/phone.e2e.ts')
+  expect(candidate(changes_parse(edit)).journeys).toEqual(['phone'])
+  for (const extra of [
+    raw('120000 120000', 'M', 'README.md'), raw('100644 100755', 'M', 'AGENTS.md'),
+    raw('100644 120000', 'T', 'AGENTS.md'), raw('100644 000000', 'D', 'tests/home.e2e.ts'),
+    raw('000000 100644', 'A', 'tests/home.e2e.ts'), raw('100644 100644', 'R100', 'AGENTS.md'),
+    raw('100644 100644', 'M', 'site/odd\nname'), edit.slice(0, -1), 'unreadable\0',
+  ]) {
+    expect(candidate(changes_parse(edit + extra)).scope).toBe('full')
+  }
+})
+
+test('only the exact green main push can support a smaller plan', () => {
+  const base = '1'.repeat(40)
+  const run = {
+    headSha: base, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
+    jobs: main_jobs.map((name) => ({ name, status: 'completed', conclusion: 'success' })),
+  }
+  expect(verified_main(base, run)).toBe(true)
+  for (const change of [
+    { headSha: '2'.repeat(40) }, { headBranch: 'branch' }, { event: 'workflow_dispatch' },
+    { conclusion: 'failure' }, { conclusion: 'cancelled' }, { status: 'in_progress' },
+    { jobs: [] }, { jobs: run.jobs.slice(1) },
+    { jobs: [...run.jobs, { name: 'extra', status: 'completed', conclusion: 'failure' }] },
+  ]) expect(verified_main(base, { ...run, ...change })).toBe(false)
+  const proposal = plan('tests/home_work.e2e.ts')
+  expect(branch_plan(base, proposal, () => base, () => true)).toEqual(proposal)
+  expect(branch_plan(base, proposal, () => base, () => false).scope).toBe('full')
+  expect(branch_plan(base, proposal, () => 'stale', () => true).scope).toBe('full')
+  expect(branch_plan(base, proposal, () => null, () => true).scope).toBe('full')
+})
+
+test('the workflow runs all application checks for web, and everything on main', () => {
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/gate.yml', 'utf8')) as {
+    jobs: Record<string, { if?: string; env: { GATE_FULL: string } }>
+  }
+  const { jobs } = workflow
+  expect(jobs.unit!.if).toBeUndefined()
+  expect(jobs.scope!.env.GATE_FULL).toContain(
+    "github.ref == 'refs/heads/main' || github.event_name != 'push'",
+  )
+  expect(jobs.browser_mac!.if).toContain("github.ref == 'refs/heads/main' || inputs.mac")
+  const web = "needs.scope.outputs.scope != 'unit' && needs.scope.outputs.scope != 'focused'"
+  const full = web + " && needs.scope.outputs.scope != 'web'"
+  for (const job of ['rust', 'simulate', 'handshake']) expect(jobs[job]!.if).toBe(full)
+  for (const job of ['benchmark', 'browser']) expect(jobs[job]!.if).toBe(web)
+  expect(jobs.focused!.if).toBe("needs.scope.outputs.scope == 'focused'")
 })
 
 test('every test belongs to one process, including tests in new directories', () => {
@@ -39,9 +125,11 @@ test('every test belongs to one process, including tests in new directories', ()
     'src/server/direct_simulation.test.ts', 'new/code.spec.js', 'test/new_test.mjs',
   ]
   const all = [...files, 'tests/pages.e2e.ts', 'src/server/http_latest.ts', 'tools/test.py']
-  const [cli, rest] = unit_groups(all)
-  expect(cli).toEqual(files.slice(0, 2).map((file) => './' + file))
-  expect(rest).toEqual(files.slice(2).map((file) => './' + file))
+  const groups = unit_groups(all)
+  expect(groups.flat().sort()).toEqual(files.map((file) => './' + file).sort())
+  expect(groups[0]).toEqual(['./src/cli/cli.test.ts'])
+  expect(groups[1]).toEqual(['./tests/guards.test.ts'])
+  expect(groups[2]).toEqual(['./src/server/direct_simulation.test.ts'])
 })
 
 test('the first result moves tests forward exactly once, including new files in the rest', () => {

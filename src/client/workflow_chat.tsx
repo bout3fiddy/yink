@@ -14,7 +14,7 @@ import { Answered, Drafted, SheetBy, Work } from './ask_sheet'
 import { BottomSheet } from './bottom_sheet'
 import { ChatComposer } from './chat_composer'
 import { agent_end, chat_fetch } from './chat_delivery'
-import { use_board_chat } from './chat_state'
+import { use_board_chat, type AgentOutcome } from './chat_state'
 import { linked_read, use_linked_known } from './use_linked'
 import { thinking_of, use_workflow_thinkers } from './workflow_model'
 import { run_when_said } from './workflow_words'
@@ -47,7 +47,7 @@ export function chat_words(workflow: Workflow, why: ChatWhy): string {
 
 export function WorkflowChat({ workflow, why, sheet, back, typed }: Props) {
   const board = workflow.board
-  const known = use_linked_known(board)
+  const known = use_linked_known(use_ready_board(board))
   const linked = known === true
   const chat = { session: board, linked, online: true, editor: null, viewing: false }
   const talk = use_board_chat(chat, 'sheet')
@@ -57,7 +57,7 @@ export function WorkflowChat({ workflow, why, sheet, back, typed }: Props) {
   const fresh = use_fresh_agent({ board, known, talk, words, thinking, open: sheet.open })
   use_typed(typed, talk, words)
   const sent = use_sent(talk)
-  const here = fresh.phase === 'joined' && talk.lane === fresh.name
+  const here = fresh.phase === 'joined' && in_chat(talk, fresh.name)
   const foot = here ? (
     <div className="ask-sheet__foot" data-reply="true">
       <ChatComposer role="draw" title="" linked online {...talk} onOpenCanvas={no_canvas} />
@@ -117,6 +117,11 @@ function from_words(run: Run): string {
 
 type Talk = ReturnType<typeof use_board_chat>
 
+// A board with a single chat has no lane to choose (chat_lanes.ts).
+function in_chat({ lane, chat }: Talk, name: string) {
+  return lane === name || (lane === null && chat.crew.length === 1 && chat.crew[0] === name)
+}
+
 // Tells the page whether the composer holds words the person typed: not empty, and not the
 // first words left as they were put there. Gone, the chat holds none.
 function use_typed(typed: MutableRefObject<() => boolean>, talk: Talk, words: string) {
@@ -154,6 +159,25 @@ type FreshAsked = {
   open: boolean
 }
 
+// On this page, wait for an earlier sheet on this board to finish closing before
+// reading the roster or starting another agent. Otherwise the earlier sheet's late
+// lookup of the last start could end the new one instead (formal/Panels.tla).
+const closing = new Map<string, Promise<void>>()
+
+function use_ready_board(board: string) {
+  const [ready, set] = useState<string | null>(null)
+  useEffect(() => {
+    let gone = false
+    const previous = closing.get(board)
+    if (!previous) set(board)
+    else void previous.then(() => { if (!gone) set(board) })
+    return () => { gone = true }
+  }, [board])
+  return ready === board ? board : null
+}
+
+type Opening = { before: readonly string[]; reply: Promise<AgentOutcome> }
+
 // One agent started for the panel, once: as soon as it is known who is on the board already
 // (nobody, or the crew its chat names), at the workflow's model. The one the board names as
 // started is it, never a run's own agent that joined meanwhile. The chat turns to it, and the
@@ -161,27 +185,27 @@ type FreshAsked = {
 // Put away, the panel ends it: at once once joined, else as soon as it joins.
 function use_fresh_agent({ board, known, talk, words, thinking, open }: FreshAsked): Fresh {
   const [fresh, fresh_set] = useState<Fresh>({ phase: 'waiting', name: null })
-  const before = useRef<readonly string[] | null>(null)
+  const opening = useRef<Opening | null>(null)
   const name = useRef<string | null>(null)
   const { items, crew } = talk.chat
   const ready = known === false || (known === true && items !== null)
   useEffect(() => {
-    if (before.current !== null || !ready || !open || thinking === null) return
+    if (opening.current !== null || !ready || !open || thinking === null) return
 
     if (talk.actions === undefined) return
 
-    before.current = known ? crew : []
     fresh_set({ phase: 'starting', name: null })
     const { agent, model, effort } = thinking
-    void talk.actions.start(agent, undefined, model, effort ?? undefined).then((outcome) => {
+    const reply = talk.actions.start(agent, undefined, model, effort ?? undefined)
+    opening.current = { before: known ? crew : [], reply }
+    void reply.then((outcome) => {
       if (outcome === 'done') return
 
-      before.current = []
       fresh_set({ phase: 'failed', name: null, said: start_refused[outcome] })
     })
   }, [ready, thinking, open])
-  use_joined(talk, before, name, fresh, fresh_set, words)
-  use_ended(board, open, name, before)
+  use_joined(talk, opening, name, fresh, fresh_set, words)
+  use_ended(board, open, name, opening)
   return fresh
 }
 
@@ -191,15 +215,19 @@ function use_ended(
   board: string,
   open: boolean,
   name: MutableRefObject<string | null>,
-  before: MutableRefObject<readonly string[] | null>,
+  opening: MutableRefObject<Opening | null>,
 ) {
   const ended = useRef(false)
   const end = useRef(() => {})
   end.current = () => {
-    if (ended.current) return
+    // Strict Mode can run cleanup before the first start. There is nothing
+    // to end yet, and a later start must still be ended when the sheet goes.
+    if (ended.current || !opening.current) return
 
     ended.current = true
-    fresh_end(board, name.current, before.current)
+    const done = fresh_end(board, name.current, opening.current)
+    closing.set(board, done)
+    void done.then(() => { if (closing.get(board) === done) closing.delete(board) })
   }
   useEffect(() => {
     if (!open) end.current()
@@ -215,7 +243,7 @@ const start_refused = {
 
 function use_joined(
   talk: Talk,
-  before: MutableRefObject<readonly string[] | null>,
+  opening: MutableRefObject<Opening | null>,
   name: MutableRefObject<string | null>,
   fresh: Fresh,
   fresh_set: (fresh: Fresh) => void,
@@ -223,9 +251,9 @@ function use_joined(
 ) {
   const { started } = talk.chat
   useEffect(() => {
-    if (fresh.phase !== 'starting' || before.current === null) return
+    if (fresh.phase !== 'starting' || !opening.current) return
 
-    const joined = started_here(started, before.current)
+    const joined = started_here(started, opening.current.before)
 
     if (joined === null) return
 
@@ -236,14 +264,14 @@ function use_joined(
   useEffect(() => {
     if (fresh.phase !== 'joined') return
 
-    if (talk.lane !== fresh.name) return talk.lane_set(fresh.name)
+    if (!in_chat(talk, fresh.name)) return talk.lane_set(fresh.name)
 
     if (filled.current) return
 
     filled.current = true
 
     if (talk.composer.text.trim() === '') talk.composer.change(words)
-  }, [fresh, talk.lane])
+  }, [fresh, talk.lane, talk.chat.crew])
 }
 
 // The agent this panel started, as the board names it: the one the person last started there,
@@ -260,22 +288,27 @@ const join_look_ms = 2_000
 // The panel's agent ended as the panel goes: by name once it has joined; else looked for, by
 // who was on the board before, until it joins or the wait runs out. The board's chat is asked
 // only once an agent is linked there, so no refusal is asked for.
-function fresh_end(board: string, name: string | null, before: readonly string[] | null) {
-  if (name !== null) return void agent_end(board, name).catch(() => false)
+async function fresh_end(board: string, name: string | null, { before, reply }: Opening) {
+  if ((await reply) !== 'done') return
 
-  if (before === null) return
+  if (name !== null) {
+    await agent_end(board, name).catch(() => false)
+    return
+  }
 
   const until_ms = Date.now() + join_wait_ms
-  const look = async () => {
+  while (Date.now() < until_ms) {
     const status = await linked_read(board, AbortSignal.timeout(join_look_ms * 2))
       .then((answer) => (answer.ok ? answer.json() : null))
       .catch(() => null)
     const chat = status?.linked === true ? await chat_fetch(board, null).catch(() => null) : null
     const joined = chat && !('denied' in chat) ? started_here(chat.started, before) : null
 
-    if (joined) return void agent_end(board, joined).catch(() => false)
+    if (joined) {
+      await agent_end(board, joined).catch(() => false)
+      return
+    }
 
-    if (Date.now() < until_ms) window.setTimeout(() => void look(), join_look_ms)
+    await new Promise((done) => window.setTimeout(done, join_look_ms))
   }
-  void look()
 }

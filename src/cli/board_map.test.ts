@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { box_of, brief_text, page_items, regions_heading, type SceneRecord } from './board_context'
 import { area_text, regions_max, regions_of, type MapItem } from './board_map'
-import { scene_part, type SceneRead } from './native_commands'
-import { map_find, page_map } from './whiteboard_map'
+import type { SceneRead } from './native_commands'
+import { map_find, page_map, scene_part } from './whiteboard_map'
 
 const item = (id: string, x: number, y: number, w = 100, h = 100, connector = false): MapItem => ({
   id,

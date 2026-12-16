@@ -10,7 +10,7 @@ import { defineConfig } from '@playwright/test'
 import { journey_output } from './tests/browser_queue'
 import os from 'node:os'
 import path from 'node:path'
-import { gate_match, webkit_journeys } from './src/dev/gate_shards'
+import { project_match, webkit_journeys } from './src/dev/gate_shards'
 
 // This Mac's own licence key never enters a test board: a test board carries ours, as a new
 // install's does.
@@ -29,14 +29,17 @@ export default defineConfig({
   timeout: 180_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
+  forbidOnly: !!process.env.CI,
   workers: 1,
   retries: 0,
-  reporter: [['list']],
+  reporter: process.env.YINK_FIRST_FAILURE
+    ? [['list'], ['./src/dev/gate_notice.ts']]
+    : [['list']],
   use: { trace: 'retain-on-failure' },
   projects: [
     {
       name: 'chromium',
-      testMatch: gate_match('chromium', ['**/*.e2e.ts']),
+      testMatch: project_match('chromium', ['**/*.e2e.ts']),
 
       // A make-believe microphone, granted without a prompt, for the voice journey.
       use: {
@@ -52,7 +55,7 @@ export default defineConfig({
     {
       name: 'webkit',
       use: { browserName: 'webkit' },
-      testMatch: gate_match('webkit', webkit_journeys),
+      testMatch: project_match('webkit', webkit_journeys),
     },
   ],
 })

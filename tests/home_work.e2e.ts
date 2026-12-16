@@ -22,7 +22,7 @@ import {
   send_button,
   sketch_open,
 } from './whiteboard_board'
-import { layout_faults } from './layout_faults'
+import { layout_faults, settled } from './layout_faults'
 
 test.use({ trace: 'off' })
 
@@ -43,19 +43,7 @@ function listener(root: string, binding: string) {
 // Taken once whatever moves has come to rest, as a sheet sliding in; what moves for as long as
 // an agent works never rests.
 async function shot(page: Page, name: string) {
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        document
-          .getAnimations()
-          .some(
-            (animation) =>
-              animation.playState === 'running' &&
-              animation.effect?.getTiming().iterations !== Infinity,
-          ),
-      ),
-    )
-    .toBe(false)
+  await settled(page)
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 
@@ -424,18 +412,32 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
     // the chat came, and the X went up from under the finger (2026-12-10).
     await ipad.goto(`${origin}/draw`)
+    // Hold the real response until the first measurement. A timer could expire
+    // during the slide and let us compare two measurements of the loaded sheet.
     const chat_read = '**/api/whiteboard/chat?**'
+    const hold = Promise.withResolvers<void>()
+    let requested = false
     await ipad.route(chat_read, async (route) => {
-      await new Promise((done) => setTimeout(done, 1000))
-      await route.continue().catch(() => {})
+      requested = true
+      await hold.promise
+      await route.continue()
     })
-    await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
-    await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
     const close = sheet.getByRole('button', { name: 'Close' })
-    const coming = await close.boundingBox()
+    let coming
+    try {
+      await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+      await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
+      await expect.poll(() => requested).toBe(true)
+      await expect(sheet).not.toContainText('Measured.')
+      await expect(close).toBeInViewport({ ratio: 1 })
+      coming = await close.boundingBox()
+      expect(coming).not.toBeNull()
+    } finally {
+      hold.resolve()
+      await ipad.unrouteAll({ behavior: 'wait' })
+    }
     await expect(sheet).toContainText('Measured.')
     expect(await close.boundingBox()).toEqual(coming)
-    await ipad.unroute(chat_read)
     const looks = await ipad.evaluate(() => ({
       corner: getComputedStyle(document.querySelector('.ask-sheet .bottom-sheet')!)
         .borderTopLeftRadius,

@@ -555,8 +555,12 @@ test('an agent stays at work on Home while a helper it started works', async ({ 
     await send_button(page).click()
     await expect(answers(page, 'Started a helper.')).toBeVisible({ timeout: joined_ms })
     await expect.poll(at_work).toBe('working: My helper is at work: Draft the vision')
+    fs.writeFileSync(path.join(root, 'helper-working'), '', { flag: 'wx' })
     await expect.poll(at_work).toBe("working: Going on from my helper's work")
+    fs.writeFileSync(path.join(root, 'agent-resumed'), '', { flag: 'wx' })
     await expect.poll(at_work, { timeout: 10_000 }).toBe('idle: ')
+    expect(fs.existsSync(path.join(root, 'helper-working'))).toBe(false)
+    expect(fs.existsSync(path.join(root, 'agent-resumed'))).toBe(false)
   } finally {
     await page.close()
     cleanup()

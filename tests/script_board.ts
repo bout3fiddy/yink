@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { marker_write } from './native_marker'
-import { fit_drawing } from './one_canvas'
+import { fit_drawing, steady_box } from './one_canvas'
 import type { Linked } from './whiteboard_board'
 
 export type Json = Record<string, any>
@@ -78,14 +78,9 @@ export const box_of = async (of: Locator) => {
 // Fitting the drawing moves the view for a moment. A place is read, and tapped, once it rests.
 export async function fit(page: Page, scene: Json) {
   await fit_drawing(page)
-  await expect(painted(page, scene, 'Script')).toBeVisible()
-  let was: number[] = []
-  const rests = async () => {
-    const before = was
-    was = await box_of(painted(page, scene, 'Script'))
-    return was.join() === before.join()
-  }
-  await expect.poll(rests).toBe(true)
+  const script = painted(page, scene, 'Script')
+  await expect(script).toBeVisible()
+  await steady_box(async () => (await box_of(script)).join())
 }
 
 export async function tap_shape(page: Page, scene: Json, name: string, touch = true) {

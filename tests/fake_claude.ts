@@ -13,14 +13,29 @@
 //   anything else    -> reads a file, then answers with the words
 //
 //   "busy:"          -> accepts steering before the turn ends
-//   "helper:"        -> starts a helper in the background and answers; the helper ends 4 s
-//                       later and the agent goes on from its work in a turn of its own
+//   "helper:"        -> starts a helper and answers, then resumes when that helper ends
 //
 // As a drawer it answers "Drew: " and the words, or hands up one with "handup:".
 // The old desk always swallows the message, so a regression cannot pass by forwarding it.
 
 import { spawn } from 'node:child_process'
+import { existsSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+
+// Keep a synthetic task in flight until the test has observed the state that depends
+// on it. The original task lengths are upper bounds. No application clocks change.
+async function observed(step: string, limit_ms: number) {
+  const root = process.env.BOARD_DATA_DIR
+  if (!root) throw Error('Missing disposable board')
+  const file = join(root, step)
+  const until = performance.now() + limit_ms
+  while (performance.now() < until) {
+    if (existsSync(file)) return unlinkSync(file)
+    await Bun.sleep(20)
+  }
+  throw Error('Missing test observation ' + step)
+}
 
 const say = (line: object) => process.stdout.write(`${JSON.stringify(line)}\n`)
 // Each call says how much context it was sent, and each turn how much of the plan is left and
@@ -47,7 +62,7 @@ const model = model_at < 0 ? 'default' : process.argv[model_at + 1]
 const resume_at = process.argv.indexOf('--resume')
 const resumed = resume_at < 0 ? null : (process.argv[resume_at + 1] ?? null)
 const session_id = resumed ?? `fake-session-${crypto.randomUUID().slice(0, 8)}`
-let steering: string[] | null = null
+let steering: { words: string; timer: ReturnType<typeof setTimeout> } | null = null
 const level_at = process.argv.indexOf('--effort')
 const level = level_at < 0 ? 'default' : process.argv[level_at + 1]
 const models = [
@@ -110,13 +125,16 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue
   }
   if (steering !== null) {
-    steering.push(words)
+    clearTimeout(steering.timer)
+    result('Built: ' + steering.words + ' / ' + words)
+    steering = null
     continue
   }
 
   if (system.includes('You are the drawer,')) {
     tool('Bash', { command: 'yink whiteboard-edit', description: 'Apply one edit' })
-    await Bun.sleep(words.includes('long:') ? 4000 : 300)
+    if (words.includes('long:')) await observed('spare-finished', 4000)
+    else await Bun.sleep(300)
     result(words.includes('handup:') ? 'HANDUP: it needs thought.' : `Drew: ${words}`)
     continue
   }
@@ -154,21 +172,20 @@ for await (const line of createInterface({ input: process.stdin })) {
     say({ type: 'system', subtype: 'background_tasks_changed', tasks: [task] })
     say({ type: 'system', subtype: 'task_started', task_id: 'a1', description })
     result('Started a helper.')
-    setTimeout(() => {
-      say({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed' })
-      say({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
-      say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none', session_id })
-      tool('Read', { file_path: '/repo/helper.md' })
-      setTimeout(() => result('My helper found it.'), 3000)
-    }, 4000)
+    await observed('helper-working', 4000)
+    say({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed' })
+    say({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+    say({ type: 'system', subtype: 'init', model: 'fake', apiKeySource: 'none', session_id })
+    tool('Read', { file_path: '/repo/helper.md' })
+    await observed('agent-resumed', 3000)
+    result('My helper found it.')
   } else if (words.includes('busy:')) {
     tool('Bash', { command: 'bun run build', description: 'Build it' })
-    const turn = [words]
-    steering = turn
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       steering = null
-      result('Built: ' + turn.join(' / '))
+      result('Built: ' + words)
     }, 5000)
+    steering = { words, timer }
   } else if (words.includes('fail:')) {
     tool('Bash', { command: 'curl -s localhost:4321', description: 'Looked for the preview host' })
     await Bun.sleep(200)

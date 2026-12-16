@@ -11,7 +11,7 @@ import path from 'node:path'
 import jsQR from 'jsqr'
 import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
-import { port_free } from './board_child'
+import { daemon_started, port_free } from './board_child'
 import { editor_canvas } from './canvas_editor'
 import { finger_after_drag, finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
@@ -84,6 +84,7 @@ export async function start_disposable(root: string, cwd = process.cwd()) {
   }
 
   expect(started.status, `${started.code}: ${brief(started.message)}`).toBe('success')
+  daemon_started(root, started.pid)
   expect(started.port).toBe(port)
 }
 
@@ -170,7 +171,9 @@ export function command_at(cwd: string, root: string, ...args: string[]) {
     throw Error(`yink ${args[0]} exited ${result.signal ?? result.status} and printed nothing.`)
   }
 
-  return JSON.parse(result.stdout)
+  const reply = JSON.parse(result.stdout)
+  if (args[0] === 'start' && reply.status === 'success') daemon_started(root, reply.pid)
+  return reply
 }
 
 // What a failure says on the spot, with any address taken out and nothing past its first lines.
@@ -265,7 +268,10 @@ export const field = (page: Page) => page.getByRole('textbox', { name: 'Message 
 // The field is a box of plain words, not a form control, so it has no value to read: the
 // words it holds are read as the page reads them (`plain_text.ts`).
 export async function field_holds(box: Locator, words: string) {
-  await expect.poll(() => box.evaluate(plain_text_read)).toBe(words)
+  // A local receipt often arrives just after the click, in the next frame.
+  await expect.poll(() => box.evaluate(plain_text_read), {
+    intervals: [16, 32, 50, 100, 250],
+  }).toBe(words)
 }
 
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
@@ -406,7 +412,12 @@ export async function sketch_open(page: Page) {
   }
 
   await expect(chat_button(page)).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByRole('complementary', { name: 'Chat' })).toHaveCount(0)
+  // Catch the end of the slide promptly. Even a hidden drawer must unmount.
+  const panel = page.getByRole('complementary', { name: 'Chat', includeHidden: true })
+  await expect.poll(() => panel.count(), {
+    intervals: [100, 50, 25, 25, 32, 50, 100, 250],
+    message: 'Chat drawer should unmount when the canvas reopens',
+  }).toBe(0)
 }
 
 // A phone without a Pencil. Desktop WebKit can tap even when it reports no touch hardware.

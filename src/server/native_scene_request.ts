@@ -1,6 +1,8 @@
 // The shape of one agent edit request on the native shared scene, and the parser that turns
 // untrusted input into it. `native_edit_revision.ts` plans and applies what is parsed here.
 
+import { scene_operations_max } from '../shared/native_scene'
+export { scene_operations_max } from '../shared/native_scene'
 import { assert } from '../shared/assert'
 import { scene_record_bytes_max } from '../shared/constants'
 import { sketch_check, sketch_present, sketch_role_ids } from '../shared/living_sketch'
@@ -39,8 +41,6 @@ export type SceneRequestParse =
   | { readonly ok: true; readonly request: SceneRequest }
   | { readonly ok: false; readonly errors: readonly string[] }
 
-// One request is at most the 800 shapes a unified proposal may hold, within its 1 MiB.
-export const scene_operations_max = 800
 const scene_request_bytes_max = 1024 * 1024
 const record_depth_max = 32
 const record_values_max = 20_000

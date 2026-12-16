@@ -260,7 +260,7 @@ export class BoardRegistry {
     }
   }
 
-  // The board's readers see who is listening; one only in memory has readers to tell.
+  // Readers see both the roster and who is listening. Only an open board has readers.
   private listeners_told(session: string): void {
     const board = this.boards.get(session)
     assert(board === undefined || board.session === session, 'a board hears of its own only')
@@ -652,9 +652,7 @@ export class BoardRegistry {
       return 'invalid_label'
 
     const room = this.board(id)
-
     if (room.kind !== 'board') return 'unavailable'
-
     if (remove && room.board.native.writing(remove)) return 'member_writing'
 
     const roster = this.rosters.get(id)
@@ -693,6 +691,8 @@ export class BoardRegistry {
 
     assert(!remove || !this.member_owner(id, remove), 'a revoked term cannot authenticate')
     assert(!member || this.member_owner(id, member.id) === member.id, 'durable new identity')
+    // Joining and ending a member need not open or close a listener.
+    this.listeners_told(id)
     return { member }
   }
 

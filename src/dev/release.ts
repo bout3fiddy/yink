@@ -17,7 +17,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { command, failed_logs_print, git, run_await, stop } from './gate_github'
+import { command, git, run_await, stop } from './gate_github'
 import { gate_report } from './gate_report'
 import { release_notes, release_too_soon, version_next } from './release_plan'
 
@@ -96,11 +96,10 @@ async function release(tree: string, asked: string, flags: Flags): Promise<numbe
   if (flags.dry_run) return 0
   if (plan.bump) bump_push(tree, plan)
   const sha = git_in(tree, ['rev-parse', 'HEAD'])
-  const run = await run_await(sha)
+  const run = await run_await(sha, 'main')
   const report = gate_report(run)
   console.log(report.text)
   if (report.exit_code !== 0) {
-    if (report.exit_code === 1) failed_logs_print(run)
     console.error(`Not released: the gate did not pass on ${sha.slice(0, 7)}. Fix main, then`)
     console.error('run this again: it takes the number up where it stopped.')
     return 1

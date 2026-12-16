@@ -693,6 +693,7 @@ export class BoardEvents {
     const images = new Map(this.images)
 
     for (const event of next) {
+      if (images.size === 0) break
       if (event.interrupted) for (const key of image_keys(event.id)) images.delete(key)
     }
 
@@ -797,8 +798,8 @@ export class BoardEvents {
     return () => void this.watchers.delete(wake)
   }
 
-  // An agent came or went. Who is listening is part of what a reader is shown, though the
-  // conversation itself has not changed, so a held reader is let go to see it.
+  // Readers see who belongs to the board and who is listening. Either can change
+  // without a change to the conversation itself.
   listeners_changed(): void {
     assert(this.watchers.size <= chat_waiters_max, 'watchers are bounded')
     this.changed()
@@ -1274,6 +1275,8 @@ export class BoardEvents {
     return updated
   }
 
+  // Both here and at handoff stop enumerating a request's possible picture
+  // keys once the map is empty. Nothing left to delete, even in a long journal.
   private commit(
     next: readonly BoardEvent[],
     watermark = this.counts.retired_through_ms,
@@ -1293,6 +1296,7 @@ export class BoardEvents {
     const crops = new Map(images)
 
     for (const event of next) {
+      if (crops.size === 0) break
       if (terminal(event.state)) for (const key of image_keys(event.id)) crops.delete(key)
     }
 

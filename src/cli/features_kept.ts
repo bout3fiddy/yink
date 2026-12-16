@@ -14,7 +14,7 @@ import {
   type Feature,
   type Switched,
 } from '../shared/features'
-import { text_write } from './board_context'
+import { text_write } from './context_files'
 
 export function features_file(home: string): string {
   assert(path.isAbsolute(home), 'the switches are kept in a definite place')

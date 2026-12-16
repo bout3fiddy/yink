@@ -44,6 +44,22 @@ function handwriting(split: boolean): readonly (readonly Point[])[] {
   ]
 }
 
+// The SDK starts a new record at the last point of the previous one. Restore
+// each local origin before comparing, including the pressure at the join.
+// A missing sample after point 600 can still leave two complete records.
+export function check_split(ink: TLDrawShape[], stroke: readonly Point[]) {
+  const [first, second] = ink.map((shape) => {
+    expect(shape.rotation).toBe(0)
+    return shape.props.segments.flatMap((part) => segment_points(part).map(({ x, y, z }) =>
+      [shape.x + x, shape.y + y, Math.round(z * 100)]))
+  })
+  expect(ink).toHaveLength(2)
+  expect(first!.at(-1)).toEqual(second![0])
+  // The tool scales the pen force by 1.25, rounding to hundredths before packing it.
+  const expected = stroke.map(([x, y], i) => [x, y, [50, 63, 75][i % 3]])
+  expect(first!.concat(second!.slice(1))).toEqual(expected)
+}
+
 export async function write_word(
   cdp: CDPSession,
   word: ReturnType<typeof handwriting>,
@@ -231,10 +247,13 @@ async function first_undo(page: Page, local: Canvas, mode: Schedule) {
     expect(ink.length).toBe(tab ? stops : stops + 1)
 
     if (tab) expect(['svg', 'path']).toContain(target)
-    else expect(segment_points_count(ink[0]!.props.segments[0]!)).toBeGreaterThan(600)
+    else {
+      expect(segment_points_count(ink[0]!.props.segments[0]!)).toBeGreaterThan(600)
+      check_split(ink.slice(0, 2), word[0]!)
+    }
 
     for (const [i, points] of word.entries()) {
-      if (!tab && !i) continue // The flourish is split across two shape-local origins.
+      if (!tab && !i) continue // Checked across both records above.
 
       const record = ink[i + (tab ? 0 : 1)]!
       const [x, y] = points[0]!
@@ -276,10 +295,13 @@ export async function handwriting_history(page: Page, peer: Page, url: string, m
     const plain = ink.map(record_plain)
     const shown = async (e: typeof local) => (await e.evaluate(records)).map(record_plain)
     const saved = (n: number) => plain.slice(0, n === 0 ? 0 : n + ink.length - stops)
+    // Read the room and both screens soon after each tap, then back off if
+    // the edit takes longer. Playwright consumes the list for each poll.
+    const after_tap = () => ({ intervals: [24, 48, 100, 250, 500, 1000] })
     const check = (n: number) =>
       Promise.all([
-        expect.poll(() => ink_records(url)).toEqual(saved(n)),
-        ...[local, remote].map((e) => expect.poll(() => shown(e)).toEqual(saved(n))),
+        expect.poll(() => ink_records(url), after_tap()).toEqual(saved(n)),
+        ...[local, remote].map((e) => expect.poll(() => shown(e), after_tap()).toEqual(saved(n))),
       ])
     await check(stops - 1)
 
@@ -296,7 +318,7 @@ export async function handwriting_history(page: Page, peer: Page, url: string, m
       const visible = paths.filter((p) => saved(n).some((s) => s.id === p.id))
       await Promise.all([
         check(n),
-        ...[page, peer].map((p) => expect.poll(() => paint(p)).toEqual(visible)),
+        ...[page, peer].map((p) => expect.poll(() => paint(p), after_tap()).toEqual(visible)),
       ])
     }
     await prefix(stops)

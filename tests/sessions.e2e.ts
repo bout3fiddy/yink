@@ -21,6 +21,9 @@ import { rail_hold, rail_slide } from './rail_slide'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
+// Each case owns its board and processes, so either Chromium worker can take it.
+test.describe.configure({ mode: 'parallel' })
+
 const repo_root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const cli_entry = path.join(repo_root, 'src', 'cli', 'main.ts')
 const bun = process.env.BUN ?? 'bun'

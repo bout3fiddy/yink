@@ -16,8 +16,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { process_alive } from '../src/server/server_state'
 import { host_pids, hosts_started, hosts_stop } from './agent_processes'
-import { expect, test, type Locator, type Page } from './journey'
+import { expect, test, type BrowserContext, type Locator, type Page } from './journey'
 import { shot_checked } from './layout_faults'
 import {
   command,
@@ -28,6 +29,8 @@ import {
   start_disposable,
 } from './whiteboard_board'
 
+// Each case owns its board and processes, so either Chromium worker can take it.
+test.describe.configure({ mode: 'parallel' })
 test.use({ trace: 'off', actionTimeout: 20_000 })
 
 const phone = { width: 390, height: 844 }
@@ -99,10 +102,10 @@ async function models_board(
   const saved = Object.fromEntries(env_keys.map((key) => [key, process.env[key]]))
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
-  const context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
-  const page = await context.newPage()
-
+  let context: BrowserContext | undefined
   try {
+    context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
+    const page = await context.newPage()
     await start_disposable(root)
     const cli = (...args: string[]) => command(root, ...args)
     const created = cli('session-create', '--name', 'Website')
@@ -116,18 +119,15 @@ async function models_board(
     await page.goto(`http://127.0.0.1:${port}/draw`)
     await journey({ page, root, session, asked: asker(page), members, cli })
   } finally {
-    await context.close()
-    // The agents' hosts write as they end: the folder goes once they have.
-    const hosts = host_pids(root)
-    hosts_stop(root)
-    await hosts_gone(hosts)
-
-    for (const key of env_keys) {
-      if (saved[key] === undefined) delete process.env[key]
-      else process.env[key] = saved[key]
+    try {
+      await computer_stop(root, context)
+    } finally {
+      for (const key of env_keys) {
+        if (saved[key] === undefined) delete process.env[key]
+        else process.env[key] = saved[key]
+      }
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
-
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }
 
@@ -162,18 +162,21 @@ function antigravity(root: string) {
   return ['[Antigravity]', `start = "${file}"`, 'permissions = "never-ask"', `folder = "${root}"`]
 }
 
-async function hosts_gone(pids: number[]) {
-  const alive = (pid: number) => {
+// Hosts write as they leave. The detached board must stop too, before its
+// directory goes away, even if a browser or agent failed to close.
+async function computer_stop(root: string, context?: BrowserContext) {
+  try {
     try {
-      process.kill(pid, 0)
-      return true
-    } catch {
-      return false
+      await context?.close()
+    } finally {
+      const hosts = host_pids(root)
+      hosts_stop(root)
+      const remaining = () => hosts.filter(process_alive)
+      await expect.poll(remaining, { timeout: 15_000, intervals: [100] }).toEqual([])
     }
+  } finally {
+    expect(command(root, 'stop').status).toBe('success')
   }
-  const until_ms = Date.now() + 15_000
-  const pause = () => new Promise((done) => setTimeout(done, 100))
-  while (pids.some(alive) && Date.now() < until_ms) await pause()
 }
 
 async function add(asked: Asker, session: string, name: string, recipe: string, when?: unknown) {
@@ -253,7 +256,7 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     // The two weeks are Home's own bars, the failed day in rose.
     await expect(row.locator('.work__bars .work__bar[data-failed]')).toHaveCount(1)
     await columns_aligned(list)
-    await name_within(page, row)
+    await name_within(row)
     expect(await pans(page)).toBe(false)
     await shot(page, '1-list-ipad-wide')
 
@@ -294,7 +297,7 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     // An iPad held upright, then a phone: the same lines, said over two or three.
     await page.setViewportSize(ipad_portrait)
     await expect(row).toBeVisible()
-    await name_within(page, row)
+    await name_within(row)
     await columns_aligned(list)
     expect(await pans(page)).toBe(false)
     await expect(row.getByText('1 run this week')).toBeVisible()
@@ -310,7 +313,7 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     await shot(page, '5-list-ipad-upright')
     await page.setViewportSize(phone)
     await expect(row).toBeVisible()
-    await name_within(page, row)
+    await name_within(row)
     expect(await pans(page)).toBe(false)
     await row_opens_whole(page, list, 'Log workout')
     // A short line: its name, then how it stands beside its bars and Play, no line of their own.
@@ -339,6 +342,10 @@ test('the sheet is the page’s one: tabs, asks, the shade and the list put it a
     const release = await add(asked, session, 'Release check', 'All green?')
     await add(asked, session, long_name, 'Look for broken links.')
     await played(asked, release.id, 'first', 'done')
+    // Open with both saved workflows. The empty-to-four and phone cases
+    // above and below rely on live updates without a reload.
+    await page.reload()
+    await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
     const list = home.getByRole('region', { name: 'Workflows' })
     const opened = (name: RegExp) =>
       list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
@@ -672,6 +679,9 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     const release = await add(asked, session, 'Release check', 'All green?')
     await played(asked, links.id, 'first', 'failed')
     await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    // Start the chat journey with the failed run already saved.
+    await page.reload()
+    await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
     await home.getByRole('tab', { name: /^Workflows/ }).click()
     const list = home.getByRole('region', { name: 'Workflows' })
     const open = (name: RegExp) =>
@@ -749,6 +759,55 @@ test('Edit and Investigate start one agent of their own, and end it with the she
   })
 })
 
+// The first Start is still travelling when its sheet closes. The next sheet must
+// wait for that exact start and its end. Both agents may take the same name.
+test('a late Edit cannot end the next workflow chat', async ({ browser }) => {
+  await models_board(browser, async ({ page, session, asked, members }) => {
+    await add(asked, session, 'One', 'Look for links.')
+    await add(asked, session, 'Two', 'Check the pictures.')
+    await page.reload()
+    await expect(page.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
+    await page.getByRole('tab', { name: /^Workflows/ }).click()
+    const list = page.getByRole('region', { name: 'Workflows' })
+    const edit = async (name: string) => {
+      await list.getByRole('button', { name: new RegExp('^' + name) }).click({
+        position: { x: 24, y: 16 },
+      })
+      const sheet = page.getByRole('group', { name })
+      await sheet.getByRole('button', { name: 'Edit' }).click()
+      await expect(page.getByRole('group', { name: 'Edit', exact: true })).toBeVisible()
+    }
+    const close = () => page.getByRole('button', { name: 'Close', exact: true }).click()
+    const actions: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((done) => { release = done })
+    await page.route(/\/agent\/(start|end)\?/, async (route) => {
+      const path = new URL(route.request().url()).pathname
+      actions.push(path.split('/').at(-1)!)
+      if (actions.length === 1) await held
+      await route.continue()
+    })
+    try {
+      await edit('One')
+      await expect.poll(() => actions).toEqual(['start'])
+      await close()
+      await edit('Two')
+    } finally {
+      release()
+    }
+    await expect(field(page)).toContainText('Change the workflow Two:', { timeout: navigation_ms })
+    expect(actions).toEqual(['start', 'end', 'start'])
+    expect(members()).toHaveLength(1)
+    await field(page).fill('Check both pictures.')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    const second = page.getByRole('group', { name: 'Edit', exact: true })
+    await expect(second).toContainText('You said: Check both pictures.', { timeout: navigation_ms })
+    await close()
+    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+    expect(actions).toEqual(['start', 'end', 'start', 'end'])
+  })
+})
+
 test('on a phone a run folds in place, and a long recipe is cut clean under the title', async ({
   browser,
 }) => {
@@ -810,7 +869,7 @@ test('on a phone a run folds in place, and a long recipe is cut clean under the 
 })
 
 // A long name keeps within its line: no wider than the line that holds it, nor the screen.
-async function name_within(page: Page, row: Locator) {
+async function name_within(row: Locator) {
   const name = row.locator('.workflows__name')
   const fits = () =>
     name.evaluate((node) => {

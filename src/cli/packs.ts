@@ -31,7 +31,7 @@ import {
   type PackNamed,
   type PackShown,
 } from '../shared/pack'
-import { text_write } from './board_context'
+import { text_write } from './context_files'
 import { feature_is_on } from './features_kept'
 
 export const packs_list_repo = 'https://github.com/bout3fiddy/yink-packs'

@@ -15,6 +15,7 @@ import { canvas_editor } from './canvas_editor'
 import { screen_quarters } from './picture_file'
 import { finger_hold, finger_tap } from './finger'
 import {
+  late_microphones_closed,
   microphone_dead,
   microphone_fake,
   microphone_slow,
@@ -39,6 +40,8 @@ import {
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
+// Each case owns its board and processes, so either Chromium worker can take it.
+test.describe.configure({ mode: 'parallel' })
 test.use({ trace: 'off', permissions: ['microphone'] })
 
 const transcriber = `#!/bin/sh
@@ -499,7 +502,7 @@ test('a press shows at once, and several takes held are sent as one message', as
 
     try {
       await microphone_fake(ipad)
-      await microphone_slow(ipad, 1500)
+      await microphone_slow(ipad, 'held')
       const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
       const pen = pen_of(rail)
       const talking = rail.locator('.strip__talk')
@@ -521,7 +524,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       // Stopped while it opens: the cell folds, and the microphone that arrives is closed.
       await stop.tap()
       await expect(talking).toHaveCount(0)
-      await ipad.waitForTimeout(1800)
+      await late_microphones_closed(ipad)
       expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
       await expect(cards).toHaveCount(0)
 
@@ -529,12 +532,13 @@ test('a press shows at once, and several takes held are sent as one message', as
       // asked for is closed and nothing starts.
       await finger_hold(ipad, pen, hold_ms - 90)
       await finger_hold(ipad, pen, hold_ms - 90, 'touchCancel')
-      await ipad.waitForTimeout(1800)
+      await late_microphones_closed(ipad)
       await expect(talking).toHaveCount(0)
       expect((await microphone_state(ipad)).live).toBe(0)
       const { asked } = await microphone_state(ipad)
 
       // A stroke drawn while the microphone opens belongs to the first phrase.
+      await microphone_slow(ipad, 1500)
       const before = await shape_ids(ipad)
       await talk_hold(ipad, rail)
       await expect(talking).toHaveAccessibleName('Starting')

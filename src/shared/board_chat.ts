@@ -186,7 +186,7 @@ export type ChatResponse = AgentPresence & {
   readonly gauges?: Readonly<Record<string, AgentGauges>>
 }
 
-// A short key for the names of the agents listening, which a reader sends back with a question
+// A short key for listening names or member ids, which a reader sends back with a question
 // it asks to be held. A board where others listen now answers at once instead, so a coming or
 // going between two questions is shown then, not when the wait runs out. FNV-1a, 32 bits: two
 // lists that share a key only leave a reader as late as a plain wait would.

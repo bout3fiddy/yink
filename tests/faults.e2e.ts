@@ -6,6 +6,7 @@ import { held_pong, held_said_read } from '../src/shared/held'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { worker_daemons } from './board_child'
 import { test as journey, expect, type Locator, type Page, type Request, type Route } from './journey'
 import {
   action_ms,
@@ -56,6 +57,7 @@ async function answered(host: Omit<Host, 'news'>, binding: string) {
 const test = journey.extend<{}, { host: Host }>({
   host: [async ({}, use) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'yink-faults-')))
+    const remaining = worker_daemons(root)
     const cli = (...args: string[]) => command(root, ...args)
     const opener = join(root, process.platform === 'darwin' ? 'open' : 'xdg-open')
     const binding = (name: string) => join(root, name + '.json')
@@ -78,8 +80,12 @@ const test = journey.extend<{}, { host: Host }>({
       const news = await (await fetch(origin + '/api/latest')).json()
       await use({ ...host, news })
     } finally {
-      expect(cli('stop').status).toBe('success')
-      rmSync(root, { recursive: true, force: true })
+      try {
+        expect(cli('stop').status).toBe('success')
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+        expect(remaining(), 'Disposable boards still running after this worker').toEqual([])
+      }
     }
   }, { scope: 'worker' }],
 })

@@ -12,7 +12,7 @@ import {
   features,
   type Feature,
 } from '../shared/features'
-import { context_home } from './board_context'
+import { context_home } from './context_files'
 import { data_directory, repo_root } from './board_process'
 import type { Options } from './commands'
 import { feature_switch, features_switched } from './features_kept'

@@ -70,6 +70,16 @@ mutate PeerSlots StaleReply Revoked
 mutate PeerSlots FailedProbe Available
 if [ "${NATIVE_ONLY:-0}" = 1 ]; then exit 0; fi
 
+check Gate Gate pass
+mutate Gate TrustMissing Conservative
+mutate Gate DropSecond Covered
+mutate Gate SkipUI AllScreens
+mutate Gate AcceptBranch MainOnly
+mutate Gate TrustLocal Preliminary
+mutate Gate AbortOnNotice KeepRunning
+mutate Gate ForgetNotice StillFailed
+mutate Gate IgnoreFailure Complete
+
 check Requests Requests pass
 bun "$source_dir/compare.ts" Requests.dot
 mutate Requests KeepDraft DraftSafe
@@ -211,6 +221,16 @@ mutate Workflows ForgetNoted OneOutcome
 mutate Workflows IgnoreOff StartsOnlyOn
 mutate Workflows TakeTaken OneTaker
 mutate Workflows BoardTakes OwnModel
+
+check Panels Panels pass
+mutate Panels Overlap OwnEnd
+mutate Panels EarlyEnd OwnEnd
+mutate Panels EndRefusal OwnEnd
+
+check Resume Resume pass
+mutate Resume CountDial Listened
+mutate Resume CountHearing Listened
+mutate Resume KeepQuiet Listened
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
