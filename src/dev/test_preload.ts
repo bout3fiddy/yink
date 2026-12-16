@@ -16,7 +16,12 @@ runs_ended_remove(system)
 const run_folder = run_folder_make(system)
 process.env.TMPDIR = run_folder
 
-// Bun runs a preload's afterAll once, after every file; it fires no 'exit' event under test.
+// Bun 1.3.5 runs the preload once, but with --rerun-each it calls afterAll
+// after EACH pass of the last file. That file can create folders at import
+// time, before any beforeAll. After cleanup, watch only for the next test
+// entry and leave resolution itself to Bun. No exit event fires under test.
+let watching = false
+let ended = false
 afterAll(() => {
   try {
     fs.rmSync(run_folder, { recursive: true, force: true })
@@ -24,4 +29,17 @@ afterAll(() => {
     // A child a test left running may still be writing. The next run to start removes it.
     console.error(`The run's temporary folder stays, to go next run: ${(error as Error).message}`)
   }
+  ended = true
+  if (watching) return
+  watching = true
+  Bun.plugin({
+    name: 'repeated test folder',
+    setup(build) {
+      build.onResolve({ filter: /[._](test|spec)\.[cm]?[jt]sx?$/i }, () => {
+        if (ended) run_folder_make(system)
+        ended = false
+        return undefined
+      })
+    },
+  })
 })

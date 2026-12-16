@@ -9,6 +9,31 @@ test('a test run keeps its temporary files in a folder of its own', () => {
   expect(fs.lstatSync(os.tmpdir()).isDirectory()).toBe(true)
 })
 
+test('a repeated file has a folder even during import and leaves no run folder', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'rerun-'))
+  const system = path.join(cwd, 'tmp')
+  fs.mkdirSync(system)
+  const body = [
+    "import { test, expect } from 'bun:test'",
+    "import fs from 'node:fs'",
+    "import os from 'node:os'",
+    "const root = fs.mkdtempSync(os.tmpdir() + '/early-')",
+    "test('check', () => {",
+    "  expect(fs.statSync(root).isDirectory()).toBe(true)",
+    "  fs.appendFileSync('ran', 'x')",
+    "})",
+  ].join('\n')
+  fs.writeFileSync(path.join(cwd, 'early.test.ts'), body)
+  const preload = path.join(import.meta.dir, 'test_preload.ts')
+  const result = Bun.spawnSync({
+    cmd: [process.execPath, 'test', '--preload', preload, '--rerun-each=3', './early.test.ts'],
+    cwd, env: { ...process.env, TMPDIR: system },
+  })
+  expect(result.success, result.stderr.toString()).toBe(true)
+  expect(fs.readFileSync(path.join(cwd, 'ran'), 'utf8')).toBe('xxx')
+  expect(fs.readdirSync(system)).toEqual([])
+})
+
 test("a killed run's folder goes, a running one's and any other folder stay", async () => {
   const system = fs.mkdtempSync(path.join(os.tmpdir(), 'system-'))
   const ended = Bun.spawn(['true'])
