@@ -168,6 +168,18 @@ button.media__tile:active {
   background: var(--dark);
 }
 
+/* Opened from a tile or a video on the board, it comes up out of the dark as what opens from a
+   control does, and goes back into it before it is put away (`Viewer`): never a cut to black. */
+.viewer[open],
+.viewer[open]::backdrop {
+  animation: fade-in var(--quick) var(--ease) backwards;
+}
+
+.viewer[data-leaving],
+.viewer[data-leaving]::backdrop {
+  animation: fade-out var(--quick) var(--ease-away) forwards;
+}
+
 .viewer__strip {
   display: flex;
   width: 100%;

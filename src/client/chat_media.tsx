@@ -4,12 +4,13 @@
 // and where this device no longer has them, the tile shows what it can and opens nothing.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent } from 'react'
+import type { DOMAttributes, MouseEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { assert } from '../shared/assert'
 import { png_header } from '../shared/chat_crop'
 import { film_length } from './chat_film'
 import type { Mine } from './chat_thread'
+import { use_dialog } from './confirm_delete'
 import { icon_film } from './icons'
 import { use_media, type Shown } from './media_kept'
 import { film_key, type Thumbs } from './picture_thumbs'
@@ -92,12 +93,9 @@ function PicturesSent({ mine, thumbs, kept }: SentProps) {
         ))}
       </div>
       {whole && open !== null && (
-        <Viewer
-          kind="pictures"
-          pictures={kept.pictures}
-          start={open}
-          close={() => open_set(null)}
-        />
+        <Viewer label="Pictures" close={() => open_set(null)}>
+          {() => <Strip pictures={kept.pictures} start={open} />}
+        </Viewer>
       )}
     </div>
   )
@@ -174,12 +172,9 @@ function FilmSent({ mine, thumbs, kept }: SentProps) {
         )}
       </div>
       {film !== null && open && (
-        <Viewer
-          kind="video"
-          video={film.url}
-          poster={film.poster?.url ?? null}
-          close={() => open_set(false)}
-        />
+        <Viewer label="Video" close={() => open_set(false)}>
+          {() => <FilmPlayed video={film.url} poster={film.poster?.url ?? null} />}
+        </Viewer>
       )}
     </div>
   )
@@ -197,78 +192,74 @@ function MediaWord({ words }: { words: string }) {
   )
 }
 
-type ViewerProps =
-  | {
-      kind: 'pictures'
-      pictures: readonly Seen[]
-      start: number
-      close: () => void
-    }
-  | {
-      kind: 'video'
-      video: string
-      poster: string | null
-      close: () => void
-    }
+type ViewerProps = {
+  label: string
+  close: () => void
 
-// The picture or video, whole, over the board and the chat until it is closed: by its button,
-// Escape, or a press beside it.
-function Viewer(props: ViewerProps) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const { close } = props
+  // What the canvas puts on it, so that a press in it is the viewer's alone.
+  events?: DOMAttributes<HTMLDialogElement>
 
-  // Shown first, so the strip has its width when it is scrolled to the picture pressed.
-  useLayoutEffect(() => {
-    const element = dialog.current
-    assert(element !== null, 'the viewer is mounted')
-    element.showModal()
-    return () => element.close()
-  }, [])
-  const strip = use_strip(props.kind === 'video' ? 0 : props.start)
-  const beside = (event: MouseEvent<HTMLElement>) => {
-    if (!(event.target as Element).closest('img, video, button')) close()
+  // What it shows, given what closes it, as a video's end may.
+  children: (close: () => void) => ReactNode
+}
+
+// The pictures or the video, whole, over the board and the chat until it is closed: by its
+// button, Escape, or a press beside it. The chat's and the canvas's open this one. It comes up
+// out of the dark over everything as it opens and goes back into it as it closes (`.viewer`),
+// what plays in it stopping as it starts to go; only then is it put away (`use_dialog`).
+export function Viewer({ label, close, events, children }: ViewerProps) {
+  const { dialog, leave } = use_dialog(close, false)
+  const go = () => {
+    dialog.ref.current?.querySelectorAll('video').forEach((film) => film.pause())
+    leave(close)
   }
-  // Keys stay in the viewer: Escape closes it, not the chat it was opened from.
-  const keys = (event: KeyboardEvent<HTMLDialogElement>) => event.stopPropagation()
+  const beside = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target as Element).closest('img, video, button')) go()
+  }
   return createPortal(
     <dialog
-      ref={dialog}
       className="viewer"
-      aria-label={props.kind === 'pictures' ? 'Pictures' : 'Video'}
-      onClose={close}
+      aria-label={label}
+      {...events}
+      {...dialog}
       onCancel={(event) => {
         event.preventDefault()
-        close()
+        go()
       }}
       onClick={beside}
-      onKeyDown={keys}
     >
-      {props.kind === 'pictures' ? (
-        <div className="viewer__strip" ref={strip}>
-          {props.pictures.map((one, index) => (
-            <div key={index} className="viewer__page">
-              <img src={one.url} width={one.width} height={one.height} alt="" />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <FilmPlayed video={props.video} poster={props.poster} />
-      )}
-      <Button kind="close" className="viewer__close" aria-label="Close" onClick={close} />
+      {children(go)}
+      <Button kind="close" className="viewer__close" aria-label="Close" onClick={go} />
     </dialog>,
     document.body,
   )
 }
 
-// Pictures lie side by side, a page each, and a swipe goes to the next; the pressed one first.
-function use_strip(start: number) {
+// Pictures lie side by side, a page each, and a swipe goes to the next: the pressed one first,
+// once the viewer is open around them and they have their width.
+function Strip({ pictures, start }: { pictures: readonly Seen[]; start: number }) {
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const element = strip.current
+    assert(element !== null, 'the strip is on the page')
+    const watch = new ResizeObserver(() => {
+      if (element.clientWidth === 0) return
 
-    if (element !== null) element.scrollLeft = start * element.clientWidth
+      element.scrollLeft = start * element.clientWidth
+      watch.disconnect()
+    })
+    watch.observe(element)
+    return () => watch.disconnect()
   }, [start])
-  return strip
+  return (
+    <div className="viewer__strip" ref={strip}>
+      {pictures.map((one, index) => (
+        <div key={index} className="viewer__page">
+          <img src={one.url} width={one.width} height={one.height} alt="" />
+        </div>
+      ))}
+    </div>
+  )
 }
 
 // The video plays at once, where the browser lets it: else its own play button starts it.

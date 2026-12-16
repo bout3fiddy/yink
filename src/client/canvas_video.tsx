@@ -4,16 +4,8 @@
 // over the canvas, playing inline with its sound and a Close button; closing it stops where it
 // was, and the next touch goes on from there.
 
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from 'react'
-import { createPortal, flushSync } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   HTMLContainer,
   useEditor,
@@ -26,12 +18,11 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import { path_canvas_video } from '../shared/canvas_video'
-import { Button } from './button'
 import { preview_turn } from './after_paint'
+import { Viewer } from './chat_media'
 import { media_reads, video_still } from './video_still'
 import { contacts_listen } from './contacts'
 import { contact_free } from './script_drags'
-import './chat_media.css'
 import './canvas_video.css'
 
 // The board's own address for a video the canvas shows, or null for any other record.
@@ -369,76 +360,51 @@ function use_player_events() {
   }
 }
 
-// Plays the board's video inline inside a modal dialog over everything (matching `chat_media.tsx`),
-// avoiding native `webkitEnterFullscreen` traps on iOS/iPadOS PWAs and always offering Close.
-function CanvasVideoViewer({ src, label, start_at, on_time, on_close }: ViewerProps) {
+// Plays the board's video in the viewer the chat's pictures and videos open in, inline over
+// everything: it keeps clear of the native fullscreen an iOS or iPadOS PWA can be trapped in,
+// and always offers Close. It ends as the video does.
+function CanvasVideoViewer({ on_close, ...film }: ViewerProps) {
   const events = use_player_events()
-  const dialog_ref = useRef<HTMLDialogElement>(null)
+  return (
+    <Viewer label={film.label} close={on_close} events={events}>
+      {(close) => <FilmResumed {...film} ended={close} />}
+    </Viewer>
+  )
+}
+
+type FilmProps = Omit<ViewerProps, 'on_close'> & { ended: () => void }
+
+// The video plays at once, from where it was last stopped, and keeps where it stops as the
+// viewer goes, out of any fullscreen.
+function FilmResumed({ src, label, start_at, on_time, ended }: FilmProps) {
   const player_ref = useRef<Fullscreen>(null)
-  const phase = useRef<'opening' | 'mounted' | 'closing' | 'detached'>('opening')
-
-  const finish = useCallback(() => {
-    if (phase.current !== 'mounted') return
-    phase.current = 'closing'
-    const player = player_ref.current
-    if (player !== null) {
-      on_time(player.ended || !Number.isFinite(player.currentTime) ? 0 : player.currentTime)
-      exit_fullscreen(player)
-      player.pause()
-    }
-    on_close()
-  }, [on_time, on_close])
-
   useLayoutEffect(() => {
-    const dialog = dialog_ref.current
     const player = player_ref.current
-    assert(dialog !== null && player !== null, 'the video viewer is mounted')
-    phase.current = 'mounted'
-    dialog.showModal()
+    assert(player !== null, 'the video viewer is mounted')
     const seek = () => player_seek(player, start_at)
     if (player.readyState >= 1) seek()
     else player.addEventListener('loadedmetadata', seek, { once: true })
     void player.play().catch(() => {})
     return () => {
-      phase.current = 'detached'
       player.removeEventListener('loadedmetadata', seek)
+      on_time(player.ended || !Number.isFinite(player.currentTime) ? 0 : player.currentTime)
       exit_fullscreen(player)
       player.pause()
-      if (dialog.open) dialog.close()
     }
+    // Seeks and plays as it opens; `on_time` is read as it closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start_at])
-
-  const beside = (event: MouseEvent<HTMLElement>) => {
-    if (!(event.target as Element).closest('video, button')) finish()
-  }
-  const keys = (event: KeyboardEvent<HTMLDialogElement>) => event.stopPropagation()
-  return createPortal(
-    <dialog
-      ref={dialog_ref}
-      className="viewer"
-      aria-label={label}
-      onClose={finish}
-      onCancel={(event) => {
-        event.preventDefault()
-        finish()
-      }}
-      {...events}
-      onClick={beside}
-      onKeyDown={keys}
-    >
-      <div className="viewer__page">
-        <video
-          ref={player_ref}
-          src={src}
-          controls
-          playsInline
-          aria-label={label}
-          onEnded={finish}
-        />
-      </div>
-      <Button kind="close" className="viewer__close" aria-label="Close" onClick={finish} />
-    </dialog>,
-    document.body,
+  return (
+    <div className="viewer__page">
+      <video
+        ref={player_ref}
+        src={src}
+        controls
+        playsInline
+        aria-label={label}
+        onEnded={ended}
+      />
+    </div>
   )
 }
 
