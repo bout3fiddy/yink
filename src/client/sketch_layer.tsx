@@ -2,7 +2,7 @@
 // control alone. Everywhere else the canvas keeps its pen, eraser and navigation.
 import './sketch_layer.css'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
+import { atom, Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
 import { sketch_read, type Sketch } from '../shared/living_sketch'
 import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardScripts } from './board_scripts'
@@ -32,7 +32,6 @@ type Control = {
   name: string
   active: boolean
   toggle?: () => void
-  disabled?: boolean
 }
 
 function handle_at(
@@ -63,7 +62,7 @@ function key_tap(control: Control, editor: Editor) {
 }
 
 function Handle(control: Control) {
-  const { owner, store, begin, id, name, active, toggle, disabled } = control
+  const { owner, store, begin, id, name, active, toggle } = control
   const held = useRef<Press | null>(null)
   const editor = useEditor()
   const position = () => handle_at(editor, store, id, active || !!toggle, held.current !== null)
@@ -124,7 +123,7 @@ function Handle(control: Control) {
 
   if (!at) return null
   return (
-    <Button kind="icon" disabled={disabled} className="sketch__handle"
+    <Button kind="icon" className="sketch__handle"
       aria-label={name} style={at}
       onPointerDown={pointer} onPointerMove={pointer} onPointerUp={pointer}
       onLostPointerCapture={cancel} onPointerCancel={cancel}
@@ -137,12 +136,14 @@ function Handle(control: Control) {
 // so a board cannot hide starts under their fingers.
 function actions(
   owner: Owner, store: BoardScripts, begin: Begin, live: ReadonlyMap<string, string> | null,
-  guest: boolean,
+  guest: boolean, claimed: ReadonlySet<string>,
 ) {
   const { sketch } = owner
   const active = live !== null
   const controls = active ? sketch.controls : guest ? new Set<string>() : sketch.starts
-  const entries = [...(live ?? sketch.roles)].filter(([, role]) => controls.has(role))
+  // An idle start may share a mark with a running control. Its caption can still switch.
+  const entries = [...(live ?? sketch.roles)].filter(([id, role]) =>
+    controls.has(role) && (active || !claimed.has(id)))
   const names = new Map<string, number>()
   return entries.map(([id, role]) => {
     const n = (names.get(role) ?? 0) + 1
@@ -257,10 +258,9 @@ function position(editor: Editor, id: string) {
   return { left, top: Math.max(0, Math.min(at.y, h - 144)), maxWidth }
 }
 
-// A tap on empty paper ends a preview. Neither a pan nor a tap on the drawing does.
-function use_empty_tap(editor: Editor, run: SketchRun | null, pending: boolean, done: () => void) {
+// Empty paper stops every sketch except those waiting for a move decision or reply.
+function use_empty_tap(editor: Editor, current: { get(): Runs }, done: () => void) {
   useEffect(() => {
-    if (!run || pending) return
     let pen_at = Number.NEGATIVE_INFINITY
     return contacts_listen({
       began(contact) {
@@ -268,7 +268,7 @@ function use_empty_tap(editor: Editor, run: SketchRun | null, pending: boolean, 
       },
       ended({ contact, tap, x, y }) {
         if (contact.type === 'pen') pen_at = performance.now()
-        if (!tap || !contact.primary || contact.button !== 0 || run.pending.get()) return
+        if (!tap || !contact.primary || contact.button !== 0 || !current.get().size) return
         if (contact.type === 'touch' && contact.at_ms - pen_at < pencil_quiet_ms) return
         const mouse = contact.type === 'mouse' && editor.getCurrentToolId() === 'select'
           && contact.target instanceof Element && contact.target.closest('.tl-canvas')
@@ -277,7 +277,7 @@ function use_empty_tap(editor: Editor, run: SketchRun | null, pending: boolean, 
         if (!editor.getShapeAtPoint(point, { hitInside: true })) done()
       },
     })
-  }, [editor, run, pending])
+  }, [editor, current])
 }
 
 // The handles sit beside .tl-canvas. Keep their taps and drags here, but let the canvas's
@@ -316,47 +316,90 @@ function use_sketch_pinch(editor: Editor, visible: boolean) {
   return layer
 }
 
-// One focused instrument. Turning the page, disabling the flag or losing its caption
-// releases both worker and local preview, even while the worker is awaiting a reply.
-export function SketchLayer({ store, session, guest = false }: Props) {
-  const editor = useEditor()
-  const [tones] = useState(() => new Tones())
-  const [run, set] = useState<SketchRun | null>(null)
-  const current = useRef<SketchRun | null>(null)
-  const drawings = useValue('sketches', () => owners(editor, guest), [editor, guest])
-  const drawing = useValue('sketch drawing tool', () => finger_holds_tool(editor), [editor])
-  const pending = useValue('reviewing', () => !!run?.pending.get(), [run])
-  const notice = useValue('stopped', () => !!run?.notice.get(), [run])
-  const live = useValue('sketch roles', () => run?.roles.get() ?? null, [run])
-  const decision = useValue(
-    'sketch decision',
-    () => run && (pending || notice) ? position(editor, run.owner) : null,
-    [editor, run, pending, notice],
-  )
-  const layer = use_sketch_pinch(editor, drawings.length > 0)
-  use_empty_tap(editor, run, pending, done)
-  useEffect(() => {
-    if (run && !drawings.some((d) => d.id === run.owner)) done()
-  }, [drawings, run])
-  useEffect(() => () => current.current?.stop(), [])
+// A caption owns one worker. Only sketches that can pose the same mark have to
+// switch. Check every conflict before stopping any of them, including on a drag.
+type Runs = ReadonlyMap<string, SketchRun>
 
-  function done() {
-    current.current?.stop()
-    current.current = null
-    set(null)
+function claims(run: SketchRun, id: string) {
+  return !run.notice.get() && (run.owner === id || run.roles.get().has(id))
+}
+
+function protected_move(run: SketchRun) {
+  return !!run.pending.get() || run.sending.get()
+}
+
+function use_runs(editor: Editor, store: BoardScripts, drawings: Owner[]) {
+  const [tones] = useState(() => new Tones())
+  // Pointer events can arrive before React renders the preceding start or stop.
+  const [current] = useState(() => atom<Runs>('local sketches', new Map()))
+  const runs = useValue('sketch runs', () => current.get(), [current])
+
+  function remove(ended: SketchRun[]) {
+    if (!ended.length) return
+    const next = new Map(current.get())
+    for (const run of ended) {
+      if (next.get(run.owner) !== run) continue
+      run.stop()
+      next.delete(run.owner)
+    }
+    current.set(next)
   }
 
-  // Stop before starting so old poses cannot clear the new preview.
+  useEffect(() => {
+    const visible = new Set(drawings.map(({ id }) => id))
+    remove([...current.get().values()].filter((run) => !visible.has(run.owner)))
+  }, [drawings, current])
+  useEffect(() => () => {
+    for (const run of current.get().values()) run.stop()
+    current.set(new Map())
+  }, [current])
+
+  use_empty_tap(editor, current, () => {
+    remove([...current.get().values()].filter((run) => !protected_move(run)))
+  })
+
   function begin({ id, sketch }: Owner) {
-    const previous = current.current
-    if (previous?.pending.get() || previous?.sending.get()) return null
-    if (previous?.owner === id) return previous
-    previous?.stop()
-    const next = new SketchRun(editor, store, id, sketch, tones)
-    current.current = next
+    const active = current.get().get(id)
+    if (active) return protected_move(active) || active.notice.get() ? null : active
+    const parts = [id, ...sketch.roles.keys()]
+    const conflicts = [...current.get().values()].filter((run) =>
+      parts.some((part) => claims(run, part)))
+    if (conflicts.some(protected_move)) return null
+    remove(conflicts)
+
+    // Newly gathered ink belongs to the first drawing to take it.
+    const held = (part: string) => {
+      for (const run of current.get().values()) {
+        if (run.owner !== id && claims(run, part)) return true
+      }
+      return false
+    }
+    const next = new SketchRun(editor, store, id, sketch, tones, held)
     next.start()
-    set(next)
+    current.set(new Map(current.get()).set(id, next))
     return next
+  }
+
+  return { runs, begin, remove }
+}
+
+export function SketchLayer({ store, session, guest = false }: Props) {
+  const editor = useEditor()
+  const drawings = useValue('sketches', () => owners(editor, guest), [editor, guest])
+  const drawing = useValue('sketch drawing tool', () => finger_holds_tool(editor), [editor])
+  const layer = use_sketch_pinch(editor, drawings.length > 0)
+  const { runs, begin, remove } = use_runs(editor, store, drawings)
+  const items = useValue('sketch controls', () => drawings.map((owner) => {
+    const run = runs.get(owner.id)
+    const notice = run?.notice.get()
+    const live = run?.roles.get() ?? null
+    const decision = run && (run.pending.get() || notice) ? position(editor, owner.id) : null
+    return { owner, run, live, notice, decision }
+  }), [editor, runs, drawings])
+
+  const claimed = new Set<string>()
+  for (const { live, notice } of items) {
+    if (live && !notice) for (const id of live.keys()) claimed.add(id)
   }
 
   function launch(owner: Owner) {
@@ -366,25 +409,22 @@ export function SketchLayer({ store, session, guest = false }: Props) {
 
   if (!drawings.length) return null
   return (
-    <div ref={layer} className="sketch" data-running={run !== null || undefined}>
-      {run && <Feedback run={run} />}
-      {!drawing && drawings.flatMap((owner) =>
-        notice && run?.owner === owner.id
-          ? []
-          : actions(owner, store, begin, run?.owner === owner.id ? live : null, guest))}
-      {!drawing && drawings.map((owner) => {
-        const active = run?.owner === owner.id
-        if (active && decision) return null
-        return <Handle key={owner.id} {...{ owner, store, begin, active }} id={owner.id}
-          name={active ? 'Done' : owner.sketch.action} disabled={pending}
-          toggle={active ? done : () => launch(owner)} />
+    <div ref={layer} className="sketch" data-running={runs.size > 0 || undefined}>
+      {items.map(({ run }) => run && <Feedback key={run.owner} run={run} />)}
+      {!drawing && items.flatMap(({ owner, live, notice }) =>
+        notice ? [] : actions(owner, store, begin, live, guest, claimed))}
+      {!drawing && items.map(({ owner, run, decision }) => {
+        if (decision) return null
+        return <Handle key={owner.id} {...{ owner, store, begin }} active={!!run} id={owner.id}
+          name={run ? 'Done' : owner.sketch.action}
+          toggle={run ? () => remove([run]) : () => launch(owner)} />
       })}
-      {decision && run && (
-        <div className="sketch__actions" style={decision}
+      {items.map(({ run, decision }) => decision && run && (
+        <div key={run.owner} className="sketch__actions" style={decision}
           onPointerDown={(event) => event.stopPropagation()}>
-          <Decision run={run} session={session} done={done} />
+          <Decision run={run} session={session} done={() => remove([run])} />
         </div>
-      )}
+      ))}
     </div>
   )
 }

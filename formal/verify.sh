@@ -176,6 +176,9 @@ check Agents Agents pass
 mutate Agents ShortWalk NoRing
 mutate Agents LoseQueue NoRing
 
+check Sketches Sketches pass
+mutate Sketches ClearAll Owned
+
 check Canvas Canvas pass
 mutate Canvas IgnoreHash UnchangedTarget
 mutate Canvas SkipHead Latest

@@ -33,7 +33,9 @@ const stale = 'The drawing changed. Check it and try again.'
 // Keep the full set of records used for the preview. An unrelated stroke changes neither
 // the revision nor the audio clock. A moved parent matters even when its children did not move.
 // Marks drawn inside a gathering area are inputs too, from the moment their stroke is finished.
-export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
+export function sketch_inputs(
+  editor: Editor, owner: string, sketch: Sketch, held?: (id: string) => boolean,
+) {
   const page = editor.getCurrentPageId()
   const records = new Map<string, TLRecord>()
   const parts: TLShape[] = []
@@ -50,6 +52,7 @@ export function sketch_inputs(editor: Editor, owner: string, sketch: Sketch) {
   }
   // A mark past what the named roles leave is left out: no stroke of anyone's stops the sketch.
   for (const [id, role] of gathered(editor, owner, sketch)) {
+    if (held?.(id)) continue
     const shape = editor.getShape(id as TLShapeId)
     const family = shape && family_of(editor, sketch, shape, 'mark')
     if (!shape || !family) continue
@@ -179,11 +182,12 @@ export class SketchRun {
     readonly owner: string,
     readonly sketch: Sketch,
     private readonly tones: Tones,
+    private readonly held: (id: string) => boolean,
   ) {}
 
   start() {
     if (this.run.get().phase !== 'idle') return
-    const inputs = sketch_inputs(this.editor, this.owner, this.sketch)
+    const inputs = sketch_inputs(this.editor, this.owner, this.sketch, this.held)
     if (!inputs) return this.stop('A part is missing. Reconnect the drawing.')
     if (this.editor.getSelectedShapeIds().length > 0) {
       this.editor.run(() => this.editor.selectNone(), { history: 'ignore' })
@@ -216,12 +220,21 @@ export class SketchRun {
   private refresh() {
     const run = this.run.get()
     if (run.phase !== 'running' && run.phase !== 'review') return
-    const inputs = sketch_inputs(this.editor, this.owner, this.sketch)
+    const inputs = sketch_inputs(this.editor, this.owner, this.sketch, this.held)
     if (!inputs) return this.stop('A part is missing. Reconnect the drawing.')
     const next = revision_change(this.revision, inputs.revision, this.sketch.writable.size)
     if (next === 'same') return
     if (next === 'stale') return this.stop(stale)
     try {
+      // Release a departing mark before another drawing can gather it.
+      const labels = new Map(this.labels.get())
+      for (const id of this.roles.get().keys()) {
+        if (inputs.roles.has(id)) continue
+        this.poses.delete(id)
+        labels.delete(id)
+      }
+      if (labels.size !== this.labels.get().size) this.labels.set(labels)
+      this.store.preview(this.owner, [...this.poses.values()])
       this.revision = inputs.revision
       this.roles.set(inputs.roles)
       const detail = scene(this.editor, this.sketch, inputs.parts, inputs.roles)
@@ -232,7 +245,8 @@ export class SketchRun {
   }
 
   private current() {
-    return sketch_inputs(this.editor, this.owner, this.sketch)?.revision === this.revision
+    const inputs = sketch_inputs(this.editor, this.owner, this.sketch, this.held)
+    return inputs?.revision === this.revision
   }
 
   stop(reason = '') {
@@ -246,7 +260,7 @@ export class SketchRun {
     window.clearTimeout(this.timer)
     if ('sandbox' in run) run.sandbox.stop()
     this.tones.hush(this.owner)
-    this.store.preview([])
+    this.store.preview(this.owner, [])
     this.labels.set(new Map())
     this.poses.clear()
   }
@@ -277,7 +291,7 @@ export class SketchRun {
           if (pose_back(p)) this.poses.delete(p.id)
           else this.poses.set(p.id, p)
         }
-        this.store.preview([...this.poses.values()])
+        this.store.preview(this.owner, [...this.poses.values()])
         return
       case 'label': {
         if (!roles.has(request.id)) return
@@ -299,7 +313,7 @@ export class SketchRun {
         if (!this.current()) return this.stop(stale)
         const pending = { call: request.call, moves }
         this.run.set({ phase: 'review', sandbox: run.sandbox, pending })
-        this.store.preview([...moves])
+        this.store.preview(this.owner, [...moves])
         return
       }
       case 'failed':
@@ -322,7 +336,7 @@ export class SketchRun {
     if (run.phase !== 'review') return
     this.run.set({ phase: 'running', sandbox: run.sandbox })
     this.poses.clear()
-    this.store.preview([])
+    this.store.preview(this.owner, [])
     this.reject(run.sandbox, run.pending.call)
   }
 

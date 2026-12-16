@@ -1,7 +1,7 @@
 // Run the actual examples on disposable boards. Never retain a host credential in a trace.
 import { expect, test, type Page } from './journey'
 import type { TLShapeId } from 'tldraw'
-import { by_text, fit, host, painted, tap_shape, type Json } from './script_board'
+import { by_text, fit, host, painted, tap_paper, tap_shape, type Json } from './script_board'
 import { bells, connect, dinner, routes } from './sketch_examples'
 import { finger_drift } from './finger'
 import { camera_rested, canvas_editor } from './canvas_editor'
@@ -207,7 +207,7 @@ async function focus(page: Page, x: number) {
   await camera_rested(page)
 }
 
-test('switch drawings without leaving a paused sketch first', async ({ browser }) => {
+test('three sketches stay active across pans and a move review on a phone', async ({ browser }) => {
   await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
@@ -259,22 +259,136 @@ test('switch drawings without leaving a paused sketch first', async ({ browser }
       await ipad.mouse.up()
     }
     await expect(button(ipad, 'Apply move')).toBeVisible()
-    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
+    await expect(ipad.locator('.sketch__paths path')).toHaveCount(2)
     expect(h.read().hashes).toEqual(ready.hashes)
     await ipad.screenshot({ path: test.info().outputPath('review.png') })
     await focus(ipad, 1920)
-    await expect(button(ipad, 'Simulate')).toBeDisabled()
+    await expect(ipad.getByText('Offline', { exact: true })).toBeVisible()
     await ipad.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
     await expect(button(ipad, 'Apply move')).toBeVisible()
-    await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
-    await button(ipad, 'Discard').tap()
-    await button(ipad, 'Simulate').tap()
     await expect(ipad.locator('.sketch__paths path')).toHaveCount(4)
+    await button(ipad, 'Discard').tap()
     await button(ipad, 'Done').tap()
-    await expect(button(ipad, 'Done')).toHaveCount(0)
-    await expect(ipad.locator('.sketch__actions')).toHaveCount(0)
     await expect(ipad.locator('.sketch__paths path')).toHaveCount(0)
+    await focus(ipad, 480)
+    await expect(ipad.getByText('Paused', { exact: true })).toBeVisible()
+    await button(ipad, 'Done').tap()
+    await focus(ipad, 3360)
+    await button(ipad, 'Done').tap()
+    await expect(ipad.locator('.sketch[data-running]')).toHaveCount(0)
     expect(h.read().hashes).toEqual(ready.hashes)
+  })
+})
+
+test('two local previews survive independent taps, stop, discard and apply', async ({ browser }) => {
+  await board_pad(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 1180, height: 820 })
+    const h = host(board)
+    const source = `
+      let count = 0
+      board.on('tap', ({id, role}) => {
+        board.label(id, role + ++count)
+        board.pose({id, opacity: 0.4})
+        if (role === 'Blue') board.edit({update:[{id, x: 760}]})
+      })
+    `
+    const adds = ['Red', 'Blue'].flatMap((role, i) => {
+      const id = 'shape:new-' + role
+      const x = 120 + 480 * i
+      return [
+        { id, type: 'geo', x, y: 300, props: { w: 120, h: 120, text: role },
+          meta: { fixture: role } },
+        { id: id + 'cap', type: 'text', x, y: 80, props: { text: 'Start ' + role },
+          meta: { fixture: i ? 'Other' : 'Script', sketch: {
+            action: 'Start ' + role, source, roles: { [role]: [id] }, controls: [role],
+            writable: i ? [role] : [],
+          } } },
+      ]
+    })
+    const both = { id: 'shape:new-both', type: 'text', x: 320, y: 540,
+      props: { text: 'Use both' }, meta: { sketch: {
+        action: 'Use both', source: "board.on('scene', ([s]) => board.label(s.id, 'Together'))",
+        roles: { Both: ['shape:new-Red', 'shape:new-Blue'] }, controls: [], writable: [],
+      } } }
+    expect(h.edit(h.read(), { adds: [...adds, both] }).code).toBe('edit_written')
+    const ready = h.read()
+    await fit(ipad, ready)
+    const red = painted(ipad, ready, 'Red')
+    const faded = () => expect(red).toHaveCSS('filter', 'opacity(0.4)')
+    const labels = ipad.locator('.sketch__label')
+    await button(ipad, 'Red').tap()
+    await faded()
+    await button(ipad, 'Blue').tap()
+    await expect(button(ipad, 'Apply move')).toBeVisible()
+    await faded()
+    // A conflicting start must leave both owners intact while either is in review.
+    await button(ipad, 'Use both').tap()
+    await button(ipad, 'Red').tap()
+    await expect(labels).toHaveText(['Red2', 'Blue1'])
+    await button(ipad, 'Discard').tap()
+    await faded()
+    await tap_shape(ipad, ready, 'Other')
+    await expect(labels).toHaveText(['Red2'])
+    await faded()
+    await button(ipad, 'Blue').tap()
+    await button(ipad, 'Apply move').tap()
+    await expect(ipad.getByText('Applied. Undo restores the drawing.')).toBeVisible()
+    await expect.poll(() => by_text(h.read(), 'Blue').x).toBe(760)
+    await button(ipad, 'Dismiss').tap()
+    await faded()
+    await button(ipad, 'Red').tap()
+    await expect(labels).toHaveText(['Red3'])
+    await button(ipad, 'Use both').tap()
+    await expect(labels).toHaveText(['Together'])
+    await expect(red).toHaveCSS('filter', 'none')
+    await expect(button(ipad, 'Done')).toHaveCount(1)
+    await tap_paper(ipad)
+    await expect(labels).toHaveCount(0)
+  })
+})
+
+test('two pending moves stay separate through paper taps, discard and apply', async ({ browser }) => {
+  await board_pad(browser, async (board) => {
+    const { ipad } = board
+    await ipad.setViewportSize({ width: 1180, height: 820 })
+    const h = host(board)
+    const adds = ['East', 'West'].flatMap((role, i) => {
+      const id = 'shape:new-' + role
+      const x = 120 + 540 * i
+      return [
+        { id, type: 'geo', x, y: 350, props: { w: 100, h: 100, text: role },
+          meta: { fixture: role } },
+        { id: id + 'cap', type: 'text', x, y: 50, props: { text: 'Start ' + role },
+          meta: { fixture: i ? 'Other' : 'Script', sketch: {
+            action: 'Start ' + role, roles: { [role]: [id] }, controls: [role], writable: [role],
+            source: "board.on('tap', ({id}) => board.edit({update:[{id, y:500}]}))",
+          } } },
+      ]
+    })
+    expect(h.edit(h.read(), { adds }).code).toBe('edit_written')
+    const ready = h.read()
+    await fit(ipad, ready)
+    const east = painted(ipad, ready, 'East')
+    const west = painted(ipad, ready, 'West')
+    const y = async (target: typeof east) => Math.round((await target.boundingBox())!.y)
+    const origin = await y(east)
+    await button(ipad, 'East').tap()
+    await expect.poll(() => y(east)).toBeGreaterThan(origin)
+    await button(ipad, 'West').tap()
+    await expect(button(ipad, 'Apply move')).toHaveCount(2)
+    await tap_paper(ipad)
+    await expect.poll(() => y(west)).toBeGreaterThan(origin)
+    expect(await y(east)).toBe(await y(west))
+    const actions = ipad.locator('.sketch__actions')
+    await actions.filter({ hasText: 'East' }).getByText('Discard').tap()
+    await expect.poll(() => y(east)).toBe(origin)
+    expect(await y(west)).toBeGreaterThan(origin)
+    await actions.filter({ hasText: 'West' }).getByText('Apply move').tap()
+    await expect(ipad.getByText('Applied. Undo restores the drawing.')).toBeVisible()
+    const saved = h.read()
+    expect(by_text(saved, 'East').y).toBe(350)
+    expect(by_text(saved, 'West').y).toBe(500)
   })
 })
 

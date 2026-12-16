@@ -66,7 +66,7 @@ The adjacent tables describe behavior at event boundaries. They do not execute i
 | S07 | Existing `board_scripts.standing_next` | Labels enter, stand, leave or re-enter using the previous label identity. |
 | S08 | `script_drags.Grip` | A contact may lift while its script wakes. Resolve once to a target or cancel. |
 | S09 | `script_tones.Output` | Reuse an audio wake in progress. Existing voice ownership limits and releases tones. |
-| S10 | `sketch_run.Run` | A single phase owns the worker, review, pending write and cleanup. |
+| S10 | `sketch_run.Run` | Each caption owns its worker, review, pending write and cleanup. Overlapping roles switch only after review. |
 | S11 | `revision_change` | Unchanged inputs stay put. Refresh a reader and stop a stale writer. |
 | S12 | `SketchRun.apply` | Recheck input before sending. Retirement clears the preview and suppresses late replies. |
 | S13 | Gestures, `sketch_layer` | Handle capture, competing contacts and pinch forwarding belong to gesture arbitration. |

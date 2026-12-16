@@ -22,8 +22,8 @@ as you lift the pen, and erasing removes it live.</li>
 <strong>Move … for everyone?</strong> with <strong>Discard</strong> and
 <strong>Apply move</strong>. Applied moves sync to every device as one step you can revert with
 <strong>Undo</strong>.</li>
-<li>Tap the caption again or tap empty paper (when no move confirmation is pending) to stop the
-sketch and restore the drawing.</li>
+<li>Start another sketch to run both together. Tap a caption again to stop just that sketch.
+Tap empty paper to stop all sketches except those waiting for a move decision or reply.</li>
 </ol>
 <p>Apple Pencil passes straight through sketch controls so you can draw over a running sketch, and
 picking a drawing tool on a touch screen hides controls while you draw.</p>
@@ -43,9 +43,10 @@ picking a drawing tool on a touch screen hides controls while you draw.</p>
 <ul>
 <li>Both living sketches and board scripts run in a sandbox with no network, storage, or page DOM
 access, and never run until you touch them.</li>
-<li>Only one living sketch runs at a time, on draw pages only (never on the stage or guest pages).
-It never auto-restarts across page reload, and stops automatically after 15 minutes, when you hide
-the tab, or when you turn the page.</li>
+<li>Sketches that use the same mark take turns. Tap the other caption to switch.
+Finish any pending move on that mark first.</li>
+<li>Each sketch stops after 15 minutes, when you hide the tab, or when you turn the page.
+Reloading leaves all sketches stopped.</li>
 <li>Living sketches can only propose <code>x</code>, <code>y</code>, and <code>rotation</code>
 moves on explicitly listed <code>writable</code> roles, always confirmed by you outside the sandbox.
 <code>gather</code> and <code>writable</code> cannot be combined.</li>

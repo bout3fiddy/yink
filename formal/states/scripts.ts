@@ -116,7 +116,7 @@ export const scripts = {
       },
     },
   },
-  // Single living sketch
+  // Each living sketch
   S10: {
     source: 'src/client/sketch_layer.tsx',
     initial: 'idle',
@@ -124,14 +124,15 @@ export const scripts = {
       idle: { start: 'running' },
       running: {
         decision: 'review',
-        replacing: 'running',
+        independent: 'running',
+        overlap: 'stopped',
         hidden: 'stopped',
         missing: 'stopped',
         changed: 'stopped',
         timeout: 'stopped',
         teardown: 'stopped',
       },
-      review: { replacement: 'review', resolved: 'running', teardown: 'stopped' },
+      review: { independent: 'review', overlap: 'review', resolved: 'running', teardown: 'stopped' },
       stopped: {},
     },
   },

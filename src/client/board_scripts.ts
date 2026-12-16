@@ -212,7 +212,7 @@ export class BoardScripts {
   readonly states = atom<ReadonlyMap<string, ScriptState>>('script states', new Map())
   readonly standing = atom<ReadonlyMap<string, Standing>>('script stops standing', new Map())
   readonly poses = new ShapePoses()
-  private sketch_poses: readonly Pose[] = []
+  private readonly sketch_poses = new Map<string, readonly Pose[]>()
   private pose_frame: 'idle' | number = 'idle'
   private readonly blends = new Map<string, number>()
   private readonly running = new Map<string, Running>()
@@ -481,15 +481,16 @@ export class BoardScripts {
   // Poses are asked for as often as a screen draws, so they are gathered and painted once a
   // frame, and nothing else a script shows is looked at for them.
   // Compose local previews with the existing painter. Neither moves the document.
-  preview(poses: readonly Pose[]): void {
-    this.sketch_poses = poses
+  preview(owner: string, poses: readonly Pose[]): void {
+    if (poses.length) this.sketch_poses.set(owner, poses)
+    else this.sketch_poses.delete(owner)
     this.pose_soon()
   }
 
   private cancel_preview(): void {
     if (this.pose_frame !== 'idle') cancelAnimationFrame(this.pose_frame)
     this.pose_frame = 'idle'
-    this.sketch_poses = []
+    this.sketch_poses.clear()
   }
 
   private pose_soon(): void {
@@ -497,7 +498,9 @@ export class BoardScripts {
     this.pose_frame = requestAnimationFrame(() => {
       this.pose_frame = 'idle'
       const poses = new Map([...this.running.values()].flatMap((run) => [...run.poses]))
-      for (const pose of this.sketch_poses) poses.set(pose.id, pose)
+      for (const preview of this.sketch_poses.values()) {
+        for (const pose of preview) poses.set(pose.id, pose)
+      }
       this.poses.set(poses)
     })
   }
