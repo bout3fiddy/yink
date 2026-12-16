@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { host_pids, hosts_stop } from './agent_processes'
+import { host_pids, hosts_started, hosts_stop } from './agent_processes'
 import { expect, test, type Locator, type Page } from './journey'
 import { shot_checked } from './layout_faults'
 import {
@@ -576,7 +576,7 @@ test('a running run shows its agent at work, live, with Stop, as Home and the ch
 test('Edit and Investigate start one agent of their own, and end it with the sheet', async ({
   browser,
 }) => {
-  await models_board(browser, async ({ page, session, asked, members }) => {
+  await models_board(browser, async ({ page, root, session, asked, members }) => {
     const home = page.getByRole('main', { name: 'Home' })
     const links = await add(asked, session, long_name, `fail: ${failure}`)
     const release = await add(asked, session, 'Release check', 'All green?')
@@ -591,6 +591,10 @@ test('Edit and Investigate start one agent of their own, and end it with the she
       if (answer.status() === 403 && answer.url().includes('/chat')) refused.push(answer.url())
     })
     const most = watch_members(members)
+    let starts = 0
+    page.on('response', (answer) => {
+      if (answer.ok() && answer.url().includes('/agent/start')) starts += 1
+    })
 
     // A board with no agent: one starts, the line waits in its composer, and it goes with the
     // sheet. The board's chat is not asked before an agent is there to answer.
@@ -610,12 +614,18 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     await expect.poll(members, { timeout: navigation_ms }).toEqual([])
     expect(refused).toEqual([])
 
-    // Opened and closed at once, it still starts no more than one, and that one is ended.
+    // Opened and closed at once, it still starts no more than one, and that one is ended, once
+    // it has joined: the next start waits for none.
+    const hosts = hosts_started(root, session).length
+    const started = starts
     await open(/^Release check/)
     await page.getByRole('group', { name: 'Release check' }).getByRole('button', { name: 'Edit' })
       .click()
     await page.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect.poll(members, { timeout: 90_000 }).toEqual([])
+    const gone = () => hosts_started(root, session).length >= hosts + (starts - started)
+    const ended = () => gone() && host_pids(root, session).length === 0 && members().length === 0
+    await expect.poll(ended, { timeout: 90_000 }).toBe(true)
+    expect(starts - started).toBeLessThanOrEqual(1)
 
     // A board with an agent at work: another starts for the sheet, and the line is in its
     // composer, not the working one's. Sent, the sheet shows its answer, from the new agent.
