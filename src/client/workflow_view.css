@@ -534,16 +534,62 @@
   padding-bottom: 8px;
 }
 
-/* The week on one line, a day to each share of it: a day chosen is pale moss, its word green. */
-.workflow-when__days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+/* The schedule said as one sentence, in a title's size and the body's weight. While one of its
+   words is open, the sentence parts under that word's line and the rest of it fades. */
+.workflow-when__sentence {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
 }
 
-.workflow-when__day {
-  justify-content: center;
-  width: 100%;
+.workflow-when__line {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-title);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.workflow-when__plain {
+  transition: color var(--standard) var(--ease);
+}
+
+.workflow-when__plain[data-faded],
+.workflow-when__word[data-faded] {
+  color: var(--ink-quiet);
+}
+
+.workflow-when__word[aria-expanded='true'] {
+  text-decoration-color: transparent;
+}
+
+/* What opens under a word: a well on the blotter, its corners a tile's. */
+.workflow-when__fold .fold__in {
+  padding-bottom: 4px;
+}
+
+.workflow-when__setter {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner);
+  background: var(--blotter);
+}
+
+.workflow-when__hint {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+/* The painted week: seven shares of one line, a painted day pale moss, its letter green. */
+.workflow-when__week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  touch-action: none;
 }
 
 .workflow-when__day[aria-pressed='true'] {
@@ -551,36 +597,156 @@
   color: var(--green);
 }
 
-/* The time and the first and last days: lines, each its name, a place for Clear that is there
-   whether a day is set or not, so nothing moves, and what is set, in the schedule's own words,
-   ending on the edge every other row ends on. */
-.workflow-when__field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) calc(var(--control) + 16px) minmax(0, 2fr);
-  align-items: center;
-  min-height: var(--row);
+.workflow-when__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
 }
 
-.workflow-when__label {
-  color: var(--ink);
-  font: var(--text-body);
+.workflow-when__preset[aria-pressed='true'] {
+  color: var(--green);
 }
 
-/* The device's own picker lies over the words, unseen: a press on them opens it. */
-.workflow-when__value {
+/* The arc of the day: the part gone by is green, the bead green with a white eye, the time large
+   in its middle, the hours named inside it. */
+.workflow-when__arc {
   position: relative;
+  align-items: center;
+}
+
+.workflow-when__day-arc {
+  width: 100%;
+  max-width: 326px;
+  height: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.workflow-when__day-arc:focus-visible {
+  outline: var(--stroke-firm) solid var(--green);
+  outline-offset: 4px;
+  border-radius: var(--corner-xl);
+}
+
+.workflow-when__arc-line {
+  fill: none;
+  stroke: var(--ink-quiet);
+  stroke-width: 1.5;
+}
+
+.workflow-when__arc-gone {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.workflow-when__tick {
+  stroke: var(--ink-quiet);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+.workflow-when__tick[data-major] {
+  stroke: var(--lead);
+  stroke-width: 2;
+}
+
+.workflow-when__bead {
+  fill: var(--green);
+}
+
+.workflow-when__bead-eye {
+  fill: var(--white);
+}
+
+.workflow-when__arc-name {
+  position: absolute;
+  color: var(--lead);
+  font: var(--text-small);
+  pointer-events: none;
+}
+
+.workflow-when__arc-name[data-at='dawn'] {
+  top: 88px;
+  left: calc(50% - 88px);
+}
+
+.workflow-when__arc-name[data-at='noon'] {
+  top: 50px;
+  left: calc(50% - 16px);
+}
+
+.workflow-when__arc-name[data-at='dusk'] {
+  top: 88px;
+  left: calc(50% + 52px);
+}
+
+.workflow-when__time {
+  position: relative;
+  margin-top: -64px;
+  color: var(--ink);
+  font: var(--text-title);
+}
+
+/* Two weeks: the month and its steps, then a disc to each day, a dot under each it runs on. */
+.workflow-when__month {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  min-height: var(--control);
+  justify-content: space-between;
+}
+
+.workflow-when__month-name {
   color: var(--ink);
-  font: var(--text-body);
+  font: var(--text-label);
 }
 
-.workflow-when__field[data-open] .workflow-when__value {
+.workflow-when__steps {
+  display: flex;
+}
+
+.workflow-when__dates {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 4px;
+  justify-items: center;
+}
+
+.workflow-when__weekday {
   color: var(--lead);
+  font: var(--text-small);
 }
 
+.workflow-when__date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.workflow-when__date-day[aria-pressed='true'] {
+  background-color: var(--moss);
+  color: var(--green);
+}
+
+.workflow-when__runs {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.workflow-when__runs[data-runs] {
+  background-color: var(--green);
+}
+
+.workflow-when__setter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* The device's own picker lies over the time, unseen: a press on it opens it. */
 .workflow-when__input {
   position: absolute;
   inset: 0;
@@ -589,10 +755,6 @@
   margin: 0;
   opacity: 0;
   cursor: pointer;
-}
-
-.workflow-when__clear {
-  display: flex;
 }
 
 .workflow-when__note {

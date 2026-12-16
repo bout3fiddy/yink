@@ -11,6 +11,8 @@
 //   stop      the white stone that ends what an agent does; stop-edged, its mark on a line
 //   play-edged  Play on a line, where stop-edged will stand: edged and drawn in green
 //   row       a line of a list or a menu, 48 tall
+//   word      a green word inside a sentence, in the sentence's own type, that opens what sets it
+//   day       a day of the week to paint, a share of its line; date, a day of a month, a disc
 //
 // A name or a count is a word, never a pill: it grows. buttons.test.ts holds every button to it.
 
@@ -33,6 +35,9 @@ export type ButtonKind =
   | 'stop-edged'
   | 'play-edged'
   | 'row'
+  | 'word'
+  | 'day'
+  | 'date'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { kind: ButtonKind }
 

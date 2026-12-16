@@ -276,6 +276,9 @@ shape, type and resting colour. Its kinds:
 | `stop-edged` | Stop, where there is no room for the stone. |
 | `play-edged` | Play on a line, where Stop will stand while it runs. |
 | `row` | A row of a list or menu. |
+| `word` | A green underlined word in a sentence, opening what sets it: the When sheet's days, time and days between. |
+| `day` | A day of the week to paint; painted, pale moss, a run of days one stroke. |
+| `date` | A day of a month on a disc, to choose; chosen, pale moss. |
 
 Not drawn as components: motion (`Fold`, `Presence`, `Grow` in `motion.tsx`), and a board's own
 menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with an icon.

@@ -443,27 +443,29 @@ test('When and Model have their way back, say what is wrong, and keep what is se
       const when_row = sheet.getByRole('button', { name: /^When/ })
       await when_row.click()
       const when = page.getByRole('group', { name: 'When' })
-      await days_centred(when)
-      await days_one_line(when)
-      // The time and the days in the app's own words; an open end says so, Clear's place kept.
-      const at = when.locator('.workflow-when__field').filter({ hasText: 'At' })
-      await expect(at.locator('.workflow-when__value')).toHaveText('6 pm')
-      // Each ends on the edge the switch ends on, measured once the panel has come to rest.
-      await settle(page)
-      const edge = (box: { x: number; width: number }) => box.x + box.width
-      const switch_end = edge((await when.locator('.button__switch').boundingBox())!)
-      expect(edge((await at.locator('.workflow-when__value').boundingBox())!)).toBeCloseTo(
-        switch_end,
-        0,
+      // The schedule said as one sentence, each of its parts a word that opens what sets it.
+      await expect(when.locator('.workflow-when__line')).toHaveText(
+        'Every Friday at 6 pm, starting today, with no end.',
       )
-      const from = when.locator('.workflow-when__field').filter({ hasText: 'From' })
-      await expect(from.locator('.workflow-when__value')).toHaveText('Not set')
+      await expect(when.getByRole('button', { name: 'Time: 6 pm' })).toBeVisible()
       expect(await pans(page)).toBe(false)
       await shot(page, `3-when-${name}`)
+      await when.getByRole('button', { name: /^Days: / }).click()
+      await days_one_line(when)
+      await days_centred(when)
+      await shot(page, `3-when-days-${name}`)
+      await when.getByRole('button', { name: /^Time: / }).click()
+      await expect(when.getByRole('slider', { name: 'Time' })).toHaveAttribute(
+        'aria-valuetext',
+        '6 pm',
+      )
+      await shot(page, `3-when-time-${name}`)
+      await when.getByRole('button', { name: /^Days: / }).click()
 
       // Back saves what was set, as Done does.
       const days = (await schedule()).days as number[]
-      await when.getByRole('button', { name: 'Monday' }).click()
+      await when.getByRole('button', { name: 'Monday', exact: true }).click()
+      await expect(when.locator('.workflow-when__line').first()).toContainText('Every Monday')
       await when.getByRole('button', { name: 'Back' }).click()
       const toggled = days.includes(1) ? days.filter((d) => d !== 1) : [...days, 1].sort()
       await expect.poll(async () => (await schedule()).days).toEqual(toggled)
@@ -471,7 +473,8 @@ test('When and Model have their way back, say what is wrong, and keep what is se
 
       // The cross saves it too, and the sheet goes as it was, never turning to its detail.
       await when_row.click()
-      await when.getByRole('button', { name: 'Monday' }).click()
+      await when.getByRole('button', { name: /^Days: / }).click()
+      await when.getByRole('button', { name: 'Monday', exact: true }).click()
       const turned = await closed_showing(page, 'Recent runs')
       expect(turned).toBe(false)
       await expect.poll(async () => (await schedule()).days).toEqual(days)
@@ -517,29 +520,30 @@ test('When and Model have their way back, say what is wrong, and keep what is se
     })
     await sheet.getByRole('button', { name: /^When/ }).click()
     const when = page.getByRole('group', { name: 'When' })
-    const value = (name: string) =>
-      when.locator('.workflow-when__field').filter({ hasText: name }).locator('.workflow-when__value')
-    const open_width = (await value('From').boundingBox())!.width
-    await when.getByLabel('From', { exact: true }).fill(day_of(60))
-    await expect(value('From')).not.toContainText('/')
-    expect((await value('From').boundingBox())!.width).toBeCloseTo(open_width, 0)
-    await when.getByLabel('Until', { exact: true }).fill(day_of(1))
+    // Two weeks open under the last day's word; a day gone cannot be chosen.
+    await when.getByRole('button', { name: 'Last day: no end' }).click()
+    const last = when.getByRole('group', { name: 'Last day' })
+    await last.getByRole('button', { name: said_of(day_of(1)), exact: true }).click()
+    await shot(page, '5-when-last-day-ipad-wide')
+    await when.getByRole('button', { name: 'First day: today' }).click()
+    const first = when.getByRole('group', { name: 'First day' })
+    await first.getByRole('button', { name: 'Week after' }).click()
+    await first.getByRole('button', { name: said_of(day_of(9)), exact: true }).click()
     const note = when.locator('.workflow-when__note')
     await expect(note).toHaveText('The first day is after the last.')
     await expect(note).toHaveAttribute('role', 'alert')
     await when.getByRole('button', { name: 'Done' }).click()
     await expect(when).toBeVisible()
-    // Said once, and gone once it is put right.
+    // Said once, and gone once it is put right: the first day today again.
     await expect(when.getByRole('alert')).toHaveCount(1)
-    await when.getByRole('button', { name: 'Clear From' }).click()
+    await first.getByRole('button', { name: 'Week before' }).click()
+    await first.getByRole('button', { name: said_of(day_of(0)), exact: true }).click()
     await expect(when.getByRole('alert')).toHaveCount(0)
-    const past = day_of(-400)
-    await when.getByLabel('Until', { exact: true }).fill(past)
-    await expect(note).toContainText(`${past.slice(0, 4)} has passed`)
-    await shot(page, '5-when-passed-ipad-wide')
-    await when.getByRole('button', { name: 'Done' }).click()
-    await expect(when).toBeVisible()
-    await when.getByRole('button', { name: 'Clear Until' }).click()
+    await when.getByRole('button', { name: /^Last day: / }).click()
+    await when
+      .getByRole('group', { name: 'Last day' })
+      .getByRole('button', { name: 'No end' })
+      .click()
     await when.getByRole('button', { name: 'Done' }).click()
     await expect.poll(async () => (await schedule()).until).toBeNull()
 
@@ -990,6 +994,19 @@ const settle = (page: Page) =>
   )
 
 // A day this many days from today on this computer's calendar, as a date field holds it.
+// A day as the sheet says it, "23 Dec", with its year where it is not this one.
+function said_of(date: string): string {
+  const at = Date.parse(`${date}T12:00:00Z`)
+  const year = date.startsWith(`${new Date().getFullYear()}-`)
+  const format = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(year ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  })
+  return format.format(at)
+}
+
 function day_of(ahead: number): string {
   const day = new Date()
   day.setDate(day.getDate() + ahead)

@@ -309,3 +309,48 @@
     outline: var(--stroke-hair) solid CanvasText;
   }
 }
+
+/* A word in a sentence that opens what sets it: the sentence's own type, green and underlined,
+   its reach widened above and below to a finger's. */
+.button:where([data-kind='word']) {
+  display: inline;
+  padding: 4px 0;
+  color: var(--green);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+/* A day of the week to paint: a letter, a share of its line. Painted days that meet join into
+   one stroke, square where they meet. */
+.button:where([data-kind='day']) {
+  width: 100%;
+  min-height: var(--control);
+  color: var(--lead);
+  font: var(--text-heading);
+}
+
+.button:where([data-kind='day'])[data-before] {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.button:where([data-kind='day'])[data-after] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/* A day of a month: its number on a disc. */
+.button:where([data-kind='date']) {
+  width: var(--control);
+  height: var(--control);
+  border-radius: 50%;
+  font: var(--text-body);
+}
+
+.button:where([data-kind='date']):disabled {
+  color: var(--ink-quiet);
+}

@@ -6,22 +6,47 @@
 // sheet put away any other way: what was set is never lost unsaid. What is wrong is said here,
 // as it is set. Nothing else starts a workflow (formal/Workflows.md).
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Weekday } from '../shared/workflow_schedule'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
+import { today_iso } from '../shared/todos'
+import { schedule_minute_read } from '../shared/workflow_schedule'
 import type { Workflow } from '../shared/workflows'
 import { SheetBy } from './ask_sheet'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
+import { icon_back, icon_next } from './icons'
+import { Fold } from './motion'
 import { SwitchRow } from './settings_parts'
+import {
+  arc,
+  arc_minute,
+  arc_point,
+  date_add,
+  day_joins,
+  day_name,
+  days_phrase,
+  fortnight,
+  minute_step,
+  monday_of,
+  month_said,
+  presets,
+  preset_chosen,
+  runs_on,
+  week_order,
+} from './workflow_sentence'
 import {
   date_said,
   minute_said,
   schedule_chosen,
-  schedule_hint,
   schedule_stands,
   schedule_write,
   minute_text,
-  window_said,
   window_trouble,
   type ScheduleWrite,
 } from './workflow_words'
@@ -41,18 +66,11 @@ type Sheet = {
   away: () => void
 }
 
-type Props = { workflow: Workflow; sheet: Omit<Sheet, 'lead'>; done: () => void }
-
-// Monday first, as a week is said.
-const week: readonly { day: Weekday; name: string; said: string }[] = [
-  { day: 1, name: 'Mon', said: 'Monday' },
-  { day: 2, name: 'Tue', said: 'Tuesday' },
-  { day: 3, name: 'Wed', said: 'Wednesday' },
-  { day: 4, name: 'Thu', said: 'Thursday' },
-  { day: 5, name: 'Fri', said: 'Friday' },
-  { day: 6, name: 'Sat', said: 'Saturday' },
-  { day: 0, name: 'Sun', said: 'Sunday' },
-]
+type Props = {
+  workflow: Workflow
+  sheet: Omit<Sheet, 'lead'>
+  done: () => void
+}
 
 // What Done sends for a write, where it sends anything.
 function sent(id: string, write: ScheduleWrite): (() => Promise<WorkflowWrite>) | null {
@@ -149,122 +167,467 @@ function use_saved_on_leave(id: string, open: boolean, write: () => ScheduleWrit
 
 type Asked = ReturnType<typeof use_asked>
 
-// The days, each pressed in or out; the time and the first and last days, each in its field; and
-// the schedule said whole, or what is wrong with it, or that it has ended.
+// The schedule as one sentence, each of its green words opening what sets it right under its
+// line, the rest of the sentence moved down and faded while it is open; and what is wrong with
+// it, or that it has ended.
 function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
+  const [open, open_set] = useState<Part | null>(null)
   const now_ms = Date.now()
   const { days, time, from, until } = asked
-  const toggle = (day: number) =>
-    set.days_set(days.includes(day) ? days.filter((one) => one !== day) : [...days, day])
   const kept_until = workflow.schedule?.until ?? null
   const chosen = schedule_chosen(days, time)
   const trouble =
     window_trouble(kept_until, from, until, now_ms) ?? ('missing' in chosen ? chosen.missing : null)
   const ended = trouble === null && schedule_stands(workflow.schedule, now_ms) === 'ended'
+  const [before, after] = sentence_split(sentence_parts(asked, now_ms), open)
+  const say = (part: SentencePart, key: number) => (
+    <Said key={key} part={part} open={open} toggle={open_set} />
+  )
   return (
     <div className="workflow-when__more">
-      <div className="workflow-when__days" role="group" aria-label="Days">
-        {week.map(({ day, name, said }) => (
+      <div className="workflow-when__sentence" data-open={open !== null || undefined}>
+        <p className="workflow-when__line">{before.map(say)}</p>
+        <Fold open={open !== null} className="workflow-when__fold">
+          {open !== null && <Setter part={open} asked={asked} set={set} now_ms={now_ms} />}
+        </Fold>
+        {after.length > 0 && (
+          <p className="workflow-when__line">
+            {after.map((part, i) => say(part, before.length + i))}
+          </p>
+        )}
+      </div>
+      {(trouble !== null || ended) && (
+        <p
+          className="workflow-when__note"
+          data-ended={ended || undefined}
+          data-trouble={trouble !== null || undefined}
+          role={trouble === null ? undefined : 'alert'}
+        >
+          {trouble ?? `Ended ${date_said(kept_until!, now_ms)}. Play still runs it.`}
+        </p>
+      )}
+    </div>
+  )
+}
+
+type Part = 'days' | 'time' | 'from' | 'until'
+type SentencePart = { text: string; word?: Part; name?: string }
+
+// "Every weekday at 9 am, starting today, with no end.", its words each named for what they set.
+function sentence_parts(asked: Asked['asked'], now_ms: number): SentencePart[] {
+  const { days, time, from, until } = asked
+  const at = schedule_minute_read(time)
+  return [
+    { text: 'Every ' },
+    { text: days_phrase(days), word: 'days', name: 'Days' },
+    { text: ' at ' },
+    {
+      text: at === null ? 'a time you choose' : minute_said(at),
+      word: 'time',
+      name: 'Time',
+    },
+    { text: ', starting ' },
+    {
+      text: from === null ? 'today' : date_said(from, now_ms),
+      word: 'from',
+      name: 'First day',
+    },
+    { text: until === null ? ', with ' : ', until ' },
+    {
+      text: until === null ? 'no end' : date_said(until, now_ms),
+      word: 'until',
+      name: 'Last day',
+    },
+    { text: '.' },
+  ]
+}
+
+// The sentence parted under an open word: the stops after the word stay on its line, so the
+// line under the fold never begins with a comma.
+function sentence_split(
+  parts: SentencePart[],
+  open: Part | null,
+): [SentencePart[], SentencePart[]] {
+  if (open === null) return [parts, []]
+
+  const at = parts.findIndex((part) => part.word === open) + 1
+  const next = parts[at]
+  const stop = next?.word === undefined ? (/^[,.]/u.exec(next?.text ?? '')?.[0] ?? '') : ''
+  const rest =
+    stop === ''
+      ? parts.slice(at)
+      : [{ text: next!.text.slice(1).trimStart() }, ...parts.slice(at + 1)]
+  const after = rest.filter((part) => part.text !== '')
+  return [[...parts.slice(0, at), ...(stop === '' ? [] : [{ text: stop }])], after]
+}
+
+type SaidProps = {
+  part: SentencePart
+  open: Part | null
+  toggle: (part: Part | null) => void
+}
+
+// A plain stretch of the sentence, or one of its words, pressed to open or shut what sets it.
+// While one is open, the rest fade.
+function Said({ part, open, toggle }: SaidProps) {
+  const word = part.word
+  const faded = open !== null && open !== word
+
+  if (word === undefined) {
+    return (
+      <span className="workflow-when__plain" data-faded={faded || undefined}>
+        {part.text}
+      </span>
+    )
+  }
+
+  return (
+    <Button
+      kind="word"
+      className="workflow-when__word"
+      data-faded={faded || undefined}
+      aria-expanded={open === word}
+      aria-label={`${part.name}: ${part.text}`}
+      onClick={() => toggle(open === word ? null : word)}
+    >
+      {part.text}
+    </Button>
+  )
+}
+
+type SetterProps = { part: Part; now_ms: number } & Asked
+
+// What opens under a word: the days to paint, the arc of the day, or two weeks to choose from.
+function Setter({ part, asked, set, now_ms }: SetterProps) {
+  if (part === 'days') return <PaintedWeek days={asked.days} set={set.days_set} />
+
+  if (part === 'time') return <DayArc time={asked.time} set={set.time_set} />
+
+  const today = today_iso(now_ms)
+  const chosen = part === 'from' ? (asked.from ?? today) : asked.until
+  return (
+    <Fortnight
+      key={part}
+      name={part === 'from' ? 'First day' : 'Last day'}
+      chosen={chosen}
+      today={today}
+      runs={(date) => runs_on(date, asked, today)}
+      pick={(date) =>
+        part === 'from' ? set.from_set(date === today ? null : date) : set.until_set(date)
+      }
+      open_end={part === 'until' ? () => set.until_set(null) : null}
+    />
+  )
+}
+
+type PaintedWeekProps = { days: number[]; set: (days: number[]) => void }
+
+// The week, Monday first: a finger drawn across the days paints them, or takes the paint away
+// where it began on a painted day. A press, or a key, turns one day. The words under it set the
+// usual weeks at once.
+function PaintedWeek({ days, set }: PaintedWeekProps) {
+  const paint = use_paint(days, set)
+  return (
+    <div className="workflow-when__setter">
+      <div className="workflow-when__week" role="group" aria-label="Days" {...paint}>
+        {week_order.map((day) => (
+          <WeekDay key={day} day={day} days={days} set={set} />
+        ))}
+      </div>
+      <p className="workflow-when__hint">Drag across the days to paint them.</p>
+      <div className="workflow-when__presets">
+        {presets.map((preset) => (
           <Button
-            key={day}
+            key={preset.name}
             kind="quiet"
-            className="workflow-when__day"
-            aria-pressed={days.includes(day)}
-            aria-label={said}
-            onClick={() => toggle(day)}
+            className="workflow-when__preset"
+            aria-pressed={preset_chosen(days, preset.days)}
+            onClick={() => set([...preset.days])}
           >
-            {name}
+            {preset.name}
           </Button>
         ))}
       </div>
-      <div className="workflow-when__fields">
-        <Field name="At" type="time" value={time} onPick={(value) => set.time_set(value ?? '')} />
-        <Field name="From" type="date" value={from} onPick={set.from_set} />
-        <Field name="Until" type="date" value={until} onPick={set.until_set} />
-      </div>
-      <p
-        className="workflow-when__note"
-        data-ended={ended || undefined}
-        data-trouble={trouble !== null || undefined}
-        role={trouble === null ? undefined : 'alert'}
+    </div>
+  )
+}
+
+// Painting: the day a finger goes down on says whether it paints or takes away, and every day it
+// passes over after is made the same.
+function use_paint(days: number[], set: (days: number[]) => void) {
+  const painting = useRef<boolean | null>(null)
+  const current = useRef(days)
+  current.current = days
+  const paint = (day: number) => {
+    const now = current.current
+
+    if (painting.current === null || now.includes(day) === painting.current) return
+
+    set(painting.current ? [...now, day] : now.filter((one) => one !== day))
+  }
+  const end = () => (painting.current = null)
+  return {
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const day = day_at(event.clientX, event.clientY)
+
+      if (day === null) return
+
+      painting.current = !current.current.includes(day)
+      event.currentTarget.setPointerCapture(event.pointerId)
+      paint(day)
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const day = painting.current === null ? null : day_at(event.clientX, event.clientY)
+
+      if (day !== null) paint(day)
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+  }
+}
+
+function day_at(x: number, y: number): number | null {
+  const found = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-day]')
+  return found === null || found === undefined ? null : Number(found.dataset.day)
+}
+
+type WeekDayProps = { day: number; days: number[]; set: (days: number[]) => void }
+
+// One day of the painted week, joined to the painted days beside it.
+function WeekDay({ day, days, set }: WeekDayProps) {
+  const joins = day_joins(days, day)
+  return (
+    <Button
+      kind="day"
+      className="workflow-when__day"
+      data-day={day}
+      data-before={joins.before || undefined}
+      data-after={joins.after || undefined}
+      aria-pressed={days.includes(day)}
+      aria-label={day_name(day)}
+      // A pointer painted it as it went down; a key presses it here.
+      onClick={(event) => {
+        if (event.detail !== 0) return
+
+        set(days.includes(day) ? days.filter((one) => one !== day) : [...days, day])
+      }}
+    >
+      {day_name(day)[0]}
+    </Button>
+  )
+}
+
+type DayArcProps = { time: string; set: (time: string) => void }
+
+// The day as an arc, midnight at each foot and noon at its top, and a bead on it at the time:
+// drawn along, it stops every quarter of an hour; the arrow keys move it a quarter, Page Up and
+// Down an hour. A press on the time itself opens the device's own picker, for any minute.
+function DayArc({ time, set }: DayArcProps) {
+  const minute = schedule_minute_read(time) ?? 9 * 60
+  const drag = use_arc_drag(minute, set)
+  return (
+    <div className="workflow-when__setter workflow-when__arc">
+      <svg
+        className="workflow-when__day-arc"
+        viewBox={`0 0 ${arc.width} ${arc.height}`}
+        role="slider"
+        tabIndex={0}
+        aria-label="Time"
+        aria-valuemin={0}
+        aria-valuemax={24 * 60 - minute_step}
+        aria-valuenow={minute}
+        aria-valuetext={minute_said(minute)}
+        {...drag}
       >
-        {trouble ??
-          (ended
-            ? `Ended ${date_said(kept_until!, now_ms)}. Play still runs it.`
-            : schedule_note(days, time, from, until, now_ms))}
+        <ArcMarks minute={minute} />
+      </svg>
+      <span className="workflow-when__arc-name" data-at="dawn">
+        6 am
+      </span>
+      <span className="workflow-when__arc-name" data-at="noon">
+        noon
+      </span>
+      <span className="workflow-when__arc-name" data-at="dusk">
+        6 pm
+      </span>
+      <TimeField minute={minute} set={set} />
+      <p className="workflow-when__hint">
+        Slide the bead along the day. It stops every 15 minutes.
       </p>
     </div>
   )
 }
 
-// "18:30" as the schedule says it, "6:30 pm".
-const time_said = (value: string) => {
-  const [hour, minute] = value.split(':').map(Number)
-  return minute_said(hour! * 60 + minute!)
+const arc_keys: Record<string, number> = {
+  ArrowRight: minute_step,
+  ArrowUp: minute_step,
+  ArrowLeft: -minute_step,
+  ArrowDown: -minute_step,
+  PageUp: 60,
+  PageDown: -60,
 }
 
-type FieldProps = {
-  name: string
-  type: 'time' | 'date'
-  value: string | null
-  onPick: (value: string | null) => void
-}
-
-// A time or a day, a line of its own said as the schedule says them, "6 pm", "16 Dec";
-// a press on it opens the device's own picker. A day can be cleared, which leaves that end of
-// the schedule open, and an open end says so.
-function Field({ name, type, value, onPick }: FieldProps) {
-  const field = useRef<HTMLInputElement>(null)
-  const set = value !== null && value !== ''
-  const said = !set ? 'Not set' : type === 'time' ? time_said(value) : date_said(value, Date.now())
-  const pick = () => {
-    try {
-      field.current?.showPicker()
-    } catch {
-      // Opened already, or a device that opens it on the press itself.
-    }
+// The bead follows a finger drawn along the arc, and the keys.
+function use_arc_drag(minute: number, set: (time: string) => void) {
+  const drawing = useRef(false)
+  const to = (next: number) => set(minute_text(Math.min(24 * 60 - 1, Math.max(0, next))))
+  const at = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    const x = ((event.clientX - box.left) / box.width) * arc.width
+    const y = ((event.clientY - box.top) / box.height) * arc.height
+    to(arc_minute(x, y))
   }
+  const end = () => (drawing.current = false)
+  return {
+    onPointerDown: (event: ReactPointerEvent<SVGSVGElement>) => {
+      drawing.current = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+      at(event)
+    },
+    onPointerMove: (event: ReactPointerEvent<SVGSVGElement>) => drawing.current && at(event),
+    onPointerUp: end,
+    onPointerCancel: end,
+    onKeyDown: (event: KeyboardEvent<SVGSVGElement>) => {
+      const step = arc_keys[event.key]
+
+      if (step === undefined) return
+
+      event.preventDefault()
+      to(minute + step)
+    },
+  }
+}
+
+// The arc, the part of the day gone by, a tick each hour, and the bead.
+function ArcMarks({ minute }: { minute: number }) {
+  const bead = arc_point(minute)
+  const foot = arc_point(0)
+  const end = arc_point(24 * 60)
+  const along = (to: { x: number; y: number }) =>
+    `M${foot.x} ${foot.y}A${arc.r} ${arc.r} 0 0 1 ${to.x} ${to.y}`
   return (
-    <div className="workflow-when__field" data-open={!set || undefined}>
-      <span className="workflow-when__label">{name}</span>
-      <span className="workflow-when__clear">
-        {type === 'date' && set && (
-          <Button kind="quiet" aria-label={`Clear ${name}`} onClick={() => onPick(null)}>
-            Clear
-          </Button>
-        )}
-      </span>
-      <span className="workflow-when__value">
-        <span aria-hidden="true">{said}</span>
-        <input
-          ref={field}
-          type={type}
-          className="workflow-when__input"
-          aria-label={name}
-          value={value ?? ''}
-          onClick={pick}
-          onChange={(event) => onPick(event.currentTarget.value || null)}
-        />
-      </span>
-    </div>
+    <>
+      <path className="workflow-when__arc-line" d={along(end)} />
+      {minute > 0 && <path className="workflow-when__arc-gone" d={along(bead)} />}
+      {Array.from({ length: 25 }, (_, hour) => {
+        const major = hour % 6 === 0
+        const inner = arc_point(hour * 60, arc.r - (major ? 12 : 7))
+        const outer = arc_point(hour * 60, arc.r - 1)
+        return (
+          <line
+            key={hour}
+            className="workflow-when__tick"
+            data-major={major || undefined}
+            x1={inner.x}
+            y1={inner.y}
+            x2={outer.x}
+            y2={outer.y}
+          />
+        )
+      })}
+      <circle className="workflow-when__bead" cx={bead.x} cy={bead.y} r={11} />
+      <circle className="workflow-when__bead-eye" cx={bead.x} cy={bead.y} r={4} />
+    </>
   )
 }
 
-// The schedule as it will run, "Fridays at 6 pm, until 31 Jan", while the days and time make one.
-function schedule_note(
-  days: readonly number[],
-  time: string,
-  from: string | null,
-  until: string | null,
-  now_ms: number,
-): string {
-  const chosen = schedule_chosen(days, time)
+// The time, large, in the arc's middle; a press on it opens the device's own picker.
+function TimeField({ minute, set }: { minute: number; set: (time: string) => void }) {
+  const field = useRef<HTMLInputElement>(null)
+  return (
+    <span className="workflow-when__time">
+      <span aria-hidden="true">{minute_said(minute)}</span>
+      <input
+        ref={field}
+        type="time"
+        className="workflow-when__input"
+        aria-label="Exact time"
+        value={minute_text(minute)}
+        onClick={() => open_picker(field.current)}
+        onChange={(event) => event.currentTarget.value && set(event.currentTarget.value)}
+      />
+    </span>
+  )
+}
 
-  if ('missing' in chosen) return chosen.missing
+function open_picker(field: HTMLInputElement | null) {
+  try {
+    field?.showPicker()
+  } catch {
+    // Opened already, or a device that opens it on the press itself.
+  }
+}
 
-  const window = window_said(from, until, now_ms)
-  const hint = schedule_hint(chosen.days, chosen.minute)
-  return window === null
-    ? hint
-    : `${hint}, ${window.replace(/^(From|Until)/u, (w) => w.toLowerCase())}`
+type FortnightProps = {
+  name: string
+  chosen: string | null
+  today: string
+  runs: (date: string) => boolean
+  pick: (date: string) => void
+  open_end: (() => void) | null
+}
+
+// Two weeks of days, from the Monday of the chosen day's week, to step back and on by a week:
+// days gone cannot be chosen, the chosen day is pale moss, and a green dot marks each day the
+// schedule runs. The last day can be left open again.
+function Fortnight({ name, chosen, today, runs, pick, open_end }: FortnightProps) {
+  const [monday, monday_set] = useState(() => monday_of(chosen ?? today))
+  const this_year = Number(today.slice(0, 4))
+  const first = monday_of(today)
+  return (
+    <div className="workflow-when__setter" role="group" aria-label={name}>
+      <div className="workflow-when__month">
+        <span className="workflow-when__month-name">{month_said(monday, this_year)}</span>
+        <span className="workflow-when__steps">
+          <Button
+            kind="icon"
+            aria-label="Week before"
+            disabled={monday <= first}
+            onClick={() => monday_set(date_add(monday, -7))}
+          >
+            {icon_back}
+          </Button>
+          <Button
+            kind="icon"
+            aria-label="Week after"
+            onClick={() => monday_set(date_add(monday, 7))}
+          >
+            {icon_next}
+          </Button>
+        </span>
+      </div>
+      <div className="workflow-when__dates">
+        {week_order.map((day) => (
+          <span key={day} className="workflow-when__weekday" aria-hidden="true">
+            {day_name(day)[0]}
+          </span>
+        ))}
+        {fortnight(monday)
+          .flat()
+          .map((date) => (
+            <span key={date} className="workflow-when__date">
+              <Button
+                kind="date"
+                className="workflow-when__date-day"
+                disabled={date < today}
+                aria-pressed={date === chosen}
+                aria-label={date_said(date, Date.parse(`${today}T12:00:00`))}
+                onClick={() => pick(date)}
+              >
+                {Number(date.slice(8))}
+              </Button>
+              <span className="workflow-when__runs" data-runs={runs(date) || undefined} />
+            </span>
+          ))}
+      </div>
+      <div className="workflow-when__setter-foot">
+        <p className="workflow-when__hint">A green dot is a day it runs.</p>
+        {open_end !== null && chosen !== null && (
+          <Button kind="action" onClick={open_end}>
+            No end
+          </Button>
+        )}
+      </div>
+    </div>
+  )
 }
