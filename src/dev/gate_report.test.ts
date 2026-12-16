@@ -1,5 +1,19 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { push_filter } from './gate_github'
 import { failure_lines, gate_report, progress, type GateJob, type GateRun } from './gate_report'
+
+test('a branch run at the same commit never qualifies a tag for release', () => {
+  const sha = 'a'.repeat(40)
+  const main = push_filter(sha, 'main')
+  expect(main).toEqual(['--commit', sha, '--branch', 'main', '--event', 'push'])
+  expect(push_filter(sha, 'work')).toEqual(['--commit', sha, '--branch', 'work', '--event', 'push'])
+  const release = readFileSync('.github/workflows/release.yml', 'utf8')
+  expect(release).toContain('gh run list --workflow gate.yml ' +
+    push_filter('"$GITHUB_SHA"', 'main').join(' '))
+  expect(release).toContain("--limit 1 --json conclusion --jq '.[0].conclusion'")
+  expect(readFileSync('src/dev/release.ts', 'utf8')).toContain("run_await(sha, 'main')")
+})
 
 function job(name: string, conclusion: string | null, status = 'completed'): GateJob {
   const startedAt = '2026-12-10T18:00:00Z'

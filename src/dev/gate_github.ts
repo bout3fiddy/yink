@@ -65,14 +65,23 @@ export function failed_logs_print(run: GateRun): void {
   }
 }
 
-export async function run_await(sha: string): Promise<GateRun> {
+// A fast-forward to main can have the same commit as a narrower branch run.
+export function push_filter(sha: string, branch: string) {
+  return ['--commit', sha, '--branch', branch, '--event', 'push']
+}
+
+export async function run_await(sha: string, branch: string): Promise<GateRun> {
   const started_ms = Date.now()
-  let run = run_find(['--commit', sha])
+  const filter = push_filter(sha, branch)
+  let run = run_find(filter)
   while (run === null) {
-    if (Date.now() - started_ms > run_appears_ms_max) stop(`No gate run appeared for ${sha}.`)
+    if (Date.now() - started_ms > run_appears_ms_max) {
+      stop(`No gate run appeared for ${branch} at ${sha}.`)
+    }
     await sleep(poll_ms)
-    run = run_find(['--commit', sha])
+    run = run_find(filter)
   }
+  if (run.headSha !== sha || run.headBranch !== branch) stop('Gate returned the wrong push.')
   console.log(`Gate run: ${run.url}`)
   const seen = new Set<string>()
   while (run.status !== 'completed') {

@@ -70,6 +70,12 @@ mutate PeerSlots StaleReply Revoked
 mutate PeerSlots FailedProbe Available
 if [ "${NATIVE_ONLY:-0}" = 1 ]; then exit 0; fi
 
+check Gate Gate pass
+mutate Gate TrustMissing Conservative
+mutate Gate DropSecond Covered
+mutate Gate AcceptBranch MainOnly
+mutate Gate IgnoreFailure Complete
+
 check Requests Requests pass
 bun "$source_dir/compare.ts" Requests.dot
 mutate Requests KeepDraft DraftSafe

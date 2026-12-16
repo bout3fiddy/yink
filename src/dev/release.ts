@@ -96,7 +96,7 @@ async function release(tree: string, asked: string, flags: Flags): Promise<numbe
   if (flags.dry_run) return 0
   if (plan.bump) bump_push(tree, plan)
   const sha = git_in(tree, ['rev-parse', 'HEAD'])
-  const run = await run_await(sha)
+  const run = await run_await(sha, 'main')
   const report = gate_report(run)
   console.log(report.text)
   if (report.exit_code !== 0) {

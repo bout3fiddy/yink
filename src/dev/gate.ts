@@ -45,9 +45,9 @@ async function main(): Promise<void> {
     const target = `HEAD:refs/heads/${branch}`
     const pushed = command('git', ['push', '--force-with-lease', 'origin', target])
     if (!pushed.ok) stop(`The push of ${branch} was refused:\n${pushed.out}`)
-    run = await run_await(sha)
+    run = await run_await(sha, branch)
   } else {
-    run = run_find(['--branch', branch_asked])
+    run = run_find(['--branch', branch_asked, '--event', 'push'])
     if (run === null) stop(`No gate run for ${branch_asked} yet.`)
   }
   const report = gate_report(run)
