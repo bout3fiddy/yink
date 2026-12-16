@@ -349,7 +349,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           YINK_FRAME_SAMPLE: '1'
         run: |
-          workers=$(( 2 + SHARD % 2 ))
+          workers=$(( 3 - SHARD % 2 ))
           echo "Chromium trial: $workers workers on $(nproc) logical CPUs"
           cat /proc/pressure/{cpu,memory}
           status=0
