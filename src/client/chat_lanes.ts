@@ -10,7 +10,7 @@
 // that names no agent, is shown in each.
 
 import { assert } from '../shared/assert'
-import { address_set, addressed_to } from '../shared/addressed'
+import { address_set, addressed_to, agents_shown_max } from '../shared/addressed'
 import { lane_chat, lane_named, lane_of, type BoardNews, type Joined } from '../shared/board_news'
 import { member_chat } from '../shared/board_member'
 import type { Entry } from './chat_thread'
@@ -159,6 +159,44 @@ export function reads_advanced(
   if ((reads.lanes[chat] ?? 0) >= answers_count) return reads
 
   return { ...reads, lanes: { ...reads.lanes, [chat]: answers_count } }
+}
+
+// Raise the board's overall read mark to just before the oldest answer still unread (or to
+// answers_count when none is left), and drop every lane mark now covered by it. Without this,
+// a multi-chat board freezes `all` forever, fills its bounded lane map with ended chats, and
+// then evicts read chats back into unread or drops newly read older chats.
+export function reads_compact(
+  reads: Reads,
+  entries: readonly Entry[],
+  joined: Joined,
+  answers_count: number,
+): Reads {
+  assert(Number.isSafeInteger(answers_count) && answers_count >= 0, 'answers are counted')
+
+  if (reads.all === null) return reads
+
+  const by_lane = reads_by_lane(reads, joined)
+  let oldest_unread: number | null = null
+
+  for (const entry of entries) {
+    if (entry.type === 'answer' && answer_news(entry, by_lane) && entry.seq !== undefined) {
+      oldest_unread = oldest_unread === null ? entry.seq : Math.min(oldest_unread, entry.seq)
+    }
+  }
+
+  const floor = oldest_unread === null ? answers_count : oldest_unread - 1
+  const next_all = Math.max(reads.all, floor)
+  const kept = Object.entries(reads.lanes)
+    .filter(([, mark]) => mark > next_all)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, agents_shown_max)
+  assert(kept.length <= agents_shown_max, 'a board keeps a bounded number of marks')
+
+  const unchanged =
+    next_all === reads.all &&
+    kept.length === Object.keys(reads.lanes).length &&
+    kept.every(([key, mark]) => reads.lanes[key] === mark)
+  return unchanged ? reads : { all: next_all, lanes: Object.fromEntries(kept) }
 }
 
 // The marks of a device as it keeps them, by chat. Until 2026-12-09 they were kept by lane,

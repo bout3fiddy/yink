@@ -43,6 +43,7 @@ import {
   reads_advanced,
   reads_by_chat,
   reads_by_lane,
+  reads_compact,
   reads_none,
   unread_total,
   type Joined,
@@ -353,7 +354,9 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
     const seen_now = viewing && (!follow_hub.active() || visible)
     const chat_on = lane === null ? null : lane_chat(joined, lane)
     const migrated = reads_by_chat(reads, joined)
-    const next = reads_advanced(migrated, chat.answers_count, seen_now, chat_on)
+    const advanced = reads_advanced(migrated, chat.answers_count, seen_now, chat_on)
+    const entries = thread_entries(chat.items ?? [], [], advanced.all, chat.messages, joined)
+    const next = reads_compact(advanced, entries, joined, chat.answers_count)
 
     if (next !== reads) {
       reads_set(next)
@@ -365,7 +368,19 @@ export function use_chat_read(session: string, chat: Chat, viewing: boolean, lan
         follow_hub.push_read({ board: session, all: next.all, lanes: next.lanes })
       }
     }
-  }, [session, loaded, viewing, visible, lane, joined, reads, chat.answers_count, remote_tick])
+  }, [
+    session,
+    loaded,
+    viewing,
+    visible,
+    lane,
+    joined,
+    reads,
+    chat.items,
+    chat.messages,
+    chat.answers_count,
+    remote_tick,
+  ])
 
   const by_lane = useMemo(() => reads_by_lane(reads, joined), [reads, joined])
   const entries = thread_entries(chat.items ?? [], [], reads.all, chat.messages, joined)
@@ -410,7 +425,7 @@ export function answer_seen(session: string, seq: number, chat: string | null): 
     return
   }
 
-  if ((reads.lanes[chat] ?? 0) < seq) {
+  if (Math.max(reads.all, reads.lanes[chat] ?? 0) < seq) {
     reads_store(session, { ...reads, lanes: { ...reads.lanes, [chat]: seq } })
     follow_reads_changed()
   }
@@ -422,7 +437,7 @@ function read_progress(local: Reads, remote: FollowReads | undefined) {
   if (local.all === null) return 'unread'
   if (remote === undefined || local.all > remote.all) return 'dirty'
   for (const [lane, mark] of Object.entries(local.lanes)) {
-    if (mark > (remote.lanes[lane] ?? 0)) return 'dirty'
+    if (mark > Math.max(remote.all, remote.lanes[lane] ?? 0)) return 'dirty'
   }
   return 'synced'
 }
@@ -435,18 +450,21 @@ export function reads_ahead(local: Reads, remote: FollowReads | undefined): bool
 export function reads_merge_remote(session: string, remote: FollowReads): boolean {
   const local = reads_stored(session)
   const next_all = Math.max(local.all ?? 0, remote.all)
-  const lanes: Record<string, number> = { ...local.lanes }
-  let lane_changed = false
+  const lanes: Record<string, number> = {}
+  for (const [key, mark] of Object.entries(local.lanes)) {
+    if (mark > next_all) lanes[key] = mark
+  }
   for (const [key, mark] of Object.entries(remote.lanes)) {
     const merged = Math.max(lanes[key] ?? 0, mark)
-    if (merged !== lanes[key]) {
-      lanes[key] = merged
-      lane_changed = true
-    }
+    if (merged > next_all) lanes[key] = merged
   }
+  const bounded = marks_latest(Object.entries(lanes))
+  const lane_changed =
+    Object.keys(bounded).length !== Object.keys(local.lanes).length ||
+    Object.entries(bounded).some(([key, mark]) => local.lanes[key] !== mark)
   const changed = local.all === null || next_all !== local.all || lane_changed
   if (!changed) return false
-  reads_store(session, { all: next_all, lanes })
+  reads_store(session, { all: next_all, lanes: bounded })
   return true
 }
 
@@ -461,7 +479,8 @@ function marks_latest(marks: readonly (readonly [string, number])[]): Record<str
 function reads_store(session: string, reads: Reads): void {
   assert(count_stored(reads.all), 'a read mark is a count')
   assert(Object.values(reads.lanes).every(count_stored), 'a read mark is a count')
-  const lanes = marks_latest(Object.entries(reads.lanes))
+  const floor = reads.all
+  const lanes = marks_latest(Object.entries(reads.lanes).filter(([, mark]) => mark > floor))
 
   try {
     window.localStorage.setItem(read_key(session), String(reads.all))

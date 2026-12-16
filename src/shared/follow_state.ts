@@ -288,14 +288,19 @@ export function follow_reads_merge(current: FollowReads | undefined, patch: Foll
     patch.all ?? 0,
     patch.chat === undefined || patch.chat === null ? (patch.seq ?? 0) : 0,
   )
-  const lanes: Record<string, number> = { ...prev_lanes }
+  const lanes: Record<string, number> = {}
+  for (const [key, mark] of Object.entries(prev_lanes)) {
+    if (mark > next_all) lanes[key] = mark
+  }
   if (patch.lanes !== undefined) {
     for (const [key, mark] of Object.entries(patch.lanes)) {
-      lanes[key] = Math.max(lanes[key] ?? 0, mark)
+      const merged = Math.max(lanes[key] ?? 0, mark)
+      if (merged > next_all) lanes[key] = merged
     }
   }
   if (patch.chat !== undefined && patch.chat !== null && patch.seq !== undefined) {
-    lanes[patch.chat] = Math.max(lanes[patch.chat] ?? 0, patch.seq)
+    const merged = Math.max(lanes[patch.chat] ?? 0, patch.seq)
+    if (merged > next_all) lanes[patch.chat] = merged
   }
   const bounded = lanes_bounded(lanes)
   const changed =

@@ -103,6 +103,20 @@ test('read marks merge monotonically and stay bounded per board', () => {
   }
   expect(Object.keys(state.reads[board_a]!.lanes).length).toBe(agents_shown_max)
   expect(follow_state_valid(state)).toBe(true)
+
+  // Raising `all` past every lane mark prunes all covered lanes so the map collapses cleanly.
+  const compacted = follow_apply(state, {
+    kind: 'read',
+    board: board_a,
+    all: (agents_shown_max + 4) * 10,
+    lanes: {},
+    writer: writer_a,
+  })
+  expect(compacted.changed).toBe(true)
+  expect(compacted.state.reads[board_a]).toEqual({
+    all: (agents_shown_max + 4) * 10,
+    lanes: {},
+  })
 })
 
 test('drafts sync text, clear cleanly, and evict past follow_drafts_max', () => {

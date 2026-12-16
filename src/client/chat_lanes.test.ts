@@ -5,6 +5,7 @@
 // the thread as a page would and read it chat by chat.
 
 import { expect, test } from 'bun:test'
+import { agents_shown_max } from '../shared/addressed'
 import { chat_item_valid, type AskedItem, type ChatItem } from '../shared/board_chat'
 import { chats_by_id } from '../shared/board_member'
 import { board_news, news_answers_max, news_valid } from '../shared/board_news'
@@ -21,6 +22,7 @@ import {
   reads_advanced,
   reads_by_chat,
   reads_by_lane,
+  reads_compact,
   reads_none,
   room_open,
   unread_total,
@@ -493,4 +495,49 @@ test('only the latest answers are sent, and news that is not news is refused', (
 
   expect(news_valid({ a: [...news, [26, null]] })).toBe(false)
   expect(news_valid({})).toBe(true)
+})
+
+test('reading an ended agent clears unread even when the lane map is full', () => {
+  const active = member('Builder')
+  const ended_unread = { id: 'm-0000000000000001-109', label: 'Ended' }
+  const ended_prior = { id: 'm-0000000000000001-103', label: 'Prior' }
+  const here: Joined = [active]
+
+  // 32 lanes already fill the bounded lane map while `all` is stuck far behind.
+  const full_lanes: Record<string, number> = { [ended_prior.id]: 610, [active.id]: 675 }
+  for (let i = 1; i < agents_shown_max - 1; i++) {
+    full_lanes[`m-0000000000000001-${200 + i}`] = 610 + i
+  }
+  expect(Object.keys(full_lanes)).toHaveLength(agents_shown_max)
+
+  const items: ChatItem[] = [
+    item(1, { claim: ended_prior, state: 'updated', reply: 'Earlier', answer_seq: 603 }),
+    item(2, { claim: ended_unread, state: 'updated', reply: 'Waiting', answer_seq: 608 }),
+    item(3, { claim: active, state: 'updated', reply: 'Now', answer_seq: 675 }),
+  ]
+  const start = seen(465, full_lanes)
+  const before_entries = thread_entries(items, [], start.all, [], here)
+
+  // Before opening the ended agent, compaction raises `all` to just before the oldest unread
+  // answer so the ended agent stays unread while older read chats are covered by `all`.
+  const before = reads_compact(start, before_entries, here, 675)
+  expect(before.all).toBe(607)
+  expect(unread_total(before_entries, reads_by_lane(before, here))).toBe(1)
+  expect(reads_compact(before, before_entries, here, 675)).toBe(before)
+
+  // Opening the ended agent's chat clears its unread and collapses `all` to answers_count
+  // with an empty lanes map, never resurrecting earlier ended chats or exceeding the bound.
+  const advanced = reads_advanced(before, 675, true, ended_unread.id)
+  const after_entries = thread_entries(items, [], advanced.all, [], here)
+  const compacted = reads_compact(advanced, after_entries, here, 675)
+  expect(compacted).toEqual(seen(675))
+  expect(unread_total(after_entries, reads_by_lane(compacted, here))).toBe(0)
+  expect(reads_compact(compacted, after_entries, here, 675)).toBe(compacted)
+
+  // Even when an older answer remains unread and >32 newer lanes exist, the lane map stays bounded.
+  const overflow = reads_advanced(start, 675, true, 'm-0000000000000001-999')
+  expect(Object.keys(overflow.lanes)).toHaveLength(agents_shown_max + 1)
+  const bounded = reads_compact(overflow, before_entries, here, 675)
+  expect(Object.keys(bounded.lanes).length).toBeLessThanOrEqual(agents_shown_max)
+  expect(bounded.lanes['m-0000000000000001-999']).toBe(675)
 })
