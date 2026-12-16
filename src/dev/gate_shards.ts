@@ -5,6 +5,7 @@
 // the early controls, shorter waits and the new workflow case. A file without
 // a measurement is still always assigned.
 import { readdirSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 
 type Engine = 'chromium' | 'webkit'
 export const controls = '**/tests/components.e2e.ts'
@@ -87,7 +88,7 @@ const media = new Set([
 ])
 
 export function needs_ffmpeg(file: string) {
-  return media.has(file.replace(/^.*\//, '').replace(/\.e2e\.ts$/, ''))
+  return media.has(basename(file).toLowerCase().replace(/\.e2e\.ts$/, ''))
 }
 
 export function shard_plan(files: string[], engine: Engine, count: number) {
@@ -117,15 +118,17 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
 export function gate_match(
   engine: Engine, patterns: string[], group = process.env.YINK_JOURNEY_SHARD,
   controls_ran = process.env.YINK_CONTROLS_RAN === 'true',
+  paths = readdirSync('tests', { recursive: true, encoding: 'utf8' }),
 ) {
   if (!group) return patterns
   const [index, count] = group.split('/').map(Number)
-  if (!index || !count || index > count || count > 32 || !Number.isInteger(count)) {
+  if (!index || !count || index > count || count > 32 || !/^\d+\/\d+$/.test(group)) {
     throw new Error('Invalid journey shard ' + group)
   }
-  const files = readdirSync('tests', { recursive: true, encoding: 'utf8' }).filter((file) =>
-    file.endsWith('.e2e.ts') &&
-    (engine === 'chromium' || patterns.includes('**/' + file)),
+  // Playwright matches the project's globs case-insensitively at every depth.
+  const files = paths.filter((file) =>
+    /\.e2e\.ts$/i.test(file) &&
+    (engine === 'chromium' || patterns.includes('**/' + basename(file).toLowerCase())),
   )
   const shard = shard_plan(files, engine, count)[index - 1]
   if (!shard?.files.length) throw new Error('No journeys for ' + group)
@@ -133,6 +136,19 @@ export function gate_match(
   if (engine !== 'chromium' || !controls_ran) return match
   if (!match.includes(controls)) throw new Error('Controls ran on the wrong machine')
   return match.filter((pattern) => pattern !== controls)
+}
+
+// Once assigned, a file is a literal path. A bracket in a filename must not
+// turn into a glob, or one shard's file match a second time on another shard.
+export function project_match(
+  engine: Engine, patterns: string[], group = process.env.YINK_JOURNEY_SHARD, paths?: string[],
+): (string | RegExp)[] {
+  if (!group) return patterns
+  const files = gate_match(engine, patterns, group, undefined, paths)
+  return files.map((name) => {
+    const file = resolve(name.slice('**/'.length))
+    return new RegExp('^' + file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$')
+  })
 }
 
 // CI asks the same planner as Playwright, so moving a file moves its dependencies.
