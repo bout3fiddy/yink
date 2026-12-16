@@ -346,7 +346,16 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           YINK_CONTROLS_RAN: ${{ steps.controls.outcome == 'success' || steps.controls.outcome == 'failure' }}
-        run: bash .github/journeys.sh bunx playwright test --project chromium --workers=2 --output=test-results/journeys
+          SHARD: ${{ matrix.shard }}
+          YINK_FRAME_SAMPLE: '1'
+        run: |
+          workers=$(( 2 + SHARD % 2 ))
+          echo "Chromium trial: $workers workers on $(nproc) logical CPUs"
+          cat /proc/pressure/{cpu,memory}
+          status=0
+          bash .github/journeys.sh bunx playwright test --project chromium --workers="$workers" --output=test-results/journeys || status=$?
+          cat /proc/pressure/{cpu,memory}
+          exit "$status"
       - name: Finish after ${{ steps.journeys.outputs.first }}
         if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
         run: bash .github/journeys.sh

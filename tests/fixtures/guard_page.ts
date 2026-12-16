@@ -9,6 +9,7 @@ export function guard_page(
   limit: typeof limits,
   wire: typeof frame,
   prefix: string,
+  measure = false,
 ) {
   if (window !== top) return
   const reported = new Set<Check>()
@@ -133,6 +134,7 @@ export function guard_page(
     raf(tick)
   }
   function freeze(ms: number, kind: string) {
+    if (measure && !document.hidden && ms > 100) console.debug(prefix + 'sample ' + Math.round(ms))
     if (!document.hidden && ms > limit.freeze_ms) {
       const at = now()
       const age = input_at < 0 ? '' : ', input age ' + Math.round(at - input_at) + ' ms'

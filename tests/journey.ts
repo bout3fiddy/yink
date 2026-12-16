@@ -12,7 +12,8 @@ export * from '@playwright/test'
 const prefix = '[Yink guard] '
 const script = {
   content: '(' + guard_page + ')(' + requests + ',' + held_questions + ',' + JSON.stringify(limits) + ',' +
-    JSON.stringify(frame) + ',' + JSON.stringify(prefix) + ')',
+    JSON.stringify(frame) + ',' + JSON.stringify(prefix) + ',' +
+    JSON.stringify(process.env.YINK_FRAME_SAMPLE === '1') + ')',
 }
 
 function observe(page: Page, report: Report) {
@@ -59,6 +60,10 @@ function observe(page: Page, report: Report) {
   page.on('console', (message) => {
     if (message.type() !== 'debug' || !message.text().startsWith(prefix)) return
     const [check, ...words] = message.text().slice(prefix.length).split(' ')
+    if (check === 'sample') {
+      console.log('Frame sample', Number(words[0]))
+      return
+    }
     if (check === 'turn') {
       meter.visit(new URL(words[1]!, 'http://localhost'), Number(words[0]))
       return
