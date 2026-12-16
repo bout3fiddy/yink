@@ -2,6 +2,8 @@
 // the palette and of type.css, and every kind of button, and names none that is gone. Every
 // token is asked for somewhere, so the palette keeps nothing nobody uses. A token or a kind
 // added to the code without a line in DESIGN.md fails here, so the page cannot fall behind.
+// Its parts are Paper components named for their code: each part's export, or its class, must
+// still be in the file the page names, so a renamed or removed part fails here too.
 
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -39,4 +41,27 @@ test('every token is asked for somewhere', () => {
     .map((name) => read(name))
     .join('\n')
   expect(tokens.filter((token) => !new RegExp(`var\\(${token}[,)]`).test(code))).toEqual([])
+})
+
+// A line of the Parts table: `| Component | \`Name\` in \`file\` |`, names before the file.
+function parts(): { names: string[]; file: string }[] {
+  const table = design.slice(design.indexOf('## Parts'), design.indexOf('## Patterns'))
+  return [...table.matchAll(/^\| \w+ \| (`.+) \|$/gm)].map((match) => {
+    const quoted = [...match[1]!.matchAll(/`([^`]+)`/g)].map((each) => each[1]!)
+    return { names: quoted.slice(0, -1), file: quoted.at(-1)! }
+  })
+}
+
+const declares = (text: string, name: string) =>
+  name.startsWith('.')
+    ? text.includes(`${name} {`) || text.includes(`${name}:`) || text.includes(`${name}[`)
+    : new RegExp(`export (function|const|class) ${name}\\b`).test(text)
+
+test('every part DESIGN.md names is still in its file', () => {
+  const listed = parts()
+  expect(listed.length).toBeGreaterThan(15)
+  const missing = listed.flatMap(({ names, file }) =>
+    names.filter((name) => !declares(read(file), name)).map((name) => `${name} in ${file}`),
+  )
+  expect(missing).toEqual([])
 })

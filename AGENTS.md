@@ -5,9 +5,10 @@
 - When a bug escapes, add a regression test at the boundary that missed it. For visual bugs, look at
   the rendered board.
 - Keep the interface text-minimal; icon-only controls get accessible names.
-- Design: [DESIGN.md](DESIGN.md) is the design system. Read it before you design or build anything
-  a person sees: its tokens and parts only, never a raw colour, corner, typeface or size. Change
-  the system there and in the code together; its tests hold both.
+- Design: the parts are components in the Paper file "Yink design system", each linked to its
+  code; [DESIGN.md](DESIGN.md) holds the rules and tokens. Read both before you design or build
+  anything a person sees: those parts and tokens only, never a raw colour, corner, typeface or
+  size. Change a part's code, its component and DESIGN.md together; its tests hold the code.
 - Keep this file and agent memory small.
 
 ## Test
