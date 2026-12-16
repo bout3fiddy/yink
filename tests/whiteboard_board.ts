@@ -268,7 +268,10 @@ export const field = (page: Page) => page.getByRole('textbox', { name: 'Message 
 // The field is a box of plain words, not a form control, so it has no value to read: the
 // words it holds are read as the page reads them (`plain_text.ts`).
 export async function field_holds(box: Locator, words: string) {
-  await expect.poll(() => box.evaluate(plain_text_read)).toBe(words)
+  // A local receipt often arrives just after the click, in the next frame.
+  await expect.poll(() => box.evaluate(plain_text_read), {
+    intervals: [16, 32, 50, 100, 250],
+  }).toBe(words)
 }
 
 export const send_button = (page: Page) => page.getByRole('button', { name: 'Send', exact: true })
