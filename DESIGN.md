@@ -327,3 +327,13 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
 To change the system, change the code, its component, the manifest and this page together; the
 tests and the checks say what is missing. The design pack's `tokens.mjs --paper` prints the
 tokens for a Paper file.
+
+## Live components
+
+A LiveComponent uses the board's existing rectangle, file label and actions. Its header is one
+`--module` tall on `--sheet`. The file name uses `--text-label` and gives way to the controls.
+Import uses the icon button, Code and Done use quiet words, and Play and Stop share a spot with
+their edged buttons. Interact hands input to a running preview. Source uses `--text-code`.
+The title and source travel with the board. Play is local and always explicit. Done releases
+input while keeping the preview alive. Stop shows a local still of the first frame if available.
+A source change or leaving the page ends the run.

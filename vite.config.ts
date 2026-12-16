@@ -1,3 +1,4 @@
+import { buildSync } from 'esbuild'
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -471,9 +472,41 @@ function precompressed(): Plugin {
   }
 }
 
+// A preview gets its own React and the same type and color tokens. Put these
+// only into the compiler worker, fetched on Play. The sandbox imports nothing.
+function live_assets() {
+  const runtime = buildSync({
+    entryPoints: ['src/client/live_runtime.ts'],
+    bundle: true,
+    format: 'iife',
+    globalName: 'YinkLive',
+    define: { 'process.env.NODE_ENV': '"production"' },
+    minify: true,
+    write: false,
+  }).outputFiles[0]!.text
+  const tokens = ['styles', 'type'].map((name) => {
+    const text = fs.readFileSync('src/client/' + name + '.css', 'utf8')
+    return text.match(/:root\s*\{[^}]+\}/)![0]
+  }).join('\n')
+  // The Paper file splits each app font into size, leading and weight.
+  const role = /--text-([a-z-]+): (\d+) ([\d.]+rem) \/ ([\d.]+rem)/g
+  const paper = Array.from(tokens.matchAll(role), ([, name, weight, size, line]) =>
+    `--text-${name}:${size};--weight-${name}:${weight};--leading-${name}:${line};`,
+  ).join('')
+  const fonts = 'node_modules/@fontsource-variable/figtree/files/'
+  const font = fs.readFileSync(fonts + 'figtree-latin-wght-normal.woff2').toString('base64')
+  const style = tokens + '#root{' + paper + '}' +
+    '@font-face{font-family:"Figtree Variable";font-weight:300 900;' +
+    'src:url(data:font/woff2;base64,' + font + ') format("woff2")}' +
+    'body{margin:0;color:var(--ink);font:var(--text-body);background:var(--sheet)}' +
+    'html,body,#root{height:100%}button,input,textarea,select{font:inherit}'
+  return { __LIVE_RUNTIME__: JSON.stringify(runtime), __LIVE_STYLE__: JSON.stringify(style) }
+}
+
 // The client is always served as a production build by the board server.
 // There is no dev server: one process, one port.
 export default defineConfig({
+  define: live_assets(),
   plugins: [
     react(),
     rich_text_schema_kept(),

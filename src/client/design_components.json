@@ -681,6 +681,12 @@
       "draws": ["ListView"]
     },
     {
+      "name": "LiveComponent",
+      "paper": "Cb7J",
+      "file": "live_component.tsx",
+      "draws": ["LiveComponent"]
+    },
+    {
       "name": "MacSection",
       "paper": "Ca6S",
       "file": "settings_page.tsx",

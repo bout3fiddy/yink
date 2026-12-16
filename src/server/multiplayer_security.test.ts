@@ -258,12 +258,14 @@ test('guest canvas locks owner shapes, strips scripts, and blindfolds agents', a
 
   conn.store.put([
     shape_doc('shape:guest1', 'Guest idea'),
+    shape_doc('shape:foreign', 'Untrusted', { live: { source: 'bad' } }),
     shape_doc('shape:evil1', 'Malicious', { [script_key]: 'alert(1)' }),
   ])
   await wait_for(() => board.shapes().some((s) => s.id === 'shape:guest1'))
   await sleep(60)
 
   const g1 = board.shapes().find((s) => s.id === 'shape:guest1')
+  expect(board.shapes().some((s) => s.id === 'shape:foreign')).toBe(false)
   expect(shape_guest_stamp(g1)).toEqual({ id: guest.id, name: 'Sam' })
   expect(board.shapes().find((s) => s.id === 'shape:evil1')).toBeUndefined()
 

@@ -6,7 +6,7 @@
 
 import './file_card.css'
 import { useContext, type ReactNode } from 'react'
-import { HTMLContainer, useEditor, type TLGeoShape } from 'tldraw'
+import { HTMLContainer, resizeBox, useEditor, type TLGeoShape, type TLResizeInfo } from 'tldraw'
 import { assert } from '../shared/assert'
 import { pdf_hash, pdf_type } from '../shared/artifact'
 import { CardGeoShapeUtil } from './card_geo'
@@ -20,13 +20,26 @@ import {
   type FileState,
 } from './file_downloads'
 import { icon_check_small, icon_download, icon_retry } from './icons'
+import { LiveComponent, live_min } from './live_component'
 import { TalkBoard } from './talk_board'
 import { Button } from './button'
 
 export class FileGeoShapeUtil extends CardGeoShapeUtil {
+  override onResize(shape: TLGeoShape, info: TLResizeInfo<TLGeoShape>) {
+    const next = super.onResize(shape, info)
+    if (shape.meta.live === undefined) return next
+    const { x, y, props } = resizeBox(info.initialShape, info, live_min)
+    return { x, y, props: { ...next.props, w: props.w, h: props.h } }
+  }
+
+  override canEdit(shape: TLGeoShape) {
+    return shape.meta.live === undefined && super.canEdit(shape)
+  }
+
   override component(shape: TLGeoShape) {
     const drawn = super.component(shape)
 
+    if (shape.meta.live !== undefined) return <LiveComponent shape={shape} drawn={drawn} />
     if (pdf_hash(shape) === null) return drawn
 
     return <FileCardOr shape={shape} drawn={drawn} />

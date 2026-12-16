@@ -106,6 +106,30 @@ Agents can attach role-scoped **living sketches** (where ink you draw while the 
 
 ---
 
+## Live React components
+
+Open **Boards**, hold or right-click the current board and choose **Add live component**.
+Edit the example, paste JSX from Paper or use **Import file** to replace it with a single
+`.tsx`, `.jsx`, `.ts` or `.js` file (up to 128 KiB). Use a default React export or a JSX
+expression. React is included. Add handlers to make a static Paper export interactive.
+Remote images, external stylesheets and other package imports are unavailable.
+
+Press **Play** or ⌘/Ctrl+Enter. **Done** returns touch to the board and **Interact** resumes
+the same preview. Zoom scales the whole thing. Resize changes the space the component has
+for layout. **Stop**, **Code**, changing the file or leaving the page ends the run.
+After Stop the board shows a local still of the initial render when available.
+Up to four previews can run on a device with one taking input.
+
+Agents can add a `geo` rectangle (560 × 420 works well) with the file name as its text and
+`meta.live` containing `name`, `source` and optional `data` (up to 8 KiB of flat JSON with
+string, number or boolean values). The component receives `data` and `onEvent(name, value)`.
+Events display locally. For example, `onEvent('Plant', data.name)` shows the selection.
+
+The board shares file names, code and example data. Guests see a static shape and can read
+the shared source. Preview input and React state stay on the device. Run only code you
+trust and use sample data. The local sandbox restricts network access, imports and board
+access. It cannot guarantee CPU or memory limits. Never put secrets in a component.
+
 ## Guest multiplayer
 
 Invite a friend or teammate onto **one board** without installing Yink. They scan a one-time QR code, knock at the door, draw alongside you in a board-scoped guest gate, chat in **People**, and submit frozen **Ask an agent** drafts that reach your agent only when you approve them.

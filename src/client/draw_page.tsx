@@ -1,5 +1,6 @@
 // The iPad edits the shared scene. Camera and drawing view choices are local to this screen.
 import { BoardPages, page_opening_install } from './board_pages_view'
+import { LiveProvider } from './live_board'
 import { SketchLayer } from './sketch_layer'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
@@ -83,26 +84,26 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const paste = async () => {
     if (editor) await picture_paste(editor, session, notice_show)
   }
-  const lasso_press = () => {
-    if (editor) lasso.toggle(editor)
-  }
+  const lasso_press = () => { if (editor) lasso.toggle(editor) }
   return (
     <TalkBoard.Provider value={talk_board}>
       <main className="board board--draw" data-linked={linked} data-chat={chat_open}>
-        <DrawSurface
-          session={session}
-          notice={notice_show}
-          store={board.store}
-          editor={editor}
-          mount={mount}
-          paste={paste}
-          lasso_press={lasso_press}
-          lasso={lasso}
-          take={take}
-          marks={marks}
-          scripts={scripts}
-          views={views}
-        />
+        <LiveProvider editor={editor} key={session}>
+          <DrawSurface
+            session={session}
+            notice={notice_show}
+            store={board.store}
+            editor={editor}
+            mount={mount}
+            paste={paste}
+            lasso_press={lasso_press}
+            lasso={lasso}
+            take={take}
+            marks={marks}
+            scripts={scripts}
+            views={views}
+          />
+        </LiveProvider>
         {editor && <BoardPages {...pages} editor={editor} onTurn={turn_page} />}
         {editor && <Downloads key={session} editor={editor} session={session} />}
         {notice && <Notice floating text={notice} />}

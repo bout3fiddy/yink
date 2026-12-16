@@ -1,0 +1,116 @@
+.live-component {
+  display: flex;
+  box-sizing: border-box;
+  overflow: hidden;
+  flex-direction: column;
+  border-radius: var(--corner-card);
+  corner-shape: var(--corner);
+  background: var(--sheet);
+  box-shadow: var(--lift-near);
+  color: var(--ink);
+  font: var(--text-body);
+  pointer-events: none;
+  container-type: inline-size;
+}
+
+.live-component__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--module);
+  padding: 0 var(--edge);
+  border-bottom: var(--stroke-hair) solid var(--rule);
+}
+
+.live-component__head > span {
+  flex: 1;
+  overflow: hidden;
+  color: var(--lead);
+  font: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-component__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-component [data-live-control] {
+  pointer-events: all;
+}
+
+.live-component img {
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
+  width: 100%;
+}
+
+.live-component iframe {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: none;
+  pointer-events: none;
+}
+
+.live-component iframe[data-live-control] {
+  pointer-events: all;
+}
+
+.live-component p {
+  margin: 0;
+  padding: 8px var(--edge);
+  color: var(--lead);
+  font: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.live-component [role='alert'] {
+  color: var(--rose);
+}
+
+.live-component pre {
+  margin: 0;
+  padding: var(--edge);
+  overflow: hidden;
+  font: var(--text-code);
+}
+
+.live-source {
+  flex: 1;
+  min-height: 0;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+  cursor: text;
+}
+
+.live-source .cm-editor {
+  height: 100%;
+  outline: none;
+}
+
+.live-source .cm-editor .cm-scroller {
+  font: var(--text-code);
+  overscroll-behavior: contain;
+}
+
+.live-source .cm-editor .cm-content {
+  caret-color: var(--green);
+  padding: var(--edge) 0;
+}
+
+.live-source .cm-editor .cm-gutters {
+  border: none;
+  color: var(--lead);
+  background: var(--sheet);
+}
+
+@container (max-width: 380px) {
+  .live-component__head {
+    padding: 0 8px;
+  }
+}

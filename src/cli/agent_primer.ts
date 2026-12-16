@@ -68,24 +68,10 @@ export function primer(
     assert(words !== undefined, 'every command named is in the directives')
     return `  ${what}: ${words.join(' ')}`
   })
-  if (feature_is_on('sketches', home)) {
-    lines.push(
-      'Living sketches (one edit): put meta.sketch on a caption shape (never in its own roles):',
-      '{action, source, roles:{Name:[shapeIds<=128]}, controls:[names], writable:[names]}.',
-      'roles rewrites shape:new-* from the same edit; whiteboard-edit checks refs & JS syntax.',
-      'gather:{Name:AreaRole}: while it runs, marks drawn inside AreaRole join Name, scene anew',
-      '(drawing extends it live; not with writable).',
-      'Events: scene([{role,id,type,x,y,w,h,bounds:{x,y,w,h,cx,cy},rotation,text,paths,links}]),',
-      'tap({id,role,x,y}), drag({id,role,phase,x,y}) (parent/page coords; start|move|end|cancel).',
-      'Verbs: pose([{id,x,y,rotation,scale,opacity}]) ({id} resets; opacity:0 disables handle),',
-      'label(id,text|null) below shape maxY. Touch controls to start; starts? limits entry roles.',
-      'Tap initial=true if it starts. Caption toggles (action spoken); empty paper stops.',
-      'paths([{points:[{x,y},…],color,width}]) (page; green|ink|lead|amber|rose|guest|sprout;',
-      'thin|medium|thick), tone({hz,at,for,gain,wave}), hush(), edit({update:[{id,x,y,rotation}]})',
-      '(writable only, person confirms). Use setInterval/setTimeout (no rAF in Safari Workers).',
-      'Local check: yink script-try --scene <f> --edit <f> --shape <id> --tap <role> --json',
-      `Example (add base_sequence): ${sketch_example}`,
-    )
+  if (feature_is_on('sketches', home)) lines.push(...sketch_instructions)
+  if (feature_is_on('components', home)) {
+    lines.push('Live React: geo 560x420, meta.live={name:"App.tsx",source}. ' +
+      'Default export, react only, local Play.')
   }
   if (feature_is_on('todos', home)) {
     lines.push(
@@ -120,3 +106,21 @@ export function primer(
   assert(text.length - binding_file.length <= primer_chars_max, 'the primer stays short')
   return text
 }
+
+const sketch_instructions = [
+  'Living sketches (one edit): put meta.sketch on a caption shape (never in its own roles):',
+  '{action, source, roles:{Name:[shapeIds<=128]}, controls:[names], writable:[names]}.',
+  'roles rewrites shape:new-* from the same edit; whiteboard-edit checks refs & JS syntax.',
+  'gather:{Name:AreaRole}: while it runs, marks drawn inside AreaRole join Name, scene anew',
+  '(drawing extends it live; not with writable).',
+  'Events: scene([{role,id,type,x,y,w,h,bounds:{x,y,w,h,cx,cy},rotation,text,paths,links}]),',
+  'tap({id,role,x,y}), drag({id,role,phase,x,y}) (parent/page coords; start|move|end|cancel).',
+  'Verbs: pose([{id,x,y,rotation,scale,opacity}]) ({id} resets; opacity:0 disables handle),',
+  'label(id,text|null) below shape maxY. Touch controls to start; starts? limits entry roles.',
+  'Tap initial=true if it starts. Caption toggles (action spoken); empty paper stops.',
+  'paths([{points:[{x,y},…],color,width}]) (page; green|ink|lead|amber|rose|guest|sprout;',
+  'thin|medium|thick), tone({hz,at,for,gain,wave}), hush(), edit({update:[{id,x,y,rotation}]})',
+  '(writable only, person confirms). Use setInterval/setTimeout (no rAF in Safari Workers).',
+  'Local check: yink script-try --scene <f> --edit <f> --shape <id> --tap <role> --json',
+  `Example (add base_sequence): ${sketch_example}`,
+]

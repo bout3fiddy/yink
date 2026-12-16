@@ -25,6 +25,7 @@ import { FrameCorners } from '@phosphor-icons/react/dist/csr/FrameCorners'
 import { House } from '@phosphor-icons/react/dist/csr/House'
 import { PencilSimpleLine } from '@phosphor-icons/react/dist/csr/PencilSimpleLine'
 import { Microphone } from '@phosphor-icons/react/dist/csr/Microphone'
+import { Paperclip } from '@phosphor-icons/react/dist/csr/Paperclip'
 import { Pause } from '@phosphor-icons/react/dist/csr/Pause'
 import { Play } from '@phosphor-icons/react/dist/csr/Play'
 import { Plus } from '@phosphor-icons/react/dist/csr/Plus'
@@ -144,6 +145,7 @@ export const icon_boards = (
     <path d="M9 4.5v15" />
   </svg>
 )
+export const icon_import = glyph(Paperclip, 20)
 export const icon_plus = glyph(Plus, 20)
 // The board's pages, one on top of another.
 export const icon_pages = glyph(Files)

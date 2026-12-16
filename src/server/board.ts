@@ -1138,7 +1138,9 @@ function shape_authorize(
 function shape_has_script(record: { readonly meta?: Record<string, unknown> }): boolean {
   assert(record !== null && typeof record === 'object', 'shape record is an object')
   const meta = record.meta
-  const found = meta !== undefined && meta !== null && typeof meta === 'object' && 'script' in meta
+  const found =
+    meta !== undefined && meta !== null && typeof meta === 'object' &&
+    ('script' in meta || 'live' in meta)
   assert(typeof found === 'boolean', 'script check returns a boolean')
   return found
 }

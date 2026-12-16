@@ -175,6 +175,7 @@ class FingerBoard {
 
   private down = (event: PointerEvent) => {
     if (event.target instanceof HTMLVideoElement) return
+    if (event.target instanceof Element && event.target.closest('[data-live-control]')) return
 
     if (event.pointerType === 'pen') this.pen_at_ms = event.timeStamp
     if (event.pointerType === 'touch' && event.isPrimary) this.pinch_end()

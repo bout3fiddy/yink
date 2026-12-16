@@ -55,6 +55,7 @@ export const webkit_journeys = [
   '**/board_latency.e2e.ts',
   '**/real_setup.e2e.ts',
   '**/living_sketch.e2e.ts',
+  '**/live_components.e2e.ts',
   '**/hung_reconnect.e2e.ts',
   '**/agent_presence.e2e.ts',
   '**/site.e2e.ts',

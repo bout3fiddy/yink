@@ -29,6 +29,16 @@ type Flag = {
 }
 
 export const features = {
+  // Local component previews have one board entry and no server or agent execution path.
+  components: {
+    on: true,
+    asked: '2026-12-16',
+    decide_by: '2027-01-16',
+    needs: null,
+    routes: [],
+    commands: [],
+    places: ['live-component'],
+  },
   sketches: {
     on: true,
     asked: '2026-12-13',

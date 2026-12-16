@@ -179,6 +179,15 @@ mutate Agents LoseQueue NoRing
 check Sketches Sketches pass
 mutate Sketches ClearAll Owned
 
+check LiveViews LiveViews pass
+mutate LiveViews LateBuild NoStale
+mutate LiveViews LateStop NoStale
+mutate LiveViews KeepOld Current
+mutate LiveViews LeakPage Clean
+mutate LiveViews DoubleInput OneTarget
+mutate LiveViews LoseField Stable
+mutate LiveViews PublishEvent Private
+
 check Canvas Canvas pass
 mutate Canvas IgnoreHash UnchangedTarget
 mutate Canvas SkipHead Latest
