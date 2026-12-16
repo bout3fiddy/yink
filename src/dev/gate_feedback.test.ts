@@ -27,7 +27,8 @@ test('local work stays small on shared changes, and style and quick checks never
   for (let i = 0; i < 21; i++) sources.set('src/client/t' + i + '.test.ts', "import '../shared/a'")
   const result = feedback(changes, sources)
   expect(result.extra).toHaveLength(8)
-  expect(result.deferred).toBe(13)
+  expect(result.deferred).toHaveLength(13)
+  expect([...result.extra, ...result.deferred]).toEqual(nearby(changes, sources))
   expect(result.controls).toBe(false)
   expect(result.tests).toContain('src/tiger_style.test.ts')
   expect(result.tests).toContain('src/client/type.test.ts')
@@ -35,6 +36,34 @@ test('local work stays small on shared changes, and style and quick checks never
   const core = feedback([], new Map())
   expect(core.tests.length).toBe(quick_files.length + 2)
   expect(core.extra).toEqual([])
+})
+
+test('small boundary checks run locally while costly units and journeys stay visible', () => {
+  const sources = new Map([
+    ['src/simulation/prng.ts', ''],
+    ['src/simulation/agent_hosts.test.ts', "import './prng'"],
+    ['src/simulation/prng.test.ts', "import './prng'"],
+    ['src/server/crop_images.test.ts', ''],
+    ['src/cli/cli.test.ts', ''],
+    ['src/cli/board_map.test.ts', ''],
+    ['vite.config.ts', ''],
+    ['tests/latency_transform.ts', "import '../vite.config'"],
+    ['tests/latency_labels.test.ts', "import './latency_transform'"],
+    ['tests/microphone_fake.ts', ''],
+    ['tests/talk.e2e.ts', "import './microphone_fake'"],
+    ['tests/voice.e2e.ts', ''],
+    ['tests/phone.e2e.ts', ''],
+  ])
+  const result = feedback([
+    'src/simulation/prng.ts', 'src/cli/board_map.test.ts', 'src/server/crop_images.test.ts',
+    'src/cli/cli.test.ts', 'vite.config.ts', 'tests/microphone_fake.ts', 'tests/voice.e2e.ts',
+  ], sources)
+  expect(result.extra).toEqual([
+    'src/docs/build.test.ts', 'src/cli/board_map.test.ts', 'src/server/crop_images.test.ts',
+    'src/simulation/prng.test.ts', 'tests/latency_labels.test.ts',
+  ])
+  expect(result.deferred).toEqual(['src/cli/cli.test.ts', 'src/simulation/agent_hosts.test.ts'])
+  expect(result.journeys).toEqual(['tests/voice.e2e.ts', 'tests/talk.e2e.ts'])
 })
 
 test('cover file readers and controls even without a direct import', () => {

@@ -5,11 +5,19 @@ import { dirname, join } from 'node:path'
 import { branch_changes, main_base } from './gate_changes'
 import { git, stop } from './gate_github'
 import { candidate } from './gate_scope'
-import { quick_files, unit_command } from './gate_unit'
+import { quick_files, unit_command, unit_file } from './gate_unit'
 
 const style = ['src/tiger_style.test.ts', 'src/client/type.test.ts']
-const local_test = /^src\/(client|shared|dev|docs|site|names)\/\w+\.test\.tsx?$/
-const services = /^src\/server\/(agents_\w+|approval_\w+|chat\w*)\.test\.ts$/
+// Keep expensive suites (real CLI processes, full simulations, listeners) on
+// GitHub. Include the small tests of their inputs, even outside src/client.
+const small = [
+  /^src\/(client|shared|dev|docs|site|names)\/\w+\.test\.tsx?$/,
+  /^src\/server\/(agents_\w+|approval_\w+|chat\w*|crop_images)\.test\.ts$/,
+  /^src\/cli\/(board_map|board_context|agent_host_\w+|features_kept|drawer_core)\.test\.ts$/,
+  /^src\/simulation\/prng\.test\.ts$/,
+  /^tests\/latency(_\w+)?\.test\.ts$/,
+]
+const journey = /\.e2e\.ts$/i
 const component = /^(src\/client\/|tests\/(fixtures\/)?component)/
 const extra_max = 8
 const ts = new Bun.Transpiler({ loader: 'ts' })
@@ -44,7 +52,7 @@ export function nearby(changed: string[], sources: Map<string, string>) {
     for (const user of users.get(file) ?? []) reached.add(user)
   }
   return [...reached].filter((path) => sources.has(path) &&
-    (local_test.test(path) || services.test(path)))
+    (unit_file(path) || journey.test(path)))
 }
 
 export function feedback(changed: string[], sources: Map<string, string>) {
@@ -56,17 +64,19 @@ export function feedback(changed: string[], sources: Map<string, string>) {
   }
   for (const file of nearby(changed, sources)) if (!always.has(file)) readers.add(file)
   const related = [...readers]
-  const extra = related.slice(0, extra_max)
+  const extra = related.filter((file) => small.some((test) => test.test(file))).slice(0, extra_max)
+  const deferred = related.filter((file) => unit_file(file) && !extra.includes(file))
+  const journeys = related.filter((file) => journey.test(file))
   const controls = changed.some((path) => component.test(path))
-  return { tests: [...always, ...extra], extra, controls, deferred: related.length - extra.length }
+  return { tests: [...always, ...extra], extra, controls, deferred, journeys }
 }
 
 function sources_read(local: boolean) {
   const args = ['ls-files', '-z', '--cached']
   if (local) args.push('--others', '--exclude-standard')
   const sources = new Map<string, string>()
-  for (const file of git([...args, '--', 'src']).split('\0').sort()) {
-    if (!/^src\/[\w./-]+\.tsx?$/.test(file)) continue
+  for (const file of git([...args, '--', 'src', 'tests', 'vite.config.ts']).split('\0').sort()) {
+    if (!/^((src|tests)\/[\w./-]+|vite\.config)\.tsx?$/.test(file)) continue
     try {
       if (lstatSync(file).isFile()) sources.set(file, readFileSync(file, 'utf8'))
     } catch (error) {
@@ -84,11 +94,22 @@ export function check_changes(mode: 'push' | 'plan' | 'local') {
   const plan = candidate(base ? changes : null)
   const focus = plan.journeys.length ? ' (' + plan.journeys.join(', ') + ')' : ''
   console.log('Branch estimate:', plan.scope + focus, '—', plan.reason)
+  if (mode === 'plan' && base && plan.scope === 'full') {
+    const first = changes?.find((change) => candidate([change]).scope === 'full')
+    if (first) console.log('First file requiring all checks:', JSON.stringify(first.path))
+  }
   console.log('GitHub checks the base and can require the full gate.')
   console.log('Local: style, quick and', checks.extra.length, 'related files')
-  if (mode === 'plan') console.log(checks.tests.join('\n'))
-  if (checks.deferred) console.log(checks.deferred, 'more related files left to CI')
   if (checks.controls && mode !== 'push') console.log('Chromium: quick:controls')
+  if (mode === 'plan') console.log(checks.tests.join('\n'))
+  if (checks.deferred.length) {
+    console.log(checks.deferred.length, 'related unit files left to CI')
+    if (mode === 'plan') console.log(checks.deferred.join('\n'))
+  }
+  if (mode === 'plan' && checks.journeys.length) {
+    console.log('Browser files found by edits and imports only (not exhaustive):')
+    console.log(checks.journeys.join('\n'))
+  }
   if (mode === 'plan') return
   for (const file of checks.tests) {
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) stop('Missing local test ' + file)

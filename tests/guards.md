@@ -35,7 +35,9 @@ whether the commit passed. A changed or unknown file still follows the scope rul
 ## Branch selection
 
 While editing, `bun run affected --plan` shows the local checks and an estimate of
-the branch plan. `bun run affected` runs style, quick and up to eight nearby unit
+the branch plan. It names slower units left to CI and any browser files found by
+edits or imports. Browsers can load other code at runtime, so that list is only
+a starting point. `bun run affected` runs style, quick and up to eight nearby unit
 files, plus the Chromium controls for client or component edits. It looks at the
 branch, staged, unstaged and untracked changes. `bun run gate` does the non-browser
 part on the committed branch before pushing. The import walk helps find quick
