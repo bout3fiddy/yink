@@ -1,7 +1,7 @@
 // Assign whole files to machines. Within one, a few long files with independent
 // tests can use both Chromium workers. The heaviest files take a hundred times
 // as long as the shortest. Use rounded medians in worker seconds (49702140931,
-// 49706207225, 49708544856 and Mac runs through 49706224825), adjusted for
+// 49706207225, 49708544856 and Mac runs through 49710536596), adjusted for
 // the early controls, shorter waits and the new workflow case. A file without
 // a measurement is still always assigned.
 import { readdirSync } from 'node:fs'
@@ -12,32 +12,32 @@ const seconds: Record<Engine, Record<string, number>> = {
   chromium: {
     agent_ask: 8, agent_drawer: 9, agent_host: 29, agent_idle: 36, agent_marks: 7,
     agent_presence: 9, agent_sheet: 5, ask_reply: 10, attach: 5, block_scroll: 38, board_block: 4,
-    board_files: 5, board_latency: 2, board_open: 4, board_pose: 64, board_script: 23,
+    board_files: 5, board_latency: 2, board_open: 4, board_pose: 70, board_script: 23,
     brief_drop: 9, canvas_editor: 2, canvas_picture: 4, canvas_video: 19, card_geo: 3, chat: 83,
-    chat_ink: 7, chat_latency: 23, chat_newest: 7, chat_return: 3, chat_track: 6,
+    chat_ink: 18, chat_latency: 23, chat_newest: 7, chat_return: 3, chat_track: 6,
     chat_typography: 12, chat_video: 12, components: 10, crop: 8, demo_board: 2, direct: 27,
     drawer_timing: 1, eraser_ink_first: 4, faults: 15, field_hint: 2, finger_draws: 12,
     finger_hold: 8, focus_ring: 4, follow: 11, generation: 6, guest_sketch: 7, home_icon: 3,
-    home_settings: 12, home_work: 42, hung_reconnect: 25, ink: 7, ink_cadence: 10,
-    ink_contact: 14, ink_pace: 4, interactive_authoring: 4, link_chat: 14, living_sketch: 59,
+    home_settings: 12, home_work: 42, hung_reconnect: 25, ink: 7, ink_cadence: 24,
+    ink_contact: 14, ink_pace: 4, interactive_authoring: 9, link_chat: 14, living_sketch: 59,
     motion: 18, multi_member: 26, multiplayer: 16, native_board: 28, native_scene: 5,
-    native_tab_ink: 46, native_view_edit: 20, native_views: 17, one_canvas: 3, packs: 13,
-    pages: 39, paired_open: 6, pairing_long_name: 13, pairing_networks: 3, pencil_selection: 7,
+    native_tab_ink: 90, native_view_edit: 20, native_views: 17, one_canvas: 3, packs: 13,
+    pages: 39, paired_open: 6, pairing_long_name: 13, pairing_networks: 3, pencil_selection: 11,
     phone: 47, phone_agents: 26, picture: 18, picture_copies: 5, place_go: 17,
     projects_nested: 17, real_setup: 9, remove_attachment: 3, render: 39, scenes: 3,
-    script_look: 5, sessions: 69, showcase: 5, site: 12, stage_camera: 31, stage_open: 18,
+    script_look: 5, sessions: 69, showcase: 5, site: 13, stage_camera: 31, stage_open: 18,
     stage_takeover: 4, staged_open: 8, talk: 111, todos: 6, toolbar_paste: 4, tools: 11,
     top_bar: 9, tray_steering: 4, view_kept: 4, voice: 76, voice_recovery: 25,
     waiting_message: 14, webkit_board: 6, whiteboard: 14, workflows: 78,
   },
   webkit: {
-    agent_ask: 21, agent_host: 38, agent_presence: 16, board_latency: 5, board_pose: 37,
-    board_script: 1, canvas_editor: 5, canvas_video: 44, chat_latency: 38, chat_return: 4,
-    chat_video: 19, components: 6, direct: 35, field_hint: 4, home_settings: 16, home_work: 55,
-    hung_reconnect: 28, living_sketch: 75, motion: 24, multiplayer: 24, packs: 18, paired_open: 8,
-    pairing_long_name: 14, phone: 47, phone_agents: 31, picture: 30, picture_copies: 8,
-    projects_nested: 24, real_setup: 12, render: 51, site: 22, tray_steering: 6,
-    voice_recovery: 34, waiting_message: 22, webkit_board: 10, workflows: 78,
+    agent_ask: 21, agent_host: 36, agent_presence: 16, board_latency: 5, board_pose: 37,
+    board_script: 1, canvas_editor: 5, canvas_video: 43, chat_latency: 41, chat_return: 4,
+    chat_video: 19, components: 6, direct: 34, field_hint: 4, home_settings: 16, home_work: 54,
+    hung_reconnect: 28, living_sketch: 74, motion: 24, multiplayer: 23, packs: 19, paired_open: 7,
+    pairing_long_name: 14, phone: 48, phone_agents: 31, picture: 31, picture_copies: 8,
+    projects_nested: 25, real_setup: 12, render: 51, site: 25, tray_steering: 6,
+    voice_recovery: 34, waiting_message: 23, webkit_board: 11, workflows: 79,
   },
 }
 

@@ -23,6 +23,9 @@ import {
   stroke,
 } from './whiteboard_board'
 
+// The four handwriting cases alone take over a minute, each on its own board.
+test.describe.configure({ mode: 'parallel' })
+
 type Shape = { id: string; meta: Record<string, unknown>; props: { isComplete?: boolean } }
 
 const painted = (page: Page, id: string) =>
