@@ -1,0 +1,26 @@
+diff --git a/lib/matchers/expect.js b/lib/matchers/expect.js
+index 0edc6d7..d665f59 100644
+--- a/lib/matchers/expect.js
++++ b/lib/matchers/expect.js
+@@ -293,7 +293,7 @@ async function pollMatcher(qualifiedMatcherName2, info, prefix, ...args) {
+     } catch (error) {
+       return { continuePolling: true, result: error };
+     }
+-  }, deadline, poll.intervals ?? [100, 250, 500, 1e3]);
++  }, deadline, poll.intervals ?? [50, 100, 100, 250]);
+   if (result.timedOut) {
+     const message = result.result ? [
+       result.result.message,
+diff --git a/lib/matchers/matchers.js b/lib/matchers/matchers.js
+index 7f9001f..40dd129 100644
+--- a/lib/matchers/matchers.js
++++ b/lib/matchers/matchers.js
+@@ -311,7 +311,7 @@ ${import_utils2.colors.dim(text?.substring(0, 1e3) || "")}`);
+ async function toPass(callback, options = {}) {
+   const testInfo = (0, import_globals.currentTestInfo)();
+   const timeout = (0, import_config.takeFirst)(options.timeout, testInfo?._projectInternal.expect?.toPass?.timeout, 0);
+-  const intervals = (0, import_config.takeFirst)(options.intervals, testInfo?._projectInternal.expect?.toPass?.intervals, [100, 250, 500, 1e3]);
++  const intervals = (0, import_config.takeFirst)(options.intervals, testInfo?._projectInternal.expect?.toPass?.intervals, [50, 100, 100, 250]);
+   const { deadline, timeoutMessage } = testInfo ? testInfo._deadlineForMatcher(timeout) : import_testInfo.TestInfoImpl._defaultDeadlineForMatcher(timeout);
+   const result = await (0, import_utils.pollAgainstDeadline)(async () => {
+     if (testInfo && (0, import_globals.currentTestInfo)() !== testInfo)

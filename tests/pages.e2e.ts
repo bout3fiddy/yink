@@ -165,14 +165,15 @@ async function picture_inside(page: Page) {
   await expect(shot).toHaveCount(1)
   const img = shot.locator('img')
   await expect.poll(() => img.evaluate((image: HTMLImageElement) => image.naturalHeight)).toBeGreaterThan(0)
-  const [card, picture] = await Promise.all([
-    shot.evaluate((element) => {
-      const box = element.getBoundingClientRect()
-      const pad = parseFloat(getComputedStyle(element).paddingTop)
-      return { top: box.top + pad, bottom: box.bottom - pad, left: box.left + pad, right: box.right - pad }
-    }),
-    img.evaluate((element) => element.getBoundingClientRect().toJSON()),
-  ])
+  // Both at one moment: the panel they are in may still be sliding in.
+  const { card, picture } = await shot.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const pad = parseFloat(getComputedStyle(element).paddingTop)
+    return {
+      card: { top: box.top + pad, bottom: box.bottom - pad, left: box.left + pad, right: box.right - pad },
+      picture: element.querySelector('img')!.getBoundingClientRect().toJSON(),
+    }
+  })
   expect(picture.height).toBeGreaterThan(8)
   expect(picture.top).toBeGreaterThanOrEqual(card.top - 0.5)
   expect(picture.bottom).toBeLessThanOrEqual(card.bottom + 0.5)
@@ -258,9 +259,16 @@ test('an agent puts work on a named page of its own, and no screen turns', async
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
     const scene_file = path.join(root, 'scene.json')
-    expect(cli('whiteboard-scene', '--binding', file, '--out', scene_file).code).toBe('scene_read')
-    const scene = JSON.parse(fs.readFileSync(scene_file, 'utf8'))
-    const ink = scene.records.find((record: { typeName: string }) => record.typeName === 'shape')
+    const scene_read = () => {
+      expect(cli('whiteboard-scene', '--binding', file, '--out', scene_file).code).toBe('scene_read')
+      const scene = JSON.parse(fs.readFileSync(scene_file, 'utf8'))
+      const ink = scene.records.find((record: { typeName: string }) => record.typeName === 'shape')
+      return { scene, ink }
+    }
+    // An edit of a record that changed since it was read is refused: the stroke is saved whole
+    // before the agent reads it.
+    await expect.poll(() => scene_read().ink?.props.isComplete).toBe(true)
+    const { scene, ink } = scene_read()
     const edit = {
       base_sequence: scene.base_sequence,
       adds: [

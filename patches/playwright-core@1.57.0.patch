@@ -1,0 +1,13 @@
+diff --git a/lib/server/frames.js b/lib/server/frames.js
+index 3315ae4..44ec7dd 100644
+--- a/lib/server/frames.js
++++ b/lib/server/frames.js
+@@ -1155,7 +1155,7 @@ class Frame extends import_instrumentation.SdkObject {
+         if (this.isNonRetriableError(e))
+           throw e;
+       }
+-      const result = await this.retryWithProgressAndTimeouts(progress, [100, 250, 500, 1e3], async (continuePolling) => {
++      const result = await this.retryWithProgressAndTimeouts(progress, [16, 33, 50, 50, 100], async (continuePolling) => {
+         await this._page.performActionPreChecks(progress);
+         const { matches, received } = await this._expectInternal(progress, selector, options, lastIntermediateResult, false);
+         if (matches === options.isNot) {

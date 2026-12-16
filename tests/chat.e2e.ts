@@ -7,7 +7,7 @@
 //
 // Run: bun run build && npx playwright test tests/chat.e2e.ts
 
-import { expect, test, type Locator, type Page, type Request } from './journey'
+import { expect, test, type Page, type Request } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -146,10 +146,6 @@ test('a dot stands before a board in the list while an agent is there, at work o
     const boards = ipad.getByRole('complementary', { name: 'Boards' })
     const dots = boards.getByTestId('rail-listening')
     const there = boards.getByRole('link', { name: /, agent listening/ })
-    const middle = async (part: Locator) => {
-      const { x, y, width, height } = (await part.boundingBox())!
-      return { x: x + width / 2, y: y + height / 2, left: x, right: x + width }
-    }
     await chat_send(ipad, 'Are you there?')
     await ipad.goto(`${origin}/s/${session}/draw`)
     await strip_open(ipad)
@@ -166,12 +162,22 @@ test('a dot stands before a board in the list while an agent is there, at work o
       await expect(dots).toHaveCount(1)
 
       // In the slot before the name, where a project's caret stands, in the row's middle.
-      const row = boards.locator(`[data-board="${session}"]`)
-      const dot = await middle(dots)
-      const caret = await middle(boards.locator('.rail__project-caret'))
-      const name = await middle(row.locator('.rail__name'))
+      // All in one frame: the agent can be shown while the new project still slides in.
+      const { dot, caret, name, row } = await boards.evaluate((rail, id) => {
+        const board = rail.querySelector(`[data-board="${id}"]`)!
+        const middle = (part: Element | null) => {
+          const { left, right, top, bottom } = part!.getBoundingClientRect()
+          return { x: (left + right) / 2, y: (top + bottom) / 2, left, right }
+        }
+        return {
+          dot: middle(rail.querySelector('[data-testid="rail-listening"]')),
+          caret: middle(rail.querySelector('.rail__project-caret')),
+          name: middle(board.querySelector('.rail__name')),
+          row: middle(board.querySelector('.rail__row')),
+        }
+      }, session)
       expect(Math.abs(dot.x - caret.x)).toBeLessThanOrEqual(1)
-      expect(Math.abs(dot.y - (await middle(row.locator('.rail__row'))).y)).toBeLessThanOrEqual(1)
+      expect(Math.abs(dot.y - row.y)).toBeLessThanOrEqual(1)
       expect(dot.right).toBeLessThan(name.left - 6)
       await shot_checked(ipad, 'rail-listening.png')
     } finally {
