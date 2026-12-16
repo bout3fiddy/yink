@@ -438,21 +438,25 @@
 
 /* A place reached with the keys hops: its words jump, tilting one way and then the other, and
    settle a little raised and askew on a pale sprout swipe that stays level beneath them, in
-   place of the ring. Hopping, the words hold one line. Where the reader asks for stillness the
-   words stand in their settled place at once. */
+   place of the ring. Hopping, the words hold one line, underlined as their place says. Where
+   the reader asks for stillness the words stand in their settled place at once. */
 :where(:root:not([data-pressed])) .chat-text__place:focus-visible {
+  outline: 0;
+}
+
+:where(:root:not([data-pressed])) .chat-text__place:focus-visible > .chat-text__place-hop {
   position: relative;
   display: inline-block;
-  min-height: 0;
-  padding-block: 0;
-  outline: 0;
+  text-decoration-line: underline;
   text-decoration-color: var(--green);
+  text-decoration-thickness: var(--stroke-firm);
+  text-underline-offset: 4px;
   translate: 0 -3px;
   rotate: -3deg;
   animation: chat-place-hop calc(var(--open) * 2) var(--ease);
 }
 
-:where(:root:not([data-pressed])) .chat-text__place:focus-visible::before {
+:where(:root:not([data-pressed])) .chat-text__place:focus-visible > .chat-text__place-hop::before {
   content: '';
   position: absolute;
   z-index: -1;

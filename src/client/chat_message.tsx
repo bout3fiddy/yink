@@ -100,9 +100,11 @@ function PlaceWords({ text, place }: { text: string; place: ShapeComment }) {
         onClick={press}
         onKeyDown={keys_kept}
       >
-        {text}
-        <span className="chat-text__place-n" aria-hidden="true">
-          {at + 1}
+        <span className="chat-text__place-hop">
+          {text}
+          <span className="chat-text__place-n" aria-hidden="true">
+            {at + 1}
+          </span>
         </span>
       </Button>
       {gone && <small className="chat-text__place-gone">, not on the board now</small>}
