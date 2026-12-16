@@ -6,7 +6,7 @@
 // and read again as it changes while it is open. Behind the `ask_reply` flag, the chat's own
 // composer stands at its foot, so the person answers the agent without going to the board.
 
-import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
 import { chat_of } from '../shared/board_news'
@@ -30,7 +30,7 @@ import { WorkDone } from './chat_work'
 import { work_split } from './chat_dock'
 import { thread_entries } from './chat_thread'
 import { open_into_view } from './motion'
-import { icon_done, icon_microphone } from './icons'
+import { icon_back, icon_done, icon_microphone } from './icons'
 import { use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
 import { Button } from './button'
@@ -68,7 +68,7 @@ function AskPanel(props: Props) {
   if (ask !== null) kept.current = ask
 
   const shown = ask === null ? null : (asks.find((one) => same(one, ask)) ?? ask)
-  const loaded = use_item(shown)
+  const loaded = use_board_item(shown && { ...shown, by: 'id' })
   const item = loaded?.item ?? null
   const side = use_media(ask_side_query)
   const reply = use_features()?.ask_reply === true
@@ -103,23 +103,10 @@ function AskPanel(props: Props) {
         {item?.question !== undefined && (
           <p className="ask-sheet__question">{item.question.text}</p>
         )}
-        {item !== null && at_work && <Work item={item} ask={one} />}
+        {item !== null && at_work && <Work item={item} board={one.board} who={one.who} />}
         <PlaceGo.Provider value={go}>
-          {item !== null && at_work && item.draft && (
-            <div className="ask-sheet__answer">
-              <AnswerText text={item.draft} />
-            </div>
-          )}
-          {item?.reply && (
-            <div className="ask-sheet__answer">
-              <WorkDone
-                steps={item.steps ?? no_steps}
-                ended_ms={item.answered_at_ms ?? one.ended_ms ?? one.at_ms}
-                time_of={time_of}
-              />
-              <AnswerText text={item.reply} />
-            </div>
-          )}
+          {item !== null && at_work && <Drafted item={item} />}
+          {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
         </PlaceGo.Provider>
         {reply && <Words {...props} ask={one} />}
       </BottomSheet>
@@ -145,14 +132,44 @@ const no_steps: readonly never[] = []
 
 // While the agent works: the chat's own tray, as the chat shows it above its composer, with
 // this one request in it: what the agent is doing now, who and how many steps, the caret that
-// opens its steps, and Stop. The same code the chat runs, from the request as the chat reads it.
-function Work({ item, ask }: { item: ChatItem; ask: Ask }) {
+// opens its steps, and Stop. The same code the chat runs, from the request as the chat reads it:
+// an ask's, a workflow run's, or what was sent from a workflow's sheet.
+type WorkProps = { item: ChatItem; board: string; who: string | null }
+
+export function Work({ item, board, who }: WorkProps) {
   const entries = thread_entries([item], [], null)
-  const agents = ask.who === null ? [] : [ask.who]
-  const stop = (id: string) => void event_stop(ask.board, id).catch(() => false)
+  const agents = who === null ? [] : [who]
+  const stop = (id: string) => void event_stop(board, id).catch(() => false)
   return (
     <div className="ask-sheet__work" onClickCapture={follow_open}>
       {work_split(entries, agents, stop, time_of).tray}
+    </div>
+  )
+}
+
+// What the agent has written so far, while it works.
+export function Drafted({ item }: { item: ChatItem }) {
+  if (!item.draft) return null
+
+  return (
+    <div className="ask-sheet__answer">
+      <AnswerText text={item.draft} />
+    </div>
+  )
+}
+
+// Once answered: its steps folded to a count, which opens, over the answer, as the chat has it.
+export function Answered({ item, ended_ms }: { item: ChatItem; ended_ms: number }) {
+  if (!item.reply) return null
+
+  return (
+    <div className="ask-sheet__answer">
+      <WorkDone
+        steps={item.steps ?? no_steps}
+        ended_ms={item.answered_at_ms ?? ended_ms}
+        time_of={time_of}
+      />
+      <AnswerText text={item.reply} />
     </div>
   )
 }
@@ -187,56 +204,82 @@ function use_answer_seen(shown: SheetItem | null) {
 }
 
 // The request as its board's chat has it, once read; null until then, or when the board has no
-// agent to chat with now. Until it is answered the board is asked to hold each question until
-// the chat changes, so its steps arrive as the chat's do.
-function use_item(ask: Ask | null): SheetItem | null {
+// agent to chat with now. It is found by its id, as an ask names it, or by its request id, as a
+// workflow's run or a message sent from a sheet names it. Until it is answered the board is asked
+// to hold each question until the chat changes, so its steps arrive as the chat's do.
+export type ItemAsked = {
+  readonly board: string
+  readonly id: string
+  readonly by: 'id' | 'request'
+
+  // Read again from the start when this changes, as an ask's state does.
+  readonly state: string | null
+}
+
+function item_found(chat: ChatResponse, asked: ItemAsked): ChatItem | null | undefined {
+  if (asked.by === 'id') return ask_item_read(chat, asked.id)
+
+  if (chat.items === null) return undefined
+
+  return chat.items.find((one) => one.request_id === asked.id) ?? null
+}
+
+export function use_board_item(asked: ItemAsked | null): SheetItem | null {
   const [loaded, item_set] = useState<SheetItem | null>(null)
-  const board = ask?.board ?? null
-  const id = ask?.id ?? null
-  const state = ask?.state ?? null
+  const board = asked?.board ?? null
+  const id = asked?.id ?? null
+  const by = asked?.by ?? 'id'
+  const state = asked?.state ?? null
   useEffect(() => {
     if (board === null || id === null) return
 
     const gone = new AbortController()
-    const read = async () => {
-      let since: number | null = null
-      for (let round = 0; round < item_rounds_max && !gone.signal.aborted; round++) {
-        const chat: Awaited<ReturnType<typeof chat_fetch>> = await chat_fetch(
-          board,
-          since,
-          gone.signal,
-        ).catch(() => null)
-
-        if (gone.signal.aborted) return
-
-        if (chat === null || 'denied' in chat) {
-          if (since === null) return
-
-          await new Promise((done) => window.setTimeout(done, item_retry_ms))
-          continue
-        }
-
-        const found = ask_item_read(chat, id)
-
-        if (found === undefined) continue
-
-        const chat_id = found && chat_of(chat.members ?? [], found.claim, found.text)
-        item_set(found && { board, item: found, chat: chat_id, response: chat })
-
-        if (found === null || found.reply !== null) return
-
-        since = chat.changes_count
-      }
-    }
-    void read()
+    void item_follow({ board, id, by, state }, gone.signal, item_set)
     return () => {
       gone.abort()
       item_set(null)
     }
-  }, [board, id, state])
-  const shown = loaded?.board === board && loaded.item.id === id ? loaded : null
-  use_answer_seen(shown)
+  }, [board, id, by, state])
+  const mine = loaded?.board === board && (by === 'id' ? loaded.item.id : loaded.item.request_id)
+  const shown = loaded !== null && mine === id ? loaded : null
+  use_answer_seen(by === 'id' ? shown : null)
   return shown
+}
+
+type ItemShow = (item: SheetItem | null) => void
+
+async function item_follow(asked: ItemAsked, gone: AbortSignal, show: ItemShow) {
+  const { board } = asked
+  let since: number | null = null
+  for (let round = 0; round < item_rounds_max && !gone.aborted; round++) {
+    const chat: Awaited<ReturnType<typeof chat_fetch>> = await chat_fetch(board, since, gone).catch(
+      () => null,
+    )
+
+    if (gone.aborted) return
+
+    if (chat === null || 'denied' in chat) {
+      if (since === null) return
+
+      await new Promise((done) => window.setTimeout(done, item_retry_ms))
+      continue
+    }
+
+    const found = item_found(chat, asked)
+
+    if (found === undefined) continue
+
+    const chat_id = found && chat_of(chat.members ?? [], found.claim, found.text)
+
+    if (found !== null || asked.by === 'id') {
+      show(found && { board, item: found, chat: chat_id, response: chat })
+    }
+
+    // An ask that is not there is gone; a request not there yet may come.
+    if ((found === null && asked.by === 'id') || found?.reply) return
+
+    since = chat.changes_count
+  }
 }
 
 // A held question ends when the chat changes or its time runs out; this many are asked at most
@@ -248,9 +291,28 @@ const item_retry_ms = 3_000
 function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: () => void }) {
   const where = place_words(board, ask.page_name) || 'A board'
   return (
+    <SheetBy
+      mark={<Disc who={ask.who} board={ask.board} />}
+      words={ask.who === null ? where : `${ask.who} in ${where}`}
+      onClose={onClose}
+    />
+  )
+}
+
+type ByProps = { mark?: ReactNode; back?: () => void; words: string; onClose: () => void }
+
+// Over a sheet's title: what it is of, a mark before it (an agent's disc, or the way back), and
+// the cross that puts the sheet away. An ask's sheet and a workflow's.
+export function SheetBy({ mark, back, words, onClose }: ByProps) {
+  return (
     <div className="ask-sheet__by">
-      <Disc who={ask.who} board={ask.board} />
-      <span>{ask.who === null ? where : `${ask.who} in ${where}`}</span>
+      {back !== undefined && (
+        <Button kind="disc" aria-label="Back" title="Back" onClick={back}>
+          {icon_back}
+        </Button>
+      )}
+      {mark}
+      <span>{words}</span>
       <Button kind="close" className="ask-sheet__close" aria-label="Close" onClick={onClose} />
     </div>
   )

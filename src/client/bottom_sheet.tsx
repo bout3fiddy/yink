@@ -4,7 +4,7 @@
 // puts it away, and it slides back down as it goes. It rises in the nearest positioned box
 // round it, the chat.
 
-import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { assert } from '../shared/assert'
 import { Presence } from './motion'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
@@ -41,18 +41,30 @@ export function BottomSheet(props: Props) {
   const { open, title, line, lead, close, children, foot, pull = true, away = close } = props
   use_escape(open, close)
   const pulling = use_pull_down(close)
+  // Scrolled, the body runs on under the head: a line says where it is cut.
+  const [scrolled, scrolled_set] = useState(false)
 
   return (
     <Presence show={open}>
       <div className="bottom-sheet__tint" aria-hidden="true" onClick={away} />
-      <div className="bottom-sheet" role="group" aria-label={title}>
+      <div
+        className="bottom-sheet"
+        role="group"
+        aria-label={title}
+        data-scrolled={scrolled || undefined}
+      >
         <div className="bottom-sheet__head" {...(pull ? pulling : {})}>
           <span className="bottom-sheet__grabber" aria-hidden="true" />
           {lead}
           <p className="bottom-sheet__title">{title}</p>
           <p className="bottom-sheet__line">{line}</p>
         </div>
-        <div className="bottom-sheet__body">{children}</div>
+        <div
+          className="bottom-sheet__body"
+          onScroll={(event) => scrolled_set(event.currentTarget.scrollTop > 0)}
+        >
+          {children}
+        </div>
         {foot !== undefined && <div className="bottom-sheet__foot">{foot}</div>}
       </div>
     </Presence>

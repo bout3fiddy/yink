@@ -22,6 +22,7 @@ import {
   todo_update,
 } from './todos_data'
 import { use_media } from './use_media'
+import { use_one_write } from './one_write'
 import './settings_page.css'
 import './todo_view.css'
 
@@ -290,33 +291,11 @@ function TodoDeleting(props: { one: TodoItem; onRun: SaveAction; done: () => voi
   )
 }
 
-// One change saved at a time: busy while it is sent, and what went wrong said in the sheet.
-type Save = { phase: 'ready' | 'saving' } | { phase: 'refused'; message: string }
-
+// One change saved at a time, as a workflow's sheet saves: Done's closes the sheet after.
 function use_save(id: string | undefined, onClose: () => void) {
-  const [save, set] = useState<Save>({ phase: 'ready' })
-  const pending = useRef<Promise<unknown> | null>(null)
-  useEffect(() => {
-    set({ phase: 'ready' })
-    return () => {
-      pending.current = null
-    }
-  }, [id])
-  const run: SaveAction = (fn, close_after = false) => {
-    if (pending.current) return
-    const request = fn()
-    pending.current = request
-    set({ phase: 'saving' })
-    void request.then((res) => {
-      if (pending.current !== request) return
-      pending.current = null
-      if (!res.ok) return set({ phase: 'refused', message: res.message ?? 'Could not save.' })
-      set({ phase: 'ready' })
-      if (close_after) onClose()
-    })
-  }
-  const error = save.phase === 'refused' ? save.message : null
-  return { busy: save.phase === 'saving', error, run }
+  const { busy, error, run } = use_one_write(id)
+  const save: SaveAction = (fn, close_after = false) => run(fn, close_after ? onClose : undefined)
+  return { busy, error, run: save }
 }
 
 type DetailProps = {

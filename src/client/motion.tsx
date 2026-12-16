@@ -420,6 +420,32 @@ export function open_into_view(node: HTMLElement): void {
   requestAnimationFrame(follow)
 }
 
+// Keeps what folds where it is. Scrolled near its foot, a box that loses this much would run
+// out below, and pull all that is above the fold down as it did; it keeps the room at its foot
+// instead, until the person scrolls back up past it.
+export function fold_in_place(node: HTMLElement, losing: number): void {
+  const scroller = scroller_of(node)
+
+  if (scroller === null) return
+
+  const below = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+  const short = Math.ceil(losing - below)
+
+  if (short <= 0) return
+
+  const kept = scroller.style.paddingBottom
+  const base = parseFloat(getComputedStyle(scroller).paddingBottom) || 0
+  const top = scroller.scrollTop
+  scroller.style.paddingBottom = `${base + short}px`
+  const give_back = () => {
+    if (top - scroller.scrollTop < short) return
+
+    scroller.style.paddingBottom = kept
+    scroller.removeEventListener('scroll', give_back)
+  }
+  scroller.addEventListener('scroll', give_back, { passive: true })
+}
+
 // The nearest box that scrolls `node`, or null for the page itself.
 function scroller_of(node: HTMLElement): HTMLElement | null {
   for (let at = node.parentElement; at !== null; at = at.parentElement) {

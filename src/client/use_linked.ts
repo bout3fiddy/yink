@@ -16,7 +16,12 @@ export function linked_read(session: string, gone: AbortSignal) {
 }
 
 export function use_linked(session: string): boolean {
-  const [linked, linked_set] = useState(false)
+  return use_linked_known(session) === true
+}
+
+// Whether the board has an agent linked, or null until the board has first said.
+export function use_linked_known(session: string): boolean | null {
+  const [linked, linked_set] = useState<boolean | null>(null)
   useEffect(() => {
     let stopped = false
     let timer = 0

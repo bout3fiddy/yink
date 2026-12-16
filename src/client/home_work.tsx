@@ -324,21 +324,34 @@ function AskSquares({ asks, max }: { asks: readonly Ask[]; max: number }) {
 // Heights are shares of the bars' own height, which is less on a phone.
 const bar_share_min = 22
 
-export function DayBars({ days }: { days: readonly number[] }) {
+type BarsProps = {
+  days: readonly number[]
+
+  // The days on which something failed, in rose: a workflow's runs.
+  failed?: readonly boolean[]
+
+  // What the bars say to a reader, where they count something other than asks.
+  label?: string
+  className?: string
+}
+
+export function DayBars({ days, failed, label, className }: BarsProps) {
   const most = Math.max(1, ...days)
   const total = days.reduce((sum, n) => sum + n, 0)
   const height = (n: number) => `${Math.max(bar_share_min, Math.round((n / most) * 100))}%`
+  const said = `${total} ${total === 1 ? 'ask' : 'asks'} in two weeks, ${days.at(-1)} today`
   return (
     <span
-      className="work__bars"
+      className={className === undefined ? 'work__bars' : `work__bars ${className}`}
       role="img"
-      aria-label={`${total} ${total === 1 ? 'ask' : 'asks'} in two weeks, ${days.at(-1)} today`}
+      aria-label={label ?? said}
     >
       {days.map((n, day) => (
         <span
           key={day}
           className="work__bar"
           data-today={day === days.length - 1 || undefined}
+          data-failed={failed?.[day] || undefined}
           data-none={n === 0 || undefined}
           style={n === 0 ? undefined : { height: height(n) }}
         />

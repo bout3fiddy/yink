@@ -407,6 +407,11 @@
   background: var(--rule);
 }
 
+/* A day something failed on, as a workflow's run can. */
+.work__bar[data-failed] {
+  background: var(--rose);
+}
+
 /* A project's page: under its name how many boards and agents; To check and Working as on Home;
    then a line for each board, under heads: its name, its latest ask, its two weeks in bars and
    how many it had done this week. */

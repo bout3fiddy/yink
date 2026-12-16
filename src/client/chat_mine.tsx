@@ -20,8 +20,9 @@ import {
 import { Wave } from './chat_voice'
 import { icon_boards, icon_play, icon_retry } from './icons'
 
-const time_format = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
-export const time_of = (ms: number) => time_format.format(ms)
+import { time_of } from './clock'
+
+export { time_of }
 
 type MineProps = Pick<ChatProps, 'composer' | 'composer_props'> & {
   mine: Mine

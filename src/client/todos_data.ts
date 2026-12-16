@@ -3,7 +3,7 @@
 // sync across iPad, phone, and Mac. Never polls when the `todos` flag is off.
 
 import { useSyncExternalStore } from 'react'
-import { use_visit } from './visit'
+import { feed_readers, use_feed } from './feed_readers'
 import { path_todos, todos_state_valid, type TodoItem, type TodoState } from '../shared/todos'
 import { page_write } from './page_generation'
 import { held_fetch } from './held_fetch'
@@ -27,7 +27,6 @@ const retry_delay_ms = 3_000
 
 let snapshot: Feed = { phase: 'loading', state: null }
 const listeners = new Set<() => void>()
-let active_subscribers = 0
 let controller: AbortController | null = null
 
 function publish(next: Feed): void {
@@ -47,7 +46,7 @@ export function todos_read(since: number | null, gone: AbortSignal) {
 }
 
 async function poll_loop(): Promise<void> {
-  while (active_subscribers > 0) {
+  while (readers.count() > 0) {
     const abort = new AbortController()
     controller = abort
     const since = snapshot.phase === 'current' ? snapshot.state.version : null
@@ -95,14 +94,11 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 function restart_poll(): void {
   controller?.abort()
   controller = null
-  if (active_subscribers > 0) void poll_loop()
+  if (readers.count() > 0) void poll_loop()
 }
 
-const on_visible = () => {
-  if (window.document.visibilityState === 'visible' && active_subscribers > 0) {
-    restart_poll()
-  }
-}
+// Read while a page shows the list and is in sight; let go with the last.
+const readers = feed_readers({ wake: restart_poll, rest: restart_poll })
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
@@ -113,21 +109,7 @@ function subscribe(listener: () => void): () => void {
 
 export function use_todos(enabled: boolean): TodosSnapshot & { readonly retry: () => void } {
   const current = useSyncExternalStore(subscribe, () => snapshot)
-  use_visit(() => {
-    if (!enabled) return
-    active_subscribers += 1
-    if (active_subscribers === 1) {
-      window.document.addEventListener('visibilitychange', on_visible)
-      restart_poll()
-    }
-    return () => {
-      active_subscribers -= 1
-      if (active_subscribers === 0) {
-        window.document.removeEventListener('visibilitychange', on_visible)
-        restart_poll()
-      }
-    }
-  }, [enabled])
+  use_feed(readers, enabled)
   return {
     state: current.state,
     loaded: current.phase !== 'loading',

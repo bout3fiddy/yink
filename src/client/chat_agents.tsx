@@ -16,7 +16,7 @@ import type { AgentActions, AgentOutcome } from './chat_state'
 import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
 import { ConfirmDelete } from './confirm_delete'
-import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
+import { icon_agent, icon_done, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
 import { Fold } from './motion'
 import { use_second } from './press_hold'
 import { use_media } from './use_media'
@@ -347,6 +347,9 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
 
 type RowsProps = {
   names: readonly string[]
+
+  // Use is a choice kept, a workflow's: each press of a model or level saves it at once, the
+  // agent in use is ticked at its row's end, and another agent's row ends in its Use.
   verb: 'Start' | 'Add' | 'Use'
 
   // The model and level chosen before, ticked as the rows open: a workflow's own.
@@ -516,6 +519,25 @@ function resolve_pick(
 
 type Kept = { agent: string; model: string; effort: Effort | null }
 
+// What a press in the open list ticks: a level keeps the model ticked; a model keeps the level
+// picked only when it is the same model, still offered.
+function choice_next(
+  offered: Thinkers | undefined,
+  pick: ReturnType<typeof resolve_pick>,
+  levels_shown: boolean,
+  picked: Effort | 'default' | null,
+  id: string,
+): { picked: Effort | 'default' | null; ticked: Thinker | null } {
+  if (levels_shown) {
+    const level = pick.levels?.find((one) => one === id) ?? 'default'
+    return { picked: level, ticked: pick.chosen ?? null }
+  }
+
+  const ticked = offered?.models.find((one) => one.id === id) ?? null
+  const same = id === pick.chosen?.id && !pick.unavailable
+  return { picked: same ? picked : null, ticked }
+}
+
 // What a row ticks first: the model and level kept, or the agent's own.
 const kept_tick = (kept: Kept | undefined): Thinker | null =>
   kept ? { id: kept.model, name: kept.model, about: '' } : null
@@ -530,9 +552,23 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
   const { chosen, levels, level, effort, unavailable, model } = pick
   const showing = open && offered !== undefined
   const show_levels = thinking && levels !== undefined
+  const saves = verb === 'Use'
+  // A choice kept ticks only the agent in use: another's own model is no choice made.
+  const ticks = !saves || kept !== undefined
   const change = (next: boolean) => {
     toggle(!showing || next !== show_levels)
     thinking_set(next)
+  }
+  const choose = (id: string) => {
+    const next = choice_next(offered, pick, show_levels, picked, id)
+    picked_set(next.picked)
+    ticked_set(next.ticked)
+    toggle(false)
+    const kept_now = resolve_pick(offered, next.ticked, next.picked)
+
+    if (saves && !kept_now.unavailable) {
+      press(name, kept_now.chosen && kept_now.model, kept_now.chosen && kept_now.effort)
+    }
   }
   const place = use_reveal(showing, show_levels)
   return (
@@ -552,16 +588,12 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
             <span className="chat__start-line">Uses the model set on this Mac</span>
           )}
         </span>
-        <Button
-          kind="send"
-          className="chat__sheet-start"
-          aria-label={`${verb} ${name}`}
-          aria-description={description}
+        <RowEnd
+          {...{ name, verb, description }}
+          in_use={saves && kept !== undefined}
           disabled={!!unavailable}
-          onClick={() => press(name, chosen && model, chosen && effort)}
-        >
-          {icon_go}
-        </Button>
+          press={() => press(name, chosen && model, chosen && effort)}
+        />
       </div>
       {unavailable && <ChoiceGone model={chosen ? null : ticked} />}
       <Fold open={showing}>
@@ -572,21 +604,45 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
             options={
               show_levels ? level_choices(levels, chosen?.level_required) : offered.models
             }
-            chosen={show_levels ? level : chosen?.id}
-            choose={(id) => {
-              if (show_levels) {
-                picked_set(levels.find((one) => one === id) ?? 'default')
-                ticked_set(chosen ?? null)
-              } else {
-                if (id !== chosen?.id || unavailable) picked_set(null)
-                ticked_set(offered.models.find((one) => one.id === id) ?? null)
-              }
-              toggle(false)
-            }}
+            chosen={ticks ? (show_levels ? level : chosen?.id) : undefined}
+            choose={choose}
           />
         )}
       </Fold>
     </li>
+  )
+}
+
+type RowEndProps = {
+  name: string
+  verb: RowsProps['verb']
+  description?: string
+  in_use: boolean
+  disabled: boolean
+  press: () => void
+}
+
+// The press at a row's end; for the agent a kept choice names, its tick in that place.
+function RowEnd({ name, verb, description, in_use, disabled, press }: RowEndProps) {
+  if (in_use) {
+    return (
+      <span className="chat__start-chosen" role="img" aria-label={`${name} in use`}>
+        {icon_done}
+      </span>
+    )
+  }
+
+  return (
+    <Button
+      kind="send"
+      className="chat__sheet-start"
+      aria-label={`${verb} ${name}`}
+      aria-description={description}
+      disabled={disabled}
+      onClick={press}
+    >
+      {icon_go}
+    </Button>
   )
 }
 
