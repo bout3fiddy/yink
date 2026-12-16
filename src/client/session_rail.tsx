@@ -1020,12 +1020,12 @@ function rail_section(parts: SectionParts) {
 // Keeps a board or project put in another place by hand: the page shows it there at once, and
 // the next list from the board has the last word.
 async function rail_place(props: ListProps, held: Held, from: Place, to: Place, next: Filing) {
-  props.sessions.place(next)
   const kept =
     held.kind === 'board'
-      ? await session_move(held.id, to.to, from.to, to.index)
-      : (await project_move(held.id, to.to, from.to, to.index)) !== null
-  props.onProblem(kept ? null : 'Not moved. Check the list and try again.')
+      ? session_move(held.id, to.to, from.to, to.index)
+      : project_move(held.id, to.to, from.to, to.index).then((project) => project !== null)
+  props.sessions.place(next, kept)
+  props.onProblem((await kept) ? null : 'Not moved. Check the list and try again.')
 }
 
 type RowsProps = {

@@ -2,12 +2,14 @@
 // the recorded voice and the two agents' separate inboxes are real.
 import type { Ask } from '../src/shared/board_asks'
 import { path_sync } from '../src/shared/constants'
-import { held_pong, held_said_read } from '../src/shared/held'
+import { held_answer_encode, held_pong, held_said_read } from '../src/shared/held'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { worker_daemons } from './board_child'
-import { test as journey, expect, type Locator, type Page, type Request, type Route } from './journey'
+import {
+  test as journey, expect, type Locator, type Page, type Request, type Route, type WebSocketRoute,
+} from './journey'
 import {
   action_ms,
   chat_choose,
@@ -24,7 +26,7 @@ import {
 } from './whiteboard_board'
 
 type Host = {
-  news: { asks: Ask[] }
+  news: { asks: Ask[]; version: string }
   origin: string
   session: string
   cli: (...args: string[]) => ReturnType<typeof command>
@@ -209,16 +211,13 @@ test('a restart during send leaves a working retry and delivers once', async ({ 
 
 // Hold the touch where it landed while the delayed list paints. A locator.tap() here would
 // move with the target and conceal the very fault this journey is for.
-async function tap_during_update(page: Page, button: Locator, list: Route, data: object) {
+async function tap_during_update(page: Page, button: Locator, update: () => void) {
   const box = (await button.boundingBox())!
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   const cdp = await page.context().newCDPSession(page)
   try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
-    const [paint] = await Promise.all([
-      page.waitForResponse(list.request().url()), list.fulfill({ json: data }),
-    ])
-    await paint.finished()
+    update()
     await page.waitForFunction(({ point, older }) => {
       const under = document.elementFromPoint(point.x, point.y)?.closest('.work__open')
       return under?.querySelector('.work__title')?.textContent === older
@@ -238,7 +237,9 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   // The socket stays responsive. Closing only the sheet must release its watches.
   const watches = new Map<number, string>()
   const watching = (path: RegExp) => [...watches.values()].some((value) => path.test(value))
+  let shared: WebSocketRoute | null = null
   await page.routeWebSocket(/\/api\/held$/, (socket) => {
+    shared = socket
     socket.onMessage((message) => {
       const said = held_said_read(String(message))
       if (!said) throw new Error('Invalid watch')
@@ -263,7 +264,6 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   await page.route(path, (route) => route.fulfill({ json: news }))
   await page.goto(host.origin + '/draw')
   await expect(card(page)).toBeVisible()
-  const latest = await hold(page, path)
   const waiting = await follow()
   expect(waiting.request().method()).toBe('GET')
   await card(page).tap()
@@ -274,12 +274,19 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   await page.unroute(chat)
   await waiting.continue()
 
-  const list = await latest()
+  // Home has shown one list, and its next question waits on the socket for another.
+  const listed = /\/api\/latest\?since=/
+  await expect.poll(() => watching(listed), { timeout: navigation_ms }).toBe(true)
   const titles = page.locator('.work__card[data-state="check"] .work__title')
   await expect(titles).toHaveText([newer, tapped, older])
-  news.asks = [ask, after]
+  const [asked] = [...watches].find(([, value]) => listed.test(value))!
+  expect(watches.get(asked)).toBe('/api/latest?since=' + news.version)
+  Object.assign(news, { asks: [ask, after], version: 'f'.repeat(16) })
   const first = await hold(page, chat)
-  await tap_during_update(page, card(page), list, news)
+  await tap_during_update(page, card(page), () => {
+    watches.delete(asked)
+    shared!.send(held_answer_encode(asked, 200, 'application/json', JSON.stringify(news)))
+  })
   const opened = page.locator('.ask-sheet [role="group"]').first()
   await expect(opened).toHaveAccessibleName(tapped, { timeout: action_ms })
   // Follow or Back can name Home again. The same open card still owns its

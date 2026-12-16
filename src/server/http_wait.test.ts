@@ -22,7 +22,8 @@ for (const first of ['notify', 'abort', 'register', 'timer'] as const) {
     if (first === 'notify') notify()
     if (first === 'abort') gone.abort()
     if (first !== 'timer') expect(released).toBe(1)
-    await waited
+    const changed = first === 'notify' || first === 'register'
+    expect(await waited).toBe(changed ? 'changed' : 'quiet')
     gone.abort()
     notify()
     expect(released).toBe(1)
@@ -31,5 +32,5 @@ for (const first of ['notify', 'abort', 'register', 'timer'] as const) {
 
 test('a full board releases the read without waiting for the long deadline', async () => {
   const { signal } = new AbortController()
-  await wait_for_change(signal, { watch: () => null }, 60_000)
+  expect(await wait_for_change(signal, { watch: () => null }, 60_000)).toBe('refused')
 }, 1000)

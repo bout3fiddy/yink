@@ -1,14 +1,14 @@
-// The list of boards as a page sees it. A page asks for the list on a fixed interval, one request
-// at a time, so a name set on another device, or by an agent's first cleanup, shows up without
-// a reload. Creating and renaming answer with the board as it now is, which is merged into the
-// list at once; a list requested before that merge is dropped rather than allowed to undo it.
+// The list of boards as a page sees it. A page asks for the list and, shown it, to be told of the
+// next (list_poll.ts), one request at a time, so a name set on another device, or by an agent's
+// first cleanup, shows up without a reload. Creating and renaming answer with the board as it now
+// is, which is merged into the list at once; a list requested before that merge is dropped rather
+// than allowed to undo it.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { named_read, presence_read, type BoardPresence, type BoardsNamed } from './agent_presence'
 import { page_write } from './page_generation'
-import { poll_fetch } from './poll_fetch'
-import { list_poll } from './list_poll'
-import { signal_within } from './signal_within'
+import { ListEdits } from './list_edits'
+import { list_poll, list_read } from './list_poll'
 import { assert } from '../shared/assert'
 import { news_valid, type BoardNews } from '../shared/board_news'
 import {
@@ -65,8 +65,9 @@ export type SessionsState = {
   file(change: (projects: readonly BoardProject[]) => readonly BoardProject[]): void
 
   // Files everything as `filing` has it, ahead of the next list: one board or project put in
-  // another place by hand. Its boards in no project are in the order the page lists them.
-  place(filing: Filing): void
+  // another place by hand. Its boards in no project are in the order the page lists them. The
+  // list is not asked for again until the computer has kept the move, or refused it.
+  place(filing: Filing, kept: Promise<unknown>): void
 }
 
 type Listed = {
@@ -105,43 +106,43 @@ export function use_sessions(): SessionsState {
   const [arranged, arranged_set] = useState<readonly string[]>([])
   const [marks, marks_set] = useState<Marks>(marks_none)
   const [failed, failed_set] = useState(false)
-  // Counts merges, so a list requested before a merge is known to be older than it.
-  const merges = useRef(0)
+  // A list requested before a change made here is known to be older than it.
+  const [edits] = useState(() => new ListEdits())
   useEffect(() => list_poll({
-    read: list_get,
+    read: list_read(path_sessions),
     parse: sessions_parse,
     failed: failed_set,
-    generation: () => merges.current,
+    edits,
     show: (sessions) => {
       list_set(sessions.sessions)
       projects_set(sessions.projects)
       arranged_set(sessions.arranged)
       marks_set(marks_of(sessions))
     },
-  }), [])
+  }), [edits])
 
   const merge = useCallback((session: BoardSession, created = false) => {
     assert(board_id_pattern.test(session.id), 'a merged board has a valid id')
-    merges.current += 1
+    edits.made()
     list_set((previous) => list_merged(previous, session, created))
-  }, [])
+  }, [edits])
 
   const remove = useCallback((id: string) => {
-    merges.current += 1
+    edits.made()
     list_set((previous) => previous?.filter((session) => session.id !== id) ?? null)
     projects_set((previous) => projects_without(previous, id))
-  }, [])
+  }, [edits])
 
   const file = useCallback<SessionsState['file']>((change) => {
-    merges.current += 1
+    edits.made()
     projects_set(change)
-  }, [])
+  }, [edits])
 
-  const place = useCallback<SessionsState['place']>((filing) => {
-    merges.current += 1
+  const place = useCallback<SessionsState['place']>((filing, kept) => {
+    void edits.saving(kept)
     projects_set(filing.projects)
     arranged_set(filing.loose)
-  }, [])
+  }, [edits])
 
   return { list, projects, arranged, ...marks, failed, merge, remove, file, place }
 }
@@ -158,19 +159,6 @@ function list_merged(
   if (index < 0) return created ? [...others, session] : previous
 
   return [...others.slice(0, index), session, ...others.slice(index)]
-}
-
-async function list_get(gone: AbortSignal): Promise<string | null> {
-  try {
-    const response = await poll_fetch(path_sessions, {
-      redirect: 'error',
-      cache: 'no-store',
-      signal: signal_within(request_timeout_ms, gone),
-    })
-    return response.ok ? await response.text() : null
-  } catch {
-    return null
-  }
 }
 
 // Only what a page needs, checked: a list from the board is still read as untrusted.

@@ -69,6 +69,7 @@ import { summaries_read, summaries_write } from './summaries_store'
 import { FollowStore } from './follow_store'
 import { TodoStore } from './todo_store'
 import { BoardStream } from './board_stream'
+import { ChangeBell } from './change_bell'
 import { workflows_board_remove, type Workflows } from './workflow_store'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
@@ -181,6 +182,9 @@ export type AgentsWatch = {
 
 export class BoardRegistry {
 
+  // Rung after the boards, their agents, their answers or the workflows change (http_news.ts).
+  readonly news = new ChangeBell()
+
   // Open boards, least recently used first: a lookup moves its board to the end.
   private readonly boards = new Map<string, Board>()
 
@@ -268,6 +272,7 @@ export class BoardRegistry {
     const board = this.boards.get(session)
     assert(board === undefined || board.session === session, 'a board hears of its own only')
     board?.events.listeners_changed()
+    this.news.ring()
   }
 
   requests_ready(session: string): void {
@@ -394,6 +399,8 @@ export class BoardRegistry {
 
       console.error(`${error.message} The stream notes board ${id} when it next opens.`)
     }
+
+    this.news.ring()
   }
 
   // A board opened: the stream notes its journal at each commit, and now, to catch up an end
@@ -547,6 +554,7 @@ export class BoardRegistry {
     if (listener === undefined) return false
 
     listener.helpers = report
+    this.news.ring()
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
     return true
   }
@@ -1588,6 +1596,7 @@ export class BoardRegistry {
     this.owners = owners
     this.allocation = allocation
     this.pending = pending
+    this.news.ring()
   }
 
   private saved_matches(expected: Uint8Array | null): boolean {

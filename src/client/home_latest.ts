@@ -1,7 +1,7 @@
 // What Home shows of every board at once: the latest answers anywhere, and the boards touched
-// last. The Mac is asked on an interval, one request at a time, as the list of boards is; a
-// hidden page does not ask. Which answers are unread stays this device's own knowledge, read
-// from the marks its chats keep.
+// last. The Mac is asked, and says when there is more (list_poll.ts), one request at a time, as
+// for the list of boards; a hidden page does not ask. Which answers are unread stays this
+// device's own knowledge, read from the marks its chats keep.
 
 import { useState } from 'react'
 import { use_visit } from './visit'
@@ -16,14 +16,13 @@ import {
   type LatestEntry,
 } from '../shared/board_latest'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { list_poll } from './list_poll'
+import { list_poll, list_read } from './list_poll'
 import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
 import { reads_stored } from './chat_state'
-import { signal_within } from './signal_within'
 
 export const carry_on_max = 3
-const request_timeout_ms = 5000
+const latest_read = list_read(path_latest, (path, init) => fetch(path, init))
 const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
 const day_ms = 24 * hour_ms
@@ -31,18 +30,8 @@ const day_ms = 24 * hour_ms
 // Null until the first answer; after that, the last one that came whole.
 export function use_latest(): HomeNews | null {
   const [latest, latest_set] = useState<HomeNews | null>(null)
-  use_visit(() => list_poll({ read: latest_get, parse: latest_parse, show: latest_set }), [])
+  use_visit(() => list_poll({ read: latest_read, parse: latest_parse, show: latest_set }), [])
   return latest
-}
-
-async function latest_get(gone: AbortSignal): Promise<string | null> {
-  try {
-    const signal = signal_within(request_timeout_ms, gone)
-    const response = await fetch(path_latest, { cache: 'no-store', signal })
-    return response.ok ? await response.text() : null
-  } catch {
-    return null
-  }
 }
 
 // The latest answers, and with them what each agent is doing now and what the person asked of

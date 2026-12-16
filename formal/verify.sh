@@ -272,6 +272,12 @@ mutate UpdateDot KeepOld Owned
 mutate UpdateDot BothAsk Shared
 mutate UpdateDot AcceptLate Current
 
+check News News pass
+mutate News NoRecheck Fresh
+mutate News KeepSince Honest
+mutate News AcceptLate NoUndo
+mutate News Linger Left
+
 check Reading Reading pass
 mutate Reading MissSwap Visible
 mutate Reading ForceFollow Preserved

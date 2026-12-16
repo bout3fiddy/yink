@@ -1,4 +1,6 @@
 import { expect, jest, test } from 'bun:test'
+import { path_latest } from '../shared/board_latest'
+import { path_sessions } from '../shared/constants'
 import { path_follow } from '../shared/follow_state'
 import {
   held_answer_encode,
@@ -9,6 +11,7 @@ import {
   type HeldSaid,
 } from '../shared/held'
 import { path_todos } from '../shared/todos'
+import { path_workflows } from '../shared/workflows'
 import {
   HeldReads,
   HeldSocket,
@@ -331,8 +334,9 @@ test('only a page at a plain http address keeps a held connection', () => {
 
 // Exercise the registry itself. Every new held route must pass the board lifetime
 // checks unless it follows the person between boards.
+const everywhere = [path_follow, path_todos, path_sessions, path_latest, path_workflows]
 const routes = held_paths.map((path) => {
-  const across_boards = path === path_follow || path === path_todos
+  const across_boards = everywhere.includes(path)
   const query = across_boards ? 'since=1' : 'session=default&rev=1&since=1&wait=1'
   return { path, url: path + '?' + query, across_boards }
 })

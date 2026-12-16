@@ -137,6 +137,30 @@ test('on, a workflow is added, its schedule switched, and Play starts an agent',
   expect(stream.entries).toEqual([])
 })
 
+// A page showing the workflows hears of a change as it is saved, whoever made it, and what
+// changes elsewhere on the computer does not answer it.
+test('a read that names the version there is waits for the next', async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const read = async (query = '') => (await fetch(`${origin}${path_workflows}${query}`)).json()
+  const first = await read()
+  const waiting = read(`?since=${first.version}`)
+  const add = (name: string) =>
+    post(origin, { action: 'add', name, board: 'default', recipe: `Do ${name}.` })
+  registry!.create('Mechanics')
+  await Bun.sleep(100)
+  const added = await (await add('Read')).json()
+  const next = await waiting
+  expect(next).toEqual(added.state)
+  expect(next.version).toBeGreaterThan(first.version)
+
+  // One behind is answered at once, and no board's version is taken for one of these.
+  expect(await read(`?since=${first.version}`)).toEqual(next)
+  const refused = await fetch(`${origin}${path_workflows}?since=0123456789abcdef`)
+  expect(refused.status).toBe(400)
+  expect(await refused.json()).toMatchObject({ code: 'invalid_since' })
+})
+
 // A workflow's own model is one Start offers: any agent set up here, at a model its program
 // lists (Claude's and Antigravity's) or its own (ChatGPT's); never a level its model lacks. A
 // run of it starts an agent at that model for the run alone, which takes it by its binding.

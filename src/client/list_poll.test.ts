@@ -1,0 +1,209 @@
+// The page's side of a held list (formal/News.tla), on a clock the test holds: what it asks,
+// when, and that nothing older than a change made here is ever shown.
+import { expect, test } from 'bun:test'
+import { news_encode, news_unchanged } from '../shared/news'
+import { ListEdits } from './list_edits'
+import { list_every_ms, list_poll, list_soon_ms, type ListRead } from './list_poll'
+
+const version = (n: number) => n.toString(16).padStart(16, '0')
+const list = (n: number) => news_encode(version(n), JSON.stringify({ n }))
+const settle = async () => {
+  for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+}
+
+type Asked = { since: string | null; gone: AbortSignal; answer: (text: string | null) => void }
+
+function page(versioned = true) {
+  const asked: Asked[] = []
+  const shown: number[] = []
+  const failed: boolean[] = []
+  const pauses: { ms: number; end: () => void }[] = []
+  const clock = { now_ms: 0 }
+  const sight = { hidden: false, back: () => {} }
+  const edits = new ListEdits()
+  const read: ListRead = (since, gone) =>
+    new Promise((answer) => {
+      asked.push({ since, gone, answer })
+      gone.addEventListener('abort', () => answer(null))
+    })
+  const stop = list_poll(
+    {
+      read,
+      parse: (text) => (JSON.parse(text) as { n?: number }).n ?? null,
+      show: (n: number) => shown.push(n),
+      edits,
+      failed: (one) => failed.push(one),
+    },
+    {
+      now_ms: () => clock.now_ms,
+      hidden: () => sight.hidden,
+      returns: (run) => {
+        sight.back = run
+        return () => (sight.back = () => {})
+      },
+      pause: (ms, ended) =>
+        new Promise<void>((end) => {
+          if (ended.aborted) return end()
+          pauses.push({ ms, end })
+          ended.addEventListener('abort', () => end())
+        }),
+    },
+  )
+  const answer = async (text: string | null) => {
+    asked.at(-1)!.answer(text)
+    await settle()
+  }
+  const next = async () => {
+    const pause = pauses.at(-1)!
+    clock.now_ms += pause.ms
+    pause.end()
+    await settle()
+    return asked.at(-1)!
+  }
+  const told = (n: number) => (versioned ? list(n) : JSON.stringify({ n }))
+  return { asked, shown, failed, pauses, clock, sight, edits, stop, answer, next, told }
+}
+
+test('a list shown is asked about by its version, and the next is shown as it comes', async () => {
+  const { asked, shown, pauses, clock, answer, next, stop } = page()
+  expect(asked.map((one) => one.since)).toEqual([null])
+  await answer(list(1))
+  expect(pauses.at(-1)!.ms).toBe(list_soon_ms)
+  expect((await next()).since).toBe(version(1))
+
+  // Held eight seconds with nothing new: asked again at once, as the wait was the computer's.
+  clock.now_ms += 8000
+  await answer(news_unchanged(version(1)))
+  expect(pauses.at(-1)!.ms).toBe(list_soon_ms)
+  expect((await next()).since).toBe(version(1))
+  await answer(list(2))
+  expect((await next()).since).toBe(version(2))
+  expect(shown).toEqual([1, 2])
+  stop()
+})
+
+// A computer from before versions answers at once, and so does one with no room to hold more:
+// either is asked as often as it always was, never in a tight loop.
+for (const kind of ['from before versions', 'with no room to wait'] as const) {
+  test(`a computer ${kind} is asked every few seconds`, async () => {
+    const { shown, pauses, answer, next, told, stop } = page(kind !== 'from before versions')
+    await answer(told(1))
+    const { since } = await next()
+    expect(since).toBe(kind === 'from before versions' ? null : version(1))
+    await answer(since === null ? told(1) : news_unchanged(since))
+    expect(pauses.at(-1)!.ms).toBe(list_every_ms)
+    await next()
+    await answer(told(1))
+    expect(pauses.at(-1)!.ms).toBe(list_every_ms)
+    expect(shown).toEqual([1])
+    stop()
+  })
+}
+
+test('no answer, or one that cannot be read, keeps the list and waits before asking', async () => {
+  const { shown, failed, pauses, answer, next, stop } = page()
+  await answer(list(1))
+  await next()
+  await answer(null)
+  expect([failed.at(-1), pauses.at(-1)!.ms]).toEqual([true, list_every_ms])
+  expect((await next()).since).toBe(version(1))
+  await answer(news_encode(version(2), '{"other":1}'))
+  expect([failed.at(-1), pauses.at(-1)!.ms]).toEqual([true, list_every_ms])
+  expect((await next()).since).toBe(version(1))
+  await answer(news_unchanged(version(1)))
+  expect(failed.at(-1)).toBe(false)
+  expect(shown).toEqual([1])
+  stop()
+})
+
+test('a change made here ends the question before it, whose answer is never shown', async () => {
+  const { asked, shown, edits, answer, next, stop } = page()
+  await answer(list(1))
+  const older = await next()
+  edits.made()
+  await settle()
+  expect(older.gone.aborted).toBe(true)
+  older.answer(list(1))
+  await settle()
+  // What is on screen came from here, not from the computer: the whole list is asked for.
+  expect(asked.at(-1)!.since).toBeNull()
+  expect(asked).toHaveLength(3)
+  expect(shown).toEqual([1])
+  await answer(list(2))
+  expect(shown).toEqual([1, 2])
+  stop()
+})
+
+// A move is on screen before the computer has it. Asked for then, the list would come back in
+// its old order for a moment.
+for (const how of ['kept', 'refused', 'lost'] as const) {
+  test(`a move waits to be ${how} before the list is asked for again`, async () => {
+    const { asked, pauses, edits, answer, next, stop } = page()
+    await answer(list(1))
+    await next()
+    let end!: () => void
+    const kept = new Promise<boolean>((resolve, reject) => {
+      end = () => (how === 'lost' ? reject(Error('No answer.')) : resolve(how === 'kept'))
+    })
+    void edits.saving(kept)
+    await settle()
+    expect(asked).toHaveLength(2)
+    expect(pauses.at(-1)!.ms).toBe(list_every_ms)
+    await next()
+    expect(asked).toHaveLength(2)
+    end()
+    await settle()
+    expect(asked).toHaveLength(3)
+    expect(asked.at(-1)!.since).toBeNull()
+    expect(edits.settled).toBe(true)
+    stop()
+  })
+}
+
+test('two moves at once are both waited for', async () => {
+  const { asked, edits, answer, stop } = page()
+  await answer(list(1))
+  const ends: (() => void)[] = []
+  for (const _ of 'ab') void edits.saving(new Promise<void>((end) => ends.push(end)))
+  ends[0]!()
+  await settle()
+  expect(asked).toHaveLength(1)
+  ends[1]!()
+  await settle()
+  expect(asked).toHaveLength(2)
+  stop()
+})
+
+test('a page out of sight asks nothing, and one back in sight asks at once', async () => {
+  const { asked, sight, answer, next, stop } = page()
+  await answer(list(1))
+  sight.hidden = true
+  await next()
+  await next()
+  expect(asked).toHaveLength(1)
+  sight.hidden = false
+  sight.back()
+  await settle()
+  expect(asked.at(-1)!.since).toBe(version(1))
+  // A question held since before may have died with its connection.
+  const held = asked.at(-1)!
+  sight.back()
+  await settle()
+  expect(held.gone.aborted).toBe(true)
+  expect(asked).toHaveLength(3)
+  stop()
+})
+
+test('a page that leaves ends its question and asks no more', async () => {
+  const { asked, shown, edits, sight, answer, next, stop } = page()
+  await answer(list(1))
+  const held = await next()
+  stop()
+  expect(held.gone.aborted).toBe(true)
+  await answer(list(2))
+  edits.made()
+  sight.back()
+  await settle()
+  expect(asked).toHaveLength(2)
+  expect(shown).toEqual([1])
+})

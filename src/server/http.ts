@@ -95,6 +95,7 @@ import {
 } from './http_sessions'
 import { path_latest } from '../shared/board_latest'
 import { latest_route } from './http_latest'
+import { news_get } from './http_news'
 import { project_paths, projects_route } from './http_projects'
 import { sketch_path } from '../shared/living_sketch'
 import { sketches_route } from './http_sketches'
@@ -576,10 +577,9 @@ function route(
 
   if (pathname === path_held) return held_upgrade(request, server, options, local, held)
 
-  if (pathname === path_latest) return latest_route(request, options.registry)
-
-  if (registry_paths.includes(pathname)) {
-    return sessions_route(request, options.registry).catch((error) => {
+  if (pathname === path_latest || registry_paths.includes(pathname)) {
+    const route = pathname === path_latest ? latest_route : sessions_route
+    return route(request, options.registry).catch((error) => {
       if (error instanceof AssertionError) options.on_fatal(error)
 
       return json_error(503, 'storage_failure', 'Board operation failed. Check storage and retry.')
@@ -780,7 +780,7 @@ async function sessions_route(request: Request, registry: BoardRegistry): Promis
     return text(405, 'Use GET to list boards, and POST to change one.')
   }
 
-  return sessions_list_response(registry)
+  return news_get(request, registry.news, () => sessions_list_response(registry))
 }
 
 function sketch_route(request: Request, target: string | null, options: ServerOptions) {

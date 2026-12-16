@@ -1,9 +1,9 @@
 // The `/api/workflows` route, behind the flag `workflows`. GET reads the workflows and their
-// runs, or with `?after=<seq>` the board event stream past a cursor. POST adds a workflow,
-// changes one (its words, its schedule, or the schedule on or off), removes one, plays one, or
-// stops a run. An agent, by its board binding, writes and plays its own board's workflows
-// only, and a run it plays is named as its; the person may do any. A workflow's model and level
-// are only those this computer's agents offer now.
+// runs, held with `?since=<version>` until they change, or with `?after=<seq>` the board event
+// stream past a cursor. POST adds a workflow, changes one (its words, its schedule, or the
+// schedule on or off), removes one, plays one, or stops a run. An agent, by its board binding,
+// writes and plays its own board's workflows only, and a run it plays is named as its; the
+// person may do any. A workflow's model and level are only those this computer's agents offer now.
 
 import { effort_valid } from '../shared/agent_models'
 import { assert, AssertionError } from '../shared/assert'
@@ -28,6 +28,7 @@ import {
 } from '../shared/workflows'
 import type { BoardRegistry } from './board_registry'
 import { body_read, body_discard, json_error } from './http_body'
+import { held_look } from './http_news'
 import { json_no_store } from './http_sessions'
 import { workflow_thinking_default, workflow_thinking_offered } from './http_agents'
 import { bound_agent } from './http_todos'
@@ -59,7 +60,7 @@ export async function workflows_route(
   assert(context.machine_key === undefined || context.machine_key !== '', 'a machine key is set')
 
   try {
-    if (request.method === 'GET') return workflows_get(url, context.registry)
+    if (request.method === 'GET') return await workflows_get(request, url, context.registry)
 
     if (request.method === 'POST') return await workflows_post(request, url, context)
   } catch (error) {
@@ -72,11 +73,10 @@ export async function workflows_route(
   return json_error(405, 'method_not_allowed', 'Use GET or POST for workflows.')
 }
 
-function workflows_get(url: URL, registry: BoardRegistry): Response {
-  const workflows = registry.workflows()
+async function workflows_get(request: Request, url: URL, registry: BoardRegistry) {
   const after = url.searchParams.get('after')
 
-  if (after === null) return json_no_store(workflows.read())
+  if (after === null) return workflows_list(request, url, registry)
 
   if (!/^\d{1,15}$/u.test(after)) {
     return json_error(400, 'invalid_after', 'Name the last entry read by its number.')
@@ -89,6 +89,25 @@ function workflows_get(url: URL, registry: BoardRegistry): Response {
     'only what is past is read',
   )
   return json_no_store(read)
+}
+
+// Held, like the to-dos, while the version named is the one there is.
+async function workflows_list(request: Request, url: URL, registry: BoardRegistry) {
+  const since = url.searchParams.get('since')
+
+  if (since !== null && !/^\d{1,15}$/u.test(since)) {
+    return json_error(400, 'invalid_since', 'Name a non-negative version number.')
+  }
+
+  const version = since === null ? null : Number(since)
+  assert(version === null || Number.isSafeInteger(version), 'a version named is a number')
+  const look = async () => {
+    const state = registry.workflows().read()
+    return state.version === version ? null : json_no_store(state)
+  }
+  const answer = await held_look(request.signal, registry.news, look)
+  assert(answer !== null || version !== null, 'a read that names no version is answered')
+  return answer ?? json_no_store({ version, unchanged: true })
 }
 
 function change_response(change: WorkflowChange): Response {

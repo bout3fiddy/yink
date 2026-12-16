@@ -1,6 +1,13 @@
-// Home and the rail keep the last whole list on screen while reading. A local
-// edit supersedes an older read even if the next answer has the same bytes.
-import { board_sessions_poll_interval_ms } from '../shared/constants'
+// Home and the rail keep the last whole list on screen while reading. The list names its
+// version (shared/news.ts), and the next question waits on the computer until there is another.
+// A local edit supersedes an older read even if the next answer has the same bytes.
+import { chat_wait_ms } from '../shared/constants'
+import { news_same, news_version_read } from '../shared/news'
+import { held_fetch } from './held_fetch'
+import { ListEdits } from './list_edits'
+import { poll_fetch } from './poll_fetch'
+import { on_return } from './reconnect_watch'
+import { signal_within } from './signal_within'
 
 type Snapshot = { text: string; generation: number }
 
@@ -12,48 +19,120 @@ export function arrival(
   return 'changed'
 }
 
+// Null where the computer did not answer. `since` names the version to wait for a change from.
+export type ListRead = (since: string | null, gone: AbortSignal) => Promise<string | null>
+
 type List<T> = {
-  read: (gone: AbortSignal) => Promise<string | null>
+  read: ListRead
   parse: (text: string) => T | null
   show: (value: T) => void
-  generation?: () => number
+  edits?: ListEdits
   failed?: (failed: boolean) => void
 }
 
-export function list_poll<T>({ read, parse, show, generation, failed }: List<T>): () => void {
-  let timer = 0
-  let shown: Snapshot | null = null
-  const gone = new AbortController()
+// How the page waits. A test may hold the clock.
+type Waits = {
+  now_ms: () => number
+  pause: (ms: number, ended: AbortSignal) => Promise<void>
+  hidden: () => boolean
+  returns: (run: () => void) => () => void
+}
 
-  const received = (text: string | null, before: number) => {
-    if (text === null) return failed?.(true)
-    const next = { text, generation: before }
-    switch (arrival(shown, next, generation?.() ?? 0)) {
-      case 'superseded': return
-      case 'same': return failed?.(false)
+const request_timeout_ms = 5000
+
+// A busy board changes many times a second. The page asks no oftener than this, and each list
+// carries everything up to then.
+export const list_soon_ms = 250
+
+// With nothing to wait on, a computer from before versions or one that did not answer, the list
+// is asked for as often as it always was.
+export const list_every_ms = 3000
+
+export function list_read(path: string, plain = poll_fetch): ListRead {
+  return async (since, gone) => {
+    const ms = since === null ? request_timeout_ms : chat_wait_ms + request_timeout_ms
+    const init: RequestInit = {
+      redirect: 'error', cache: 'no-store', signal: signal_within(ms, gone),
+    }
+    try {
+      const response = await (since === null
+        ? plain(path, init)
+        : held_fetch(`${path}?since=${since}`, init))
+      return response.ok ? await response.text() : null
+    } catch {
+      return null
+    }
+  }
+}
+
+const page_waits: Waits = {
+  now_ms: () => performance.now(), pause, hidden: () => document.hidden, returns: on_return,
+}
+
+export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
+  const { read, parse, show, edits = new ListEdits(), failed } = list
+  let shown: Snapshot | null = null
+  // The question or the pause in hand. An edit here, or the page coming back, ends it.
+  let turn = new AbortController()
+  let left = false
+
+  // Whether the list moved on: only then is the next question worth asking at once.
+  const received = (text: string | null, since: string | null, generation: number): boolean => {
+    if (text === null) return (failed?.(true), false)
+    if (news_same(text, since)) return (failed?.(false), false)
+    const next = { text, generation }
+    switch (arrival(shown, next, edits.generation)) {
+      case 'superseded': return false
+      case 'same': return (failed?.(false), false)
       case 'changed': {
         const value = parse(text)
         failed?.(value === null)
-        if (value !== null) {
-          shown = next
-          show(value)
-        }
+        if (value === null) return false
+        shown = next
+        show(value)
+        return news_version_read(text) !== null
       }
     }
   }
 
-  const poll = async (): Promise<void> => {
-    if (!window.document.hidden || !shown) {
-      const before = generation?.() ?? 0
-      const text = await read(gone.signal)
-      if (gone.signal.aborted) return
-      received(text, before)
+  const ask = async (signal: AbortSignal): Promise<number> => {
+    const asked_ms = waits.now_ms()
+    const { generation } = edits
+    const since = shown?.generation === generation ? news_version_read(shown.text) : null
+    const text = await read(since, signal)
+    if (signal.aborted || received(text, since, generation)) return list_soon_ms
+    return Math.max(list_soon_ms, list_every_ms - (waits.now_ms() - asked_ms))
+  }
+
+  const run = async (): Promise<void> => {
+    while (!left) {
+      turn = new AbortController()
+      const { signal } = turn
+      const asks = edits.settled && (!waits.hidden() || !shown)
+      const ms = asks ? await ask(signal) : list_every_ms
+      await waits.pause(ms, signal)
     }
-    timer = window.setTimeout(() => void poll(), board_sessions_poll_interval_ms)
   }
-  void poll()
+
+  const again = () => turn.abort()
+  const stops = [edits.hear(again), waits.returns(again)]
+  void run()
   return () => {
-    window.clearTimeout(timer)
-    gone.abort()
+    left = true
+    for (const stop of stops) stop()
+    again()
   }
+}
+
+function pause(ms: number, ended: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (ended.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      ended.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    ended.addEventListener('abort', done, { once: true })
+  })
 }

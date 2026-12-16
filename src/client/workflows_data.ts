@@ -1,10 +1,11 @@
 // The page's view of the workflows the computer keeps (`/api/workflows`, behind the flag
-// `workflows`): one shared read every few seconds while a page that shows them is open and the
-// page is in sight, and at once after a change made here. Never read while the flag is off.
-// Changes are written as the to-do's are, with the board's generation (page_generation.ts).
+// `workflows`): one shared read, held by the computer until they change, while a page that shows
+// them is open and in sight, and at once after a change made here. Never read while the flag is
+// off. Changes are written as the to-do's are, with the board's generation (page_generation.ts).
 
 import { useSyncExternalStore } from 'react'
 import { feed_readers, use_feed } from './feed_readers'
+import { held_fetch } from './held_fetch'
 import { use_one_write } from './one_write'
 import {
   path_workflows,
@@ -30,7 +31,9 @@ export type WorkflowsSnapshot = {
 
 const request_timeout_ms = 15_000
 
-// Runs end while the tab is open: read again this often, a few hundred bytes each time.
+// Runs end while the tab is open. The computer is asked to say when, and again this soon after it
+// has; one that does not wait, from before it could, is asked every few seconds.
+const read_soon_ms = 250
 const read_every_ms = 4_000
 
 let feed: Feed = { phase: 'loading', state: null }
@@ -43,35 +46,57 @@ function publish(next: Feed): void {
   for (const listener of listeners) listener()
 }
 
-async function read_once(): Promise<void> {
+// Asked since the version on screen, the computer answers once there is another.
+function workflows_ask(since: number | null, gone: AbortSignal): Promise<Response> {
+  const query = since === null ? '' : `?since=${since}`
+  const ask = since === null ? poll_fetch : held_fetch
+  const signal = signal_within(request_timeout_ms, gone)
+  return ask(path_workflows + query, { cache: 'no-store', signal })
+}
+
+// Resolves to how long until the next read, or null when another took its place.
+async function read_once(): Promise<number | null> {
   reading?.abort()
   const owner = new AbortController()
   reading = owner
+  const asked_ms = performance.now()
+  const since = feed.phase === 'current' ? feed.state.version : null
+  const quiet = () => Math.max(read_soon_ms, read_every_ms - (performance.now() - asked_ms))
   try {
-    const signal = signal_within(request_timeout_ms, owner.signal)
-    const response = await poll_fetch(path_workflows, { cache: 'no-store', signal })
+    const response = await workflows_ask(since, owner.signal)
 
-    if (owner.signal.aborted) return
+    if (owner.signal.aborted) return null
 
-    if (response.status === 404) return publish({ phase: 'closed', state: null })
+    if (response.status === 404) {
+      publish({ phase: 'closed', state: null })
+      return read_every_ms
+    }
 
     const body: unknown = response.ok ? await response.json() : null
 
-    if (owner.signal.aborted) return
+    if (owner.signal.aborted) return null
+
+    if (since !== null && unchanged_since(body, since)) return quiet()
 
     if (workflows_state_valid(body)) {
-      if (feed.phase !== 'current' || feed.state.version !== body.version) {
-        publish({ phase: 'current', state: body })
-      }
-      return
+      if (feed.phase === 'current' && feed.state.version === body.version) return quiet()
+
+      publish({ phase: 'current', state: body })
+      return read_soon_ms
     }
   } catch {
-    if (owner.signal.aborted) return
+    if (owner.signal.aborted) return null
   }
   publish({ phase: 'offline', state: feed.state })
+  return read_every_ms
 }
 
-function schedule(): void {
+const unchanged_since = (body: unknown, since: number): boolean => {
+  const said = body as { unchanged?: unknown; version?: unknown } | null
+  return said?.unchanged === true && said.version === since
+}
+
+function schedule(ms: number): void {
   if (timer !== null) window.clearTimeout(timer)
 
   timer = null
@@ -80,11 +105,12 @@ function schedule(): void {
 
   timer = window.setTimeout(() => {
     timer = null
-    void read_once().finally(schedule)
-  }, read_every_ms)
+    read_now()
+  }, ms)
 }
 
-const read_now = () => void read_once().finally(schedule)
+// A read that another replaced leaves the next to it.
+const read_now = () => void read_once().then((ms) => ms !== null && schedule(ms))
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
@@ -96,9 +122,9 @@ const readers = feed_readers({
   wake: read_now,
   rest: () => {
     reading?.abort()
-    schedule()
+    schedule(read_every_ms)
   },
-  hidden: schedule,
+  hidden: () => schedule(read_every_ms),
 })
 
 export function use_workflows(enabled: boolean): WorkflowsSnapshot & { retry: () => void } {
@@ -137,8 +163,9 @@ async function workflow_post(payload: Record<string, unknown>): Promise<Workflow
       return { ok: false, code: body?.code ?? null, message }
     }
 
+    // What was asked before this change is older than it, and is asked again.
     if (workflows_state_valid(body?.state)) publish({ phase: 'current', state: body.state })
-    else read_now()
+    read_now()
 
     return { ok: true, ...(body?.run && { run: body.run }) }
   } catch {

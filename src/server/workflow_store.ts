@@ -113,6 +113,9 @@ export type WorkflowPorts = {
   readonly now_ms: () => number
   readonly zone: ZoneOffset
   readonly ids: () => { id: string; request_id: string }
+
+  // The workflows or their runs changed, and are saved: a page showing them reads them again.
+  readonly saved?: () => void
 }
 
 export function workflows_read(disk: Disk): WorkflowState {
@@ -184,6 +187,7 @@ export class Workflows {
     }
 
     this.state = next
+    this.ports.saved?.()
   }
 
   private commit(change: WorkflowChange): WorkflowChange {

@@ -24,20 +24,39 @@ import {
 import { board_sessions_count_max } from '../shared/constants'
 import type { BoardRegistry } from './board_registry'
 import { json_error } from './http_body'
+import { news_get, news_waits } from './http_news'
 import { boards_about } from './http_settings'
 import { json_no_store } from './http_sessions'
 
-export function latest_route(request: Request, registry: BoardRegistry): Response {
-  assert(new URL(request.url).pathname === path_latest, 'only the latest route comes here')
+export async function latest_route(request: Request, registry: BoardRegistry): Promise<Response> {
+  const url = new URL(request.url)
+  assert(url.pathname === path_latest, 'only the latest route comes here')
 
   if (request.method !== 'GET') return json_error(405, 'wrong_method', 'Use GET to read this.')
 
-  return latest_response(registry)
+  const held = url.searchParams.has('since')
+  const read = () => latest_response(registry, opens_now(registry, held))
+  return news_get(request, registry.news, read)
 }
 
 // A request reads at most this many closed boards not read since the start: reading one whole
 // takes a moment, and the screen asks again in a few seconds.
 export const latest_opens_max = 2
+
+// When each list last opened closed boards. A held read looks again at every change, and opens
+// boards no oftener than a page that asked every few seconds did.
+const opened_ms = new WeakMap<BoardRegistry, number>()
+
+function opens_now(registry: BoardRegistry, held: boolean): number {
+  const now_ms = performance.now()
+  const since_ms = now_ms - (opened_ms.get(registry) ?? Number.NEGATIVE_INFINITY)
+  assert(since_ms >= 0, 'boards were last opened before now')
+  if (held && since_ms < news_waits.recheck_ms) return 0
+
+  opened_ms.set(registry, now_ms)
+  assert(latest_opens_max > 0, 'some boards are opened')
+  return latest_opens_max
+}
 
 // Boards that did not open when tried, a damaged one: not tried again at every request, which
 // would keep the boards after it from ever being read. Bounded by the boards ever listed since
@@ -50,7 +69,7 @@ const unopened = new Set<string>()
 // request reads a few of them, opening each and closing it again, and the screen, which asks
 // again and again, has them all within seconds. One that does not open is placed by when it was
 // made.
-export function latest_response(registry: BoardRegistry): Response {
+export function latest_response(registry: BoardRegistry, opens_max = latest_opens_max): Response {
   const entries: LatestEntry[] = []
   const boards: LatestBoard[] = []
   const about = boards_about(registry.list().map((one) => one.id))
@@ -65,7 +84,7 @@ export function latest_response(registry: BoardRegistry): Response {
   for (const { id, created_at_ms } of registry.list()) {
     let summary = registry.summary(id)
 
-    if (summary === null && opens < latest_opens_max && !unopened.has(id)) {
+    if (summary === null && opens < opens_max && !unopened.has(id)) {
       summary = registry.summary_read(id)
       opens += 1
 
@@ -87,7 +106,7 @@ export function latest_response(registry: BoardRegistry): Response {
 
   const latest = latest_merge(entries, boards)
   assert(latest.boards.length === registry.list().length, 'every listed board has its place')
-  assert(opens <= latest_opens_max, 'a request opens few boards')
+  assert(opens <= opens_max, 'a request opens few boards')
   assert(asks.every((ask) => registry.find(ask.board) !== null), 'asks are of listed boards')
   // An agent asleep with no process (agents_asleep.ts) is still on its board, and told of; one
   // whose helpers work after its request ended is at work.

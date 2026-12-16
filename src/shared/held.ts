@@ -13,19 +13,27 @@
 // `{"answer":7,"status":200,"type":"application/json"}\n{...}`, or `{"pong":true}`.
 
 import { assert } from './assert'
+import { path_latest } from './board_latest'
+import { path_sessions } from './constants'
 import { path_follow } from './follow_state'
 import { path_todos } from './todos'
 import { whiteboard_path } from './whiteboard'
+import { path_workflows } from './workflows'
 
 export const path_held = '/api/held'
 
 // The reads a board may hold, and so the only questions the connection carries, each asked in
-// the form that waits for a change: the chat and the takes with `wait=1`, where the person is and
-// the to-dos `since` a version. A read answered at once goes as a plain request: none is asked
-// here only to be answered, again and again, as fast as the board can read.
+// the form that waits for a change: the chat and the takes with `wait=1`, where the person is, the
+// to-dos, the boards, what Home tells of them and the workflows `since` a version. A read answered
+// at once goes as a plain request: none is asked here only to be answered, again and again, as
+// fast as the board can read.
+const since_named = (query: URLSearchParams) => (query.get('since') ?? '') !== ''
 const held_waits: ReadonlyMap<string, (query: URLSearchParams) => boolean> = new Map([
-  [path_follow, (query) => (query.get('since') ?? '') !== ''],
-  [path_todos, (query) => (query.get('since') ?? '') !== ''],
+  [path_follow, since_named],
+  [path_todos, since_named],
+  [path_sessions, since_named],
+  [path_latest, since_named],
+  [path_workflows, since_named],
   [`${whiteboard_path}chat`, (query) => query.get('wait') === '1'],
   [`${whiteboard_path}take/now`, (query) => query.get('wait') === '1'],
   [`${whiteboard_path}take/view`, (query) => query.get('wait') === '1'],

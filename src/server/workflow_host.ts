@@ -42,6 +42,7 @@ export class WorkflowHost {
       now_ms: () => registry.now_ms(),
       zone: zone_local,
       ids: () => ({ id: registry.id_create(), request_id: registry.run_request_id() }),
+      saved: () => registry.news.ring(),
     })
     this.workflows.read()
     const listening = registry.stream.listen(() => queueMicrotask(() => this.pump()))
