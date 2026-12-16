@@ -24,6 +24,7 @@ import {
 } from './whiteboard_board'
 import { finger_drift, finger_hold } from './finger'
 import {
+  late_microphones_closed,
   microphone_dead,
   microphone_fake,
   microphone_muted,
@@ -260,7 +261,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
   await board_linked(browser, async ({ stage: ipad }) => {
     await chat_open(ipad)
     await microphone_fake(ipad)
-    await microphone_slow(ipad, 1500)
+    await microphone_slow(ipad, 'held')
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
     const row = ipad.locator('.chat__take:not(.chat__take--picture)')
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
@@ -278,7 +279,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
     // Thrown away while it opens: the microphone that then arrives is closed.
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect(row).toHaveCount(0)
-    await ipad.waitForTimeout(1800)
+    await late_microphones_closed(ipad)
     expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
     await expect(ipad.getByRole('button', { name: 'Pause recording' })).toHaveCount(0)
 
@@ -287,12 +288,13 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await ipad.mouse.down()
     await ipad.mouse.move(40, 40)
     await ipad.mouse.up()
-    await ipad.waitForTimeout(1800)
+    await late_microphones_closed(ipad)
     expect(await microphone_state(ipad)).toEqual({ live: 0, asked: 2 })
     await expect(row).toHaveCount(0)
 
     // Pressed again, it opens and records: one microphone, taken from the press. The one before
     // it is closed while this one opens, and does not take back what the page said of its sound.
+    await microphone_slow(ipad, 1500)
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } })
     })
@@ -437,11 +439,11 @@ test('on a touch screen the open chat holds the microphone, so a press records a
     await discard()
     await expect.poll(state).toEqual({ live: 1, asked: 5 })
 
-    // Hidden, the page holds nothing; shown again, it asks for one, which never comes. A press
-    // waits for it only so long, asks again, and records.
+    // Hidden, the page holds nothing. Withhold the next grant through the real
+    // timeout and replacement. When it arrives, only that late track should end.
     await shown(false)
     await expect.poll(state).toEqual({ live: 0, asked: 5 })
-    await microphone_slow(ipad, 60_000)
+    await microphone_slow(ipad, 'held')
     await shown(true)
     await expect.poll(state).toEqual({ live: 0, asked: 6 })
     await microphone_slow(ipad, 1500)
@@ -449,6 +451,9 @@ test('on a touch screen the open chat holds the microphone, so a press records a
     await expect(row).toHaveAccessibleName('Starting to record')
     await expect(row).toHaveAccessibleName('Recording', { timeout: 8000 })
     expect(await state()).toEqual({ live: 1, asked: 7 })
+    await late_microphones_closed(ipad)
+    expect(await state()).toEqual({ live: 1, asked: 7 })
+    await expect(row).toHaveAccessibleName('Recording')
     await discard()
     await expect.poll(state).toEqual({ live: 1, asked: 8 })
 

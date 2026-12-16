@@ -2,11 +2,13 @@
 // can be made slow to open, and which counts the tracks it has handed out that are still
 // live. Nothing is recorded from the machine.
 
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 type Voice = {
-  open_ms: number
+  open_ms: number | 'held'
   asked: number
+  waiting: Map<number, () => void>
+  granted: Map<number, MediaStreamTrack[]>
   say: (on: boolean) => void
   dead: (on: boolean) => void
   mute: () => void
@@ -33,6 +35,8 @@ export async function microphone_fake(page: Page) {
     const voice: Voice = {
       open_ms: 0,
       asked: 0,
+      waiting: new Map(),
+      granted: new Map(),
       say: (on) => {
         gain.gain.value = on ? 0.5 : 0
       },
@@ -47,10 +51,13 @@ export async function microphone_fake(page: Page) {
       live: () => given.filter((track) => track.readyState === 'live').length,
     }
     navigator.mediaDevices.getUserMedia = async () => {
-      voice.asked += 1
-      await new Promise((resolve) => setTimeout(resolve, voice.open_ms))
+      const id = ++voice.asked
+      const delay = voice.open_ms
+      if (delay === 'held') await new Promise<void>((ready) => voice.waiting.set(id, ready))
+      else await new Promise((resolve) => setTimeout(resolve, delay))
       const stream = out.stream.clone()
       given.push(...stream.getTracks())
+      voice.granted.set(id, stream.getTracks())
       return stream
     }
     Object.assign(window, { voice })
@@ -75,10 +82,29 @@ export const microphone_wake = (page: Page) =>
   })
 
 // How long the make-believe microphone takes to open from now on.
-export const microphone_slow = (page: Page, open_ms: number) =>
+export const microphone_slow = (page: Page, open_ms: Voice['open_ms']) =>
   page.evaluate((ms) => {
     ;(window as unknown as { voice: Voice }).voice.open_ms = ms
   }, open_ms)
+
+// Hand over the actual tracks only after cancellation or a replacement.
+// Zero live tracks before a grant is no evidence that the page stopped it.
+export async function late_microphones_closed(page: Page) {
+  const ids = await page.evaluate(() => {
+    const { waiting } = (window as unknown as { voice: Voice }).voice
+    const ids = [...waiting.keys()]
+    for (const grant of waiting.values()) grant()
+    waiting.clear()
+    return ids
+  })
+  expect(ids.length).toBeGreaterThan(0)
+  const states = () => page.evaluate((ids) => {
+    const { granted } = (window as unknown as { voice: Voice }).voice
+    return ids.map((id) => granted.get(id)?.map((track) => track.readyState))
+  }, ids)
+  await expect.poll(states, { timeout: 1800, intervals: [16, 32, 50, 100] })
+    .toEqual(ids.map(() => ['ended']))
+}
 
 // Tracks handed out and not yet stopped, and how often the microphone has been asked for.
 export const microphone_state = (page: Page) =>
