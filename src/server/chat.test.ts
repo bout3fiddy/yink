@@ -99,7 +99,9 @@ test('standalone text changes only its board chat, not scene, history or deliver
   expect(await (await say()).json()).toEqual(receipt)
   expect((await host(`say?session=${session}`, { ...body, message: 'Changed' })).status).toBe(409)
   expect(disk.read('events.state')).toEqual(journal)
-  expect(await (await pad(`chat?since=${chat.changes_count}`)).json()).toEqual({
+  // The gauges of the board's agents, when another test serves them, are not what is checked.
+  const { gauges: _, ...since } = await (await pad(`chat?since=${chat.changes_count}`)).json()
+  expect(since).toEqual({
     protocol,
     session,
     changes_count: chat.changes_count,
