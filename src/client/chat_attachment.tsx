@@ -20,6 +20,18 @@ import { Button } from './button'
 
 export type Attachment = ReturnType<typeof use_attachment>
 
+// Once a panel has gone, the keyboard is where it was: in the words being written, or at the
+// button. Someone at the words by the time this frame comes keeps them.
+function focus_return(root: HTMLElement | null, editing: boolean): void {
+  const field = root?.closest('.chat__composer')?.querySelector<HTMLElement>('.chat__field')
+
+  if (editing) return field ? plain_text_focus(field) : undefined
+
+  if (field && document.activeElement === field) return
+
+  root?.querySelector('button')?.focus({ preventScroll: true })
+}
+
 export function use_attachment(props: ChatProps) {
   const { composer, composer_props } = props
   const { editor, session } = composer_props
@@ -39,15 +51,7 @@ export function use_attachment(props: ChatProps) {
   }
   const finish = () => {
     close()
-    requestAnimationFrame(() => {
-      const field = editing.current
-        ? root.current?.closest('.chat__composer')?.querySelector<HTMLElement>('.chat__field')
-        : null
-
-      if (field) return plain_text_focus(field)
-
-      if (!editing.current) root.current?.querySelector('button')?.focus({ preventScroll: true })
-    })
+    requestAnimationFrame(() => focus_return(root.current, editing.current))
   }
   use_popover(panel === 'menu' || panel === 'inspect', root, ticket, close, finish)
   const select = async () => {

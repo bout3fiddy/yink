@@ -11,6 +11,17 @@ import {
 
 test.use({ trace: 'off' })
 
+// Someone at the words the moment the shapes are attached. The button took the keyboard back a
+// frame later, and what they did next with the attachment left them without it.
+function write_once_attached() {
+  const button = document.querySelector('button.chat__add')!
+  new MutationObserver((_, seen) => {
+    if (button.getAttribute('aria-pressed') !== 'true') return
+    seen.disconnect()
+    document.querySelector<HTMLElement>('.chat__field')!.focus()
+  }).observe(button, { attributes: true })
+}
+
 // Behavioral regression, also runnable against the old one-tap toggle. The same two touches
 // must never attach again, even though the same shape is still selected on the canvas.
 test('a second tap at Remove cannot share the selection with the next note', async ({
@@ -25,10 +36,14 @@ test('a second tap at Remove cannot share the selection with the next note', asy
     const slot = ipad.locator('button.chat__add')
     await slot.tap()
     const choice = ipad.getByRole('menuitem', { name: /1 selected shape/ })
+    await ipad.evaluate(write_once_attached)
 
     if (await choice.isVisible()) await choice.tap()
 
     await expect(slot).toHaveAttribute('aria-pressed', 'true')
+    await ipad.evaluate(() => new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(field(ipad)).toBeFocused()
     const words = 'Keep these words, not the drawing.'
     await field(ipad).fill(words)
     const remove = ipad.getByRole('button', { name: /^Remove attachment/ })
