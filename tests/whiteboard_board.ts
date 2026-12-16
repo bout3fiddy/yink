@@ -412,7 +412,12 @@ export async function sketch_open(page: Page) {
   }
 
   await expect(chat_button(page)).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByRole('complementary', { name: 'Chat' })).toHaveCount(0)
+  // Catch the end of the slide promptly. Even a hidden drawer must unmount.
+  const panel = page.getByRole('complementary', { name: 'Chat', includeHidden: true })
+  await expect.poll(() => panel.count(), {
+    intervals: [100, 50, 25, 25, 32, 50, 100, 250],
+    message: 'Chat drawer should unmount when the canvas reopens',
+  }).toBe(0)
 }
 
 // A phone without a Pencil. Desktop WebKit can tap even when it reports no touch hardware.
