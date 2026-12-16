@@ -27,6 +27,7 @@ import {
   ipad_landscape,
   ipad_portrait,
   navigation_ms,
+  panel_arrived,
   pill_name,
   start_disposable,
 } from './whiteboard_board'
@@ -697,11 +698,17 @@ test('Edit and Investigate are the board chat, kept to their own chats, which st
     await page.reload()
     await home.getByRole('tab', { name: /^Workflows/ }).click()
     const list = home.getByRole('region', { name: 'Workflows' })
+    // A sheet slides in as it opens: pressed before it has arrived, a press and its lift can
+    // fall either side of a frame, and the lift lands where the button no longer is.
     const open = async (name: string, button: 'Edit' | 'Investigate') => {
       await list.getByRole('button', { name: new RegExp('^' + name.slice(0, 12)) })
         .click({ position: { x: 24, y: 16 } })
-      await page.getByRole('group', { name }).getByRole('button', { name: button }).click()
-      return page.getByRole('group', { name: button, exact: true })
+      const detail = page.getByRole('group', { name })
+      await panel_arrived(detail)
+      await detail.getByRole('button', { name: button }).click()
+      const panel = page.getByRole('group', { name: button, exact: true })
+      await panel_arrived(panel)
+      return panel
     }
     const send = async (words: string) => {
       await field(page).fill(words)
