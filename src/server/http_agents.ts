@@ -338,14 +338,9 @@ export async function agent_models_route(
 
   if (!agents_power(request, local)) return unpaired()
 
-  const { models } = state
   const agents = state.agents()
   assert(agents.length <= agents_max, 'a few agents are set up')
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
-  const asked = agents.map((agent) => Promise.race([models.offered(agent), late]))
-  const offered = await Promise.all(asked)
-  clearTimeout(timer)
+  const offered = await offers_asked(agents)
   const thinkers: Record<string, Thinkers> = {}
 
   for (const [index, agent] of agents.entries()) {
@@ -518,7 +513,7 @@ export async function workflow_thinking_offered(
 
   if (agents.length === 0 || !model_pattern.test(model)) return null
 
-  await models_asked(agents)
+  await offers_asked(agents)
   const asked = effort ?? undefined
   const agent = agents.find((one) => typeof start_pick(one, model, asked) !== 'string')
 
@@ -528,15 +523,19 @@ export async function workflow_thinking_offered(
   return { agent: agent.name, model, effort }
 }
 
-// What each agent's program offers, asked of it, or as much as it says in a few seconds.
-async function models_asked(agents: readonly AgentConfig[]): Promise<void> {
+// What each agent's program offers, asked of it, as much as each says within a few seconds: null
+// for one that has not said by then. Start, a workflow's model and a run's launch all ask here.
+async function offers_asked(agents: readonly AgentConfig[]): Promise<(Thinkers | null)[]> {
   assert(state !== null, 'models are asked of a board serving agents')
   assert(agents.length <= agents_max, 'the agents set up are few')
   const { models } = state
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
-  await Promise.race([Promise.all(agents.map((agent) => models.offered(agent))), late])
+  const asked = agents.map((agent) => Promise.race([models.offered(agent), late]))
+  const offered = await Promise.all(asked)
   clearTimeout(timer)
+  assert(offered.length === agents.length, 'each agent asked has its answer or none')
+  return offered
 }
 
 // The agent that runs a workflow which names none: the first Start offers, as agents.toml lists
@@ -562,10 +561,7 @@ export async function workflow_thinking_default(): Promise<WorkflowThinking | nu
 
   if (state === null || agent === null) return null
 
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
-  const offer = await Promise.race([state.models.offered(agent), late])
-  clearTimeout(timer)
+  const [offer = null] = await offers_asked([agent])
 
   if (offer === null || !model_pattern.test(offer.chosen)) return null
 
