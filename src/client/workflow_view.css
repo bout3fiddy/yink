@@ -514,12 +514,6 @@
   min-height: 0;
 }
 
-/* The panel's own head stands over the chat: the chat's head gives up the room it keeps above
-   it for the drawer's button. */
-.workflow-sheet__chat .chat__head {
-  padding-top: var(--edge);
-}
-
 /* The When sheet (workflow_when.tsx): the schedule's switch and, while it is on, its days, time
    and window. */
 .workflow-when {

@@ -816,10 +816,6 @@
   justify-content: space-between;
 }
 
-.ask-sheet .chat__foot {
-  padding: 0;
-}
-
 .ask-sheet__gone {
   margin: 0;
   padding: 12px 0;

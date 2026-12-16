@@ -173,6 +173,10 @@ Room (padding, margin, gap) is a step of one scale: 2px steps to 16, then 4px st
 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 48 and on). Nothing between. Phone layouts begin
 under 720 wide; a few parts fold sooner (760 for a sheet at the side, 640, 520).
 
+The room at an edge belongs to the outermost part on it. A part held by another stands on its
+holder's edges and adds none of its own: a chat in a sheet lines up with the sheet's title
+(bottom_sheet.css), where beside the board it keeps its own room.
+
 ### Lines
 
 | Token | For |

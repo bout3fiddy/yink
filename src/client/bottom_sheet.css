@@ -118,6 +118,21 @@
   padding-top: 16px;
 }
 
+/* The room at the sheet's edges is the sheet's. A chat it holds (an ask's composer on Home, a
+   workflow's Edit and Investigate) stands on those edges as the title does, and adds none of
+   its own: that room is for the chat beside the board, where nothing holds it. */
+.bottom-sheet .chat__head {
+  padding: 0 0 12px;
+}
+
+.bottom-sheet .chat__scroll {
+  padding-inline: 0;
+}
+
+.bottom-sheet .chat__foot {
+  padding: 0;
+}
+
 @media (forced-colors: active) {
   .bottom-sheet {
     outline: var(--stroke-hair) solid CanvasText;
