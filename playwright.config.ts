@@ -10,6 +10,7 @@ import { defineConfig } from '@playwright/test'
 import { journey_output } from './tests/browser_queue'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { project_match, webkit_journeys } from './src/dev/gate_shards'
 
 // This Mac's own licence key never enters a test board: a test board carries ours, as a new
@@ -19,6 +20,13 @@ delete process.env.TLDRAW_LICENSE
 
 // Nor does this Mac's own setup: a test board offers to start only the agents its test sets up.
 process.env.XDG_CONFIG_HOME = path.join(os.tmpdir(), 'tldraw-sync-e2e-no-config')
+
+// Nor does it ask GitHub for the latest release. The first page of each board waited for that
+// answer with one of its two background reads, so a journey could fail on a slow reply from
+// there. No release is told here; the journeys about updating name one of their own.
+process.env.TLDRAW_SYNC_RELEASES_URL = pathToFileURL(
+  path.join(os.tmpdir(), 'tldraw-sync-e2e-no-release'),
+).href
 
 export default defineConfig({
   testDir: 'tests',
