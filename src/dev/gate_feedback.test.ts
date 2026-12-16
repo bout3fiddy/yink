@@ -38,6 +38,26 @@ test('local work stays small on shared changes, and style and quick checks never
   expect(core.extra).toEqual([])
 })
 
+test('earlier edits cannot displace the tests of the latest edit on a large branch', () => {
+  const earlier = 'src/shared/old.ts'
+  const latest = 'src/shared/new.ts'
+  const sources = new Map([[earlier, ''], [latest, '']])
+  for (const stem of ['old', 'new']) {
+    for (let i = 0; i < 10; i++) {
+      sources.set('src/client/' + stem + i + '.test.ts', "import '../shared/" + stem + "'")
+    }
+  }
+  const changed = [earlier, latest]
+  const original = feedback(changed, sources)
+  const alone = feedback([latest], sources)
+  const together = feedback(changed, sources, [latest])
+  expect(together.extra).toEqual([...original.extra, ...alone.extra])
+  expect(together.extra).toHaveLength(16)
+  expect(together.deferred).toHaveLength(4)
+  expect(feedback(changed, sources, [earlier, earlier])).toEqual(original)
+  expect(feedback(changed, sources, ['src/cli/unrelated.ts'])).toEqual(original)
+})
+
 test('small boundary checks run locally while costly units and journeys stay visible', () => {
   const sources = new Map([
     ['src/simulation/prng.ts', ''],

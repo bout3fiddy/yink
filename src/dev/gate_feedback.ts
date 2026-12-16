@@ -32,9 +32,7 @@ function imports(file: string, text: string) {
   }
 }
 
-// Follow direct users first, then their users. Cycles and multiple paths to
-// the same test add it only once. Unresolved edges cannot narrow the GitHub gate.
-export function nearby(changed: string[], sources: Map<string, string>) {
+function dependants(sources: Map<string, string>) {
   const users = new Map<string, string[]>()
   for (const [file, text] of sources) {
     for (const { path } of imports(file, text)) {
@@ -47,6 +45,14 @@ export function nearby(changed: string[], sources: Map<string, string>) {
       users.set(input, list)
     }
   }
+  return users
+}
+
+// Follow direct users first, then their users. Cycles and multiple paths to
+// the same test add it only once. Unresolved edges cannot narrow the GitHub gate.
+export function nearby(
+  changed: string[], sources: Map<string, string>, users = dependants(sources),
+) {
   const reached = new Set(changed)
   for (const file of reached) {
     for (const user of users.get(file) ?? []) reached.add(user)
@@ -55,16 +61,27 @@ export function nearby(changed: string[], sources: Map<string, string>) {
     (unit_file(path) || journey.test(path)))
 }
 
-export function feedback(changed: string[], sources: Map<string, string>) {
+export function feedback(changed: string[], sources: Map<string, string>, recent: string[] = []) {
   const always = new Set([...style, ...quick_files])
-  const readers = new Set<string>()
-  // The docs tests read pages, the site assets and the command list by name.
-  if (changed.some((path) => /^(src\/(docs|cli)|site)\//.test(path))) {
-    readers.add('src/docs/build.test.ts')
+  const users = dependants(sources)
+  function readers(paths: string[]) {
+    const files = new Set<string>()
+    // The docs tests read pages, the site assets and the command list by name.
+    if (paths.some((path) => /^(src\/(docs|cli)|site)\//.test(path))) {
+      files.add('src/docs/build.test.ts')
+    }
+    for (const file of nearby(paths, sources, users)) if (!always.has(file)) files.add(file)
+    return [...files]
   }
-  for (const file of nearby(changed, sources)) if (!always.has(file)) readers.add(file)
-  const related = [...readers]
-  const extra = related.filter((file) => small.some((test) => test.test(file))).slice(0, extra_max)
+  const take = (files: string[]) =>
+    files.filter((file) => small.some((test) => test.test(file))).slice(0, extra_max)
+  const related = readers(changed)
+  // On a long branch, old edits can take all eight slots. Keep those tests
+  // and add the ones the current edit would get if it were the only change.
+  const branch = take(related)
+  const paths = new Set(changed)
+  const current = readers(recent.filter((file) => paths.has(file)))
+  const extra = [...new Set([...branch, ...take(current)])]
   const deferred = related.filter((file) => unit_file(file) && !extra.includes(file))
   const journeys = related.filter((file) => journey.test(file))
   const controls = changed.some((path) => component.test(path))
@@ -90,7 +107,10 @@ export function check_changes(mode: 'push' | 'plan' | 'local') {
   const base = main_base()
   const changes = branch_changes(base ?? 'HEAD', mode !== 'push')
   const paths = changes?.map((change) => change.path) ?? []
-  const checks = feedback(paths, sources_read(mode !== 'push'))
+  const local = mode !== 'push'
+  const edits = local ? branch_changes('HEAD', true) : []
+  const recent = edits?.length ? edits : branch_changes('HEAD^')
+  const checks = feedback(paths, sources_read(local), recent?.map((edit) => edit.path))
   const plan = candidate(base ? changes : null)
   const focus = plan.journeys.length ? ' (' + plan.journeys.join(', ') + ')' : ''
   console.log('Branch estimate:', plan.scope + focus, '—', plan.reason)

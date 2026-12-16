@@ -38,9 +38,12 @@ While editing, `bun run affected --plan` shows the local checks and an estimate 
 the branch plan. It names slower units left to CI and any browser files found by
 edits or imports. Browsers can load other code at runtime, so that list is only
 a starting point. `bun run affected` runs style, quick and up to eight nearby unit
-files, plus the Chromium controls for client or component edits. It looks at the
-branch, staged, unstaged and untracked changes. `bun run gate` does the non-browser
-part on the committed branch before pushing. The import walk helps find quick
+files for the branch, plus the Chromium controls for client or component edits.
+It adds up to eight nearby files for the current edit and runs duplicates once.
+The current edit includes staged, unstaged and untracked files. On a clean branch
+it is the latest commit. Only paths in the branch diff can add checks this way.
+`bun run gate` does the non-browser part on the committed branch before pushing.
+The import walk helps find quick
 failures. It cannot see every file read or subprocess and never removes a CI check.
 Quick checks and the local unit selection reject `.only`, just as GitHub does.
 

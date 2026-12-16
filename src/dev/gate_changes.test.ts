@@ -107,4 +107,28 @@ function check_repository(cwd: string) {
   git('mv', 'tests/phone.e2e.ts', 'tests/renamed.e2e.ts')
   git('commit', '-qm', 'rename')
   expect(scope()).toStartWith('scope=full')
+  check_current_edit(cwd, git, commit)
+}
+
+function check_current_edit(cwd: string, git: (...args: string[]) => string, commit: () => void) {
+  const file = (name: string) => join(cwd, 'src/client', name)
+  mkdirSync(join(cwd, 'src/client'), { recursive: true })
+  for (let i = 0; i < 10; i++) writeFileSync(file('a' + i + '.test.ts'), '')
+  writeFileSync(file('zoom.test.ts'), "import './zoom'")
+  commit()
+  const tests = () => {
+    const args = [join(import.meta.dir, 'gate_feedback.ts'), '--plan']
+    const plan = execFileSync(process.execPath, args, { cwd, encoding: 'utf8' })
+    return plan.split('related unit files left')[0]!.split('\n')
+  }
+  const zoom = 'src/client/zoom.test.ts'
+  expect(tests()).not.toContain(zoom)
+  writeFileSync(file('zoom.ts'), 'export const zoom = 1')
+  expect(tests()).toContain(zoom)
+  git('add', 'src/client/zoom.ts')
+  expect(tests()).toContain(zoom)
+  commit()
+  expect(tests()).toContain(zoom)
+  writeFileSync(file('zoom.ts'), 'export const zoom = 2')
+  expect(tests()).toContain(zoom)
 }
