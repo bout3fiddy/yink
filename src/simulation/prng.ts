@@ -2,6 +2,14 @@
 
 import { assert } from '../shared/assert'
 
+// Mulberry32. Only the bits matter during mixing.
+const increment = 0x6d2b79f5
+function mix(state: number): number {
+  let mixed = Math.imul(state ^ (state >>> 15), state | 1)
+  mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
+  return mixed ^ (mixed >>> 14)
+}
+
 export class Prng {
   private state: number
 
@@ -12,23 +20,22 @@ export class Prng {
     this.state = (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^ 0xc2b2ae35) >>> 0
   }
 
-  // Mulberry32.
-  private next_u32(): number {
-    this.state = (this.state + 0x6d2b79f5) >>> 0
-    let mixed = this.state
-    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1)
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61)
-    return (mixed ^ (mixed >>> 14)) >>> 0
-  }
-
   fraction(): number {
-    return this.next_u32() / 0x1_0000_0000
+    this.state = (this.state + increment) >>> 0
+    return (mix(this.state) >>> 0) / 0x1_0000_0000
   }
 
   // below(256) takes the high byte of one word. Take exactly the same
   // sequence without converting every byte of a simulated upload to a fraction.
   fill_bytes(bytes: Uint8Array): void {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = this.next_u32() >>> 24
+    // Keep a signed 32-bit accumulator local through the loop. The following
+    // draw must see the same unsigned state even after wrapping many times.
+    let state = this.state | 0
+    for (let i = 0; i < bytes.length; i++) {
+      state = (state + increment) | 0
+      bytes[i] = mix(state) >>> 24
+    }
+    this.state = state >>> 0
   }
 
   // An integer in [0, bound).

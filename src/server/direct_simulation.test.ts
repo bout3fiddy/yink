@@ -56,9 +56,24 @@ type Served = {
 // Bytes any piece of which shows where it came from: a stream's own, at its own place.
 function bytes_of(n: number, length: number, salt: number): Uint8Array {
   const bytes = new Uint8Array(length)
-  for (let i = 0; i < length; i++) bytes[i] = (i * 31 + n * 7 + salt) & 0xff
+  // The low eight bits repeat every 256 bytes. Double the filled prefix,
+  // keeping a separate allocation for every request and every comparison.
+  const period = 256
+  const first = Math.min(length, period)
+  for (let i = 0; i < first; i++) bytes[i] = (i * 31 + n * 7 + salt) & 0xff
+  for (let at = period; at < length; at *= 2) bytes.copyWithin(at, 0, at)
   return bytes
 }
+
+test('the simulated requests and answers still have the original byte at every offset', () => {
+  for (const [n, salt] of [[1, 0], [29, 1], [514, 3]] as const) {
+    for (const length of [0, 1, 255, 256, 257, 513, 400_000]) {
+      const expected = new Uint8Array(length)
+      for (let i = 0; i < length; i++) expected[i] = (i * 31 + n * 7 + salt) & 0xff
+      expect(bytes_of(n, length, salt)).toEqual(expected)
+    }
+  }
+})
 
 function joined(parts: Uint8Array[]): Uint8Array {
   const whole = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0))
@@ -522,6 +537,22 @@ test('a lane keeps the bytes of tiny parts even when the caller reuses the input
     joined = joiner.take(part)
   }
   expect(joined instanceof Uint8Array && Buffer.compare(joined, whole)).toBe(0)
+})
+
+// A 256-byte block copied to the next position is invisible in the periodic
+// payloads above. Send a distinct body across each side of the part boundary too.
+test('a repeated block cannot stand in for the next bytes of a frame', () => {
+  const rng = new Prng(19)
+  const joiner = new PartsJoiner()
+  for (const length of [part_bytes_max - 1, part_bytes_max, part_bytes_max + 1, whole_bytes_max]) {
+    const expected = new Uint8Array(length)
+    rng.fill_bytes(expected)
+    expect(expected.slice(0, 256)).not.toEqual(expected.slice(256, 512))
+    const parts = parts_cut(expected.slice())
+    const taken = parts.map((part) => joiner.take(part))
+    expect(taken.slice(0, -1).every((part) => part === null)).toBe(true)
+    expect(taken.at(-1)).toEqual(expected)
+  }
 })
 
 test('a frame cut into parts comes back the same, and a bad part is refused', () => {
