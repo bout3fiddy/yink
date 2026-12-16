@@ -280,10 +280,22 @@ test('three sketches stay active across pans and a move review on a phone', asyn
   })
 })
 
+async function touch_profile(ipad: Page) {
+  // Desktop WebKit reports no touch hardware. Install the touch profile before the
+  // drawing layer first reads the device, even when sketches are enabled at startup.
+  if (!await ipad.evaluate(() => navigator.maxTouchPoints)) {
+    await ipad.addInitScript(() => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+    })
+    await ipad.reload()
+  }
+}
+
 test('two local previews survive independent taps, stop, discard and apply', async ({ browser }) => {
   await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 1180, height: 820 })
+    await touch_profile(ipad)
     const h = host(board)
     const source = `
       let count = 0
@@ -343,7 +355,13 @@ test('two local previews survive independent taps, stop, discard and apply', asy
     await expect(labels).toHaveText(['Together'])
     await expect(red).toHaveCSS('filter', 'none')
     await expect(button(ipad, 'Done')).toHaveCount(1)
+    await button(ipad, 'Start Red').tap()
+    await button(ipad, 'Red').tap()
+    await button(ipad, 'Start Blue').tap()
+    await expect(button(ipad, 'Done')).toHaveCount(2)
+    await expect(labels).toHaveText(['Red1'])
     await tap_paper(ipad)
+    await expect(button(ipad, 'Done')).toHaveCount(0)
     await expect(labels).toHaveCount(0)
   })
 })
@@ -352,6 +370,7 @@ test('two pending moves stay separate through paper taps, discard and apply', as
   await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 1180, height: 820 })
+    await touch_profile(ipad)
     const h = host(board)
     const adds = ['East', 'West'].flatMap((role, i) => {
       const id = 'shape:new-' + role
@@ -560,14 +579,7 @@ test('first tap reaches a mark with the caption offscreen, empty paper stops', a
   await board_pad(browser, async (board) => {
     const { ipad } = board
     await ipad.setViewportSize({ width: 390, height: 844 })
-    // Desktop WebKit reports no touch hardware. Install the phone profile before the
-    // drawing layer first reads the device, even when sketches are enabled at startup.
-    if (!await ipad.evaluate(() => navigator.maxTouchPoints)) {
-      await ipad.addInitScript(() => {
-        Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
-      })
-      await ipad.reload()
-    }
+    await touch_profile(ipad)
     const { h, ready } = await draw(board, routes())
     const editor = await canvas_editor(ipad)
     const id = by_text(ready, 'a').id
