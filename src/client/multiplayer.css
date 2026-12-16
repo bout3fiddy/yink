@@ -649,16 +649,9 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .mp-door__dots::after {
-    animation: mp-door-breathes var(--pulse) var(--breathe) infinite;
+    animation: breathe var(--pulse) var(--breathe) infinite;
   }
 }
-
-@keyframes mp-door-breathes {
-  50% {
-    opacity: 0.25;
-  }
-}
-
 .mp-door__plant,
 .mp-door__friends {
   position: absolute;

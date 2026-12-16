@@ -44,7 +44,7 @@ import { WorkDone } from './chat_work'
 import { AnswerTrack } from './chat_track'
 import { ThinkingDial } from './thinking_dial'
 import { use_tray_handoff, work_docked, work_split } from './chat_dock'
-import { Grow, rise_in } from './motion'
+import { Grow, use_turn } from './motion'
 import { AgentsCrew, AgentsStart, QuestionCard, type ChatsToggle } from './chat_agents'
 import {
   ChatSwitch,
@@ -204,19 +204,6 @@ function ChatFoot({ props, carry }: { props: ChatProps; carry: ReturnType<typeof
       carry={carry}
     />
   )
-}
-
-// Turned to another chat, what it holds comes in from a little below rather than at once.
-function use_turn(lane: string | null) {
-  const shown = useRef<HTMLDivElement>(null)
-  const was = useRef(lane)
-  useLayoutEffect(() => {
-    const turned = was.current !== lane
-    was.current = lane
-
-    if (turned && shown.current !== null) rise_in(shown.current)
-  }, [lane])
-  return shown
 }
 
 // The chat as it is read: its chats, the one open, and the names its agents are drawn by.

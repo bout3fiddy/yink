@@ -7,7 +7,7 @@
   inset: 0;
   z-index: 2;
   background: color-mix(in srgb, var(--dark) 22%, transparent);
-  animation: bottom-sheet-tint-arrive var(--open) var(--ease) backwards;
+  animation: fade-in var(--open) var(--ease) backwards;
 }
 
 .bottom-sheet {
@@ -30,7 +30,7 @@
   /* Taken down by a finger on its head, it follows it; let go short of away, it goes back. */
   translate: 0 var(--pull, 0px);
   transition: translate var(--standard) var(--ease);
-  animation: bottom-sheet-arrive var(--open) var(--ease) backwards;
+  animation: from-foot var(--open) var(--ease) backwards;
 }
 
 .bottom-sheet[data-pulling] {
@@ -45,37 +45,12 @@
 
 /* Put away, it slides down from wherever it is, and the tint goes with it. */
 .presence[data-leaving] > .bottom-sheet {
-  animation: bottom-sheet-leave var(--standard) var(--ease-away) forwards;
+  animation: to-foot var(--standard) var(--ease-away) forwards;
 }
 
 .presence[data-leaving] > .bottom-sheet__tint {
-  animation: bottom-sheet-tint-leave var(--standard) var(--ease-away) forwards;
+  animation: fade-out var(--standard) var(--ease-away) forwards;
 }
-
-@keyframes bottom-sheet-arrive {
-  from {
-    translate: 0 100%;
-  }
-}
-
-@keyframes bottom-sheet-leave {
-  to {
-    translate: 0 100%;
-  }
-}
-
-@keyframes bottom-sheet-tint-arrive {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes bottom-sheet-tint-leave {
-  to {
-    opacity: 0;
-  }
-}
-
 /* The head is what a finger pulls down: the grabber, the heading and its line, from the
    sheet's very top. */
 .bottom-sheet__head {

@@ -229,11 +229,32 @@ No other shadow. A shadow with no blur may draw a line or a ring: a disc's cut, 
 | `--tick` | 1s: a clock's tick, as a code running out. |
 
 The first three are 0ms where the reader asks for stillness, and `motion.tsx` reads the same.
-A panel arrives once: turned to another of its sheets (Edit from a workflow, back), the sheet
-stands and only what it holds rises in, as the chat turns to another chat (`turned` on
-`BottomSheet`). What makes room for a panel takes it once the panel is in, and gives it back
-at once as the panel goes, under it: nothing beside a panel moves while it does.
 The creatures keep their own time (`cast.css`).
+
+Everything moves by five rules, so that the same kind of change looks the same everywhere:
+
+1. **A panel comes in from its edge and goes back to it.** A side panel, a sheet from the foot,
+   the chat beside the board and the list of boards slide the whole way in at `--open` with
+   `--ease`, and out at `--standard` with `--ease-away` (`from-right`/`to-right`,
+   `from-foot`/`to-foot`, `from-left`/`to-left`); a shade fades with them
+   (`fade-in`/`fade-out`). A dialog is a sheet: from the foot on a phone, popped in at the
+   centre elsewhere. What opens from a control (a menu, a list, a notice, a viewer) pops at
+   `--quick` (`pop-in`/`pop-out`). Each leaves through `Presence` or `use_presence`, as it
+   came: nothing vanishes in a frame.
+2. **Turned in place, the place stands.** Turned to another of what it shows (another chat,
+   tab, page, item, or another sheet of the same panel), what it holds rises in (`use_turn`,
+   `rise_in`; `turned` on `BottomSheet`); the panel or page holding it does not come in again,
+   and is never empty between the two.
+3. **Room for a panel is taken once it is in, and given back as it goes.** What a panel stands
+   beside (the page, the drawing) keeps still while the panel moves: it gives up its room when
+   the panel has come in, and takes it back at once as the panel starts to go, under it.
+4. **What appears among other things folds open, and lists glide.** A row, a picker or a line
+   that comes or goes among others opens and closes with `Fold`; a region whose words change
+   glides to its height with `Grow`; rows that change place glide there with `reflow`. Nothing
+   pushes what is beside it in a frame.
+5. **One clock.** Only the tokens above, with the shared motions in `styles.css`; in code,
+   `motion_ms` and `motion_ease`, which also keep still where the reader asks for stillness.
+   No part has a motion, a timing or a stillness check of its own.
 
 ## Parts
 

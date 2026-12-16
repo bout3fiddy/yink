@@ -38,11 +38,5 @@
     color-mix(in srgb, var(--white) 35%, transparent);
   border-top-color: var(--white);
   border-radius: var(--round);
-  animation: board-video-spin var(--spin) linear infinite;
-}
-
-@keyframes board-video-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: spin var(--spin) linear infinite;
 }

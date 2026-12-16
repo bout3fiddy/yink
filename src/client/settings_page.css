@@ -392,15 +392,8 @@ textarea.settings__field {
 }
 
 .settings__spinner {
-  animation: settings-spin var(--spin) linear infinite;
+  animation: spin var(--spin) linear infinite;
 }
-
-@keyframes settings-spin {
-  to {
-    rotate: 360deg;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .settings__spinner {
     animation-duration: calc(var(--spin) * 3);

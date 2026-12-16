@@ -76,16 +76,9 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-marks__tab .chat__disc {
-    animation: agent-marks-working var(--pulse) var(--breathe) infinite;
+    animation: breathe var(--pulse) var(--breathe) infinite;
   }
 }
-
-@keyframes agent-marks-working {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 /* A marker is the agent's creature on a disc of its colour, with the note's number at its
    foot. It is larger to a finger than it looks, and the one that is open is ringed. */
 .agent-marks__marker {

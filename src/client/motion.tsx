@@ -9,13 +9,15 @@
 //   and slides back under it as it closes.
 // - Grow glides a region from its old height to its new one when what it holds changes.
 // - glide_from moves something that has just arrived from where it stood a moment before.
+// - use_turn and rise_in: turned to another of what a place shows, the place stands and what it
+//   holds comes in from a little below.
 // - reflow glides the rows of a list from where they stood to where a change puts them.
 //
 // A region moving in height cuts off what it holds only along the line it passes under, never
 // at its sides or its other edge: a card's corners and shadow stay whole while it moves, and
 // nothing of it comes back with a jump when it stops. What it holds is never faded.
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { assert } from '../shared/assert'
 
 export type MotionToken = 'quick' | 'standard' | 'open'
@@ -282,7 +284,7 @@ export function Grow({ className, stands = false, children }: GrowProps) {
 // Moves `node`, which has just arrived where it stands, from where `from` stood, and lets it
 // come up out of nothing as it does: one thing turning into another in another place.
 export function glide_from(node: HTMLElement, from: DOMRect) {
-  const ms = motion_ms('open')
+  const ms = motion_ms('standard')
 
   if (ms === 0) return
 
@@ -316,6 +318,21 @@ export function rise_in(node: HTMLElement) {
   )
 }
 
+// Turned to another of what a place shows (another chat, tab, page or item: whatever `on`
+// names), what the returned ref holds comes in from a little below rather than at once, and the
+// place it stands in does not move. Not as it is first shown: that is the place's own arrival.
+export function use_turn<T extends HTMLElement = HTMLDivElement>(on: unknown): RefObject<T> {
+  const shown = useRef<T>(null)
+  const was = useRef(on)
+  useLayoutEffect(() => {
+    const turned = !Object.is(was.current, on)
+    was.current = on
+
+    if (turned && shown.current !== null) rise_in(shown.current)
+  }, [on])
+  return shown
+}
+
 // A row of a list gliding to where it stands: the motion moving it there, from `dy` below.
 const reflowing = new WeakMap<HTMLElement, { motion: Animation; dy: number }>()
 
@@ -328,7 +345,7 @@ export function reflow(
   rows: () => ReadonlyMap<string, HTMLElement>,
   change: () => void,
 ) {
-  const ms = motion_ms('open')
+  const ms = motion_ms('standard')
 
   if (ms === 0) return change()
 
@@ -348,7 +365,9 @@ export function reflow(
 
   for (const { was, node, stands } of after) {
     if (was === undefined) {
-      if (before.size > 0) node.animate([{ opacity: 0 }, { opacity: 1 }], ms)
+      if (before.size > 0) {
+        node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: motion_ease() })
+      }
 
       continue
     }

@@ -741,11 +741,11 @@
     padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 32px)
       max(28px, env(safe-area-inset-bottom)) 32px;
     box-shadow: -1px 0 0 var(--rule);
-    animation-name: ask-sheet-arrive;
+    animation-name: from-right;
   }
 
   .ask-sheet .presence[data-leaving] > .bottom-sheet {
-    animation-name: ask-sheet-leave;
+    animation-name: to-right;
   }
 
   .ask-sheet .bottom-sheet__grabber {
@@ -798,19 +798,6 @@
     display: none;
   }
 }
-
-@keyframes ask-sheet-arrive {
-  from {
-    translate: 100% 0;
-  }
-}
-
-@keyframes ask-sheet-leave {
-  to {
-    translate: 100% 0;
-  }
-}
-
 /* Behind the `ask_reply` flag, the sheet's foot is the chat's own composer, as wide as the
    sheet: the sheet's margins stand for the chat panel's. */
 .ask-sheet__foot[data-reply='true'] {

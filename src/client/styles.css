@@ -158,6 +158,84 @@
   }
 }
 
+/* The motions every part moves by, named for what they do (DESIGN.md, Motion): a panel comes in
+   from its edge and goes back to it, a shade fades, what opens from a control pops, what loads
+   turns and what waits breathes. A part names one of these; it has no motion of its own. */
+@keyframes from-foot {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes to-foot {
+  to {
+    translate: 0 100%;
+  }
+}
+
+@keyframes from-right {
+  from {
+    translate: 100% 0;
+  }
+}
+
+@keyframes to-right {
+  to {
+    translate: 100% 0;
+  }
+}
+
+/* The list of boards, its shadow with it. */
+@keyframes from-left {
+  from {
+    translate: calc(-100% - 32px) 0;
+  }
+}
+
+@keyframes to-left {
+  to {
+    translate: calc(-100% - 32px) 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+
 @supports (corner-shape: squircle) {
   :root {
     --corner: squircle;
@@ -291,7 +369,7 @@ button {
   }
 
   .board .drawer[data-leaving] {
-    animation-name: sheet-leave;
+    animation-name: to-foot;
   }
 
   .board[data-sheet='full'] .drawer {
@@ -385,13 +463,6 @@ button {
     opacity: 0;
   }
 }
-
-@keyframes sheet-leave {
-  to {
-    translate: 0 100%;
-  }
-}
-
 /* The grip along the sheet's top: pulled up or down, or pressed to rise or settle. */
 .sheet-edge {
   position: absolute;
@@ -831,7 +902,7 @@ button {
 }
 
 .drawer[data-leaving] {
-  animation: drawer-leave var(--standard) var(--ease-away) forwards;
+  animation: to-right var(--standard) var(--ease-away) forwards;
 }
 
 /* Keep the drag target on the drawer, clear of both the canvas and the composer. */
@@ -872,13 +943,6 @@ button {
     opacity: 0;
   }
 }
-
-@keyframes drawer-leave {
-  to {
-    translate: 100%;
-  }
-}
-
 /* The views of a drawing: a stone beside the board's name that says which is on show, and the
    list that opens under it, a control to a group and a choice to a line. Space parts the groups;
    no line does. */
@@ -1760,7 +1824,7 @@ button {
 .attachment__menu,
 .attachment__inspect,
 .views__place {
-  animation: pop-arrive var(--quick) var(--ease) backwards;
+  animation: pop-in var(--quick) var(--ease) backwards;
 }
 
 .attachment__menu,
@@ -1773,23 +1837,8 @@ button {
 }
 
 .presence[data-leaving] > :is(.attachment__menu, .attachment__inspect, .views__place) {
-  animation: pop-leave var(--quick) var(--ease-away) forwards;
+  animation: pop-out var(--quick) var(--ease-away) forwards;
 }
-
-@keyframes pop-arrive {
-  from {
-    opacity: 0;
-    scale: 0.96;
-  }
-}
-
-@keyframes pop-leave {
-  to {
-    opacity: 0;
-    scale: 0.96;
-  }
-}
-
 /* A row's menu in the list of boards opens under the row, the whole width of it. */
 .fold.rail__menu-fold {
   flex: 0 0 100%;
@@ -2697,16 +2746,9 @@ button {
   .chat__answer[data-writing='true'] .chat-text > :last-child::after,
   .chat__answer[data-work='working'] .chat__disc,
   .chat__task[data-work='working']:not([data-quiet='true']) .chat__disc {
-    animation: chat-line-breathes var(--pulse) var(--breathe) infinite;
+    animation: breathe var(--pulse) var(--breathe) infinite;
   }
 }
-
-@keyframes chat-line-breathes {
-  50% {
-    opacity: 0.25;
-  }
-}
-
 .chat__foot {
   flex: none;
   /* The well sits 12px inside the panel. */
@@ -3218,7 +3260,7 @@ button {
 
 @media (prefers-reduced-motion: no-preference) {
   .chat__wave em {
-    animation: chat-line-breathes var(--pulse) var(--breathe) infinite;
+    animation: breathe var(--pulse) var(--breathe) infinite;
   }
 }
 
@@ -3448,25 +3490,12 @@ button {
   inset: 0;
   z-index: var(--layer-scrim);
   background: color-mix(in srgb, var(--dark) 12%, transparent);
-  animation: scrim-arrive var(--standard) var(--ease) backwards;
+  animation: fade-in var(--standard) var(--ease) backwards;
 }
 
 .rail-scrim[data-leaving] {
-  animation: scrim-leave var(--standard) var(--ease-away) forwards;
+  animation: fade-out var(--standard) var(--ease-away) forwards;
 }
-
-@keyframes scrim-arrive {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes scrim-leave {
-  to {
-    opacity: 0;
-  }
-}
-
 .rail {
   position: absolute;
   top: 0;
@@ -3512,15 +3541,8 @@ button {
 }
 
 .rail[data-leaving] {
-  animation: rail-leave var(--standard) var(--ease-away) forwards;
+  animation: to-left var(--standard) var(--ease-away) forwards;
 }
-
-@keyframes rail-leave {
-  to {
-    translate: calc(-100% - 32px);
-  }
-}
-
 .rail__header {
   display: flex;
   align-items: center;
@@ -4122,16 +4144,8 @@ button {
   background: var(--sheet);
   box-shadow: var(--lift);
   translate: -50% -50%;
-  animation: pages-arrive var(--quick) var(--ease);
+  animation: pop-in var(--quick) var(--ease);
 }
-
-@keyframes pages-arrive {
-  from {
-    opacity: 0;
-    scale: 0.98;
-  }
-}
-
 .pages__head {
   display: flex;
   flex: none;
@@ -4383,15 +4397,8 @@ button {
   background: transparent;
   box-shadow: none;
   translate: none;
-  animation-name: pages-cover;
+  animation-name: fade-in;
 }
-
-@keyframes pages-cover {
-  from {
-    opacity: 0;
-  }
-}
-
 .pages[data-whole='true'] .pages__head {
   justify-content: flex-start;
 }
