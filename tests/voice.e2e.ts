@@ -36,6 +36,8 @@ import {
 import { screen_quarters } from './picture_file'
 import { shot_checked } from './layout_faults'
 
+// Each case owns its board and processes, so either Chromium worker can take it.
+test.describe.configure({ mode: 'parallel' })
 test.use({ trace: 'off', permissions: ['microphone'] })
 
 test('what is said is recorded, sent, and saved by the agent that answers', async ({ browser }) => {

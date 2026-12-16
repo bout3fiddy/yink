@@ -39,6 +39,8 @@ import {
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 
+// Each case owns its board and processes, so either Chromium worker can take it.
+test.describe.configure({ mode: 'parallel' })
 test.use({ trace: 'off', permissions: ['microphone'] })
 
 const transcriber = `#!/bin/sh

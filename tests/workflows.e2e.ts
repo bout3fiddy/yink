@@ -28,6 +28,8 @@ import {
   start_disposable,
 } from './whiteboard_board'
 
+// Each case owns its board and processes, so either Chromium worker can take it.
+test.describe.configure({ mode: 'parallel' })
 test.use({ trace: 'off', actionTimeout: 20_000 })
 
 const phone = { width: 390, height: 844 }
