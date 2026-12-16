@@ -486,17 +486,16 @@
   margin-top: 0;
 }
 
-/* The chat in the sheet: what was sent and the agent's work under the title, the composer at
-   the foot. */
+/* Investigate's line under its title: which run it asks about. */
 .workflow-sheet__from {
   margin: 0 0 8px;
   color: var(--lead);
   font: var(--text-small);
 }
 
-/* Edit and Investigate (workflow_chat.tsx): once the agent has joined, the board's chat fills
-   the panel under its head, with its own thread, scroll and composer. The panel stands at its
-   full height, so the composer stays at its foot while nothing has been said. */
+/* Edit and Investigate (workflow_chat.tsx): the board's chat fills the panel under its head,
+   with its own thread, scroll and composer. The panel stands at its full height, so the
+   composer stays at its foot while nothing has been said. */
 .ask-sheet.workflow-sheet[data-mode='chat'] .bottom-sheet {
   height: calc(100% - var(--edge));
 }
