@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import type { Editor, TLDrawShape } from 'tldraw'
 import { canvas_editor } from './canvas_editor'
 import { record_plain, segment_points_count } from '../src/shared/ink_points'
-import { write_word } from './handwriting'
+import { check_split, write_word } from './handwriting'
 import { read_scene } from './ink_contact_oracle'
 import { pixels_read, type Pixels } from './screen_pixels'
 import { chat_open, sketch_open } from './whiteboard_board'
@@ -157,6 +157,7 @@ async function draw_reference(page: Page, peer: Page, scene: string, editors: [C
     const split = await editors[0].evaluate(ink)
     expect(split).toHaveLength(2)
     expect(segment_points_count(split[0]!.props.segments[0]!)).toBeGreaterThan(600)
+    check_split(split, loops)
     const scribble = await capture(split)
     await write_word(cdp, [line], false)
     const shapes = await editors[0].evaluate(ink)
