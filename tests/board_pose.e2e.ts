@@ -6,6 +6,7 @@
 
 import { expect, test, type Page } from './journey'
 import { camera_rested, canvas_editor } from './canvas_editor'
+import { expect_framed, steady_box } from './one_canvas'
 import {
   by_text,
   fit,
@@ -112,6 +113,11 @@ test('a finger drags a shape on one screen, and where it is let go is kept', asy
     const view = await camera(ipad)
     const target = await middle(ipad, scene, 'Target')
     const button = await middle(ipad, scene, 'Button')
+    // The stage follows the new drawing after the pen rests, independently of
+    // Fit on the iPad. Wait for the far edge and the last subpixel of its glide
+    // before comparing exact positions across the drag.
+    await expect_framed(painted(stage, scene, 'Script'))
+    await steady_box(async () => JSON.stringify(await middle(stage, scene, 'Target')))
     const on_stage = await middle(stage, scene, 'Target')
     const hand = await fingers(ipad)
 
