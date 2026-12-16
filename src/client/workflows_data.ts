@@ -15,11 +15,14 @@ import {
   type WorkflowThinking,
 } from '../shared/workflows'
 import { page_write } from './page_generation'
+import { kept_json, kept_read, kept_write } from './kept'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
 type Feed =
-  | { phase: 'loading' | 'closed'; state: null }
+  | { phase: 'closed'; state: null }
+  // Not answered yet: what this device kept of the last answer, if anything.
+  | { phase: 'loading'; state: WorkflowState | null }
   | { phase: 'current'; state: WorkflowState }
   | { phase: 'offline'; state: WorkflowState | null }
 
@@ -36,13 +39,19 @@ const request_timeout_ms = 15_000
 const read_soon_ms = 250
 const read_every_ms = 4_000
 
-let feed: Feed = { phase: 'loading', state: null }
+const state_kept = (text: string): WorkflowState | null => {
+  const value = kept_json(text)
+  return workflows_state_valid(value) ? value : null
+}
+let feed: Feed = { phase: 'loading', state: kept_read('workflows', state_kept) }
 const listeners = new Set<() => void>()
 let timer: number | null = null
 let reading: AbortController | null = null
 
 function publish(next: Feed): void {
   feed = next
+  if (next.phase === 'current') kept_write('workflows', JSON.stringify(next.state))
+  if (next.phase === 'closed') kept_write('workflows', '')
   for (const listener of listeners) listener()
 }
 
@@ -132,7 +141,7 @@ export function use_workflows(enabled: boolean): WorkflowsSnapshot & { retry: ()
   use_feed(readers, enabled)
   return {
     state: current.state,
-    loaded: current.phase !== 'loading',
+    loaded: current.phase !== 'loading' || current.state !== null,
     offline: current.phase === 'offline',
     retry: read_now,
   }

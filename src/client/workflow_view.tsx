@@ -25,10 +25,9 @@ import {
 } from './todo_view'
 import { StopButton } from './chat_work'
 import { icon_play } from './icons'
-import { StepWords } from './chat_message'
+import { StepWords } from './chat_inline'
 import { DayBars } from './home_work'
-import { ask_side_query } from './ask_sheet'
-import { use_media } from './use_media'
+import { ask_side_query, use_media } from './use_media'
 import {
   count_said,
   run_open,

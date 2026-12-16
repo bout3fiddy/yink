@@ -35,7 +35,9 @@ channel. All board API calls, live canvas sync
 (<code>/sync</code>), images, voice recordings, and video uploads travel over this direct channel,
 never through Cloudflare. On handshake origins, a service worker (<code>public/sw.js</code>)
 intercepts browser image, video, and audio requests so they tunnel over the direct WebRTC channel
-too.</p>
+too. The same worker keeps the app's own page and files on the device, so the app opens on any network,
+showing Home as it last was until your computer answers. Unpairing a device empties it at its next
+opening.</p>
 <p>On your computer, each admitted meeting gets its own native peer process (<code>yink-rtc</code>,
 built in Rust on the upstream WebRTC stack). It is shipped with installations for macOS on Apple
 silicon and Linux x64. The board starts it only from its own installation folder, never from

@@ -1,0 +1,35 @@
+// Every stylesheet of the app, in the one order its rules were written for. The scripts of a board
+// are fetched after Home's (late_pages.tsx), and a stylesheet that came with them would follow the
+// others and win where it should not: all come first, together, whichever script needs them. They
+// are 20 KB on the way to a phone. A component still names its own, and
+// src/client/home_first.test.ts fails for one missing here. The canvas's own is canvas_css.ts's.
+
+import './place_go.css'
+import './chat_media.css'
+import './canvas_video.css'
+import './scripts_layer.css'
+import './chat_message.css'
+import './board_block.css'
+import './file_card.css'
+import './live_component.css'
+import './talk.css'
+import './styles.css'
+import './board_files.css'
+import './sketch_layer.css'
+import './agent_marks.css'
+import './place_walk.css'
+import './chat_attachment.css'
+import './agent_sheet.css'
+import './bottom_sheet.css'
+import './chat_agents.css'
+import './thinking_dial.css'
+import './chat_rooms.css'
+import './lasso.css'
+import './multiplayer.css'
+import './home_work.css'
+import './settings_page.css'
+import './todo_view.css'
+import './workflow_view.css'
+import './rail_mark.css'
+import './home_page.css'
+import './cast.css'

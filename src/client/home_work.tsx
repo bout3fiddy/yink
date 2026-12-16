@@ -17,7 +17,7 @@ import {
   type ProjectRow,
 } from './home_asks'
 import type { Place } from './home_place'
-import { StepWords } from './chat_message'
+import { StepWords } from './chat_inline'
 import { use_agent_status, use_named } from './agent_presence'
 import { agent_tint } from './agent_color'
 import { agent_creature } from './agent_disc'

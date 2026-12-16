@@ -2,12 +2,11 @@
 // navigation, canvas page turns, localStorage pre-hydration, and remote read/draft sync.
 
 import { useEffect, useRef } from 'react'
-import type { Editor, TLPageId } from 'tldraw'
+import type { Editor } from 'tldraw'
 import { member_label_valid } from '../shared/board_member'
 import type { Role } from '../shared/constants'
 import { follow_place_name_valid, type FollowPlace } from '../shared/follow_state'
 import { page_id_pattern } from '../shared/take'
-import { after_arrival } from './board_loading'
 import { page_key } from './board_pages'
 import { chat_open_keep, chat_open_stored } from './chat_drawer'
 import {
@@ -153,30 +152,4 @@ export function use_follow_sync(
       stop_place()
     }
   }, [enabled, role, initial_board, on_board, on_place])
-}
-
-// Keep a mounted board editor's active page aligned with remote page turns.
-export function use_follow_page(session: string, editor: Editor | null): void {
-  useEffect(() => {
-    if (editor === null) return
-    let cancel = () => {}
-    const turn = (place: FollowPlace) => {
-      cancel()
-      if (place.board !== session || place.page === null) return
-      const target = place.page as TLPageId
-      if (editor.getCurrentPageId() === target) return
-      cancel = after_arrival(editor.store, () => {
-        if (editor.getPage(target) && editor.getCurrentPageId() !== target) {
-          editor.setCurrentPage(target)
-        }
-      })
-    }
-    const latest = follow_hub.latest_place()
-    if (latest !== null && latest.seq > 0) turn(latest)
-    const stop = follow_hub.on_place(turn)
-    return () => {
-      cancel()
-      stop()
-    }
-  }, [session, editor])
 }

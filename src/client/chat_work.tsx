@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
-import { StepWords } from './chat_message'
+import { StepWords } from './chat_inline'
 import { icon_done, icon_fold } from './icons'
 import { Grow } from './motion'
 import { Button } from './button'

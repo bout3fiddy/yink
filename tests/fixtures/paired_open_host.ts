@@ -127,7 +127,9 @@ const relay = await server_start({
   handshake_origin: () => handshake,
   relay_origin: handshake,
 })
-handshake_stand_in(port, '127.0.0.1', test_pair('localhost'), relay.port!)
+const certificate = test_pair('localhost')
+const front = () => handshake_stand_in(port, '127.0.0.1', certificate, relay.port!)
+let fronted = front()
 console.log(
   JSON.stringify({
     boards, picture, pid: process.pid,
@@ -136,3 +138,17 @@ console.log(
     code: devices.code(Date.now()),
   }),
 )
+
+// What home_open.e2e.ts does to the computer, said on this process's input, each answered by
+// a line: it turns its devices away, or the way to it goes and comes back.
+const done: Record<string, () => void> = {
+  unpair: () => devices.forget_all(),
+  away: () => fronted.stop(),
+  back: () => void (fronted = front()),
+}
+for await (const line of console) {
+  const word = line.trim()
+  if (done[word] === undefined) continue
+  done[word]()
+  console.log(JSON.stringify({ done: word }))
+}

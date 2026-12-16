@@ -151,7 +151,8 @@ export function SessionShell(props: ShellProps) {
   const [menu, menu_set] = useState<readonly BoardMenuItem[]>([])
   const [slot, slot_set] = useState<HTMLElement | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  const empty = sessions.list?.length === 0
+  // Only the computer can say there is none: a list this device kept may be from before the first.
+  const empty = sessions.answered && sessions.list?.length === 0
   const where = use_rail_place(screen, pinned, open, empty)
   const { wide, apart, narrow, docked, mode, shown, over } = where
   use_rail_open(screen, narrow && empty, open_set)

@@ -10,7 +10,7 @@ import { about_words, pages_words, type BoardAbout } from '../shared/board_about
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { PageSheets } from './page_sheets'
+import { PageSheets } from './late_pages'
 import type { SessionsState } from './board_sessions'
 import { agent_ask, asks_listed, asks_with_unread, project_rows, use_ticks } from './home_asks'
 import {

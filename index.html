@@ -25,6 +25,25 @@
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/client/main.tsx"></script>
+    <!-- Home as this device last saw it, on the screen before the app is read and run
+         (src/client/home_snapshot.ts). The app draws the same Home in its place. -->
+    <script>
+      try {
+        const at = new URLSearchParams(location.search).get('at')
+        const kept = localStorage.getItem('yink.kept.home')
+        if (kept && location.pathname === '/draw' && !at && !location.search.includes('guest=')) {
+          const links = [...document.querySelectorAll('link[data-app]')]
+          const styles = links.map((link) => link.getAttribute('href')).join(' ')
+          const fits = (look) => look.width === innerWidth && look.styles === styles
+          const look = JSON.parse(kept).find(fits)
+          if (look) {
+            document.documentElement.dataset.role = 'draw'
+            document.documentElement.dataset.homeKept = ''
+            document.getElementById('root').innerHTML = look.html
+          }
+        }
+      } catch {}
+    </script>
+    <script type="module" src="/src/client/main.ts"></script>
   </body>
 </html>

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { named_read, presence_read, type BoardPresence, type BoardsNamed } from './agent_presence'
 import { page_write } from './page_generation'
 import { ListEdits } from './list_edits'
+import { kept_read, kept_write } from './kept'
 import { list_poll, list_read } from './list_poll'
 import { assert } from '../shared/assert'
 import { news_valid, type BoardNews } from '../shared/board_news'
@@ -30,12 +31,17 @@ import {
   path_projects_rename,
   path_projects_delete,
   path_projects_move,
+  type Role,
 } from '../shared/constants'
 
 export type SessionsState = {
 
-  // Null until the first list arrives.
+  // Null until there is a list: at Home the one this device kept, else the first to arrive.
   readonly list: readonly BoardSession[] | null
+
+  // Whether the computer has answered since the page opened. Until then a board missing from
+  // the list may only be newer than the list.
+  readonly answered: boolean
 
   // The projects the boards are filed in, from the same answer as the list.
   readonly projects: readonly BoardProject[]
@@ -100,11 +106,17 @@ const marks_none: Marks = { news: {}, working: [], listening: [], presence: {}, 
 
 const request_timeout_ms = 5000
 
-export function use_sessions(): SessionsState {
-  const [list, list_set] = useState<readonly BoardSession[] | null>(null)
-  const [projects, projects_set] = useState<readonly BoardProject[]>([])
-  const [arranged, arranged_set] = useState<readonly string[]>([])
-  const [marks, marks_set] = useState<Marks>(marks_none)
+export function use_sessions(role: Role): SessionsState {
+  // Only the pen's: the stage's own address opens the first board listed, which a kept list
+  // would name wrongly.
+  const [kept] = useState(() =>
+    role === 'draw' ? kept_read('sessions', sessions_parse) : null,
+  )
+  const [answered, answered_set] = useState(false)
+  const [list, list_set] = useState<readonly BoardSession[] | null>(kept?.sessions ?? null)
+  const [projects, projects_set] = useState<readonly BoardProject[]>(kept?.projects ?? [])
+  const [arranged, arranged_set] = useState<readonly string[]>(kept?.arranged ?? [])
+  const [marks, marks_set] = useState<Marks>(kept === null ? marks_none : marks_of(kept))
   const [failed, failed_set] = useState(false)
   // A list requested before a change made here is known to be older than it.
   const [edits] = useState(() => new ListEdits())
@@ -113,7 +125,9 @@ export function use_sessions(): SessionsState {
     parse: sessions_parse,
     failed: failed_set,
     edits,
+    keep: (text) => kept_write('sessions', text),
     show: (sessions) => {
+      answered_set(true)
       list_set(sessions.sessions)
       projects_set(sessions.projects)
       arranged_set(sessions.arranged)
@@ -144,7 +158,7 @@ export function use_sessions(): SessionsState {
     arranged_set(filing.loose)
   }, [edits])
 
-  return { list, projects, arranged, ...marks, failed, merge, remove, file, place }
+  return { list, answered, projects, arranged, ...marks, failed, merge, remove, file, place }
 }
 
 // The list with `session` as the board now has it: in its place, or last when just made.

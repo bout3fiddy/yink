@@ -7,11 +7,14 @@ import { feed_readers, use_feed } from './feed_readers'
 import { path_todos, todos_state_valid, type TodoItem, type TodoState } from '../shared/todos'
 import { page_write } from './page_generation'
 import { held_fetch } from './held_fetch'
+import { kept_json, kept_read, kept_write } from './kept'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
 type Feed =
-  | { phase: 'loading' | 'closed'; state: null }
+  | { phase: 'closed'; state: null }
+  // Not answered yet: what this device kept of the last answer, if anything.
+  | { phase: 'loading'; state: TodoState | null }
   | { phase: 'current'; state: TodoState }
   | { phase: 'offline'; state: TodoState | null }
 
@@ -25,12 +28,18 @@ export type TodosSnapshot = {
 const request_timeout_ms = 15_000
 const retry_delay_ms = 3_000
 
-let snapshot: Feed = { phase: 'loading', state: null }
+const state_kept = (text: string): TodoState | null => {
+  const value = kept_json(text)
+  return todos_state_valid(value) ? value : null
+}
+let snapshot: Feed = { phase: 'loading', state: kept_read('todos', state_kept) }
 const listeners = new Set<() => void>()
 let controller: AbortController | null = null
 
 function publish(next: Feed): void {
   snapshot = next
+  if (next.phase === 'current') kept_write('todos', JSON.stringify(next.state))
+  if (next.phase === 'closed') kept_write('todos', '')
   for (const listener of listeners) listener()
 }
 
@@ -112,7 +121,7 @@ export function use_todos(enabled: boolean): TodosSnapshot & { readonly retry: (
   use_feed(readers, enabled)
   return {
     state: current.state,
-    loaded: current.phase !== 'loading',
+    loaded: current.phase !== 'loading' || current.state !== null,
     offline: current.phase === 'offline',
     closed: current.phase === 'closed',
     retry: restart_poll,

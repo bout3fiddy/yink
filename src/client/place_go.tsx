@@ -6,7 +6,7 @@
 // block's window is scrolled, are that screen's own.
 
 import './place_go.css'
-import { createContext, useCallback, useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { atom, Box, useEditor, useValue, type Editor, type TLShape, type TLShapeId } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -17,13 +17,8 @@ import { block_scroll_to, block_top_px, block_window_of } from './block_scroll'
 import { after_arrival, board_loading } from './board_loading'
 import { sheet_lower_event } from './chat_sheet'
 import { camera_fit } from './surface_fit'
+import type { Go, Place } from './place_context'
 import { in_front, shapes_page } from './page_in_front'
-
-export type Place = { readonly ids: readonly string[]; readonly line?: number }
-
-// Going to a place from the chat: false when none of its shapes is on this screen now.
-export type Go = (place: Place) => boolean
-export const PlaceGo = createContext<Go | null>(null)
 
 // Lines kept in sight above the one a place names, so it is read in its setting.
 const lines_before = 2

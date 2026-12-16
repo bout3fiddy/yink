@@ -15,7 +15,6 @@ import {
 import { boards_within, project_of } from '../shared/board_project'
 import type { Role } from '../shared/constants'
 import { use_sessions, type SessionsState } from './board_sessions'
-import { DrawPage } from './draw_page'
 import { feature_of_place } from '../shared/features'
 import { use_features } from './features_data'
 import { held_turn } from './held_fetch'
@@ -23,14 +22,22 @@ import { Visit } from './visit'
 import { follow_board_chosen, follow_place_chosen, use_follow_sync } from './follow_bindings'
 import { HomePage } from './home_page'
 import { place_named, place_path, place_project, type Place, type Screen } from './home_place'
+import { home_press_give } from './home_press'
+import { home_snapshot_install } from './home_snapshot'
+import {
+  DrawPage,
+  GuestBoardPage,
+  GuestEndedPage,
+  GuestKnockPage,
+  home_next_fetch,
+  ProjectPage,
+  StagePage,
+} from './late_pages'
 import { Notice } from './notice'
-import { ProjectPage } from './project_page'
 import { use_stand } from './rail_stand'
 import { SessionShell } from './session_rail'
 import { PacksPage } from './packs_page'
 import { SettingsPage } from './settings_page'
-import { StagePage } from './stage_page'
-import { GuestBoardPage, GuestEndedPage, GuestKnockPage } from './guest_page'
 import { use_multiplayer_me } from './multiplayer_data'
 
 export function App({ role, initial }: { role: Role; initial: string | null }) {
@@ -44,7 +51,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const address = use_address(role, initial)
   const { board, board_set, place, choose, go, open, follow_board, follow_go } = address
   const flags = use_features()
-  const sessions = use_sessions()
+  const sessions = use_sessions(role)
   const board_ids = sessions.list?.map((one) => one.id) ?? []
   use_follow_sync(role, initial, flags?.follow === true, board_ids, follow_board, follow_go)
   const { standing, stand_set, active } = use_place(role, board, sessions)
@@ -72,6 +79,8 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
     board_set(null)
   }, [board, role, session])
 
+  use_home_kept(apart, sessions.answered)
+
   const filed = session === null ? null : project_of(sessions.projects, session.id)
   use_app_title(screen, session, filed, opened)
 
@@ -88,8 +97,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
       screen={screen}
       onScreen={go}
     >
-      {screen === 'board' &&
-        board_content(role, active, session, sessions.list === null, sessions.failed)}
+      {screen === 'board' && board_content(role, active, session, sessions)}
       {screen === 'home' && <HomePage sessions={sessions} onChoose={choose} onGo={go} />}
       {screen === 'project' && (
         <ProjectPage
@@ -107,6 +115,23 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
     </SessionShell>
   )
   return <Visit.Provider value={address.visit}>{shell}</Visit.Provider>
+}
+
+// On no board: what a press opens next is fetched once Home is up to date, and Home is kept as
+// it looks, for the next opening.
+function use_home_kept(apart: boolean, answered: boolean): void {
+  // The first screen of the app's own is up.
+  useEffect(home_press_give, [])
+  useEffect(() => {
+    if (!apart) return
+
+    return home_snapshot_install()
+  }, [apart])
+  useEffect(() => {
+    if (!apart || !answered) return
+
+    return home_next_fetch()
+  }, [apart, answered])
 }
 
 // The tab's title, said plainly: the place, the project a board is in, then the app.
@@ -283,11 +308,12 @@ function board_content(
   role: Role,
   board: string | null,
   session: BoardSession | null,
-  listing: boolean,
-  failed: boolean,
+  sessions: SessionsState,
 ) {
-  if (listing) {
-    return <Notice text={failed ? 'The computer is not answering.' : 'Finding the board…'} />
+  // A board missing from the list this device kept may be newer than the list.
+  if (sessions.list === null || (session === null && !sessions.answered)) {
+    const unheard = sessions.failed ? 'The computer is not answering.' : 'Finding the board…'
+    return <Notice text={unheard} />
   }
 
   if (board === null) return null

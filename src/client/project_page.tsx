@@ -157,7 +157,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           <h1 className="home__title">{project?.name ?? 'Project'}</h1>
         </header>
         {project === null ? (
-          sessions.list !== null && <p className="home__none">This project is gone.</p>
+          sessions.answered && <p className="home__none">This project is gone.</p>
         ) : (
           <ProjectBody
             {...{ project, sessions, latest, list, boards, asks, agents, todo, flow, onChoose }}

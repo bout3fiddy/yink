@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { due_label, due_tone, today_iso, type TodoItem } from '../shared/todos'
-import { ask_side_query } from './ask_sheet'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { chat_open_keep } from './chat_drawer'
@@ -21,7 +20,7 @@ import {
   todo_skip,
   todo_update,
 } from './todos_data'
-import { use_media } from './use_media'
+import { ask_side_query, use_media } from './use_media'
 import { use_one_write } from './one_write'
 import './settings_page.css'
 import './todo_view.css'

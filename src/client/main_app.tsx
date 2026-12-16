@@ -1,9 +1,10 @@
-// One build, two pages. The address decides the role and the board: the QR code leads to a
-// board's draw page, and the Mac opens its stage. `/` and `/draw` are role-specific homes.
+// The app itself, fetched by main.ts. One build, two pages. The address decides the role and
+// the board: the QR code leads to a board's draw page, and the Mac opens its stage. `/` and
+// `/draw` are role-specific homes.
 
+import './app_styles'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import 'tldraw/tldraw.css'
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
 import { App } from './app'
@@ -12,12 +13,12 @@ import { page_generation } from './page_generation'
 import { focus_press_install } from './focus_press'
 import { telemetry_install } from './telemetry'
 import { Notice } from './notice'
-import { hidden_frames_install } from './hidden_frames'
+import { kept_page_install } from './kept_page'
+import { canvas_fetch } from './late_pages'
 import { stage_lent_install } from './stage_lent'
 import { device_pair } from './chat_delivery'
 import { licence_ping_install } from './licence_ping'
 import { roads_install } from './roads'
-import './styles.css'
 
 // Before tldraw's licence check can report this page's address with its pairing code in it.
 licence_ping_install(window)
@@ -25,6 +26,7 @@ licence_ping_install(window)
 // A page opened from the handshake server talks straight to the computer when it is at home with
 // it.
 roads_install()
+kept_page_install()
 
 const root = document.getElementById('root')
 assert(root !== null, 'the page has a root element')
@@ -86,10 +88,16 @@ if (native) telemetry_install(document)
 
 // Only the stage: the iPad is in hand whenever it draws, and its pen path stays untouched.
 
-if (native && page.role === 'stage') hidden_frames_install()
+// It brings the canvas, so it is fetched with the stage's page.
+async function stage_install(): Promise<void> {
+  const { hidden_frames_install } = await import('./hidden_frames')
+  hidden_frames_install()
 
-// After the frames: a stage on loan counts its idle time while hidden too.
-if (native && page.role === 'stage') stage_lent_install()
+  // After the frames: a stage on loan counts its idle time while hidden too.
+  stage_lent_install()
+}
+
+if (page.role === 'stage' || page.id !== null) canvas_fetch(page.role)
 
 // Earlier QR codes put a pairing credential in the address, and earlier pages kept one in this
 // browser. Neither grants anything now: the link alone opens the board and its chat. Both are
@@ -116,12 +124,16 @@ function pairing_retired(): void {
   assert(!/(^|[#&])enroll=/.test(location.hash), 'no enrollment code stays in the address')
 }
 
-createRoot(root).render(
-  <StrictMode>
-    {native ? (
-      <App role={page.role} initial={page.id} />
-    ) : (
-      <Notice text="Unsupported board. Open a board on a computer running Yink." />
-    )}
-  </StrictMode>,
-)
+const render = () =>
+  createRoot(root).render(
+    <StrictMode>
+      {native ? (
+        <App role={page.role} initial={page.id} />
+      ) : (
+        <Notice text="Unsupported board. Open a board on a computer running Yink." />
+      )}
+    </StrictMode>,
+  )
+
+if (native && page.role === 'stage') void stage_install().then(render)
+else render()

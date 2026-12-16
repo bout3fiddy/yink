@@ -16,7 +16,7 @@ import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
 import { page_carry, place_carry } from './place_arrive'
-import { PlaceGo, type Go } from './place_go'
+import { PlaceGo, type Go } from './place_context'
 import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
 import { use_features } from './features_data'
@@ -31,13 +31,10 @@ import { work_split } from './chat_dock'
 import { thread_entries } from './chat_thread'
 import { open_into_view } from './motion'
 import { icon_back, icon_done, icon_microphone } from './icons'
-import { use_media } from './use_media'
+import { ask_side_query, use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
 import { Button } from './button'
 
-// From this width the sheet stands at the right, the whole height, and the page beside it makes
-// room for it (home_work.css).
-export const ask_side_query = '(min-width: 760px)'
 
 type Props = {
   // The ask open, or null when none is.

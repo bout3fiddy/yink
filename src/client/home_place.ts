@@ -36,7 +36,7 @@ export function place_named(search: string): Place {
 }
 
 // The pen's own address for a place, keeping whatever else the query holds: a pairing code
-// stays in the address while its page is open (main.tsx).
+// stays in the address while its page is open (main_app.tsx).
 export function place_path(to: Place, search: string): string {
   assert(search === '' || search.startsWith('?'), 'a query begins with its mark')
   const query = new URLSearchParams(search)

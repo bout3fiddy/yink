@@ -1,12 +1,14 @@
 // Which flagged features this computer has on (shared/features.ts), for the page to show or
 // leave out. Asked of the computer as the page opens and whenever it is looked at again, so a
-// switch made while it lay open holds at the next look. Until the computer has answered, none
-// is known: a feature's row or button is left out, since one that came and went would be worse
-// than one that came late. A computer that does not answer leaves the build's own say.
+// switch made while it lay open holds at the next look. Until the computer has answered, what it
+// said last time stands (kept.ts). On a device that kept nothing, none is known: a feature's row
+// or button is left out, since one that came and went would be worse than one that came late. A
+// computer that does not answer leaves the build's own say.
 
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
 import { feature_names, features_now, type FeaturesNow } from '../shared/features'
+import { kept_json, kept_read, kept_write } from './kept'
 import { poll_fetch } from './poll_fetch'
 import { signal_within } from './signal_within'
 
@@ -17,7 +19,6 @@ type Features =
   | { phase: 'idle'; known: FeaturesNow | null }
   | { phase: 'reading'; known: FeaturesNow | null; owner: AbortController }
 
-let features: Features = { phase: 'idle', known: null }
 const listeners = new Set<() => void>()
 
 function features_parse(value: unknown): FeaturesNow | null {
@@ -34,6 +35,9 @@ function features_parse(value: unknown): FeaturesNow | null {
   assert(Object.keys(now).length === feature_names.length, 'every feature is known')
   return now
 }
+
+const features_kept = () => kept_read('features', (text) => features_parse(kept_json(text)))
+let features: Features = { phase: 'idle', known: features_kept() }
 
 async function features_read(): Promise<void> {
   // A read from before sleep can hold a poll slot until its deadline. Only
@@ -53,6 +57,8 @@ async function features_read(): Promise<void> {
   }
 
   if (owner.signal.aborted) return
+
+  if (read !== null) kept_write('features', JSON.stringify({ features: read }))
 
   // What was known stands when the computer does not answer; the build's say, when none was.
   const next = read ?? known ?? features_now({})

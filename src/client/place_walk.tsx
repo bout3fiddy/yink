@@ -10,7 +10,7 @@ import { assert } from '../shared/assert'
 import { place_key, type ShapeComment } from '../shared/shape_comments'
 import { Button } from './button'
 import { icon_step_back, icon_step_next } from './icons'
-import { PlaceGo } from './place_go'
+import { PlaceGo } from './place_context'
 import './place_walk.css'
 
 export type Walk = {

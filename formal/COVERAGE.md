@@ -16,6 +16,7 @@ corresponding check at that level. Some paths have several entries.
 | First layout | FirstPage | real_setup pages staged_open | Stage, pen and guest, two pages, a stale bookmark and one reconnect. No browser layout cost. |
 | Visit ownership | Visit | packs projects_nested home_settings | One effect, retiring before render or while opening. No browser timing. |
 | Follow navigation | PlaceTurn | home_settings | One local choice and two foreign turns. Delayed reads, echoes, refusal and close. No wall clock. |
+| Opening the app | KeptPage | home_open | Three builds, a network that comes and goes, one unpairing. The kept page always has its files, a refusal empties the device, a touched page is never taken away. Not the picture or its time. |
 | Settings dot | UpdateDot | projects_nested | One check for Home and the rail through three visits, a retained list and late replies. No transport timing. |
 | Reading chat | Reading | chat_newest phone_agents | Equal-height footer swaps and resize while following or reading older messages. No browser geometry. |
 | Rust picture copies | Png | — | Every pair of axis lengths up to 16. Each source pixel is fully counted and only complete output pixels are committed. No PNG decoding, rounding, process or cache model. |

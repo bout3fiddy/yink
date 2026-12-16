@@ -359,6 +359,11 @@ mutate Transfers ClearOnError Kept
 mutate Transfers IgnoreBusy Quiet
 mutate Transfers LoseOther Kept
 
+check KeptPage KeptPage pass
+mutate KeptPage KeepBeforeFiles Whole
+mutate KeptPage KeepRefusal Forgotten
+mutate KeptPage ReloadTouched Untaken
+
 check Composers Composers pass
 mutate Composers CrossChat Separate
 mutate Composers RemoteOverwrites Protected

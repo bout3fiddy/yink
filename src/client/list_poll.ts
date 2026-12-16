@@ -28,6 +28,8 @@ type List<T> = {
   show: (value: T) => void
   edits?: ListEdits
   failed?: (failed: boolean) => void
+  // Told each answer shown, whole, to keep for the next opening (kept.ts).
+  keep?: (text: string) => void
 }
 
 // How the page waits. A test may hold the clock.
@@ -70,7 +72,7 @@ const page_waits: Waits = {
 }
 
 export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
-  const { read, parse, show, edits = new ListEdits(), failed } = list
+  const { read, parse, show, edits = new ListEdits(), failed, keep } = list
   let shown: Snapshot | null = null
   // The question or the pause in hand. An edit here, or the page coming back, ends it.
   let turn = new AbortController()
@@ -90,6 +92,7 @@ export function list_poll<T>(list: List<T>, waits = page_waits): () => void {
         if (value === null) return false
         shown = next
         show(value)
+        keep?.(text)
         return news_version_read(text) !== null
       }
     }

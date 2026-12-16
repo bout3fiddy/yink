@@ -16,6 +16,7 @@ import {
   type LatestEntry,
 } from '../shared/board_latest'
 import { board_label, type BoardSession } from '../shared/board_session'
+import { kept_read, kept_write } from './kept'
 import { list_poll, list_read } from './list_poll'
 import { about_none, about_valid, type BoardAbout } from '../shared/board_about'
 import { news_unread } from './chat_lanes'
@@ -27,10 +28,13 @@ const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
 const day_ms = 24 * hour_ms
 
-// Null until the first answer; after that, the last one that came whole.
+// The last answer that came whole: at first the one this device kept, or null when it has none.
 export function use_latest(): HomeNews | null {
-  const [latest, latest_set] = useState<HomeNews | null>(null)
-  use_visit(() => list_poll({ read: latest_read, parse: latest_parse, show: latest_set }), [])
+  const [latest, latest_set] = useState(() => kept_read('latest', latest_parse))
+  use_visit(() => list_poll({
+    read: latest_read, parse: latest_parse, show: latest_set,
+    keep: (text) => kept_write('latest', text),
+  }), [])
   return latest
 }
 

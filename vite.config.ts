@@ -472,6 +472,61 @@ function precompressed(): Plugin {
   }
 }
 
+// The page's first script only waits for the first picture and then fetches the app (main.ts), so
+// the page itself names the app's scripts, for a first visit to fetch them all in one round. It
+// also names every file of the build the app may ask for, which a device keeps together with
+// the page (public/sw.js): a page kept without one could not open a board once the computer runs
+// a newer build.
+const app_module = 'src/client/main_app.tsx'
+function app_named(): Plugin {
+  return {
+    name: 'app-named',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { bundle, filename }) {
+        if (!filename.endsWith('/index.html')) return html
+        if (bundle === undefined) throw new Error('app-named: the page is built with its bundle')
+
+        const chunks = Object.values(bundle).filter((file) => file.type === 'chunk')
+        const app = chunks.find((one) => one.moduleIds.some((id) => id.endsWith(app_module)))
+        if (app === undefined) throw new Error('app-named: ' + app_module + ' has no chunk')
+
+        const first = new Set<string>()
+        const later = new Set<string>()
+        const styles = new Set<string>()
+        const walk = (name: string, into: Set<string>, all: boolean) => {
+          const chunk = chunks.find((one) => one.fileName === name)
+          if (chunk === undefined || into.has(name)) return
+
+          into.add(name)
+          const css = chunk.viteMetadata?.importedCss ?? []
+          if (!all) for (const file of css) styles.add(file)
+          const next = all ? [...chunk.imports, ...chunk.dynamicImports] : chunk.imports
+          for (const file of next) walk(file, into, all)
+        }
+        walk(app.fileName, first, false)
+        walk(app.fileName, later, true)
+        const assets = Object.keys(bundle).filter((name) => kept_assets.test(name))
+        const kept = [...new Set([...later, ...styles, ...assets])].sort()
+        const link = (name: string) => `<link rel="modulepreload" crossorigin href="/${name}">`
+        const style = (name: string) =>
+          `<link rel="stylesheet" crossorigin data-app href="/${name}">`
+        const names = kept.map((name) => '/' + name).join(' ')
+        const bare = html.replace(/\s*<link rel="(?:stylesheet|modulepreload)"[^>]*>/g, '')
+        return bare.replace(
+          '</head>',
+          () =>
+            [...[...first].map(link), ...[...styles].map(style)].map((l) => `  ${l}\n  `).join('') +
+            `  <meta name="yink-files" content="${names}">\n  </head>`,
+        )
+      },
+    },
+  }
+}
+// The canvas's stylesheet and the faces of the app's own words, in the letters of English.
+const kept_assets = /^assets\/(?:tldraw-[^/]+\.css|(?:figtree|newsreader|atkinson)[^/]*-latin-[^/]+\.woff2)$/
+
 // A preview gets its own React and the same type and color tokens. Put these
 // only into the compiler worker, fetched on Play. The sandbox imports nothing.
 function live_assets() {
@@ -523,6 +578,7 @@ export default defineConfig({
     styles_read_plain(),
     mounted_shapes(),
     styles_read_in_turns(),
+    app_named(),
     precompressed(),
   ],
   build: {
@@ -531,6 +587,13 @@ export default defineConfig({
     chunkSizeWarningLimit: 4096,
 
     // The board's page, and the page of a board kept as a file, which needs no board server.
-    rollupOptions: { input: { index: 'index.html', demo: 'demo.html' } },
+    rollupOptions: {
+      input: { index: 'index.html', demo: 'demo.html' },
+      output: {
+        // React apart from the canvas, which the demo would otherwise bind it to.
+        manualChunks: (id) =>
+          /node_modules\/(?:react|react-dom|scheduler)\//.test(id) ? 'react' : undefined,
+      },
+    },
   },
 })

@@ -729,7 +729,7 @@
 }
 
 /* At the side the panel holds still: nothing pulls it, and its buttons stand at its foot. As
-   wide as ask_side_query in ask_sheet.tsx. Where the page keeps room for itself beside it, it
+   wide as ask_side_query in use_media.ts. Where the page keeps room for itself beside it, it
    narrows to that room and nothing dims, so all of it stays in view; where it would not, as
    beside the list of boards on an iPad held upright, the panel lies over the dimmed page. */
 @media (min-width: 760px) {

@@ -75,6 +75,9 @@ test('each screen chooses its own view of a native board; hidden shapes and edit
     ipad.on('request', (request) => {
       const url = new URL(request.url())
       if (request_scope(url, origin, request.method()) === 'embedded') return
+      // Opening a board's chat tells the other screens how far it is read, once the chat has
+      // come: before the view is chosen or while it is, and nothing of the choice either way.
+      if (url.pathname === '/api/follow' && /"kind":"read"/.test(request.postData() ?? '')) return
       asked.push(`${request.method()} ${url.href}`)
     })
     const hash = () => command(native, 'status', '--session', session).document_hash as string

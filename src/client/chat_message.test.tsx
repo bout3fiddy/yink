@@ -5,7 +5,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AnswerText, SlipText } from './chat_message'
-import { PlaceGo } from './place_go'
+import { PlaceGo } from './place_context'
 
 // The text a reader would select and copy: markup removed, entities read.
 function text_of(html: string): string {
