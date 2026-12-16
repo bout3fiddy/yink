@@ -386,9 +386,14 @@ jobs:
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/chromium
       # The file stands first: after --project it is read as a project's name.
-      - run: bunx playwright test "/tests/${JOURNEY}\.e2e\.ts$" --project chromium
+      - name: Run independent journeys
+        id: journeys
+        run: bash .github/journeys.sh bunx playwright test "/tests/${JOURNEY}\.e2e\.ts$" --project chromium
         env:
           JOURNEY: ${{ matrix.journey }}
+      - name: Finish after ${{ steps.journeys.outputs.first }}
+        if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
+        run: bash .github/journeys.sh
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -441,9 +446,13 @@ jobs:
           if [[ "$FFMPEG" != false ]]; then wait "$video"; fi
           wait "$browser"
       - name: Run independent journeys
+        id: journeys
         # Two workers stalled input for 1–2 seconds on this runner even with
         # single-screen fixtures (49530296090). Keep all three Macs independent.
-        run: bunx playwright test --project webkit --workers=1
+        run: bash .github/journeys.sh bunx playwright test --project webkit --workers=1
+      - name: Finish after ${{ steps.journeys.outputs.first }}
+        if: ${{ !cancelled() && steps.journeys.outputs.first != '' }}
+        run: bash .github/journeys.sh
       # What a failed journey leaves behind (its trace: every call, the page's words and what
       # it asked for) is kept two days, so a failure seen once can still be traced to its cause.
       - if: failure()

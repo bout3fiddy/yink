@@ -72,14 +72,17 @@ on branches and six on main, where WebKit takes longer. Each keeps two workers.
 A release must have a successful main push at the tag's commit.
 The run summary shows the plan, reason and base. The CLI compares the plan in the
 scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
-During the wait, a failure links straight to its job. On the full Chromium shards
-Playwright reports the first unexpected test through a pipe. The step fails and
+During the wait, a failure links straight to its job. In Chromium and WebKit
+the journey reporter sends the first unexpected test through a pipe. The step fails and
 the next step names the file and line while it waits for the same process to
 finish every other case and save its traces. The CLI shows the location on its
 next poll, then the errors as each failed job finishes. While work is running it
 checks the jobs every ten seconds and asks GitHub to send only changed responses.
-It reads the whole run at the end and checks once more for late logs. Only the
-complete run and the required jobs can establish a pass.
+It counts jobs as they pass, reads the whole run at the end and checks once more
+for late logs. Only the complete run and the required jobs can establish a pass.
+The timing line separates elapsed time including the queue, the span from first
+job start to last finish, and summed runner seconds across parallel jobs.
+It excludes skipped jobs and omits the line for reruns or incomplete timestamps.
 
 ## In the browser
 

@@ -5,6 +5,27 @@ import { join } from 'node:path'
 import type { TestCase } from '@playwright/test/reporter'
 import Notice from './gate_notice'
 
+test('every job that gives early notice drains the same process before saving traces', () => {
+  type Step = { name?: string; id?: string; run?: string; uses?: string; if?: string }
+  const workflow = Bun.YAML.parse(readFileSync('.github/workflows/gate.yml', 'utf8')) as {
+    jobs: Record<string, { steps: Step[] }>
+  }
+  for (const name of ['browser', 'focused', 'browser_mac']) {
+    const steps = workflow.jobs[name]!.steps
+    const at = steps.findIndex((step) => step.id === 'journeys')
+    const start = steps[at]!
+    const finish = steps[at + 1]!
+    const traces = steps[at + 2]!
+    expect(start.run).toStartWith('bash .github/journeys.sh bunx playwright test ')
+    expect(start).not.toHaveProperty('continue-on-error')
+    expect(finish.name).toBe('Finish after ${{ steps.journeys.outputs.first }}')
+    expect(finish.if).toBe("${{ !cancelled() && steps.journeys.outputs.first != '' }}")
+    expect(finish.run).toBe('bash .github/journeys.sh')
+    expect(traces.if).toBe('failure()')
+    expect(traces.uses).toStartWith('actions/upload-artifact@')
+  }
+})
+
 test('only the first unexpected outcome names the next step', () => {
   const dir = mkdtempSync(join(tmpdir(), 'notice-'))
   const file = join(dir, 'first')
