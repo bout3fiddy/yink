@@ -125,9 +125,11 @@ test('the agent gets every message and can delegate drawings', async ({ browser 
     await expect.poll(programs, { timeout: joined_ms }).toBe(before + 1)
     await expect(messages(page).getByText('Drew: a quick card')).toBeVisible({ timeout: joined_ms })
     await expect(messages(page).getByText('Drew: long: a big map')).toHaveCount(0)
+    fs.writeFileSync(path.join(root, 'spare-finished'), '', { flag: 'wx' })
     await expect(messages(page).getByText('Drew: long: a big map')).toBeVisible({
       timeout: joined_ms,
     })
+    expect(fs.existsSync(path.join(root, 'spare-finished'))).toBe(false)
     await expect.poll(programs, { timeout: joined_ms }).toBe(before)
 
     const none = path.join(root, 'none.binding')
