@@ -84,7 +84,7 @@ export async function start_disposable(root: string, cwd = process.cwd()) {
   }
 
   expect(started.status, `${started.code}: ${brief(started.message)}`).toBe('success')
-  daemon_started(started.pid)
+  daemon_started(root, started.pid)
   expect(started.port).toBe(port)
 }
 
@@ -171,7 +171,9 @@ export function command_at(cwd: string, root: string, ...args: string[]) {
     throw Error(`yink ${args[0]} exited ${result.signal ?? result.status} and printed nothing.`)
   }
 
-  return JSON.parse(result.stdout)
+  const reply = JSON.parse(result.stdout)
+  if (args[0] === 'start' && reply.status === 'success') daemon_started(root, reply.pid)
+  return reply
 }
 
 // What a failure says on the spot, with any address taken out and nothing past its first lines.

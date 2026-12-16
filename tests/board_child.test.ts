@@ -6,6 +6,7 @@ import { expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import {
   board_port, child_exited, child_start, child_stop, contexts_close, daemon_started, daemons_left,
+  worker_daemons,
 } from './board_child'
 
 test('parallel browsers never pick the same listener or an outgoing connection number', () => {
@@ -38,15 +39,28 @@ test('a live board fails its own journey and the next starts clean', async () =>
   const child = idle_child(false)
   try {
     await ready(child)
-    daemon_started(child.pid!)
+    daemon_started('board', child.pid!)
     expect(daemons_left()).toEqual([child.pid!])
     expect(daemons_left()).toEqual([])
-    daemon_started(child.pid!)
+    daemon_started('board', child.pid!)
   } finally {
     await child_stop(child)
   }
   expect(daemons_left()).toEqual([])
-  expect(() => daemon_started(-1)).toThrow('Missing disposable board pid')
+  expect(() => daemon_started('board', -1)).toThrow('Missing disposable board pid')
+})
+
+test('a shared host and a replacement are checked when the worker fixture ends', () => {
+  const remaining = worker_daemons('shared')
+  expect(() => worker_daemons('shared')).toThrow('Worker already owns this board')
+  daemon_started('shared', process.pid)
+  expect(daemons_left()).toEqual([])
+  daemon_started('private', process.pid)
+  expect(daemons_left()).toEqual([process.pid])
+  daemon_started('shared', process.ppid)
+  expect(remaining()).toEqual([process.pid, process.ppid])
+  daemon_started('shared', process.pid)
+  expect(daemons_left()).toEqual([process.pid])
 })
 
 // The regression: a child already ended by a signal has `exitCode` null and `signalCode` set.

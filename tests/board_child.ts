@@ -12,15 +12,28 @@ import net from 'node:net'
 import { process_alive } from '../src/server/server_state'
 
 // A CLI-started board is detached. Its process can outlive even the removal
-// of the root. Check the actual pids after each journey (one per worker at a time).
-const started = new Set<number>()
+// of the root. Check the actual pids at the end of their owning fixture,
+// including any replacement started during a restart.
+const journey = new Set<number>()
+const workers = new Map<string, Set<number>>()
 
-export function daemon_started(pid: number) {
+export function daemon_started(root: string, pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 1) throw Error('Missing disposable board pid')
+  const started = workers.get(root) ?? journey
   started.add(pid)
 }
 
-export function daemons_left() {
+export function worker_daemons(root: string) {
+  if (workers.has(root)) throw Error('Worker already owns this board')
+  const started = new Set<number>()
+  workers.set(root, started)
+  return () => {
+    workers.delete(root)
+    return daemons_left(started)
+  }
+}
+
+export function daemons_left(started = journey) {
   const pids = [...started]
   started.clear()
   return pids.filter(process_alive)
