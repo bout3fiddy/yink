@@ -5,8 +5,8 @@
 // own words. Nothing typed, said, drawn or written in a message is read: a field is named by its
 // label alone, never its value, and the canvas is no control.
 //
-// Records wait in a bounded buffer, the oldest going first, and go every few seconds, and as the
-// page is hidden, in batches the Mac bounds again. A page refused by the Mac stops telling it.
+// Records wait in a bounded buffer, the oldest going first, and go every few seconds while the
+// page is in sight, in batches the Mac bounds again. A page refused by the Mac stops telling it.
 
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'
@@ -14,6 +14,7 @@ import {
   telemetry_batch_records_max,
   telemetry_body_bytes_max,
   telemetry_path,
+  telemetry_record_parse,
   telemetry_word,
   type TelemetryDevice,
   type TelemetryRecord,
@@ -119,6 +120,38 @@ export class TelemetryBuffer {
   // A batch that did not go waits again, ahead of what came since, within the cap.
   returned(records: readonly TelemetryRecord[]): void {
     this.records = [...records, ...this.records]
+    this.trim()
+  }
+
+  // What waits, as kept in the browser while the page is out of sight.
+  kept(): string {
+    return JSON.stringify({ records: this.records, dropped: this.dropped })
+  }
+
+  // What an earlier page kept: its records, those of the right shape, and its count of dropped.
+  restored(text: string, now_ms: number): void {
+    let value: unknown
+
+    try {
+      value = JSON.parse(text)
+    } catch {
+      return
+    }
+
+    const { records, dropped } = (value ?? {}) as { records?: unknown; dropped?: unknown }
+
+    if (!Array.isArray(records)) return
+
+    for (const one of records.slice(-this.records_max)) {
+      const record = telemetry_record_parse(one, now_ms)
+      if (record === null) this.dropped += 1
+      else this.records.push(record)
+    }
+
+    if (typeof dropped === 'number' && Number.isInteger(dropped) && dropped >= 0) {
+      this.dropped += Math.min(dropped, telemetry_buffer_records_max)
+    }
+
     this.trim()
   }
 
@@ -237,8 +270,8 @@ function screen_look(told: Telling, away = false): void {
 
 // A batch never holds one of the page's few connections for long: one the Mac does not answer
 // at once is given up, and taken again later, waiting longer each time it is not.
-async function send(told: Telling, leaving: boolean): Promise<void> {
-  if (told.sending || told.refused || (!leaving && performance.now() < told.rest_until_ms)) return
+async function send(told: Telling): Promise<void> {
+  if (told.sending || told.refused || performance.now() < told.rest_until_ms) return
 
   const batch = told.buffer.take()
 
@@ -246,9 +279,8 @@ async function send(told: Telling, leaving: boolean): Promise<void> {
 
   told.sending = true
   const headers = { 'content-type': 'application/json' }
-  const signal = leaving ? undefined : AbortSignal.timeout(send_wait_ms)
-  const init: RequestInit =
-    { method: 'POST', headers, body: batch.body, cache: 'no-store', keepalive: leaving, signal }
+  const signal = AbortSignal.timeout(send_wait_ms)
+  const init: RequestInit = { method: 'POST', headers, body: batch.body, cache: 'no-store', signal }
   const rest = () => {
     told.buffer.returned(batch.records)
     told.rest_ms = Math.min(rest_ms_max, told.rest_ms * 2)
@@ -300,19 +332,52 @@ export function telemetry_install(page: Document): void {
     home_told: false,
   }
   telling = told
+  kept_read(told.buffer)
   record(told, { ev: 'screen', from: 'opened', ms: 0 })
   page.addEventListener('click', (event) => tapped(told, event), { capture: true, passive: true })
   window.addEventListener('popstate', () => screen_look(told))
   page.addEventListener('visibilitychange', () => {
-    screen_look(told, page.visibilityState === 'hidden')
-
-    if (page.visibilityState === 'hidden') void send(told, true)
+    const hidden = page.visibilityState === 'hidden'
+    screen_look(told, hidden)
+    kept_write(told, hidden)
   })
-  window.addEventListener('pagehide', () => void send(told, true))
+  window.addEventListener('pagehide', () => kept_write(told, true))
   setInterval(() => {
     if (page.visibilityState === 'visible') screen_look(told)
   }, screen_look_ms)
-  setInterval(() => void send(told, false), send_every_ms)
+  setInterval(() => {
+    if (page.visibilityState === 'visible') void send(told)
+  }, send_every_ms)
+}
+
+// A page out of sight sends nothing: a request it starts then may hold one of the few
+// connections a board has while it is away, or be cut off as the phone puts it to sleep. What
+// waits is kept in this browser instead, under this page's own name, and the next page to open
+// sends it; this one takes its own back as it is seen again.
+const kept_prefix = 'yink.telemetry.'
+
+function kept_write(told: Telling, hidden: boolean): void {
+  try {
+    const key = kept_prefix + told.page
+    if (!hidden) localStorage.removeItem(key)
+    else localStorage.setItem(key, told.buffer.kept())
+  } catch {
+    // Storage that is full or forbidden keeps nothing: the records wait in the page alone.
+  }
+}
+
+function kept_read(buffer: TelemetryBuffer): void {
+  try {
+    const keys = Object.keys(localStorage).filter((key) => key.startsWith(kept_prefix))
+
+    for (const key of keys) {
+      const text = localStorage.getItem(key)
+      localStorage.removeItem(key)
+      if (text !== null) buffer.restored(text, Date.now())
+    }
+  } catch {
+    // Storage that cannot be read has nothing for this page.
+  }
 }
 
 // Home has shown its data: how long after the page opened, the first time, and else how long

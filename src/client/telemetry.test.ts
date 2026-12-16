@@ -87,3 +87,21 @@ test('the device is told from the browser, an iPad asking as a Mac too', () => {
   expect(device_kind(iphone, 5)).toBe('phone')
   expect(device_kind('Mozilla/5.0 (X11; Linux x86_64)', 0)).toBe('other')
 })
+
+test('what a hidden page kept is taken up by the next, within the cap, damage passed by', () => {
+  const hidden = new TelemetryBuffer(3)
+  for (const n of [1, 2, 3, 4]) hidden.push(tap(n))
+  const kept = hidden.kept()
+
+  const next = new TelemetryBuffer(3)
+  next.push(tap(9))
+  next.restored(kept, 1)
+  expect(next.records.map((one) => one.t)).toEqual([2, 3, 4])
+  expect(next.dropped).toBe(2)
+
+  const damaged = new TelemetryBuffer(3)
+  damaged.restored('{"records": [', 1)
+  damaged.restored(JSON.stringify({ records: [{ ev: 'tap' }, tap(5)], dropped: -4 }), 1)
+  expect(damaged.records.map((one) => one.t)).toEqual([5])
+  expect(damaged.dropped).toBe(1)
+})
