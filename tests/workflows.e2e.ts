@@ -263,6 +263,15 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     await columns_aligned(list)
     expect(await pans(page)).toBe(false)
     await expect(row.getByText('1 run this week')).toBeVisible()
+    // One order on every line: the board, how it stands, when it runs, this week's count.
+    const order = (name: string) =>
+      list
+        .getByRole('listitem')
+        .filter({ hasText: name })
+        .locator('.workflows__meta')
+        .evaluate((meta) => (meta as HTMLElement).innerText.replace(/\s+/g, ' ').trim())
+    expect(await order(long_name)).toBe('Website Failed just now Fridays 6 pm 1 run this week')
+    expect(await order('Release check')).toBe('Website Manual 1 run this week')
     await shot(page, '5-list-ipad-upright')
     await page.setViewportSize(phone)
     await expect(row).toBeVisible()
@@ -396,7 +405,14 @@ test('When and Model have their way back, say what is wrong, and keep what is se
       await days_one_line(when)
       // The time and the days in the app's own words; an open end says so, Clear's place kept.
       const at = when.locator('.workflow-when__field').filter({ hasText: 'At' })
-      await expect(at.locator('.workflow-when__value')).toHaveText('18:00')
+      await expect(at.locator('.workflow-when__value')).toHaveText('6 pm')
+      // Each ends on the edge the switch ends on.
+      const edge = (box: { x: number; width: number }) => box.x + box.width
+      const switch_end = edge((await when.locator('.button__switch').boundingBox())!)
+      expect(edge((await at.locator('.workflow-when__value').boundingBox())!)).toBeCloseTo(
+        switch_end,
+        0,
+      )
       const from = when.locator('.workflow-when__field').filter({ hasText: 'From' })
       await expect(from.locator('.workflow-when__value')).toHaveText('Not set')
       expect(await pans(page)).toBe(false)

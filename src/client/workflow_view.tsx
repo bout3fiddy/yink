@@ -266,7 +266,7 @@ function WorkflowRow(props: RowProps) {
           <span className="workflows__meta">
             {project === null && <span className="workflows__board">{board}</span>}
             {stand_shown !== null && <StandWords stands={stands} doing={doing} />}
-            {stand_shown === null && <span className="workflows__when-inline">{when}</span>}
+            <span className="workflows__when-inline">{when}</span>
             {week > 0 && <span className="workflows__week">{runs_said(week)} this week</span>}
           </span>
         </span>

@@ -199,31 +199,19 @@
     grid-row: 1;
   }
 
+  /* One order on every line: the board, how it stands, when it runs, this week's count. */
   .workflows__when {
-    grid-row: 2;
-    grid-column: 1;
+    display: none;
   }
 
   .workflows__bars {
-    grid-row: 1 / span 2;
+    grid-row: 1;
     grid-column: 2;
   }
 
   .workflows__when-inline,
   .workflows__week {
     display: inline;
-  }
-
-  .workflows__row:not([data-stand]) .workflows__when {
-    display: none;
-  }
-
-  .workflows__row[data-stand] .workflows__body {
-    padding-bottom: 0;
-  }
-
-  .workflows__row[data-stand] .workflows__when {
-    padding-bottom: 8px;
   }
 }
 
@@ -240,12 +228,12 @@
   }
 
   .workflows__row {
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto;
   }
 
   /* The line's rows are the open button's, so Play stands level with the bars. */
   .workflows__open {
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 2;
     grid-template-rows: subgrid;
     row-gap: 2px;
   }
@@ -265,14 +253,8 @@
     grid-column: 1;
   }
 
-  .workflows__row:not([data-stand]) .workflows__meta,
-  .workflows__row[data-stand] .workflows__when {
+  .workflows__meta {
     padding-bottom: 12px;
-  }
-
-  .workflows__when {
-    grid-row: 3;
-    grid-column: 1;
   }
 
   .workflows__board {
@@ -280,7 +262,7 @@
   }
 
   .workflows__bars {
-    grid-row: 2 / span 2;
+    grid-row: 2;
     grid-column: 2;
     align-self: center;
     height: 24px;
@@ -292,7 +274,7 @@
   }
 
   .workflows__play {
-    grid-row: 2 / span 2;
+    grid-row: 2;
     align-self: center;
     margin-bottom: 10px;
   }
@@ -312,7 +294,8 @@
   display: none;
 }
 
-.workflows[data-sheet]:not([data-project]) .workflows__when-inline {
+.workflows[data-sheet]:not([data-project]) .workflows__when-inline,
+.workflows[data-sheet] .workflows__row[data-stand] .workflows__when-inline {
   display: none;
 }
 
@@ -568,11 +551,12 @@
   color: var(--green);
 }
 
-/* The time and the first and last days: lines, each its name, what is set in the app's own words,
-   and a place for Clear that is there whether a day is set or not, so nothing moves. */
+/* The time and the first and last days: lines, each its name, a place for Clear that is there
+   whether a day is set or not, so nothing moves, and what is set, in the schedule's own words,
+   ending on the edge every other row ends on. */
 .workflow-when__field {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) calc(var(--control) + 16px);
+  grid-template-columns: minmax(0, 1fr) calc(var(--control) + 16px) minmax(0, 2fr);
   align-items: center;
   min-height: var(--row);
 }
@@ -609,7 +593,6 @@
 
 .workflow-when__clear {
   display: flex;
-  justify-content: flex-end;
 }
 
 .workflow-when__note {

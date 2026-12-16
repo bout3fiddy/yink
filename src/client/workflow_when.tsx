@@ -15,6 +15,7 @@ import { Button } from './button'
 import { SwitchRow } from './settings_parts'
 import {
   date_said,
+  minute_said,
   schedule_chosen,
   schedule_hint,
   schedule_stands,
@@ -196,6 +197,12 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
   )
 }
 
+// "18:30" as the schedule says it, "6:30 pm".
+const time_said = (value: string) => {
+  const [hour, minute] = value.split(':').map(Number)
+  return minute_said(hour! * 60 + minute!)
+}
+
 type FieldProps = {
   name: string
   type: 'time' | 'date'
@@ -203,13 +210,13 @@ type FieldProps = {
   onPick: (value: string | null) => void
 }
 
-// A time or a day, a line of its own said as the app says times and days, "18:00", "16 Dec";
+// A time or a day, a line of its own said as the schedule says them, "6 pm", "16 Dec";
 // a press on it opens the device's own picker. A day can be cleared, which leaves that end of
 // the schedule open, and an open end says so.
 function Field({ name, type, value, onPick }: FieldProps) {
   const field = useRef<HTMLInputElement>(null)
   const set = value !== null && value !== ''
-  const said = !set ? 'Not set' : type === 'time' ? value : date_said(value, Date.now())
+  const said = !set ? 'Not set' : type === 'time' ? time_said(value) : date_said(value, Date.now())
   const pick = () => {
     try {
       field.current?.showPicker()
@@ -220,6 +227,13 @@ function Field({ name, type, value, onPick }: FieldProps) {
   return (
     <div className="workflow-when__field" data-open={!set || undefined}>
       <span className="workflow-when__label">{name}</span>
+      <span className="workflow-when__clear">
+        {type === 'date' && set && (
+          <Button kind="quiet" aria-label={`Clear ${name}`} onClick={() => onPick(null)}>
+            Clear
+          </Button>
+        )}
+      </span>
       <span className="workflow-when__value">
         <span aria-hidden="true">{said}</span>
         <input
@@ -231,13 +245,6 @@ function Field({ name, type, value, onPick }: FieldProps) {
           onClick={pick}
           onChange={(event) => onPick(event.currentTarget.value || null)}
         />
-      </span>
-      <span className="workflow-when__clear">
-        {type === 'date' && set && (
-          <Button kind="quiet" aria-label={`Clear ${name}`} onClick={() => onPick(null)}>
-            Clear
-          </Button>
-        )}
       </span>
     </div>
   )
