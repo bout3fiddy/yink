@@ -25,20 +25,44 @@ export type GateReport = { exit_code: 0 | 1 | 2; text: string }
 
 // GitHub can call a workflow successful even when a condition omitted a job.
 // Check the names, so a duplicate shard cannot stand in for the one missing.
-export const main_jobs = [
-  'scope', 'unit, ubuntu-24.04', 'unit, macos-latest', 'Rust peer',
-  'handshake server', 'simulation', 'board speed, presentation, Linux Chromium',
-  'board speed, boards, Linux Chromium',
+const unit_jobs = ['scope', 'unit, ubuntu-24.04']
+const web_jobs = [
+  ...unit_jobs, 'board speed, presentation, Linux Chromium', 'board speed, boards, Linux Chromium',
   ...[1, 2, 3, 4, 5, 6].map((n) => 'browser ' + n + ' of 6, Linux Chromium'),
+]
+const linux_jobs = [...web_jobs, 'Rust peer', 'handshake server', 'simulation']
+export const main_jobs = [
+  ...linux_jobs, 'unit, macos-latest',
   ...[1, 2, 3].map((n) => 'browser ' + n + ' of 3, Mac WebKit'),
 ]
 
 export type Result = Pick<GateJob, 'name' | 'status' | 'conclusion'>
 
-export function missing_main(jobs: Result[]) {
+function missing_jobs(jobs: Result[], required: string[]) {
   const passed = jobs.filter((job) => job.status === 'completed' && job.conclusion === 'success')
   const names = new Set(passed.map((job) => job.name))
-  return main_jobs.filter((name) => !names.has(name))
+  return required.filter((name) => !names.has(name))
+}
+
+export function missing_main(jobs: Result[]) {
+  return missing_jobs(jobs, main_jobs)
+}
+
+// The scope job names its plan before the other machines start. Read it
+// from this run. A local checkout might have moved or be on another branch.
+function required_jobs(run: GateRun) {
+  if (run.headBranch === 'main') return main_jobs
+  const steps = run.jobs.find((job) => job.name === 'scope')?.steps ?? []
+  const plans = steps.filter((step) => step.name.startsWith('Linux plan ') &&
+    step.status === 'completed' && step.conclusion === 'success')
+  if (plans.length !== 1) return linux_jobs
+  const name = plans[0]!.name
+  if (name === 'Linux plan unit []') return unit_jobs
+  if (name === 'Linux plan web []') return web_jobs
+  const focused = /^Linux plan focused \[("[a-z0-9_]+"(?:,"[a-z0-9_]+")*)\]$/.exec(name)
+  if (!focused) return linux_jobs
+  const files = focused[1]!.split(',').map((file) => file.slice(1, -1))
+  return [...unit_jobs, ...files.map((file) => file + ' journey, Linux Chromium')]
 }
 
 // gh already returns steps on each poll. A milestone can help someone correct a bad
@@ -51,6 +75,8 @@ const milestones = new Set([
 export function progress(run: GateRun, seen: Set<string>) {
   const lines: string[] = []
   for (const job of run.jobs) {
+    const url = run.url + '/job/' + job.databaseId
+    const failed = job.databaseId + '/failed'
     for (const step of job.steps ?? []) {
       if (step.status !== 'completed') continue
       if (step.conclusion !== 'failure' &&
@@ -58,7 +84,14 @@ export function progress(run: GateRun, seen: Set<string>) {
       const key = job.databaseId + '/' + step.name
       if (seen.has(key)) continue
       seen.add(key)
-      lines.push(`${step.conclusion}  ${job.name} / ${step.name}`)
+      const link = step.conclusion === 'failure' ? '  ' + url : ''
+      if (link) seen.add(failed)
+      lines.push(`${step.conclusion}  ${job.name} / ${step.name}${link}`)
+    }
+    if (job.status === 'completed' && job.conclusion !== 'success' &&
+      job.conclusion !== 'skipped' && !seen.has(failed)) {
+      seen.add(failed)
+      lines.push(`${job.conclusion}  ${job.name}  ${url}`)
     }
   }
   return lines
@@ -89,9 +122,9 @@ export function gate_report(run: GateRun): GateReport {
   const jobs_passed = asked.every((job) =>
     job.status === 'completed' && job.conclusion === 'success')
   if (run.conclusion === 'success' && jobs_passed && asked.length > 0) {
-    const missing = run.headBranch === 'main' ? missing_main(asked) : []
+    const missing = missing_jobs(asked, required_jobs(run))
     if (missing.length) {
-      const text = `Incomplete main gate at ${head}: ${run.url}\nMissing: ${missing.join(' / ')}`
+      const text = `Incomplete gate at ${head}: ${run.url}\nMissing: ${missing.join(' / ')}`
       return { exit_code: 1, text }
     }
     return { exit_code: 0, text: `Gate passed for ${head}: ${run.url}\n${lines.join('\n')}` }

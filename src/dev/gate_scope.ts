@@ -69,4 +69,5 @@ if (import.meta.main) {
   console.error('Gate:', plan.reason)
   console.log('scope=' + plan.scope)
   console.log('journeys=' + JSON.stringify(plan.journeys))
+  console.log('reason=' + plan.reason)
 }

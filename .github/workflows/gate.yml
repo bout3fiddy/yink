@@ -74,7 +74,8 @@ jobs:
         if: env.GATE_FULL != 'true'
         with:
           bun-version: 1.3.5
-      - id: scope
+      - name: Choose branch checks
+        id: scope
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
@@ -91,6 +92,28 @@ jobs:
           else
             bun src/dev/gate_scope.ts "$ref" | tee -a "$GITHUB_OUTPUT"
           fi
+      # The CLI checks this step against the jobs that actually finished.
+      # If the plan is missing or unreadable it requires all Linux jobs.
+      - name: Linux plan ${{ steps.scope.outputs.scope }} ${{ steps.scope.outputs.journeys }}
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          FILES: ${{ steps.scope.outputs.journeys }}
+          BASE: ${{ steps.scope.outputs.baseline }}
+          REASON: ${{ steps.scope.outputs.reason || 'full run' }}
+        run: |
+          {
+            echo "### Linux checks"
+            printf 'Plan **%s** (%s). Compared with `%s`.\n' "$SCOPE" "$REASON" "$BASE"
+            echo
+            echo "- All unit tests, typecheck and build"
+            case "$SCOPE" in
+              full) echo "- All Chromium journeys, both speed comparisons, Rust, handshake and 1,000 seeds" ;;
+              web) echo "- All Chromium journeys and both speed comparisons" ;;
+              focused) printf '%s `%s`\n' '- Chromium files in full' "$FILES" ;;
+              unit) ;;
+              *) exit 1 ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
 
   unit:
     name: unit, ${{ matrix.os }}

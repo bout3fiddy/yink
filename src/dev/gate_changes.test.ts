@@ -50,7 +50,9 @@ function check_repository(cwd: string) {
   }
   expect(scope()).toStartWith('scope=full')
   git('commit', '-qm', 'journey')
-  expect(scope()).toBe('scope=focused\njourneys=["phone"]')
+  const focused = 'scope=focused\njourneys=["phone"]\n' +
+    'reason=only independent journeys, site or unit inputs'
+  expect(scope()).toBe(focused)
   expect(scope(JSON.stringify({ ...run, jobs: run.jobs.slice(1) }))).toStartWith('scope=full')
   expect(scope('[]')).toStartWith('scope=full')
   expect(scope('unavailable')).toStartWith('scope=full')
@@ -58,7 +60,7 @@ function check_repository(cwd: string) {
   // The actual job has none of the changed files on disk.
   git('sparse-checkout', 'set', '--no-cone', '/src/dev/')
   expect(existsSync(join(cwd, 'tests/phone.e2e.ts'))).toBe(false)
-  expect(scope()).toBe('scope=focused\njourneys=["phone"]')
+  expect(scope()).toBe(focused)
   git('sparse-checkout', 'disable')
   git('mv', 'tests/phone.e2e.ts', 'tests/renamed.e2e.ts')
   git('commit', '-qm', 'rename')

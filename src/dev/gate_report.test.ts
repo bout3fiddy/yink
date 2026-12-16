@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { push_filter } from './gate_github'
-import { failure_lines, gate_report, progress, type GateJob, type GateRun } from './gate_report'
+import {
+  failure_lines, gate_report, main_jobs, progress, type GateJob, type GateRun,
+} from './gate_report'
 
 test('a branch run at the same commit never qualifies a tag for release', () => {
   const sha = 'a'.repeat(40)
@@ -29,11 +31,16 @@ function run(status: string, conclusion: string | null, jobs: GateJob[]): GateRu
   return { databaseId: 7, status, conclusion, url: 'https://x/7', headSha, headBranch: 'b', jobs }
 }
 
+function planned(plan: string) {
+  const step = { name: 'Linux plan ' + plan, status: 'completed', conclusion: 'success' }
+  return [{ ...job('scope', 'success'), steps: [step] }, job('unit, ubuntu-24.04', 'success')]
+}
+
 test('a run passes only when it and every job of it passed', () => {
-  const passed = gate_report(run('completed', 'success', [job('unit', 'success')]))
+  const passed = gate_report(run('completed', 'success', planned('unit []')))
   expect(passed.exit_code).toBe(0)
   expect(passed.text).toContain('Gate passed for b at 0123456')
-  expect(passed.text).toContain('success   unit  2m5s')
+  expect(passed.text).toContain('success   unit, ubuntu-24.04  2m5s')
 
   const mixed = [job('unit', 'success'), job('browser', 'failure')]
   expect(gate_report(run('completed', 'failure', mixed)).exit_code).toBe(1)
@@ -44,11 +51,31 @@ test('a run passes only when it and every job of it passed', () => {
 })
 
 test('a job the workflow left out neither passes nor fails the run', () => {
-  const branch = [job('unit', 'success'), job('browser, Mac WebKit', 'skipped')]
+  const branch = [...planned('unit []'), job('browser, Mac WebKit', 'skipped')]
   expect(gate_report(run('completed', 'success', branch)).exit_code).toBe(0)
   const failed = [job('unit', 'failure'), job('browser, Mac WebKit', 'skipped')]
   expect(gate_report(run('completed', 'failure', failed)).text).toContain('1 of 1 jobs')
   expect(gate_report(run('completed', 'success', [job('unit', 'skipped')])).exit_code).toBe(1)
+})
+
+test('every job announced by the branch must finish even if GitHub calls it green', () => {
+  const exit = (jobs: GateJob[]) => gate_report(run('completed', 'success', jobs)).exit_code
+  const focused = planned('focused ["phone","workflows"]')
+  const phone = job('phone journey, Linux Chromium', 'success')
+  const second = job('workflows journey, Linux Chromium', 'success')
+  expect(exit([...focused, phone, second])).toBe(0)
+  expect(exit([...focused, phone, phone])).toBe(1)
+  expect(exit([...focused, phone, { ...second, conclusion: 'skipped' }])).toBe(1)
+  for (const plan of ['focused []', 'unit ["phone"]', 'changed []', 'focused ["a/b"]', '']) {
+    expect(exit(planned(plan))).toBe(1)
+  }
+  const linux = main_jobs.filter((name) => !/Mac WebKit|macos/.test(name))
+  const jobs = linux.map((name) => job(name, 'success'))
+  expect(exit(jobs)).toBe(0)
+  for (const required of jobs) expect(exit(jobs.filter((one) => one !== required))).toBe(1)
+  const web = [...planned('web []'), ...jobs.filter((one) => one.name.includes('Chromium'))]
+  expect(exit(web)).toBe(0)
+  for (const required of web) expect(exit(web.filter((one) => one !== required))).toBe(1)
 })
 
 // Derive the names independently from the actual workflow so a new machine,
@@ -57,6 +84,8 @@ test('a green summary without every scheduled machine cannot certify main', () =
   type Machine = { name: string; strategy?: { matrix: Record<string, string[] | string> } }
   const text = readFileSync('.github/workflows/gate.yml', 'utf8')
   const workflow = Bun.YAML.parse(text) as { jobs: Record<string, Machine> }
+  expect(text).toContain('Linux plan ${{ steps.scope.outputs.scope }} ' +
+    '${{ steps.scope.outputs.journeys }}')
   const jobs: GateJob[] = []
   for (const [key, machine] of Object.entries(workflow.jobs)) {
     if (key === 'focused') continue
@@ -116,9 +145,18 @@ test('an early check is reported once per job and never passes the gate', () => 
   expect(progress(active, seen)).toEqual([])
   expect(gate_report(active).exit_code).toBe(2)
   linux.steps.push({ ...check, name: 'Install', conclusion: 'failure' })
-  expect(progress(active, seen)[0]).toContain('failure')
+  const lines_failed = progress(active, seen)
+  expect(lines_failed[0]).toContain('failure')
+  expect(lines_failed[0]).toContain('https://x/7/job/1')
   expect(progress(active, seen)).toEqual([])
   expect(gate_report(run('completed', 'failure', jobs)).exit_code).toBe(1)
+})
+
+test('a job that times out without a step result has an immediate link too', () => {
+  const seen = new Set<string>()
+  const failed = run('in_progress', null, [job('browser', 'timed_out')])
+  expect(progress(failed, seen)).toEqual(['timed_out  browser  https://x/7/job/1'])
+  expect(progress(failed, seen)).toEqual([])
 })
 
 test('a failed job shows each failure with its own error, then the end of the log', () => {

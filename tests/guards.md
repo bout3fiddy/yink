@@ -58,6 +58,9 @@ verification select the full gate. The unit job also builds the simulator and ha
 entry points in memory and checks that every local input takes the full path.
 GitHub always runs a full gate on main and on manual runs. Mac coverage stays on main
 and on explicit Mac runs. A release must have a successful main push at the tag's commit.
+The run summary shows the plan, reason and base. The CLI compares the plan in the
+scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
+During the wait, a failure links straight to its job.
 
 ## In the browser
 
