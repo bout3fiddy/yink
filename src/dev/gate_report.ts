@@ -138,12 +138,39 @@ const failures_shown_max = 6
 const failure_lines_max = 30
 const log_end_lines_max = 15
 
+// Read each red job as soon as it finishes. Logs can arrive after the job
+// result. In that case try once more at the end, never on every poll.
+export function new_failures(
+  run: GateRun, printed: Map<number, boolean>, read: (id: number) => string | null,
+) {
+  const output: string[] = []
+  const final = run.status === 'completed'
+  for (const job of run.jobs) {
+    if (job.status !== 'completed' || job.conclusion !== 'failure') continue
+    const id = job.databaseId
+    if (printed.get(id) || (!final && printed.has(id))) continue
+    const log = read(id)
+    printed.set(id, Boolean(log) || final)
+    if (!log && !final) continue
+    output.push('\n--- ' + job.name + ': what failed ---')
+    if (log) {
+      const lines = log.split('\n').filter((line) => !line.includes('[command]'))
+        .map((line) => line.replace(/^\S+Z /, ''))
+      const failed_at = lines.map((line) => line.includes('##[error]')).lastIndexOf(true)
+      output.push(...failure_lines(lines.slice(0, failed_at + 1 || lines.length)))
+    }
+    output.push('All of it: gh run view --job ' + id + ' --log')
+  }
+  return output
+}
+
 // What a failed job printed about each failure: a unit test's error stands before its
 // "(fail)" line, a journey's after its numbered heading. Then the end of the log, for a job
 // that failed some other way.
 export function failure_lines(lines: string[]): string[] {
   const shown: string[] = []
   let failures_count = 0
+  let through = 0
   for (let index = 0; index < lines.length && failures_count < failures_shown_max; index += 1) {
     const line = lines[index] ?? ''
     const unit = line.startsWith('(fail)')
@@ -152,7 +179,8 @@ export function failure_lines(lines: string[]): string[] {
     failures_count += 1
     const from = unit ? Math.max(0, index - failure_lines_max) : index
     const to = unit ? index + 1 : Math.min(lines.length, index + failure_lines_max)
-    shown.push(...lines.slice(from, to), '')
+    if (to > through) shown.push(...lines.slice(Math.max(from, through), to), '')
+    through = Math.max(through, to)
   }
-  return shown.concat(lines.slice(-log_end_lines_max))
+  return shown.concat(lines.slice(Math.max(through, lines.length - log_end_lines_max)))
 }

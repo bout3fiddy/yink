@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   }
   const report = gate_report(run)
   console.log(report.text)
-  if (report.exit_code === 1) failed_logs_print(run)
+  if (branch_asked !== undefined && report.exit_code !== 0) failed_logs_print(run)
   process.exit(report.exit_code)
 }
 

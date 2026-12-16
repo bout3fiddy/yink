@@ -2,7 +2,7 @@
 // for a commit or a branch, wait for it, and read what its failed jobs printed.
 
 import { spawnSync } from 'node:child_process'
-import { failure_lines, progress, type GateRun } from './gate_report'
+import { new_failures, progress, type GateRun } from './gate_report'
 
 const workflow = 'gate.yml'
 const run_fields = 'databaseId,status,conclusion,url,headSha,headBranch,jobs'
@@ -47,22 +47,12 @@ export function run_find(filter: string[]): GateRun | null {
   return newest === undefined ? null : run_view(newest.databaseId)
 }
 
-export function failed_logs_print(run: GateRun): void {
-  for (const job of run.jobs) {
-    if (job.conclusion !== 'failure') continue
-    const path = `repos/{owner}/{repo}/actions/jobs/${job.databaseId}/logs`
-    const done = command('gh', ['api', path])
-    const lines = done.out
-      .split('\n')
-      .filter((line) => !line.includes('[command]'))
-      .map((line) => line.replace(/^\S+Z /, ''))
-    const failed_at = lines.map((line) => line.includes('##[error]')).lastIndexOf(true)
-    console.log(`\n--- ${job.name}: what failed ---`)
-    for (const line of failure_lines(lines.slice(0, failed_at + 1 || lines.length))) {
-      console.log(line)
-    }
-    console.log(`All of it: gh run view --job ${job.databaseId} --log`)
-  }
+export function failed_logs_print(run: GateRun, printed = new Map<number, boolean>()) {
+  const lines = new_failures(run, printed, (id) => {
+    const done = command('gh', ['api', `repos/{owner}/{repo}/actions/jobs/${id}/logs`])
+    return done.ok ? done.out : null
+  })
+  for (const line of lines) console.log(line)
 }
 
 // A fast-forward to main can have the same commit as a narrower branch run.
@@ -84,12 +74,15 @@ export async function run_await(sha: string, branch: string): Promise<GateRun> {
   if (run.headSha !== sha || run.headBranch !== branch) stop('Gate returned the wrong push.')
   console.log(`Gate run: ${run.url}`)
   const seen = new Set<string>()
+  const printed = new Map<number, boolean>()
   while (run.status !== 'completed') {
     const elapsed = Math.round((Date.now() - started_ms) / 1000)
     for (const line of progress(run, seen)) console.log(`  +${elapsed}s  ${line}`)
+    failed_logs_print(run, printed)
     if (Date.now() - started_ms > run_ends_ms_max) return run
     await sleep(poll_ms)
     run = run_view(run.databaseId)
   }
+  failed_logs_print(run, printed)
   return run
 }

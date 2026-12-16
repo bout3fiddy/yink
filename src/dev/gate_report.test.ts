@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { push_filter } from './gate_github'
 import {
-  failure_lines, gate_report, main_jobs, progress, type GateJob, type GateRun,
+  failure_lines, gate_report, main_jobs, new_failures, progress, type GateJob, type GateRun,
 } from './gate_report'
 
 test('a branch run at the same commit never qualifies a tag for release', () => {
@@ -35,6 +35,39 @@ function planned(plan: string) {
   const step = { name: 'Linux plan ' + plan, status: 'completed', conclusion: 'success' }
   return [{ ...job('scope', 'success'), steps: [step] }, job('unit, ubuntu-24.04', 'success')]
 }
+
+test('print a finished failure during the run, checking back only for a late log', () => {
+  const first = job('unit', 'failure')
+  const late = { ...job('second', 'failure'), databaseId: 2 }
+  const other = { ...job('other', null, 'in_progress'), databaseId: 3 }
+  const active = run('in_progress', null, [first, late, other, job('last', 'skipped')])
+  const seen = new Map<number, boolean>()
+  const reads: number[] = []
+  const read = (id: number) => {
+    reads.push(id)
+    if (id === 2 && active.status !== 'completed') return null
+    return '2026-01-01T00:00:00Z bad answer ' + id + '\n##[error]process exited\ncleanup'
+  }
+  const now = new_failures(active, seen, read)
+  expect(reads).toEqual([1, 2])
+  expect(now).toContain('bad answer 1')
+  expect(now).not.toContain('cleanup')
+  expect(now).not.toContain('bad answer 2')
+  expect(new_failures(active, seen, read)).toEqual([])
+  expect(reads).toEqual([1, 2])
+  active.status = 'completed'
+  active.conclusion = 'failure'
+  other.status = 'completed'
+  other.conclusion = 'failure'
+  const last = new_failures(active, seen, read)
+  expect(reads).toEqual([1, 2, 2, 3])
+  expect(last).not.toContain('bad answer 1')
+  expect(last).toContain('bad answer 2')
+  expect(last).toContain('bad answer 3')
+  expect(new_failures(active, seen, read)).toEqual([])
+  expect(gate_report(active).exit_code).toBe(1)
+  expect(new_failures(active, new Map(), () => null).join(' ')).toContain('--job 1 --log')
+})
 
 test('a run passes only when it and every job of it passed', () => {
   const passed = gate_report(run('completed', 'success', planned('unit []')))
@@ -170,6 +203,8 @@ test('a failed job shows each failure with its own error, then the end of the lo
   const heading = '  1) [webkit] › tests/a.e2e.ts:1:1 › a journey'
   const journey = [...filler, heading, 'Error: no', ...filler]
   expect(failure_lines(journey)).toContain('Error: no')
+  const short = [heading, 'Error: no', '##[error]process exited']
+  expect(failure_lines(short)).toEqual([...short, ''])
   // A log of failures without end is cut at six.
   const many = Array.from({ length: 50 }, (_, index) => `(fail) test ${index}`)
   expect(failure_lines(many).filter((line) => line === '').length).toBe(6)

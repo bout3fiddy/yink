@@ -60,7 +60,8 @@ GitHub always runs a full gate on main and on manual runs. Mac coverage stays on
 and on explicit Mac runs. A release must have a successful main push at the tag's commit.
 The run summary shows the plan, reason and base. The CLI compares the plan in the
 scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
-During the wait, a failure links straight to its job.
+During the wait, a failure links straight to its job. As each failed job finishes,
+the command prints its errors. It checks for a late log once more at the end.
 
 ## In the browser
 
