@@ -2,6 +2,7 @@
 // Project page (one project and its child boards), keeping both screens consistent.
 
 import { useState } from 'react'
+import type { Ask } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import {
@@ -30,6 +31,19 @@ import './todo_view.css'
 
 export type PageTab = 'overview' | 'todo' | 'workflows'
 
+// The one sheet a page has open: an ask, a to-do or a workflow, or none. Opening one puts away
+// the one before, and so does a change of tab: no sheet ever stands under another.
+export type PageSheet =
+  | { readonly kind: 'ask'; readonly ask: Ask }
+  | { readonly kind: 'todo'; readonly id: string }
+  | { readonly kind: 'workflow'; readonly id: string }
+  | null
+
+export type SheetState = {
+  readonly open: PageSheet
+  readonly set: (next: PageSheet) => void
+}
+
 export type TodoPageState = {
   readonly enabled: boolean
 
@@ -46,15 +60,39 @@ export type TodoPageState = {
   readonly close_detail: () => void
 }
 
+const tab_key = (place: string) => `tldraw-sync.page.tab.${place}`
+const page_tabs: readonly PageTab[] = ['overview', 'todo', 'workflows']
+
+// The tab a page was left on, on this device, so the app opened again lands where it was.
+export function tab_stored(place: string): PageTab {
+  try {
+    const kept = window.localStorage.getItem(tab_key(place))
+    return page_tabs.find((tab) => tab === kept) ?? 'overview'
+  } catch {
+    return 'overview'
+  }
+}
+
+function tab_keep(place: string, tab: PageTab): void {
+  try {
+    window.localStorage.setItem(tab_key(place), tab)
+  } catch {
+    // Without storage the tab lasts as long as the page.
+  }
+}
+
+// A page's tabs and its to-dos, the to-do open being the page's one sheet. `place` names the
+// page whose tab is kept: Home, or a project.
 export function use_todo_page(
   enabled: boolean,
   filter: (items: readonly TodoItem[]) => readonly TodoItem[],
-  on_close_ask: () => void,
-  workflows = false,
+  sheet: SheetState,
+  workflows: boolean,
+  place: string,
 ): TodoPageState {
   const snapshot = use_todos(enabled)
-  const [tab, tab_set] = useState<PageTab>('overview')
-  const [todo_id, todo_id_set] = useState<string | null>(null)
+  const [tab, tab_set] = useState<PageTab>(() => tab_stored(place))
+  const todo_id = sheet.open?.kind === 'todo' ? sheet.open.id : null
   const shown = (tab === 'todo' && enabled) || (tab === 'workflows' && workflows)
   const active_tab: PageTab = shown ? tab : 'overview'
   const items = filter(snapshot.state?.items ?? [])
@@ -72,14 +110,13 @@ export function use_todo_page(
     selected,
     set_tab: (next) => {
       tab_set(next)
-      if (next !== 'todo') todo_id_set(null)
-      if (next !== 'overview') on_close_ask()
+      tab_keep(place, next)
+      sheet.set(null)
     },
-    open_item: (item) => {
-      on_close_ask()
-      todo_id_set(item.id)
+    open_item: (item) => sheet.set({ kind: 'todo', id: item.id }),
+    close_detail: () => {
+      if (sheet.open?.kind === 'todo') sheet.set(null)
     },
-    close_detail: () => todo_id_set(null),
   }
 }
 
@@ -371,7 +408,9 @@ type ViewProps = {
   onOpen: (item: TodoItem) => void
 }
 
-function TodoOffline({ onRetry }: { onRetry: () => void }) {
+// The Mac out of reach, said where the list would be, with Retry: the to-dos' and the
+// workflows' alike.
+export function LaneOffline({ said, onRetry }: { said: string; onRetry: () => void }) {
   return (
     <section className="todo__lane todo__offline" aria-label="Offline">
       <h2>
@@ -380,7 +419,7 @@ function TodoOffline({ onRetry }: { onRetry: () => void }) {
         </span>
         Could not reach your Mac
       </h2>
-      <p>Your list loads again as soon as your Mac reconnects.</p>
+      <p>{said}</p>
       <div>
         <Button kind="action" onClick={onRetry}>
           Retry
@@ -390,17 +429,22 @@ function TodoOffline({ onRetry }: { onRetry: () => void }) {
   )
 }
 
-function TodoEmpty({ place }: { place: string | null }) {
+// An empty list: a heading, and a line saying how what goes here comes.
+export function LaneEmpty({ title, line }: { title: string; line: string }) {
   return (
     <section className="todo__lane todo__empty" aria-label="Empty">
-      <h2>Nothing to do</h2>
-      <p>
-        {place !== null
-          ? `When an agent in ${place} leaves something for you to do, it shows up here.`
-          : 'When an agent leaves something for you to do, it shows up here.'}
-      </p>
+      <h2>{title}</h2>
+      <p>{line}</p>
     </section>
   )
+}
+
+function TodoEmpty({ place }: { place: string | null }) {
+  const line =
+    place !== null
+      ? `When an agent in ${place} leaves something for you to do, it shows up here.`
+      : 'When an agent leaves something for you to do, it shows up here.'
+  return <LaneEmpty title="Nothing to do" line={line} />
 }
 
 function DoneSection(props: {
@@ -439,13 +483,19 @@ function partition_todos(items: readonly TodoItem[]) {
   return { open, suggested, done }
 }
 
+const offline_said = 'Your list loads again as soon as your Mac reconnects.'
+
 export function TodoView(props: ViewProps) {
   const { state, loaded, offline, onRetry, items, show_project, empty_place } = props
   const [done_open, done_open_set] = useState(false)
   const [busy_id, busy_id_set] = useState<string | null>(null)
   const [dismissed, dismissed_set] = useState<ReadonlySet<string>>(new Set())
 
-  if (offline && state === null) return <TodoOffline onRetry={onRetry} />
+  if (offline && state === null) {
+    return <LaneOffline said={offline_said} onRetry={onRetry} />
+  }
+
+
   if (!loaded && state === null) return null
 
   const today = today_iso()

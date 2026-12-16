@@ -10,7 +10,7 @@ import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { projects_within, type BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { AskSheet } from './ask_sheet'
+import { PageSheets } from './page_sheets'
 import type { SessionsState } from './board_sessions'
 import {
   agent_ask,
@@ -33,7 +33,6 @@ import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
 import { Button } from './button'
 import { use_features } from './features_data'
-import { TodoDetailSheet } from './todo_sheet'
 import { todos_for_project, TodoView, use_todo_page } from './todo_view'
 import {
   PageTabs,
@@ -42,7 +41,6 @@ import {
   WorkflowsView,
   type WorkflowPage,
 } from './workflow_view'
-import { WorkflowSheet } from './workflow_sheet'
 
 type Props = {
   // The project, or null when it is not listed, as when it was deleted.
@@ -52,7 +50,7 @@ type Props = {
   onHome: () => void
 }
 
-function ProjectBody(props: {
+type BodyProps = {
   project: BoardProject
   sessions: SessionsState
   latest: ReturnType<typeof use_latest>
@@ -65,7 +63,9 @@ function ProjectBody(props: {
   onOpen: (ask: Ask) => void
   onTick: (ask: Ask) => void
   onChoose: (id: string) => void
-}) {
+}
+
+function ProjectBody(props: BodyProps) {
   const { project, sessions, latest, list, boards, asks, agents, todo, flow } = props
   const { busy, quiet } = boards_asks(boards, asks, Date.now())
   const { check } = asks_now(asks)
@@ -84,7 +84,13 @@ function ProjectBody(props: {
       </p>
       <PageTabs todo={todo} flow={flow} workflows={workflows} />
       {todo.tab === 'workflows' ? (
-        <WorkflowsView page={flow} workflows={workflows} boards={list} project={project.name} />
+        <WorkflowsView
+          page={flow}
+          workflows={workflows}
+          boards={list}
+          project={project.name}
+          agents={latest?.agents ?? []}
+        />
       ) : todo.tab === 'todo' ? (
         <TodoView
           state={todo.snapshot.state}
@@ -123,15 +129,15 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   use_follow_reads_tick()
   const list = sessions.list ?? []
   const { tick, ticked, untickable } = use_ticks()
-  const [open, open_set] = useState<Ask | null>(null)
   const boards = project === null ? [] : boards_in(project, list, sessions.projects)
   const ids = new Set(boards.map((one) => one.id))
   const project_ids = project ? projects_within(sessions.projects, project.id) : new Set<string>()
-  const { todo, flow } = use_page_views(
+  const views = use_page_views(
     use_features(),
     (items) => todos_for_project(items, project_ids, ids),
-    () => open_set(null),
+    `project-${project?.id ?? 'gone'}`,
   )
+  const { todo, flow, ask_set: open_set } = views
   const listed = ticked(asks_listed(latest?.asks ?? [], list, flow.enabled))
   const asks = asks_with_unread(listed, latest?.entries ?? [], list).filter((a) => ids.has(a.board))
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
@@ -139,7 +145,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   )
   return (
     <>
-      <main className="home" aria-label={project?.name ?? 'Project'} onClick={flow.away}>
+      <main className="home" aria-label={project?.name ?? 'Project'}>
         <header className="home__top">
           <Button
             kind="disc" className="settings__back" aria-label="Home" title="Home" onClick={onHome}
@@ -158,27 +164,11 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
           />
         )}
       </main>
-      <AskSheet
-        {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
-      />
-      {todo.enabled && project !== null && (
-        <TodoDetailSheet
-          item={todo.selected}
+      {project !== null && (
+        <PageSheets
+          {...{ views, asks, list, untickable, tick, onChoose }}
           projects={sessions.projects}
-          boards={list}
-          muted_boards={todo.snapshot.state?.muted_boards ?? []}
-          onClose={todo.close_detail}
-          onChooseBoard={onChoose}
-        />
-      )}
-      {flow.enabled && project !== null && (
-        <WorkflowSheet
-          workflow={flow.selected}
-          state={flow.snapshot.state}
-          boards={list}
-          onClose={flow.close}
-          typed={flow.typed}
-          onChooseBoard={onChoose}
+          agents={latest?.agents ?? []}
         />
       )}
     </>

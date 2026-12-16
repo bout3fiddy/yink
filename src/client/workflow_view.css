@@ -1,43 +1,45 @@
 /* Workflows on Home and a project's page (workflow_view.tsx): lines on vellum, no boxes. Where
    Home is wide, a line is columns under quiet heads: the workflow, when, two weeks of runs, and
-   Play. Narrower, as on an iPad held upright, when and this week's runs go on the board's line
-   (when under it where the line says how the workflow stands), and the bars stand beside; on a
-   phone the bars take a line of their own with Play. Beside a workflow's sheet a line is one
-   line: the name over its board or how it stands, the count and Play. The open button is the
-   whole line, Play laid over its end, so every part of it but Play opens the workflow. Home is
-   the container (home_work.css). */
+   Play. The heads and every line share the list's columns (a subgrid), so they stand aligned
+   whatever their words. Narrower, as on an iPad held upright, when and this week's runs go on
+   the board's line (when under it where the line says how the workflow stands), and the bars
+   stand beside; on a phone the bars take a line of their own with Play. Beside a workflow's
+   sheet a line is one line: the name over its board or how it stands, the count and Play. The
+   open button is the whole line, Play laid over its end, so every part of it but Play opens the
+   workflow. The bars are Home's own (DayBars). Home is the container (home_work.css). */
 
 .workflows {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, 0.45fr) max-content
+    calc(var(--control) - 12px);
+  column-gap: 16px;
   padding-top: 4px;
   margin: 0 0 36px -12px;
 }
 
+.workflows__heads,
+.workflows__list,
+.workflows__row,
+.workflows__open {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
 .workflows__list {
-  display: flex;
-  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* The line's open button fills it; Play stands in its last column, over the button. Lines
-   meet, with no gap between them that opens nothing. */
+/* The line's open button fills it; Play stands at its end, over the button. Lines meet, with
+   no gap between them that opens nothing. */
 .workflows__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--control);
   align-items: center;
 }
 
-/* The heads stand over the button's columns, its words' edge their edge. The last column keeps
-   Play's room. */
-.workflows__heads,
-.workflows__open {
-  grid-template-columns: minmax(0, 1fr) 116px 164px calc(var(--control) - 12px);
-  column-gap: 16px;
-}
-
 .workflows__heads {
-  display: grid;
   align-items: end;
   padding: 0 12px 10px;
 }
@@ -47,13 +49,12 @@
   font: var(--text-small);
 }
 
+/* The row button's own gap would shift its columns off the heads': it takes the list's. */
 .workflows__open {
-  display: grid;
-  grid-column: 1 / -1;
   grid-row: 1 / -1;
-  grid-template-areas: 'body when bars .';
   align-items: center;
   align-self: stretch;
+  column-gap: inherit;
   row-gap: 2px;
   min-width: 0;
 }
@@ -67,7 +68,7 @@
 
 .workflows__body {
   display: flex;
-  grid-area: body;
+  grid-column: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -107,6 +108,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .workflows__stand[data-stand='failed'] {
@@ -119,8 +121,18 @@
   font-weight: 600;
 }
 
+/* A running line says what its agent is doing now, in its words, as Home's card does. */
+.workflows__doing {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--lead);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .workflows__when {
-  grid-area: when;
+  grid-column: 2;
   color: var(--lead);
   font: var(--text-small);
 }
@@ -138,15 +150,7 @@
 }
 
 .workflows__bars {
-  grid-area: bars;
-}
-
-.workflows__bars.work__bars {
-  height: 32px;
-}
-
-.workflows__bars .work__bar[data-failed] {
-  background: var(--rose);
+  grid-column: 3;
 }
 
 /* Play over the button's end: only Play itself takes a press, its gaps fall to the line. */
@@ -154,8 +158,9 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-column: 2;
+  grid-column: -2;
   grid-row: 1 / -1;
+  justify-self: end;
   place-items: center;
   width: var(--control);
   height: var(--control);
@@ -176,11 +181,10 @@
 }
 
 /* An iPad held upright: when and this week's runs on the board's line, when under it where the
-   line says how the workflow stands, and the bars beside, 4 wide in 96. */
+   line says how the workflow stands, and the bars beside. */
 @container home (max-width: 719px) {
-  .workflows__heads,
-  .workflows__open {
-    grid-template-columns: minmax(0, 1fr) 96px calc(var(--control) - 12px);
+  .workflows {
+    grid-template-columns: minmax(0, 1fr) max-content calc(var(--control) - 12px);
   }
 
   .workflows__col-when {
@@ -188,10 +192,21 @@
   }
 
   .workflows__open {
-    grid-template-areas:
-      'body bars .'
-      'when bars .';
     row-gap: 0;
+  }
+
+  .workflows__body {
+    grid-row: 1;
+  }
+
+  .workflows__when {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .workflows__bars {
+    grid-row: 1 / span 2;
+    grid-column: 2;
   }
 
   .workflows__when-inline,
@@ -210,25 +225,14 @@
   .workflows__row[data-stand] .workflows__when {
     padding-bottom: 8px;
   }
-
-  .workflows__bars.work__bars {
-    justify-content: space-between;
-    width: 96px;
-    height: 24px;
-    gap: 0;
-  }
-
-  .workflows__bars .work__bar {
-    width: 4px;
-  }
-
-  .workflows__bars .work__bar[data-none] {
-    height: 2px;
-  }
 }
 
 /* A phone: the bars on a line of their own, with Play at its end. */
 @container home (max-width: 439px) {
+  .workflows {
+    grid-template-columns: minmax(0, 1fr) calc(var(--control) - 12px);
+  }
+
   .workflows__heads {
     display: none;
   }
@@ -238,18 +242,18 @@
   }
 
   .workflows__body {
+    grid-column: 1 / -1;
     padding-top: 12px;
   }
 
   /* The line's rows are the open button's, so Play stands level with the bars. */
   .workflows__open {
     grid-row: 1 / span 3;
-    grid-template-columns: minmax(0, 1fr) calc(var(--control) - 12px);
     grid-template-rows: subgrid;
-    grid-template-areas:
-      'body body'
-      'when when'
-      'bars .';
+  }
+
+  .workflows__when {
+    grid-column: 1 / -1;
   }
 
   .workflows__board {
@@ -257,17 +261,9 @@
   }
 
   .workflows__bars {
+    grid-row: 3;
+    grid-column: 1;
     padding-block: 8px 14px;
-  }
-
-  .workflows__bars.work__bars {
-    justify-content: flex-start;
-    width: auto;
-    gap: 4px;
-  }
-
-  .workflows__bars .work__bar {
-    width: 6px;
   }
 
   .workflows__play {
@@ -277,6 +273,11 @@
 
 /* Beside a workflow's sheet: one line each, the name over its board or how it stands, the
    count and Play. No heads, when, bars or this week's runs on the board's line. */
+.workflows[data-sheet] {
+  grid-template-columns: minmax(0, 1fr) auto calc(var(--control) - 12px);
+  column-gap: 12px;
+}
+
 .workflows[data-sheet] .workflows__heads,
 .workflows[data-sheet] .workflows__when,
 .workflows[data-sheet] .workflows__bars,
@@ -295,12 +296,11 @@
 .workflows[data-sheet] .workflows__open {
   grid-row: 1;
   grid-template-rows: auto;
-  grid-template-columns: minmax(0, 1fr) auto calc(var(--control) - 12px);
-  grid-template-areas: 'body count .';
-  column-gap: 12px;
 }
 
 .workflows[data-sheet] .workflows__body {
+  grid-row: 1;
+  grid-column: 1;
   padding-block: 8px;
 }
 
@@ -310,7 +310,7 @@
 
 .workflows[data-sheet] .workflows__count {
   display: block;
-  grid-area: count;
+  grid-column: 2;
   color: var(--lead);
   font: var(--text-small);
   white-space: nowrap;
@@ -320,15 +320,10 @@
   grid-row: 1;
 }
 
-/* What dims the page beside a workflow's sheet takes no press: a row under it opens, Play
-   plays, and a tap on the page elsewhere puts the sheet away (workflow_view.tsx). On a phone
-   the sheet covers the rows, and the shade above it is pressed to put it away. */
-@media (min-width: 760px) {
-  .workflow-sheet .bottom-sheet__tint {
-    pointer-events: none;
-  }
-}
-
+/* Where the page dims beside a workflow's sheet, as on an iPad held upright, a tap on the shade
+   puts the sheet away, and nothing under it is pressed. Where the page makes room for the sheet
+   nothing dims, and a line beside it opens (workflow_view.tsx). On a phone the sheet covers
+   the rows, and the shade above it is pressed to put it away. */
 @media (max-width: 759px) {
   .ask-sheet.workflow-sheet .bottom-sheet__tint {
     display: block;
@@ -418,28 +413,19 @@
   margin: 0 -12px;
 }
 
+/* How a run ended, a tick or a cross in its colour, or the dot of work going on (Home's own),
+   standing on its title's line. */
 .workflow-sheet__run-mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 24px;
+  width: 1lh;
+  height: 1lh;
   color: var(--green);
 }
 
 .workflow-sheet__run[data-outcome='failed'] .workflow-sheet__run-mark {
   color: var(--rose);
-}
-
-.workflow-sheet__run-mark > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--sprout);
-}
-
-.workflow-sheet__run[data-outcome='stopped'] .workflow-sheet__run-mark > span {
-  background: var(--ink-quiet);
 }
 
 .workflow-sheet__run-body {
@@ -461,11 +447,18 @@
   font-weight: 400;
 }
 
-/* When it started, and who started it: the person, an agent, or the schedule. */
+/* When it started, who started it, and the agent that ran it, by its disc. */
 .workflow-sheet__run-when {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0 10px;
+}
+
+.workflow-sheet__run-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .workflow-sheet__run-when,
@@ -475,104 +468,41 @@
 }
 
 .workflow-sheet__run-took {
-  line-height: 24px;
+  line-height: inherit;
   font-variant-numeric: tabular-nums;
 }
 
-.workflow-sheet__run-caret {
-  display: grid;
-  flex: none;
-  place-items: center;
-  height: 24px;
+/* The caret on a run's row turns where it stands as the run opens. */
+.workflow-sheet__run-open .home__fold {
+  height: 1lh;
   color: var(--lead);
 }
 
-/* A run opened: its steps with their times as the chat shows them, then its answer, and at
-   their right the disc on the blotter that folds them. */
+/* A run opened: its work as an ask's sheet shows it, under the row's words. */
 .workflow-sheet__log {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  display: grid;
+  gap: 12px;
   padding: 0 0 12px 32px;
 }
 
-.workflow-sheet__log-words {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+.workflow-sheet__log .ask-sheet__answer {
+  margin-top: 0;
 }
 
-.workflow-sheet__fold {
-  margin-right: -8px;
-}
-
-.workflow-sheet__fold-disc {
-  display: grid;
-  place-items: center;
-  width: var(--mark);
-  height: var(--mark);
-  border-radius: var(--round);
-  background: var(--blotter);
-  color: var(--lead);
-}
-
-.workflow-sheet__steps {
-  cursor: auto;
-}
-
-.workflow-sheet__steps ol {
-  padding-right: 0;
-}
-
-.workflow-sheet__answer {
-  color: var(--ink);
-}
-
-/* The chat in the sheet, the board's own, filling it from under the title. */
-.workflow-sheet[data-mode='chat'] .bottom-sheet__body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.workflow-sheet__chat {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  padding-top: 12px;
-  border-top: var(--stroke-hair) solid var(--rule);
-}
-
+/* The chat in the sheet: what was sent and the agent's work under the title, the composer at
+   the foot. */
 .workflow-sheet__from {
   margin: 0 0 8px;
   color: var(--lead);
   font: var(--text-small);
 }
 
-.workflow-sheet__pane {
-  position: relative;
-  flex: 1;
-  min-height: 320px;
-}
-
-/* The When sheet (workflow_when.tsx): Manual, always on and ticked, then the schedule's switch
-   and, while it is on, its days and time. */
+/* The When sheet (workflow_when.tsx): Manual, always, then the schedule's switch and, while it
+   is on, its days, time and window. */
 .workflow-when {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.workflow-when__always {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  box-sizing: border-box;
-  min-height: var(--row);
 }
 
 .workflow-when__choice {
@@ -603,73 +533,28 @@
 .workflow-when__more {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   padding-bottom: 8px;
 }
 
 .workflow-when__days {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
-}
-
-/* A day pressed in is chosen: pale moss, its word green, as an open stone is. */
-.workflow-when__day[aria-pressed='true'] {
-  background: var(--moss);
-  color: var(--green);
-}
-
-/* The time and the first and last days: a name, then a well on the blotter that says it as the
-   schedule does, the system's picker under it unseen, and Clear where a day is set. */
-.workflow-when__fields {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
 }
 
-.workflow-when__field {
-  display: flex;
+/* The time and the first and last days: a name, the plain field, and Clear where a day is set,
+   in three columns that line up. */
+.workflow-when__fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
 }
 
 .workflow-when__label {
-  flex: none;
-  width: var(--row);
   color: var(--lead);
   font: var(--text-body);
-}
-
-.workflow-when__well {
-  position: relative;
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  max-width: 240px;
-  cursor: pointer;
-}
-
-.workflow-when__well[data-empty] {
-  color: var(--lead);
-}
-
-.workflow-when__well:focus-within {
-  outline: var(--stroke-firm) solid var(--green);
-  outline-offset: 2px;
-}
-
-.workflow-when__well input {
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font: inherit;
-  opacity: 0;
-  cursor: pointer;
 }
 
 .workflow-when__note {
@@ -682,47 +567,7 @@
   color: var(--ink);
 }
 
-/* A new conversation, clean: no chat's pill or day over it, nor the empty chat's words. What
-   stands in the way of chatting is still said. */
-.workflow-sheet__pane .chat__head {
-  padding-top: 0;
-}
-
-.workflow-sheet__pane .chat__head-who > :not(.chat__standing),
-.workflow-sheet__pane .chat__crew,
-.workflow-sheet__pane .chat__day,
-.workflow-sheet__pane .chat__empty {
-  display: none;
-}
-
-.workflow-sheet__pane .chat {
-  background: transparent;
-}
-
-/* The thread stands on the sheet's edge, under its title, as the composer does. */
-.workflow-sheet__pane .chat__scroll {
-  padding-inline: 0;
-}
-
-/* Who runs a workflow (workflow_model.tsx): the board's agent, ticked in a narrow lane at the
-   sheet's edge, then the board's own Start rows under a quiet heading. */
-.workflow-model {
-  display: grid;
-  gap: 12px;
-}
-
-.workflow-model > .chat__models {
-  padding: 0;
-}
-
-.workflow-model > .chat__models .chat__model {
-  gap: 8px;
-}
-
-.workflow-model > .chat__models .chat__model-tick {
-  flex-basis: 24px;
-}
-
-.workflow-model .workflow-sheet__label {
-  padding-bottom: 0;
+.workflow-when__note[data-trouble] {
+  color: var(--rose);
+  font-weight: 600;
 }

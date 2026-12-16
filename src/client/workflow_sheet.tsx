@@ -1,24 +1,27 @@
 // One workflow opened from the Workflows tab, on the sheet an ask and a to-do open on: its
 // board, its name, its recipe in the agent's words, how its last run failed when it did, Edit
-// (and Investigate after a failure), when it runs, and its recent runs, each saying who started
-// it and opening to its agent's steps and answer; Delete and Run at its foot.
-// When opens the When sheet on the same panel, and Model the choice of who runs it
-// (workflow_model.tsx); Edit and Investigate open the board's own chat
-// there, with a fresh agent (workflow_chat.tsx).
+// (and Investigate after a failure), when it runs and which model runs it, and its recent runs,
+// each saying who started it and which agent ran it, and opening to that agent's work as an
+// ask's sheet shows it: live, with Stop, while it runs, and its steps folded over its answer
+// after. Delete and Run at its foot. When, Model, Edit and Investigate open on the same panel,
+// each with its way back (workflow_when.tsx, workflow_model.tsx, workflow_chat.tsx).
 
-import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useRef, useState, type MutableRefObject } from 'react'
 import { assert } from '../shared/assert'
+import type { AgentNow } from '../shared/board_agents_now'
 import type { BoardSession } from '../shared/board_session'
 import { board_label } from '../shared/board_session'
 import type { Run, Workflow, WorkflowState } from '../shared/workflows'
-import { ask_side_query } from './ask_sheet'
+import { Answered, ask_side_query, Drafted, SheetBy, use_board_item, Work } from './ask_sheet'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { AnswerText } from './chat_message'
-import { time_of } from './chat_mine'
-import { StepsList } from './chat_work'
+import { time_of } from './clock'
+import { WorkDone } from './chat_work'
 import { ConfirmDelete } from './confirm_delete'
-import { icon_back, icon_done, icon_failed, icon_fold_up, icon_row_opens } from './icons'
+import { Disc } from './home_work'
+import { icon_done, icon_failed, icon_row_opens } from './icons'
+import { Fold, fold_in_place, open_into_view } from './motion'
 import { OpenRow } from './settings_parts'
 import { use_media } from './use_media'
 import { WorkflowChat, type ChatWhy } from './workflow_chat'
@@ -43,6 +46,9 @@ type Props = {
   workflow: Workflow | null
   state: WorkflowState | null
   boards: readonly BoardSession[]
+
+  // The agents at work now: a running run's agent is said as Home says it.
+  agents: readonly AgentNow[]
   onClose: () => void
   onChooseBoard: (board: string) => void
 
@@ -53,6 +59,22 @@ type Props = {
 type Mode =
   { kind: 'detail' } | { kind: 'when' } | { kind: 'model' } | { kind: 'chat'; why: ChatWhy }
 
+const detail: Mode = { kind: 'detail' }
+
+// A workflow opened starts on its detail; put away, the panel keeps what it showed as it goes.
+function use_mode(id: string | null) {
+  const [mode, mode_set] = useState<Mode>(detail)
+  const shown = useRef<string | null>(id)
+
+  if (shown.current !== id) {
+    shown.current = id
+
+    if (id !== null && mode.kind !== 'detail') mode_set(detail)
+  }
+
+  return [mode, mode_set] as const
+}
+
 export function WorkflowSheet(props: Props) {
   const { workflow, state, boards, onClose } = props
   const kept = useRef<Workflow | null>(workflow)
@@ -61,56 +83,35 @@ export function WorkflowSheet(props: Props) {
 
   const one = workflow ?? kept.current
   const side = use_media(ask_side_query)
-  const [mode, mode_set] = useState<Mode>({ kind: 'detail' })
-  useEffect(() => mode_set({ kind: 'detail' }), [workflow?.id])
+  const [mode, mode_set] = use_mode(workflow?.id ?? null)
 
   if (one === null || state === null) return null
 
   const board = boards.find((each) => each.id === one.board)
   const where = board === undefined ? 'A board' : board_label(board)
-  const back = mode.kind === 'detail' ? null : () => mode_set({ kind: 'detail' })
-  const lead = <SheetLead where={where} back={back} onClose={onClose} />
+  const back = () => mode_set(detail)
   // The shade over the page puts it away, but not over words typed in its chat.
   const away = () => {
     if (!props.typed.current()) onClose()
   }
-  const sheet = { open: workflow !== null, lead, line: null, close: onClose, pull: !side, away }
+  const sheet = { open: workflow !== null, line: null, close: onClose, pull: !side, away }
+  const named = <SheetBy back={back} words={one.name} onClose={onClose} />
+  const place = { chat: 'workflow-chat', model: 'workflow-model', when: 'workflow-when' }
 
-  if (mode.kind === 'chat') {
-    return (
-      <div className="ask-sheet workflow-sheet" data-mode="chat" data-place="workflow-chat">
-        <BottomSheet {...sheet} title={one.name}>
-          <WorkflowChat
-            workflow={one}
-            why={mode.why}
-            typed={props.typed}
-            onBoard={props.onChooseBoard}
-          />
-        </BottomSheet>
-      </div>
-    )
+  if (mode.kind === 'detail') {
+    const lead = <SheetBy words={where} onClose={onClose} />
+    return <Detail {...props} one={one} sheet={{ ...sheet, lead }} onMode={mode_set} />
   }
 
-  // When and Model are named by their workflow over the title, and a choice is the way back.
-  const named = <SheetLead where={one.name} back={null} onClose={onClose} />
-
-  if (mode.kind === 'model') {
-    return (
-      <div className="ask-sheet workflow-sheet" data-place="workflow-model">
-        <ModelChoice workflow={one} sheet={{ ...sheet, lead: named }} done={back!} />
-      </div>
-    )
-  }
-
-  if (mode.kind === 'when') {
-    return (
-      <div className="ask-sheet workflow-sheet" data-place="workflow-when">
-        <WhenChoices workflow={one} sheet={{ ...sheet, lead: named }} done={back!} />
-      </div>
-    )
-  }
-
-  return <Detail {...props} one={one} sheet={sheet} onMode={mode_set} />
+  return (
+    <div className="ask-sheet workflow-sheet" data-mode={mode.kind} data-place={place[mode.kind]}>
+      {mode.kind === 'chat' && (
+        <WorkflowChat workflow={one} why={mode.why} sheet={sheet} back={back} typed={props.typed} />
+      )}
+      {mode.kind === 'model' && <ModelChoice workflow={one} sheet={{ ...sheet, lead: named }} />}
+      {mode.kind === 'when' && <WhenChoices workflow={one} sheet={sheet} done={back} />}
+    </div>
+  )
 }
 
 type Sheet = {
@@ -122,29 +123,9 @@ type Sheet = {
   away: () => void
 }
 
-// Over the title: the way back, where there is one, the board's name, and the cross.
-function SheetLead(props: { where: string; back: (() => void) | null; onClose: () => void }) {
-  return (
-    <div className="ask-sheet__by">
-      {props.back !== null && (
-        <Button kind="disc" aria-label="Back" title="Back" onClick={props.back}>
-          {icon_back}
-        </Button>
-      )}
-      <span>{props.where}</span>
-      <Button
-        kind="close"
-        className="ask-sheet__close"
-        aria-label="Close"
-        onClick={props.onClose}
-      />
-    </div>
-  )
-}
-
 type DetailProps = Props & { one: Workflow; sheet: Sheet; onMode: (mode: Mode) => void }
 
-function Detail({ one, state, sheet, onMode }: DetailProps) {
+function Detail({ one, state, sheet, agents, onMode }: DetailProps) {
   assert(state !== null, 'a workflow is shown with the state it is in')
   const runs = runs_of(state, one.id)
   const now_ms = Date.now()
@@ -187,7 +168,7 @@ function Detail({ one, state, sheet, onMode }: DetailProps) {
             />
             <ModelRow workflow={one} onOpen={() => onMode({ kind: 'model' })} />
           </div>
-          <RecentRuns runs={runs} now_ms={now_ms} />
+          <RecentRuns runs={runs} now_ms={now_ms} agents={agents} />
           {save.error !== null && (
             <p className="todo__error" role="alert">
               {save.error}
@@ -259,9 +240,12 @@ function Failure({ run, words }: { run: Run; words: string }) {
   )
 }
 
-// The runs kept, newest first, each opening to its agent's steps and the answer it gave.
-function RecentRuns({ runs, now_ms }: { runs: readonly Run[]; now_ms: number }) {
-  const [open_id, open_set] = useState<string | null>(null)
+type RunsProps = { runs: readonly Run[]; now_ms: number; agents: readonly AgentNow[] }
+
+// The runs kept, newest first, each opening to its agent's work. One that is running is open
+// from the start: its work is what there is to see.
+function RecentRuns({ runs, now_ms, agents }: RunsProps) {
+  const [open_id, open_set] = useState<string | null>(() => run_open(runs)?.id ?? null)
 
   if (runs.length === 0) {
     return (
@@ -281,6 +265,7 @@ function RecentRuns({ runs, now_ms }: { runs: readonly Run[]; now_ms: number }) 
             key={run.id}
             run={run}
             now_ms={now_ms}
+            agents={agents}
             open={open_id === run.id}
             onToggle={() => open_set(open_id === run.id ? null : run.id)}
           />
@@ -290,72 +275,118 @@ function RecentRuns({ runs, now_ms }: { runs: readonly Run[]; now_ms: number }) 
   )
 }
 
-type RunProps = { run: Run; now_ms: number; open: boolean; onToggle: () => void }
+type RunProps = {
+  run: Run
+  now_ms: number
+  agents: readonly AgentNow[]
+  open: boolean
+  onToggle: () => void
+}
 
-const run_marks = { done: icon_done, failed: icon_failed } as const
-
-// A run: how it ended, its title, when it started and who started it, and how long it took.
+// A run: how it ended, or the dot of work going on; its title, when it started, who started it
+// and which agent ran it; how long it took; and the caret that turns as it opens, in its place.
 function RunRow({ run, now_ms, open, onToggle }: RunProps) {
   const outcome = run.outcome
   const kind = outcome?.outcome ?? 'running'
   const took = outcome === null ? null : took_said(run.started_at_ms, outcome.ended_at_ms)
-  const mark = kind === 'done' || kind === 'failed' ? run_marks[kind] : <span />
+  const place = useRef<HTMLLIElement>(null)
+  const toggle = () => {
+    const row = place.current
+
+    if (row !== null && !open) open_into_view(row)
+
+    if (row !== null && open) {
+      fold_in_place(row, row.querySelector('.fold')?.getBoundingClientRect().height ?? 0)
+    }
+
+    onToggle()
+  }
   return (
-    <li className="workflow-sheet__run" data-outcome={kind}>
+    <li className="workflow-sheet__run" data-outcome={kind} ref={place}>
       <Button
         kind="row"
         className="workflow-sheet__run-open"
         aria-expanded={open}
-        onClick={onToggle}
+        onClick={toggle}
       >
         <span className="workflow-sheet__run-mark" aria-hidden="true">
-          {mark}
+          {run_mark(kind)}
         </span>
         <span className="workflow-sheet__run-body">
           <span className="workflow-sheet__run-title">{run_title(run)}</span>
           <span className="workflow-sheet__run-when">
             <span>{run_when_said(run.started_at_ms, now_ms)}</span>
-            <span className="workflow-sheet__run-by">{run_by_said(run.by)}</span>
+            <span>{run_by_said(run.by)}</span>
+            {run.agent !== undefined && (
+              <span className="workflow-sheet__run-agent">
+                <Disc who={run.agent} board={run.board} small />
+                {run.agent}
+              </span>
+            )}
           </span>
         </span>
         {took !== null && <span className="workflow-sheet__run-took">{took}</span>}
-        {!open && (
-          <span className="workflow-sheet__run-caret" aria-hidden="true">
-            {icon_row_opens}
-          </span>
-        )}
+        <span className="home__fold" data-open={open || undefined} aria-hidden="true">
+          {icon_row_opens}
+        </span>
       </Button>
-      {open && <RunLog run={run} onFold={onToggle} />}
+      <Fold open={open}>
+        <RunLog run={run} />
+      </Fold>
     </li>
   )
 }
 
-// A run opened: its steps with their times as the chat shows them, then its answer, and the
-// disc that folds them away again.
-function RunLog({ run, onFold }: { run: Run; onFold: () => void }) {
+function run_mark(kind: string) {
+  if (kind === 'done') return icon_done
+
+  if (kind === 'failed') return icon_failed
+
+  return kind === 'running' ? <span className="work__dot" /> : null
+}
+
+// A run opened: while it runs, its request as the board's chat has it, in the chat's own tray:
+// what the agent is doing, its steps, and Stop; once ended, its steps folded to a count over
+// its answer, as the chat shows an answer. The board's chat is read only while the run's agent
+// is there; an ended run says what the computer kept of it.
+function RunLog({ run }: { run: Run }) {
+  const live = run.phase === 'started' && run.outcome === null
+  const asked = { board: run.board, id: run.request_id, by: 'request' as const, state: null }
+  const loaded = use_board_item(live ? asked : null)
+  const item = loaded?.item ?? null
   const outcome = run.outcome
-  const steps = outcome?.steps ?? []
   return (
     <div className="workflow-sheet__log" aria-label="Work log" role="group">
-      <div className="workflow-sheet__log-words">
-        {steps.length > 0 ? (
-          <div className="chat__steps workflow-sheet__steps">
-            <StepsList steps={steps} time_of={time_of} />
-          </div>
-        ) : (
-          <p className="home__none">
-            {outcome === null ? 'Working on it.' : 'No steps were kept.'}
-          </p>
-        )}
-        {outcome !== null && ![run_title(run), ''].includes(outcome.output.trim()) && (
-          <div className="workflow-sheet__answer">
-            <AnswerText text={outcome.output} />
-          </div>
-        )}
-      </div>
-      <Button kind="icon" className="workflow-sheet__fold" aria-label="Fold" onClick={onFold}>
-        <span className="workflow-sheet__fold-disc">{icon_fold_up}</span>
-      </Button>
+      {item !== null && !item.reply && live && (
+        <>
+          <Work item={item} board={run.board} who={run.agent ?? null} />
+          <Drafted item={item} />
+        </>
+      )}
+      {item?.reply && <Answered item={item} ended_ms={outcome?.ended_at_ms ?? Date.now()} />}
+      {item === null && outcome === null && (
+        <p className="home__none" role="status">
+          {run.phase === 'starting' ? 'Starting a fresh agent for it.' : 'Working on it.'}
+        </p>
+      )}
+      {item === null && outcome !== null && <RunKept run={run} />}
+    </div>
+  )
+}
+
+// What the computer kept of a run that ended: its last steps, folded, and its answer.
+function RunKept({ run }: { run: Run }) {
+  const outcome = run.outcome
+  assert(outcome !== null, 'a run kept has ended')
+  const said = outcome.output.trim()
+  return (
+    <div className="ask-sheet__answer">
+      {outcome.steps.length === 0 ? (
+        <p className="home__none">No steps were kept.</p>
+      ) : (
+        <WorkDone steps={outcome.steps} ended_ms={outcome.ended_at_ms} time_of={time_of} />
+      )}
+      {![run_title(run), ''].includes(said) && <AnswerText text={outcome.output} />}
     </div>
   )
 }

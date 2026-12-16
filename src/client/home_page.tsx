@@ -4,13 +4,13 @@
 // Beside the list of boards on a wide screen; on a narrow one the list opens over it from the
 // button at its top left, where a board keeps its own.
 
-import { useContext, useState } from 'react'
+import { useContext } from 'react'
 import { assert } from '../shared/assert'
 import { about_words, pages_words, type BoardAbout } from '../shared/board_about'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
-import { AskSheet } from './ask_sheet'
+import { PageSheets } from './page_sheets'
 import type { SessionsState } from './board_sessions'
 import { agent_ask, asks_listed, asks_with_unread, project_rows, use_ticks } from './home_asks'
 import {
@@ -31,10 +31,8 @@ import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
 import { UpdateWaiting } from './update_data'
 import { Button } from './button'
-import { TodoDetailSheet } from './todo_sheet'
 import { TodoView } from './todo_view'
 import { PageTabs, use_page_views, workflows_shown, WorkflowsView } from './workflow_view'
-import { WorkflowSheet } from './workflow_sheet'
 
 type Props = {
   sessions: SessionsState
@@ -112,19 +110,25 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const flags = use_features()
   const shown = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
   const asks = asks_with_unread(shown, latest?.entries ?? [], list)
-  const [open, open_set] = useState<Ask | null>(null)
-  const { todo, flow } = use_page_views(flags, all_todos, () => open_set(null))
+  const views = use_page_views(flags, all_todos, 'home')
+  const { todo, flow, ask_set: open_set } = views
   const workflows = workflows_shown(flow.snapshot.state, null)
   const rows = project_rows(asks, list, sessions.projects, sessions.arranged)
   const touched = new Map(latest?.boards.map(({ id, at_ms }) => [id, at_ms]))
   const overview = { latest, list, boards, agents, asks, rows, touched, working: sessions.working }
   return (
     <>
-      <main className="home" aria-label="Home" onClick={flow.away}>
+      <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
         <PageTabs todo={todo} flow={flow} workflows={workflows} />
         {todo.tab === 'workflows' ? (
-          <WorkflowsView page={flow} workflows={workflows} boards={list} project={null} />
+          <WorkflowsView
+            page={flow}
+            workflows={workflows}
+            boards={list}
+            project={null}
+            agents={latest?.agents ?? []}
+          />
         ) : todo.tab === 'todo' ? (
           <TodoView
             {...todo.snapshot}
@@ -146,29 +150,11 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
           />
         )}
       </main>
-      <AskSheet
-        {...{ ask: open, asks, list, untickable, onOpen: open_set, onTick: tick, onChoose }}
+      <PageSheets
+        {...{ views, asks, list, untickable, tick, onChoose }}
+        projects={sessions.projects}
+        agents={latest?.agents ?? []}
       />
-      {todo.enabled && (
-        <TodoDetailSheet
-          item={todo.selected}
-          projects={sessions.projects}
-          boards={list}
-          muted_boards={todo.snapshot.state?.muted_boards ?? []}
-          onClose={todo.close_detail}
-          onChooseBoard={onChoose}
-        />
-      )}
-      {flow.enabled && (
-        <WorkflowSheet
-          workflow={flow.selected}
-          state={flow.snapshot.state}
-          boards={list}
-          onClose={flow.close}
-          typed={flow.typed}
-          onChooseBoard={onChoose}
-        />
-      )}
     </>
   )
 }

@@ -6,15 +6,27 @@
 // the page outside an open sheet puts it away, unless its chat holds words typed there. See
 // formal/Workflows.md.
 
-import { useRef, useState, type MouseEvent, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import type { AgentNow } from '../shared/board_agents_now'
+import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { Run, Workflow, WorkflowState } from '../shared/workflows'
 import type { FeaturesNow } from '../shared/features'
 import type { TodoItem } from '../shared/todos'
 import { Button } from './button'
-import { TodoTabs, use_todo_page, type TodoPageState } from './todo_view'
+import {
+  LaneEmpty,
+  LaneOffline,
+  TodoTabs,
+  use_todo_page,
+  type PageSheet,
+  type SheetState,
+  type TodoPageState,
+} from './todo_view'
 import { StopButton } from './chat_work'
-import { icon_offline, icon_play } from './icons'
+import { icon_play } from './icons'
+import { StepWords } from './chat_message'
+import { DayBars } from './home_work'
 import { ask_side_query } from './ask_sheet'
 import { use_media } from './use_media'
 import {
@@ -46,37 +58,56 @@ export type WorkflowPage = {
 
   // Whether the sheet's chat holds words the person typed, as its chat says while it is open.
   readonly typed: MutableRefObject<() => boolean>
-
-  // A tap on the page outside the sheet: it goes, unless that would lose typed words.
-  readonly away: (event: MouseEvent) => void
 }
 
-// What a tap lands on that does a thing of its own: a line, Play, a tab, a field.
+// What a tap lands on in the page that does a thing of its own: a line, Play, a tab, a field.
 const pressable =
   'button, a, input, textarea, select, label, [role="button"], [contenteditable], .workflows__row'
 
-// The workflows of a page and the one open on its sheet. Read only while the flag is on.
-export function use_workflow_page(enabled: boolean): WorkflowPage {
+// The workflows of a page and the one open on its sheet, the page's one sheet. Read only while
+// the flag is on.
+export function use_workflow_page(enabled: boolean, sheet: SheetState): WorkflowPage {
   const snapshot = use_workflows(enabled)
-  const [id, id_set] = useState<string | null>(null)
   const typed = useRef(() => false)
+  const id = sheet.open?.kind === 'workflow' ? sheet.open.id : null
   const found = snapshot.state?.workflows.find((one) => one.id === id) ?? null
-  const away = (event: MouseEvent) => {
-    if (id === null || !(event.target instanceof Element)) return
-
-    if (event.target.closest(pressable) !== null || typed.current()) return
-
-    id_set(null)
+  const close = () => {
+    if (sheet.open?.kind === 'workflow') sheet.set(null)
   }
+  use_away(enabled && found !== null, typed, close)
   return {
     enabled,
     snapshot,
     selected: enabled ? found : null,
-    open: id_set,
-    close: () => id_set(null),
+    open: (next) => sheet.set({ kind: 'workflow', id: next }),
+    close,
     typed,
-    away,
   }
+}
+
+// While a workflow's sheet is open, a tap anywhere outside it puts it away: on the page where
+// nothing is pressed, on the list of boards, Home among it. A line or Play on the page does its
+// own thing, and words typed in the sheet's chat keep it. The sheet's own shade says so itself.
+function use_away(open: boolean, typed: MutableRefObject<() => boolean>, close: () => void) {
+  const closing = useRef(close)
+  closing.current = close
+  useEffect(() => {
+    if (!open) return
+
+    const click = (event: globalThis.MouseEvent) => {
+      const at = event.target
+
+      if (!(at instanceof Element) || !at.isConnected) return
+
+      if (at.closest('.bottom-sheet, .bottom-sheet__tint, dialog') !== null) return
+
+      if (at.closest('main') !== null && at.closest(pressable) !== null) return
+
+      if (!typed.current()) closing.current()
+    }
+    document.addEventListener('click', click)
+    return () => document.removeEventListener('click', click)
+  }, [open, typed])
 }
 
 // The workflows of the boards a page shows: on Home, all; on a project's page, its boards'.
@@ -88,25 +119,20 @@ export function workflows_shown(
   return boards === null ? [...all] : all.filter((one) => boards.has(one.board))
 }
 
-// A page's to-dos and workflows, whose sheets stand in one place: opening one puts away the
-// other, and the ask open, as `close_ask` does.
+// A page's to-dos, workflows and asks, whose sheets are one: opening one puts away whichever
+// was open, and so does a change of tab. `place` names the page whose tab is kept.
 export function use_page_views(
   flags: FeaturesNow | null,
   filter: (items: readonly TodoItem[]) => readonly TodoItem[],
-  close_ask: () => void,
+  place: string,
 ) {
-  const flow_page = use_workflow_page(flags?.workflows === true)
-  const close = () => {
-    close_ask()
-    flow_page.close()
-  }
-  const todo = use_todo_page(flags?.todos === true, filter, close, flow_page.enabled)
-  const open = (id: string) => {
-    close_ask()
-    todo.close_detail()
-    flow_page.open(id)
-  }
-  return { todo, flow: { ...flow_page, open } }
+  const [open, set] = useState<PageSheet>(null)
+  const sheet: SheetState = { open, set }
+  const flow = use_workflow_page(flags?.workflows === true, sheet)
+  const todo = use_todo_page(flags?.todos === true, filter, sheet, flow.enabled, place)
+  const ask = open?.kind === 'ask' ? open.ask : null
+  const ask_set = (next: Ask | null) => set(next && { kind: 'ask', ask: next })
+  return { todo, flow, ask, ask_set }
 }
 
 type TabsProps = { todo: TodoPageState; flow: WorkflowPage; workflows: readonly Workflow[] }
@@ -133,17 +159,26 @@ type ViewProps = {
 
   // On a project's page each line says what its last run did, not its board.
   project: string | null
+
+  // The agents at work now, across the boards: a running line says what its agent is doing.
+  agents: readonly AgentNow[]
 }
 
-export function WorkflowsView({ page, workflows, boards, project }: ViewProps) {
+const offline_said = 'Your workflows load again as soon as your Mac reconnects.'
+
+export function WorkflowsView({ page, workflows, boards, project, agents }: ViewProps) {
   const side = use_media(ask_side_query)
   const { state, loaded, offline } = page.snapshot
 
-  if (offline && state === null) return <WorkflowsOffline onRetry={page.snapshot.retry} />
+  if (offline && state === null) {
+    return <LaneOffline said={offline_said} onRetry={page.snapshot.retry} />
+  }
 
   if (!loaded || state === null) return null
 
-  if (workflows.length === 0) return <WorkflowsEmpty project={project} />
+  if (workflows.length === 0) {
+    return <LaneEmpty title="No workflows yet" line={empty_said(project)} />
+  }
 
   const now_ms = Date.now()
   const names = new Map(boards.map((board) => [board.id, board_label(board)]))
@@ -160,7 +195,7 @@ export function WorkflowsView({ page, workflows, boards, project }: ViewProps) {
         {workflows.map((workflow) => (
           <WorkflowRow
             key={workflow.id}
-            {...{ workflow, state, now_ms, project }}
+            {...{ workflow, state, now_ms, project, agents }}
             board={names.get(workflow.board) ?? 'A board'}
             selected={page.selected?.id === workflow.id}
             onOpen={() => page.open(workflow.id)}
@@ -188,6 +223,7 @@ function Heads() {
 }
 
 type RowProps = {
+  agents: readonly AgentNow[]
   workflow: Workflow
   state: WorkflowState
   board: string
@@ -201,8 +237,10 @@ type RowProps = {
 // over its end. When it
 // runs has a column where Home is wide; narrower, it goes on the board's line, or under it where
 // the line says how the workflow stands, and this week's runs go on the board's line too.
-function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen }: RowProps) {
+function WorkflowRow(props: RowProps) {
+  const { workflow, state, board, project, now_ms, selected, onOpen } = props
   const runs = runs_of(state, workflow.id)
+  const doing = run_doing(run_open(runs), props.agents)
   const stands = standing(runs, now_ms)
   const week = runs_this_week(runs, now_ms)
   const when = when_words(workflow, now_ms)
@@ -227,7 +265,7 @@ function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen
           <span className="workflows__name">{workflow.name}</span>
           <span className="workflows__meta">
             {project === null && <span className="workflows__board">{board}</span>}
-            {stand_shown !== null && <StandWords stands={stands} />}
+            {stand_shown !== null && <StandWords stands={stands} doing={doing} />}
             {stand_shown === null && <span className="workflows__when-inline">{when}</span>}
             {week > 0 && <span className="workflows__week">{runs_said(week)} this week</span>}
           </span>
@@ -244,10 +282,32 @@ function WorkflowRow({ workflow, state, board, project, now_ms, selected, onOpen
 const stand_said = (stands: Standing): string | null =>
   stands.kind === 'running' ? 'Running' : stands.kind === 'none' ? null : stands.words
 
-function StandWords({ stands }: { stands: Standing }) {
+// What a running line says: its agent and that agent's latest line, as Home's card says it.
+type Doing = { name: string; text: string } | null
+
+function run_doing(open: Run | null, agents: readonly AgentNow[]): Doing {
+  if (open?.agent === undefined) return null
+
+  const now = agents.find((one) => one.board === open.board && one.name === open.agent)
+  return { name: open.agent, text: now?.text ?? '' }
+}
+
+function StandWords({ stands, doing }: { stands: Standing; doing: Doing }) {
   const said = stand_said(stands)
 
   if (said === null) return null
+
+  if (stands.kind === 'running' && doing !== null) {
+    return (
+      <span className="workflows__stand" data-stand="running">
+        <span className="work__dot" aria-hidden="true" />
+        <span className="workflows__agent">{doing.name}</span>
+        <span className="workflows__doing">
+          <StepWords text={doing.text === '' ? 'Starting' : doing.text} />
+        </span>
+      </span>
+    )
+  }
 
   return (
     <span className="workflows__stand" data-stand={stands.kind}>
@@ -295,59 +355,23 @@ export function PlayOrStop({ workflow, open }: { workflow: Workflow; open: Run |
   )
 }
 
-// Two weeks of runs, a bar a day, today last: as tall as its runs, rose where one failed.
+// Two weeks of runs, a bar a day, today last, as Home draws a board's asks: rose where one failed.
 export function RunBars({ bars }: { bars: readonly Bar[] }) {
-  const most = Math.max(1, ...bars.map((bar) => bar.count))
   const total = bars.reduce((sum, bar) => sum + bar.count, 0)
   const failed = bars.filter((bar) => bar.failed).length
   const label =
     `${runs_said(total)} in two weeks` + (failed > 0 ? `, failed on ${failed} of the days` : '')
   return (
-    <span className="workflows__bars work__bars" role="img" aria-label={label}>
-      {bars.map((bar, day) => (
-        <span
-          key={day}
-          className="work__bar"
-          data-today={(bar.today && bar.count > 0) || undefined}
-          data-failed={bar.failed || undefined}
-          data-none={bar.count === 0 || undefined}
-          style={
-            bar.count === 0 ? undefined : { height: `${Math.max(25, (bar.count / most) * 100)}%` }
-          }
-        />
-      ))}
-    </span>
+    <DayBars
+      className="workflows__bars"
+      days={bars.map((bar) => bar.count)}
+      failed={bars.map((bar) => bar.failed)}
+      label={label}
+    />
   )
 }
 
-function WorkflowsEmpty({ project }: { project: string | null }) {
-  return (
-    <section className="todo__lane todo__empty workflows__empty" aria-label="Empty">
-      <h2>No workflows yet</h2>
-      <p>
-        {project === null
-          ? 'Ask an agent on a board to make one. It shows up here, ready to run.'
-          : `Ask an agent on a board of ${project} to make one. It shows up here, ready to run.`}
-      </p>
-    </section>
-  )
-}
-
-function WorkflowsOffline({ onRetry }: { onRetry: () => void }) {
-  return (
-    <section className="todo__lane todo__offline" aria-label="Offline">
-      <h2>
-        <span className="todo__offline-icon" aria-hidden="true">
-          {icon_offline}
-        </span>
-        Could not reach your Mac
-      </h2>
-      <p>Your workflows load again as soon as your Mac reconnects.</p>
-      <div>
-        <Button kind="action" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
-    </section>
-  )
-}
+const empty_said = (project: string | null) =>
+  project === null
+    ? 'Ask an agent on a board to make one. It shows up here, ready to run.'
+    : `Ask an agent on a board of ${project} to make one. It shows up here, ready to run.`

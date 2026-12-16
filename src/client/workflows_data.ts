@@ -3,7 +3,9 @@
 // page is in sight, and at once after a change made here. Never read while the flag is off.
 // Changes are written as the to-do's are, with the board's generation (page_generation.ts).
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
+import { feed_readers, use_feed } from './feed_readers'
+import { use_one_write } from './one_write'
 import {
   path_workflows,
   workflows_state_valid,
@@ -33,7 +35,6 @@ const read_every_ms = 4_000
 
 let feed: Feed = { phase: 'loading', state: null }
 const listeners = new Set<() => void>()
-let readers = 0
 let timer: number | null = null
 let reading: AbortController | null = null
 
@@ -75,7 +76,7 @@ function schedule(): void {
 
   timer = null
 
-  if (readers === 0 || document.visibilityState !== 'visible') return
+  if (readers.count() === 0 || document.visibilityState !== 'visible') return
 
   timer = window.setTimeout(() => {
     timer = null
@@ -85,38 +86,24 @@ function schedule(): void {
 
 const read_now = () => void read_once().finally(schedule)
 
-const on_visible = () => {
-  if (document.visibilityState === 'visible') read_now()
-  else schedule()
-}
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
+// Read while a page shows them and is in sight; out of sight, not until it is back.
+const readers = feed_readers({
+  wake: read_now,
+  rest: () => {
+    reading?.abort()
+    schedule()
+  },
+  hidden: schedule,
+})
+
 export function use_workflows(enabled: boolean): WorkflowsSnapshot & { retry: () => void } {
   const current = useSyncExternalStore(subscribe, () => feed)
-  useEffect(() => {
-    if (!enabled) return
-
-    readers += 1
-
-    if (readers === 1) {
-      document.addEventListener('visibilitychange', on_visible)
-      read_now()
-    }
-
-    return () => {
-      readers -= 1
-
-      if (readers > 0) return
-
-      document.removeEventListener('visibilitychange', on_visible)
-      reading?.abort()
-      schedule()
-    }
-  }, [enabled])
+  use_feed(readers, enabled)
   return {
     state: current.state,
     loaded: current.phase !== 'loading',
@@ -192,22 +179,5 @@ export const workflow_thinking = (id: string, thinking: WorkflowThinking | null)
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 
-// One write at a time: busy while it is sent, and a refusal kept to be said where it was asked.
-export function use_write() {
-  const [busy, busy_set] = useState(false)
-  const [error, error_set] = useState<string | null>(null)
-  const run = (write: () => Promise<WorkflowWrite>, then?: () => void) => {
-    if (busy) return
-
-    busy_set(true)
-    error_set(null)
-    void write().then((done) => {
-      busy_set(false)
-
-      if (!done.ok) return error_set(done.message)
-
-      then?.()
-    })
-  }
-  return { busy, error, run }
-}
+// One write at a time, as a to-do's sheet writes (one_write.ts).
+export const use_write = () => use_one_write()

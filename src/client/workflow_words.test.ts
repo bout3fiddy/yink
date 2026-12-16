@@ -3,15 +3,11 @@
 // the schedule the When sheet asks for.
 
 import { expect, test } from 'bun:test'
-import type { ChatItem } from '../shared/board_chat'
 import type { RunOutcome } from '../shared/run_outcome'
 import type { Schedule } from '../shared/workflow_schedule'
 import type { Run, Workflow, WorkflowState } from '../shared/workflows'
 import {
   ago_said,
-  chat_seen,
-  chat_since,
-  clock_said,
   count_said,
   date_said,
   day_ms,
@@ -27,6 +23,7 @@ import {
   schedule_hint,
   schedule_stands,
   schedule_write,
+  window_trouble,
   standing,
   took_said,
   two_weeks,
@@ -94,7 +91,8 @@ test('when it runs is said as the list says it, and who started a run', () => {
   expect(when_words(workflow(2, daily), now_ms)).toBe('Daily 9 am')
   expect(when_words(workflow(2, { ...daily, on: false }), now_ms)).toBe('Manual')
   expect(when_words(workflow(2, { ...daily, until: '2026-12-31' }), now_ms)).toBe('Daily 9 am')
-  expect(when_words(workflow(2, { ...daily, until: '2026-12-11' }), now_ms)).toBe('Ended 11 Dec')
+  const ended = workflow(2, { ...daily, until: '2026-12-11' })
+  expect(when_words(ended, now_ms)).toBe('Ended 11 Dec 2026')
   expect(schedule_stands(null, now_ms)).toBe('none')
   expect(schedule_stands({ ...daily, on: false, until: '2026-12-11' }, now_ms)).toBe('off')
   expect(schedule_stands({ ...daily, until: '2026-12-16' }, now_ms)).toBe('on')
@@ -110,11 +108,11 @@ test('times are said in few words', () => {
   expect(ago_said(now_ms - 5 * 60_000, now_ms)).toBe('5 min ago')
   expect(ago_said(now_ms - 30 * hour_ms, now_ms)).toBe('yesterday')
   expect(ago_said(new Date(2026, 11, 11, 9).getTime(), now_ms)).toBe('11 Dec')
-  expect(clock_said(new Date(2026, 11, 16, 14, 20).getTime())).toBe('2:20 pm')
-  expect(clock_said(new Date(2026, 11, 16, 0, 0).getTime())).toBe('12 am')
-  expect(run_when_said(new Date(2026, 11, 16, 14, 20).getTime(), now_ms)).toBe('Today 2:20 pm')
-  expect(run_when_said(new Date(2026, 11, 15, 18).getTime(), now_ms)).toBe('Yesterday 6 pm')
-  expect(run_when_said(new Date(2026, 11, 11, 18).getTime(), now_ms)).toBe('Friday 6 pm')
+  // The same clock as the steps under it, as the chat gives them: one format on one sheet.
+  expect(run_when_said(new Date(2026, 11, 16, 14, 20).getTime(), now_ms)).toBe('Today 14:20')
+  expect(run_when_said(new Date(2026, 11, 16, 2, 7).getTime(), now_ms)).toBe('Today 02:07')
+  expect(run_when_said(new Date(2026, 11, 15, 18).getTime(), now_ms)).toBe('Yesterday 18:00')
+  expect(run_when_said(new Date(2026, 11, 11, 18).getTime(), now_ms)).toBe('Friday 18:00')
   expect(run_when_said(new Date(2026, 11, 1, 18).getTime(), now_ms)).toBe('1 Dec')
   expect(took_said(0, 38_000)).toBe('38 s')
   expect(took_said(0, 200)).toBe('1 s')
@@ -195,26 +193,10 @@ test('a choice’s hint says a schedule with "at"; a count of none is not said',
   expect(count_said(6, true)).toBe('6 runs')
 })
 
-test('Edit and Investigate show only what is said after they open, never a workflow run', () => {
-  const item = (n: number, more = {}) =>
-    ({ id: `i${n}`, created_at_ms: n, ...more }) as unknown as ChatItem
-  const message = (seq: number) => ({ text: `m${seq}`, answer_seq: seq, created_at_ms: seq })
-  const before = { items: [item(1), item(2)], messages: [message(1)], asked: [] }
-  const seen = chat_seen(before)
-  const mark = { id: id(1), name: 'Flow 1' }
-  const after = {
-    items: [item(1), item(2), item(3), item(4, { workflow: mark })],
-    messages: [message(1), message(2)],
-    asked: [],
-  }
-  const shown = chat_since(after, seen)
-  expect(shown.items!.map((one) => one.id)).toEqual(['i3'])
-  expect(shown.messages.map((one) => one.answer_seq)).toEqual([2])
-  expect(chat_since({ ...after, items: null }, seen).items).toBeNull()
-})
-
 test('the days of a window, and a time, are said as the schedule says them', () => {
-  expect(date_said('2026-01-31', now_ms)).toBe('31 Jan')
+  expect(date_said('2026-12-31', now_ms)).toBe('31 Dec')
+  // A day already past says its year, as a day of another year does.
+  expect(date_said('2026-01-31', now_ms)).toBe('31 Jan 2026')
   expect(date_said('2027-01-31', now_ms)).toBe('31 Jan 2027')
   expect(minute_said(18 * 60)).toBe('6 pm')
   expect(minute_said(8 * 60 + 30)).toBe('8:30 am')
@@ -228,10 +210,11 @@ test('the days of a window, and a time, are said as the schedule says them', () 
 test('Done switches a kept schedule, keeping its settings, or sets them as asked', () => {
   const kept = { ...daily, days: [5] as const, minute: 18 * 60, until: '2027-01-31' }
   const asked = { on: true, days: [5], time: '18:00', from: null, until: '2027-01-31' }
-  expect(schedule_write(kept, asked)).toEqual({ kind: 'none' })
-  expect(schedule_write(kept, { ...asked, on: false })).toEqual({ kind: 'switch', on: false })
-  expect(schedule_write({ ...kept, on: false }, asked)).toEqual({ kind: 'switch', on: true })
-  expect(schedule_write(kept, { ...asked, time: '09:30' })).toEqual({
+  expect(schedule_write(kept, asked, now_ms)).toEqual({ kind: 'none' })
+  const off = { kind: 'switch', on: false } as const
+  expect(schedule_write(kept, { ...asked, on: false }, now_ms)).toEqual(off)
+  expect(schedule_write({ ...kept, on: false }, asked, now_ms)).toEqual({ ...off, on: true })
+  expect(schedule_write(kept, { ...asked, time: '09:30' }, now_ms)).toEqual({
     kind: 'set',
     days: [5],
     minute: 9 * 60 + 30,
@@ -239,18 +222,39 @@ test('Done switches a kept schedule, keeping its settings, or sets them as asked
     until: '2027-01-31',
     on: true,
   })
-  expect(schedule_write(null, { ...asked, on: false })).toEqual({ kind: 'none' })
-  expect(schedule_write(null, asked)).toMatchObject({ kind: 'set', on: true })
-  expect(schedule_write(kept, { ...asked, days: [] })).toEqual({
+  expect(schedule_write(null, { ...asked, on: false }, now_ms)).toEqual({ kind: 'none' })
+  expect(schedule_write(null, asked, now_ms)).toMatchObject({ kind: 'set', on: true })
+  expect(schedule_write(kept, { ...asked, days: [] }, now_ms)).toEqual({
     kind: 'missing',
     missing: 'Choose at least one day.',
   })
-  expect(schedule_write(kept, { ...asked, on: false, days: [] })).toEqual({
+  expect(schedule_write(kept, { ...asked, on: false, days: [] }, now_ms)).toEqual({
     kind: 'switch',
     on: false,
   })
-  expect(schedule_write(kept, { ...asked, from: '2027-02-01' })).toEqual({
+  expect(schedule_write(kept, { ...asked, from: '2027-02-01' }, now_ms)).toEqual({
     kind: 'missing',
-    missing: 'The first day comes before the last.',
+    missing: 'The first day is after the last.',
   })
+  // A last day set now that has passed is refused, with its year; one kept from before has
+  // ended the schedule, and other changes still save.
+  expect(schedule_write(kept, { ...asked, until: '2026-03-01' }, now_ms)).toEqual({
+    kind: 'missing',
+    missing: '1 Mar 2026 has passed. Choose a later last day, or clear it.',
+  })
+  const ended = { ...kept, until: '2026-03-01' }
+  const late = { ...asked, until: '2026-03-01', time: '09:30' }
+  expect(schedule_write(ended, late, now_ms)).toMatchObject({ kind: 'set' })
+})
+
+test('a window says what is wrong with it before Done is pressed', () => {
+  expect(window_trouble(null, '2027-03-01', '2027-02-01', now_ms)).toBe(
+    'The first day is after the last.',
+  )
+  expect(window_trouble(null, null, '2026-12-01', now_ms)).toBe(
+    '1 Dec 2026 has passed. Choose a later last day, or clear it.',
+  )
+  expect(window_trouble('2026-12-01', null, '2026-12-01', now_ms)).toBeNull()
+  expect(window_trouble(null, null, '2026-12-16', now_ms)).toBeNull()
+  expect(window_trouble(null, '2026-12-20', '2027-01-31', now_ms)).toBeNull()
 })

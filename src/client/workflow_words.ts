@@ -4,7 +4,6 @@
 // length and who started it. Pure, so each is tested on its own (workflow_words.test.ts).
 
 import { assert } from '../shared/assert'
-import type { AgentMessage, AskedItem, ChatItem } from '../shared/board_chat'
 import {
   schedule_date_valid,
   schedule_days_valid,
@@ -17,6 +16,8 @@ import {
   type Weekday,
 } from '../shared/workflow_schedule'
 import type { Run, RunBy, Workflow, WorkflowState } from '../shared/workflows'
+import { today_iso } from '../shared/todos'
+import { time_of } from './clock'
 
 const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
@@ -61,13 +62,31 @@ export function when_words(workflow: Workflow, now_ms: number): string {
 }
 
 // A day of the window as the sheet and the lists say it: "31 Jan", and its year where it is not
-// this one, "31 Jan 2027".
+// this one or has passed, "31 Jan 2027", "3 Jan 2026".
 export function date_said(date: ScheduleDate, now_ms: number): string {
   assert(schedule_date_valid(date), 'a day is named as year, month and day')
   const at_ms = Date.parse(`${date}T12:00:00Z`)
   const year = new Date(now_ms).getFullYear()
-  const format = date.startsWith(`${year}-`) ? day_month_utc : day_month_year_utc
-  return format.format(at_ms)
+  const this_year = date.startsWith(`${year}-`) && date >= today_iso(now_ms)
+  return (this_year ? day_month_utc : day_month_year_utc).format(at_ms)
+}
+
+// What is wrong with a window as asked, in the words the sheet says it with, or null: its first
+// day after its last, or a last day set now that has already passed. A last day kept from before
+// may have passed: the schedule has ended, and says so.
+export function window_trouble(
+  kept_until: ScheduleDate | null,
+  from: ScheduleDate | null,
+  until: ScheduleDate | null,
+  now_ms: number,
+): string | null {
+  if (from !== null && until !== null && from > until) return 'The first day is after the last.'
+
+  if (until !== null && until !== kept_until && until < today_iso(now_ms)) {
+    return `${date_said(until, now_ms)} has passed. Choose a later last day, or clear it.`
+  }
+
+  return null
 }
 
 const day_month_utc = new Intl.DateTimeFormat('en-GB', {
@@ -141,24 +160,14 @@ export function ago_said(at_ms: number, now_ms: number): string {
 const date_format = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const weekday_format = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
 
-// A time of day on a twelve hour clock, as the schedule says it: "6 pm", "2:20 pm".
-export function clock_said(at_ms: number): string {
-  const at = new Date(at_ms)
-  const hour = at.getHours()
-  const minute = at.getMinutes()
-  const twelve = hour % 12 === 0 ? 12 : hour % 12
-  const half = hour < 12 ? 'am' : 'pm'
-  return minute === 0 ? `${twelve} ${half}` : `${twelve}:${String(minute).padStart(2, '0')} ${half}`
-}
-
-// When a run started, under its title: "Today 2:20 pm", "Yesterday 6 pm", "Friday 6 pm",
-// "11 Dec".
+// When a run started, under its title, its time as the chat gives its steps': "Today 14:20",
+// "Yesterday 18:00", "Friday 18:00", "11 Dec".
 export function run_when_said(at_ms: number, now_ms: number): string {
   const midnight = new Date(now_ms).setHours(0, 0, 0, 0)
 
-  if (at_ms >= midnight) return `Today ${clock_said(at_ms)}`
-  if (at_ms >= midnight - day_ms) return `Yesterday ${clock_said(at_ms)}`
-  if (at_ms >= midnight - 6 * day_ms) return `${weekday_format.format(at_ms)} ${clock_said(at_ms)}`
+  if (at_ms >= midnight) return `Today ${time_of(at_ms)}`
+  if (at_ms >= midnight - day_ms) return `Yesterday ${time_of(at_ms)}`
+  if (at_ms >= midnight - 6 * day_ms) return `${weekday_format.format(at_ms)} ${time_of(at_ms)}`
 
   return date_format.format(at_ms)
 }
@@ -285,7 +294,7 @@ type Asked = {
   readonly until: ScheduleDate | null
 }
 
-export function schedule_write(kept: Schedule | null, asked: Asked): ScheduleWrite {
+export function schedule_write(kept: Schedule | null, asked: Asked, now_ms: number): ScheduleWrite {
   const chosen = schedule_chosen(asked.days, asked.time)
   const { from, until, on } = asked
 
@@ -295,9 +304,9 @@ export function schedule_write(kept: Schedule | null, asked: Asked): ScheduleWri
     return kept?.on === true ? { kind: 'switch', on: false } : { kind: 'none' }
   }
 
-  if (from !== null && until !== null && from > until) {
-    return { kind: 'missing', missing: 'The first day comes before the last.' }
-  }
+  const trouble = window_trouble(kept?.until ?? null, from, until, now_ms)
+
+  if (trouble !== null) return { kind: 'missing', missing: trouble }
 
   const same =
     kept !== null &&
@@ -317,38 +326,4 @@ export function minute_text(minute: number): string {
   assert(Number.isInteger(minute) && minute >= 0 && minute < 24 * 60, 'a time of day')
   const hours = String(Math.floor(minute / 60)).padStart(2, '0')
   return `${hours}:${String(minute % 60).padStart(2, '0')}`
-}
-
-// A chat as Edit and Investigate show it: only what is said after they opened it, never a
-// workflow's run, so the conversation with the fresh agent starts clean on a busy board.
-type Said = {
-  readonly items: readonly ChatItem[] | null
-  readonly messages: readonly AgentMessage[]
-  readonly asked?: readonly AskedItem[]
-}
-
-export type ChatSeen = {
-  readonly items: ReadonlySet<string>
-  readonly answer_seq: number
-  readonly asked: ReadonlySet<string>
-}
-
-export function chat_seen(chat: Said): ChatSeen {
-  assert(chat.items !== null, 'what was there is read once the chat is')
-  return {
-    items: new Set(chat.items.map((item) => item.id)),
-    answer_seq: Math.max(0, ...chat.messages.map((message) => message.answer_seq)),
-    asked: new Set((chat.asked ?? []).map((one) => one.id)),
-  }
-}
-
-export function chat_since<C extends Said>(chat: C, seen: ChatSeen): C {
-  const items =
-    chat.items?.filter((item) => !seen.items.has(item.id) && item.workflow === undefined) ?? null
-  return {
-    ...chat,
-    items,
-    messages: chat.messages.filter((message) => message.answer_seq > seen.answer_seq),
-    ...(chat.asked !== undefined && { asked: chat.asked.filter((one) => !seen.asked.has(one.id)) }),
-  }
 }
