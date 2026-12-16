@@ -68,7 +68,14 @@ test('a record is written whole beside its binding, read back, and taken by one 
   expect(sleep_claim(file)).toBeNull()
   expect(fs.existsSync(binding)).toBe(true)
 
+  // One started from a workflow's panel wakes told which workflow, and run, it is for.
+  const about = { workflow: 'c'.repeat(16), run: 'd'.repeat(16) }
+  fs.writeFileSync(file, JSON.stringify({ ...asleep, about }))
+  expect(sleep_read(file)).toEqual({ ...asleep, about })
+
   // One not a record is no agent asleep; one dropped takes its binding with it.
+  fs.writeFileSync(file, JSON.stringify({ ...asleep, about: { workflow: 'one' } }))
+  expect(sleep_read(file)).toBeNull()
   fs.writeFileSync(file, JSON.stringify({ ...asleep, resume: '-bad' }))
   expect(sleep_read(file)).toBeNull()
   expect(sleepers(directory).size).toBe(0)

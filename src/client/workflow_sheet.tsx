@@ -109,7 +109,14 @@ export function WorkflowSheet(props: Props) {
   return (
     <div className="ask-sheet workflow-sheet" data-mode={mode.kind} data-place={place[mode.kind]}>
       {mode.kind === 'chat' && (
-        <WorkflowChat workflow={one} why={mode.why} sheet={sheet} back={back} typed={props.typed} />
+        <WorkflowChat
+          workflow={one}
+          why={mode.why}
+          sheet={sheet}
+          back={back}
+          open_board={props.onChooseBoard}
+          typed={props.typed}
+        />
       )}
       {mode.kind === 'model' && <ModelChoice workflow={one} sheet={{ ...sheet, lead: named }} />}
       {mode.kind === 'when' && <WhenChoices workflow={one} sheet={sheet} done={back} />}

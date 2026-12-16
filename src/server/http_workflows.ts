@@ -7,6 +7,7 @@
 
 import { effort_valid } from '../shared/agent_models'
 import { assert, AssertionError } from '../shared/assert'
+import { member_label_valid } from '../shared/board_member'
 import { board_id_pattern } from '../shared/board_session'
 import { stream_entries_max } from '../shared/board_stream'
 import {
@@ -23,6 +24,7 @@ import {
   workflows_body_bytes_max,
   workflows_state_valid,
   type WorkflowChange,
+  type Workflow,
   type WorkflowRefusal,
   type WorkflowThinking,
 } from '../shared/workflows'
@@ -266,13 +268,30 @@ function post_run(input: Record<string, unknown>, asker: Asker, registry: BoardR
   return json_no_store({ run: stopped })
 }
 
+const named_actions = ['remove', 'play', 'change', 'chat']
+
+// A chat begun from the workflow's panel, by the id of the agent that began it: its host says so
+// as it joins, while it is on the workflow's board.
+function post_chat(workflow: Workflow, chat: unknown, registry: BoardRegistry) {
+  const members = registry.members(workflow.board)
+  const here = members.some((member) => (member.chat ?? member.id) === chat)
+
+  if (typeof chat !== 'string' || !member_label_valid(chat) || !here) {
+    return json_error(400, 'invalid_chat', 'Name the chat of an agent on its board by its id.')
+  }
+
+  const kept = registry.workflows().chat_add(workflow.id, chat)
+  assert(!kept.ok || kept.workflow?.chats?.includes(chat) === true, 'the chat asked is kept')
+  return change_response(kept)
+}
+
 function post_named(
   input: Record<string, unknown>,
   asker: Asker,
   registry: BoardRegistry,
   thinking: WorkflowThinking | null | undefined,
 ) {
-  assert(['remove', 'play', 'change'].includes(input.action as string), 'a named action')
+  assert(named_actions.includes(input.action as string), 'a named action')
   const id = input.id
   const workflows = registry.workflows()
 
@@ -288,6 +307,8 @@ function post_named(
   }
 
   if (input.action === 'remove') return change_response(workflows.remove(id))
+
+  if (input.action === 'chat') return post_chat(workflow, input.chat, registry)
 
   if (input.action === 'change') {
     const fields = fields_read(input, false)
@@ -339,9 +360,9 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)
 
-  if (['remove', 'play', 'change'].includes(input.action as string)) {
+  if (named_actions.includes(input.action as string)) {
     return post_named(input, asker, context.registry, thinking)
   }
 
-  return json_error(400, 'invalid_action', 'An action is add, change, remove, play or stop.')
+  return json_error(400, 'invalid_action', 'An action is add, change, remove, play, stop or chat.')
 }

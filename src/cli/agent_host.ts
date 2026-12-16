@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { workflow_id_pattern, type WorkflowAbout } from '../shared/workflows'
+import { path_workflows, workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import { parseArgs } from 'node:util'
 import {
   idle_decide,
@@ -345,7 +345,7 @@ export async function agent_host_main(args: string[]): Promise<number> {
     model,
     adopt: adopt ?? undefined,
     take: values.take,
-    about,
+    about: about ?? adopt?.about ?? null,
   })
   return host.run()
 }
@@ -368,20 +368,21 @@ function host_about(values: ReturnType<typeof host_args>): WorkflowAbout | null 
   }
 
   // A workflow's Edit or Investigate panel: the workflow it is about, and the run asked about.
+  // Its agent begins a chat or carries on one of the workflow's; a woken one is told by its
+  // record.
   const { workflow, run } = values
-  const invalid = 'usage_error: --workflow <id> [--run <id>], by their ids'
 
-  if (workflow === undefined) return run === undefined ? null : invalid
+  if (workflow === undefined) return run === undefined ? null : 'usage_error: --run follows it'
 
-  if (!workflow_id_pattern.test(workflow)) return invalid
+  const about = run === undefined ? { workflow } : { workflow, run }
 
-  if (run !== undefined && !workflow_id_pattern.test(run)) return invalid
+  if (!workflow_about_valid(about)) return 'usage_error: name the workflow, and run, by their ids'
 
-  if ((values.take ?? values.adopt ?? values.chat) !== undefined) {
-    return 'usage_error: an agent for a workflow begins a chat of its own'
+  if ((values.take ?? values.adopt) !== undefined) {
+    return 'usage_error: an agent for a workflow is no run\'s and wakes from its record'
   }
 
-  return run === undefined ? { workflow } : { workflow, run }
+  return about
 }
 
 // The agent set up in agents.toml by its name, with the model and thinking level chosen for this
@@ -429,8 +430,8 @@ function adopt_valid(
 
     if (record === null || record.session !== session) return 'invalid'
 
-    const { model, effort, resume: id } = record
-    return { binding_file: binding_file_of(file), resume: id, model, effort, record: file }
+    const { model, effort, resume: id, about } = record
+    return { binding_file: binding_file_of(file), resume: id, model, effort, record: file, about }
   }
 
   if (!named.endsWith('.binding') || resume === undefined || !resume_pattern.test(resume)) {
@@ -476,6 +477,9 @@ type Adopt = {
   effort?: Effort
   // The record it was woken from, which the host takes before it starts.
   record?: string
+
+  // The workflow it was started for, as its record says.
+  about?: WorkflowAbout
 }
 
 // Hosts outlive a board restart. The listener rediscovers the board on each dial, so the
@@ -669,6 +673,7 @@ class AgentHost {
 
     this.log(`${adopt === undefined ? 'joined' : 'took over'} as ${joined}`)
     this.name = joined
+    if (adopt === undefined) await this.about_kept()
 
     if (!(await this.run_take())) {
       await this.leave_and_end(0, 'its run was not there to take')
@@ -1493,6 +1498,22 @@ class AgentHost {
   }
 
   // The status of one of the host's own requests to the board, or null when it is unreachable.
+  // Started from a workflow's panel, its chat is kept with the workflow, by the id of the agent
+  // that began it, so the panel shows it again.
+  private async about_kept() {
+    const { about, chat, session } = this.place
+    const binding = this.binding
+    const port = about ? await host_port(this.place) : null
+
+    if (!about || binding === null || port === null) return
+
+    const body = JSON.stringify({ action: 'chat', id: about.workflow, chat: chat ?? binding.owner })
+    const route = `${path_workflows}?${board_query(session)}`
+    const answer = await api_request(port, route, body, binding_headers(binding))
+    const said = answer.kind === 'answer' ? answer.status : 'no answer'
+    this.log(`kept its chat with workflow ${about.workflow}: ${said}`)
+  }
+
   private async host_post(action: string, body: object): Promise<number | null> {
     const binding = this.binding
 
@@ -1743,7 +1764,7 @@ class AgentHost {
     const binding = this.binding
     if (id === null || binding === null || this.local_busy()) return
 
-    const { agent, model, session } = this.place
+    const { agent, model, session, about } = this.place
     this.listener?.sleeping(true)
     sleep_write(this.binding_file, {
       session,
@@ -1753,6 +1774,7 @@ class AgentHost {
       ...(agent.effort !== undefined && { effort: agent.effort }),
       resume: id,
       last_active_ms: this.last_activity_ms,
+      ...(about && { about }),
     })
     this.end(0, `asleep (${id})`, 'kept')
   }

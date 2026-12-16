@@ -89,6 +89,28 @@ test('off, the route is not there and nothing of the workflows is written', asyn
   expect(env.disk.read('stream.state')).toBeNull()
 })
 
+// The host of an agent started from a workflow's panel says its chat, which the panel then shows
+// again: only a chat of an agent on that workflow's board, and each once.
+test("a panel's chat is kept with its workflow while its agent is on the board", async () => {
+  const { origin } = await setup(true)
+  agents_none()
+  const created = registry!.create('Promo')
+  const board = created.kind === 'created' ? created.session.id : ''
+  const add = { action: 'add', name: 'Demos', board, recipe: 'Post the demos.' }
+  const id = (await (await post(origin, add)).json()).workflow.id
+  const joined = registry!.change_members('a'.repeat(64), board, 'Kestrel')
+  if (typeof joined === 'string' || joined.member === null) throw Error('expected a member')
+  const chat = joined.member.id
+  const keep = (asked: unknown, workflow = id) =>
+    post(origin, { action: 'chat', id: workflow, chat: asked })
+
+  for (const bad of [`m-${'f'.repeat(16)}-1`, 7, '']) expect((await keep(bad)).status).toBe(400)
+
+  expect((await (await keep(chat)).json()).workflow.chats).toEqual([chat])
+  expect((await (await keep(chat)).json()).workflow.chats).toEqual([chat])
+  expect((await keep(chat, 'f'.repeat(16))).status).toBe(404)
+})
+
 test('on, a workflow is added, its schedule switched, and Play starts an agent', async () => {
   const { origin } = await setup(true)
   agents_none()

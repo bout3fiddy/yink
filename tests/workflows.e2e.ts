@@ -17,15 +17,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { process_alive } from '../src/server/server_state'
-import { host_pids, hosts_started, hosts_stop } from './agent_processes'
+import { host_pids, hosts_stop } from './agent_processes'
 import { expect, test, type BrowserContext, type Locator, type Page } from './journey'
 import { shot_checked } from './layout_faults'
 import {
+  chat_pill,
   command,
   field,
   ipad_landscape,
   ipad_portrait,
   navigation_ms,
+  pill_name,
   start_disposable,
 } from './whiteboard_board'
 
@@ -676,157 +678,80 @@ test('a running run shows its agent at work, live, with Stop, as Home and the ch
   })
 })
 
-test('Edit and Investigate start one agent of their own, and end it with the sheet', async ({
+// Edit and Investigate are the board's chat, kept to the chats begun from them: started with the
+// chat's own Start, each agent told its workflow (and run), and still there when the panel is
+// opened again. The board's other agents, such as a run's at work, are not shown there.
+test('Edit and Investigate are the board chat, kept to their own chats, which stay', async ({
   browser,
 }) => {
-  await models_board(browser, async ({ page, root, session, asked, members }) => {
+  await models_board(browser, async ({ page, session, asked, members }) => {
     const home = page.getByRole('main', { name: 'Home' })
     const links = await add(asked, session, long_name, `fail: ${failure}`)
     const release = await add(asked, session, 'Release check', 'All green?')
     await played(asked, links.id, 'first', 'failed')
-    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
-    // Start the chat journey with the failed run already saved.
-    await page.reload()
-    await expect(home.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
-    await home.getByRole('tab', { name: /^Workflows/ }).click()
-    const list = home.getByRole('region', { name: 'Workflows' })
-    const open = (name: RegExp) =>
-      list.getByRole('button', { name }).click({ position: { x: 24, y: 16 } })
-    const refused: string[] = []
-    page.on('response', (answer) => {
-      if (answer.status() === 403 && answer.url().includes('/chat')) refused.push(answer.url())
-    })
-    const most = watch_members(members)
-    let starts = 0
-    page.on('response', (answer) => {
-      if (answer.ok() && answer.url().includes('/agent/start')) starts += 1
-    })
-    const abouts: unknown[] = []
-    page.on('request', (request) => {
-      if (request.url().includes('/agent/start')) abouts.push(request.postDataJSON()?.about)
-    })
-
-    // A board with no agent: one starts, told which workflow it is for, and its chat opens with
-    // nothing put in the field. It goes with the sheet. The board's chat is not asked before an
-    // agent is there to answer.
-    await open(/^Release check/)
-    await page.getByRole('group', { name: 'Release check' }).getByRole('button', { name: 'Edit' })
-      .click()
-    await expect(field(page)).toBeVisible({ timeout: navigation_ms })
-    await expect(field(page)).toHaveText('')
-    expect(abouts).toEqual([{ workflow: release.id }])
-    // Named for what it is for, the workflow's name beside Back, once.
-    const edit = page.getByRole('group', { name: 'Edit' })
-    await expect(edit.locator('.bottom-sheet__title')).toHaveText('Edit')
-    await expect(edit.getByText('Release check', { exact: true })).toHaveCount(1)
-    expect(members()).toHaveLength(1)
-    await shot(page, '7-edit-no-agent-ipad-wide')
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
-    expect(refused).toEqual([])
-
-    // Opened and closed at once, it still starts no more than one, and that one is ended, once
-    // it has joined: the next start waits for none.
-    const hosts = hosts_started(root, session).length
-    const started = starts
-    await open(/^Release check/)
-    await page.getByRole('group', { name: 'Release check' }).getByRole('button', { name: 'Edit' })
-      .click()
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
-    const gone = () => hosts_started(root, session).length >= hosts + (starts - started)
-    const ended = () => gone() && host_pids(root, session).length === 0 && members().length === 0
-    await expect.poll(ended, { timeout: 90_000 }).toBe(true)
-    expect(starts - started).toBeLessThanOrEqual(1)
-
-    // A board with an agent at work: another starts for the sheet, and the line is in its
-    // composer, not the working one's. Sent, the sheet shows its answer, from the new agent.
     const slow = await add(asked, session, 'Slow audit', 'slow: audit every page.')
     expect((await asked('POST', { action: 'play', id: slow.id, key: 'busy' })).status).toBe(200)
     await expect.poll(async () => (await run_of(asked, slow.id))?.agent, { timeout: 90_000 })
       .toEqual(expect.any(String))
     const busy = (await run_of(asked, slow.id)).agent as string
-    await page.setViewportSize(phone)
-    await open(/^Check broken links/)
-    const sheet = page.getByRole('group', { name: long_name })
-    await sheet.getByRole('button', { name: 'Investigate' }).click()
-    await expect(field(page)).toBeVisible({ timeout: navigation_ms })
+    await page.reload()
+    await home.getByRole('tab', { name: /^Workflows/ }).click()
+    const list = home.getByRole('region', { name: 'Workflows' })
+    const open = async (name: string, button: 'Edit' | 'Investigate') => {
+      await list.getByRole('button', { name: new RegExp('^' + name.slice(0, 12)) })
+        .click({ position: { x: 24, y: 16 } })
+      await page.getByRole('group', { name }).getByRole('button', { name: button }).click()
+      return page.getByRole('group', { name: button, exact: true })
+    }
+    const send = async (words: string) => {
+      await field(page).fill(words)
+      await page.getByRole('button', { name: 'Send', exact: true }).click()
+    }
+    const said = (words: string) => new RegExp(`You said: (@\\S+ )?${words}`)
+    const abouts: unknown[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/agent/start')) abouts.push(request.postDataJSON()?.about)
+    })
+
+    // Nothing begun from Edit yet: the chat's own Start, none of the board's other agents, and
+    // nothing put in the field.
+    const edit = await open('Release check', 'Edit')
+    await edit.getByRole('button', { name: 'Start Claude' }).click()
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', {
+      timeout: navigation_ms,
+    })
+    expect(abouts).toEqual([{ workflow: release.id }])
     await expect(field(page)).toHaveText('')
+    await expect(edit).not.toContainText(busy)
+    const agent = (await pill_name(page).textContent())!.trim()
+    await shot(page, '7-edit-chat-ipad-wide')
+    await send('Say hello')
+    await expect(edit).toContainText(said('Say hello'), { timeout: navigation_ms })
+
+    // Put away, its agent stays; opened again, its chat is as it was, and goes on.
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    expect(members()).toEqual(expect.arrayContaining([busy, agent]))
+    const again = await open('Release check', 'Edit')
+    await expect(again).toContainText(said('Say hello'), { timeout: navigation_ms })
+    await expect(pill_name(page)).toHaveText(agent)
+    await send('And again')
+    await expect(again).toContainText(said('And again'), { timeout: navigation_ms })
+    await expect(again).toContainText(said('Say hello'))
+    expect(abouts).toHaveLength(1)
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    // Investigate of another workflow begins its own chat, told the run; Edit's is not there.
+    await page.setViewportSize(phone)
+    const investigate = await open(long_name, 'Investigate')
+    await investigate.getByRole('button', { name: 'Start Claude' }).click()
+    await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', {
+      timeout: navigation_ms,
+    })
     const failed = await run_of(asked, links.id)
     expect(abouts.at(-1)).toEqual({ workflow: links.id, run: failed.id })
-    await expect.poll(members).toHaveLength(2)
-    await shot(page, '8-investigate-busy-board-phone')
-    await field(page).fill('Why did it fail? Say hello.')
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
-    // Sent to the new agent: where the board has two, the chat names it, never the busy one.
-    const investigate = page.getByRole('group', { name: 'Investigate' })
-    await expect(investigate).toContainText(/You said: (@\S+ )?Why did it fail\? Say hello\./, {
-      timeout: navigation_ms,
-    })
-    await expect(investigate).not.toContainText(`@${busy}`)
-    // A chat, turn by turn: the next message and its answer stand under the first.
-    await field(page).fill('And the second link?')
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect(investigate).toContainText(/You said: (@\S+ )?And the second link\?/, {
-      timeout: navigation_ms,
-    })
-    await expect(investigate).toContainText(/You said: (@\S+ )?Why did it fail\? Say hello\./)
-    await expect(investigate).not.toContainText('Slow audit')
-    await shot(page, '9-investigate-two-turns-phone')
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect.poll(members, { timeout: navigation_ms }).toEqual([busy])
-    expect(refused).toEqual([])
-    expect(most()).toBeLessThanOrEqual(2)
-    void release
-  })
-})
-
-// The first Start is still travelling when its sheet closes. The next sheet must
-// wait for that exact start and its end. Both agents may take the same name.
-test('a late Edit cannot end the next workflow chat', async ({ browser }) => {
-  await models_board(browser, async ({ page, session, asked, members }) => {
-    await add(asked, session, 'One', 'Look for links.')
-    await add(asked, session, 'Two', 'Check the pictures.')
-    await page.reload()
-    await expect(page.getByRole('tab', { name: /^Workflows/ })).toHaveText('Workflows2')
-    await page.getByRole('tab', { name: /^Workflows/ }).click()
-    const list = page.getByRole('region', { name: 'Workflows' })
-    const edit = async (name: string) => {
-      await list.getByRole('button', { name: new RegExp('^' + name) }).click({
-        position: { x: 24, y: 16 },
-      })
-      const sheet = page.getByRole('group', { name })
-      await sheet.getByRole('button', { name: 'Edit' }).click()
-      await expect(page.getByRole('group', { name: 'Edit', exact: true })).toBeVisible()
-    }
-    const close = () => page.getByRole('button', { name: 'Close', exact: true }).click()
-    const actions: string[] = []
-    let release!: () => void
-    const held = new Promise<void>((done) => { release = done })
-    await page.route(/\/agent\/(start|end)\?/, async (route) => {
-      const path = new URL(route.request().url()).pathname
-      actions.push(path.split('/').at(-1)!)
-      if (actions.length === 1) await held
-      await route.continue()
-    })
-    try {
-      await edit('One')
-      await expect.poll(() => actions).toEqual(['start'])
-      await close()
-      await edit('Two')
-    } finally {
-      release()
-    }
-    await expect(field(page)).toBeVisible({ timeout: navigation_ms })
-    await expect(field(page)).toHaveText('')
-    expect(actions).toEqual(['start', 'end', 'start'])
-    expect(members()).toHaveLength(1)
-    await field(page).fill('Check both pictures.')
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
-    const second = page.getByRole('group', { name: 'Edit', exact: true })
-    await expect(second).toContainText('You said: Check both pictures.', { timeout: navigation_ms })
-    await close()
-    await expect.poll(members, { timeout: navigation_ms }).toEqual([])
-    expect(actions).toEqual(['start', 'end', 'start', 'end'])
+    await expect(investigate).not.toContainText('Say hello')
+    await expect(investigate).not.toContainText(agent)
+    await shot(page, '8-investigate-phone')
   })
 })
 
@@ -989,18 +914,6 @@ function closed_showing(page: Page, words: string) {
       look()
     })
   }, words)
-}
-
-// The most agents seen on the board at once, looked at every half second until asked.
-function watch_members(members: () => string[]) {
-  let most = members().length
-  const timer = setInterval(() => {
-    most = Math.max(most, members().length)
-  }, 500)
-  return () => {
-    clearInterval(timer)
-    return Math.max(most, members().length)
-  }
 }
 
 // Whatever glides has come to rest.

@@ -33,6 +33,7 @@ import { schedule_after, type Weekday, type ZoneOffset } from '../shared/workflo
 import {
   workflow_add,
   workflow_change,
+  workflow_chat_add,
   workflow_id_pattern,
   workflow_remove,
   workflow_request_text,
@@ -269,6 +270,14 @@ export class Workflows {
     this.save({ ...state, version: state.version + 1, workflows })
     assert(this.read().workflows.every((w) => w.thinking), 'every workflow has a model')
     return bare.length
+  }
+
+  // A chat begun from the workflow's panel, kept so the panel shows it again.
+  chat_add(id: string, chat: string): WorkflowChange {
+    assert(workflow_id_pattern.test(id), 'a workflow is named by its id')
+    const change = this.commit(workflow_chat_add(this.read(), id, chat))
+    assert(!change.ok || change.workflow?.id === id, 'the workflow kept is the one named')
+    return change
   }
 
   remove(id: string): WorkflowChange {

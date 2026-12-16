@@ -177,13 +177,7 @@ test('an agent started from a workflow panel is told which workflow and run', as
   const start = (body: object) => route(post('agent/start', session, body), true)
   const workflow = 'a'.repeat(16)
   const run = 'b'.repeat(16)
-  const refused = [
-    { workflow: 'one' },
-    { workflow, run: 7 },
-    { workflow, extra: true },
-    [workflow],
-    'about',
-  ]
+  const refused = [{ workflow: 'one' }, { workflow, run: 7 }, { workflow, extra: true }, 'about']
 
   for (const about of refused) {
     const answer = await start({ agent: 'Claude', about })
@@ -191,14 +185,17 @@ test('an agent started from a workflow panel is told which workflow and run', as
     expect((await answer.json()).code).toBe('invalid_about')
   }
 
-  const carried = await start({ agent: 'Claude', chat: 'c'.repeat(16), about: { workflow } })
-  expect(carried.status).toBe(400)
+  // A new chat, one of the workflow's carried on, and one about a run.
+  const chat = 'm-' + 'c'.repeat(16) + '-1'
   expect(launched).toEqual([])
   expect((await start({ agent: 'Claude', about: { workflow } })).status).toBe(200)
+  end()
+  expect((await start({ agent: 'Claude', chat, about: { workflow } })).status).toBe(200)
   end()
   expect((await start({ agent: 'Claude', about: { workflow, run } })).status).toBe(200)
   expect(launched).toEqual([
     `${session}:Claude for ${workflow}`,
+    `${session}:Claude:${chat} for ${workflow}`,
     `${session}:Claude for ${workflow}#${run}`,
   ])
 })

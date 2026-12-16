@@ -22,6 +22,9 @@ import {
 export const path_workflows = '/api/workflows'
 
 export const workflows_count_max = 32
+
+// A workflow's panel keeps its latest chats; one let go stays in the board's own chat.
+export const workflow_chats_max = 8
 export const workflow_runs_max = 64
 export const workflow_name_code_points_max = 60
 export const workflow_recipe_code_points_max = 3000
@@ -55,11 +58,27 @@ export type Workflow = {
   // Every workflow has one; none is an older file's, given the default when the workflows open
   // and run until then by the default agent at its own model. Never the board's agents.
   readonly thinking?: WorkflowThinking | null
+
+  // The chats begun from its Edit and Investigate panel, oldest first, each by the id of the
+  // agent that began it. The panel shows these of the board's chats, and no others.
+  readonly chats?: readonly string[]
 }
 
 // What an agent started from a workflow's Edit or Investigate panel is for: that workflow, and
 // for Investigate the run it asks about.
 export type WorkflowAbout = { readonly workflow: string; readonly run?: string }
+
+export function workflow_about_valid(value: unknown): value is WorkflowAbout {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+
+  const { workflow, run, ...rest } = value as Record<string, unknown>
+  return (
+    Object.keys(rest).length === 0 &&
+    typeof workflow === 'string' &&
+    workflow_id_pattern.test(workflow) &&
+    (run === undefined || (typeof run === 'string' && workflow_id_pattern.test(run)))
+  )
+}
 
 // One of this computer's agents (as agents.toml names it), a model it offers and, if chosen, a
 // level that model offers.
@@ -210,6 +229,25 @@ export function workflow_change(state: WorkflowState, id: string, edit: Workflow
   return { ok: true as const, state: next, workflow }
 }
 
+// A chat begun from a workflow's panel, by the id of the agent that began it, kept with the
+// workflow, the oldest let go past the bound. One kept already changes nothing.
+export function workflow_chat_add(state: WorkflowState, id: string, chat: string): WorkflowChange {
+  assert(member_label_valid(chat), 'a chat is named by the id of the agent that began it')
+  const prior = state.workflows.find((w) => w.id === id)
+
+  if (prior === undefined) return refused('not_found', 'No such workflow.')
+
+  if (prior.chats?.includes(chat)) return { ok: true, state, workflow: prior }
+
+  const chats = [...(prior.chats ?? []), chat].slice(-workflow_chats_max)
+  const workflow: Workflow = { ...prior, chats }
+  const workflows = state.workflows.map((w) => (w.id === id ? workflow : w))
+  const next = { ...state, version: state.version + 1, workflows }
+  assert(workflows_state_valid(next), 'a chat kept keeps the state valid')
+  assert(chats.at(-1) === chat, 'the newest chat is kept')
+  return { ok: true, state: next, workflow }
+}
+
 export function workflow_remove(state: WorkflowState, id: string): WorkflowChange {
   assert(id.length > 0, 'a workflow removed is named')
 
@@ -295,6 +333,11 @@ function workflow_valid(value: unknown): value is Workflow {
     workflow_recipe_clean(w.recipe) === w.recipe &&
     (w.schedule === null || schedule_valid(w.schedule)) &&
     (w.thinking === undefined || w.thinking === null || workflow_thinking_valid(w.thinking)) &&
+    (w.chats === undefined ||
+      (Array.isArray(w.chats) &&
+        w.chats.length <= workflow_chats_max &&
+        w.chats.every((chat) => member_label_valid(chat)) &&
+        new Set(w.chats).size === w.chats.length)) &&
     Number.isSafeInteger(w.created_at_ms)
   )
 }

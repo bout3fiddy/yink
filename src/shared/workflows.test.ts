@@ -7,7 +7,10 @@ import type { RunOutcome, RunOutcomeKind } from './run_outcome'
 import { run_decide, stream_consume } from './workflow_runs'
 import {
   workflow_add,
+  workflow_about_valid,
   workflow_change,
+  workflow_chat_add,
+  workflow_chats_max,
   workflow_remove,
   workflow_request_text,
   workflows_board_removed,
@@ -119,6 +122,42 @@ test('a workflow removed keeps its open runs; a board removed takes all of its o
   expect(gone.workflows).toEqual([])
   expect(gone.runs).toEqual([])
   expect(workflow_remove(state, wid(9))).toMatchObject({ ok: false, code: 'not_found' })
+})
+
+test("a panel's chats are kept once each, the newest few, and a change keeps them", () => {
+  const state = added(workflows_empty(), 1)
+  const chat = (n: number) => `m-${'c'.repeat(15)}${n}-1`
+  let next = state
+
+  for (let n = 1; n <= workflow_chats_max + 2; n += 1) {
+    const kept = workflow_chat_add(next, wid(1), chat(n))
+    if (!kept.ok) throw new Error(kept.code)
+    next = kept.state
+  }
+
+  const chats = next.workflows[0]!.chats
+  expect(chats).toHaveLength(workflow_chats_max)
+  expect(chats?.at(0)).toBe(chat(3))
+  expect(chats?.at(-1)).toBe(chat(workflow_chats_max + 2))
+  const again = workflow_chat_add(next, wid(1), chat(5))
+  expect(again.ok && again.state).toBe(next)
+  const renamed = workflow_change(next, wid(1), { name: 'Renamed' })
+  expect(renamed.ok && renamed.workflow?.chats).toEqual(chats)
+  expect(workflow_chat_add(next, wid(9), chat(1))).toMatchObject({ ok: false, code: 'not_found' })
+  expect(workflows_state_valid(next)).toBe(true)
+  const doubled = { ...next.workflows[0]!, chats: [chat(1), chat(1)] }
+  expect(workflows_state_valid({ ...next, workflows: [doubled] })).toBe(false)
+})
+
+test('what a panel tells its agent names the workflow, and the run, by their ids', () => {
+  expect(workflow_about_valid({ workflow: wid(1) })).toBe(true)
+  expect(workflow_about_valid({ workflow: wid(1), run: wid(2) })).toBe(true)
+  const bad_ones = [{ workflow: 'one' }, { workflow: wid(1), run: 7 }, { workflow: wid(1), x: 1 }]
+  for (const bad of bad_ones) {
+    expect(workflow_about_valid(bad)).toBe(false)
+  }
+  expect(workflow_about_valid([wid(1)])).toBe(false)
+  expect(workflow_about_valid(null)).toBe(false)
 })
 
 test('a model of its own is whole or none, is kept by a change, and cleared by null', () => {

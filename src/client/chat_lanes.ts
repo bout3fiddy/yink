@@ -110,13 +110,15 @@ export function chat_named(joined: Joined, rooms: readonly Room[]): string[] {
 }
 
 // The lane on screen: the one chosen, or the chat it was carried on into, while it is one of the
-// board's chats, else the first. None on a board with one chat.
+// board's chats, else the first. None on a board with one chat, unless it is to be named: a view
+// kept to some of the board's chats names even one, as the board has others.
 export function lane_open(
   rooms: readonly Room[],
   joined: Joined,
   chosen: string | null,
+  named = false,
 ): string | null {
-  if (rooms.length < 2) return null
+  if (rooms.length < (named ? 1 : 2)) return null
 
   const carried = joined.find((who) => member_chat(who) === chosen)?.label ?? chosen
   return rooms.some((room) => room.lane === carried) ? carried : rooms[0]!.lane

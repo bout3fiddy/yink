@@ -29,6 +29,7 @@ import {
   type Joined,
   type Reads,
 } from './chat_lanes'
+import { chat_kept } from './chat_state'
 import { thread_entries, type Entry, type Local } from './chat_thread'
 
 const agents = ['Builder', 'Reviewer', 'Tester']
@@ -540,4 +541,51 @@ test('reading an ended agent clears unread even when the lane map is full', () =
   const bounded = reads_compact(overflow, before_entries, here, 675)
   expect(Object.keys(bounded.lanes).length).toBeLessThanOrEqual(agents_shown_max)
   expect(bounded.lanes['m-0000000000000001-999']).toBe(675)
+})
+
+// A workflow's Edit panel shows the board's chat kept to the chats begun from it. Goal: only
+// those chats' lines and agents show, an earlier one whose agent left still reads, Start is
+// offered as in the chat, and even one chat is named, so a message goes to its agent alone.
+test("a workflow's panel keeps its own of the board's chats, and names even one", () => {
+  const said = { author: member('Builder'), text: 'a note', answer_seq: 9, created_at_ms: 9 }
+  const chat = {
+    items: braid,
+    messages: [said],
+    asked: [],
+    agents,
+    listening: agents,
+    answers_count: 4,
+    denied: false,
+    startable: ['Claude'],
+    starting: null,
+    crew: agents,
+    members: joined,
+    thinking: {},
+    gauges: {},
+  }
+  const kept = chat_kept(chat, [id_of('Reviewer')])
+  expect(kept.members.map((who) => who.label)).toEqual(['Reviewer'])
+  const reviewer = ['Reviewer']
+  expect([kept.crew, kept.listening, kept.agents]).toEqual([reviewer, reviewer, reviewer])
+  expect(kept.items?.map((one) => one.reply)).toEqual(['Reviewer 1', 'Reviewer 3'])
+  expect(kept.messages).toEqual([])
+  expect(kept.startable).toEqual(['Claude'])
+
+  const all = thread_entries(kept.items ?? [], [], 4, kept.messages, kept.members)
+  const rooms = chat_rooms(all, kept.members, reads_none)
+  expect(lane_open(rooms, kept.members, null)).toBeNull()
+  expect(lane_open(rooms, kept.members, null, true)).toBe('Reviewer')
+  expect(lane_addressed('hello', chat.agents, 'Reviewer')).toBe('@Reviewer hello')
+
+  // Its agent gone, the chat still reads, by the id of the agent that began it.
+  const left = joined.filter((who) => who.label !== 'Reviewer')
+  const earlier = chat_kept({ ...chat, members: left }, [id_of('Reviewer')])
+  expect(earlier.members).toEqual([])
+  expect(earlier.items).toHaveLength(2)
+  const gone = chat_rooms(thread_entries(earlier.items ?? [], [], 4, [], []), [], reads_none)
+  expect(gone.map((room) => [room.lane, room.here])).toEqual([[id_of('Reviewer'), null]])
+
+  // None begun yet: nothing of the board's shows.
+  const none = chat_kept(chat, [])
+  expect([none.items, none.crew, none.members]).toEqual([[], [], []])
 })

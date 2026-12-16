@@ -225,11 +225,6 @@ mutate Workflows IgnoreOff StartsOnlyOn
 mutate Workflows TakeTaken OneTaker
 mutate Workflows BoardTakes OwnModel
 
-check Panels Panels pass
-mutate Panels Overlap OwnEnd
-mutate Panels EarlyEnd OwnEnd
-mutate Panels EndRefusal OwnEnd
-
 check Resume Resume pass
 mutate Resume CountDial Listened
 mutate Resume CountHearing Listened

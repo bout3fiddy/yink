@@ -3,6 +3,7 @@
 // board's link reads and sends. Each belongs to one board: another board's page starts with its
 // own.
 
+import { chat_of } from '../shared/board_news'
 import type { WorkflowAbout } from '../shared/workflows'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from 'tldraw'
@@ -70,7 +71,7 @@ import {
   type Slot,
   type SlotView,
 } from './composer_slots'
-import { member_id_valid, member_label_valid } from '../shared/board_member'
+import { member_chat, member_id_valid, member_label_valid } from '../shared/board_member'
 import type { VideoRef } from '../shared/chat_video'
 import { thinking_shown_valid } from '../shared/agent_models'
 import { type AgentGauges, gauges_valid } from '../shared/agent_gauges'
@@ -508,23 +509,32 @@ type LaneSelection =
 
 type ChatSurface = 'board' | 'sheet'
 
-function use_chat_lane(session: string, chat: ChatShown, joined: Joined, surface: ChatSurface) {
-  const [chosen, chosen_set] = useState<string | null>(() => lane_stored(session))
+// Kept to some of the board's chats, as a workflow's panel is, the chat on screen is always
+// named, since the board has others, and the one chosen is the panel's alone: it neither turns
+// the board's chat nor is kept for it.
+function use_chat_lane(
+  session: string,
+  chat: ChatShown,
+  joined: Joined,
+  surface: ChatSurface,
+  kept: boolean,
+) {
+  const [chosen, chosen_set] = useState<string | null>(() => (kept ? null : lane_stored(session)))
   const entries = thread_entries(chat.items ?? [], [], null, chat.messages, joined, chat.asked)
-  const lane = lane_open(chat_rooms(entries, joined, reads_none), joined, chosen)
+  const lane = lane_open(chat_rooms(entries, joined, reads_none), joined, chosen, kept)
   const lane_keep = useCallback(
     (name: string) => {
       chosen_set(name)
-      chat_lane_keep(session, name)
+      if (!kept) chat_lane_keep(session, name)
     },
-    [session],
+    [session, kept],
   )
   const lane_set = useCallback(
     (name: string) => {
       lane_keep(name)
-      follow_hub.push_place({ board: session, lane: lane_chat(joined, name) })
+      if (!kept) follow_hub.push_place({ board: session, lane: lane_chat(joined, name) })
     },
-    [session, joined, lane_keep],
+    [session, joined, lane_keep, kept],
   )
 
   // A board follows another screen's chat. A sheet has its own recipient, chosen
@@ -622,6 +632,45 @@ type BoardChatProps = {
   editor: Editor | null
   viewing: boolean
   first?: ChatResponse
+
+  // Only these of the board's chats, by the id of the agent that began each, as a workflow's
+  // panel shows them. What is read and where a message goes are still the whole board's.
+  chats?: readonly string[]
+}
+
+// The board's chat kept to some of its chats, by the id of the agent that began each: their
+// lines, what their agents asked or were asked, and their agents. The board's other chats are
+// left out, so the list of chats, the agents shown and Start read as though they were not there.
+export function chat_kept<Shown extends ChatShown>(chat: Shown, chats: readonly string[]): Shown {
+  const all = chat.members
+  const kept = (id: string | null | undefined) => typeof id === 'string' && chats.includes(id)
+  const chat_named = (label: string, id: string | undefined) => {
+    const who = all.find((one) => one.label === label)
+    return id ?? (who === undefined ? null : member_chat(who))
+  }
+  const members = all.filter((who) => kept(member_chat(who)))
+  const items = chat.items?.filter((item) => kept(chat_of(all, item.claim, item.text))) ?? null
+  const messages = chat.messages.filter((said) => kept(chat_of(all, said.author, null)))
+  const asked = chat.asked?.filter(
+    (one) => kept(chat_named(one.by, one.by_chat)) || kept(chat_named(one.to, one.to_chat)),
+  )
+  const here = new Set(members.map((who) => who.label))
+  const heard = new Set(here)
+  for (const item of items ?? []) if (item.claim) heard.add(item.claim.label)
+  for (const said of messages) if (said.author) heard.add(said.author.label)
+  const of = (names: readonly string[], known: Set<string>) => names.filter((n) => known.has(n))
+  assert(members.length <= all.length, 'a chat kept adds no agents')
+  return {
+    ...chat,
+    items,
+    messages,
+    asked,
+    members,
+    agents: of(chat.agents, heard),
+    crew: of(chat.crew, here),
+    listening: of(chat.listening, here),
+    ...(chat.sleeping && { sleeping: of(chat.sleeping, here) }),
+  }
 }
 
 // Everything a page needs for its board's chat, whichever view is shown: the unread mark
@@ -638,12 +687,14 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const chat = first && live.items === null && !live.denied
     ? { ...first, refresh: live.refresh }
     : live
-  const joined = chat.members
-  const { lane, lane_set, follow } = use_chat_lane(session, chat, joined, surface)
+  const { chats } = props
+  const shown = useMemo(() => (chats ? chat_kept(chat, chats) : chat), [chat, chats])
+  const joined = shown.members
+  const { lane, lane_set, follow } = use_chat_lane(session, shown, joined, surface, !!chats)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)
-  const present = agents_present(chat, linked, props.online)
+  const present = agents_present(shown, linked, props.online)
   const refresh = chat.refresh
   const stop = useCallback(
     (id: string) => void event_stop(session, id).then(refresh, refresh),
@@ -651,10 +702,10 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   )
   const agents = use_agent_actions(session, refresh, follow)
   return {
-    chat,
+    chat: shown,
     joined,
     present,
-    sleeping: present === true && all_sleeping(chat),
+    sleeping: present === true && all_sleeping(shown),
     read_seq,
     reads,
     unread,

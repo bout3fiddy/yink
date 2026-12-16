@@ -531,12 +531,6 @@
       "draws": ["Fortnight"]
     },
     {
-      "name": "FreshSaid",
-      "paper": "Ca65",
-      "file": "workflow_chat.tsx",
-      "draws": ["FreshSaid"]
-    },
-    {
       "name": "Gauge",
       "paper": "Ca3S",
       "file": "agent_sheet.tsx",

@@ -2,6 +2,7 @@
 // board starts a host on it again (agent-host --adopt <record>) when a request comes for it, so
 // a sleeping agent costs nothing and every wake runs the code of now.
 
+import { workflow_about_valid, type WorkflowAbout } from '../shared/workflows'
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
@@ -26,6 +27,9 @@ export type SleepRecord = {
   readonly effort?: Effort
   readonly resume: string
   readonly last_active_ms: number
+
+  // The workflow whose Edit or Investigate panel it was started from, told again as it wakes.
+  readonly about?: WorkflowAbout
 }
 
 // The session its program resumes, as the host's --resume takes it.
@@ -49,7 +53,7 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
   if (typeof value !== 'object' || value === null) return false
 
   const record = value as Record<string, unknown>
-  const { session, member, agent, model, effort, resume, last_active_ms } = record
+  const { session, member, agent, model, effort, resume, last_active_ms, about } = record
   return (
     typeof session === 'string' &&
     /^[0-9a-f]{16}$/.test(session) &&
@@ -61,7 +65,8 @@ export function sleep_record_valid(value: unknown): value is SleepRecord {
     typeof resume === 'string' &&
     resume_pattern.test(resume) &&
     Number.isSafeInteger(last_active_ms) &&
-    (last_active_ms as number) >= 0
+    (last_active_ms as number) >= 0 &&
+    (about === undefined || workflow_about_valid(about))
   )
 }
 

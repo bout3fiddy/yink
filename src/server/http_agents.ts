@@ -29,7 +29,11 @@ import {
   type ThinkingWanted,
 } from '../shared/agent_models'
 import { request_id_pattern } from '../shared/whiteboard'
-import { workflow_id_pattern, type WorkflowAbout, type WorkflowThinking } from '../shared/workflows'
+import {
+  workflow_about_valid,
+  type WorkflowAbout,
+  type WorkflowThinking,
+} from '../shared/workflows'
 import { cli_entry, repo_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -242,25 +246,6 @@ type StartRequest = {
   about?: unknown
 }
 
-// What a workflow's panel says its agent is for: the workflow, and the run it asks about.
-export function about_valid(about: unknown): WorkflowAbout | null | 'invalid' {
-  if (about === undefined) return null
-
-  if (typeof about !== 'object' || about === null || Array.isArray(about)) return 'invalid'
-
-  const { workflow, run, ...rest } = about as Record<string, unknown>
-
-  if (Object.keys(rest).length > 0) return 'invalid'
-
-  if (typeof workflow !== 'string' || !workflow_id_pattern.test(workflow)) return 'invalid'
-
-  if (run === undefined) return { workflow }
-
-  if (typeof run !== 'string' || !workflow_id_pattern.test(run)) return 'invalid'
-
-  return { workflow, run }
-}
-
 // The model and level an agent is started at, as Start asks it and a workflow's run alike: the
 // agent's own or one its program offers, and a level that model offers, as its program takes it
 // (agy takes a Gemini level as the variant's own model). No model is the agent's own.
@@ -285,19 +270,13 @@ export function start_pick(
   return pick.effort === undefined ? { model: pick.model } : pick
 }
 
-// What a start says its agent is for, or the refusal: a workflow's agent begins its own chat.
-function about_checked(asked: unknown, chat: unknown): WorkflowAbout | null | Response {
-  const about = about_valid(asked)
+// What a workflow's panel says its agent is for, or the refusal.
+function about_checked(about: unknown): WorkflowAbout | null | Response {
+  if (about === undefined) return null
 
-  if (about === 'invalid') {
-    return json_error(400, 'invalid_about', 'Name the workflow, and the run, by their ids.')
-  }
+  if (workflow_about_valid(about)) return about
 
-  if (about !== null && chat !== undefined) {
-    return json_error(400, 'invalid_about', 'An agent for a workflow begins a chat of its own.')
-  }
-
-  return about
+  return json_error(400, 'invalid_about', 'Name the workflow, and the run, by their ids.')
 }
 
 export async function agent_start_route(
@@ -337,7 +316,7 @@ export async function agent_start_route(
     return json_error(400, 'invalid_chat', 'Name the chat by the id of the agent that began it.')
   }
 
-  const about = about_checked(asked, chat)
+  const about = about_checked(asked)
 
   if (about instanceof Response) return about
 
@@ -665,9 +644,8 @@ function host_launch(
   about?: WorkflowAbout,
 ) {
   assert(/^[0-9a-f]{16}$/.test(session), 'a host runs for one listed board')
-  assert(about === undefined || workflow_id_pattern.test(about.workflow), 'a workflow by its id')
-  assert(about?.run === undefined || workflow_id_pattern.test(about.run), 'a run by its id')
-  assert(about === undefined || (chat === undefined && asleep === undefined), 'about starts anew')
+  assert(about === undefined || workflow_about_valid(about), 'a workflow and run by their ids')
+  assert(about === undefined || asleep === undefined, 'a record says what it is for')
   assert(take === undefined || request_id_pattern.test(take), 'a run taken is named by its id')
   assert(agent.length > 0 && !agent.startsWith('-'), 'an agent name is no option')
   assert(chat === undefined || member_label_valid(chat), 'a chat carried on is named')
