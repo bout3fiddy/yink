@@ -2,8 +2,8 @@
 // the palette and of type.css, and every kind of button, and names none that is gone. Every
 // token is asked for somewhere, so the palette keeps nothing nobody uses. A token or a kind
 // added to the code without a line in DESIGN.md fails here, so the page cannot fall behind.
-// Its parts are Paper components named for their code: each part's export, or its class, must
-// still be in the file the page names, so a renamed or removed part fails here too.
+// Its parts are the Paper file's components, listed in design_components.json with what in the
+// code draws each: a function, or a class. A part renamed or removed in the code fails here.
 
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -43,25 +43,30 @@ test('every token is asked for somewhere', () => {
   expect(tokens.filter((token) => !new RegExp(`var\\(${token}[,)]`).test(code))).toEqual([])
 })
 
-// A line of the Parts table: `| Component | \`Name\` in \`file\` |`, names before the file.
-function parts(): { names: string[]; file: string }[] {
-  const table = design.slice(design.indexOf('## Parts'), design.indexOf('## Patterns'))
-  return [...table.matchAll(/^\| \w+ \| (`.+) \|$/gm)].map((match) => {
-    const quoted = [...match[1]!.matchAll(/`([^`]+)`/g)].map((each) => each[1]!)
-    return { names: quoted.slice(0, -1), file: quoted.at(-1)! }
-  })
-}
+// design_components.json: each component of the Paper file and what in the code draws it.
+type Part = { name: string; paper: string; file: string; draws: string[] }
+const manifest = JSON.parse(read('design_components.json')) as { components: Part[] }
 
 const declares = (text: string, name: string) =>
   name.startsWith('.')
-    ? text.includes(`${name} {`) || text.includes(`${name}:`) || text.includes(`${name}[`)
-    : new RegExp(`export (function|const|class) ${name}\\b`).test(text)
+    ? new RegExp(`\\${name}(?![\\w-])`).test(text)
+    : new RegExp(`^(export )?(function|const|class) ${name}\\b`, 'm').test(text)
 
-test('every part DESIGN.md names is still in its file', () => {
-  const listed = parts()
-  expect(listed.length).toBeGreaterThan(15)
-  const missing = listed.flatMap(({ names, file }) =>
-    names.filter((name) => !declares(read(file), name)).map((name) => `${name} in ${file}`),
-  )
+test('every Paper component names code that still draws it', () => {
+  const parts = manifest.components
+  expect(parts.length).toBeGreaterThan(25)
+  const missing = parts.flatMap(({ name, file, draws }) => {
+    if (draws.length === 0) return [`${name} names nothing in ${file}`]
+    const text = read(file)
+    return draws.filter((each) => !declares(text, each)).map((each) => `${each} in ${file}`)
+  })
   expect(missing).toEqual([])
+})
+
+test('a Paper component is listed once, by a name and an id of its own', () => {
+  const parts = manifest.components
+  expect(new Set(parts.map((part) => part.name)).size).toBe(parts.length)
+  expect(new Set(parts.map((part) => part.paper)).size).toBe(parts.length)
+  const named = (part: Part) => /^[A-Z]\w+$/.test(part.name) && /^C\w+$/.test(part.paper)
+  expect(parts.filter((part) => !named(part))).toEqual([])
 })

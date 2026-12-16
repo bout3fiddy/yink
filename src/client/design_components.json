@@ -1,0 +1,168 @@
+{
+  "about": "Every component of the Paper file \"Yink design system\" and the code that draws it: its name, its Paper id, its file in src/client, and the functions or classes it stands for. design.test.ts holds each to the code; the design pack's check.mjs --components holds each to Paper, linked where an export draws it.",
+  "paper_file": "01M9PCQ7RNPXTEJVHSH4F56VW2",
+  "components": [
+    {
+      "name": "Icon",
+      "paper": "Ca1",
+      "file": "icons.tsx",
+      "draws": ["icon_plus"]
+    },
+    {
+      "name": "Button",
+      "paper": "Ca2",
+      "file": "button.tsx",
+      "draws": ["Button", "ButtonLink"]
+    },
+    {
+      "name": "Switch",
+      "paper": "Ca3",
+      "file": "buttons.css",
+      "draws": [".button__switch"]
+    },
+    {
+      "name": "OpenRow",
+      "paper": "Ca4",
+      "file": "settings_parts.tsx",
+      "draws": ["OpenRow"]
+    },
+    {
+      "name": "SaidRow",
+      "paper": "Ca5",
+      "file": "settings_parts.tsx",
+      "draws": ["SaidRow"]
+    },
+    {
+      "name": "Choices",
+      "paper": "Ca6",
+      "file": "settings_parts.tsx",
+      "draws": ["Choices"]
+    },
+    {
+      "name": "SwitchRow",
+      "paper": "Ca7",
+      "file": "settings_parts.tsx",
+      "draws": ["SwitchRow"]
+    },
+    {
+      "name": "Section",
+      "paper": "Ca8",
+      "file": "settings_parts.tsx",
+      "draws": ["Section"]
+    },
+    {
+      "name": "SettingsFrame",
+      "paper": "Ca9",
+      "file": "settings_parts.tsx",
+      "draws": ["SettingsFrame"]
+    },
+    {
+      "name": "KeptField",
+      "paper": "CaA",
+      "file": "settings_parts.tsx",
+      "draws": ["KeptField"]
+    },
+    {
+      "name": "Menu",
+      "paper": "CaB",
+      "file": "board_actions.tsx",
+      "draws": ["ActionMenu"]
+    },
+    {
+      "name": "Tabs",
+      "paper": "CaC",
+      "file": "todo_view.tsx",
+      "draws": ["TodoTabs"]
+    },
+    {
+      "name": "SheetFoot",
+      "paper": "CaD",
+      "file": "buttons.css",
+      "draws": [".sheet-foot"]
+    },
+    {
+      "name": "Sheet",
+      "paper": "CaE",
+      "file": "styles.css",
+      "draws": [".rail__confirm"]
+    },
+    {
+      "name": "ModelRow",
+      "paper": "CaF",
+      "file": "chat_agents.css",
+      "draws": [".chat__model"]
+    },
+    {
+      "name": "ModelLine",
+      "paper": "CaG",
+      "file": "chat_agents.css",
+      "draws": [".chat__start-model"]
+    },
+    {
+      "name": "QrCode",
+      "paper": "CaH",
+      "file": "qr_code.tsx",
+      "draws": ["QrCode"]
+    },
+    {
+      "name": "PersonDisc",
+      "paper": "CaI",
+      "file": "multiplayer_owner.tsx",
+      "draws": ["PersonDisc"]
+    },
+    {
+      "name": "Count",
+      "paper": "CaJ",
+      "file": "styles.css",
+      "draws": [".chat-toggle__unread"]
+    },
+    {
+      "name": "ThinkingTuner",
+      "paper": "CaK",
+      "file": "thinking_dial.tsx",
+      "draws": ["ThinkingDial"]
+    },
+    {
+      "name": "AgentDisc",
+      "paper": "CaL",
+      "file": "agent_disc.tsx",
+      "draws": ["AgentDisc"]
+    },
+    {
+      "name": "AnswerTable",
+      "paper": "CaM",
+      "file": "chat_message.css",
+      "draws": [".chat-table"]
+    },
+    {
+      "name": "Notice",
+      "paper": "CaN",
+      "file": "notice.tsx",
+      "draws": ["Notice"]
+    },
+    {
+      "name": "ConfirmDelete",
+      "paper": "CaO",
+      "file": "confirm_delete.tsx",
+      "draws": ["ConfirmDelete"]
+    },
+    {
+      "name": "BottomSheet",
+      "paper": "CaP",
+      "file": "bottom_sheet.tsx",
+      "draws": ["BottomSheet"]
+    },
+    {
+      "name": "HomeCard",
+      "paper": "CaQ",
+      "file": "home_page.css",
+      "draws": [".home__card-link"]
+    },
+    {
+      "name": "RailPlace",
+      "paper": "CaR",
+      "file": "home_page.css",
+      "draws": [".rail__place"]
+    }
+  ]
+}

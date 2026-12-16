@@ -1,11 +1,14 @@
 # Yink design system
 
-How Yink looks, for any agent: Claude, Codex, Antigravity. Its parts are **components in the
-Paper file "Yink design system"**, on its page Parts. Each says in its comment what it is for
-and when to use it, takes the props its code takes, and links to its export in `src/client`.
-The tokens live in `src/client/styles.css` (`:root`) and `src/client/type.css`, and the Paper
-file holds the same. This page keeps what no single part says: the rules, a line per token,
-the words, and what holds it all to the code.
+How Yink looks, for any agent: Claude, Codex, Antigravity. The design system is the Paper file
+**"Yink design system"**: its page Foundations shows every token, Components holds every part of
+the app as a component, Screens shows every screen at iPad wide, iPad upright, phone and Mac,
+built only from those components, and Drafts holds designs being made. Each component says in
+its comment what it is for and when to use it, and takes the props its code takes; one an
+export draws links to it. `src/client/design_components.json` lists every component with its
+Paper id and the code that draws it. Each Paper token's description names its place in
+`src/client/styles.css` (`:root`) or `src/client/type.css`. This page keeps the rules, a line
+per token, and the words.
 
 Our own style comes first. Borrow structure from other systems, never their look.
 
@@ -15,13 +18,21 @@ Our own style comes first. Borrow structure from other systems, never their look
    draw (the design pack: `bun <pack>/scripts/look.mjs`). Most rejected designs were drawn from
    memory of the app.
 2. **Build from the components.** In Paper, place them from `paper:components` and change them
-   by their props; in code, use the export each one links to. A new part only when none fits:
-   make it a component, with its comment, in the same change as its code.
+   by their props; in code, use what each one links to. A part a design needs and the system
+   lacks is added to it in the same change as its code: a component on Components, with its
+   comment, its states as props, its link (`set_component_link`) and its line in
+   `design_components.json`; a new token in `:root` and in Paper, with its description.
 3. **Ask for tokens by name.** Never a raw colour, size of type, corner or font. A colour or
    corner the palette lacks is added to `:root` with a line here saying what it is for.
-4. **Draw the phone with the iPad.** iPad wide 1180 by 820, upright 820 by 1180, phone 390 by 844.
-5. **Check.** The tests below, the design pack's `scripts/check.mjs` on the design and on the
-   file's tokens, then a fresh reviewer for taste (the pack's `reviewer.md`).
+4. **Draw every size.** iPad wide 1180 by 820, upright 820 by 1180, phone 390 by 844, Mac 1440
+   by 900. The phone is drawn with the iPad, never after.
+5. **Check.** The tests below; the design pack's `scripts/check.mjs` on the design, on the
+   file's tokens (`check.mjs --tokens`) and on its components (`check.mjs --components`);
+   then a fresh reviewer for taste (the pack's `reviewer.md`).
+6. **Leave the file as you found it, or better.** Draw on its Drafts page, never a page of your
+   own: an agent cannot delete a page. When the person has chosen, fold what is new into
+   Foundations, Components and Screens, and delete your drafts. No scratch artboards, no loose
+   layers, no copies of a part.
 
 ## What this person wants, always
 
@@ -223,38 +234,9 @@ The creatures and the plant keep their own time (`cast.css`, `rail_plant.css`).
 
 ## Parts
 
-Each is a component on the Paper file's Parts page; its comment is its description, its props
-its states. Use them; do not rebuild them. Where the code has the part as an export, the
-component takes its name; otherwise this names the class that draws it.
-
-| Component | Code |
-|---|---|
-| Button | `Button`, `ButtonLink` in `button.tsx` |
-| Icon | `icon_plus` and the other icons of `icons.tsx` |
-| Switch | `.button__switch` in `buttons.css` |
-| Section | `Section` in `settings_parts.tsx` |
-| OpenRow | `OpenRow` in `settings_parts.tsx` |
-| SaidRow | `SaidRow` in `settings_parts.tsx` |
-| Choices | `Choices` in `settings_parts.tsx` |
-| SwitchRow | `SwitchRow` in `settings_parts.tsx` |
-| SettingsFrame | `SettingsFrame` in `settings_parts.tsx` |
-| KeptField | `KeptField` in `settings_parts.tsx` |
-| Menu | `BoardActions` in `board_actions.tsx` |
-| Tabs | `TodoTabs` in `todo_view.tsx` |
-| Sheet | `.rail__confirm` in `styles.css` |
-| SheetFoot | `.sheet-foot` in `buttons.css` |
-| ConfirmDelete | `ConfirmDelete` in `confirm_delete.tsx` |
-| BottomSheet | `BottomSheet` in `bottom_sheet.tsx` |
-| AgentDisc | `AgentDisc` in `agent_disc.tsx` |
-| PersonDisc | `PersonDisc` in `multiplayer_owner.tsx` |
-| Count | `.chat-toggle__unread` in `styles.css` |
-| Notice | `Notice` in `notice.tsx` |
-| QrCode | `QrCode` in `qr_code.tsx` |
-| HomeCard | `.home__cards` in `home_page.css` |
-| ModelLine | `.chat__start-model` in `chat_agents.css` |
-| ModelRow | `ModelChoices` in `chat_agents.tsx` |
-| ThinkingTuner | `ThinkingDial` in `thinking_dial.tsx` |
-| AnswerTable | `.chat-table` in `chat_message.css` |
+Every part is a component on the Paper file's Components page; its comment is its description,
+its props its states. `src/client/design_components.json` names, for each, its Paper id and the
+export or class in `src/client` that draws it. Use them; do not rebuild them.
 
 Every button is `<Button kind>` or `<ButtonLink kind>`, and `buttons.css` alone gives it size,
 shape, type and resting colour. Its kinds:
@@ -329,10 +311,11 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
 | `src/client/tokens.test.ts` | Colours only from the palette; corners, layers, lines, motion and room only from their scales; no shadow but the lifts and unblurred lines. |
 | `src/client/type.test.ts` | Faces and sizes only from `type.css`; the serif in its places; no italics. |
 | `src/client/buttons.test.ts` | Every button a `<Button kind>`, sized only by `buttons.css`. |
-| `src/client/design.test.ts` | This page names every token and button kind and none that is gone, and every part's export is in its file. |
+| `src/client/design.test.ts` | This page names every token and button kind and none that is gone; every component in `design_components.json` names code that still draws it. |
 | `src/client/words.test.ts` | No dot separator in anything the client or shared code says. |
 | `tests/layout_faults.ts` | No screen with boxes over one another, words closer than 6px, a page that pans sideways, or a hung mark cut off. |
-| The design pack's `check.mjs` | A Paper design uses only these tokens, and the Paper file's tokens are the code's. |
+| The design pack's `check.mjs` | A Paper design uses only these tokens; the Paper file's tokens are the code's (`check.mjs --tokens`); its components and their links are the manifest's (`check.mjs --components`). |
 
-To change the system, change the code, its component and this page together; the tests say what
-is missing. The design pack's `tokens.mjs --paper` prints the tokens for a Paper file.
+To change the system, change the code, its component, the manifest and this page together; the
+tests and the checks say what is missing. The design pack's `tokens.mjs --paper` prints the
+tokens for a Paper file.
