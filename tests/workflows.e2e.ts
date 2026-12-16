@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { hosts_stop } from './agent_processes'
+import { host_pids, hosts_stop } from './agent_processes'
 import { expect, test, type Locator, type Page } from './journey'
 import { shot_checked } from './layout_faults'
 import {
@@ -113,7 +113,10 @@ async function models_board(
     await journey({ page, root, session, asked: asker(page), members, cli })
   } finally {
     await context.close()
+    // The agents' hosts write as they end: the folder goes once they have.
+    const hosts = host_pids(root)
     hosts_stop(root)
+    await hosts_gone(hosts)
 
     for (const key of env_keys) {
       if (saved[key] === undefined) delete process.env[key]
@@ -122,6 +125,20 @@ async function models_board(
 
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
+}
+
+async function hosts_gone(pids: number[]) {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const until_ms = Date.now() + 15_000
+  const pause = () => new Promise((done) => setTimeout(done, 100))
+  while (pids.some(alive) && Date.now() < until_ms) await pause()
 }
 
 async function add(asked: Asker, session: string, name: string, recipe: string, when?: unknown) {
