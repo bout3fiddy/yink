@@ -93,20 +93,21 @@ afterEach(async () => {
 function listener(
   host = binding,
   flags = ['--jsonl'],
-  launch: 'direct' | 'owner' | 'adapter' | 'virtual_clock' = 'direct',
+  launch: 'direct' | 'owner' | 'adapter' | 'virtual_clock' | 'one_line' = 'direct',
   data = root,
 ) {
   const file = path.join(root, crypto.randomUUID())
   fs.writeFileSync(file, JSON.stringify(host), { mode: 0o600 })
   const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, ...flags]
 
-  if (launch !== 'direct') args.unshift('--preload', './tests/fixtures/listener_clock.ts')
+  if (launch === 'one_line') args.unshift('tests/fixtures/listener_pipe.sh', process.execPath)
+  else if (launch !== 'direct') args.unshift('--preload', './tests/fixtures/listener_clock.ts')
 
   if (launch === 'owner') args.unshift('tests/fixtures/listener_owner.ts')
 
   if (launch === 'adapter') args.unshift('tests/fixtures/listener_adapter.ts')
 
-  const child = spawn(process.execPath, args, {
+  const child = spawn(launch === 'one_line' ? 'bash' : process.execPath, args, {
     env: { ...process.env, BOARD_DATA_DIR: data, TEST_LISTENER_CLOCK: launch },
     stdio: [flags.includes('--session-stdin') ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   })
@@ -542,9 +543,8 @@ test('discovery offers exactly one listener and no v1 fallback', () => {
 
 test('closed stdout fails on write; both unacked events replay', async () => {
   const first = await send('one')
-  const reader = listener()
+  const reader = listener(binding, ['--jsonl'], 'one_line')
   expect((await read(reader)).id).toBe(first.id)
-  reader.process.stdout!.destroy()
   const second = await send('after pipe closed')
   expect(await reader.exited).toBe(1)
   expect(reader.diagnostic()).toBe('output_failed\n')
