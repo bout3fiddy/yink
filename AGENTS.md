@@ -16,9 +16,10 @@ Agents share one computer, so the whole gate runs on GitHub, not here.
 
 - For [fast checks](tests/guards.md) on turns, gestures, reads or approvals, use `bun run quick`.
   For the isolated phone controls, use `bun run quick:controls`. Neither needs a board build.
+- `bun run affected` adds nearby tests for this diff. Use `--plan` to see the list first.
 - While you work, run only the tests of what you changed: `bun test <file>`,
   `bunx playwright test tests/<journey>.e2e.ts` (after `bun run build`), `bun run typecheck`.
-- When the work is committed on a branch, `bun run gate` pushes it and waits for GitHub.
+- On a committed branch, `bun run gate` runs the fast non-browser checks, pushes and waits.
   Every push runs all units, typecheck and build. A branch on a passing main commit can
   narrow independent edits. Screen changes keep all Chromium journeys and speed checks.
   Shared or unknown inputs run every Linux job (see [selection](tests/guards.md)).

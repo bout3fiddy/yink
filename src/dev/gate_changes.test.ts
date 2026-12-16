@@ -1,12 +1,20 @@
 // Exercise git's real raw records, merge base and CLI outputs without a remote or a token.
 import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 test('a focused gate needs an ordinary edit, the current base and a passing main push', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'gate-'))
+  try {
+    check_repository(cwd)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+function check_repository(cwd: string) {
   const git = (...args: string[]) => execFileSync('git', [
     '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
     '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args,
@@ -46,4 +54,4 @@ test('a focused gate needs an ordinary edit, the current base and a passing main
   git('mv', 'tests/phone.e2e.ts', 'tests/renamed.e2e.ts')
   git('commit', '-qm', 'rename')
   expect(scope()).toStartWith('scope=full')
-})
+}
