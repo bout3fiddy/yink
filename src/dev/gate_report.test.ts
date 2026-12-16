@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { push_filter } from './gate_github'
+import { push_filter, running_jobs } from './gate_github'
 import {
   failure_lines, gate_report, main_jobs, new_failures, progress, type GateJob, type GateRun,
 } from './gate_report'
@@ -35,6 +35,43 @@ function planned(plan: string) {
   const step = { name: 'Linux plan ' + plan, status: 'completed', conclusion: 'success' }
   return [{ ...job('scope', 'success'), steps: [step] }, job('unit, ubuntu-24.04', 'success')]
 }
+
+test('one conditional request reads progress, only the whole run can finish', () => {
+  const active = run('in_progress', null, [])
+  const step = { name: 'Check controls', status: 'completed', conclusion: 'failure' }
+  const raw = {
+    run_id: active.databaseId, head_sha: active.headSha, status: 'in_progress',
+    id: 32, name: 'browser', conclusion: null, steps: [step],
+  }
+  const ask = (jobs: unknown[], total_count = jobs.length) => () => ({
+    ok: true, out: 'HTTP/2.0 200 OK\neTag: W/"abc"\r\n\r\n' + JSON.stringify({ jobs, total_count }),
+  })
+  const first = running_jobs(active, null, ask([raw]))!
+  expect(first.tag).toBe('W/"abc"')
+  const current = { ...active, jobs: first.jobs }
+  expect(progress(current, new Set())).toEqual([
+    'failure  browser / Check controls  https://x/7/job/32',
+  ])
+  expect(gate_report(current).exit_code).toBe(2)
+  const same = { ok: false, out: 'HTTP/2.0 304 Not Modified\r\n\r\ngh: HTTP 304' }
+  expect(running_jobs(active, first, (name, args) => {
+    expect(name).toBe('gh')
+    expect(args).toContain('repos/{owner}/{repo}/actions/runs/7/jobs?per_page=100')
+    expect(args).toContain('If-None-Match: W/"abc"')
+    return same
+  })).toBe(first)
+  expect(running_jobs(active, null, () => same)).toBeNull()
+  for (const conclusion of ['success', 'failure', 'cancelled']) {
+    const done = { ...raw, status: 'completed', conclusion }
+    expect(running_jobs(active, first, ask([done]))).toBeNull()
+  }
+  for (const bad of [{ head_sha: 'other' }, { run_id: 8 }, { id: null }, { steps: [null] }]) {
+    expect(running_jobs(active, first, ask([{ ...raw, ...bad }]))).toBeNull()
+  }
+  expect(running_jobs(active, first, ask([raw], 2))).toBeNull()
+  expect(running_jobs(active, first, () => ({ ok: false, out: 'gh: failed' }))).toBeNull()
+  expect(running_jobs(active, first, () => ({ ok: true, out: 'ok\n\n{' }))).toBeNull()
+})
 
 test('print a finished failure during the run, checking back only for a late log', () => {
   const first = job('unit', 'failure')
@@ -115,7 +152,7 @@ test('every job announced by the branch must finish even if GitHub calls it gree
 
 // Derive the names independently from the actual workflow so a new machine,
 // a missing one or a rename forces a review of the expected set as well.
-test('a green summary without every scheduled machine cannot certify main', () => {
+test.each(['main', 'branch'])('a green summary needs every machine on %s', (headBranch) => {
   type Machine = { name: string; strategy?: { matrix: Record<string, string[] | string> } }
   const text = readFileSync('.github/workflows/gate.yml', 'utf8')
   const workflow = Bun.YAML.parse(text) as { jobs: Record<string, Machine> }
@@ -123,7 +160,7 @@ test('a green summary without every scheduled machine cannot certify main', () =
     '${{ steps.scope.outputs.journeys }}')
   const jobs: GateJob[] = []
   for (const [key, machine] of Object.entries(workflow.jobs)) {
-    if (key === 'focused') continue
+    if (key === 'focused' || (key === 'browser_mac' && headBranch !== 'main')) continue
     const matrix = machine.strategy?.matrix
     if (!matrix) {
       jobs.push(job(machine.name, 'success'))
@@ -131,21 +168,23 @@ test('a green summary without every scheduled machine cannot certify main', () =
     }
     const [axis] = Object.keys(matrix)
     const values = matrix[axis!]!
-    const hosts = Array.isArray(values) ? values : JSON.parse(values.match(/\[.*?\]/)![0])
+    // Both the unit and Chromium expressions list main first, then branches.
+    const side = headBranch === 'main' ? 0 : 1
+    const hosts = Array.isArray(values) ? values : JSON.parse(values.match(/\[.*?\]/g)![side]!)
     for (const host of hosts) {
       const name = machine.name.replace('${{ matrix.' + axis + ' }}', host)
         .replace('${{ strategy.job-total }}', String(hosts.length))
       jobs.push(job(name, 'success'))
     }
   }
-  const main = { ...run('completed', 'success', jobs), headBranch: 'main' }
-  expect(gate_report(main).exit_code).toBe(0)
+  const result = { ...run('completed', 'success', jobs), headBranch }
+  expect(gate_report(result).exit_code).toBe(0)
   for (const required of jobs) {
     const rest = jobs.filter((one) => one !== required)
     const skipped = { ...required, conclusion: 'skipped' }
-    expect(gate_report({ ...main, jobs: rest }).exit_code).toBe(1)
-    expect(gate_report({ ...main, jobs: [...rest, skipped] }).exit_code).toBe(1)
-    expect(gate_report({ ...main, jobs: [...rest, rest[0]!] }).exit_code).toBe(1)
+    expect(gate_report({ ...result, jobs: rest }).exit_code).toBe(1)
+    expect(gate_report({ ...result, jobs: [...rest, skipped] }).exit_code).toBe(1)
+    expect(gate_report({ ...result, jobs: [...rest, rest[0]!] }).exit_code).toBe(1)
   }
 })
 

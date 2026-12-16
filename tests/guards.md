@@ -43,8 +43,8 @@ It adds up to eight nearby files for the current edit and runs duplicates once.
 The current edit includes staged, unstaged and untracked files. On a clean branch
 it is the latest commit. Only paths in the branch diff can add checks this way.
 `bun run gate` does the non-browser part on the committed branch before pushing.
-The import walk helps find quick
-failures. It cannot see every file read or subprocess and never removes a CI check.
+The import walk helps find quick failures. It cannot see every file read or
+subprocess and never removes a CI check.
 Quick checks and the local unit selection reject `.only`, just as GitHub does.
 
 The scope job compares the entire push with the current main tip. A branch can use the
@@ -63,15 +63,19 @@ Additions, deletions, renames, file type changes, no diff, a stale base or missi
 verification select the full gate. The unit job also builds the simulator and handshake
 entry points in memory and checks that every local input takes the full path.
 GitHub always runs a full gate on main and on manual runs. Mac coverage stays on main
-and on explicit Mac runs. A release must have a successful main push at the tag's commit.
+and on explicit Mac runs. Chromium splits the same files over eight Linux machines
+on branches and six on main, where WebKit takes longer. Each keeps two workers.
+A release must have a successful main push at the tag's commit.
 The run summary shows the plan, reason and base. The CLI compares the plan in the
 scope step with the jobs that passed. An unreadable plan requires all Linux jobs.
 During the wait, a failure links straight to its job. On the full Chromium shards
 Playwright reports the first unexpected test through a pipe. The step fails and
 the next step names the file and line while it waits for the same process to
 finish every other case and save its traces. The CLI shows the location on its
-next poll, then the errors as each failed job finishes. It checks for a late log
-once more at the end. Neither the notice nor the log determines success.
+next poll, then the errors as each failed job finishes. While work is running it
+checks the jobs every ten seconds and asks GitHub to send only changed responses.
+It reads the whole run at the end and checks once more for late logs. Only the
+complete run and the required jobs can establish a pass.
 
 ## In the browser
 
