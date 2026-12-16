@@ -25,6 +25,7 @@ import { native_history_install, revert_request } from './native_history'
 import { native_ink_scope_install } from './native_ink_scope'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
 import { Notice, use_notice } from './notice'
+import { Presence } from './motion'
 import { canvas_pictures_install, picture_paste } from './canvas_pictures'
 import { eraser_ink_first_install } from './eraser_ink_first'
 import { removal_repaint_install } from './removal_repaint'
@@ -110,7 +111,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
         </LiveProvider>
         {editor && <BoardPages {...pages} editor={editor} onTurn={turn_page} />}
         {editor && <Downloads key={session} editor={editor} session={session} />}
-        {notice && <Notice floating text={notice} />}
+        <Presence show={notice !== ''}><Notice floating text={notice} /></Presence>
         {logging && <UndoLogPanel log={log} />}
         <DrawChat
           chat={chat}
@@ -122,7 +123,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
           onOpenCanvas={open_canvas}
         />
         {mp.overlay}
-        {!linked && !online && !blocked && <Notice floating icon={icon_offline} text={lost_text} />}
+        <Presence show={!linked && !online && !blocked}>{lost_notice}</Presence>
       </main>
     </TalkBoard.Provider>
   )
@@ -318,6 +319,7 @@ function DrawChat({
 }
 
 const lost_text = 'Lost the computer. Keep drawing: strokes sync when it is back.'
+const lost_notice = <Notice floating icon={icon_offline} text={lost_text} />
 
 // Guests, on a board whose multiplayer is on: the menu's Invite, the invite, a guest's
 // words for an agent in the agent's chat, the people's chat in the list of chats, and, while the

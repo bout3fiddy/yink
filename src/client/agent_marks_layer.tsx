@@ -1,7 +1,8 @@
 // The agent's marks on the canvas. Shapes it says it is working on are framed, with its
 // status at the frame's corner. Comments it pinned are numbered markers at the top left
 // corner of their shapes, opposite the reader's own, and a press opens one to read and to
-// resolve. Nothing is placed, and the camera is not read, while the agent has marked nothing.
+// resolve: it pops out of its marker, and goes back into it. Nothing is placed, and the camera
+// is not read, while the agent has marked nothing.
 
 import './agent_marks.css'
 import { useEffect, useRef } from 'react'
@@ -13,6 +14,7 @@ import type { AgentMarks, Marks, Note } from './agent_marks'
 import { markers_place, type Point } from './markers_place'
 import { icon_check_small } from './icons'
 import { in_front } from './page_in_front'
+import { Presence } from './motion'
 import { Button } from './button'
 
 const marker_px = 36
@@ -130,8 +132,7 @@ export function AgentMarksLayer({ store }: { store: AgentMarks }) {
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [opened, store])
 
-  if (layer === nothing) return null
-
+  // Kept on the page while the agent has marked nothing, so the last note can go as it came.
   const { who, frame, box, pane } = layer
   const tint = agent_tint(who.by ?? undefined, who.agents)
   return (
@@ -152,7 +153,9 @@ export function AgentMarksLayer({ store }: { store: AgentMarks }) {
           <span className="agent-marks__n">{marker.n}</span>
         </button>
       ))}
-      {box && <NoteBox box={box} who={who} pane={pane} resolve={() => store.resolve(box)} />}
+      <Presence show={box !== null}>
+        {box && <NoteBox box={box} who={who} pane={pane} resolve={() => store.resolve(box)} />}
+      </Presence>
     </div>
   )
 }
@@ -191,7 +194,7 @@ function NoteBox({ box, who, pane, resolve }: NoteBoxProps) {
       data-below={box.at.y < box_clear_px}
       style={{
         ...agent_tint(who.by ?? undefined, who.agents),
-        transform: `translate(${box_x(box, pane)}px, ${box_y(box)}px)`,
+        translate: `${box_x(box, pane)}px ${box_y(box)}px`,
         width: box_width_px,
       }}
       {...own_presses}

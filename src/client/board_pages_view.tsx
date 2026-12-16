@@ -57,6 +57,7 @@ import { picture_fetch } from './page_shots'
 import { page_thumbs_for } from './page_thumbs'
 import { use_second } from './press_hold'
 import { camera_fit } from './surface_fit'
+import { Grow, use_presence, use_turn } from './motion'
 import { TitleSlotContext } from './title_slot'
 import { use_media } from './use_media'
 import { Button } from './button'
@@ -156,6 +157,8 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
     open_set(true)
   }
   const pill = useRef<HTMLButtonElement>(null)
+  // Put away, the box goes as it came, and only then leaves the page.
+  const presence = use_presence<HTMLDivElement>(phase === 'listed', undefined, true)
   const pages = useValue('board pages', () => editor.getPages(), [editor])
   const current = useValue('page in front', () => editor.getCurrentPageId(), [editor])
   const listed = useMemo(() => pages_listed(pages, started_ms), [pages, started_ms])
@@ -190,7 +193,7 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
   return (
     <>
       {slot !== null && createPortal(stone, slot)}
-      {phase === 'listed' && (
+      {presence.mounted && (
         <PagesOpen
           id={dialog}
           editor={editor}
@@ -200,6 +203,7 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
           current={current}
           close={close}
           onTurn={onTurn}
+          presence={presence}
         />
       )}
     </>
@@ -215,22 +219,88 @@ type OpenProps = {
   current: string
   close: (back?: boolean) => void
   onTurn?: () => void
+
+  // What keeps it on the page while it goes. Inside the portal, where its motion is.
+  presence: { ref: RefObject<HTMLDivElement>; props: object }
 }
 
-function PagesOpen({ id, editor, session, title, listed, current, close, onTurn }: OpenProps) {
+function PagesOpen(props: OpenProps) {
+  const { id, editor, session, title, listed, current, close, onTurn, presence } = props
   const whole = use_media(narrow_query)
-  const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
   const first = useRef<HTMLButtonElement>(null)
   const newest_first = [...listed].reverse()
 
   const now_ms = useMemo(() => Date.now(), [])
   const { days, days_shown } = days_said(newest_first, now_ms, whole)
-  const full = listed.length >= pages_max
   const [doomed, doomed_set] = useState<PageListed | null>(null)
   useEffect(() => {
     first.current?.focus({ preventScroll: true })
   }, [])
 
+  const { editable, full, go } = use_page_go(editor, listed, close, onTurn)
+  const count = `${listed.length} ${listed.length === 1 ? 'page' : 'pages'}`
+  const files = use_files_view(editor, listed, close, onTurn)
+  const grid = files.shown === null
+  const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first, grid)
+  // Turned between its pages and its files, the box glides to its new height, and what it
+  // shows rises in.
+  const turned = use_turn<HTMLDivElement>(grid)
+
+  return createPortal(
+    <div ref={presence.ref} className="pages" data-whole={whole}
+      onKeyDown={escape_closes(close)} {...presence.props}>
+      {!whole && <div className="pages__scrim" onPointerDown={() => close(false)} />}
+      <div className="pages__box" id={id} role="dialog" aria-modal="true" aria-label="Pages">
+        <PagesHead whole={whole} title={title} count={count} first={first} close={close}>
+          {files.tabs(count)}
+        </PagesHead>
+        <Grow className="pages__grow">
+          <div ref={turned} className="pages__view">
+            {files.shown}
+            <div className="pages__scroll" hidden={!grid}>
+              <ul ref={items} className="pages__items" role="list">
+                {editable && (
+                  <li>
+                    <PageNew full={full} turn={() => go()} />
+                  </li>
+                )}
+                {newest_first.map((page, n) => (
+                  <li key={page.id} data-page={page.id}>
+                    <PageItem
+                      page={page}
+                      day={days[n]!}
+                      day_shown={days_shown[n]!}
+                      here={page.id === current}
+                      reads={reads}
+                      shot={shots.get(page.id)}
+                      missing={(url) => thumbs.missing(page.id, url)}
+                      whole={whole}
+                      press={() => (page.id === current ? close() : go(page.id))}
+                      rename={editable ? (name) => page_rename(editor, page, name) : null}
+                      doom={editable && listed.length > 1 ? () => doomed_set(page) : null}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Grow>
+      </div>
+      {doomed && <PageDeleting editor={editor} page={doomed} back={first} done={doomed_set} />}
+    </div>,
+    document.body,
+  )
+}
+
+// A page chosen comes to the front, or a new one is made, and the pages are put away.
+function use_page_go(
+  editor: Editor,
+  listed: readonly PageListed[],
+  close: () => void,
+  onTurn?: () => void,
+) {
+  const editable = useValue('pages editable', () => !editor.getIsReadonly(), [editor])
+  const full = listed.length >= pages_max
   const go = (page?: string) => {
     if (page) page_front(editor, page as TLPageId)
     else if (!full && editable) page_new(editor, listed)
@@ -238,51 +308,7 @@ function PagesOpen({ id, editor, session, title, listed, current, close, onTurn 
     onTurn?.()
     close()
   }
-  const keys = escape_closes(close)
-  const count = `${listed.length} ${listed.length === 1 ? 'page' : 'pages'}`
-  const files = use_files_view(editor, listed, close, onTurn)
-  const grid = files.shown === null
-  const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first, grid)
-
-  return createPortal(
-    <div className="pages" data-whole={whole} onKeyDown={keys}>
-      {!whole && <div className="pages__scrim" onPointerDown={() => close(false)} />}
-      <div className="pages__box" id={id} role="dialog" aria-modal="true" aria-label="Pages">
-        <PagesHead whole={whole} title={title} count={count} first={first} close={close}>
-          {files.tabs(count)}
-        </PagesHead>
-        {files.shown}
-        <div className="pages__scroll" hidden={!grid}>
-          <ul ref={items} className="pages__items" role="list">
-            {editable && (
-              <li>
-                <PageNew full={full} turn={() => go()} />
-              </li>
-            )}
-            {newest_first.map((page, n) => (
-              <li key={page.id} data-page={page.id}>
-                <PageItem
-                  page={page}
-                  day={days[n]!}
-                  day_shown={days_shown[n]!}
-                  here={page.id === current}
-                  reads={reads}
-                  shot={shots.get(page.id)}
-                  missing={(url) => thumbs.missing(page.id, url)}
-                  whole={whole}
-                  press={() => (page.id === current ? close() : go(page.id))}
-                  rename={editable ? (name) => page_rename(editor, page, name) : null}
-                  doom={editable && listed.length > 1 ? () => doomed_set(page) : null}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-      {doomed && <PageDeleting editor={editor} page={doomed} back={first} done={doomed_set} />}
-    </div>,
-    document.body,
-  )
+  return { editable, full, go }
 }
 
 // Escape puts the pages away, and goes no further.

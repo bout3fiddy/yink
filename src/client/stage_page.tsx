@@ -23,6 +23,7 @@ import { ChatPane } from './chat_pane'
 import { use_board_chat } from './chat_state'
 import { use_linked } from './use_linked'
 import { icon_pair, icon_recenter } from './icons'
+import { Presence } from './motion'
 import { Notice } from './notice'
 import { QrCode } from './qr_code'
 import { NativeViewChoice, NativeViews } from './native_view_choice'
@@ -97,7 +98,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
           <PlaceWash />
           <ScriptsLayer store={scripts} />
         </Surface>
-        {preview && <StagePreview url={preview} />}
+        <Presence show={preview !== ''}>{preview && <StagePreview url={preview} />}</Presence>
         <StagePages {...{ session, editor, title, started_ms, following }} />
         <div className="corner">
           <StageFit following={following} editor={editor} />
@@ -117,7 +118,7 @@ function StageSession({ session, title, started_ms, failed }: SessionProps) {
           </PlaceGo.Provider>
         </ChatDrawer>
       </TalkBoard.Provider>
-      {board.connectionStatus === 'offline' && <Notice floating text={offline_notice} />}
+      <Presence show={!online}><Notice floating text={offline_notice} /></Presence>
     </main>
   )
 }
@@ -213,8 +214,9 @@ const pair_sheet_id = 'stage-pair'
 
 // Opening this board on an iPad: one instrument at the top right, beside Chat. Pressed, it
 // shows the board's draw link as a QR on a sheet under it; pressed again, Close, or Escape puts
-// the sheet away. The QR is the plain link: scanning it grants nothing a typed link does not.
-// The sheet says what to do with the code and never spells the address out.
+// the sheet away, and it goes back into the button as it came. The QR is the plain link:
+// scanning it grants nothing a typed link does not. The sheet says what to do with the code and
+// never spells the address out.
 function StagePair({ session }: { session: string }) {
   const [open, open_set] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -263,7 +265,9 @@ function StagePair({ session }: { session: string }) {
           {icon_pair}
         </Button>
       </div>
-      {open && <PairSheet session={session} onClose={() => open_set(false)} />}
+      <Presence show={open}>
+        <PairSheet session={session} onClose={() => open_set(false)} />
+      </Presence>
     </div>
   )
 }

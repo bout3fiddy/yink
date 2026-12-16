@@ -2,7 +2,7 @@
 // control alone. Everywhere else the canvas keeps its pen, eraser and navigation.
 import './sketch_layer.css'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { atom, Box, useEditor, useValue, type Editor, type TLShapeId } from 'tldraw'
+import { atom, Box, useEditor, useValue, Vec, type Editor, type TLShapeId } from 'tldraw'
 import { sketch_read, type Sketch } from '../shared/living_sketch'
 import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardScripts } from './board_scripts'
@@ -14,6 +14,8 @@ import { contact_free } from './script_drags'
 import { Tones } from './script_tones'
 import { polyline_path } from './talk_shapes'
 import { SketchRun } from './sketch_run'
+import { camera_glide } from './view_glide'
+import { Presence } from './motion'
 import { pen_through } from './view_switch'
 
 // Leave room at the edges of a large idle surface to pan across it.
@@ -181,14 +183,21 @@ function Feedback({ run }: { run: SketchRun }) {
   )
 }
 
-function Decision({ run, session, done }: {
+// What a sketch's bar says, read where the bar is placed, so that a bar going away keeps the
+// words it had.
+type Said = {
+  pending: ReturnType<SketchRun['pending']['get']>
+  notice: string
+  sending: boolean
+}
+
+function Decision({ run, said, session, done }: {
   run: SketchRun
+  said: Said
   session: string
   done: () => void
 }) {
-  const notice = useValue('sketch outcome', () => run.notice.get(), [run])
-  const pending = useValue('preview', () => run.pending.get(), [run])
-  const sending = useValue('applying', () => run.sending.get(), [run])
+  const { notice, pending, sending } = said
   if (pending) {
     const names = pending.moves.map(({ id }) => run.sketch.roles.get(id))
     const what = names.join(', ').length <= 36 ? names.join(', ') : names.length + ' marks'
@@ -223,8 +232,8 @@ function owners(editor: Editor, guest: boolean): Owner[] {
   return found
 }
 
-// A named start at overview scale brings just that drawing within reach.
-// Never change the camera under a finger that's already working a mark.
+// A named start at overview scale brings just that drawing within reach, gliding there as every
+// move of the view does. Never change the camera under a finger that's already working a mark.
 function bring_close(editor: Editor, { id, sketch }: Owner) {
   const boxes = [id, ...sketch.roles.keys()].flatMap((key) => {
     const box = editor.getShapePageBounds(key as TLShapeId)
@@ -236,9 +245,12 @@ function bring_close(editor: Editor, { id, sketch }: Owner) {
   // Match the side strip in styles.css. On phones the tools sit below the drawing.
   const inset = w > 720 && h > 480 ? 160 : 48
   const fit = Math.min(1, (w - inset) / bounds.w, (h - inset) / bounds.h)
-  if (editor.getZoomLevel() < fit * 0.8) {
-    editor.zoomToBounds(bounds, { inset, targetZoom: fit })
-  }
+
+  if (editor.getZoomLevel() >= fit * 0.8) return
+
+  const x = -bounds.x + (w - bounds.w * fit) / 2 / fit
+  const y = -bounds.y + (h - bounds.h * fit) / 2 / fit
+  camera_glide(editor, new Vec(x, y, fit))
 }
 
 function position(editor: Editor, id: string) {
@@ -393,8 +405,9 @@ export function SketchLayer({ store, session, guest = false }: Props) {
     const run = runs.get(owner.id)
     const notice = run?.notice.get()
     const live = run?.roles.get() ?? null
-    const decision = run && (run.pending.get() || notice) ? position(editor, owner.id) : null
-    return { owner, run, live, notice, decision }
+    const said = run && { pending: run.pending.get(), notice: notice!, sending: run.sending.get() }
+    const decision = said && (said.pending || notice) ? position(editor, owner.id) : null
+    return { owner, run, live, notice, said, decision }
   }), [editor, runs, drawings])
 
   const claimed = new Set<string>()
@@ -419,11 +432,15 @@ export function SketchLayer({ store, session, guest = false }: Props) {
           name={run ? 'Done' : owner.sketch.action}
           toggle={run ? () => remove([run]) : () => launch(owner)} />
       })}
-      {items.map(({ run, decision }) => decision && run && (
-        <div key={run.owner} className="sketch__actions" style={decision}
-          onPointerDown={(event) => event.stopPropagation()}>
-          <Decision run={run} session={session} done={() => remove([run])} />
-        </div>
+      {items.map(({ owner, run, said, decision }) => (
+        <Presence key={owner.id} show={decision !== null}>
+          {decision && run && said && (
+            <div className="sketch__actions" style={decision}
+              onPointerDown={(event) => event.stopPropagation()}>
+              <Decision run={run} said={said} session={session} done={() => remove([run])} />
+            </div>
+          )}
+        </Presence>
       ))}
     </div>
   )

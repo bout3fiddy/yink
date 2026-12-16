@@ -38,5 +38,19 @@
     color-mix(in srgb, var(--white) 35%, transparent);
   border-top-color: var(--white);
   border-radius: var(--round);
+}
+
+/* What loads turns, a turn each --spin: a video's spinner here and the update's in Settings.
+   Where the reader asks for stillness both turn slowly, by this one rule, kept here because
+   every page loads it, the demo's too. */
+.board-video__spinner,
+.settings__spinner {
   animation: spin var(--spin) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-video__spinner,
+  .settings__spinner {
+    animation-duration: calc(var(--spin) * 3);
+  }
 }

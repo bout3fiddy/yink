@@ -1,10 +1,11 @@
 // What the page says when the network it is on will not let it reach its computer
 // (direct_road.ts): that it cannot, and what about the network is in the way, so the person
-// knows to try another. It goes when the two meet.
+// knows to try another. It goes when the two meet, as it came.
 
 import { useEffect, useState } from 'react'
 import { blocked_words, why_words, type Why } from '../shared/direct_why'
 import { icon_offline } from './icons'
+import { Presence } from './motion'
 import { Notice } from './notice'
 
 function blocked_now(): Why | null {
@@ -29,5 +30,9 @@ export function use_line_blocked(): Why | null {
 
 export function LineNotice() {
   const why = use_line_blocked()
-  return why === null ? null : <Notice floating icon={icon_offline} text={blocked_words(why)} />
+  return (
+    <Presence show={why !== null}>
+      {why !== null && <Notice floating icon={icon_offline} text={blocked_words(why)} />}
+    </Presence>
+  )
 }

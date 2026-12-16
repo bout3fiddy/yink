@@ -144,13 +144,26 @@
   visibility: visible;
 }
 
-.board:has(.crop) .drawer:has(.chat[data-cramped='true']) {
+/* While an area is cut from the board, a chat lying over it goes out of the way as it goes when
+   put away, and is hidden once it has gone; the cut done, it comes back as it comes. On a phone
+   it always lies over the board; elsewhere, while a keyboard has it over the whole board. */
+.board:has(.crop) .drawer:where(:has(.chat[data-cramped='true'])) {
   visibility: hidden;
+  transition: visibility 0s var(--standard);
+  animation: to-right var(--standard) var(--ease-away) forwards;
 }
 
 @media (max-width: 720px) {
   .board:has(.crop) .drawer {
     visibility: hidden;
+    transition: visibility 0s var(--standard);
+    animation: to-right var(--standard) var(--ease-away) forwards;
+  }
+}
+
+@media (max-width: 720px) and (min-height: 481px) {
+  .board:has(.crop) .drawer {
+    animation-name: to-foot;
   }
 }
 
@@ -189,7 +202,7 @@
 .crop__actions {
   bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;
-  transform: translateX(-50%);
+  translate: -50% 0;
   max-width: calc(100% - 16px);
   width: max-content;
   display: flex;

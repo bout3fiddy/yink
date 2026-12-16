@@ -389,11 +389,4 @@ textarea.settings__field {
   overflow-wrap: anywhere;
 }
 
-.settings__spinner {
-  animation: spin var(--spin) linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings__spinner {
-    animation-duration: calc(var(--spin) * 3);
-  }
-}
+/* The update's spinner turns by the one rule every spinner turns by (canvas_video.css). */

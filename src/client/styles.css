@@ -1366,6 +1366,9 @@ button {
   text-wrap: balance;
 }
 
+/* The board's last picture while the Mac connects, framed near enough as the live board will
+   be: never larger than the stage's nearest fit, the zoom its picture is drawn at, and shrunk
+   into the room around it. Once the live board is drawn, the picture fades from over it. */
 .stage-preview {
   position: absolute;
   inset: 0;
@@ -1376,11 +1379,14 @@ button {
   pointer-events: none;
 }
 
+.presence[data-leaving] > .stage-preview {
+  animation: fade-out var(--standard) var(--ease-away) forwards;
+}
+
 .stage-preview img {
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
   min-height: 0;
-  object-fit: contain;
 }
 
 .stage-preview span {
@@ -1402,7 +1408,7 @@ button {
   background: var(--ink);
   color: var(--vellum);
   font: var(--text-body);
-  transform: translateX(-50%);
+  translate: -50% 0;
 }
 
 /* Beside the open chat the notice stands over what is left of the canvas, under the board's
@@ -1820,23 +1826,56 @@ button {
 }
 
 /* A small panel opening from a control grows out of it and fades in, and goes back the same
-   way: the attach menu from its button below, the views of a drawing from the pill above. */
+   way: the attach menu from its button below, the views of a drawing from the pill above, the
+   code to pair a device from its button, an agent's note from its marker, a sketch's question
+   from its drawing, a notice from the top of the board, and the crop's actions from the foot.
+   The pages pop in the same way at the middle of the board (`.pages__box`). */
 .attachment__menu,
 .attachment__inspect,
-.views__place {
+.views__place,
+.pair__sheet,
+.agent-marks__box,
+.sketch__actions,
+.notice--floating,
+.crop__actions {
   animation: pop-in var(--quick) var(--ease) backwards;
 }
 
 .attachment__menu,
-.attachment__inspect {
+.attachment__inspect,
+.agent-marks__box[data-below='false'] {
   transform-origin: bottom left;
 }
 
-.views__place {
+.views__place,
+.agent-marks__box,
+.sketch__actions {
   transform-origin: top left;
 }
 
-.presence[data-leaving] > :is(.attachment__menu, .attachment__inspect, .views__place) {
+.pair__sheet {
+  transform-origin: top right;
+}
+
+.notice--floating {
+  transform-origin: top;
+}
+
+.crop__actions {
+  transform-origin: bottom;
+}
+
+.presence[data-leaving]
+  > :is(
+    .attachment__menu,
+    .attachment__inspect,
+    .views__place,
+    .pair__sheet,
+    .agent-marks__box,
+    .sketch__actions,
+    .notice--floating
+  ),
+.pages[data-whole='false'][data-leaving] > .pages__box {
   animation: pop-out var(--quick) var(--ease-away) forwards;
 }
 /* A row's menu in the list of boards opens under the row, the whole width of it. */
@@ -4189,7 +4228,16 @@ button {
   font: var(--text-label);
 }
 
-
+/* What the box shows under its head, its pages or its files, in the room the box has, where it
+   scrolls. Turned from one to the other, the box glides to its new height (board_pages_view). */
+.pages__grow,
+.pages__grow > .grow__in,
+.pages__view {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
 
 .pages__scroll {
   min-height: 0;
@@ -4410,8 +4458,14 @@ button {
 
 /* The whole screen, on a phone: a list, each page's picture with its number and day beside. */
 
+/* Over the whole screen the pages and their ground fade in together, and out again. */
 .pages[data-whole='true'] {
   background: var(--vellum);
+  animation: fade-in var(--quick) var(--ease) backwards;
+}
+
+.pages[data-whole='true'][data-leaving] {
+  animation: fade-out var(--quick) var(--ease-away) forwards;
 }
 
 .pages[data-whole='true'] .pages__box {
@@ -4425,7 +4479,7 @@ button {
   background: transparent;
   box-shadow: none;
   translate: none;
-  animation-name: fade-in;
+  animation: none;
 }
 .pages[data-whole='true'] .pages__head {
   justify-content: flex-start;
@@ -4455,6 +4509,10 @@ button {
 .pages__title .pages__count {
   padding-left: 0;
   font-weight: 400;
+}
+
+.pages[data-whole='true'] :is(.pages__grow, .pages__grow > .grow__in, .pages__view) {
+  flex: 1;
 }
 
 .pages[data-whole='true'] .pages__scroll {
