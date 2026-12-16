@@ -15,8 +15,10 @@ import {
 } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
+import type { LatestEntry } from '../shared/board_latest'
 import { event_check } from './chat_delivery'
 import { answer_seen } from './chat_state'
+import { entry_unread } from './home_latest'
 
 // A column of Now shows this many cards before the rest fold into one line.
 export const now_shown_max = 5
@@ -31,6 +33,57 @@ export const state_words: Readonly<Record<AskState, string>> = {
 }
 
 export const ask_key = (ask: Pick<Ask, 'board' | 'id'>) => `${ask.board} ${ask.id}`
+
+const message_prefix = 'say:'
+
+export const ask_is_message = (ask: Pick<Ask, 'id'>): boolean => ask.id.startsWith(message_prefix)
+
+export function ask_message_seq(ask: Pick<Ask, 'id'>): number | null {
+  if (!ask_is_message(ask)) return null
+
+  const seq = Number(ask.id.slice(message_prefix.length))
+  return Number.isSafeInteger(seq) && seq > 0 ? seq : null
+}
+
+// Unread agent messages (e.g. standalone `say` messages not tied to a request) also count as
+// something to check, alongside unchecked asks. Any entry already represented by an ask on the
+// same board and sequence is skipped so checked or already-listed asks are never duplicated.
+export function asks_with_unread(
+  asks: readonly Ask[],
+  entries: readonly LatestEntry[],
+  list: readonly BoardSession[],
+  unread: (entry: LatestEntry) => boolean = entry_unread,
+): Ask[] {
+  const listed = new Set(list.map((one) => one.id))
+  const covered = new Set(
+    asks.filter((ask) => ask.seq !== null).map((ask) => `${ask.board} ${ask.seq}`),
+  )
+  const extra: Ask[] = []
+
+  for (const entry of entries) {
+    if (!listed.has(entry.board)) continue
+    if (covered.has(`${entry.board} ${entry.seq}`)) continue
+    if (!unread(entry)) continue
+
+    extra.push({
+      board: entry.board,
+      id: `${message_prefix}${entry.seq}`,
+      title: entry.text === '' ? 'New message' : entry.text,
+      state: 'check',
+      who: entry.who,
+      page: entry.page,
+      page_name: entry.page_name,
+      at_ms: entry.at_ms,
+      ended_ms: entry.at_ms,
+      seq: entry.seq,
+      chat: entry.chat,
+    })
+  }
+
+  if (extra.length === 0) return [...asks]
+
+  return [...asks, ...extra].sort((a, b) => (b.ended_ms ?? b.at_ms) - (a.ended_ms ?? a.at_ms))
+}
 
 // The asks of boards still listed, newest first, as the Mac sent them. A workflow's run is left
 // out while workflows are off (shared/features.ts): nothing of them is shown then.
@@ -77,16 +130,44 @@ export function asks_at_work(asks: readonly Ask[]): Ask[] {
 
 export type Now = { readonly working: readonly Ask[]; readonly check: readonly Ask[] }
 
+// One entry per agent in the To check column: when an agent on a board has several waiting
+// responses, show only its latest one (with a pending question ahead of completed answers).
+function check_latest(asks: readonly Ask[]): Ask[] {
+  const best = new Map<string, Ask>()
+  const time = (one: Ask) => one.ended_ms ?? one.at_ms
+  const rank = (one: Ask) => (one.state === 'attention' ? 1 : 0)
+
+  for (const ask of asks) {
+    if (ask.who === null) continue
+
+    const key = `${ask.board} ${ask.who}`
+    const was = best.get(key)
+    const ahead =
+      was === undefined ||
+      rank(ask) > rank(was) ||
+      (rank(ask) === rank(was) &&
+        (time(ask) > time(was) ||
+          (time(ask) === time(was) && (ask.seq ?? -1) > (was.seq ?? -1))))
+
+    if (ahead) best.set(key, ask)
+  }
+
+  const kept = asks.filter((ask) => ask.who === null || best.get(`${ask.board} ${ask.who}`) === ask)
+  assert(kept.length <= asks.length, 'to-check entries are only folded')
+  return kept
+}
+
 // What is going on now: the asks at work, and those that wait on the person, the ones that need
-// their attention first. Newest first in each.
+// their attention first, at most one entry per agent. Newest first in each.
 export function asks_now(asks_all: readonly Ask[]): Now {
   const asks = asks_at_work(asks_all)
+  const check = check_latest([
+    ...asks.filter((ask) => ask.state === 'attention'),
+    ...asks.filter((ask) => ask.state === 'check'),
+  ])
   const now = {
     working: asks.filter((ask) => ask.state === 'working'),
-    check: [
-      ...asks.filter((ask) => ask.state === 'attention'),
-      ...asks.filter((ask) => ask.state === 'check'),
-    ],
+    check,
   }
   assert(now.working.length + now.check.length <= asks.length, 'each ask is shown once')
   return now
@@ -297,11 +378,14 @@ export function use_ticks() {
   const [ticks, ticks_set] = useState<Ticks>(new Map())
   const tick = useCallback((ask: Ask, checked: boolean) => {
     assert(ask.ended_ms !== null, 'only an ended ask is ticked')
+
+    if (checked && ask.seq !== null) answer_seen(ask.board, ask.seq, ask.chat)
+
+    if (ask_is_message(ask)) return
+
     const key = ask_key(ask)
     const intent = { checked }
     ticks_set((now) => new Map(now).set(key, intent))
-
-    if (checked && ask.seq !== null) answer_seen(ask.board, ask.seq, ask.chat)
 
     void event_check(ask.board, ask.id, checked)
       .catch(() => false)
@@ -343,6 +427,31 @@ export function agent_ask(agent: AgentNow, asks: readonly Ask[]): Ask | null {
 // null when the request is not there. Taking nothing new for gone blanked the open sheet.
 export function ask_item_read(chat: ChatResponse, id: string): ChatItem | null | undefined {
   if (chat.items === null) return undefined
+
+  const seq = ask_message_seq({ id })
+  if (seq !== null) {
+    const message = (chat.messages ?? []).find((one) => one.answer_seq === seq)
+    if (message === undefined) return null
+
+    return {
+      id,
+      kind: 'sketch_notify',
+      request_id: id,
+      state: 'updated',
+      text: null,
+      include_sketch: false,
+      selected_count: 0,
+      sketch_hash: null,
+      shapes_count: 0,
+      created_at_ms: message.created_at_ms,
+      answered_at_ms: message.created_at_ms,
+      answer_seq: message.answer_seq,
+      ...(message.author && { claim: message.author }),
+      status: null,
+      reply: message.text,
+      canvas_revision: null,
+    }
+  }
 
   return chat.items.find((one) => one.id === id) ?? null
 }

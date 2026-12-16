@@ -3,13 +3,16 @@ import type { Ask, AskState } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
 import type { ChatItem, ChatResponse } from '../shared/board_chat'
+import type { LatestEntry } from '../shared/board_latest'
 import {
+  ask_is_message,
   ask_item_read,
   ask_latest,
   asks_at_work,
   asks_now,
   asks_squares,
   asks_who,
+  asks_with_unread,
   squares_scaled,
   boards_asks,
   day_words,
@@ -217,4 +220,69 @@ test('an optimistic review defers to a question and to the confirmed answer', ()
   expect(review_phase({ ...answer, state: 'done' }, intent)).toBe('confirmed')
   expect(review_phase(ask(board_a, 'attention', 1), intent)).toBe('attention')
   expect(review_phase(ask(board_a, 'working', 1), intent)).toBe('server')
+})
+
+test('to check shows only the latest entry per agent, with attention first', () => {
+  const by = (who: string | null, state: AskState, at_ms: number, board = board_a): Ask => ({
+    ...ask(board, state, at_ms),
+    who,
+  })
+  const fern_old = by('Fern', 'check', 10)
+  const fern_new = by('Fern', 'check', 30)
+  const fern_other_board = by('Fern', 'check', 20, board_b)
+  const moss_answer = by('Moss', 'check', 40)
+  const moss_question = by('Moss', 'attention', 25)
+  const nameless_a = by(null, 'check', 15)
+  const nameless_b = by(null, 'check', 16)
+
+  const now = asks_now([
+    fern_new,
+    moss_answer,
+    moss_question,
+    fern_other_board,
+    nameless_b,
+    nameless_a,
+    fern_old,
+  ])
+  expect(now.check).toEqual([moss_question, fern_new, fern_other_board, nameless_b, nameless_a])
+})
+
+test('unread agent messages join to check without duplicating asks and fold per agent', () => {
+  const fern_ask: Ask = { ...ask(board_a, 'check', 10), who: 'Fern', seq: 3, chat: 'm-1' }
+  const moss_done: Ask = { ...ask(board_a, 'done', 20), who: 'Moss', seq: 4, chat: 'm-2' }
+  const entry = (
+    board: string, seq: number, chat: string, who: string, text: string, at_ms: number,
+  ): LatestEntry => ({ board, seq, chat, who, text, page: null, page_name: null, at_ms })
+  const entries: LatestEntry[] = [
+    // Unread standalone say from Fern newer than Fern's unchecked ask.
+    entry(board_a, 5, 'm-1', 'Fern', 'Finished drawing', 50),
+    // Already covered by moss_done (checked): must not reappear.
+    entry(board_a, 4, 'm-2', 'Moss', 'Checked answer', 20),
+    // Unread standalone say from Birch on board_b.
+    entry(board_b, 2, 'm-3', 'Birch', 'Ready for review', 40),
+    // Already read standalone say: must not appear.
+    entry(board_b, 1, 'm-4', 'Alder', 'Old note', 5),
+  ]
+
+  const unread = (one: LatestEntry) => one.seq !== 1
+  const combined = asks_with_unread([fern_ask, moss_done], entries, list, unread)
+  const now = asks_now(combined)
+  // Fern's newer unread say replaces Fern's older ask; Birch appears; Moss and Alder do not.
+  expect(now.check.map((one) => [one.who, one.title, ask_is_message(one)])).toEqual([
+    ['Fern', 'Finished drawing', true],
+    ['Birch', 'Ready for review', true],
+  ])
+
+  const chat = {
+    session: board_a,
+    changes_count: 5,
+    answers_count: 5,
+    items: [],
+    messages: [{ text: 'Finished drawing', created_at_ms: 50, answer_seq: 5 }],
+    listening: [],
+  } as ChatResponse
+  const loaded = ask_item_read(chat, 'say:5')
+  expect(loaded?.reply).toBe('Finished drawing')
+  expect(loaded?.answer_seq).toBe(5)
+  expect(ask_item_read(chat, 'say:99')).toBeNull()
 })

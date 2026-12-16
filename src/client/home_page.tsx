@@ -12,7 +12,7 @@ import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { AskSheet } from './ask_sheet'
 import type { SessionsState } from './board_sessions'
-import { agent_ask, asks_listed, project_rows, use_ticks } from './home_asks'
+import { agent_ask, asks_listed, asks_with_unread, project_rows, use_ticks } from './home_asks'
 import {
   ago_words,
   agents_shown,
@@ -110,7 +110,8 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list)
   const { tick, ticked, untickable } = use_ticks()
   const flags = use_features()
-  const asks = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
+  const shown = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
+  const asks = asks_with_unread(shown, latest?.entries ?? [], list)
   const [open, open_set] = useState<Ask | null>(null)
   const { todo, flow } = use_page_views(flags, all_todos, () => open_set(null))
   const workflows = workflows_shown(flow.snapshot.state, null)
@@ -141,8 +142,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
             {...overview}
             onOpen={open_set}
             onTick={(ask) => tick(ask, true)}
-            onChoose={onChoose}
-            onGo={onGo}
+            {...{ onChoose, onGo }}
           />
         )}
       </main>

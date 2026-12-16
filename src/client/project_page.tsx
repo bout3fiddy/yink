@@ -18,11 +18,13 @@ import {
   asks_listed,
   asks_now,
   asks_who,
+  asks_with_unread,
   boards_asks,
   boards_in,
   use_ticks,
   type BoardAsks,
 } from './home_asks'
+import { use_follow_reads_tick } from './follow_client'
 import { agents_shown, use_latest } from './home_latest'
 import { opens } from './home_rows'
 import { AgentCards, AskCards, ColumnHead, DayBars, Discs } from './home_work'
@@ -118,6 +120,7 @@ function ProjectBody(props: {
 
 export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
   const latest = use_latest()
+  use_follow_reads_tick()
   const list = sessions.list ?? []
   const { tick, ticked, untickable } = use_ticks()
   const [open, open_set] = useState<Ask | null>(null)
@@ -129,8 +132,8 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
     (items) => todos_for_project(items, project_ids, ids),
     () => open_set(null),
   )
-  const listed = asks_listed(latest?.asks ?? [], list, flow.enabled)
-  const asks = ticked(listed).filter((ask) => ids.has(ask.board))
+  const listed = ticked(asks_listed(latest?.asks ?? [], list, flow.enabled))
+  const asks = asks_with_unread(listed, latest?.entries ?? [], list).filter((a) => ids.has(a.board))
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list).working.filter(
     (agent) => ids.has(agent.board),
   )
@@ -139,11 +142,7 @@ export function ProjectPage({ project, sessions, onChoose, onHome }: Props) {
       <main className="home" aria-label={project?.name ?? 'Project'} onClick={flow.away}>
         <header className="home__top">
           <Button
-            kind="disc"
-            className="settings__back"
-            aria-label="Home"
-            title="Home"
-            onClick={onHome}
+            kind="disc" className="settings__back" aria-label="Home" title="Home" onClick={onHome}
           >
             {icon_back}
           </Button>

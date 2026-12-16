@@ -6,6 +6,7 @@
 //
 // Run: bun run build && npx playwright test tests/home_work.e2e.ts
 
+import path from 'node:path'
 import { expect, test, type Locator, type Page } from './journey'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -286,28 +287,54 @@ async function overflows(page: Page): Promise<string[]> {
 test('long asks fit their columns, and an ask opened at the side leaves the page in view', async ({
   browser,
 }) => {
-  await board_pad(browser, async ({ ipad, bound, cli, session, origin }) => {
+  await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     const made = cli('project-create', '--name', 'Harbour')
     expect(cli('session-move', '--session', session, '--project', made.project.id).status).toBe(
       'success',
     )
     await ipad.setViewportSize(ipad_landscape)
-    const count = 7
 
-    for (let n = 0; n < count; n++) await chat_send(ipad, `Measure the harbour wall, part ${n}`)
+    // One still at work on the initial agent, and six answered by distinct agents so each gets
+    // its own card in To check (more than now_shown_max, testing the fold and overflow).
+    await chat_send(ipad, 'Measure the harbour wall, part 0')
+    const [first] = bound('poll').events as { id: string }[]
+    expect(bound('ack', '--event', first!.id, '--state', 'received').status).toBe('success')
 
-    const events = bound('poll').events as { id: string }[]
-    expect(events).toHaveLength(count)
+    const extras = ['Alder', 'Birch', 'Cedar', 'Fern', 'Moss']
+    const bindings = [
+      { name: 'Agent', file },
+      ...extras.map((name) => {
+        const out = path.join(root, `${name.toLowerCase()}.json`)
+        expect(cli('whiteboard-join', '--session', session, '--label', name, '--out', out).code).toBe(
+          'joined',
+        )
+        return { name, file: out }
+      }),
+    ]
 
-    // One still at work, the rest answered under titles as long as a title may be.
-    for (const [n, event] of events.entries()) {
-      const told = (...rest: string[]) => bound('ack', '--event', event.id, ...rest).status
-      expect(told('--state', 'received')).toBe('success')
-
-      if (n === 0) continue
-
+    for (const [at, who] of bindings.entries()) {
+      const n = at + 1
+      await chat_send(ipad, `@${who.name} Measure the harbour wall, part ${n}`)
+      const polled = cli('whiteboard-poll', '--binding', who.file).events as { id: string }[]
+      const event = polled.at(-1)!
+      expect(
+        cli('whiteboard-ack', '--binding', who.file, '--event', event.id, '--state', 'received')
+          .status,
+      ).toBe('success')
       const title = `Title: The harbour wall measured end to end, part ${n} of it`
-      expect(told('--state', 'updated', '--message', `${title}\n\nMeasured.`)).toBe('success')
+      expect(
+        cli(
+          'whiteboard-ack',
+          '--binding',
+          who.file,
+          '--event',
+          event.id,
+          '--state',
+          'updated',
+          '--message',
+          `${title}\n\nMeasured.`,
+        ).status,
+      ).toBe('success')
     }
 
     await ipad.goto(`${origin}/draw`)

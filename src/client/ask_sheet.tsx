@@ -21,7 +21,7 @@ import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
 import { use_features } from './features_data'
 import { use_linked } from './use_linked'
-import { ask_item_read, state_words, took_words } from './home_asks'
+import { ask_is_message, ask_item_read, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { BoardAgents, Here } from './agent_presence'
 import { Disc } from './home_work'
@@ -258,7 +258,8 @@ function By({ ask, board, onClose }: { ask: Ask; board?: BoardSession; onClose: 
 
 // Where it stands, in its colour, and how long it took.
 function StateLine({ ask }: { ask: Ask }) {
-  const took = ask.ended_ms === null ? null : took_words(ask.at_ms, ask.ended_ms)
+  const took =
+    ask.ended_ms === null || ask_is_message(ask) ? null : took_words(ask.at_ms, ask.ended_ms)
   return (
     <span className="ask-sheet__state" data-state={ask.state}>
       <b>
@@ -303,7 +304,8 @@ function use_foot(props: Props & { ask: Ask }) {
     onOpen(null)
     chat_open_keep('draw', true)
 
-    if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
+    if (ask.chat !== null) chat_lane_keep(ask.board, ask.chat)
+    else if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
 
     onChoose(ask.board)
   }
