@@ -346,10 +346,9 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         env:
           YINK_CONTROLS_RAN: ${{ steps.controls.outcome == 'success' || steps.controls.outcome == 'failure' }}
-          SHARD: ${{ matrix.shard }}
+          workers: ${{ steps.tools.outputs.workers }}
           YINK_FRAME_SAMPLE: '1'
         run: |
-          workers=$(( 3 - SHARD % 2 ))
           echo "Chromium trial: $workers workers on $(nproc) logical CPUs"
           cat /proc/pressure/{cpu,memory}
           status=0

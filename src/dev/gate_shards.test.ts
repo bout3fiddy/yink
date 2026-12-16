@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
-  controls, gate_match, needs_ffmpeg, project_match, shard_plan, webkit_journeys,
+  chromium_workers, controls, gate_match, needs_ffmpeg, project_match, shard_plan, webkit_journeys,
 } from './gate_shards'
 
 test('preserve case, nesting and literal filenames across the browser shards', () => {
@@ -35,6 +35,19 @@ test('one Chromium machine runs the controls first and then every other file it 
   }
   expect(first).toEqual(['**/tests/components.e2e.ts'])
   expect(webkit_journeys).toContain('**/components.e2e.ts')
+})
+
+test('one Chromium machine gives the long frames and timing checks room', () => {
+  const groups = Array.from({ length: 6 }, (_, i) =>
+    gate_match('chromium', [], (i + 1) + '/6', false))
+  const widths = groups.map(chromium_workers)
+  expect(widths.sort()).toEqual([2, 3, 3, 3, 3, 3])
+  const quiet = groups.find((files) => chromium_workers(files) === 2)!
+  expect(quiet.some(needs_ffmpeg)).toBe(false)
+  for (const name of ['picture', 'board_pose', 'todos', 'chat_latency', 'ink_cadence']) {
+    expect(quiet).toContain('**/tests/' + name + '.e2e.ts')
+  }
+  expect(chromium_workers(['nested/PICTURE.E2E.ts'])).toBe(2)
 })
 
 test('every journey using a codec keeps ffmpeg, including optional speech decoding', () => {

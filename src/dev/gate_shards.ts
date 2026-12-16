@@ -1,5 +1,5 @@
 // Assign whole files to machines. Within one, a few long files with independent
-// tests can use both Chromium workers. The heaviest files take a hundred times
+// tests can share Chromium workers. The heaviest files take a hundred times
 // as long as the shortest. Use rounded medians in worker seconds (49702140931,
 // 49706207225, 49708544856 and Mac runs through 49710536596), adjusted for
 // the early controls, shorter waits and the new workflow case. A file without
@@ -16,7 +16,7 @@ const seconds: Record<Engine, Record<string, number>> = {
     board_files: 5, board_latency: 2, board_open: 4, board_pose: 70, board_script: 23,
     brief_drop: 9, canvas_editor: 2, canvas_picture: 4, canvas_video: 19, card_geo: 3, chat: 83,
     chat_ink: 18, chat_latency: 23, chat_newest: 7, chat_return: 3, chat_track: 6,
-    chat_typography: 12, chat_video: 12, components: 10, crop: 8, demo_board: 2, direct: 27,
+    chat_typography: 12, chat_video: 12, components: 15, crop: 8, demo_board: 2, direct: 27,
     drawer_timing: 1, eraser_ink_first: 4, faults: 15, field_hint: 2, finger_draws: 12,
     finger_hold: 8, focus_ring: 4, follow: 11, generation: 6, guest_sketch: 7, home_icon: 3,
     home_settings: 12, home_work: 42, hung_reconnect: 25, ink: 7, ink_cadence: 24,
@@ -29,7 +29,7 @@ const seconds: Record<Engine, Record<string, number>> = {
     script_look: 5, sessions: 69, showcase: 5, site: 13, stage_camera: 31, stage_open: 18,
     stage_takeover: 4, staged_open: 8, talk: 111, todos: 6, toolbar_paste: 4, tools: 11,
     top_bar: 9, tray_steering: 4, view_kept: 4, voice: 76, voice_recovery: 25,
-    waiting_message: 14, webkit_board: 6, whiteboard: 14, workflows: 78,
+    waiting_message: 14, webkit_board: 6, whiteboard: 14, workflows: 84,
   },
   webkit: {
     agent_ask: 21, agent_host: 36, agent_presence: 16, board_latency: 5, board_pose: 37,
@@ -91,6 +91,22 @@ export function needs_ffmpeg(file: string) {
   return media.has(basename(file).toLowerCase().replace(/\.e2e\.ts$/, ''))
 }
 
+// On four Linux cores, a third worker cut the median journey step from 164s
+// to 115s, but picture's frame gap grew from 380ms to 716ms (49762986131,
+// 49763790509). Keep long frames and timing checks together at the old width.
+const sensitive = new Set([
+  'block_scroll', 'board_latency', 'board_pose', 'chat_latency', 'ink_cadence',
+  'ink_pace', 'motion', 'paired_open', 'picture', 'todos',
+])
+
+function needs_room(file: string) {
+  return sensitive.has(basename(file).toLowerCase().replace(/\.e2e\.ts$/, ''))
+}
+
+export function chromium_workers(files: string[]) {
+  return files.some(needs_room) ? 2 : 3
+}
+
 export function shard_plan(files: string[], engine: Engine, count: number) {
   const shards = Array.from({ length: count }, () => ({ files: [] as string[], seconds: 0 }))
   const cost = (file: string) => seconds[engine][file.replace(/\.e2e\.ts$/, '')] ?? 20
@@ -99,18 +115,26 @@ export function shard_plan(files: string[], engine: Engine, count: number) {
   const video = shards.slice(0, engine === 'webkit' ? 1 : 2)
   for (const file of longest_first.filter(needs_ffmpeg)) {
     const next = video.reduce((a, b) => a.seconds <= b.seconds ? a : b)
-    if (!next.files.length) next.seconds += engine === 'webkit' ? 23 : 26
+    if (!next.files.length) next.seconds += engine === 'webkit' ? 23 : 3 * 13
     next.files.push(file)
     next.seconds += cost(file)
   }
-  for (const file of longest_first) {
-    if (needs_ffmpeg(file)) continue
+  const rest = longest_first.filter((file) => !needs_ffmpeg(file))
+  const quiet = engine === 'chromium' && rest.some(needs_room) ? shards[video.length] : undefined
+  // Compare loads in the same units. Two workers need 3/2 as long as three.
+  const scale = 3 / 2
+  if (quiet) {
+    quiet.files.push(...rest.filter(needs_room))
+    for (const file of quiet.files) quiet.seconds += cost(file) * scale
+  }
+  for (const file of rest) {
+    if (quiet && needs_room(file)) continue
     // The early Chromium step shouldn't wait on a mirror for video packages.
     const first = engine === 'chromium' && file === 'components.e2e.ts' && count > video.length
     const pool = first ? shards.slice(video.length) : shards
     const next = pool.reduce((a, b) => a.seconds <= b.seconds ? a : b)
     next.files.push(file)
-    next.seconds += cost(file)
+    next.seconds += cost(file) * (next === quiet ? scale : 1)
   }
   return shards
 }
@@ -157,6 +181,7 @@ if (import.meta.main) {
   if (engine !== 'chromium' && engine !== 'webkit') throw new Error('Missing engine')
   if (!process.env.YINK_JOURNEY_SHARD) throw new Error('Missing shard')
   const files = gate_match(engine, webkit_journeys)
+  if (engine === 'chromium') console.log('workers=' + chromium_workers(files))
   console.log('ffmpeg=' + files.some(needs_ffmpeg))
   console.log('controls=' + files.includes(controls))
 }
