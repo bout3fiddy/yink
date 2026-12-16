@@ -179,5 +179,6 @@ export const workflow_thinking = (id: string, thinking: WorkflowThinking | null)
 
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 
-// One write at a time, as a to-do's sheet writes (one_write.ts).
-export const use_write = () => use_one_write()
+// One write at a time, as a to-do's sheet writes (one_write.ts): a refusal goes once what it
+// was said of changes.
+export const use_write = (key?: string) => use_one_write(key)

@@ -12,7 +12,7 @@ import type { Workflow } from '../shared/workflows'
 import { SheetBy } from './ask_sheet'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
-import { SaidRow, SwitchRow } from './settings_parts'
+import { SwitchRow } from './settings_parts'
 import {
   date_said,
   schedule_chosen,
@@ -78,16 +78,16 @@ function use_asked(workflow: Workflow) {
 
 export function WhenChoices({ workflow, sheet, done }: Props) {
   const { asked, set } = use_asked(workflow)
-  const [missing, missing_set] = useState<string | null>(null)
-  const save = use_write()
+  // A refusal goes once what it was said of changes. What is wrong with the schedule as set is
+  // said in its note, once, and Done waits until it is right.
+  const save = use_write(JSON.stringify(asked))
   const write = () => schedule_write(workflow.schedule, asked, Date.now())
   const finished = use_saved_on_leave(workflow.id, sheet.open, write)
   const finish = () => {
     const now = write()
 
-    if (now.kind === 'missing') return missing_set(now.missing)
+    if (now.kind === 'missing') return
 
-    missing_set(null)
     finished.current = true
     const send = sent(workflow.id, now)
     return send === null ? done() : save.run(send, done)
@@ -100,13 +100,10 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
     </div>
   )
   const lead = <SheetBy back={finish} words={workflow.name} onClose={sheet.close} />
-  const error = missing ?? save.error
+  const error = save.error
   return (
     <BottomSheet {...sheet} lead={lead} title="When" foot={foot}>
       <div className="workflow-when">
-        <div className="workflow-when__always" role="group" aria-label="Manual">
-          <SaidRow name="Manual" value="Always, with Play" />
-        </div>
         <SwitchRow
           className="workflow-when__choice"
           on={asked.on}
@@ -114,7 +111,7 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
         >
           <span className="workflow-when__words">
             <span className="workflow-when__name">On a schedule</span>
-            {!asked.on && <span className="workflow-when__hint">Some days, at a time</span>}
+            {!asked.on && <span className="workflow-when__hint">It runs when you press Run</span>}
           </span>
         </SwitchRow>
         {asked.on && <Schedule workflow={workflow} asked={asked} set={set} />}
@@ -159,7 +156,9 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
   const toggle = (day: number) =>
     set.days_set(days.includes(day) ? days.filter((one) => one !== day) : [...days, day])
   const kept_until = workflow.schedule?.until ?? null
-  const trouble = window_trouble(kept_until, from, until, now_ms)
+  const chosen = schedule_chosen(days, time)
+  const trouble =
+    window_trouble(kept_until, from, until, now_ms) ?? ('missing' in chosen ? chosen.missing : null)
   const ended = trouble === null && schedule_stands(workflow.schedule, now_ms) === 'ended'
   return (
     <div className="workflow-when__more">
@@ -167,7 +166,8 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
         {week.map(({ day, name, said }) => (
           <Button
             key={day}
-            kind={days.includes(day) ? 'pill' : 'pill-quiet'}
+            kind="quiet"
+            className="workflow-when__day"
             aria-pressed={days.includes(day)}
             aria-label={said}
             onClick={() => toggle(day)}
@@ -203,27 +203,43 @@ type FieldProps = {
   onPick: (value: string | null) => void
 }
 
-// A time or a day in the plain field a to-do's day is set in. A day can be cleared, which leaves
-// that end of the schedule open.
+// A time or a day, a line of its own said as the app says times and days, "18:00", "16 Dec";
+// a press on it opens the device's own picker. A day can be cleared, which leaves that end of
+// the schedule open, and an open end says so.
 function Field({ name, type, value, onPick }: FieldProps) {
+  const field = useRef<HTMLInputElement>(null)
+  const set = value !== null && value !== ''
+  const said = !set ? 'Not set' : type === 'time' ? value : date_said(value, Date.now())
+  const pick = () => {
+    try {
+      field.current?.showPicker()
+    } catch {
+      // Opened already, or a device that opens it on the press itself.
+    }
+  }
   return (
-    <>
+    <div className="workflow-when__field" data-open={!set || undefined}>
       <span className="workflow-when__label">{name}</span>
-      <input
-        type={type}
-        className="settings__field"
-        aria-label={name}
-        value={value ?? ''}
-        onChange={(event) => onPick(event.currentTarget.value || null)}
-      />
-      {type === 'date' && value !== null ? (
-        <Button kind="quiet" aria-label={`Clear ${name}`} onClick={() => onPick(null)}>
-          Clear
-        </Button>
-      ) : (
-        <span />
-      )}
-    </>
+      <span className="workflow-when__value">
+        <span aria-hidden="true">{said}</span>
+        <input
+          ref={field}
+          type={type}
+          className="workflow-when__input"
+          aria-label={name}
+          value={value ?? ''}
+          onClick={pick}
+          onChange={(event) => onPick(event.currentTarget.value || null)}
+        />
+      </span>
+      <span className="workflow-when__clear">
+        {type === 'date' && set && (
+          <Button kind="quiet" aria-label={`Clear ${name}`} onClick={() => onPick(null)}>
+            Clear
+          </Button>
+        )}
+      </span>
+    </div>
   )
 }
 

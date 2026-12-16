@@ -129,10 +129,17 @@ export function StopButton({ stop, edged = false, label = 'Stop' }: StopProps) {
   )
 }
 
-type DoneProps = { steps: readonly WorkStep[]; ended_ms: number; time_of: (ms: number) => string }
+type DoneProps = {
+  steps: readonly WorkStep[]
+  ended_ms: number
+  time_of: (ms: number) => string
+
+  // Ticked where the work was done; work that failed or was stopped has no tick.
+  done?: boolean
+}
 
 // Under an answer: how much work it took, opening into the steps; the height glides between.
-export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
+export function WorkDone({ steps, ended_ms, time_of, done = true }: DoneProps) {
   const [open, open_set] = useState(false)
 
   if (steps.length === 0) return null
@@ -142,7 +149,7 @@ export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
       {open ? (
         <Steps steps={steps} time_of={time_of} live={false} close={() => open_set(false)} />
       ) : (
-        <DoneCount steps={steps} ended_ms={ended_ms} open={() => open_set(true)} />
+        <DoneCount steps={steps} ended_ms={ended_ms} done={done} open={() => open_set(true)} />
       )}
     </Grow>
   )
@@ -150,8 +157,9 @@ export function WorkDone({ steps, ended_ms, time_of }: DoneProps) {
 
 type CountProps = Omit<DoneProps, 'time_of'> & { open: () => void }
 
-// The quiet line over an answer: ticked, how much work it took, and a caret that opens it.
-function DoneCount({ steps, ended_ms, open }: CountProps) {
+// The quiet line over an answer: ticked where done, how much work it took, and a caret that
+// opens it.
+function DoneCount({ steps, ended_ms, done, open }: CountProps) {
   return (
     <Button
       kind="quiet"
@@ -161,7 +169,7 @@ function DoneCount({ steps, ended_ms, open }: CountProps) {
       onClick={open}
       onKeyDown={(event) => event.stopPropagation()}
     >
-      <span className="chat__work-tick">{icon_done}</span>
+      {done && <span className="chat__work-tick">{icon_done}</span>}
       {work_summary(steps, ended_ms)} {icon_fold}
     </Button>
   )

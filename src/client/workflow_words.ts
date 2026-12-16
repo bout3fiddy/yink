@@ -172,15 +172,6 @@ export function run_when_said(at_ms: number, now_ms: number): string {
   return date_format.format(at_ms)
 }
 
-// How long a run took: "38 s", "4 min", "2 h".
-export function took_said(from_ms: number, to_ms: number): string {
-  const took = Math.max(0, to_ms - from_ms)
-
-  if (took < minute_ms) return `${Math.max(1, Math.round(took / 1000))} s`
-  if (took < hour_ms) return `${Math.round(took / minute_ms)} min`
-
-  return `${Math.round(took / hour_ms)} h`
-}
 
 const outcome_words = { done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const
 
@@ -190,6 +181,9 @@ export function run_title(run: Run): string {
   const outcome = run.outcome
 
   if (outcome === null) return 'Running'
+
+  // A stopped run says so in the outcome's own word, not the board's sentence.
+  if (outcome.outcome === 'stopped') return outcome_words.stopped
 
   if (outcome.title !== null && outcome.title.trim() !== '') return outcome.title.trim()
 

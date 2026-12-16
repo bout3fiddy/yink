@@ -237,16 +237,6 @@
   padding: 12px 2px;
 }
 
-/* A kept choice's agent in use: a tick where another row has its Use. */
-.chat__start-chosen {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--control);
-  height: var(--control);
-  color: var(--green);
-}
-
 .chat__start-mark {
   display: grid;
   flex-shrink: 0;

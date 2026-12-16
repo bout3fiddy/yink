@@ -227,10 +227,12 @@
   }
 }
 
-/* A phone: the bars on a line of their own, with Play at its end. */
+/* A phone: the name across the line, and under it how the workflow stands beside its bars,
+   drawn finer, and Play: no line of the bars' own, so a line stays short. */
 @container home (max-width: 439px) {
   .workflows {
-    grid-template-columns: minmax(0, 1fr) calc(var(--control) - 12px);
+    grid-template-columns: minmax(0, 1fr) max-content calc(var(--control) - 12px);
+    column-gap: 12px;
   }
 
   .workflows__heads {
@@ -241,19 +243,36 @@
     grid-template-rows: auto auto auto;
   }
 
-  .workflows__body {
-    grid-column: 1 / -1;
-    padding-top: 12px;
-  }
-
   /* The line's rows are the open button's, so Play stands level with the bars. */
   .workflows__open {
     grid-row: 1 / span 3;
     grid-template-rows: subgrid;
+    row-gap: 2px;
+  }
+
+  .workflows__body {
+    display: contents;
+  }
+
+  .workflows__name {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    padding-top: 12px;
+  }
+
+  .workflows__meta {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .workflows__row:not([data-stand]) .workflows__meta,
+  .workflows__row[data-stand] .workflows__when {
+    padding-bottom: 12px;
   }
 
   .workflows__when {
-    grid-column: 1 / -1;
+    grid-row: 3;
+    grid-column: 1;
   }
 
   .workflows__board {
@@ -261,13 +280,21 @@
   }
 
   .workflows__bars {
-    grid-row: 3;
-    grid-column: 1;
-    padding-block: 8px 14px;
+    grid-row: 2 / span 2;
+    grid-column: 2;
+    align-self: center;
+    height: 24px;
+    padding-bottom: 10px;
+  }
+
+  .workflows__bars .work__bar {
+    width: 4px;
   }
 
   .workflows__play {
-    grid-row: 3;
+    grid-row: 2 / span 2;
+    align-self: center;
+    margin-bottom: 10px;
   }
 }
 
@@ -367,13 +394,6 @@
   font-weight: 600;
 }
 
-.workflow-sheet__output {
-  color: var(--ink);
-  font: var(--text-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* Investigate and Edit, words under what they are about, over a rule. */
 .workflow-sheet__words {
   display: flex;
@@ -461,15 +481,9 @@
   gap: 6px;
 }
 
-.workflow-sheet__run-when,
-.workflow-sheet__run-took {
+.workflow-sheet__run-when {
   color: var(--lead);
   font: var(--text-small);
-}
-
-.workflow-sheet__run-took {
-  line-height: inherit;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The caret on a run's row turns where it stands as the run opens. */
@@ -497,8 +511,8 @@
   font: var(--text-small);
 }
 
-/* The When sheet (workflow_when.tsx): Manual, always, then the schedule's switch and, while it
-   is on, its days, time and window. */
+/* The When sheet (workflow_when.tsx): the schedule's switch and, while it is on, its days, time
+   and window. */
 .workflow-when {
   display: flex;
   flex-direction: column;
@@ -537,24 +551,65 @@
   padding-bottom: 8px;
 }
 
+/* The week on one line, a day to each share of it: a day chosen is pale moss, its word green. */
 .workflow-when__days {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
 }
 
-/* The time and the first and last days: a name, the plain field, and Clear where a day is set,
-   in three columns that line up. */
-.workflow-when__fields {
+.workflow-when__day {
+  justify-content: center;
+  width: 100%;
+}
+
+.workflow-when__day[aria-pressed='true'] {
+  background-color: var(--moss);
+  color: var(--green);
+}
+
+/* The time and the first and last days: lines, each its name, what is set in the app's own words,
+   and a place for Clear that is there whether a day is set or not, so nothing moves. */
+.workflow-when__field {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) calc(var(--control) + 16px);
   align-items: center;
-  gap: 8px 12px;
+  min-height: var(--row);
 }
 
 .workflow-when__label {
-  color: var(--lead);
+  color: var(--ink);
   font: var(--text-body);
+}
+
+/* The device's own picker lies over the words, unseen: a press on them opens it. */
+.workflow-when__value {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--control);
+  color: var(--ink);
+  font: var(--text-body);
+}
+
+.workflow-when__field[data-open] .workflow-when__value {
+  color: var(--lead);
+}
+
+.workflow-when__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.workflow-when__clear {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .workflow-when__note {

@@ -16,7 +16,7 @@ import type { AgentActions, AgentOutcome } from './chat_state'
 import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
 import { ConfirmDelete } from './confirm_delete'
-import { icon_agent, icon_done, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
+import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
 import { Fold } from './motion'
 import { use_second } from './press_hold'
 import { use_media } from './use_media'
@@ -348,8 +348,8 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
 type RowsProps = {
   names: readonly string[]
 
-  // Use is a choice kept, a workflow's: each press of a model or level saves it at once, the
-  // agent in use is ticked at its row's end, and another agent's row ends in its Use.
+  // Use is a choice kept, a workflow's: each press of a model or level saves it at once, and
+  // only the model in use is ticked; no row ends in a press of its own.
   verb: 'Start' | 'Add' | 'Use'
 
   // The model and level chosen before, ticked as the rows open: a workflow's own.
@@ -590,7 +590,6 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
         </span>
         <RowEnd
           {...{ name, verb, description }}
-          in_use={saves && kept !== undefined}
           disabled={!!unavailable}
           press={() => press(name, chosen && model, chosen && effort)}
         />
@@ -617,20 +616,14 @@ type RowEndProps = {
   name: string
   verb: RowsProps['verb']
   description?: string
-  in_use: boolean
   disabled: boolean
   press: () => void
 }
 
-// The press at a row's end; for the agent a kept choice names, its tick in that place.
-function RowEnd({ name, verb, description, in_use, disabled, press }: RowEndProps) {
-  if (in_use) {
-    return (
-      <span className="chat__start-chosen" role="img" aria-label={`${name} in use`}>
-        {icon_done}
-      </span>
-    )
-  }
+// The press at a row's end that starts or adds the agent. A kept choice has none: a model or
+// level pressed in a row is the choice, and its tick says which is in use.
+function RowEnd({ name, verb, description, disabled, press }: RowEndProps) {
+  if (verb === 'Use') return null
 
   return (
     <Button

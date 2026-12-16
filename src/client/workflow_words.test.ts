@@ -25,7 +25,6 @@ import {
   schedule_write,
   window_trouble,
   standing,
-  took_said,
   two_weeks,
   when_words,
   window_said,
@@ -114,10 +113,6 @@ test('times are said in few words', () => {
   expect(run_when_said(new Date(2026, 11, 15, 18).getTime(), now_ms)).toBe('Yesterday 18:00')
   expect(run_when_said(new Date(2026, 11, 11, 18).getTime(), now_ms)).toBe('Friday 18:00')
   expect(run_when_said(new Date(2026, 11, 1, 18).getTime(), now_ms)).toBe('1 Dec')
-  expect(took_said(0, 38_000)).toBe('38 s')
-  expect(took_said(0, 200)).toBe('1 s')
-  expect(took_said(0, 4 * 60_000)).toBe('4 min')
-  expect(took_said(0, 2 * hour_ms)).toBe('2 h')
 })
 
 test('a run is titled by its answer, else its first line, else how it ended', () => {
@@ -127,6 +122,8 @@ test('a run is titled by its answer, else its first line, else how it ended', ()
     'Nothing changed',
   )
   expect(run_title(run(1, 1, now_ms, { outcome: 'failed' }))).toBe('Failed')
+  // A stopped run says so in a word, never the board's sentence with its full stop.
+  expect(run_title(run(1, 1, now_ms, { outcome: 'stopped', output: 'Stopped.' }))).toBe('Stopped')
 })
 
 test('a workflow stands running, failed or done, in that order', () => {

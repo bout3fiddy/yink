@@ -227,17 +227,20 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     await row.getByRole('button', { name: new RegExp(`^${long_name}`) }).click()
     const sheet = page.getByRole('group', { name: long_name })
     await expect(sheet.getByRole('button', { name: 'Investigate' })).toBeVisible()
-    await expect(sheet).toContainText(failure)
+    await expect(sheet.locator('.workflow-sheet__failed')).toHaveText(/^Failed /)
+    // Why it failed is said once: the run's title, the run open under Recent runs.
+    await expect(sheet.getByText(failure, { exact: true })).toHaveCount(1)
     await expect(sheet).not.toContainText('Board’s agent')
     const runs = sheet.getByRole('region', { name: 'Recent runs' })
     const first = runs.getByRole('listitem').first()
     await expect(first).toContainText(run.agent)
     await expect(first).toContainText(/Today \d\d:\d\d/)
     const opener = first.getByRole('button').first()
-    await opener.click()
     await expect(opener).toHaveAttribute('aria-expanded', 'true')
     await expect(first.locator('.home__fold[data-open]')).toHaveCount(1)
     const log = runs.getByRole('group', { name: 'Work log' })
+    // A failed run's steps carry no tick: only work done is ticked.
+    await expect(log.locator('.chat__work-tick')).toHaveCount(0)
     await log.getByRole('button', { name: /^Show 2 steps/ }).click()
     await expect(log).toContainText('Looked for the preview host')
     for (const time of await log.locator('time').allTextContents()) {
@@ -266,6 +269,12 @@ test('every run is a fresh agent: a failed one opens to its steps, and the list 
     await name_within(page, row)
     expect(await pans(page)).toBe(false)
     await row_opens_whole(page, list, 'Log workout')
+    // A short line: its name, then how it stands beside its bars and Play, no line of their own.
+    const short = list.getByRole('listitem').filter({ hasText: 'Log workout' })
+    expect((await short.boundingBox())!.height).toBeLessThanOrEqual(100)
+    const bars = (await short.locator('.workflows__bars').boundingBox())!
+    const meta = (await short.locator('.workflows__meta').boundingBox())!
+    expect(bars.y).toBeLessThan(meta.y + meta.height)
     await shot(page, '6-list-phone')
 
     // Off: at the next look the tab is gone, and the route with it, and the run is not on Home.
@@ -336,6 +345,12 @@ test('the sheet is the page’s one: tabs, asks, the shade and the list put it a
     await page.setViewportSize(ipad_portrait)
     await opened(/^Check broken links/)
     await expect(sheet).toBeVisible()
+    // The shade is even: over the list of boards as over the page.
+    await settle(page)
+    const shaded = (x: number, y: number) =>
+      page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.className, [x, y])
+    expect(await shaded(100, 600)).toBe('bottom-sheet__tint')
+    expect(await shaded(320, 600)).toBe('bottom-sheet__tint')
     await page.mouse.click(60, 400)
     await expect(sheets).toHaveCount(0)
 
@@ -377,8 +392,13 @@ test('When and Model have their way back, say what is wrong, and keep what is se
       const when_row = sheet.getByRole('button', { name: /^When/ })
       await when_row.click()
       const when = page.getByRole('group', { name: 'When' })
-      await expect(when.getByRole('group', { name: 'Manual' })).toContainText('Always')
       await days_centred(when)
+      await days_one_line(when)
+      // The time and the days in the app's own words; an open end says so, Clear's place kept.
+      const at = when.locator('.workflow-when__field').filter({ hasText: 'At' })
+      await expect(at.locator('.workflow-when__value')).toHaveText('18:00')
+      const from = when.locator('.workflow-when__field').filter({ hasText: 'From' })
+      await expect(from.locator('.workflow-when__value')).toHaveText('Not set')
       expect(await pans(page)).toBe(false)
       await shot(page, `3-when-${name}`)
 
@@ -405,7 +425,8 @@ test('When and Model have their way back, say what is wrong, and keep what is se
       await sheet.getByRole('button', { name: /^Model/ }).click()
       const model = page.getByRole('group', { name: 'Model' })
       await expect(model).not.toContainText('Board’s agent')
-      await expect(model.getByRole('img', { name: 'Claude in use' })).toBeVisible()
+      // No press of its own at a row's end: a model pressed is the choice.
+      await expect(model.getByRole('button', { name: /^Use / })).toHaveCount(0)
       await model.getByRole('button', { name: /^Model: / }).click()
       await expect(model.getByRole('radio', { checked: true })).toHaveCount(1)
       await shot(page, `4-model-${name}`)
@@ -437,14 +458,22 @@ test('When and Model have their way back, say what is wrong, and keep what is se
     })
     await sheet.getByRole('button', { name: /^When/ }).click()
     const when = page.getByRole('group', { name: 'When' })
+    const value = (name: string) =>
+      when.locator('.workflow-when__field').filter({ hasText: name }).locator('.workflow-when__value')
+    const open_width = (await value('From').boundingBox())!.width
     await when.getByLabel('From', { exact: true }).fill(day_of(60))
+    await expect(value('From')).not.toContainText('/')
+    expect((await value('From').boundingBox())!.width).toBeCloseTo(open_width, 0)
     await when.getByLabel('Until', { exact: true }).fill(day_of(1))
     const note = when.locator('.workflow-when__note')
     await expect(note).toHaveText('The first day is after the last.')
     await expect(note).toHaveAttribute('role', 'alert')
     await when.getByRole('button', { name: 'Done' }).click()
     await expect(when).toBeVisible()
+    // Said once, and gone once it is put right.
+    await expect(when.getByRole('alert')).toHaveCount(1)
     await when.getByRole('button', { name: 'Clear From' }).click()
+    await expect(when.getByRole('alert')).toHaveCount(0)
     const past = day_of(-400)
     await when.getByLabel('Until', { exact: true }).fill(past)
     await expect(note).toContainText(`${past.slice(0, 4)} has passed`)
@@ -477,11 +506,19 @@ test('a running run shows its agent at work, live, with Stop, as Home and the ch
     const home = page.getByRole('main', { name: 'Home' })
     const slow = await add(asked, session, 'Slow audit', 'slow: audit every page.')
     await home.getByRole('tab', { name: /^Workflows/ }).click()
-    expect((await asked('POST', { action: 'play', id: slow.id, key: 'live' })).status).toBe(200)
+    const list = home.getByRole('region', { name: 'Workflows' })
+
+    // Run pressed on the open sheet: the run opens as it starts, its agent's work in it.
+    await list.getByRole('button', { name: /^Slow audit/ }).click({ position: { x: 24, y: 16 } })
+    const started = page.getByRole('group', { name: 'Slow audit' })
+    await started.getByRole('button', { name: 'Run', exact: true }).click()
+    const live = started.getByRole('group', { name: 'Work log' })
+    await expect(live).toContainText('Wait for the slow thing', { timeout: 90_000 })
+    await expect(started.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect.poll(async () => (await run_of(asked, slow.id))?.agent, { timeout: 90_000 })
       .toEqual(expect.any(String))
     const agent = (await run_of(asked, slow.id)).agent as string
-    const list = home.getByRole('region', { name: 'Workflows' })
     const row = list.getByRole('listitem').filter({ hasText: 'Slow audit' })
     await expect(row).toContainText(agent, { timeout: navigation_ms })
     await expect(row).toContainText('Wait for the slow thing', { timeout: navigation_ms })
@@ -493,7 +530,9 @@ test('a running run shows its agent at work, live, with Stop, as Home and the ch
       const log = sheet.getByRole('group', { name: 'Work log' })
       await expect(log).toContainText('Wait for the slow thing', { timeout: navigation_ms })
       await expect(log).not.toContainText('Working on it.')
+      // One Stop, with the work, as the chat has it.
       await expect(log.getByRole('button', { name: 'Stop' })).toBeVisible()
+      await expect(sheet.getByRole('button', { name: 'Stop' })).toHaveCount(1)
       await shot(page, `6-running-${size === phone ? 'phone' : 'ipad-wide'}`)
       await page.getByRole('button', { name: 'Close', exact: true }).click()
     }
@@ -505,6 +544,15 @@ test('a running run shows its agent at work, live, with Stop, as Home and the ch
       .poll(async () => (await run_of(asked, slow.id))?.outcome?.outcome, { timeout: 60_000 })
       .toBe('stopped')
     await expect.poll(members, { timeout: navigation_ms }).toEqual([])
+
+    // Stopped, it says so in a word, with no full stop and no tick on its steps.
+    const stopped = page.getByRole('group', { name: 'Slow audit' })
+    const ended = stopped.getByRole('region', { name: 'Recent runs' }).getByRole('listitem').first()
+    await expect(ended.locator('.workflow-sheet__run-title')).toHaveText('Stopped', {
+      timeout: navigation_ms,
+    })
+    await expect(stopped).not.toContainText('Stopped.')
+    await expect(stopped.locator('.chat__work-tick')).toHaveCount(0)
   })
 })
 
@@ -535,6 +583,10 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     await expect(field(page)).toContainText('Change the workflow Release check:', {
       timeout: navigation_ms,
     })
+    // Named for what it is for, the workflow's name beside Back, once.
+    const edit = page.getByRole('group', { name: 'Edit' })
+    await expect(edit.locator('.bottom-sheet__title')).toHaveText('Edit')
+    await expect(edit.getByText('Release check', { exact: true })).toHaveCount(1)
     expect(members()).toHaveLength(1)
     await shot(page, '7-edit-no-agent-ipad-wide')
     await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -567,10 +619,11 @@ test('Edit and Investigate start one agent of their own, and end it with the she
     await field(page).fill('Why did it fail? Say hello.')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     // Sent to the new agent: where the board has two, the chat names it, never the busy one.
-    await expect(sheet).toContainText(/You said: (@\S+ )?Why did it fail\? Say hello\./, {
+    const investigate = page.getByRole('group', { name: 'Investigate' })
+    await expect(investigate).toContainText(/You said: (@\S+ )?Why did it fail\? Say hello\./, {
       timeout: navigation_ms,
     })
-    await expect(sheet).not.toContainText(`@${busy}`)
+    await expect(investigate).not.toContainText(`@${busy}`)
     await page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect.poll(members, { timeout: navigation_ms }).toEqual([busy])
     expect(refused).toEqual([])
@@ -618,6 +671,11 @@ test('on a phone a run folds in place, and a long recipe is cut clean under the 
 
     // A run opens in place, its work in sight above the foot, and folds without a jump.
     const opener = runs.getByRole('button').first()
+    // Its last run failed: it is open from the start. Folded, then opened again.
+    await expect(opener).toHaveAttribute('aria-expanded', 'true')
+    await opener.click()
+    await expect(runs.getByRole('group', { name: 'Work log' })).toHaveCount(0)
+    await settle(page)
     await opener.click()
     const log = runs.getByRole('group', { name: 'Work log' })
     await expect(log).toBeVisible()
@@ -680,6 +738,16 @@ async function row_opens_whole(page: Page, list: Locator, name: string) {
     await page.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(sheet).toHaveCount(0)
   }
+}
+
+// The week stands on one line.
+async function days_one_line(when: Locator) {
+  const tops = await when
+    .getByRole('group', { name: 'Days' })
+    .getByRole('button')
+    .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top))
+  expect(tops).toHaveLength(7)
+  expect(new Set(tops).size).toBe(1)
 }
 
 // Each day's word stands in the middle of its button.

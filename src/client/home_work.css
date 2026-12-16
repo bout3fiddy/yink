@@ -766,6 +766,16 @@
     flex: 1;
   }
 
+  /* Where the page beside it dims, all of it does, the list of boards too, evenly; the panel
+     lies over the shade. */
+  .ask-sheet .bottom-sheet__tint {
+    position: fixed;
+    z-index: var(--layer-drawer);
+  }
+
+  .ask-sheet .bottom-sheet {
+    z-index: var(--layer-drawer);
+  }
 }
 
 @media (min-width: 900px) {
