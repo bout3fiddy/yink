@@ -406,7 +406,8 @@ test('When and Model have their way back, say what is wrong, and keep what is se
       // The time and the days in the app's own words; an open end says so, Clear's place kept.
       const at = when.locator('.workflow-when__field').filter({ hasText: 'At' })
       await expect(at.locator('.workflow-when__value')).toHaveText('6 pm')
-      // Each ends on the edge the switch ends on.
+      // Each ends on the edge the switch ends on, measured once the panel has come to rest.
+      await settle(page)
       const edge = (box: { x: number; width: number }) => box.x + box.width
       const switch_end = edge((await when.locator('.button__switch').boundingBox())!)
       expect(edge((await at.locator('.workflow-when__value').boundingBox())!)).toBeCloseTo(
