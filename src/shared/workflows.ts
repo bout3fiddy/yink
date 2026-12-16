@@ -51,8 +51,9 @@ export type Workflow = {
   readonly schedule: Schedule | null
   readonly created_at_ms: number
 
-  // The model and level its runs use, each by a fresh agent of that kind started for the run;
-  // none, or null, and the board's agents take the run as they take any request.
+  // The model and level its runs use, each by a fresh agent of that kind started for the run.
+  // Every workflow has one; none is an older file's, given the default when the workflows open
+  // and run until then by the default agent at its own model. Never the board's agents.
   readonly thinking?: WorkflowThinking | null
 }
 
@@ -84,6 +85,9 @@ export type Run = {
   readonly phase: RunPhase
   readonly started_at_ms: number
   readonly outcome: RunOutcome | null
+
+  // The agent started for it that took it, by its name on the board; none until taken.
+  readonly agent?: string
 }
 
 export type WorkflowState = {
@@ -178,7 +182,7 @@ export type WorkflowEdit = {
   // A schedule: its settings, and whether it is on. Off, it keeps its settings.
   readonly schedule?: Schedule
 
-  // A model and level, or null to leave the run to the board's agents.
+  // Another model and level. Null is never asked: a workflow always has a model.
   readonly thinking?: WorkflowThinking | null
 }
 
@@ -318,6 +322,7 @@ function run_valid(value: unknown): value is Run {
     run_by_valid(r.by) &&
     (r.phase === 'starting' || r.phase === 'started' || r.phase === 'ended') &&
     (r.phase === 'ended') === (r.outcome !== null && run_outcome_valid(r.outcome)) &&
+    (r.agent === undefined || member_label_valid(r.agent)) &&
     Number.isSafeInteger(r.started_at_ms)
   )
 }

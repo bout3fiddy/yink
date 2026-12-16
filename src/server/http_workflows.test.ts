@@ -1,11 +1,13 @@
-// The `/api/workflows` route: not there while the flag is off; on, a workflow is added, its
-// schedule switched on and off, and Play queues one request on the board for each key.
+// The `/api/workflows` route: not there while the flag is off; on, a workflow is added with a
+// model (the default where none is asked), its schedule switched on and off, and Play starts a
+// fresh agent for each key, which alone queues the run's request: never the board's agents.
 
 import { afterAll, afterEach, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { feature_switch } from '../cli/features_kept'
+import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
 import { path_workflows } from '../shared/workflows'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -68,14 +70,15 @@ afterEach(() => {
 
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
 
-// The agents a board offers are one module's state: other files' boards offer none.
-afterAll(() =>
+// The agents a board offers are one module's state: other tests' and files' boards offer none.
+const agents_none = () =>
   agents_serve(
     Devices.open(new SimulatedDisk()),
     () => ({ ended: new Promise(() => {}) }),
     () => [],
-  ),
-)
+  )
+
+afterAll(agents_none)
 
 test('off, the route is not there and nothing of the workflows is written', async () => {
   const { origin, env } = await setup(false)
@@ -86,8 +89,9 @@ test('off, the route is not there and nothing of the workflows is written', asyn
   expect(env.disk.read('stream.state')).toBeNull()
 })
 
-test('on, a workflow is added, its schedule switched, and Play queues one request', async () => {
+test('on, a workflow is added, its schedule switched, and Play starts an agent', async () => {
   const { origin } = await setup(true)
+  agents_none()
   const add = (name: string, schedule?: unknown) =>
     post(origin, { action: 'add', name, board: 'default', recipe: `Do ${name}.`, schedule })
   const first = await (await add('Read')).json()
@@ -115,19 +119,22 @@ test('on, a workflow is added, its schedule switched, and Play queues one reques
   const after = await add('Draw', { kind: 'after', workflow: first.workflow.id })
   expect(after.status).toBe(400)
 
+  // No Claude or ChatGPT here: the run fails at once, saying so, and nothing is queued for the
+  // board's agents to take.
   const play = { action: 'play', id: first.workflow.id, key: 'monday' }
   const ran = await (await post(origin, play)).json()
   expect(ran.run).toMatchObject({
-    phase: 'started',
+    phase: 'ended',
     workflow: first.workflow.id,
     by: { kind: 'person' },
+    outcome: { outcome: 'failed', output: 'No Claude or ChatGPT is set up on this computer.' },
   })
   expect((await (await post(origin, play)).json()).run.id).toBe(ran.run.id)
   const lookup = registry!.board('default')
-  expect(lookup.kind === 'board' && lookup.board.events.chat().events.length).toBe(1)
+  expect(lookup.kind === 'board' && lookup.board.events.chat().events.length).toBe(0)
 
   const stream = await (await fetch(`${origin}${path_workflows}?after=0`)).json()
-  expect(stream.entries.map((e: { kind: string }) => e.kind)).toEqual(['request_arrived'])
+  expect(stream.entries).toEqual([])
 })
 
 // A workflow's own model is one this computer's agents offer: Claude's from its program's list,
@@ -164,7 +171,7 @@ function agents_offered() {
 
 const opus = { agent: 'Claude', model: 'opus', effort: 'high' }
 
-test('a model is one offered here, kept by a change and cleared by null', async () => {
+test('a model is one offered here, the default where none is asked, and never none', async () => {
   const { origin } = await setup(true)
   const { board } = agents_offered()
   const add = (thinking: unknown) =>
@@ -196,10 +203,43 @@ test('a model is one offered here, kept by a change and cleared by null', async 
     ...opus,
     effort: 'low',
   })
-  expect((await change(null)).workflow.thinking).toBeNull()
+  const none = await post(origin, { action: 'change', id: added.id, thinking: null })
+  expect(none.status).toBe(400)
+  expect(await none.json()).toMatchObject({
+    code: 'invalid_model',
+    message: 'A workflow always has a model.',
+  })
   expect((await change(opus)).workflow.thinking).toEqual(opus)
   const renamed = await post(origin, { action: 'change', id: added.id, name: 'Own run' })
   expect((await renamed.json()).workflow.thinking).toEqual(opus)
+
+  // Asked for none, it runs on the first Claude here, at the model its program starts with.
+  const plain = (await (await add(undefined)).json()).workflow
+  expect(plain.thinking).toEqual({ agent: 'Claude', model: 'opus', effort: null })
+})
+
+test('an older workflow with no model is run by the default agent, then given one', async () => {
+  const { origin, env } = await setup(true)
+  agents_none()
+  const bare = { recipe: 'Do it.', schedule: null }
+  const old = registry!.workflows().add({ name: 'Old', board: 'default', ...bare })
+  expect(old.ok && old.workflow?.thinking).toBeUndefined()
+  const { launched, board } = agents_offered()
+  const moved = registry!.workflows().add({ name: 'Old two', board, ...bare })
+  assert(moved.ok && moved.workflow !== undefined, 'added')
+  const ran = await (await post(origin, { action: 'play', id: moved.workflow.id, key: 'k' })).json()
+  expect(ran.run).toMatchObject({ phase: 'starting' })
+  expect(launched).toEqual([
+    [board, 'Claude', undefined, undefined, undefined, undefined, ran.run.request_id],
+  ])
+
+  // The workflows opened again give each the default, once its program says which.
+  registry!.destroy()
+  registry = BoardRegistry.open(env)
+  const models = () => registry!.workflows().read().workflows.map((w) => w.thinking)
+  const usual = { agent: 'Claude', model: 'opus', effort: null }
+  for (let tries = 0; tries < 100 && models().some((one) => !one); tries++) await Bun.sleep(20)
+  expect(models()).toEqual([usual, usual])
 })
 
 test('a run of its own model starts an agent for it, which takes it by its binding', async () => {

@@ -31,6 +31,8 @@ async function cli_from(cwd: string, directory: string, ...args: string[]) {
       ...process.env,
       BOARD_DATA_DIR: directory,
       TMPDIR: directory,
+      // No agents of this computer's: a workflow's run must not start a real one here.
+      XDG_CONFIG_HOME: directory,
       PATH: `${directory}:${process.env.PATH}`,
     },
     stdin: 'ignore',
@@ -921,23 +923,24 @@ test('workflow commands are off with their flag, and add, play, stop and remove 
   expect((await run('workflow-change', '--id', id, '--from', '1 May')).code).toBe('usage_error')
   expect((await run('workflow-change', '--id', id, '--after', id)).code).toBe('usage_error')
 
-  // A model is one the board's agents offer; a level needs a model, and none clears it.
-  for (const bad of [['--thinking', 'loud'], ['--thinking', 'high'], ['--model', '--x']]) {
+  // A model is one the board's agents offer; a level needs a model, and there is no none.
+  const bads = [['--thinking', 'loud'], ['--thinking', 'high'], ['--model', '--x']]
+  for (const bad of [...bads, ['--model', 'none']]) {
     expect((await run('workflow-change', '--id', id, ...bad)).code).toBe('usage_error')
   }
-  const cleared = await run('workflow-change', '--id', id, '--model', 'none')
-  expect(cleared.workflow.thinking).toBeNull()
   expect((await cli(dir, 'workflow-list')).stdout).not.toContain(' at ')
 
   // The person plays it; the agent's play with the same key is the same run, and its own key
-  // is a run named as the agent's.
+  // is a run named as the agent's. No Claude or ChatGPT is set up here: no board agent takes
+  // it in their place, and it fails at once, saying why.
   const played = await run('workflow-play', '--id', id, '--key', 'once')
   expect(played.run.by).toEqual({ kind: 'person' })
+  const failed = { outcome: 'failed', output: expect.stringContaining('No Claude or ChatGPT') }
+  expect(played.run.outcome).toMatchObject(failed)
   const by_agent = ['workflow-play', '--binding', file, '--id', id]
   expect((await run(...by_agent, '--key', 'once')).run.id).toBe(played.run.id)
   const agent_run = (await run(...by_agent, '--key', 'agent')).run
   expect(agent_run.by.kind).toBe('agent')
-  expect((await run('workflow-stop', '--run', played.run.id)).code).toBe('workflow_stopped')
   expect((await run('workflow-stop', '--run', played.run.id)).code).toBe('ended')
   expect((await run('workflow-remove', '--id', id)).code).toBe('workflow_removed')
   expect((await run('workflow-list')).workflows).toEqual([])

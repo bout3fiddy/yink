@@ -25,8 +25,8 @@ board name.</p>
 <b>Investigate</b> opens the same kind of chat about that run.</dd></div>
 <div><dt>When</dt><dd><b>Manual</b> is always on. Turn on <b>On a schedule</b> to also run it on
 chosen days at a set time. See <a href="#schedule">Schedules</a>.</dd></div>
-<div><dt>Model</dt><dd><b>Board’s agent</b>, or a model and thinking level from Claude or
-ChatGPT. See <a href="#model">Model</a>.</dd></div>
+<div><dt>Model</dt><dd>The model and thinking level from Claude or ChatGPT that each run
+uses. See <a href="#model">Model</a>.</dd></div>
 <div><dt>Recent runs</dt><dd>Each run’s title, time, length, and who started it: <b>You</b>, an
 agent by name, or <b>Schedule</b>. Open one to see its work log.</dd></div>
 </dl>
@@ -39,9 +39,9 @@ something in its chat.</p>
 <h2 id="run">A run</h2>
 <p>A run is an ordinary request on the workflow’s board. Its text is “Run the workflow
 <i>name</i> once, on your own, and report back”, followed by the recipe. In the board’s chat, the
-request is marked with the workflow’s name. The agent works on it as on any request, and the run
-ends with the request: <b>done</b>, <b>failed</b>, or <b>stopped</b>. A run that was interrupted
-counts as failed. The sheet keeps the first 1,000 characters of the answer and the last 12 steps.
+request is marked with the workflow’s name. A fresh agent started for the run works on it, and
+the run ends with the request: <b>done</b>, <b>failed</b>, or <b>stopped</b>. A run that was
+interrupted counts as failed. The sheet keeps the first 1,000 characters of the answer and the last 12 steps.
 Each workflow keeps its most recent runs, up to 64 across all workflows.</p>
 <p>A run is written to disk with its request ID before its request is queued. If your computer
 restarts partway, the same request is queued again and the board returns the first receipt, so a
@@ -56,10 +56,12 @@ runs once when the board is back, if it is still inside the window. After the la
 workflow shows as <b>Ended</b> and can still be played. Turning a schedule off keeps its days,
 time, and window for when you turn it on again.</p>
 <h2 id="model">Model</h2>
-<p>By default, the agents on the board take each run the way they take any request. Give a
-workflow its own model, and each run starts a fresh agent at that model and thinking level. That
-agent takes only that run and ends when it does. The agent has 2 minutes to take the run, or the
-run fails. You can choose only models and levels that this computer’s Claude and ChatGPT offer.</p>
+<p>Each run starts a fresh agent at the workflow’s model and thinking level. That agent takes
+only that run and ends when it does; the agents already on the board never take a run. The agent
+has 2 minutes to take the run, or the run fails. A new workflow gets the first Claude set up on
+this computer, or else the first ChatGPT, at the model its program starts with. You can choose only
+models and levels that this computer’s Claude and ChatGPT offer. With neither set up, a run fails
+at once and says so.</p>
 </div><div class="beside">
 <code-block title="From the CLI">
 yink workflow-list

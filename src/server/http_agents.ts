@@ -480,17 +480,64 @@ export async function workflow_thinking_offered(
   return { agent: agent.name, model, effort }
 }
 
-// An agent started for one workflow run, at the run's model and level, to take that run alone
-// (workflow_store.ts). Says why not when the agent or its level is no longer offered.
+// The agent that runs a workflow which names none: the first Claude set up on this computer,
+// else the first ChatGPT. Never another kind. Null when there is neither.
+function agent_default_config(): AgentConfig | null {
+  if (state === null) return null
+
+  const agents = state.agents()
+  assert(agents.length <= agents_max, 'the agents set up are few')
+  const found =
+    agents.find((one) => agent_speaks(one) === 'claude') ??
+    agents.find((one) => agent_speaks(one) === 'codex') ??
+    null
+  assert(found === null || agent_speaks(found) !== 'agy', 'only Claude and ChatGPT run workflows')
+  return found
+}
+
+export const workflow_agent_default = (): string | null => agent_default_config()?.name ?? null
+
+export const workflow_no_agent = 'No Claude or ChatGPT is set up on this computer.'
+
+// A new workflow's model, or an older one's that has none: the default agent at the model its
+// program starts with, at its usual level. Null where no agent offers one.
+export async function workflow_thinking_default(): Promise<WorkflowThinking | null> {
+  const agent = agent_default_config()
+
+  if (state === null || agent === null) return null
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
+  const offer = await Promise.race([state.models.offered(agent), late])
+  clearTimeout(timer)
+
+  if (offer === null || !model_pattern.test(offer.chosen)) return null
+
+  assert(offer.models.some((model) => model.id === offer.chosen), 'the chosen one is offered')
+  return { agent: agent.name, model: offer.chosen, effort: null }
+}
+
+// An agent started for one workflow run, at the run's model and level, or the default agent at
+// its own where the workflow names none, to take that run alone (workflow_store.ts). Says why
+// not when there is no such agent or its model or level is no longer offered.
 export function workflow_agent_launch(
   session: string,
-  thinking: WorkflowThinking,
+  thinking: WorkflowThinking | null,
   request_id: string,
 ): 'launched' | string {
   assert(request_id_pattern.test(request_id), 'an agent is started for a run by its request')
-  assert(model_pattern.test(thinking.model), 'a run names its model')
+  assert(thinking === null || model_pattern.test(thinking.model), 'a run names its model')
 
   if (state === null) return 'Agents cannot be started on this board.'
+
+  if (thinking === null) {
+    const agent = agent_default_config()
+
+    if (agent === null) return workflow_no_agent
+
+    state.launch(session, agent.name, undefined, undefined, undefined, undefined, request_id)
+    return 'launched'
+  }
 
   const agent = state.agents().find((known) => known.name === thinking.agent)
 

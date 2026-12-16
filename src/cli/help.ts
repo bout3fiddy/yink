@@ -1008,18 +1008,18 @@ It runs whenever it is played, by the person's Play or by an agent's workflow-pl
 or names like mon,thu; daily when left out). --from and --until (2027-01-31) bound the days it
 runs; past --until the schedule has ended and only a play runs it. A bound agent adds to its
 own board only. To run workflows one after another, have the first run play the next.
---model (such as opus, or a ChatGPT model) runs each run on a fresh agent of that model, started
-for the run and ended after it, at --thinking (low, medium, high...) if given. Only the models
-and levels this computer's Claude and ChatGPT offer are taken. Without it, the board's agents
-run it.`,
+Each run is run by a fresh agent, started for the run and ended after it, never by the board's
+agents: at --model (such as opus, or a ChatGPT model) and --thinking (low, medium, high...) if
+given. Only the models and levels this computer's Claude and ChatGPT offer are taken. Without
+--model it takes the first Claude set up here, else the first ChatGPT, at its usual model.`,
   'workflow-change': `Usage: yink workflow-change [--binding <file>] --id <workflow-id>
     [--name <words>] [--recipe <what to do>] [--at <HH:MM>] [--days <days>]
     [--from <day>|none] [--until <day>|none] [--schedule on|off]
-    [--model <model>|none] [--thinking <level>|none] [--json]
+    [--model <model>] [--thinking <level>|none] [--json]
 Change a workflow. Only what is passed changes. --schedule off switches its schedule off and
 keeps its days, time and window; --schedule on brings them back. It can always be played.
---model none leaves its runs to the board's agents; --thinking alone changes the level of the
-model it has, and --thinking none leaves the level to the model.`,
+--model changes the model its fresh agents run at; a workflow always has one. --thinking alone
+changes the level of the model it has, and --thinking none leaves the level to the model.`,
   'workflow-play': `Usage: yink workflow-play [--binding <file>] --id <workflow-id> [--key <key>]
     [--json]
 Run a workflow now. The same --key is the same run, whoever plays it, so a retried play starts it

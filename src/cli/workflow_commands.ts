@@ -122,7 +122,7 @@ function run_said(run: Run | undefined): string {
   return run.outcome === null ? 'running' : run.outcome.outcome
 }
 
-// The agent, model and level its runs use, when it has its own.
+// The agent, model and level its runs use; none for an older one that has the default's.
 export function thinking_said(thinking: WorkflowThinking | null | undefined): string | null {
   if (!thinking) return null
 
@@ -201,19 +201,19 @@ function scheduled_of(options: Options, command: string): boolean | undefined | 
 }
 
 // --model and --thinking: the model its runs use (the board finds which agent offers it) and
-// its level, over those it has; --model none leaves its runs to the board's agents, and
-// --thinking none to the model's own level. Undefined when neither is asked.
+// its level, over those it has; --thinking none leaves the level to the model. A workflow
+// always has a model: there is no --model none. Undefined when neither is asked.
 function thinking_of(
   options: Options,
   command: string,
   prior: WorkflowThinking | null,
-): Record<string, unknown> | null | undefined | Outcome {
+): Record<string, unknown> | undefined | Outcome {
   const { model, thinking } = options
 
   if (model === undefined && thinking === undefined) return undefined
 
   if (model === 'none') {
-    return thinking === undefined ? null : usage(command, 'A model of none takes no --thinking.')
+    return usage(command, 'A workflow always has a model: pass one this computer offers.')
   }
 
   const named = model ?? prior?.model

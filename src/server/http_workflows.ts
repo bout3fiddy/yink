@@ -29,10 +29,10 @@ import {
 import type { BoardRegistry } from './board_registry'
 import { body_read, body_discard, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
-import { workflow_thinking_offered } from './http_agents'
+import { workflow_thinking_default, workflow_thinking_offered } from './http_agents'
 import { bound_agent } from './http_todos'
 import { StorageError } from './storage'
-import type { ScheduleAsked } from './workflow_store'
+import { model_always, type ScheduleAsked } from './workflow_store'
 
 export type WorkflowsContext = {
   readonly registry: BoardRegistry
@@ -163,12 +163,14 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
 }
 
 // The model and level asked: an agent of this computer's (or the first that offers the model),
-// a model it offers and a level that model offers, or none. Null clears it; left out, a change
-// keeps it.
+// a model it offers and a level that model offers. Null is refused: a workflow always has a
+// model. Left out, a change keeps it, and an add takes the default.
 async function thinking_read(
   value: unknown,
 ): Promise<WorkflowThinking | null | undefined | Response> {
-  if (value === undefined || value === null) return value
+  if (value === undefined) return value
+
+  if (value === null) return json_error(400, 'invalid_model', model_always)
 
   const t = value as Record<string, unknown>
   const effort = t.effort ?? null
@@ -311,7 +313,10 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
 
   if (thinking instanceof Response) return thinking
 
-  if (input.action === 'add') return post_add(input, asker, context.registry, thinking ?? null)
+  if (input.action === 'add') {
+    const model = thinking ?? (await workflow_thinking_default())
+    return post_add(input, asker, context.registry, model)
+  }
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)
 

@@ -80,13 +80,13 @@ function run_set(state: WorkflowState, id: string, change: Partial<Run>): Workfl
   return { ...state, version: state.version + 1, runs }
 }
 
-export function run_started(state: WorkflowState, id: string): WorkflowState {
+export function run_started(state: WorkflowState, id: string, agent?: string): WorkflowState {
   const run = state.runs.find((r) => r.id === id)
   assert(run !== undefined, 'a run started is kept')
 
   if (run.phase !== 'starting') return state
 
-  const next = run_set(state, id, { phase: 'started' })
+  const next = run_set(state, id, { phase: 'started', ...(agent !== undefined && { agent }) })
   assert(next.runs.length === state.runs.length, 'starting keeps every run')
   return next
 }

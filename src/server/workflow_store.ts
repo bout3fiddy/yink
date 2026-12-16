@@ -8,9 +8,11 @@
 // next due time with the run it decided, in one write. Nothing starts while the flag is off
 // (formal/Workflows.tla).
 //
-// A workflow of its own model is run by an agent started for the run: it asks to take the run
-// by its request id, and the first ask queues it, held for that agent. After a restart one is
-// started again unless the request is queued already; a run no agent took in time fails.
+// Every run is run by an agent started for it, at its workflow's model (the default agent's
+// own, for an older workflow with none): it asks to take the run by its request id, and the
+// first ask queues it, held for that agent. The board's own agents never take a run. After a
+// restart one is started again unless the request is queued already; a run no agent took in
+// time fails.
 
 import { assert } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
@@ -39,6 +41,7 @@ import {
   workflows_empty,
   workflows_state_bytes_max,
   workflows_state_valid,
+  workflow_thinking_valid,
   type Run,
   type RunBy,
   type Workflow,
@@ -86,6 +89,8 @@ export type WorkflowEditAsked = {
   readonly thinking?: WorkflowThinking | null
 }
 
+export const model_always = 'A workflow always has a model.'
+
 // How long an agent started for a run has to take it: as long as Start waits for one to join.
 export const workflow_take_ms = 120_000
 
@@ -93,12 +98,14 @@ export const workflow_take_ms = 120_000
 export type JournalRead = RunOutcome | 'open' | 'missing'
 
 // What the host does for the workflows: queue a run's request on its board ('queued', or why
-// not), held for one agent when given; start an agent for a run ('launched', or why not); stop
-// it, read how it stands, open a board so its journal is noted, say whether the flag is on, and
-// give the time, the zone and fresh ids.
+// not), held for the agent started for it; start an agent for a run at its model, or the
+// default agent at its own where it names none ('launched', or why not); name that default
+// agent; stop it, read how it stands, open a board so its journal is noted, say whether the
+// flag is on, and give the time, the zone and fresh ids.
 export type WorkflowPorts = {
-  readonly start: (run: Run, workflow: Workflow, text: string, held_for?: BoardMember) => string
-  readonly launch: (run: Run, thinking: WorkflowThinking) => 'launched' | string
+  readonly start: (run: Run, workflow: Workflow, text: string, held_for: BoardMember) => string
+  readonly launch: (run: Run, thinking: WorkflowThinking | null) => 'launched' | string
+  readonly agent_default: () => string | null
   readonly stop: (board: string, request_id: string) => void
   readonly journal: (board: string, request_id: string) => JournalRead
   readonly open: (board: string) => void
@@ -235,10 +242,29 @@ export class Workflows {
       return { ok: false as const, code: 'invalid' as const, message: 'Give it a schedule first.' }
     }
 
+    if (edit.thinking === null) {
+      return { ok: false as const, code: 'invalid' as const, message: model_always }
+    }
+
     const words = { name: edit.name, recipe: edit.recipe, thinking: edit.thinking }
     const change = this.commit(workflow_change(this.read(), id, { ...words, schedule }))
     assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
     return change
+  }
+
+  // Every workflow kept without a model, from before each had one, given the default, in one
+  // write. Those that have one keep it.
+  thinking_fill(thinking: WorkflowThinking): number {
+    assert(workflow_thinking_valid(thinking), 'the default is a whole model')
+    const state = this.read()
+    const bare = state.workflows.filter((w) => !w.thinking)
+
+    if (bare.length === 0) return 0
+
+    const workflows = state.workflows.map((w) => (w.thinking ? w : { ...w, thinking }))
+    this.save({ ...state, version: state.version + 1, workflows })
+    assert(this.read().workflows.every((w) => w.thinking), 'every workflow has a model')
+    return bare.length
   }
 
   remove(id: string): WorkflowChange {
@@ -302,25 +328,14 @@ export class Workflows {
       return
     }
 
-    if (workflow.thinking) return this.start_own(run, workflow.thinking)
-
-    const queued = this.ports.start(run, workflow, workflow_request_text(workflow))
-    const state = this.read()
-    const now = state.runs.find((r) => r.id === run.id)
-
-    // Queuing may have read the stream and moved this run on already.
-    if (now === undefined || now.phase !== 'starting') return
-
-    const next =
-      queued === 'queued' ? run_started(state, run.id) : run_refused(state, run.id, queued, now_ms)
-    this.save(next)
-    assert(this.read().runs.find((r) => r.id === run.id)?.phase !== 'starting', 'a run moved on')
+    this.start_own(run, workflow.thinking ?? null)
+    assert(this.read().runs.length > 0, 'a run started is kept')
   }
 
-  // A run of its own model: queued already (by an agent started before a restart), it has
-  // started; else an agent is started for it, once while this host runs; not taken in time,
-  // or no agent can be started, it fails.
-  private start_own(run: Run, thinking: WorkflowThinking): void {
+  // A run: queued already (by an agent started before a restart), it has started; else an
+  // agent is started for it, once while this host runs; not taken in time, or no agent can be
+  // started, it fails.
+  private start_own(run: Run, thinking: WorkflowThinking | null): void {
     assert(run.phase === 'starting', 'only a decided run gets an agent')
     const now_ms = this.ports.now_ms()
 
@@ -332,9 +347,16 @@ export class Workflows {
     const at_ms = this.launched.get(run.id)
 
     if (at_ms === undefined) {
+      // Marked first: the agent may take it before its start is told.
+      this.launched.set(run.id, now_ms)
       const launched = this.ports.launch(run, thinking)
 
-      if (launched === 'launched') return void this.launched.set(run.id, now_ms)
+      if (launched === 'launched') return
+
+      this.launched.delete(run.id)
+      const now = this.read().runs.find((r) => r.id === run.id)
+
+      if (now?.phase !== 'starting') return
 
       return this.save(run_refused(this.read(), run.id, launched, now_ms))
     }
@@ -349,7 +371,7 @@ export class Workflows {
 
   // An agent started for a run asks to take it, by its request id. The first ask of a run still
   // starting queues it, held for that agent; any other is refused. Its agent must be the one
-  // the workflow names.
+  // the workflow names, or the default agent for an older workflow that names none.
   take(request_id: string, member: BoardMember, agent: string): 'taken' | 'refused' {
     assert(request_id_pattern.test(request_id), 'a run is taken by its request id')
     assert(member.id.length > 0 && agent.length > 0, 'a run is taken by a member, of an agent')
@@ -359,7 +381,9 @@ export class Workflows {
     const run = this.read().runs.find((r) => r.request_id === request_id)
     const workflow = this.read().workflows.find((w) => w.id === run?.workflow)
 
-    if (run?.phase !== 'starting' || workflow?.thinking?.agent !== agent) return 'refused'
+    if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
+
+    if ((workflow.thinking?.agent ?? this.ports.agent_default()) !== agent) return 'refused'
 
     const text = workflow_request_text(workflow)
     const queued = this.ports.start(run, workflow, text, member)
@@ -371,7 +395,9 @@ export class Workflows {
     const ok = queued === 'queued'
     const now_ms = this.ports.now_ms()
     this.save(
-      ok ? run_started(this.read(), run.id) : run_refused(this.read(), run.id, queued, now_ms),
+      ok
+        ? run_started(this.read(), run.id, member.label)
+        : run_refused(this.read(), run.id, queued, now_ms),
     )
     return ok ? 'taken' : 'refused'
   }

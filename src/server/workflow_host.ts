@@ -11,7 +11,11 @@ import { zone_local } from '../shared/workflow_schedule'
 import type { BoardMember } from '../shared/board_member'
 import type { Run, Workflow } from '../shared/workflows'
 import type { BoardRegistry } from './board_registry'
-import { workflow_agent_launch } from './http_agents'
+import {
+  workflow_agent_default,
+  workflow_agent_launch,
+  workflow_thinking_default,
+} from './http_agents'
 import { StorageError } from './storage'
 import { Workflows, type JournalRead } from './workflow_store'
 
@@ -30,6 +34,7 @@ export class WorkflowHost {
     this.workflows = new Workflows(registry.environment_disk(), registry.stream, {
       start: (run, workflow, text, held_for) => this.queue(run, workflow, text, held_for),
       launch: (run, thinking) => workflow_agent_launch(run.board, thinking, run.request_id),
+      agent_default: workflow_agent_default,
       stop: (board, request_id) => this.stop(board, request_id),
       journal: (board, request_id) => this.journal(board, request_id),
       open: (board) => void registry.board(board),
@@ -48,7 +53,25 @@ export class WorkflowHost {
 
     this.workflows.recover()
     this.tick_later()
+    void this.thinking_fill()
     assert(registry.stream.opened(), 'the stream is open with the workflows')
+  }
+
+  // Workflows kept from before each had a model get the default, once its program says which.
+  private async thinking_fill(): Promise<void> {
+    const thinking = await workflow_thinking_default()
+
+    if (this.closed || thinking === null) return
+
+    assert(thinking.effort === null, 'the default thinks at its usual level')
+
+    try {
+      this.workflows.thinking_fill(thinking)
+    } catch (error) {
+      if (!(error instanceof StorageError)) throw error
+
+      console.error(`${error.message} Workflows without a model keep the default agent's own.`)
+    }
   }
 
   close(): void {
@@ -88,12 +111,12 @@ export class WorkflowHost {
     }
   }
 
-  // A run's request, in words alone, as any agent of its board would take the person's, marked
-  // as the workflow's so the chat names it, not the person; or held for the agent started for it.
-  private queue(run: Run, workflow: Workflow, text: string, held_for?: BoardMember): string {
+  // A run's request, in words alone, marked as the workflow's so the chat names it, not the
+  // person, and held for the agent started for it: no other agent of the board takes it.
+  private queue(run: Run, workflow: Workflow, text: string, held_for: BoardMember): string {
     assert(run.board === workflow.board, 'a run is queued on its workflow board')
     const members = this.registry.members(run.board)
-    assert(!held_for || members.some((m) => m.id === held_for.id), 'held for one of its members')
+    assert(members.some((m) => m.id === held_for.id), 'held for one of its members')
     const lookup = this.registry.board(run.board)
 
     if (lookup.kind !== 'board') return 'The board of this workflow is gone.'
@@ -105,7 +128,7 @@ export class WorkflowHost {
       text,
       include_sketch: false,
       workflow: mark,
-      ...(held_for && { held_for }),
+      held_for,
     }
     const result = lookup.board.queue_event(null, request)
 
@@ -117,7 +140,7 @@ export class WorkflowHost {
     assert(result.request_id === run.request_id, 'the run is queued by its own id')
 
     // Queued before, held for another agent: this one does not take it.
-    if (held_for && result.held_for?.id !== held_for.id) return 'The run was taken already.'
+    if (result.held_for?.id !== held_for.id) return 'The run was taken already.'
 
     if (result.unpolled) this.registry.requests_ready(run.board)
 

@@ -4,11 +4,12 @@ EXTENDS Naturals, Sequences, FiniteSets
 \* Play or an agent's `workflow-play`, each with a key; the same key is the same
 \* run. A run is decided in one write, then queued by its own id. The stream
 \* notes each ended request once, and the reader ends the run from it. The flag,
-\* switched off while the host runs, starts nothing more. A workflow with its own
-\* model (Own) is run by a fresh agent started for the run: each host started
+\* switched off while the host runs, starts nothing more. Every workflow has a
+\* model, and every run is run by a fresh agent started for it: each agent started
 \* asks to take it, and only the first ask queues it, addressed to that agent;
-\* one never taken in time fails. See Workflows.md.
-CONSTANTS Wf, Own, None, Slots, Keys, Players, PlaysMax, SwitchesMax, LaunchMax,
+\* one never taken in time fails. No agent already on the board takes a run
+\* (BoardTakes is the rule broken). See Workflows.md.
+CONSTANTS Wf, None, Slots, Keys, Players, PlaysMax, SwitchesMax, LaunchMax,
           ForgetKey, FreshId, ForgetNoted, IgnoreOff, TakeTaken, BoardTakes
 VARIABLES plays, phase, wf, key, by, journal, queued, outcome,
           stream, noted, cursor, on, switches, launched, asked, takers
@@ -38,27 +39,28 @@ Play(w, k, p) ==
             /\ phase' = [phase EXCEPT ![r] = "starting"] /\ wf' = [wf EXCEPT ![r] = w]
             /\ key' = [key EXCEPT ![r] = k] /\ by' = [by EXCEPT ![r] = p]
   /\ UNCHANGED <<journal,queued,outcome,stream,noted,cursor,launched,asked,takers>>
-\* The board queues the run's request by its id: a replay returns the receipt.
-\* A run of its own model is queued only by the agent started for it (Take).
-Queue(r) == /\ phase[r] = "starting" /\ (on \/ IgnoreOff)
-            /\ (wf[r] \notin Own \/ BoardTakes)
+\* The board's own agents queuing the run: never, but where the rule is broken.
+\* A run is queued only by the agent started for it (Take).
+Queue(r) == /\ BoardTakes /\ phase[r] = "starting" /\ (on \/ IgnoreOff)
             /\ (journal[r] = "none" \/ FreshId)
             /\ journal' = [journal EXCEPT ![r] = "open"]
             /\ queued' = [queued EXCEPT ![r] = @ + 1]
             /\ UNCHANGED <<plays,phase,wf,key,by,outcome,stream,noted,cursor,launched,asked,takers>>
 \* The host starts an agent for the run, at its model; again after a restart.
-Launch(r) == /\ phase[r] = "starting" /\ wf[r] \in Own /\ on
+Launch(r) == /\ phase[r] = "starting" /\ on
              /\ launched[r] < LaunchMax /\ launched' = [launched EXCEPT ![r] = @ + 1]
              /\ UNCHANGED <<plays,phase,wf,key,by,journal,queued,outcome,stream,noted,
                             cursor,asked,takers>>
 \* An agent started for the run, joined, asks to take it. The first ask of a run
 \* still starting queues it, addressed to the one asking; any other ask, or one
-\* while the flag is off, is refused, and that agent ends.
+\* while the flag is off, is refused, and that agent ends. The board queues the
+\* request by the run's own id: a replay returns the first receipt (FreshId breaks it).
 Take(r) == /\ asked[r] < launched[r] /\ asked' = [asked EXCEPT ![r] = @ + 1]
            /\ IF phase[r] = "starting" /\ (on \/ IgnoreOff)
-                 /\ (journal[r] = "none" \/ TakeTaken)
+                 /\ (journal[r] = "none" \/ TakeTaken \/ FreshId)
               THEN /\ journal' = [journal EXCEPT ![r] = "open"]
-                   /\ queued' = [queued EXCEPT ![r] = IF journal[r] = "none" THEN @ + 1 ELSE @]
+                   /\ queued' = [queued EXCEPT ![r] =
+                                   IF journal[r] = "none" \/ FreshId THEN @ + 1 ELSE @]
                    /\ takers' = [takers EXCEPT ![r] = @ + 1]
               ELSE UNCHANGED <<journal,queued,takers>>
            /\ UNCHANGED <<plays,phase,wf,key,by,outcome,stream,noted,cursor,launched>>
@@ -107,9 +109,9 @@ Spec == Init /\ [][Next]_vars /\ WF_work(Consume)
 AtMostOnce == \A r \in Slots : queued[r] <= 1
 OnePerKey == \A r, s \in Used : r # s /\ wf[r] = wf[s] => key[r] # key[s]
 SaysWho == \A r \in Used : by[r] \in Players
-\* A run of its own model is taken by one agent, started for it, and by no other.
+\* Every run is taken by one agent, started for it, and by no other.
 OneTaker == \A r \in Slots : takers[r] <= 1
-OwnModel == \A r \in Slots : wf[r] \in Own /\ journal[r] # "none" => takers[r] = 1
+OwnModel == \A r \in Slots : journal[r] # "none" => takers[r] = 1
 OneOutcome == \A r \in Slots : Cardinality({i \in 1..Len(stream) : stream[i].run = r}) <= 1
 OutcomeFinal == [][\A r \in Slots : outcome[r] # "none" => outcome'[r] = outcome[r]]_vars
 StartsOnlyOn == [][\A r \in Slots : queued'[r] > queued[r] => on]_vars
