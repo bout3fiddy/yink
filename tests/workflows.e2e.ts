@@ -501,6 +501,8 @@ test('When and Model have their way back, say what is wrong, and keep what is se
       )
       await expect(model.getByRole('radio', { checked: true })).toHaveCount(1)
       await model.getByRole('radio', { name: /^Opus/ }).click()
+      // Opus is kept, with its own thinking, before High is chosen over it.
+      await expect.poll(thinking).toMatchObject({ agent: 'Claude', model: 'opus' })
       await model.getByRole('button', { name: /^Thinking: / }).click()
       await model.getByRole('radio', { name: /^High/ }).click()
       await expect.poll(thinking).toEqual({ agent: 'Claude', model: 'opus', effort: 'high' })
