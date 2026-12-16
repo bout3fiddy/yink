@@ -224,6 +224,11 @@ check Panels Panels pass
 mutate Panels Overlap OwnEnd
 mutate Panels EndRefusal OwnEnd
 
+check Resume Resume pass
+mutate Resume CountDial Listened
+mutate Resume CountHearing Listened
+mutate Resume KeepQuiet Listened
+
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
 mutate Schedule CatchUp MissedOnce

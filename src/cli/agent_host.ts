@@ -1706,9 +1706,9 @@ class AgentHost {
 
     // Woken by a request another agent took, or taken over from a host of older code, and quiet
     // since: asleep again.
-    const quiet_ms = Date.now() - this.last_activity_ms
-    if (this.thinker.phase === 'hibernated' && quiet_ms >= this.idle_tick_ms) {
-      return this.sleep_now()
+    if (this.thinker.phase === 'hibernated') {
+      if (this.listener?.quiet(this.idle_tick_ms)) this.sleep_now()
+      return
     }
 
     const now = Date.now()

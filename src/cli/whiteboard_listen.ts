@@ -135,9 +135,24 @@ function output_open(spool: string | null): { write: WriteLine; close: () => voi
   return { write: (line, done) => stdout.write(line, done), close: () => stdout.end() }
 }
 
+// Only time ready to receive work counts as quiet. A slow dial or a recording
+// still being heard must not put a host just woken back to sleep (formal/Resume.tla).
+export class StreamIdle {
+  private since_ms: number | null = null
+
+  ready(listening: boolean) {
+    this.since_ms = listening ? performance.now() : null
+  }
+
+  quiet(ms: number) {
+    return this.since_ms !== null && performance.now() - this.since_ms >= ms
+  }
+}
+
 // Only a hosted listener says when its agent sleeps. Keep the latest word across reconnects, and
 // report changes on the request socket so an old connection can never update its replacement.
 class HostSleep {
+  readonly idle = new StreamIdle()
   private socket: WebSocket | null = null
 
   constructor(private sleeping: boolean) {}
@@ -241,6 +256,7 @@ function listen_until(
 // A listener in the agent host's own process, so an agent runs on one runtime, not two. It
 // is the command's listener, ear and takes, with the host's request handler in place of stdout.
 export type HostedListener = {
+  quiet: (ms: number) => boolean
   sleeping: (sleeping: boolean) => void
   stop: () => void
   // Why it ended, as the command says it last: empty when stopped.
@@ -280,7 +296,8 @@ export function listen_hosted(
     return listen_until(binding, controller.signal, write, hears, sleep)
   }
   const ended = result().then((reason) => (reason === 'stopped' ? '' : reason))
-  return { sleeping: (sleeping) => sleep.set(sleeping), stop, ended }
+  const quiet = (ms: number) => sleep.idle.quiet(ms)
+  return { quiet, sleeping: (sleeping) => sleep.set(sleeping), stop, ended }
 }
 
 async function attempt_stream(
@@ -344,7 +361,7 @@ async function attempt_stream(
     const socket = new HostSocket(url, { headers })
     // Older servers only understand 'next'. Sending a new frame would disconnect them.
     if (reply.body.sleep === true) sleep?.connect(socket)
-    return await stream_session(socket, binding, signal, write, ear, inline)
+    return await stream_session(socket, binding, signal, write, ear, inline, sleep?.idle)
   } finally {
     sleep?.connect(null)
     stop()
@@ -399,6 +416,7 @@ export function stream_session(
   write: WriteLine,
   ear: Ear | null = null,
   inline: Inline | null = null,
+  idle?: StreamIdle,
 ): Promise<StreamResult> {
   return new Promise((resolve) => {
     let closed: StreamResult | null = null
@@ -406,10 +424,10 @@ export function stream_session(
     let delivered = false
     let opened_ms: number | undefined
     const finish = (result: StreamResult) => {
+      // A late close after an error must not reset a replacement stream.
+      if (closed === null) idle?.ready(false)
       if (closed === null || closed === 'retry' || result === 'output_failed') closed = result
-
       if (socket.readyState < WebSocket.CLOSING) socket.close()
-
       if (output !== 'ready' && closed === 'retry') output = 'draining'
       else {
         clearTimeout(timer)
@@ -419,6 +437,7 @@ export function stream_session(
       }
     }
     const stop = () => {
+      idle?.ready(false)
       closed = 'stopped'
       clearTimeout(timer)
       timer = setTimeout(() => finish('stopped'), 500)
@@ -429,17 +448,16 @@ export function stream_session(
     socket.onopen = () => {
       if (closed !== null) return
       opened_ms = performance.now()
+      idle?.ready(true)
       clearTimeout(timer)
     }
     socket.onerror = () => finish('retry')
     socket.onclose = ({ code }) => finish(close_reason(code))
     socket.onmessage = ({ data }) => {
       if (closed !== null) return
-
+      idle?.ready(false)
       const line = request_line(data, binding)
-
       if (output !== 'ready' || line === null) return finish('invalid_frame')
-
       output = 'filling'
       const arrived_at_ms = Date.now()
       const emit = (heard: string) => {
@@ -449,11 +467,9 @@ export function stream_session(
           clearTimeout(timer)
           output = 'ready'
           if (error) return finish('output_failed')
-
           delivered = true
-
           if (closed !== null) return finish(closed)
-
+          idle?.ready(true)
           if (socket.readyState === WebSocket.OPEN) socket.send('next')
         })
       }

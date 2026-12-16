@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
 import { listen_retry, type StreamResult } from '../src/cli/listen_retry'
 import { Prng } from '../src/simulation/prng'
-import { listen_hosted, stream_session } from '../src/cli/whiteboard_listen'
+import { listen_hosted, StreamIdle, stream_session } from '../src/cli/whiteboard_listen'
 import { binding_headers } from '../src/cli/whiteboard_scope'
 import { BoardRegistry } from '../src/server/board_registry'
 import { server_start, static_files_load } from '../src/server/http'
@@ -813,6 +813,55 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true)
 }
 
+// A host newly woken used to fall asleep again if the first dial took an idle
+// interval. Hearing a recording and writing it out are not quiet time either.
+test('only an open listener between deliveries can be quiet', async () => {
+  const clock = spyOn(performance, 'now').mockReturnValue(0)
+  const idle = new StreamIdle()
+  const query = `?protocol=${protocol}&session=${binding.session}`
+  const endpoint = origin.replace('http:', 'ws:') + stream_path + query
+  const controller = new AbortController()
+  const hearing = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const ear = async (line: string) => {
+    hearing.resolve()
+    await release.promise
+    return line
+  }
+  const written = Promise.withResolvers<() => void>()
+  const socket = new WebSocket(endpoint, { headers: binding_headers(binding) })
+  const run = stream_session(socket, binding, controller.signal,
+    (_line, done) => written.resolve(done), ear, null, idle)
+  try {
+    clock.mockReturnValue(450)
+    expect(idle.quiet(300)).toBe(false)
+    await new Promise<void>((ready) => socket.addEventListener('open', () => ready()))
+    clock.mockReturnValue(749)
+    expect(idle.quiet(300)).toBe(false)
+    clock.mockReturnValue(750)
+    expect(idle.quiet(300)).toBe(true)
+    await send('waiting for the ear')
+    await hearing.promise
+    clock.mockReturnValue(2000)
+    expect(idle.quiet(300)).toBe(false)
+    release.resolve()
+    const done = await written.promise
+    expect(idle.quiet(0)).toBe(false)
+    done()
+    expect(idle.quiet(300)).toBe(false)
+    clock.mockReturnValue(2300)
+    expect(idle.quiet(300)).toBe(true)
+    socket.close()
+    await run
+    expect(idle.quiet(0)).toBe(false)
+  } finally {
+    release.resolve()
+    controller.abort()
+    clock.mockRestore()
+    await run
+  }
+})
+
 // The agent host runs its listener in its own process, so an agent costs one runtime: the same
 // requests reach it, the board hears when its agent sleeps, and the host can tell a stop from an
 // end that should end the agent too.
@@ -828,7 +877,9 @@ test('a hosted listener delivers in the host, says when it sleeps, and says why 
     const sleeping = () => registry.sleeping(binding.session, member)
     const first = await send('heard in the host')
     const hosted = listen_hosted(file, null, true, (line) => lines.push(JSON.parse(line)))
+    expect(hosted.quiet(0)).toBe(false)
     await until(() => lines.length === 1)
+    expect(hosted.quiet(0)).toBe(true)
     expect(lines[0]).toMatchObject({ id: first.id, text: 'heard in the host' })
     expect(lines[0]!.arrived_at_ms).toBeGreaterThanOrEqual(first.created_at_ms)
     await until(sleeping)
@@ -836,6 +887,7 @@ test('a hosted listener delivers in the host, says when it sleeps, and says why 
     await until(() => !sleeping())
     hosted.stop()
     expect(await hosted.ended).toBe('')
+    expect(hosted.quiet(0)).toBe(false)
 
     // A board deleted under it ends it for good, as it ends the command.
     const second = await send('before deletion')
