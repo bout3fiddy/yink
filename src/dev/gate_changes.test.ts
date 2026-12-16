@@ -48,41 +48,47 @@ test('match Bun discovery even for a test written with mixed case', () => {
   }
 })
 
-test('a focused gate needs an ordinary edit, the current base and a passing main push', () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'gate-'))
-  try {
-    check_repository(cwd)
-  } finally {
-    rmSync(cwd, { recursive: true, force: true })
-  }
-})
+// Each scenario starts from its own working tree. In the combined test 97
+// Git calls on a loaded runner consumed the deadline before the last check.
+type Git = (...args: string[]) => string
 
-function check_repository(cwd: string) {
+function repository(check: (cwd: string, git: Git, commit: () => void) => void) {
+  const cwd = mkdtempSync(join(tmpdir(), 'gate-'))
   const git = (...args: string[]) => execFileSync('git', [
     '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
     '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args,
   ], { cwd, encoding: 'utf8' }).trim()
-  const save = (path: string, text = 'initial') => writeFileSync(join(cwd, path), text)
   const commit = () => {
     git('add', '--all')
     git('commit', '-qm', 'change')
-    return git('rev-parse', 'HEAD')
   }
+  try {
+    git('init', '-q', '-b', 'main')
+    mkdirSync(join(cwd, 'tests'))
+    writeFileSync(join(cwd, 'README.md'), 'initial')
+    writeFileSync(join(cwd, 'tests/phone.e2e.ts'), 'initial')
+    commit()
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git('checkout', '-qb', 'work')
+    check(cwd, git, commit)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+}
 
-  git('init', '-q', '-b', 'main')
-  mkdirSync(join(cwd, 'tests'))
-  save('README.md')
-  save('tests/phone.e2e.ts')
-  const base = commit()
-  git('update-ref', 'refs/remotes/origin/main', base)
-  git('checkout', '-qb', 'work')
+test('a focused gate needs an ordinary edit, the current base and a passing main push', () => {
+  repository(check_scope)
+})
+
+function check_scope(cwd: string, git: Git) {
+  const base = git('rev-parse', 'HEAD')
   const run = {
     headSha: base, headBranch: 'main', event: 'push', status: 'completed', conclusion: 'success',
     jobs: main_jobs.map((name) => ({ name, status: 'completed', conclusion: 'success' })),
   }
   const gh = '#!/bin/sh\nif [ "$2" = list ]; then echo 123; else echo "$RUN"; fi\n'
   writeFileSync(join(cwd, 'gh'), gh, { mode: 0o700 })
-  save('tests/phone.e2e.ts', 'edit')
+  writeFileSync(join(cwd, 'tests/phone.e2e.ts'), 'edit')
   git('add', 'tests/phone.e2e.ts')
   const scope = (reply = JSON.stringify(run), full = 'false') => {
     const env = { PATH: cwd + ':' + process.env.PATH, GATE_FULL: full, RUN: reply }
@@ -107,12 +113,13 @@ function check_repository(cwd: string) {
   git('mv', 'tests/phone.e2e.ts', 'tests/renamed.e2e.ts')
   git('commit', '-qm', 'rename')
   expect(scope()).toStartWith('scope=full')
-  check_current_edit(cwd, git, commit)
-  git('remote', 'add', 'origin', join(cwd, 'no-remote'))
-  check_failed_command(cwd, commit)
 }
 
-function check_current_edit(cwd: string, git: (...args: string[]) => string, commit: () => void) {
+test('the current edit stays selected before staging, after staging and after commit', () => {
+  repository(check_current_edit)
+})
+
+function check_current_edit(cwd: string, git: Git, commit: () => void) {
   const file = (name: string) => join(cwd, 'src/client', name)
   mkdirSync(join(cwd, 'src/client'), { recursive: true })
   for (let i = 0; i < 10; i++) writeFileSync(file('a' + i + '.test.ts'), '')
@@ -135,8 +142,12 @@ function check_current_edit(cwd: string, git: (...args: string[]) => string, com
   expect(tests()).toContain(zoom)
 }
 
-// A fast green unit run must not race past a failing compiler or browser.
-function check_failed_command(cwd: string, commit: () => void) {
+test('the gate waits for all local commands and notices a concurrent edit', () => {
+  repository(check_failed_command)
+})
+
+function check_failed_command(cwd: string, git: Git, commit: () => void) {
+  git('remote', 'add', 'origin', join(cwd, 'no-remote'))
   const body = "import { test } from 'bun:test'\ntest('works', () => {})\n"
   const extra = ['src/tiger_style.test.ts', 'src/client/type.test.ts', 'src/docs/build.test.ts']
   for (const path of [...quick_files, ...extra]) {

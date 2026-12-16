@@ -25,20 +25,15 @@ function git_output(args: string[]) {
   return result.ok ? result.out : null
 }
 
-// Local feedback includes unstaged, staged and new files. On GitHub compare
-// only the exact checkout being tested against its pinned base.
-export function branch_changes(base: string, local = false): Change[] | null {
+// A local plan supplies the new files from its one index read (possibly none).
+// Without it compare only the exact commit being tested against its pinned base.
+export function branch_changes(base: string, untracked?: string[]): Change[] | null {
   const args = ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', base]
-  if (!local) args.push('HEAD')
+  if (untracked === undefined) args.push('HEAD')
   const raw = git_output([...args, '--'])
   if (raw === null) return null
   const changes = changes_parse(raw)
-  if (!local || !changes) return changes
-  const extra = git_output(['ls-files', '-z', '--others', '--exclude-standard'])
-  if (extra === null) return null
-  for (const path of extra.split('\0')) {
-    if (path) changes.push({ path, edit: false })
-  }
+  if (changes && untracked) for (const path of untracked) changes.push({ path, edit: false })
   return changes
 }
 

@@ -89,10 +89,15 @@ export function feedback(changed: string[], sources: Map<string, string>, recent
 }
 
 function sources_read(local: boolean) {
-  const args = ['ls-files', '-z', '--cached']
+  const args = ['ls-files', '-t', '-z', '--cached']
   if (local) args.push('--others', '--exclude-standard')
+  // -t tags each untracked file with "? ". Include non-source files too:
+  // they can require a full gate even though they have no imports.
+  const names = git(args).split('\0').filter(Boolean)
+  const untracked = local ? names.filter((s) => s.startsWith('? ')).map((s) => s.slice(2))
+    : undefined
   const sources = new Map<string, string>()
-  for (const file of git([...args, '--', 'src', 'tests', 'vite.config.ts']).split('\0').sort()) {
+  for (const file of names.map((s) => s.slice(2)).sort()) {
     if (!/^((src|tests)\/[\w./-]+|vite\.config)\.tsx?$/.test(file)) continue
     try {
       if (lstatSync(file).isFile()) sources.set(file, readFileSync(file, 'utf8'))
@@ -100,7 +105,7 @@ function sources_read(local: boolean) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
   }
-  return sources
+  return { sources, untracked }
 }
 
 // TypeScript tracks dependencies and diagnostics across edits in this worktree.
@@ -116,12 +121,13 @@ export function local_commands(paths: string[], controls: boolean, local: boolea
 
 export async function check_changes(mode: 'push' | 'plan' | 'local') {
   const base = main_base()
-  const changes = branch_changes(base ?? 'HEAD', mode !== 'push')
-  const paths = changes?.map((change) => change.path) ?? []
   const local = mode !== 'push'
-  const edits = local ? branch_changes('HEAD', true) : []
+  const { sources, untracked } = sources_read(local)
+  const changes = branch_changes(base ?? 'HEAD', untracked)
+  const paths = changes?.map((change) => change.path) ?? []
+  const edits = !local ? [] : base ? branch_changes('HEAD', untracked) : changes
   const recent = edits?.length ? edits : branch_changes('HEAD^')
-  const checks = feedback(paths, sources_read(local), recent?.map((edit) => edit.path))
+  const checks = feedback(paths, sources, recent?.map((edit) => edit.path))
   const plan = candidate(base ? changes : null)
   const focus = plan.journeys.length ? ' (' + plan.journeys.join(', ') + ')' : ''
   console.log('Branch estimate:', plan.scope + focus, '—', plan.reason)
