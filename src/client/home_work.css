@@ -483,8 +483,16 @@
   min-height: 34px;
 }
 
-.work__board-name > .work__discs:empty {
-  display: none;
+/* The discs stand in a slot as wide as two, held empty where nobody is, so every board's name,
+   busy or quiet, starts in one column. */
+.work__board-name > .work__discs {
+  width: 48px;
+}
+
+/* A quiet board's line is a busy one's, its name alone: as tall, in the same column. */
+.work__line[data-quiet] {
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--lead);
 }
 
 .work__board-name > span:last-child {
@@ -493,12 +501,8 @@
   white-space: nowrap;
 }
 
-.work__quiet .work__projects {
+.work__quiet .work__lines {
   margin-top: 4px;
-}
-
-.work__quiet .work__project {
-  grid-template-columns: minmax(0, 1fr) 20px;
 }
 
 /* On a narrow page the columns stand one under another, and a project's row wraps its squares
@@ -529,10 +533,6 @@
     grid-column: 1 / -1;
   }
 
-  .work__quiet .work__project {
-    grid-template-columns: minmax(0, 1fr) 20px;
-  }
-
   .work__boards {
     margin-top: 28px;
   }
@@ -540,6 +540,10 @@
   .work__line {
     grid-template-columns: minmax(0, 1fr) 96px 36px;
     min-height: 52px;
+  }
+
+  .work__line[data-quiet] {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .work__line-latest {

@@ -281,7 +281,8 @@ function Line({ row, latest, days, onChoose }: LineProps) {
   )
 }
 
-// The boards with nothing open and nothing done this week, folded into one line.
+// The boards with nothing open and nothing done this week, folded into one line. Opened, each is
+// a board's line as above, its name in the same column, quieter: no bars, no count, no chevron.
 type QuietProps = { boards: readonly BoardSession[]; onChoose: (id: string) => void }
 
 function Quiet({ boards, onChoose }: QuietProps) {
@@ -300,13 +301,13 @@ function Quiet({ boards, onChoose }: QuietProps) {
         {boards.length === 1 ? '1 quiet board' : `${boards.length} quiet boards`}
       </Button>
       <Fold open={open}>
-        <ul className="work__projects">
+        <ul className="work__lines">
           {boards.map((board) => (
             <li key={board.id}>
-              <a className="work__project" {...opens(board.id, onChoose)}>
-                <span className="work__project-name">{board_label(board)}</span>
-                <span className="work__chevron" aria-hidden="true">
-                  {icon_row_opens}
+              <a className="work__line" data-quiet="" {...opens(board.id, onChoose)}>
+                <span className="work__board-name">
+                  <Discs names={[]} />
+                  <span>{board_label(board)}</span>
                 </span>
               </a>
             </li>

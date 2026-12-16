@@ -292,6 +292,9 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     expect(cli('session-move', '--session', session, '--project', made.project.id).status).toBe(
       'success',
     )
+    // A board with nothing this week, to fold under the busy one.
+    const breakwater = cli('session-create', '--name', 'Breakwater', '--project', made.project.id)
+    expect(breakwater.status).toBe('success')
     await ipad.setViewportSize(ipad_landscape)
 
     // One still at work on the initial agent, and six answered by distinct agents so each gets
@@ -396,6 +399,26 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await expect(to_check.getByRole('button', { name: /^Checked: / }).first()).toBeVisible()
     await expect(lines).toHaveCount(1)
     await expect(lines.locator('.work__line-latest')).toBeHidden()
+
+    // Opened, a quiet board is a busy board's line, quieter: as tall, its name in the same
+    // column, no chevron. On the iPhone they came as project rows, half again as tall, each
+    // with a chevron, their names at the margin while the busy ones stood after their discs
+    // (2026-12-16).
+    await harbour.getByRole('button', { name: '1 quiet board' }).click()
+    const quiet = harbour.locator('.work__quiet').getByRole('link', { name: 'Breakwater' })
+    await expect(quiet).toBeVisible()
+    await harbour
+      .locator('.work__quiet')
+      .evaluate((node) =>
+        Promise.all(node.getAnimations({ subtree: true }).map((one) => one.finished)),
+      )
+    const name_x = async (row: typeof quiet) =>
+      (await row.locator('.work__board-name > span:last-child').boundingBox())!.x
+    expect((await quiet.boundingBox())!.height).toBe((await lines.first().boundingBox())!.height)
+    expect(await name_x(quiet)).toBe(await name_x(lines.first()))
+    await expect(quiet.locator('svg')).toHaveCount(0)
+    await expect.poll(() => overflows(ipad)).toEqual([])
+    await shot(ipad, 'project-quiet')
 
     // On a phone it rises as the chat does: square, the page above it not dimmed. Its X stands
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
