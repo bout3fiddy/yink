@@ -8,6 +8,7 @@ import { whiteboard_protocol } from '../shared/whiteboard'
 import { test_pen_draw, test_stage_open } from '../simulation/test_pen'
 import { stage_lent_url } from '../shared/board_render'
 import { png_blank } from '../shared/png'
+import { process_alive } from '../server/server_state'
 import { port_answers, port_any, port_free, port_hold } from './board_process'
 import { port_pick } from './commands'
 import { folder_ensure } from './board_context'
@@ -165,6 +166,7 @@ test('start, fetch and stop are idempotent and ink and PNG survive restart', asy
   expect(fs.readFileSync(out)).toEqual(Buffer.from(png))
   expect((await cli(dir, 'fetch', '--no-open', '--quiet', '--out', out)).stdout).toBe(`${out}\n`)
   expect((await run('stop')).code).toBe('stopped')
+  expect(process_alive(started.pid)).toBe(false)
   expect(fs.existsSync(path.join(dir, 'server.json'))).toBe(false)
   expect((await run('stop')).code).toBe('already_stopped')
   await start()

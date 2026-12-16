@@ -280,9 +280,14 @@ export async function stop(): Promise<Outcome> {
 
   const { pid } = found.status
   process.kill(pid, 'SIGTERM')
-  for (let waited_ms = 0; waited_ms < stop_wait_ms_max; waited_ms += poll_interval_ms) {
+  // A quiet board usually exits in the first few milliseconds. Check its
+  // process locally before waiting a full poll. A slow save keeps its budget.
+  const first_ms = 10
+  for (let waited_ms = 0; waited_ms < stop_wait_ms_max;) {
     if (!process_alive(pid)) return success('stopped', 'The board is saved and stopped.', '', {})
-    await sleep(poll_interval_ms)
+    const pause_ms = waited_ms < poll_interval_ms ? first_ms : poll_interval_ms
+    await sleep(pause_ms)
+    waited_ms += pause_ms
   }
   return failure('stop_timeout', `The board (pid ${pid}) did not stop in time.`,
     { action: 'ask_human', message: `Stop process ${pid}.` })
