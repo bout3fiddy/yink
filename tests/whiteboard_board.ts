@@ -11,7 +11,7 @@ import path from 'node:path'
 import jsQR from 'jsqr'
 import { plain_text_read } from '../src/client/plain_text'
 import { whiteboard_path, whiteboard_protocol } from '../src/shared/whiteboard'
-import { port_free } from './board_child'
+import { daemon_started, port_free } from './board_child'
 import { editor_canvas } from './canvas_editor'
 import { finger_after_drag, finger_draw, pencil_owned } from './finger'
 import { pixels_read, type Box } from './screen_pixels'
@@ -84,6 +84,7 @@ export async function start_disposable(root: string, cwd = process.cwd()) {
   }
 
   expect(started.status, `${started.code}: ${brief(started.message)}`).toBe('success')
+  daemon_started(started.pid)
   expect(started.port).toBe(port)
 }
 

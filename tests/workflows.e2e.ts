@@ -16,8 +16,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { process_alive } from '../src/server/server_state'
 import { host_pids, hosts_started, hosts_stop } from './agent_processes'
-import { expect, test, type Locator, type Page } from './journey'
+import { expect, test, type BrowserContext, type Locator, type Page } from './journey'
 import { shot_checked } from './layout_faults'
 import {
   command,
@@ -101,10 +102,10 @@ async function models_board(
   const saved = Object.fromEntries(env_keys.map((key) => [key, process.env[key]]))
   process.env.XDG_CONFIG_HOME = path.join(root, 'config')
   process.env.TLDRAW_SYNC_WARM_AGENTS = '0'
-  const context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
-  const page = await context.newPage()
-
+  let context: BrowserContext | undefined
   try {
+    context = await browser.newContext({ viewport: ipad_landscape, hasTouch: true })
+    const page = await context.newPage()
     await start_disposable(root)
     const cli = (...args: string[]) => command(root, ...args)
     const created = cli('session-create', '--name', 'Website')
@@ -118,18 +119,15 @@ async function models_board(
     await page.goto(`http://127.0.0.1:${port}/draw`)
     await journey({ page, root, session, asked: asker(page), members, cli })
   } finally {
-    await context.close()
-    // The agents' hosts write as they end: the folder goes once they have.
-    const hosts = host_pids(root)
-    hosts_stop(root)
-    await hosts_gone(hosts)
-
-    for (const key of env_keys) {
-      if (saved[key] === undefined) delete process.env[key]
-      else process.env[key] = saved[key]
+    try {
+      await computer_stop(root, context)
+    } finally {
+      for (const key of env_keys) {
+        if (saved[key] === undefined) delete process.env[key]
+        else process.env[key] = saved[key]
+      }
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
-
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }
 
@@ -164,18 +162,21 @@ function antigravity(root: string) {
   return ['[Antigravity]', `start = "${file}"`, 'permissions = "never-ask"', `folder = "${root}"`]
 }
 
-async function hosts_gone(pids: number[]) {
-  const alive = (pid: number) => {
+// Hosts write as they leave. The detached board must stop too, before its
+// directory goes away, even if a browser or agent failed to close.
+async function computer_stop(root: string, context?: BrowserContext) {
+  try {
     try {
-      process.kill(pid, 0)
-      return true
-    } catch {
-      return false
+      await context?.close()
+    } finally {
+      const hosts = host_pids(root)
+      hosts_stop(root)
+      const remaining = () => hosts.filter(process_alive)
+      await expect.poll(remaining, { timeout: 15_000, intervals: [100] }).toEqual([])
     }
+  } finally {
+    expect(command(root, 'stop').status).toBe('success')
   }
-  const until_ms = Date.now() + 15_000
-  const pause = () => new Promise((done) => setTimeout(done, 100))
-  while (pids.some(alive) && Date.now() < until_ms) await pause()
 }
 
 async function add(asked: Asker, session: string, name: string, recipe: string, when?: unknown) {

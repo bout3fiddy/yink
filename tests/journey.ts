@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { frame } from '../src/shared/relay_frames'
+import { daemons_left } from './board_child'
 import { guard_page } from './fixtures/guard_page'
 import {
   exception_check, held_questions, limits, network_events, requests,
@@ -106,6 +107,7 @@ export const test = base.extend<Fixtures>({
     } finally {
       browser.newContext = original
       for (const sample of samples) sample()
+      expect(daemons_left(), 'Disposable boards still running after this journey').toEqual([])
     }
     // Measure the previous revision with the very same instrumentation. An existing
     // fault there must not stop us measuring whether the candidate has fixed it.

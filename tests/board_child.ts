@@ -9,6 +9,22 @@
 import type { BrowserContext } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
 import net from 'node:net'
+import { process_alive } from '../src/server/server_state'
+
+// A CLI-started board is detached. Its process can outlive even the removal
+// of the root. Check the actual pids after each journey (one per worker at a time).
+const started = new Set<number>()
+
+export function daemon_started(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 1) throw Error('Missing disposable board pid')
+  started.add(pid)
+}
+
+export function daemons_left() {
+  const pids = [...started]
+  started.clear()
+  return pids.filter(process_alive)
+}
 
 // How long the board gets to leave after SIGTERM, then after SIGKILL.
 export const child_term_wait_ms = 5_000

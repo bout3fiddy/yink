@@ -4,7 +4,9 @@
 
 import { expect, test } from 'bun:test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { board_port, child_exited, child_start, child_stop, contexts_close } from './board_child'
+import {
+  board_port, child_exited, child_start, child_stop, contexts_close, daemon_started, daemons_left,
+} from './board_child'
 
 test('parallel browsers never pick the same listener or an outgoing connection number', () => {
   const ports = new Set<number>()
@@ -31,6 +33,21 @@ async function exit_wait(child: ChildProcess): Promise<void> {
 
   await new Promise((resolve) => child.once('exit', resolve))
 }
+
+test('a live board fails its own journey and the next starts clean', async () => {
+  const child = idle_child(false)
+  try {
+    await ready(child)
+    daemon_started(child.pid!)
+    expect(daemons_left()).toEqual([child.pid!])
+    expect(daemons_left()).toEqual([])
+    daemon_started(child.pid!)
+  } finally {
+    await child_stop(child)
+  }
+  expect(daemons_left()).toEqual([])
+  expect(() => daemon_started(-1)).toThrow('Missing disposable board pid')
+})
 
 // The regression: a child already ended by a signal has `exitCode` null and `signalCode` set.
 // Checking `exitCode` alone waited for an `exit` event that had already been emitted.

@@ -63,6 +63,9 @@ phone profile, gets the same checks. No extra page, navigation or screenshot is 
 The runner checks its counters once on teardown. Documents report their first violation
 as it happens so a reload or an explicit close cannot erase it.
 
+Each worker records the process IDs returned by `start_disposable`. Every one must
+be gone at teardown, even if the journey already removed the board's directory.
+
 - One window may start 16 API requests in a burst. Only two may still hold HTTP
   connections after 750 ms. Two windows then leave two of six free. Requests sharing
   a WebSocket or direct channel count towards the burst limit and have separate
