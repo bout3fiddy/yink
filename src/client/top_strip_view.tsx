@@ -20,6 +20,8 @@ import { strip_folds, strip_open, type StripPress } from './top_strip'
 
 // Whether the strip is open on the board on screen, and its moves. While the list of boards is
 // shown the strip is not on screen, and nothing folds it: it is as it was when the list closes.
+// Going anywhere folds it at once, with the board it was open on; a press on the canvas or
+// Escape folds it back the way it came.
 export function use_strip(
   active: string | null,
   listed: boolean,
@@ -32,6 +34,7 @@ export function use_strip(
     open_on_set(active)
     window.requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }))
   }, [active, toggle])
+  const fold_back = use_fold_back(phase === 'folded', toggle, fold)
 
   useEffect(() => {
     if (phase !== 'open') return
@@ -39,15 +42,12 @@ export function use_strip(
     // The views of a drawing or its pages, opened from the strip, are open.
     const opened = () => document.querySelector('.headline [aria-expanded="true"]') !== null
     const pressed = (event: PointerEvent) => {
-      if (strip_folds(press_place(event.target), opened())) fold()
+      if (strip_folds(press_place(event.target), opened())) fold_back(false)
     }
     const keyed = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !strip_folds('escape', opened())) return
 
-      const within = document.activeElement?.closest('.headline') !== null
-      fold()
-
-      if (within) window.requestAnimationFrame(() => toggle.current?.focus())
+      fold_back(document.activeElement?.closest('.headline') !== null)
     }
     document.addEventListener('pointerdown', pressed, true)
     window.addEventListener('keydown', keyed, true)
@@ -55,9 +55,55 @@ export function use_strip(
       document.removeEventListener('pointerdown', pressed, true)
       window.removeEventListener('keydown', keyed, true)
     }
-  }, [phase, fold, toggle])
+  }, [phase, fold_back])
 
   return { open: phase !== 'folded', fold, unfold }
+}
+
+// The row going back under its first stone the way it came out, at the board's time for a
+// change of place and gathering speed as it goes, taking no touch while it goes. Once it is
+// under the stone, it folds, and the stone is Menu again: focused, when the focus was in the row.
+function use_fold_back(folded: boolean, toggle: RefObject<HTMLButtonElement>, fold: () => void) {
+  const going = useRef<{ row: HTMLElement; motion: Animation; refocus: boolean } | null>(null)
+
+  // Folded, the row is let go of its motion before it is seen: the stone stands as it is.
+  useLayoutEffect(() => {
+    const was = going.current
+
+    if (!folded || was === null) return
+
+    going.current = null
+    was.motion.cancel()
+    was.row.inert = false
+
+    if (was.refocus) toggle.current?.focus()
+  }, [folded, toggle])
+
+  return useCallback(
+    (refocus: boolean) => {
+      if (going.current !== null) return
+
+      const stone = toggle.current
+      const row = stone?.closest('.title--strip')?.parentElement ?? null
+      const ms = motion_ms('standard')
+
+      if (ms === 0 || stone === null || row === null) {
+        fold()
+
+        if (refocus) window.requestAnimationFrame(() => toggle.current?.focus())
+
+        return
+      }
+
+      const { out, under } = strip_reach(row, stone)
+      const timing = { duration: ms, easing: motion_ease(true), fill: 'forwards' as const }
+      const motion = row.animate([{ clipPath: out }, { clipPath: under }], timing)
+      row.inert = true
+      going.current = { row, motion, refocus }
+      motion.addEventListener('finish', fold)
+    },
+    [toggle, fold],
+  )
 }
 
 function press_place(target: EventTarget | null): StripPress {
@@ -172,7 +218,7 @@ function place_go(event: MouseEvent, to: Place, onPlace: (to: Place) => void) {
 }
 
 // Opened, the row comes out sideways from under the stone it was folded into, quickly: its
-// moving edge is round, as the stone's is. It folds at once, out of the way of the drawing.
+// moving edge is round, as the stone's is. It goes back the same way (use_fold_back).
 function use_unfurl(root: RefObject<HTMLDivElement>, open: boolean) {
   const was = useRef(open)
   useLayoutEffect(() => {
@@ -186,18 +232,21 @@ function use_unfurl(root: RefObject<HTMLDivElement>, open: boolean) {
 
     if (ms === 0) return
 
-    // Past the stones' shadows, so they are whole while it moves.
-    const reach_px = 12
-    const box = row.getBoundingClientRect()
-    const first = root.current!.firstElementChild!.getBoundingClientRect()
-    const ends = [...row.children].map((child) => child.getBoundingClientRect().right)
-    const from_px = Math.max(0, box.right - first.right - reach_px)
-    const to_px = Math.max(0, box.right - Math.max(...ends) - reach_px)
-    const clip = (right_px: number) =>
-      `inset(-${reach_px}px ${right_px}px -${reach_px}px -${reach_px}px round 30px)`
-    row.animate([{ clipPath: clip(from_px) }, { clipPath: clip(to_px) }], {
-      duration: ms,
-      easing: motion_ease(),
-    })
+    const { out, under } = strip_reach(row, root.current!.firstElementChild!)
+    row.animate([{ clipPath: under }, { clipPath: out }], { duration: ms, easing: motion_ease() })
   }, [open, root])
+}
+
+// The row's moving edge, out after its last stone and under its first: past the stones'
+// shadows, so they are whole while it moves.
+function strip_reach(row: HTMLElement, first: Element) {
+  const reach_px = 12
+  const box = row.getBoundingClientRect()
+  const ends = [...row.children].map((child) => child.getBoundingClientRect().right)
+  const clip = (right_px: number) =>
+    `inset(-${reach_px}px ${Math.max(0, right_px)}px -${reach_px}px -${reach_px}px round 30px)`
+  return {
+    out: clip(box.right - Math.max(...ends) - reach_px),
+    under: clip(box.right - first.getBoundingClientRect().right - reach_px),
+  }
 }

@@ -8,6 +8,9 @@ export const strip_menu = (page: Page) => page.getByRole('button', { name: 'Menu
 
 export async function strip_open(page: Page) {
   const boards = page.getByRole('button', { name: 'Boards', exact: true })
+
+  // A row going back under its stone, after a press on the canvas, folds once it is there.
+  await strip_rested(page)
   await expect(strip_menu(page).or(boards)).toBeVisible()
 
   if (await strip_menu(page).isVisible()) await strip_menu(page).click()
@@ -15,6 +18,10 @@ export async function strip_open(page: Page) {
   await expect(boards).toBeVisible()
 
   // It comes out sideways: what is measured next is measured where it comes to rest.
+  await strip_rested(page)
+}
+
+async function strip_rested(page: Page) {
   const row = page.locator('.headline')
   await expect.poll(() => row.evaluate(async (one) => {
     await Promise.allSettled(one.getAnimations().map((motion) => motion.finished))

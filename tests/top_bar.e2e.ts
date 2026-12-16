@@ -111,9 +111,19 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   expect(await layout_faults(page, '.headline')).toEqual([])
   await shot_checked(page, 'ipad-open.png')
 
-  // A press on the canvas folds it.
+  // A press on the canvas folds it, back the way it came, and it takes no touch while it goes.
+  const going = page.evaluate(() => new Promise<[boolean, number]>((resolve) => {
+    const row = document.querySelector<HTMLElement>('.headline')!
+    const seen = () => resolve([row.inert, row.getAnimations().length])
+    document.addEventListener('pointerdown', () => requestAnimationFrame(seen), {
+      capture: true,
+      once: true,
+    })
+  }))
   await canvas_press(page)
+  expect(await going).toEqual([true, 1])
   await folded(page)
+  expect(await page.locator('.headline').evaluate((row) => row.inert)).toBe(false)
 
   // The pages opened from it, and the list of boards, leave it open; Escape folds it.
   await strip_open(page)
