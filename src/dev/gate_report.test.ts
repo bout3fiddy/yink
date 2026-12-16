@@ -120,6 +120,41 @@ test('a run passes only when it and every job of it passed', () => {
   expect(gate_report(run('completed', 'success', [])).exit_code).toBe(1)
 })
 
+test('the wait counts finished jobs only, including when a second wave appears', () => {
+  const seen = new Set<string>()
+  const jobs = [job('scope', 'success'), job('Mac', 'skipped'), job('unit', null, 'in_progress')]
+  // The initial run can still say queued while later polls have fresh jobs.
+  const active = run('queued', null, jobs)
+  expect(progress(active, seen)).toEqual(['1 job passed'])
+  jobs.push(job('browser', null, 'queued'))
+  expect(progress(active, seen)).toEqual([])
+  jobs[2] = job('unit', 'success')
+  expect(progress(active, seen)).toEqual(['2 jobs passed'])
+  expect(gate_report(active).exit_code).toBe(2)
+})
+
+test('elapsed time includes the queue, overlapping jobs cost two runners', () => {
+  const jobs = [...planned('unit []'), job('Mac', 'skipped')]
+  const result = {
+    ...run('completed', 'success', jobs), attempt: 1,
+    createdAt: '2026-12-10T17:59:50Z', updatedAt: '2026-12-10T18:02:06Z',
+  }
+  jobs[1]!.startedAt = '2026-12-10T18:00:15Z'
+  jobs[1]!.completedAt = '2026-12-10T18:01:15Z'
+  jobs[2]!.startedAt = '2026-11-11T00:00:00Z'
+  expect(gate_report(result).text).toContain(
+    '136s elapsed, 125s from first job to last, 185 runner seconds across 2 jobs',
+  )
+  expect(gate_report({ ...result, attempt: 2 }).text).not.toContain('runner seconds')
+  expect(gate_report({ ...result, createdAt: 'bad' }).text).not.toContain('runner seconds')
+  for (const end of [undefined, 'bad', '2026-12-10T18:00:10Z', '2026-12-10T19:00:00Z']) {
+    jobs[1]!.completedAt = end
+    const report = gate_report(result)
+    expect(report.text).not.toContain('runner seconds')
+    expect(report.exit_code).toBe(0)
+  }
+})
+
 test('a job the workflow left out neither passes nor fails the run', () => {
   const branch = [...planned('unit []'), job('browser, Mac WebKit', 'skipped')]
   expect(gate_report(run('completed', 'success', branch)).exit_code).toBe(0)

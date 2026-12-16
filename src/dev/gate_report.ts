@@ -19,6 +19,9 @@ export type GateRun = {
   headSha: string
   headBranch: string
   jobs: GateJob[]
+  createdAt?: string
+  updatedAt?: string
+  attempt?: number
 }
 
 export type GateReport = { exit_code: 0 | 1 | 2; text: string }
@@ -120,6 +123,13 @@ export function progress(run: GateRun, seen: Set<string>) {
       lines.push(`${job.conclusion}  ${job.name}  ${url}`)
     }
   }
+  // Jobs appear in stages. Report only completed work, never a speculative total.
+  const count = run.jobs.filter(passed).length
+  const key = 'passed/' + count
+  if (count && run.status !== 'completed' && !seen.has(key)) {
+    seen.add(key)
+    lines.push(count + (count === 1 ? ' job passed' : ' jobs passed'))
+  }
   return lines
 }
 
@@ -127,6 +137,29 @@ function job_seconds(job: GateJob): number | null {
   if (!job.startedAt || !job.completedAt) return null
   const seconds = (Date.parse(job.completedAt) - Date.parse(job.startedAt)) / 1000
   return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : null
+}
+
+// Wall time includes the queue. Sum runner time separately to expose the cost
+// of parallelism. GitHub keeps the original creation time on a rerun.
+function timing(run: GateRun, jobs: GateJob[]): string[] {
+  if (run.attempt !== 1 || !run.createdAt || !run.updatedAt || !jobs.length) return []
+  const created = Date.parse(run.createdAt)
+  const updated = Date.parse(run.updatedAt)
+  let first = Infinity
+  let last = -Infinity
+  let total = 0
+  for (const job of jobs) {
+    const seconds = job_seconds(job)
+    if (seconds === null) return []
+    first = Math.min(first, Date.parse(job.startedAt!))
+    last = Math.max(last, Date.parse(job.completedAt!))
+    total += seconds
+  }
+  if (!(created <= first && last <= updated)) return []
+  const elapsed = Math.round((updated - created) / 1000)
+  const span = Math.round((last - first) / 1000)
+  return [`  ${elapsed}s elapsed, ${span}s from first job to last, ` +
+    `${total} runner seconds across ${jobs.length} jobs`]
 }
 
 function job_line(job: GateJob): string {
@@ -146,6 +179,7 @@ export function gate_report(run: GateRun): GateReport {
   }
   // A branch can intentionally omit jobs. Main must provide the full set.
   const asked = run.jobs.filter((job) => job.conclusion !== 'skipped')
+  lines.unshift(...timing(run, asked))
   const jobs_passed = asked.every(passed)
   if (run.conclusion === 'success' && jobs_passed && asked.length > 0) {
     const missing = missing_jobs(asked, required_jobs(run))

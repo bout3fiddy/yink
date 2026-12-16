@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { new_failures, progress, type GateJob, type GateRun } from './gate_report'
 
 const workflow = 'gate.yml'
-const run_fields = 'databaseId,status,conclusion,url,headSha,headBranch,jobs'
+const run_fields = 'databaseId,status,conclusion,url,headSha,headBranch,jobs,' +
+  'createdAt,updatedAt,attempt'
 const run_appears_ms_max = 90_000
 const run_ends_ms_max = 60 * 60_000
 const poll_ms = 10_000
