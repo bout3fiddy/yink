@@ -12,11 +12,17 @@ leaves your computer.</p>
 <div><dt>GitHub</dt><dd>The handshake server fetches published app builds from GitHub releases. Your computer also contacts GitHub to check for and download Yink releases and to fetch <a href="packs.html">pack</a> catalogs and repositories when you list or install packs.</dd></div>
 <div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s license verification sends the page origin and pathname with query strings and fragments stripped so pairing codes are never leaked.</dd></div>
 </dl>
-<p>Yink collects no telemetry (<code>direct_tally.json</code> stays on your computer).</p>
+<p>Yink sends no telemetry anywhere else. Your own devices tell your computer what you tap and
+where: the control’s name, the screen, the device type, time on each screen and how long Home took
+to load, never anything typed, said, drawn or written. Pages post batches to
+<code>POST /api/telemetry</code> only while visible (guests are refused), and
+<code>yink telemetry-summary</code> reads them back for an agent looking for friction.
+<code>direct_tally.json</code> also stays on your computer.</p>
 <h2 id="disk">On disk</h2>
 <dl class="rows">
 <div><dt>Secrets</dt><dd>The machine key, agent binding files, device registry, handshake identity credentials, and <code>voice.toml</code> are created with user-only permissions (<code>0600</code> files in <code>0700</code> directories). Private files are refused if they are not owned by your user, have multiple hard links, or are symlinks.</dd></div>
 <div><dt>Boards</dt><dd>Snapshots, edit journals, chat logs, to-dos, and follow state are written to a temporary file, fsynced, and atomically renamed into place, with checksums verified on every read.</dd></div>
+<div><dt>Tap telemetry</dt><dd>One file a day in <code>telemetry/</code> (<code>0600</code> files in a <code>0700</code> directory), capped at 600 records a minute and 4 MiB a day, keeping at most 14 days and 32 MiB, oldest day first.</dd></div>
 <div><dt>Media &amp; cleanup</dt><dd>Canvas pictures (<code>pictures/</code>) and videos (<code>videos/</code>) are stored by SHA-256 in <code>0700</code> directories with <code>0600</code> files: canvas pictures stay while referenced or within the 8-edit undo window, and unreferenced videos expire after 24 hours. Chat request crops and voice recordings live in <code>events.state</code> and are cleared when a request ends or is interrupted (leaving the sending device’s browser as the only remaining copy). Temporary scene dumps prune after 30 minutes, rendered PNGs after 24 hours, idle board temp outputs after 48 hours, and ended agent host logs after 7 days.</dd></div>
 </dl>
 <h2 id="integrity">Integrity</h2>

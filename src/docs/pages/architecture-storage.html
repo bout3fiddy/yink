@@ -45,6 +45,7 @@ automatically. To bound memory, the local transcription daemon caps MLX’s GPU 
 <div><dt><code>ways_open.json</code></dt><dd>Active and pending-removal home router port mappings, keyed by router hardware address.</dd></div>
 <div><dt><code>https.name</code> and <code>https.door</code></dt><dd>Computer identity credentials and handshake server address.</dd></div>
 <div><dt><code>update.json</code> and <code>direct_tally.json</code></dt><dd>Most recent update result and aggregate remote WebRTC connection counters.</dd></div>
+<div><dt><code>telemetry/</code></dt><dd>Your devices’ taps and screen changes, one JSON record a line in <code>taps-YYYY-MM-DD.jsonl</code> (max 4 MiB a day, 14 days, 32 MiB in all). Read with <code>yink telemetry-summary</code>.</dd></div>
 <div><dt><code>agents/</code> and <code>bindings/</code></dt><dd>Active agent host logs/bindings and private binding archive, beside <code>whiteboard.key</code>, <code>native.generation</code>, and <code>server.log</code>.</dd></div>
 </dl>
 </div><div class="beside">
