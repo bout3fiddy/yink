@@ -61,11 +61,23 @@ function device_read(item: unknown): Device | null {
   const { digest: kept, name, paired_ms, seen_ms } = item as Record<string, unknown>
 
   if (typeof kept !== 'string' || !token_pattern.test(kept)) return null
-  if (board_name_clean(name, device_name_length_max) !== name) return null
+  if (typeof name !== 'string' || board_name_clean(name, device_name_length_max) !== name) {
+    return null
+  }
   if (!time_valid(paired_ms) || !time_valid(seen_ms)) return null
 
   assert(typeof name === 'string' && name.length <= device_name_length_max, 'a name is short')
   return { digest: kept, name, paired_ms, seen_ms, kept_ms: seen_ms }
+}
+
+// What the registry holds, or undefined when it is no JSON at all.
+function json_read(payload: Uint8Array): unknown {
+  assert(payload instanceof Uint8Array, 'a payload is bytes')
+  try {
+    return JSON.parse(new TextDecoder().decode(payload)) as unknown
+  } catch {
+    return undefined
+  }
 }
 
 export class Devices {
@@ -86,7 +98,7 @@ export class Devices {
 
     if (!decoded.ok) throw new StorageError('Invalid device registry. Restore it before serving.')
 
-    const items = JSON.parse(new TextDecoder().decode(decoded.envelope.payload)) as unknown
+    const items = json_read(decoded.envelope.payload)
 
     if (!Array.isArray(items) || items.length > devices_max) {
       throw new StorageError('Invalid device registry. Restore it before serving.')
@@ -94,11 +106,12 @@ export class Devices {
 
     const devices = items.map(device_read).filter((device) => device !== null)
 
-    if (devices.length !== items.length) {
+    const digests = new Set(devices.map((d) => d.digest))
+    if (devices.length !== items.length || digests.size !== devices.length) {
       throw new StorageError('Invalid device registry. Restore it before serving.')
     }
 
-    assert(new Set(devices.map((d) => d.digest)).size === devices.length, 'each device once')
+    assert(digests.size === devices.length, 'each device once')
     assert(devices.length <= devices_max, 'the devices kept are few')
     return new Devices(disk, devices)
   }
