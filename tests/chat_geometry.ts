@@ -10,6 +10,7 @@ import {
   type Linked,
 } from './whiteboard_board'
 import { strip_open } from './top_strip'
+import { settled } from './layout_faults'
 
 const edge = (page: Page) => page.getByRole('separator', { name: 'Chat width' })
 const drawer = (page: Page) => page.getByRole('complementary', { name: 'Chat' })
@@ -46,6 +47,8 @@ export async function compact_chat(page: Page, chip: Locator, screenshot: string
   expect(button.height).toBeGreaterThanOrEqual(44)
   expect(button.width).toBeLessThan(320)
   await expect(chip).toHaveText('Selection, 1 shape')
+  // The message it is on glides into place: the chip is measured once it stands.
+  await settled(page)
   expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(32)
   await expect(chip.locator('svg')).toBeVisible()
 
