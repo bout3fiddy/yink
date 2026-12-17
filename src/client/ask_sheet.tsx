@@ -15,7 +15,7 @@ import { BottomSheet } from './bottom_sheet'
 import { chat_fetch, event_stop } from './chat_delivery'
 import { chat_open_keep } from './chat_drawer'
 import { AnswerText, SlipText } from './chat_message'
-import { place_carry } from './place_arrive'
+import { page_carry, place_carry } from './place_arrive'
 import { PlaceGo, type Go } from './place_go'
 import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
@@ -80,6 +80,8 @@ function AskPanel(props: Props) {
   const lane = `${one.board} ${one.who ?? ''}`
   const at_work = item !== null && item.reply === null && one.state === 'working'
   const go = board === undefined ? null : go_to_board(props, one.board)
+  // Where the agent drew for this ask, else where it was asked from.
+  const page = item?.canvas_page ?? one.page
   return (
     <div className="ask-sheet">
       <BottomSheet
@@ -95,7 +97,7 @@ function AskPanel(props: Props) {
               {ask && <Reply key={lane} {...props} ask={one} first={loaded?.response} />}
             </div>
           ) : (
-            <Foot {...props} ask={one} />
+            <Foot {...props} ask={one} page={page} />
           )
         }
         pull={!side}
@@ -109,7 +111,7 @@ function AskPanel(props: Props) {
           {item !== null && at_work && <Drafted item={item} />}
           {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
         </PlaceGo.Provider>
-        {reply && <Words {...props} ask={one} />}
+        {reply && <Words {...props} ask={one} page={page} />}
       </BottomSheet>
     </div>
   )
@@ -360,8 +362,10 @@ function Said({ item }: { item: ChatItem }) {
 
 // Open in its agent's chat, on the board; and for an answer, ticked checked, which puts the
 // sheet away, or the tick taken back.
-function use_foot(props: Props & { ask: Ask }) {
-  const { ask, untickable, onTick, onOpen, onChoose } = props
+type FootProps = Props & { ask: Ask; page: string | null }
+
+function use_foot(props: FootProps) {
+  const { ask, page, untickable, onTick, onOpen, onChoose } = props
   const ticked = untickable(ask)
   const open = () => {
     onOpen(null)
@@ -370,6 +374,7 @@ function use_foot(props: Props & { ask: Ask }) {
     if (ask.chat !== null) chat_lane_keep(ask.board, ask.chat)
     else if (ask.who !== null) chat_lane_keep(ask.board, ask.who)
 
+    page_carry(ask.board, page)
     onChoose(ask.board)
   }
   const tick = () => {
@@ -380,7 +385,7 @@ function use_foot(props: Props & { ask: Ask }) {
   return { open, tick, ticked, checkable: ask.state === 'check' || ticked }
 }
 
-function Foot(props: Props & { ask: Ask }) {
+function Foot(props: FootProps) {
   const { open, tick, ticked, checkable } = use_foot(props)
   return (
     <div className="ask-sheet__foot">
@@ -400,7 +405,7 @@ function Foot(props: Props & { ask: Ask }) {
 // With the reply, the same two are words after what the sheet says, under the answer they are
 // about, and only the composer stands at its foot, as in the chat: a short screen keeps its
 // room for the ask, where the steps opened under the words.
-function Words(props: Props & { ask: Ask }) {
+function Words(props: FootProps) {
   const { open, tick, ticked, checkable } = use_foot(props)
   return (
     <div className="ask-sheet__words">

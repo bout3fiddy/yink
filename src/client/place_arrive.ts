@@ -1,16 +1,26 @@
 import { useEffect } from 'react'
-import type { Editor } from 'tldraw'
+import type { Editor, TLPageId } from 'tldraw'
 import { assert } from '../shared/assert'
 import { arrival_watch, board_loading } from './board_loading'
 import { place_go, type Place } from './place_go'
+import { drawing_fit } from './tool_strip'
 
 // A place pressed where there is no canvas, in an answer opened from Home or a project's page:
-// it is carried to its board's page, which goes there once the drawing has arrived.
-let carried: { readonly board: string; readonly place: Place } | null = null
+// it is carried to its board's page, which goes there once the drawing has arrived. So is the
+// page of an ask opened in chat from there.
+type Carried = { readonly board: string } & ({ readonly place: Place } | { readonly page: string })
+let carried: Carried | null = null
 
 export function place_carry(board: string, place: Place): void {
   assert(board.length > 0 && place.ids.length > 0, 'a place carried names its board and shapes')
   carried = { board, place }
+}
+
+// The page an ask was worked on, or none: then the board opens as this device left it, and
+// nothing carried for an earlier press is left to move it.
+export function page_carry(board: string, page: string | null): void {
+  assert(board.length > 0, 'a page carried names its board')
+  carried = page === null ? null : { board, page }
 }
 
 export function use_place_arrive(
@@ -28,8 +38,19 @@ export function use_place_arrive(
       if (carried !== target) return
       carried = null
 
-      if (place_go(editor, target.place)) arrived(editor)
-      else lost()
+      if ('place' in target) {
+        if (place_go(editor, target.place)) arrived(editor)
+        else lost()
+        return
+      }
+
+      // A page since deleted, or already in front, leaves this screen's view as it is.
+      const page = target.page as TLPageId
+      if (page === editor.getCurrentPageId() || editor.getPage(page) === undefined) return
+
+      editor.setCurrentPage(page)
+      drawing_fit(editor)
+      arrived(editor)
     })
     // Once for each editor: the two callbacks are the page's, and change as it draws.
   }, [board, editor])

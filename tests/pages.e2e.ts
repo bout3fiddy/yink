@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
-import { board_linked, board_pad, chat_open, chat_send, draw, ipad_landscape, stroke } from './whiteboard_board'
+import { board_linked, board_pad, chat_open, chat_send, draw, ipad_landscape, sketch_open, stroke } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
@@ -383,5 +383,73 @@ test('Show on canvas turns to the page the answer drew on', async ({ browser }) 
       await expect(screen.locator('.tl-shape').getByText('Start here', { exact: true }).first())
         .toBeInViewport()
     }
+  })
+})
+
+// Open in chat on Home turns the board to the page the ask was worked on, not the one this
+// device was left on: where the agent drew for it, else where it was asked from.
+test('an ask opened in chat from Home turns the board to its page', async ({ browser }) => {
+  await board_pad(browser, async ({ root, file, ipad, cli, bound, origin, session }) => {
+    await ipad.setViewportSize(ipad_landscape)
+    await draw(ipad)
+    const pages = ipad.getByRole('dialog', { name: 'Pages' })
+    await (await pill(ipad)).click()
+    await pages.getByRole('button', { name: 'New page' }).click()
+    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    const second = await page_in_front(ipad)
+
+    const asked = async (words: string) => {
+      await chat_send(ipad, words)
+      const event = bound('poll').events.at(-1)
+      expect(bound('ack', '--event', event.id, '--state', 'received').status).toBe('success')
+      return (title: string) => {
+        const said = `Title: ${title}\n\nDone.`
+        const args = ['--event', event.id, '--state', 'updated', '--message', said]
+        expect(bound('ack', ...args).status).toBe('success')
+      }
+    }
+    const left_on_first = async () => {
+      await sketch_open(ipad)
+      await (await pill(ipad)).click()
+      await pages.getByRole('button', { name: /^Page 1/ }).click()
+      await expect.poll(() => page_in_front(ipad)).toBe('page:page')
+    }
+    const open_from_home = async (title: string) => {
+      await ipad.goto(`${origin}/draw`)
+      await ipad.getByRole('button', { name: new RegExp(`^${title}`) }).click()
+      const sheet = ipad.getByRole('group', { name: title })
+      await expect(sheet).toContainText('Done.')
+      await sheet.getByRole('button', { name: 'Open in chat' }).click()
+      await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
+    }
+
+    // Answered in words: the page it was asked from.
+    const words = await asked('Read the tides.')
+    await left_on_first()
+    words('Tides')
+    await open_from_home('Tides')
+    await expect.poll(() => page_in_front(ipad)).toBe(second)
+
+    // Drawn on a page the agent made: that page, not the one it was asked from.
+    await left_on_first()
+    const drawn = await asked('Chart the tides.')
+    const scene = cli('whiteboard-scene', '--binding', file)
+    const edit = path.join(root, 'chart.json')
+    const made = [
+      { id: 'page:new-chart', name: 'Chart' },
+      {
+        id: 'shape:new-card', type: 'geo', parentId: 'page:new-chart', x: 200, y: 200,
+        props: { w: 200, h: 80 },
+      },
+    ]
+    fs.writeFileSync(edit, JSON.stringify({ base_sequence: scene.base_sequence, adds: made }))
+    expect(cli('whiteboard-edit', '--binding', file, '--file', edit).code).toBe('edit_written')
+    drawn('Chart')
+    await open_from_home('Chart')
+    await expect.poll(() => page_in_front(ipad)).not.toBe('page:page')
+    expect(await page_in_front(ipad)).not.toBe(second)
+    await sketch_open(ipad)
+    await expect(ipad.locator('.tl-shape[data-shape-type="geo"]')).toBeInViewport()
+    await shot_checked(ipad, 'opened-on-its-page.png')
   })
 })
