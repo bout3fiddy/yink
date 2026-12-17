@@ -10,7 +10,7 @@ import { record_plain } from '../shared/ink_points'
 import { piece_base64_max, takes_held_max, takes_named, type TakeView } from '../shared/take'
 import type { Board } from './board'
 import type { TakeRead } from './board_takes'
-import { body_discard, body_read, json_error } from './http_body'
+import { admission_revoked, body_discard, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { wait_for_change } from './http_wait'
 
@@ -40,6 +40,8 @@ function refused(outcome: keyof typeof refusals): Response {
 const settled = (outcome: 'kept' | keyof typeof refusals) =>
   outcome === 'kept' ? json_no_store({ kept: true }) : refused(outcome)
 
+const guest_ended = () => json_error(401, 'guest_ended', 'Your guest session ended.')
+
 async function view_route(board: Board, url: URL, request: Request): Promise<Response> {
   const id = url.searchParams.get('take') ?? ''
   const rev = url.searchParams.get('rev')
@@ -48,6 +50,7 @@ async function view_route(board: Board, url: URL, request: Request): Promise<Res
 
   if (view !== null && url.searchParams.get('wait') === '1' && rev === String(view.rev)) {
     await wait_for_change(request.signal, board.takes, chat_wait_ms)
+    if (admission_revoked(request)) return guest_ended()
     view = board.takes.view(id)
   }
 
@@ -63,6 +66,7 @@ async function now_route(board: Board, url: URL, request: Request): Promise<Resp
 
   if (url.searchParams.get('wait') === '1' && rev === String(now.rev)) {
     await wait_for_change(request.signal, board.takes, chat_wait_ms)
+    if (admission_revoked(request)) return guest_ended()
     now = board.takes.now()
   }
 
