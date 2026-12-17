@@ -50,8 +50,8 @@ function opening(): Machine {
     close: () => socket.close(),
     actions: {
       Part() {
-        const part = ++arrived
-        receive({ type: 'custom', data: { part, diff: { ['shape:' + part]: {} } } })
+        const part = arrived++
+        receive({ type: 'custom', data: { part, diff: { ['shape:' + arrived]: {} } } })
       },
       Turn() {
         if (whole) return
