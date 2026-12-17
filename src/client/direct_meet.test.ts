@@ -226,7 +226,7 @@ function meetings() {
 }
 
 // Found on an iPhone: a meeting begun before its Wi-Fi was up was waited out whole.
-test('a meeting that is slow has a second beside it, and the first to open is the line', async () => {
+test('a slow meeting has a second beside it, and the first to open is the line', async () => {
   const { peers, pass, met, ended } = meetings()
   await pass(2400)
   expect(peers).toHaveLength(1)

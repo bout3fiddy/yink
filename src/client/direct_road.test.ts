@@ -525,7 +525,7 @@ test('a blob sent down the line goes as it is, with its kind and its length', as
 
 // Found on an iPhone: it stopped the page halfway through a meeting, and the page, back in
 // sight, waited that meeting out, twelve seconds and more, where opening the app anew took one.
-test('a meeting the page was away from is had anew, and what waited on it is answered', async () => {
+test('a meeting the page was away from is had anew, and its requests answered', async () => {
   const { road, state, lines, noted } = road_fixture('line')
   state.next = 'never'
   const asked = text(road.fetch('/api/a'))
@@ -572,7 +572,7 @@ test('a blocked line checked on a network that was slow to wake is checked anew'
   expect(road.open).toBe(true)
 })
 
-test('a meeting let go that opens all the same is closed, and the line kept is the new one', async () => {
+test('a meeting let go that opens all the same is closed, and the new line kept', async () => {
   const opens: (() => void)[] = []
   const signals: AbortSignal[] = []
   const lines: ReturnType<typeof line_fixture>[] = []

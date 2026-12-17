@@ -14,8 +14,14 @@ import type { LineEvent } from './direct'
 export const direct_log_name = 'direct_log.jsonl'
 export const direct_log_records_max = 1000
 
-const device_mark = (token: string) =>
-  createHash('sha256').update(token).digest('hex').slice(0, 6)
+const mark_chars = 6
+
+function device_mark(token: string): string {
+  assert(/^[0-9a-f]{64}$/.test(token), 'a device is known by its token')
+  const mark = createHash('sha256').update(token).digest('hex').slice(0, mark_chars)
+  assert(mark.length === mark_chars, 'a mark tells two devices apart')
+  return mark
+}
 
 // Writes the run's start, and returns what writes each event. A record that cannot be written
 // costs the record, never the line; it is said once.
@@ -25,6 +31,7 @@ export function direct_log_keep(
   log: (line: string) => void,
 ): (event: LineEvent) => void {
   assert(path.isAbsolute(directory), 'the log is kept in the data directory')
+  assert(Number.isFinite(now_ms()), 'each record has its time')
   const file = path.join(directory, direct_log_name)
   let count = records_count(file)
   let said = false
@@ -47,6 +54,7 @@ export function direct_log_keep(
 }
 
 function records_read(file: string): string[] {
+  assert(path.basename(file) === direct_log_name, 'only the log is read here')
   return fs.readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
 }
 
@@ -60,6 +68,7 @@ function records_count(file: string): number {
 }
 
 function records_trim(file: string): number {
+  assert(path.isAbsolute(file), 'the log is trimmed where it is kept')
   const kept = records_read(file).slice(-direct_log_records_max)
   fs.writeFileSync(`${file}.tmp`, `${kept.join('\n')}\n`, { mode: 0o600 })
   fs.renameSync(`${file}.tmp`, file)

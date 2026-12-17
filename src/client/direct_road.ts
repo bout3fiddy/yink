@@ -7,9 +7,10 @@
 // comes back into sight, when the network returns, and after a wait that grows while nothing
 // answers. A meeting the page was away from is let go when it is back, and another had in its
 // place: an iPhone stops a page halfway through one, or begins one before its Wi-Fi is up, and
-// the old one would be waited out. The first requests wait together. A background check of a blocked network leaves it
-// blocked until there is an answer. When the two cannot find each other the request fails,
-// and the page says why (`blocked`). Nothing is sent by the handshake server in its place.
+// the old one would be waited out. The first requests wait together. A background check of a
+// blocked network leaves it blocked until there is an answer. When the two cannot find each
+// other the request fails, and the page says why (`blocked`). Nothing is sent by the handshake
+// server in its place.
 
 import { assert } from '../shared/assert'
 import type { Why } from '../shared/direct_why'
