@@ -115,6 +115,9 @@ export class PageLine {
   probe(wait_ms: number): void {
     if (this.over) return
     assert(wait_ms > 0 && wait_ms < line_silent_ms_max, 'a probe is quicker than silence')
+    // Away for longer than the computer holds a silent line: it has let this one go, and no
+    // answer is coming to wait for.
+    if (this.deps.now_ms() - this.heard_ms > line_silent_ms_max) return this.end('silent')
     const heard = this.heard_count
     this.deps.send(line_ping, 'board')
     const timer = setTimeout(() => {

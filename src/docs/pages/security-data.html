@@ -17,7 +17,7 @@ where: the control’s name, the screen, the device type, time on each screen an
 to load, never anything typed, said, drawn or written. Pages post batches to
 <code>POST /api/telemetry</code> only while visible (guests are refused), and
 <code>yink telemetry-summary</code> reads them back for an agent looking for friction.
-<code>direct_tally.json</code> also stays on your computer.</p>
+<code>direct_tally.json</code> and <code>direct_log.jsonl</code> also stay on your computer.</p>
 <h2 id="disk">On disk</h2>
 <dl class="rows">
 <div><dt>Secrets</dt><dd>The machine key, agent binding files, device registry, handshake identity credentials, and <code>voice.toml</code> are created with user-only permissions (<code>0600</code> files in <code>0700</code> directories). Private files are refused if they are not owned by your user, have multiple hard links, or are symlinks.</dd></div>

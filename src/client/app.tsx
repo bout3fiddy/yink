@@ -103,7 +103,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
     >
       {screen === 'board' && board_content(role, active, session, sessions)}
       {screen !== 'board' && <OwnPage {...{ screen, opened, sessions, address, turn }} />}
-      <LineNotice />
+      <LineNotice lost={screen === 'board' ? null : sessions.failed} />
     </SessionShell>
   )
   return <Visit.Provider value={address.visit}>{shell}</Visit.Provider>

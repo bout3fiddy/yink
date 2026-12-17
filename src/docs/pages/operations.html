@@ -65,7 +65,7 @@ minutes of render inactivity (unless you interact with the tab). If <code>whiteb
 still times out, bring the stage tab to the foreground and retry.</p>
 <h3>Remote device cannot connect</h3>
 <p>Inspect <code>~/.tldraw-sync/data/direct_tally.json</code> for aggregate WebRTC connection
-outcomes, and see <a href="remote-access.html">HTTPS and remote access</a> for network and tab-limit
+outcomes and <code>direct_log.jsonl</code> beside it for when each line opened and closed, and see <a href="remote-access.html">HTTPS and remote access</a> for network and tab-limit
 errors.</p>
 <h3>Every device asks to pair again</h3>
 <p><code>yink unpair</code> revokes all paired devices at once, including Home Screen

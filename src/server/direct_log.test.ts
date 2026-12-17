@@ -1,0 +1,65 @@
+// The log of lines: timed, kept across restarts, bounded, and never in a line's way.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, expect, test } from 'bun:test'
+import { direct_log_keep, direct_log_name, direct_log_records_max } from './direct_log'
+
+const made: string[] = []
+function directory(): string {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-log-'))
+  made.push(at)
+  return at
+}
+afterEach(() => {
+  for (const at of made.splice(0)) fs.rmSync(at, { recursive: true, force: true })
+})
+
+const records = (at: string) =>
+  fs
+    .readFileSync(path.join(at, direct_log_name), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+
+const device = 'a'.repeat(64)
+
+test('each line is written with its time, and a restart adds to what was there', () => {
+  const at = directory()
+  let now = Date.UTC(2026, 0, 2, 3, 4, 5)
+  const keep = direct_log_keep(at, () => now, () => undefined)
+  now += 1000
+  keep({ device, what: 'opened' })
+  now += 60_000
+  keep({ device, what: 'closed', why: 'silent', lasted_ms: 60_000 })
+  direct_log_keep(at, () => now, () => undefined)({ device: 'b'.repeat(64), what: 'opened' })
+
+  const said = records(at)
+  expect(said.map((one) => one.what)).toEqual(['started', 'opened', 'closed', 'started', 'opened'])
+  expect(said[1]!.at).toBe('2026-01-02T03:04:06.000Z')
+  expect(said[2]).toMatchObject({ why: 'silent', lasted_ms: 60_000 })
+  expect(said[1]!.device).toBe(said[2]!.device)
+  expect(said[4]!.device).not.toBe(said[1]!.device)
+  expect(JSON.stringify(said)).not.toContain(device.slice(0, 12))
+  expect(fs.statSync(path.join(at, direct_log_name)).mode & 0o077).toBe(0)
+})
+
+test('the oldest records go, and the newest stay', () => {
+  const at = directory()
+  const keep = direct_log_keep(at, () => 0, () => undefined)
+  const all = 2 * direct_log_records_max + 5
+  for (let n = 0; n < all; n++) keep({ device, what: 'closed', lasted_ms: n })
+  const said = records(at)
+  expect(said.length).toBeLessThan(2 * direct_log_records_max)
+  expect(said.length).toBeGreaterThanOrEqual(direct_log_records_max)
+  expect(said.at(-1)!.lasted_ms).toBe(all - 1)
+})
+
+test('a log that cannot be written is said once, and stops nothing', () => {
+  const said: string[] = []
+  const keep = direct_log_keep(path.join(directory(), 'gone'), () => 0, (line) => said.push(line))
+  keep({ device, what: 'opened' })
+  expect(said).toHaveLength(1)
+  expect(said[0]).toStartWith('direct: the log was not kept')
+})

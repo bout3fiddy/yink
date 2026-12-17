@@ -288,7 +288,9 @@ export function use_board_item(asked: ItemAsked | null): SheetItem | null | unde
     if (board === null || id === null) return
 
     const gone = new AbortController()
-    const show = (item: SheetItem | null) => loaded_set({ of: `${board} ${by} ${id}`, item })
+    const of = `${board} ${by} ${id}`
+    const show = (item: SheetItem | null, kept = false) =>
+      loaded_set((was) => (kept && was?.of === of ? was : { of, item }))
     void item_follow({ board, id, by, state }, gone.signal, show)
     return () => gone.abort()
   }, [board, id, by, state])
@@ -297,22 +299,37 @@ export function use_board_item(asked: ItemAsked | null): SheetItem | null | unde
   return shown
 }
 
-type ItemShow = (item: SheetItem | null) => void
+// `kept`: what is shown of the same request stays, if anything is.
+type ItemShow = (item: SheetItem | null, kept?: boolean) => void
 
-async function item_follow(asked: ItemAsked, gone: AbortSignal, show: ItemShow) {
+// A test may answer the reads, and end the waits.
+type ItemReads = { read: typeof chat_fetch; wait: (ms: number) => Promise<void> }
+
+const item_reads: ItemReads = {
+  read: chat_fetch,
+  wait: (ms) => new Promise((done) => window.setTimeout(done, ms)),
+}
+
+export async function item_follow(
+  asked: ItemAsked, gone: AbortSignal, show: ItemShow, { read, wait } = item_reads,
+) {
   const { board } = asked
   let since: number | null = null
   for (let round = 0; round < item_rounds_max && !gone.aborted; round++) {
-    const chat: Awaited<ReturnType<typeof chat_fetch>> = await chat_fetch(board, since, gone).catch(
+    const chat: Awaited<ReturnType<typeof chat_fetch>> = await read(board, since, gone).catch(
       () => null,
     )
 
     if (gone.aborted) return
 
     if (chat === null || 'denied' in chat) {
-      if (since === null) return show(null)
+      // No agent to chat with there: there is nothing to read.
+      if (since === null && chat !== null) return show(null)
 
-      await new Promise((done) => window.setTimeout(done, item_retry_ms))
+      // Not answered, as when a phone comes back before its line does: the sheet opens on what
+      // it has, and asks again until it is.
+      if (since === null) show(null, true)
+      await wait(item_retry_ms)
       continue
     }
 

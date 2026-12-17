@@ -81,12 +81,21 @@ export type DirectDeps = {
   readonly rtc?: () => Promise<Rtc>
   // How a meeting ended, once for each: its channel opened, or why it did not (direct_tally.ts).
   readonly tallied?: (how: Ended) => void
+  // Each line as it opens and closes, and each meeting that became none (direct_log.ts).
+  readonly told?: (event: LineEvent) => void
   // The home router's ways in (port_map.ts), where it gives any.
   readonly ways?: Ways
 }
 
 // A meeting's end as it is counted: where either side was found is never kept, only which.
 export type Ended = 'opened' | Why
+
+export type LineEvent = {
+  readonly device: string
+  readonly what: 'opened' | 'closed' | 'unopened'
+  readonly why?: string
+  readonly lasted_ms?: number
+}
 
 type Peer = {
   readonly id: string
@@ -507,6 +516,7 @@ export class DirectPeers {
     peer.channels = { phase: 'attached', live: before.live, line }
     this.deps.log(`direct: a device is here by its own line (${this.lines()} now)`)
     this.deps.tallied?.('opened')
+    this.deps.told?.({ device: peer.device, what: 'opened' })
     if (before.phase === 'buffering') {
       for (const part of before.early) {
         this.live_heard(peer, part)
@@ -598,6 +608,11 @@ export class DirectPeers {
     }
     const why = reason === null ? '' : ` (${reason})`
     if (had || reason !== null) this.deps.log(`direct: a line closed${why}`)
+    if (had) {
+      const lasted_ms = this.deps.now_ms() - peer.made_ms
+      const said = reason ?? (this.stopped ? 'the board stopped' : 'the device went')
+      this.deps.told?.({ device: peer.device, what: 'closed', why: said, lasted_ms })
+    }
     if (answer.phase === 'answered' && answer.way !== null) {
       void this.deps.ways?.close(answer.way).catch(() => undefined)
     }
@@ -620,6 +635,7 @@ export class DirectPeers {
     const why = direct_why(peer.page, computer)
     this.deps.log(`direct: a meeting did not open (${why})`)
     this.deps.tallied?.(why)
+    this.deps.told?.({ device: peer.device, what: 'unopened', why })
   }
 
   // Now and then: a meeting that never opened, a page gone silent, a device no longer paired.
