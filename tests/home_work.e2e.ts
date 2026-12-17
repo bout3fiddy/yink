@@ -358,6 +358,31 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await expect.poll(() => overflows(ipad)).toEqual([])
     await shot(ipad, 'beside')
 
+    // Turned to another ask while it stands open, it keeps the one it had until the other's
+    // request is read, and only then turns: it is never empty between the two.
+    const reading = Promise.withResolvers<void>()
+    let read = false
+    await ipad.route('**/api/whiteboard/chat?**', async (route) => {
+      read = true
+      await reading.promise
+      await route.continue()
+    })
+    const card = (part: number) =>
+      now.getByRole('button', { name: new RegExp(`^The harbour wall .* part ${part}`) })
+    const fifth = ipad.getByRole('group', { name: /part 5 of it/ })
+    try {
+      await card(5).click()
+      await expect.poll(() => read).toBe(true)
+      await expect(sheet).toContainText('Measured.')
+      await expect(fifth).toHaveCount(0)
+    } finally {
+      reading.resolve()
+      await ipad.unrouteAll({ behavior: 'wait' })
+    }
+    await expect(fifth).toContainText('Measured.')
+    await card(6).click()
+    await expect(sheet).toContainText('Measured.')
+
     // Upright, beside the list of boards, there is no room beside it: it lies over the page.
     await ipad.setViewportSize(ipad_portrait)
     await expect.poll(() => overflows(ipad)).toEqual([])
@@ -447,6 +472,29 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     }))
     expect(looks).toEqual({ corner: '0px', tint: 'none' })
     await shot(ipad, 'phone-sheet')
+
+    // Turned sideways it stands at the side, and back upright at the foot: each width has its own
+    // way in, but the sheet is in already, and does not come in again from either. Read as the
+    // width takes hold, when a way in played again would be running.
+    const ways = () =>
+      sheet.evaluate((node) => {
+        const { animationName: names, animationDuration: times } = getComputedStyle(node)
+        const timed = times.split(', ').map((time) => parseFloat(time) > 0)
+        const css = node.getAnimations().filter((one) => one instanceof CSSAnimation)
+        return {
+          in: names.split(', ').filter((_, at) => timed[at]),
+          again: css.filter((one) => one.playState === 'running').length,
+        }
+      })
+    const turned = async (size: { width: number; height: number }, way: string) => {
+      await ipad.setViewportSize(size)
+      let seen = await ways()
+      await expect.poll(async () => (seen = await ways()).in).toEqual([way])
+      expect(seen.again).toBe(0)
+    }
+    expect(await ways()).toEqual({ in: ['from-foot'], again: 0 })
+    await turned({ width: 852, height: 393 }, 'from-right')
+    await turned({ width: 393, height: 852 }, 'from-foot')
 
     // Opened in chat, the board opens on its chat, the answer in it, though the chat was shut.
     await ipad.evaluate(() => localStorage.setItem('tldraw-sync.view.draw', 'sketch'))

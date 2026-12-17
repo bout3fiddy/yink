@@ -586,8 +586,11 @@
   overflow-wrap: anywhere;
 }
 
-.workflow-when__plain {
-  transition: color var(--standard) var(--ease);
+.workflow-when__plain,
+.workflow-when__word {
+  transition:
+    color var(--standard) var(--ease),
+    text-decoration-color var(--standard) var(--ease);
 }
 
 .workflow-when__plain[data-faded],

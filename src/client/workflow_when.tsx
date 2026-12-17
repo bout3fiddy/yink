@@ -21,7 +21,7 @@ import { SheetBy } from './ask_sheet'
 import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { Button } from './button'
 import { icon_back, icon_next } from './icons'
-import { Fold } from './motion'
+import { Fold, Grow } from './motion'
 import { SwitchRow } from './settings_parts'
 import {
   arc,
@@ -126,7 +126,9 @@ export function WhenChoices({ workflow, sheet, done }: Props) {
             {!asked.on && <span className="workflow-when__hint">It runs when you press Run</span>}
           </span>
         </SwitchRow>
-        {asked.on && <Schedule workflow={workflow} asked={asked} set={set} />}
+        <Fold open={asked.on}>
+          <Schedule workflow={workflow} asked={asked} set={set} />
+        </Fold>
       </div>
       {error !== null && (
         <p className="todo__error" role="alert">
@@ -181,7 +183,9 @@ function Schedule({ workflow, asked, set }: { workflow: Workflow } & Asked) {
       <div className="workflow-when__sentence" data-open={open !== null || undefined}>
         <p className="workflow-when__line">{before.map(say)}</p>
         <Fold open={open !== null} className="workflow-when__fold">
-          {open !== null && <Setter part={open} asked={asked} set={set} now_ms={now_ms} />}
+          <Grow>
+            {open !== null && <Setter part={open} asked={asked} set={set} now_ms={now_ms} />}
+          </Grow>
         </Fold>
         {after.length > 0 && (
           <p className="workflow-when__line">

@@ -14,7 +14,7 @@ import type { BoardSession } from '../shared/board_session'
 import { board_label } from '../shared/board_session'
 import type { ChatItem } from '../shared/board_chat'
 import type { Run, Workflow, WorkflowState } from '../shared/workflows'
-import { Answered, Drafted, SheetBy, use_board_item, Work } from './ask_sheet'
+import { Answered, Drafted, SheetBy, use_board_item, use_sheet_turn, Work } from './ask_sheet'
 import { BottomSheet, type SheetPlace } from './bottom_sheet'
 import { Button } from './button'
 import { AnswerText } from './chat_message'
@@ -23,7 +23,7 @@ import { WorkDone } from './chat_work'
 import { ConfirmDelete } from './confirm_delete'
 import { Disc } from './home_work'
 import { icon_done, icon_failed, icon_row_opens } from './icons'
-import { Fold, fold_in_place, open_into_view } from './motion'
+import { Fold, fold_in_place, Grow, open_into_view } from './motion'
 import { OpenRow } from './settings_parts'
 import { use_linked_known } from './use_linked'
 import { ask_side_query, use_media } from './use_media'
@@ -56,6 +56,9 @@ type Props = {
 
   // Told by the chat whether it holds words the person typed, so a tap outside keeps them.
   typed: MutableRefObject<() => boolean>
+
+  // Turned to from another kind of sheet of the page's panel, which stood just there.
+  turned?: boolean
 }
 
 type Mode =
@@ -112,7 +115,14 @@ export function WorkflowSheet(props: Props) {
   const away = () => {
     if (!props.typed.current()) onClose()
   }
-  const sheet = { open: workflow !== null, line: null, close: onClose, pull: !side, away, turned }
+  const sheet = {
+    open: workflow !== null,
+    line: null,
+    close: onClose,
+    pull: !side,
+    away,
+    turned: turned || props.turned === true,
+  }
   const named = <SheetBy back={back} words={one.name} onClose={onClose} />
   const place = { chat: 'workflow-chat', model: 'workflow-model', when: 'workflow-when' }
 
@@ -129,7 +139,10 @@ export function WorkflowSheet(props: Props) {
           why={mode.why}
           sheet={sheet}
           back={back}
-          open_board={props.onChooseBoard}
+          open_board={(board) => {
+            onClose()
+            props.onChooseBoard(board)
+          }}
           typed={props.typed}
         />
       )}
@@ -143,8 +156,9 @@ type Sheet = SheetPlace & { lead: React.ReactNode; line: null }
 
 type DetailProps = Props & { one: Workflow; sheet: Sheet; onMode: (mode: Mode) => void }
 
-function Detail({ one, state, sheet, agents, onMode }: DetailProps) {
+function Detail({ one, workflow, state, sheet, agents, onMode }: DetailProps) {
   assert(state !== null, 'a workflow is shown with the state it is in')
+  const body = use_sheet_turn(workflow?.id ?? null)
   const runs = runs_of(state, one.id)
   const now_ms = Date.now()
   const stands = standing(runs, now_ms)
@@ -164,34 +178,34 @@ function Detail({ one, state, sheet, agents, onMode }: DetailProps) {
     <>
       <div className="ask-sheet workflow-sheet" data-place="workflow-sheet">
         <BottomSheet name="workflow" {...sheet} title={one.name} foot={foot}>
-          {failed !== null && stands.kind === 'failed' && (
-            <Failure words={stands.words} />
-          )}
-          <div className="workflow-sheet__words">
-            {failed !== null && (
-              <Button kind="main" onClick={() => chat({ kind: 'investigate', run: failed })}>
-                Investigate
+          <div className="ask-sheet__turn" ref={body}>
+            {failed !== null && stands.kind === 'failed' && <Failure words={stands.words} />}
+            <div className="workflow-sheet__words">
+              {failed !== null && (
+                <Button kind="main" onClick={() => chat({ kind: 'investigate', run: failed })}>
+                  Investigate
+                </Button>
+              )}
+              <Button kind="action" onClick={() => chat({ kind: 'edit' })}>
+                Edit
               </Button>
+            </div>
+            <p className="workflow-sheet__recipe">{one.recipe}</p>
+            <div className="settings__list workflow-sheet__rows">
+              <OpenRow
+                name="When"
+                value={when_words(one, now_ms)}
+                onOpen={() => onMode({ kind: 'when' })}
+              />
+              <ModelRow workflow={one} onOpen={() => onMode({ kind: 'model' })} />
+            </div>
+            <RecentRuns key={one.id} runs={runs} now_ms={now_ms} agents={agents} />
+            {save.error !== null && (
+              <p className="todo__error" role="alert">
+                {save.error}
+              </p>
             )}
-            <Button kind="action" onClick={() => chat({ kind: 'edit' })}>
-              Edit
-            </Button>
           </div>
-          <p className="workflow-sheet__recipe">{one.recipe}</p>
-          <div className="settings__list workflow-sheet__rows">
-            <OpenRow
-              name="When"
-              value={when_words(one, now_ms)}
-              onOpen={() => onMode({ kind: 'when' })}
-            />
-            <ModelRow workflow={one} onOpen={() => onMode({ kind: 'model' })} />
-          </div>
-          <RecentRuns runs={runs} now_ms={now_ms} agents={agents} />
-          {save.error !== null && (
-            <p className="todo__error" role="alert">
-              {save.error}
-            </p>
-          )}
         </BottomSheet>
       </div>
       {asking && (
@@ -373,22 +387,25 @@ function RunLog({ run }: { run: Run }) {
   const asked = { board: run.board, id: run.request_id, by: 'request' as const, state: null }
   const loaded = use_board_item(live || readable ? asked : null)
   const item = loaded?.item ?? null
+  // Opened while it runs and not yet read, the log is empty: its tray glides in as it lands.
   return (
-    <div className="workflow-sheet__log" aria-label="Work log" role="group">
-      {live && item !== null && !item.reply && (
-        <>
-          <Work item={item} board={run.board} who={run.agent ?? null} />
-          <Drafted item={item} />
-        </>
-      )}
-      {live && item?.reply && <Answered item={item} ended_ms={Date.now()} />}
-      {run.phase === 'starting' && run.outcome === null && (
-        <p className="home__none" role="status">
-          Starting a fresh agent for it.
-        </p>
-      )}
-      {run.outcome !== null && <RunEnded run={run} item={item} />}
-    </div>
+    <Grow>
+      <div className="workflow-sheet__log" aria-label="Work log" role="group">
+        {live && item !== null && !item.reply && (
+          <>
+            <Work item={item} board={run.board} who={run.agent ?? null} />
+            <Drafted item={item} />
+          </>
+        )}
+        {live && item?.reply && <Answered item={item} ended_ms={Date.now()} />}
+        {run.phase === 'starting' && run.outcome === null && (
+          <p className="home__none" role="status">
+            Starting a fresh agent for it.
+          </p>
+        )}
+        {run.outcome !== null && <RunEnded run={run} item={item} />}
+      </div>
+    </Grow>
   )
 }
 

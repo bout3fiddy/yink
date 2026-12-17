@@ -639,6 +639,16 @@
   align-items: center;
   gap: 4px 10px;
   font: var(--text-small);
+  transition:
+    opacity var(--quick) var(--ease),
+    visibility var(--quick);
+}
+
+/* While the agent works its tray says where it stands: the line keeps its room, unseen, so
+   nothing under it moves as the work turns into the answer. */
+.ask-sheet__state[data-hidden] {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .ask-sheet__state b {
@@ -679,6 +689,14 @@
   margin-top: 8px;
   background: var(--agent-wash);
   font: var(--text-waits);
+}
+
+/* What a sheet holds, which rises in as it turns to another ask, to-do or workflow: laid out
+   as the sheet's body lays out its rows. */
+.ask-sheet__turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 /* The work, as the chat's tray shows it, under the person's words. */
@@ -728,6 +746,14 @@
   flex: 1;
 }
 
+/* The panel comes in from the foot on a narrow screen and from the right at the side. Both ways
+   in are named at every width, and the width only says which of them takes time: turned across
+   that width, the panel is in already and does not come in again. */
+.ask-sheet .bottom-sheet {
+  animation-name: from-foot, from-right;
+  animation-duration: var(--open), 0s;
+}
+
 /* At the side the panel holds still: nothing pulls it, and its buttons stand at its foot. As
    wide as ask_side_query in use_media.ts. Where the page keeps room for itself beside it, it
    narrows to that room and nothing dims, so all of it stays in view; where it would not, as
@@ -741,7 +767,7 @@
     padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 32px)
       max(28px, env(safe-area-inset-bottom)) 32px;
     box-shadow: -1px 0 0 var(--rule);
-    animation-name: from-right;
+    animation-duration: 0s, var(--open);
   }
 
   .ask-sheet .presence[data-leaving] > .bottom-sheet {

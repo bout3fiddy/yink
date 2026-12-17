@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { due_label, due_tone, today_iso, type TodoItem } from '../shared/todos'
+import { use_sheet_turn } from './ask_sheet'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { chat_open_keep } from './chat_drawer'
@@ -13,6 +14,7 @@ import { chat_lane_keep } from './chat_state'
 import { ConfirmDelete } from './confirm_delete'
 import { Disc } from './home_work'
 import { icon_done, icon_row_opens } from './icons'
+import { Fold } from './motion'
 import {
   todo_delete,
   todo_keep,
@@ -196,7 +198,7 @@ function DetailRows(props: DetailRowsProps) {
             {icon_row_opens}
           </span>
         </Button>
-        {editing === 'due' && (
+        <Fold open={editing === 'due'}>
           <DuePicker
             item={one}
             today={today}
@@ -206,7 +208,7 @@ function DetailRows(props: DetailRowsProps) {
               onRun(() => todo_update({ id: one.id, due_date }))
             }}
           />
-        )}
+        </Fold>
       </li>
       <li className="todo-sheet__row-wrap">
         <Button
@@ -221,7 +223,7 @@ function DetailRows(props: DetailRowsProps) {
             {icon_row_opens}
           </span>
         </Button>
-        {editing === 'project' && (
+        <Fold open={editing === 'project'}>
           <ProjectPicker
             selected={one.project}
             projects={projects}
@@ -231,7 +233,7 @@ function DetailRows(props: DetailRowsProps) {
               onRun(() => todo_update({ id: one.id, project: next }))
             }}
           />
-        )}
+        </Fold>
       </li>
       <BoardRows
         {...{ one, board, muted, busy, onRun }}
@@ -304,6 +306,9 @@ type DetailProps = {
   muted_boards: readonly string[]
   onClose: () => void
   onChooseBoard: (board: string) => void
+
+  // Turned to from another kind of sheet of the page's panel, which stood just there.
+  turned?: boolean
 }
 
 export function TodoDetailSheet(props: DetailProps) {
@@ -311,6 +316,7 @@ export function TodoDetailSheet(props: DetailProps) {
   const kept = useRef<TodoItem | null>(item)
   if (item !== null) kept.current = item
   const one = item ?? kept.current
+  const body = use_sheet_turn(item?.id ?? null)
   const side = use_media(ask_side_query)
   const [editing, editing_set] = useState<'due' | 'project' | null>(null)
   const [asking, asking_set] = useState(false)
@@ -345,19 +351,22 @@ export function TodoDetailSheet(props: DetailProps) {
           close={onClose}
           foot={detail_foot(one, busy, run, () => asking_set(true))}
           pull={!side}
+          turned={props.turned}
         >
-          {one.note !== null && <p className="todo-sheet__note">{one.note}</p>}
-          <DetailRows
-            {...{ one, project, projects, board, muted, busy, editing, onClose, onChooseBoard }}
-            today={today_iso()}
-            onEdit={editing_set}
-            onRun={run}
-          />
-          {error !== null && (
-            <p className="todo__error" role="alert">
-              {error}
-            </p>
-          )}
+          <div className="ask-sheet__turn" ref={body}>
+            {one.note !== null && <p className="todo-sheet__note">{one.note}</p>}
+            <DetailRows
+              {...{ one, project, projects, board, muted, busy, editing, onClose, onChooseBoard }}
+              today={today_iso()}
+              onEdit={editing_set}
+              onRun={run}
+            />
+            {error !== null && (
+              <p className="todo__error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
         </BottomSheet>
       </div>
       {asking && item !== null && (

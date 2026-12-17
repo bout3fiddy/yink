@@ -21,7 +21,7 @@ import { answer_seen, chat_lane_keep, use_board_chat } from './chat_state'
 import { ChatComposer } from './chat_composer'
 import { use_features } from './features_data'
 import { use_linked } from './use_linked'
-import { ask_is_message, ask_item_read, state_words, took_words } from './home_asks'
+import { ask_is_message, ask_item_read, ask_key, state_words, took_words } from './home_asks'
 import { place_words } from './home_latest'
 import { BoardAgents, Here } from './agent_presence'
 import { Disc } from './home_work'
@@ -29,7 +29,7 @@ import { time_of } from './chat_pane'
 import { WorkDone } from './chat_work'
 import { work_split } from './chat_dock'
 import { thread_entries } from './chat_thread'
-import { open_into_view } from './motion'
+import { Grow, open_into_view, use_turn } from './motion'
 import { icon_back, icon_done, icon_microphone } from './icons'
 import { ask_side_query, use_media } from './use_media'
 import { take_named, take_words } from '../shared/take'
@@ -45,6 +45,9 @@ type Props = {
   onOpen: (ask: Ask | null) => void
   onTick: (ask: Ask, checked: boolean) => void
   onChoose: (id: string) => void
+
+  // Turned to from another kind of sheet of the page's panel, which stood just there.
+  turned?: boolean
 }
 
 export function AskSheet(props: Props) {
@@ -58,24 +61,20 @@ export function AskSheet(props: Props) {
 
 function AskPanel(props: Props) {
   const { ask, asks, list, onOpen } = props
-
-  // What was open stays on the sheet as it goes down.
-  const kept = useRef<Ask | null>(ask)
-
-  if (ask !== null) kept.current = ask
-
-  const shown = ask === null ? null : (asks.find((one) => same(one, ask)) ?? ask)
-  const loaded = use_board_item(shown && { ...shown, by: 'id' })
-  const item = loaded?.item ?? null
+  const asked = ask === null ? null : (asks.find((one) => same(one, ask)) ?? ask)
+  const shown = use_shown(asked, use_board_item(asked && { ...asked, by: 'id' }))
+  const body = use_sheet_turn(ask === null || shown === null ? null : ask_key(shown.ask))
   const side = use_media(ask_side_query)
   const reply = use_features()?.ask_reply === true
-  const one = shown ?? kept.current
 
-  if (one === null) return null
+  if (shown === null) return null
 
+  const { ask: one, read } = shown
+  const item = read?.item ?? null
   const board = list.find((each) => each.id === one.board)
   const lane = `${one.board} ${one.who ?? ''}`
-  const at_work = item !== null && item.reply === null && one.state === 'working'
+  // At work as the request was read: as the ask ends its tray stays until the answer is read.
+  const at_work = item !== null && item.reply === null && read?.state === 'working'
   const go = board === undefined ? null : go_to_board(props, one.board)
   // Where the agent drew for this ask, else where it was asked from.
   const page = item?.canvas_page ?? one.page
@@ -86,12 +85,13 @@ function AskPanel(props: Props) {
         open={ask !== null}
         title={one.title}
         lead={<By ask={one} board={board} onClose={() => onOpen(null)} />}
-        line={at_work ? null : <StateLine ask={one} />}
+        line={<StateLine ask={one} hidden={at_work} />}
         close={() => onOpen(null)}
+        turned={props.turned}
         foot={
           reply ? (
             <div className="ask-sheet__foot" data-reply="true">
-              {ask && <Reply key={lane} {...props} ask={one} first={loaded?.response} />}
+              {ask && <Reply key={lane} {...props} ask={one} first={read?.response} />}
             </div>
           ) : (
             <Foot {...props} ask={one} page={page} />
@@ -99,19 +99,63 @@ function AskPanel(props: Props) {
         }
         pull={!side}
       >
-        {item !== null && <Said item={item} />}
-        {item?.question !== undefined && (
-          <p className="ask-sheet__question">{item.question.text}</p>
-        )}
-        {item !== null && at_work && <Work item={item} board={one.board} who={one.who} />}
-        <PlaceGo.Provider value={go}>
-          {item !== null && at_work && <Drafted item={item} />}
-          {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
-        </PlaceGo.Provider>
+        <Grow>
+          <div className="ask-sheet__turn" ref={body}>
+            {item !== null && <Said item={item} />}
+            {item?.question !== undefined && (
+              <p className="ask-sheet__question">{item.question.text}</p>
+            )}
+            {item !== null && at_work && <Work item={item} board={one.board} who={one.who} />}
+            <PlaceGo.Provider value={go}>
+              {item !== null && at_work && <Drafted item={item} />}
+              {item?.reply && <Answered item={item} ended_ms={one.ended_ms ?? one.at_ms} />}
+            </PlaceGo.Provider>
+          </div>
+        </Grow>
         {reply && <Words {...props} ask={one} page={page} />}
       </BottomSheet>
     </div>
   )
+}
+
+type Shown = { ask: Ask; read: SheetItem | null | undefined }
+
+// What the sheet shows: the ask open, and its request once read. Turned to another ask while
+// it stands open, it goes on showing the one it had until the other's request is read, and
+// only then turns to it: it is never empty between the two. Put away, it keeps the last.
+function use_shown(asked: Ask | null, read: SheetItem | null | undefined): Shown | null {
+  const shown = useRef<Shown | null>(null)
+  const open = useRef(false)
+  const was = shown.current
+  const reading = asked !== null && was !== null && !same(asked, was.ask) && read === undefined
+  const held = open.current && reading && Boolean(was?.read)
+  open.current = asked !== null
+
+  if (asked !== null && !held) shown.current = { ask: asked, read }
+
+  return shown.current
+}
+
+// How often what a sheet shows has turned to another while it stood open (another ask, to-do or
+// workflow, or another kind of sheet: whatever `on` names), and whether what it shows now came
+// so. Opened afresh, it did not: `on` is null while the sheet is put away.
+export function use_sheet_turns(on: string | null) {
+  const at = useRef({ on, turns: 0, turned: false })
+  const { on: was, turns } = at.current
+
+  if (was !== on) {
+    const turned = was !== null && on !== null
+    at.current = { on, turns: turned ? turns + 1 : turns, turned }
+  }
+
+  return at.current
+}
+
+// Turned to another of what it shows while it stands open, the sheet stands and what the
+// returned ref holds rises in, as the chat's words do turning to another chat; opened afresh it
+// comes in as a sheet does, and nothing rises.
+export function use_sheet_turn(on: string | null) {
+  return use_turn(use_sheet_turns(on).turns)
 }
 
 // A comment in the answer names a place on the board, and there is no canvas here: a press puts
@@ -186,7 +230,14 @@ function follow_open(event: MouseEvent<HTMLDivElement>) {
 
 // The answer may arrive in the sheet before Home knows it ended. Take its place and chat
 // from the same response as the words. Reading leaves the person's Checked action separate.
-type SheetItem = { board: string; item: ChatItem; chat: string | null; response: ChatResponse }
+// `state` is the ask's as it was read in.
+type SheetItem = {
+  board: string
+  item: ChatItem
+  chat: string | null
+  response: ChatResponse
+  state: string | null
+}
 
 function use_answer_seen(shown: SheetItem | null) {
   useEffect(() => {
@@ -203,10 +254,12 @@ function use_answer_seen(shown: SheetItem | null) {
   }, [shown])
 }
 
-// The request as its board's chat has it, once read; null until then, or when the board has no
-// agent to chat with now. It is found by its id, as an ask names it, or by its request id, as a
-// workflow's run or a message sent from a sheet names it. Until it is answered the board is asked
-// to hold each question until the chat changes, so its steps arrive as the chat's do.
+// The request as its board's chat has it, once read: undefined until then, and null when the
+// board has no such request, or no agent to chat with now. It is found by its id, as an ask
+// names it, or by its request id, as a workflow's run or a message sent from a sheet names it.
+// Until it is answered the board is asked to hold each question until the chat changes, so its
+// steps arrive as the chat's do. Read again as its state changes, it stays as it was until
+// the new read arrives: the sheet never goes blank between the two.
 export type ItemAsked = {
   readonly board: string
   readonly id: string
@@ -224,25 +277,23 @@ function item_found(chat: ChatResponse, asked: ItemAsked): ChatItem | null | und
   return chat.items.find((one) => one.request_id === asked.id) ?? null
 }
 
-export function use_board_item(asked: ItemAsked | null): SheetItem | null {
-  const [loaded, item_set] = useState<SheetItem | null>(null)
+export function use_board_item(asked: ItemAsked | null): SheetItem | null | undefined {
+  const [loaded, loaded_set] = useState<{ of: string; item: SheetItem | null } | null>(null)
   const board = asked?.board ?? null
   const id = asked?.id ?? null
   const by = asked?.by ?? 'id'
   const state = asked?.state ?? null
+  const of = `${board} ${by} ${id}`
   useEffect(() => {
     if (board === null || id === null) return
 
     const gone = new AbortController()
-    void item_follow({ board, id, by, state }, gone.signal, item_set)
-    return () => {
-      gone.abort()
-      item_set(null)
-    }
+    const show = (item: SheetItem | null) => loaded_set({ of: `${board} ${by} ${id}`, item })
+    void item_follow({ board, id, by, state }, gone.signal, show)
+    return () => gone.abort()
   }, [board, id, by, state])
-  const mine = loaded?.board === board && (by === 'id' ? loaded.item.id : loaded.item.request_id)
-  const shown = loaded !== null && mine === id ? loaded : null
-  use_answer_seen(by === 'id' ? shown : null)
+  const shown = id !== null && loaded?.of === of ? loaded.item : undefined
+  use_answer_seen(by === 'id' ? (shown ?? null) : null)
   return shown
 }
 
@@ -259,7 +310,7 @@ async function item_follow(asked: ItemAsked, gone: AbortSignal, show: ItemShow) 
     if (gone.aborted) return
 
     if (chat === null || 'denied' in chat) {
-      if (since === null) return
+      if (since === null) return show(null)
 
       await new Promise((done) => window.setTimeout(done, item_retry_ms))
       continue
@@ -272,7 +323,7 @@ async function item_follow(asked: ItemAsked, gone: AbortSignal, show: ItemShow) 
     const chat_id = found && chat_of(chat.members ?? [], found.claim, found.text)
 
     if (found !== null || asked.by === 'id') {
-      show(found && { board, item: found, chat: chat_id, response: chat })
+      show(found && { board, item: found, chat: chat_id, response: chat, state: asked.state })
     }
 
     // An ask that is not there is gone; a request not there yet may come.
@@ -318,12 +369,18 @@ export function SheetBy({ mark, back, words, onClose }: ByProps) {
   )
 }
 
-// Where it stands, in its colour, and how long it took.
-function StateLine({ ask }: { ask: Ask }) {
+// Where it stands, in its colour, and how long it took. While the agent works its tray says
+// so, and the line keeps its room unseen: nothing under it moves as the work turns to the answer.
+function StateLine({ ask, hidden }: { ask: Ask; hidden: boolean }) {
   const took =
     ask.ended_ms === null || ask_is_message(ask) ? null : took_words(ask.at_ms, ask.ended_ms)
   return (
-    <span className="ask-sheet__state" data-state={ask.state}>
+    <span
+      className="ask-sheet__state"
+      data-state={ask.state}
+      data-hidden={hidden || undefined}
+      aria-hidden={hidden || undefined}
+    >
       <b>
         {ask.state === 'working' ? <span className="work__dot" aria-hidden="true" /> : icon_done}
         {state_words[ask.state]}

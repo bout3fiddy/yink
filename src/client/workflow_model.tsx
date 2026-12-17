@@ -75,7 +75,7 @@ export function ModelChoice({ workflow, sheet }: Props) {
         <p className="home__none">No agent is set up on this Mac.</p>
       ) : (
         <AgentRows
-          key={kept === null ? 'none' : `${kept.agent} ${kept.model} ${kept.effort}`}
+          key={workflow.id}
           names={names}
           verb="Use"
           kept={kept ?? undefined}
