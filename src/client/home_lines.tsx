@@ -2,16 +2,15 @@
 // on the person, a line each with a lane of colour at its edge (amber, a question; evergreen,
 // an answer), the answers already opened folded into one line; then each agent at work, a quiet
 // line each with how long since its last step, one gone quiet first and saying so. Every line
-// opens its agent's chat on its board, where the person answers, checks and steers.
+// opens its ask's sheet, as the cards did: the answer in full, its steps, the reply and Checked.
 
 import { useState } from 'react'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { Button } from './button'
-import { chat_open_keep } from './chat_drawer'
 import { news_unread } from './chat_lanes'
-import { chat_lane_keep, reads_stored } from './chat_state'
+import { reads_stored } from './chat_state'
 import { ask_is_message } from './home_asks'
 import { ago_words } from './home_latest'
 import {
@@ -26,26 +25,7 @@ import {
 import { Disc, press_opens, use_press_forgotten } from './home_work'
 import { icon_row_opens } from './icons'
 import { Fold } from './motion'
-import { page_carry } from './place_arrive'
 import './home_lines.css'
-
-// Opens a board on its agent's chat, at the page the work is on.
-function chat_go(
-  board: string,
-  lane: string | null,
-  page: string | null,
-  onChoose: (id: string) => void,
-) {
-  chat_open_keep('draw', true)
-
-  if (lane !== null) chat_lane_keep(board, lane)
-
-  page_carry(board, page)
-  onChoose(board)
-}
-
-const ask_go = (ask: Ask, onChoose: (id: string) => void) =>
-  chat_go(ask.board, ask.chat ?? ask.who, ask.page, onChoose)
 
 // Whether this device has yet to open an answer; one too old to tell is shown open.
 const ask_unread = (ask: Ask) =>
@@ -68,10 +48,14 @@ type Props = {
   // The agents at work now, on boards listed.
   working: readonly AgentNow[]
   list: readonly BoardSession[]
-  onChoose: (id: string) => void
+
+  // A line pressed opens its ask's sheet, with the answer, its steps and the reply in full;
+  // an agent's, the ask it works on.
+  onAsk: (ask: Ask) => void
+  onAgent: (agent: AgentNow) => void
 }
 
-export function HomeLines({ waiting, working, list, onChoose }: Props) {
+export function HomeLines({ waiting, working, list, onAsk, onAgent }: Props) {
   use_press_forgotten()
   const seen = use_seen()
   const now_ms = Date.now()
@@ -98,13 +82,13 @@ export function HomeLines({ waiting, working, list, onChoose }: Props) {
                 ask={ask}
                 where={named(ask.board)}
                 now_ms={now_ms}
-                onChoose={onChoose}
+                onAsk={onAsk}
               />
             ))}
           </ul>
         )}
         {opened.length > 0 && (
-          <Opened opened={opened} named={named} now_ms={now_ms} onChoose={onChoose} />
+          <Opened opened={opened} named={named} now_ms={now_ms} onAsk={onAsk} />
         )}
       </section>
       <section className="lines__part" aria-label="At work">
@@ -119,7 +103,7 @@ export function HomeLines({ waiting, working, list, onChoose }: Props) {
                 agent={agent}
                 where={named(agent.board)}
                 now_ms={now_ms}
-                onChoose={onChoose}
+                onAgent={onAgent}
               />
             ))}
           </ul>
@@ -140,23 +124,18 @@ type WaitProps = {
   ask: Ask
   where: string
   now_ms: number
-  onChoose: (id: string) => void
+  onAsk: (ask: Ask) => void
 
   // Opened already: quieter, its lane a rule.
   seen?: boolean
 }
 
 // One thing that waits on the person: what it is, in ink, who and where under it, and when.
-export function WaitLine({ ask, where, now_ms, onChoose, seen }: WaitProps) {
+export function WaitLine({ ask, where, now_ms, onAsk, seen }: WaitProps) {
   const lane = seen ? 'seen' : ask.state === 'attention' ? 'asks' : 'answer'
   return (
     <li className="lines__item">
-      <Button
-        kind="row"
-        className="lines__row"
-        data-lane={lane}
-        {...press_opens(() => ask_go(ask, onChoose))}
-      >
+      <Button kind="row" className="lines__row" data-lane={lane} {...press_opens(() => onAsk(ask))}>
         <Disc who={ask.who} board={ask.board} />
         <span className="lines__words">
           <span className="lines__what">{ask.title}</span>
@@ -172,11 +151,11 @@ type OpenedProps = {
   opened: readonly Ask[]
   named: (board: string) => string
   now_ms: number
-  onChoose: (id: string) => void
+  onAsk: (ask: Ask) => void
 }
 
 // The answers opened here and not yet checked: one quiet line naming whose, that opens them.
-function Opened({ opened, named, now_ms, onChoose }: OpenedProps) {
+function Opened({ opened, named, now_ms, onAsk }: OpenedProps) {
   const [open, open_set] = useState(false)
   const whose = names_words(opened.map((ask) => ask.who ?? 'An agent'))
   return (
@@ -202,7 +181,7 @@ function Opened({ opened, named, now_ms, onChoose }: OpenedProps) {
               ask={ask}
               where={named(ask.board)}
               now_ms={now_ms}
-              onChoose={onChoose}
+              onAsk={onAsk}
               seen
             />
           ))}
@@ -216,12 +195,12 @@ type AgentProps = {
   agent: AgentNow
   where: string
   now_ms: number
-  onChoose: (id: string) => void
+  onAgent: (agent: AgentNow) => void
 }
 
 // An agent at work: who, where, how long since its last step, and what it says it is doing; one
 // quiet past a quarter hour says that instead, in ink.
-export function AgentLine({ agent, where, now_ms, onChoose }: AgentProps) {
+export function AgentLine({ agent, where, now_ms, onAgent }: AgentProps) {
   const quiet = agent_pace(agent, now_ms) === 'quiet'
   const ago = ago_words(agent.step_ms || agent.since_ms, now_ms)
   const doing = quiet
@@ -229,14 +208,13 @@ export function AgentLine({ agent, where, now_ms, onChoose }: AgentProps) {
     : agent.text === ''
       ? 'Starting'
       : agent.text
-  const go = () => chat_go(agent.board, agent.name, agent.page, onChoose)
   return (
     <li className="lines__item">
       <Button
         kind="row"
         className="lines__agent"
         data-quiet={quiet || undefined}
-        {...press_opens(go)}
+        {...press_opens(() => onAgent(agent))}
       >
         <Disc who={agent.name} board={agent.board} small />
         <span className="lines__words">

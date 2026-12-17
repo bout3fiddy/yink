@@ -9,7 +9,7 @@ import type { Ask } from '../shared/board_asks'
 import type { BoardSession } from '../shared/board_session'
 import { PageSheets } from './late_pages'
 import type { SessionsState } from './board_sessions'
-import { asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
+import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { RailOpenContext, type Place } from './home_place'
@@ -35,6 +35,7 @@ function HomeOverview(props: {
   list: readonly BoardSession[]
   agents: ReturnType<typeof agents_shown>
   asks: readonly Ask[]
+  onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
 }) {
   const { latest, list, agents, asks } = props
@@ -46,7 +47,11 @@ function HomeOverview(props: {
       waiting={asks_now(asks).check}
       working={agents.working}
       list={list}
-      onChoose={props.onChoose}
+      onAsk={props.onOpen}
+      onAgent={(agent) => {
+        const ask = agent_ask(agent, asks)
+        return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
+      }}
     />
   )
 }
@@ -64,7 +69,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   const shown = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
   const asks = asks_with_unread(shown, latest?.entries ?? [], list)
   const views = use_page_views(flags, all_todos, 'home')
-  const { todo, flow } = views
+  const { todo, flow, ask_set: open_set } = views
   const workflows = workflows_shown(flow.snapshot.state, null)
   const overview = { latest, list, agents, asks }
   return (
@@ -94,7 +99,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
               onOpen={todo.open_item}
             />
           ) : (
-            <HomeOverview {...overview} onChoose={onChoose} />
+            <HomeOverview {...overview} onOpen={open_set} onChoose={onChoose} />
           )}
         </TabView>
       </main>
