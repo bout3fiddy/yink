@@ -6,7 +6,8 @@ import { catalog, step, type Behavior, type Phase } from './catalog'
 // Audit at 7cb9aaa6. The gaps were already explicit or a derived view.
 const areas = { A: 25, B: 18, C: 21, D: 13, F: 19, G: 18, M: 20, N: 40,
   P: 22, Q: 15, R: 16, S: 14, U: 5, V: 22, W: 7 }
-const excluded = ['Q02', 'F07', 'F14', 'G01', 'G10', 'P14']
+// F15 and F16 went with the packs feature.
+const excluded = ['Q02', 'F07', 'F14', 'G01', 'G10', 'P14', 'F15', 'F16']
 const expected = Object.entries(areas).flatMap(([area, last]) =>
   Array.from({ length: last }, (_, n) => area + String(n + 1).padStart(2, '0')),
 ).filter(id => !excluded.includes(id))

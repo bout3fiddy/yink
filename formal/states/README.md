@@ -38,8 +38,8 @@ The tables describe decisions across layers. The application uses local types,
 resources and guards so it can also enforce identity, timing and data constraints.
 
 The IDs follow the audit at `7cb9aaa6`. Q02, F07, F14, G01, G10 and P14
-were already explicit or derived. The remaining 269 entries each describe
-one operation. Other operations can proceed independently. A terminal
+were already explicit or derived; F15 and F16 went with the packs feature.
+The remaining 267 entries each describe one operation. Other operations can proceed independently. A terminal
 phase for a video upload, for instance, leaves the composer alive.
 
 `bun formal/states/check.ts` checks the inventory and source paths, walks
