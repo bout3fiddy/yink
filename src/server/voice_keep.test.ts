@@ -38,6 +38,23 @@ test('a recording is kept beside a line that names it, once', async () => {
   expect(fs.statSync(path.join(day, line.file)).size).toBe(64)
 })
 
+test('two boards that give a recording the same request id each keep their own', async () => {
+  const directory = folder()
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  const first = note('b'.repeat(64))
+  const second = { ...note('c'.repeat(64)), session: '14e353d61400000c' }
+  second.audio.fill(9)
+  expect(keep.keep(first)).toBe(true)
+  expect(keep.keep({ ...second, request_id: first.request_id })).toBe(true)
+  await keep.settled()
+  const day = path.join(directory, telemetry_day(now))
+  const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+  const kept = lines.map((line) => JSON.parse(line) as { file: string })
+  expect(new Set(kept.map((line) => line.file)).size).toBe(2)
+  expect([...fs.readFileSync(path.join(day, kept[0]!.file))]).toEqual([...first.audio])
+  expect([...fs.readFileSync(path.join(day, kept[1]!.file))]).toEqual([...second.audio])
+})
+
 test('days past those kept go, and today stays', async () => {
   const directory = folder()
   const today = telemetry_day(now)

@@ -1,10 +1,10 @@
 // The voice messages boards receive, kept on this Mac for a while so that when to send by
 // itself (`client/auto_send.ts`) can be tuned on the person's own voice. Kept as telemetry is
 // (telemetry_store.ts): in the data directory, telemetry/voice/YYYY-MM-DD/, each recording a
-// file named by its request, and one line for it in that day's notes.jsonl. Nothing leaves the
-// computer. Days past those kept go, then the oldest days until what is kept fits its bytes;
-// today is never removed. Writes are chained off the request, and one that fails is told to the
-// log and passed by: a recording kept is never worth stopping a board for.
+// file named by its request and its hash, and one line for it in that day's notes.jsonl.
+// Nothing leaves the computer. Days past those kept go, then the oldest days until what is kept
+// fits its bytes; today is never removed. Writes are chained off the request, and one that fails
+// is told to the log and passed by: a recording kept is never worth stopping a board for.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -93,7 +93,7 @@ export class VoiceKeep {
     if (this.day_bytes + note.audio.length > voice_day_bytes_max) return
 
     const name = name_pattern.test(note.request_id) ? note.request_id : note.ref.sha256.slice(0, 16)
-    const file = `${name}.${extensions[note.ref.type]}`
+    const file = `${name}-${note.ref.sha256}.${extensions[note.ref.type]}`
     assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
     await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
     const line = {
