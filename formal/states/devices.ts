@@ -14,7 +14,7 @@ export const devices = {
   },
   // Pairing link in the browser
   D02: {
-    source: 'src/client/main.tsx',
+    source: 'src/client/main_app.tsx',
     initial: 'empty',
     states: {
       empty: { visit: 'redeeming', legacy: 'cleaning' },

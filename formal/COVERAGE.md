@@ -19,7 +19,7 @@ corresponding check at that level. Some paths have several entries.
 | Follow navigation | PlaceTurn | home_settings | One local choice and two foreign turns. Delayed reads, echoes, refusal and close. No wall clock. |
 | Opening the app | KeptPage | home_open | Three builds, a network that comes and goes, one unpairing. The kept page always has its files, a refusal empties the device, a touched page is never taken away. Not the picture or its time. |
 | Settings dot | UpdateDot | projects_nested | One check for Home and the rail through three visits, a retained list and late replies. No transport timing. |
-| Reading chat | Reading | chat_newest phone_agents | Equal-height footer swaps and resize while following or reading older messages. No browser geometry. |
+| Reading chat | Reading | chat_newest chat_edge_hold phone_agents | Equal-height footer swaps and resize while following or reading older messages. No browser geometry. |
 | Rust picture copies | Png | — | Every pair of axis lengths up to 16. Each source pixel is fully counted and only complete output pixels are committed. No PNG decoding, rounding, process or cache model. |
 | Host Rust peer | Rtc | paired_open | One answer, board and live lanes, invalid order and terminal shutdown. No ICE, timing or congestion model. |
 | Direct child lifetime | PeerSlots | paired_open | Two slots, probe exit, revocation and delayed cleanup. The implementation also caps all devices together. |
