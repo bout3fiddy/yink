@@ -71,7 +71,11 @@ export class VoiceKeep {
     this.queued_bytes += bytes
     this.chain = this.chain
       .then(() => this.write(note))
-      .catch((error: Error) => this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`))
+      .catch((error: Error) => {
+        // A write that failed partway leaves bytes the day has not counted: it is measured again.
+        this.day = null
+        this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
+      })
       .finally(() => {
         this.queued_bytes -= bytes
       })
@@ -123,7 +127,7 @@ export class VoiceKeep {
     }
     const text = `${JSON.stringify(line)}\n`
     const notes = path.join(folder, 'notes.jsonl')
-    if (this.whole !== notes) await notes_end_mend(notes)
+    if (this.whole !== notes) this.day_bytes += await notes_end_mend(notes)
     this.whole = null
     await fs.promises.appendFile(notes, text, { mode: 0o600 })
     this.whole = notes
@@ -167,19 +171,24 @@ function line_whole(line: string): { file?: unknown } | null {
 }
 
 // An append cut short leaves part of a line at the end. The part goes, and the replay of its
-// recording writes the line again; a whole line that lacks only its end is ended.
-async function notes_end_mend(notes: string): Promise<void> {
+// recording writes the line again; a whole line that lacks only its end is ended. Says by how
+// many bytes the notes changed, which the day counted as they were.
+async function notes_end_mend(notes: string): Promise<number> {
   assert(path.isAbsolute(notes), 'notes are mended in a definite place')
   const text = await fs.promises.readFile(notes, 'utf8').catch(() => '')
 
-  if (text === '' || text.endsWith('\n')) return
+  if (text === '' || text.endsWith('\n')) return 0
 
   const end = text.lastIndexOf('\n') + 1
-  if (line_whole(text.slice(end)) !== null) return fs.promises.appendFile(notes, '\n')
-  const kept = Buffer.byteLength(text.slice(0, end))
-  assert(kept < Buffer.byteLength(text), 'the part of a line goes, and nothing before it')
+  if (line_whole(text.slice(end)) !== null) {
+    await fs.promises.appendFile(notes, '\n')
+    return 1
+  }
+  const [kept, whole] = [Buffer.byteLength(text.slice(0, end)), Buffer.byteLength(text)]
+  assert(kept < whole, 'the part of a line goes, and nothing before it')
   await fs.promises.truncate(notes, kept)
   assert(end === 0 || text[end - 1] === '\n', 'only part of a line goes')
+  return kept - whole
 }
 
 async function folder_size(folder: string): Promise<number> {
