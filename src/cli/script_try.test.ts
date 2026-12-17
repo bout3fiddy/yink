@@ -148,6 +148,32 @@ board.on('scene', async (shapes) => {
   expect(tried.summary).toMatchObject({ ended: null, seconds: 1, refused: 3 })
 })
 
+// Scripts' Locked: a shape in a locked group is locked, as the board counts it (edit_apply).
+test('an edit reaching into a locked group is refused here as on the board', async () => {
+  const group = (id: string, parentId: string, isLocked: boolean): Json => ({
+    ...shape(id, 0, { name: id.slice(6) }, { type: 'group', parentId, isLocked }),
+    props: {},
+  })
+  const drawing = drawing_of([
+    page,
+    group('shape:outer', 'page:page', true),
+    group('shape:inner', 'shape:outer', false),
+    shape('shape:leaf', 0, { name: 'leaf' }, { parentId: 'shape:inner' }),
+  ])
+  const reaching = `
+board.on('scene', async (shapes) => {
+  const named = (name) => shapes.find((s) => s.meta.name === name)
+  console.log(JSON.stringify(await board.edit({ remove: [named('inner').id] })))
+  console.log(JSON.stringify(await board.edit({ update: [{ id: named('leaf').id, x: 5 }] })))
+})`
+  const tried = await script_try(drawing, reaching, [], 0.2)
+  const refused = '{"ok":false,"reason":"a shape is missing, locked or a script"}'
+  expect(tried.logs.map((log) => log.text)).toEqual([refused, refused])
+  expect(tried.summary.edits).toEqual({ kept: 0, refused: 2 })
+  expect([...drawing.records.keys()]).toContain('shape:inner')
+  expect(drawing.records.get('shape:leaf')?.x).toBe(0)
+})
+
 // Whole records, as a scene file has them: tldraw checks a shape whole once its props change.
 const whole = (id: string, type: string, props: Json): Json => ({
   ...shape(id, 0, { name: id.slice(6) }),
