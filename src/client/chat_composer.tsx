@@ -64,7 +64,7 @@ function use_sent_by_itself(voice: Voice, props: ChatProps): void {
       if (picture) composer.picture_add(picture)
       voice.send_on()
     }
-    auto.microphone = { send, restart: voice.restart }
+    auto.microphone = { send, restart: voice.restart, close: voice.close }
     return () => void (auto.microphone = null)
   })
 }

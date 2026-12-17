@@ -31,6 +31,19 @@ export const rest = {
 } as const
 const recording_quiet_max_ms = 15_000
 
+// How long the microphone stays open after a message has gone, for words that follow it, in
+// seconds. Nothing said or drawn in that time, and it closes: the person opens it again as
+// today. The models say how likely more is to follow, in any language; while they are away it
+// waits as for a finished request.
+export const linger = { done: 6, more: 20 } as const
+const more_likely = 0.6
+// A microphone gone this long was closed, not only begun again after a message.
+const mic_gone_ms = 1500
+
+export function mic_linger({ more }: { more: number | null }): number {
+  return more !== null && more >= more_likely ? linger.more : linger.done
+}
+
 // How long a hand rests: twice what it has been resting between these strokes, within bounds.
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
 
@@ -71,6 +84,7 @@ export type ChatLine = {
 export type ChatMicrophone = {
   readonly send: (picture: CropDraft | undefined) => void
   readonly restart: () => void
+  readonly close: () => void
 }
 
 const is_ink = (record: TLRecord) =>
@@ -84,6 +98,12 @@ export class AutoSend {
   private drew_ms = 0
   private spoke_ms = performance.now()
   private sending = false
+
+  // After a message went: how long the microphone waits for more before it closes.
+  private lingers: number | null = null
+  private sent_ms = 0
+  private voice_ms = 0
+  private talking_ms = 0
   private readonly close: () => void
 
   // A chat with no canvas beside it, as on Home, has only its microphone to wait for.
@@ -141,10 +161,27 @@ export class AutoSend {
     const { board, microphone, chat } = this
     const phase = board?.take.phase.get() ?? 'idle'
     const talking = phase === 'running' || microphone !== null
-    if (this.sending || chat === null || !chat.free || phase === 'starting') return
+    if (this.sending || chat === null || phase === 'starting') return
 
     const now = performance.now()
     const heard = talking ? ear.heard() : null
+    if (heard?.speaking) this.voice_ms = now
+
+    // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
+    if (talking) this.talking_ms = now
+    else if (now - this.talking_ms > mic_gone_ms) this.lingers = null
+
+    // Nothing has followed the last message for as long as it was given: the microphone closes.
+    // Only a voice or a hand at work keeps it, whatever the chat is doing meanwhile.
+    const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
+    const still = talking && this.ink.size === 0 && !heard?.speaking
+    if (this.lingers !== null && still && idle >= this.lingers) {
+      this.lingers = null
+      return this.mic_close(board, microphone)
+    }
+
+    if (!chat.free) return
+
     const said = heard !== null && heard.words !== ''
     if (said) this.spoke_ms = now
 
@@ -165,6 +202,7 @@ export class AutoSend {
     if (inked && !this.hand_rested(inked.editor, said, marked.length > 0)) return
 
     this.sending = true
+    const lingers = said ? mic_linger(heard) : linger.done
     try {
       if (board && phase === 'running') await this.take_go(chat, board)
       else if (microphone !== null && said) {
@@ -173,8 +211,23 @@ export class AutoSend {
         return void (this.drew_ms = performance.now())
       }
       this.forget()
+      this.lingers = talking ? lingers : null
+      this.sent_ms = performance.now()
     } finally {
       this.sending = false
+    }
+  }
+
+  // Ends the listening the person began, keeping nothing: nothing was said since the last message.
+  private mic_close(board: AutoSend['board'], microphone: ChatMicrophone | null): void {
+    if (microphone !== null) return microphone.close()
+
+    if (board === null || board.take.phase.get() !== 'running') return
+
+    const before = new Set(board.take.held.get().map((held) => held.id))
+    board.take.stop()
+    for (const held of board.take.held.get()) {
+      if (!before.has(held.id)) board.take.discard(held.id)
     }
   }
 

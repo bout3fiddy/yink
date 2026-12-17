@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { heard_levels } from './auto_ear'
-import { hand, hand_rest, rest, voice_rest } from './auto_send'
+import { hand, hand_rest, linger, mic_linger, rest, voice_rest } from './auto_send'
 
 test('a request goes almost at once, and thinking aloud is given time', () => {
   expect(voice_rest({ words: 'Make the heading warmer.', asked: true })).toBe(rest.asked)
@@ -28,4 +28,10 @@ test('with the models away, the loudness alone says when a voice rests', () => {
   const rested = heard_levels([...loud, ...quiet])
   expect(rested).toMatchObject({ speaking: false, asked: false })
   expect(rested!.quiet).toBeGreaterThan(0.9)
+})
+
+test('the microphone waits longer only when the models expect more', () => {
+  expect(mic_linger({ more: 0.85 })).toBe(linger.more)
+  expect(mic_linger({ more: 0.02 })).toBe(linger.done)
+  expect(mic_linger({ more: null })).toBe(linger.done)
 })

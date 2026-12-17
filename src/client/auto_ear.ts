@@ -15,6 +15,8 @@ export type Heard = {
   readonly quiet: number
   readonly speaking: boolean
   readonly asked: boolean
+  // How likely more is to follow what was said, by the models; null while they are away.
+  readonly more: number | null
   readonly words: string
 }
 
@@ -39,7 +41,7 @@ export function heard_levels(levels: readonly number[]): Heard | null {
   if (last < 0) return null
 
   const quiet = (levels.length - 1 - last) / levels_per_second
-  return { quiet, speaking: quiet < 0.3, asked: false, words: '…' }
+  return { quiet, speaking: quiet < 0.3, asked: false, more: null, words: '…' }
 }
 
 class Ear {

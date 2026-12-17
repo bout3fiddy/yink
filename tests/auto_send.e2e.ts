@@ -102,8 +102,10 @@ test('what is drawn or said goes by itself, and the listening goes on', async ({
       expect(sent.slice(2)).toEqual(['"voice"', '"voice"'])
       await expect(row).toBeVisible()
 
-      // Nothing more said, nothing more goes.
+      // Nothing more said, nothing more goes, and the microphone closes by itself.
       await ipad.waitForTimeout(5000)
+      expect(sent).toHaveLength(4)
+      await expect(row).toBeHidden({ timeout: 4000 })
       expect(sent).toHaveLength(4)
     } finally {
       await leave()
@@ -138,6 +140,8 @@ test('it goes by itself from the sheet on Home too, twice from one press', async
         await expect.poll(() => sent).toEqual(Array(count).fill('"voice"'))
       }
       await expect(row).toBeVisible()
+      await expect(row).toBeHidden({ timeout: 9000 })
+      expect(sent).toHaveLength(2)
     } finally {
       await leave()
     }

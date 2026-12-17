@@ -353,6 +353,7 @@ function recording_on(recorder: ReturnType<typeof use_recorder>, send: () => voi
       recorder.discard()
       again()
     },
+    close: () => recorder.discard(),
   }
 }
 

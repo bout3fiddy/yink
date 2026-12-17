@@ -36,6 +36,9 @@ def models():
         "doing": choice("What is the speaker doing?", {
             "asking": "giving an instruction, making a request, choosing, or asking a question",
             "thinking": "thinking aloud, giving an opinion, background or a half-finished thought"}),
+        "next": choice("After this, will the speaker say more?", {
+            "done": "no: what they wanted is said, or they signed off, as with thanks or that's it",
+            "more": "yes: they are listing, part way through, or have more to add"}),
     }
 
     def hear(sound):
@@ -45,11 +48,12 @@ def models():
         parts = [p for p in said["segments"] if p["no_speech_prob"] < 0.5 and p["avg_logprob"] > -1.0]
         return " ".join(" ".join(p["text"] for p in parts).split())
 
-    # How far what was just said asks for something.
+    # How far what was just said asks for something, and how likely more is to follow it.
     def weigh(words):
         said = re.sub(r"[.,!…]+$", "", words).lower()
         a = js.decide(said, asked)["answers"]
-        return (a["is"]["noul"] + a["doing"]["probabilities"]["asking"]) / 2
+        asking = (a["is"]["noul"] + a["doing"]["probabilities"]["asking"]) / 2
+        return asking, a["next"]["probabilities"]["more"]
 
     hear(np.zeros(RATE, np.float32)); weigh("warm")
     return hear, weigh
@@ -63,17 +67,17 @@ class Listening:
         self.floor, self.streak = 0.004, 0
         self.run, self.quiet = 0.0, 99.0      # seconds of speech, and of rest after it
         self.heard_at, self.words = 0, ""     # of the stretch being said
-        self.text, self.asked = [], False
+        self.text, self.asked, self.more = [], False, 0.5
 
     # The message has gone. A stretch begun since belongs to the next one, and is kept.
     def forget(self):
-        self.text, self.asked = [], False
+        self.text, self.asked, self.more = [], False, 0.5
         if self.run < 0.12:
             self.words, self.quiet = "", 99.0
 
     def told(self):
         return {"quiet": round(self.quiet, 2), "speaking": self.run >= 0.12, "asked": self.asked,
-                "words": " ".join([*self.text, self.words]).strip()}
+                "more": round(self.more, 2), "words": " ".join([*self.text, self.words]).strip()}
 
 
 def step(page, chunk, tools):
@@ -99,13 +103,13 @@ def step(page, chunk, tools):
         if words:
             began = time.perf_counter()
             page.text.append(words)
-            asked = weigh(words)
+            asked, page.more = weigh(words)
             question = words.endswith("?") and not TAG.search(words)
             page.asked = asked >= ASKED_MIN or question
             if LOG:
                 with open(LOG, "a") as file:
                     ms = round((time.perf_counter() - began) * 1000)
-                    file.write(json.dumps({"text": words, "asked": round(asked, 2), "ms": ms}) + "\n")
+                    file.write(json.dumps({"text": words, "asked": round(asked, 2), "more": round(page.more, 2), "ms": ms}) + "\n")
         page.sound, page.run, page.words, page.heard_at = np.zeros(0, np.float32), 0.0, "", 0
     elif len(page.sound) - page.heard_at >= 0.35 * RATE:
         page.words, page.heard_at = hear(page.sound), len(page.sound)
