@@ -43,7 +43,9 @@ export function heard_levels(levels: readonly number[]): Heard | null {
 }
 
 class Ear {
-  private session: string | null = null
+
+  // The chats waiting to hear, the newest last: a sheet over a board opens after it.
+  private readonly open_for: { readonly session: string }[] = []
   private said: Answer | null = null
 
   // Whether sound has come this way: an iPad's page may be given only noughts (`voice_record.ts`).
@@ -61,19 +63,28 @@ class Ear {
   // Made as the page loads, also over plain http, where a browser gives no `randomUUID`.
   private readonly page = crypto.getRandomValues(new Uint32Array(4)).join('-')
 
-  open(session: string): void {
-    this.session = session
-    this.forget()
-    void this.give(new Int16Array(0))
-    this.timer = window.setInterval(() => void this.post(), post_ms)
+  private get session(): string | null {
+    return this.open_for.at(-1)?.session ?? null
   }
 
-  shut(): void {
-    window.clearInterval(this.timer)
-    this.session = null
-    this.sound = []
-    this.said = null
-    this.loudness = null
+  // Opens for a chat, and gives what shuts it for that chat alone.
+  open(session: string): () => void {
+    const mine = { session }
+    if (this.open_for.length === 0) {
+      this.timer = window.setInterval(() => void this.post(), post_ms)
+    }
+    this.open_for.push(mine)
+    this.forget()
+    void this.give(new Int16Array(0))
+    return () => {
+      this.open_for.splice(this.open_for.indexOf(mine), 1)
+      if (this.open_for.length > 0) return
+
+      window.clearInterval(this.timer)
+      this.sound = []
+      this.said = null
+      this.loudness = null
+    }
   }
 
   heard = (): Heard | null =>

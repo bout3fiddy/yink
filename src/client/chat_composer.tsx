@@ -33,6 +33,7 @@ import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { icon_film, icon_retry, icon_send } from './icons'
 import { plain_text_focus, plain_text_line_break, use_plain_text } from './plain_text'
+import { use_auto_chat, use_auto_send } from './use_auto_send'
 import { use_scroll_ends } from './scroll_ends'
 import { Button } from './button'
 import { Fold, Grow, Presence } from './motion'
@@ -48,8 +49,14 @@ const lost_text = {
 } as const
 
 // While the chat records, the send that happens by itself may press its Send.
-function use_sent_by_itself(voice: Voice, composer: ChatProps['composer']): void {
-  const auto = useContext(TalkBoard)?.auto ?? null
+function use_sent_by_itself(voice: Voice, props: ChatProps): void {
+  const { composer } = props
+  const board = useContext(TalkBoard)?.auto
+  // Where no board says when, as on Home, this chat waits for its own microphone.
+  const alone = board === undefined
+  const own = use_auto_send(alone ? props.composer_props.session : null, undefined)
+  use_auto_chat(own, props)
+  const auto = alone ? own : board
   useEffect(() => {
     if (auto === null || !voice.recording) return
 
@@ -72,7 +79,7 @@ export function ChatComposer(props: ChatProps) {
   const drop = use_picture_drop(attachment, composer.film.choose)
   const voice = use_voice(props)
   const talk = use_talk_draft(props)
-  use_sent_by_itself(voice, composer)
+  use_sent_by_itself(voice, { ...props, composer })
   const caption = caption_text(props) ?? talk.caption ?? voice.caption
   const matches = address_matches(composer.text, chat.agents)
   const named = { ...props, composer }

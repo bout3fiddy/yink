@@ -55,7 +55,7 @@ export function hand_rest(gaps: readonly number[], on_something: boolean): numbe
 }
 
 // The chat as this needs it, given anew as it changes.
-type ChatLine = {
+export type ChatLine = {
   readonly free: boolean
   readonly agents: readonly string[]
   readonly lane: string | null
@@ -86,12 +86,12 @@ export class AutoSend {
   private sending = false
   private readonly close: () => void
 
+  // A chat with no canvas beside it, as on Home, has only its microphone to wait for.
   constructor(
     readonly session: string,
-    readonly editor: Editor,
-    readonly take: TalkTake,
+    readonly board: { readonly editor: Editor; readonly take: TalkTake } | null,
   ) {
-    const unlisten = editor.store.listen(({ changes }) => {
+    const unlisten = board?.editor.store.listen(({ changes }) => {
       const drawn = Object.values(changes.added).filter(is_ink)
       const changed = Object.values(changes.updated).filter(([, to]) =>
         this.ink.has(to.id as TLShapeId),
@@ -103,13 +103,13 @@ export class AutoSend {
       for (const id of Object.keys(changes.removed)) this.ink.delete(id as TLShapeId)
     }, { source: 'user', scope: 'document' })
     const timer = window.setInterval(() => void this.judge(), tick_ms)
-    ear.open(session)
-    take.sends_itself = true
+    const ear_shut = ear.open(session)
+    if (board) board.take.sends_itself = true
     this.close = () => {
-      unlisten()
+      unlisten?.()
       window.clearInterval(timer)
-      ear.shut()
-      take.sends_itself = false
+      ear_shut()
+      if (board) board.take.sends_itself = false
     }
   }
 
@@ -123,16 +123,23 @@ export class AutoSend {
   }
 
   // What the strokes are about: the shapes they cross or go round.
-  private marked(): TLShapeId[] {
-    const about = outlines_of(this.editor, [...this.ink.keys()]).flatMap(
-      ({ points }) => stroke_pick(this.editor, points).ids,
+  private marked(editor: Editor): TLShapeId[] {
+    const about = outlines_of(editor, [...this.ink.keys()]).flatMap(
+      ({ points }) => stroke_pick(editor, points).ids,
     )
     return [...new Set(about)].map((id) => id as TLShapeId).filter((id) => !this.ink.has(id))
   }
 
+  private hand_rested(editor: Editor, said: boolean, on_something: boolean): boolean {
+    if (editor.inputs.getIsDragging() || editor.isIn('draw.drawing')) return false
+
+    const needed = said ? hand.least : hand_rest(this.gaps, on_something)
+    return (performance.now() - this.drew_ms) / 1000 >= needed
+  }
+
   private async judge(): Promise<void> {
-    const { take, microphone, chat } = this
-    const phase = take.phase.get()
+    const { board, microphone, chat } = this
+    const phase = board?.take.phase.get() ?? 'idle'
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || !chat.free || phase === 'starting') return
 
@@ -151,22 +158,20 @@ export class AutoSend {
       return
     }
 
-    if (said) {
-      const needed = voice_rest(heard)
-      if (heard.speaking || heard.quiet < needed) return
-    }
-    const marked = this.ink.size ? this.marked() : []
-    if (this.ink.size) {
-      const down = this.editor.inputs.getIsDragging() || this.editor.isIn('draw.drawing')
-      const needed = said ? hand.least : hand_rest(this.gaps, marked.length > 0)
-      if (down || (now - this.drew_ms) / 1000 < needed) return
-    }
+    if (said && (heard.speaking || heard.quiet < voice_rest(heard))) return
+
+    const inked = this.ink.size ? board : null
+    const marked = inked ? this.marked(inked.editor) : []
+    if (inked && !this.hand_rested(inked.editor, said, marked.length > 0)) return
 
     this.sending = true
     try {
-      if (phase === 'running') await this.take_go(chat)
-      else if (microphone !== null && said) microphone.send(await this.picture(marked))
-      else if (!(await this.ink_go(chat, marked))) return void (this.drew_ms = performance.now())
+      if (board && phase === 'running') await this.take_go(chat, board)
+      else if (microphone !== null && said) {
+        microphone.send(inked ? await this.picture(inked.editor, marked) : undefined)
+      } else if (inked && !(await this.ink_go(chat, inked.editor, marked))) {
+        return void (this.drew_ms = performance.now())
+      }
       this.forget()
     } finally {
       this.sending = false
@@ -174,8 +179,7 @@ export class AutoSend {
   }
 
   // The take so far goes, and another goes on from where it ended.
-  private async take_go(chat: ChatLine): Promise<void> {
-    const { take, editor } = this
+  private async take_go(chat: ChatLine, { take, editor }: NonNullable<AutoSend['board']>) {
     take.stop()
     const held = take.held.get().at(-1)
     take.start(editor)
@@ -190,12 +194,16 @@ export class AutoSend {
   }
 
   // Only drawn: the strokes, what they are about, and a picture of them.
-  private async ink_go(chat: ChatLine, marked: readonly TLShapeId[]): Promise<boolean> {
+  private async ink_go(
+    chat: ChatLine,
+    editor: Editor,
+    marked: readonly TLShapeId[],
+  ): Promise<boolean> {
     const ids = [...this.ink.keys(), ...marked].slice(0, selection_count_max)
-    const picture = await this.picture(marked)
+    const picture = await this.picture(editor, marked)
     let selection: Selection | undefined
     try {
-      selection = selection_of(this.editor, this.session, ids)
+      selection = selection_of(editor, this.session, ids)
     } catch (error) {
       // More than a message names: the picture carries it.
       if (!(error instanceof SendError) || picture === undefined) throw error
@@ -206,8 +214,10 @@ export class AutoSend {
   }
 
   // The strokes and what they are about, as the person sees them; none where none can be made.
-  private async picture(marked: readonly TLShapeId[]): Promise<CropDraft | undefined> {
-    const { editor, session } = this
+  private async picture(
+    editor: Editor,
+    marked: readonly TLShapeId[],
+  ): Promise<CropDraft | undefined> {
     const ids = [...this.ink.keys(), ...marked]
     const boxes = ids.flatMap((id) => editor.getShapePageBounds(id) ?? [])
     if (this.ink.size === 0 || boxes.length === 0) return undefined
@@ -220,6 +230,6 @@ export class AutoSend {
     const y = Math.ceil(Math.max(from.y, seen.minY))
     const w = Math.floor(Math.min(to.x, seen.maxX)) - x
     const h = Math.floor(Math.min(to.y, seen.maxY)) - y
-    return capture_crop(editor, session, new Box(x, y, w, h)).catch(() => undefined)
+    return capture_crop(editor, this.session, new Box(x, y, w, h)).catch(() => undefined)
   }
 }
