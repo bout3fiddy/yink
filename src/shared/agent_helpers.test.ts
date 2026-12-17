@@ -35,6 +35,7 @@ const idle: AgentNow = {
   page: null,
   page_name: null,
   since_ms: 0,
+  step_ms: 0,
 }
 
 test('the helpers are the agents in the list; a shell left running is none', () => {

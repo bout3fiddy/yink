@@ -29,6 +29,10 @@ export type AgentNow = {
 
   // When the request it works on was sent; 0 when idle.
   readonly since_ms: number
+
+  // When it last said what it was doing, a step or the request itself; 0 when idle. An agent
+  // whose last step is long past may be stuck (agent_pace).
+  readonly step_ms: number
 }
 
 // A request as the journal keeps it, as far as this reads it.
@@ -39,7 +43,10 @@ export type AgentAsked = {
   readonly claim?: { readonly id: string }
   readonly message?: string
   readonly question?: { readonly text: string; readonly chosen?: number }
-  readonly steps?: readonly { readonly text: string }[]
+  readonly steps?: readonly {
+    readonly text: string
+    readonly at_ms?: number
+  }[]
   readonly page?: string
   readonly page_name?: string
 }
@@ -53,6 +60,7 @@ const idle = (board: string, member: BoardMember): AgentNow => ({
   page: null,
   page_name: null,
   since_ms: 0,
+  step_ms: 0,
 })
 
 // Whose a request is: nobody's until it is read, and the board's first agent's when it was
@@ -68,22 +76,25 @@ export function board_agents_now(
   events: readonly AgentAsked[],
 ): readonly AgentNow[] {
   assert(board_id_pattern.test(board), 'the agents are of a board')
-  const agents = members.filter((member) => present(member.id)).map((member) => {
-    const held = events.filter((e) => e.state === 'working' && holder(e) === member.id).at(-1)
+  const agents = members
+    .filter((member) => present(member.id))
+    .map((member) => {
+      const held = events.filter((e) => e.state === 'working' && holder(e) === member.id).at(-1)
 
-    if (held === undefined) return idle(board, member)
+      if (held === undefined) return idle(board, member)
 
-    const asks = held.question !== undefined && held.question.chosen === undefined
-    const doing = held.steps?.at(-1)?.text ?? held.message ?? ''
-    return {
-      ...idle(board, member),
-      state: asks ? ('asks' as const) : ('working' as const),
-      text: latest_text(asks ? held.question!.text : doing),
-      page: held.page ?? null,
-      page_name: held.page === undefined ? null : (held.page_name ?? null),
-      since_ms: Math.max(0, Math.trunc(held.created_at_ms)),
-    }
-  })
+      const asks = held.question !== undefined && held.question.chosen === undefined
+      const doing = held.steps?.at(-1)?.text ?? held.message ?? ''
+      return {
+        ...idle(board, member),
+        state: asks ? ('asks' as const) : ('working' as const),
+        text: latest_text(asks ? held.question!.text : doing),
+        page: held.page ?? null,
+        page_name: held.page === undefined ? null : (held.page_name ?? null),
+        since_ms: Math.max(0, Math.trunc(held.created_at_ms)),
+        step_ms: Math.max(0, Math.trunc(held.steps?.at(-1)?.at_ms ?? held.created_at_ms)),
+      }
+    })
   assert(agents.length <= members.length, 'only members are told of')
   assert(agents.every(agent_valid), 'an agent told of here is one a page accepts')
   return agents
@@ -120,7 +131,9 @@ const agent_valid = (value: unknown): value is AgentNow => {
         typeof agent.page_name === 'string' &&
         page_name_clean(agent.page_name) === agent.page_name)) &&
     Number.isSafeInteger(agent.since_ms) &&
-    agent.since_ms! >= 0
+    agent.since_ms! >= 0 &&
+    Number.isSafeInteger(agent.step_ms) &&
+    agent.step_ms! >= 0
   )
 }
 
@@ -131,4 +144,16 @@ export function agents_now_valid(value: unknown): value is readonly AgentNow[] {
   assert(agents_now_max <= board_sessions_count_max * 8, 'the bound is of the boards listed')
   const names = value.map((agent: AgentNow) => `${agent?.board} ${agent?.id}`)
   return value.every(agent_valid) && new Set(names).size === names.length
+}
+
+// How an agent at work stands by its last step: at work, or quiet so long it may be stuck.
+// Nothing tells a stalled agent from a busy one but time, so time is what is said.
+export const agent_quiet_ms = 15 * 60_000
+export type AgentPace = 'working' | 'quiet'
+
+export function agent_pace(agent: Pick<AgentNow, 'state' | 'step_ms'>, now_ms: number): AgentPace {
+  assert(Number.isFinite(now_ms), 'now is a time')
+  const quiet =
+    agent.state === 'working' && agent.step_ms > 0 && now_ms - agent.step_ms >= agent_quiet_ms
+  return quiet ? 'quiet' : 'working'
 }

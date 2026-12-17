@@ -5,27 +5,16 @@
 // button at its top left, where a board keeps its own.
 
 import { useContext, useEffect, useRef } from 'react'
-import { assert } from '../shared/assert'
-import { about_words, pages_words, type BoardAbout } from '../shared/board_about'
-import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
-import { board_label, type BoardSession } from '../shared/board_session'
+import type { BoardSession } from '../shared/board_session'
 import { PageSheets } from './late_pages'
 import type { SessionsState } from './board_sessions'
-import { agent_ask, asks_listed, asks_with_unread, project_rows, use_ticks } from './home_asks'
-import {
-  ago_words,
-  agents_shown,
-  board_told,
-  carry_on,
-  use_latest,
-  type AgentFinished,
-} from './home_latest'
+import { asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
+import { agents_shown, use_latest } from './home_latest'
+import { HomeLines } from './home_lines'
 import { RailOpenContext, type Place } from './home_place'
 import { BoardsWaiting, boards_label } from './session_rail'
-import { opens } from './home_rows'
-import { NowPart, ProjectsPart } from './home_work'
-import { icon_boards, icon_done, icon_packs, icon_settings } from './icons'
+import { icon_boards, icon_packs, icon_settings } from './icons'
 import './home_page.css'
 import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
@@ -33,13 +22,7 @@ import { UpdateWaiting } from './update_data'
 import { Button } from './button'
 import { telemetry_home_shown } from './telemetry'
 import { TodoView } from './todo_view'
-import {
-  PageTabs,
-  TabView,
-  use_page_views,
-  workflows_shown,
-  WorkflowsView,
-} from './workflow_view'
+import { PageTabs, TabView, use_page_views, workflows_shown, WorkflowsView } from './workflow_view'
 
 type Props = {
   sessions: SessionsState
@@ -50,58 +33,21 @@ type Props = {
 function HomeOverview(props: {
   latest: ReturnType<typeof use_latest>
   list: readonly BoardSession[]
-  boards: readonly BoardSession[]
   agents: ReturnType<typeof agents_shown>
   asks: readonly Ask[]
-  rows: ReturnType<typeof project_rows>
-  touched: Map<string, number>
-  working: readonly string[]
-  onOpen: (ask: Ask) => void
-  onTick: (ask: Ask) => void
   onChoose: (id: string) => void
-  onGo: (to: Place) => void
 }) {
-  const { latest, list, boards, agents, asks, rows, touched, working } = props
-  const at_work = [...agents.attention, ...agents.working]
-  const now_ms = Date.now()
+  const { latest, list, agents, asks } = props
+
+  if (latest === null) return null
+
   return (
-    <>
-      {latest !== null && (
-        <NowPart
-          asks={asks}
-          agents={agents.working}
-          list={list}
-          onOpen={props.onOpen}
-          onAgent={(agent) => {
-            const ask = agent_ask(agent, asks)
-            return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
-          }}
-          onTick={props.onTick}
-        />
-      )}
-      {boards.length > 0 && (
-        <section className="home__part" aria-label="Carry on">
-          <h2 className="home__head">Carry on</h2>
-          <ul className="home__cards">
-            {boards.map((board) => (
-              <BoardCard
-                key={board.id}
-                board={board}
-                told={board_told(latest!, board.id)}
-                at_work={at_work.filter((agent) => agent.board === board.id)}
-                finished={agents.finished.filter(({ agent }) => agent.board === board.id)}
-                working={working.includes(board.id)}
-                ago={ago_words(touched.get(board.id) ?? board.created_at_ms, now_ms)}
-                onChoose={props.onChoose}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
-      {latest !== null && (
-        <ProjectsPart rows={rows} touched={touched} now_ms={now_ms} onGo={props.onGo} />
-      )}
-    </>
+    <HomeLines
+      waiting={asks_now(asks).check}
+      working={agents.working}
+      list={list}
+      onChoose={props.onChoose}
+    />
   )
 }
 
@@ -112,18 +58,15 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
   use_home_timed(latest !== null)
   use_follow_reads_tick()
   const list = sessions.list ?? []
-  const boards = latest === null ? [] : carry_on(latest, list)
   const agents = agents_shown(latest?.agents ?? [], latest?.entries ?? [], list)
   const { tick, ticked, untickable } = use_ticks()
   const flags = use_features()
   const shown = ticked(asks_listed(latest?.asks ?? [], list, flags?.workflows === true))
   const asks = asks_with_unread(shown, latest?.entries ?? [], list)
   const views = use_page_views(flags, all_todos, 'home')
-  const { todo, flow, ask_set: open_set } = views
+  const { todo, flow } = views
   const workflows = workflows_shown(flow.snapshot.state, null)
-  const rows = project_rows(asks, list, sessions.projects, sessions.arranged)
-  const touched = new Map(latest?.boards.map(({ id, at_ms }) => [id, at_ms]))
-  const overview = { latest, list, boards, agents, asks, rows, touched, working: sessions.working }
+  const overview = { latest, list, agents, asks }
   return (
     <>
       <main className="home" aria-label="Home">
@@ -151,12 +94,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
               onOpen={todo.open_item}
             />
           ) : (
-            <HomeOverview
-              {...overview}
-              onOpen={open_set}
-              onTick={(ask) => tick(ask, true)}
-              {...{ onChoose, onGo }}
-            />
+            <HomeOverview {...overview} onChoose={onChoose} />
           )}
         </TabView>
       </main>
@@ -229,59 +167,5 @@ function BoardsOpen() {
       {icon_boards}
       <BoardsWaiting count={opener.waiting} />
     </Button>
-  )
-}
-
-type CardProps = {
-  board: BoardSession
-  told: BoardAbout
-  at_work: readonly AgentNow[]
-  finished: readonly AgentFinished[]
-  working: boolean
-  ago: string
-  onChoose: (id: string) => void
-}
-
-// Who is at work on a board, by name when it is one agent.
-function work_words(at_work: readonly AgentNow[]): string {
-  if (at_work.length === 0) return 'Working now'
-  if (at_work.length > 1) return `${at_work.length} working`
-
-  const [one] = at_work
-  return one!.state === 'asks' ? `${one!.name} needs attention` : `${one!.name} is working`
-}
-
-// Who finished on a board and waits to be read, by name when it is one agent.
-function finished_words(finished: readonly AgentFinished[]): string {
-  assert(finished.length > 0, 'someone finished')
-  const [one] = finished
-  return finished.length === 1 ? `${one!.agent.name} finished` : `${finished.length} finished`
-}
-
-// One board to carry on with: its name and what it is about, in the words its agents keep,
-// and no picture of its drawing, which small said nothing and looked busy. Beneath, who is at
-// work on it now, or else who finished there, or else when it was last touched, and how many
-// pages it has.
-function BoardCard({ board, told, at_work, finished, working, ago, onChoose }: CardProps) {
-  const busy = working || at_work.length > 0
-  const done = !busy && finished.length > 0
-  return (
-    <li className="home__card">
-      <a className="home__card-link" {...opens(board.id, onChoose)}>
-        <span className="home__card-name">{board_label(board)}</span>
-        <span className="home__card-about">{about_words(told)}</span>
-        <span className="home__card-foot">
-          <span
-            className="home__card-meta"
-            data-working={busy || undefined}
-            data-finished={done || undefined}
-          >
-            {done && icon_done}
-            <span>{busy ? work_words(at_work) : done ? finished_words(finished) : ago}</span>
-          </span>
-          <span className="home__card-pages">{pages_words(told.pages)}</span>
-        </span>
-      </a>
-    </li>
   )
 }

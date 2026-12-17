@@ -1,0 +1,167 @@
+/* Home's Overview as lines (home_lines.tsx): no cards and no columns. Space separates the parts;
+   a lane of colour at a line's edge says what kind of thing waits, as the boards' tally does. */
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding-top: 20px;
+}
+
+.lines__weather {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font: var(--text-body);
+}
+
+.lines__lead {
+  color: var(--lead);
+}
+
+.lines__part {
+  display: flex;
+  flex-direction: column;
+}
+
+.lines__head {
+  margin: 0 0 8px;
+  color: var(--lead);
+  font: var(--text-label);
+}
+
+.lines__none {
+  margin: 0;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.lines__list,
+.lines__lanes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Beside a wide enough page, the agents stand in two lanes. */
+.lines__lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  column-gap: 32px;
+}
+
+.lines__item {
+  display: flex;
+}
+
+/* A line that waits: its lane, the agent's disc, its words, and when, all opening the chat. */
+.button.lines__row,
+.button.lines__agent {
+  position: relative;
+  align-items: flex-start;
+  gap: 14px;
+  padding-block: 10px;
+  padding-left: 20px;
+}
+
+.lines__row::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 4px;
+  width: 3px;
+  border-radius: var(--corner-hair);
+  background: var(--rule);
+  content: '';
+}
+
+.lines__row[data-lane='asks']::before {
+  background: var(--amber);
+}
+
+.lines__row[data-lane='answer']::before {
+  background: var(--sprout-pale);
+}
+
+.lines__row .home__disc {
+  margin-top: -2px;
+}
+
+.lines__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lines__what {
+  color: var(--ink);
+}
+
+.lines__row[data-lane='seen'] .lines__what {
+  color: var(--lead);
+}
+
+.lines__who,
+.lines__doing,
+.lines__name {
+  overflow: hidden;
+  font: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines__who,
+.lines__doing {
+  color: var(--lead);
+}
+
+.lines__name {
+  color: var(--lead);
+  font: var(--text-label);
+  font-weight: 400;
+}
+
+.lines__name b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.lines__when {
+  flex: none;
+  padding-top: 2px;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* An agent at work is a quieter line: its disc small, its words small. */
+.button.lines__agent {
+  padding-block: 6px;
+  padding-left: 12px;
+}
+
+.lines__agent .home__disc {
+  margin-top: 2px;
+}
+
+/* One quiet so long it may be stuck: the one line of the lanes in ink. */
+.lines__agent[data-quiet] .lines__doing {
+  color: var(--ink);
+}
+
+.lines__agent[data-quiet] .home__disc {
+  opacity: 0.45;
+}
+
+.button.lines__opened {
+  gap: 8px;
+  min-height: var(--control);
+  padding-left: 20px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.lines__opened .home__fold {
+  color: var(--green);
+}

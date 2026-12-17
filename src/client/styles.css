@@ -738,8 +738,8 @@ button {
   white-space: nowrap;
 }
 
-/* The pen's row folds into one stone, Menu: the list's icon alone, a round stone the size of
-   every other on the page. Folded, the drawing's views and pages fold with it, and the board's
+/* The pen's row folds into one stone of two: Menu, the list's icon, and Home, one press away from
+   any board. Folded, the drawing's views and pages fold with it, and the board's
    name stays the page's heading for a screen reader alone. */
 .headline > .title--strip[data-folded='true'] {
   flex: none;

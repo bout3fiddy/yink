@@ -3,6 +3,8 @@
 
 import { expect, test } from 'bun:test'
 import {
+  agent_pace,
+  agent_quiet_ms,
   agents_now_max,
   agents_now_merge,
   agents_now_valid,
@@ -11,7 +13,10 @@ import {
 } from './board_agents_now'
 
 const board = 'aaaaaaaaaa000001'
-const member = (n: number, label: string) => ({ id: `m-${'a'.repeat(16)}-${n}`, label })
+const member = (n: number, label: string) => ({
+  id: `m-${'a'.repeat(16)}-${n}`,
+  label,
+})
 const [sorrel, bramble, folio, pip] = ['Sorrel', 'Bramble', 'Folio', 'Pip'].map((name, n) =>
   member(n + 1, name),
 )
@@ -24,11 +29,17 @@ const held = (who: { id: string }, at: number, more: Partial<AgentAsked> = {}): 
 
 test('an agent asks, works or is idle, and one that left is not told of', () => {
   const events = [
-    held(sorrel!, 100, { question: { text: 'May I push the fix to main?' }, message: 'Fixing' }),
+    held(sorrel!, 100, {
+      question: { text: 'May I push the fix to main?' },
+      message: 'Fixing',
+    }),
     held(bramble!, 50, { state: 'updated', message: 'Done long ago.' }),
     held(bramble!, 200, {
       message: 'Building',
-      steps: [{ text: 'Reading the code' }, { text: '**Running** the browser tests\nmore' }],
+      steps: [
+        { text: 'Reading the code', at_ms: 250 },
+        { text: '**Running** the browser tests\nmore', at_ms: 260 },
+      ],
       page: 'page:home',
       page_name: 'Home Page',
     }),
@@ -42,8 +53,18 @@ test('an agent asks, works or is idle, and one that left is not told of', () => 
     ['Bramble', 'working', 'Running the browser tests'],
     ['Folio', 'idle', ''],
   ])
-  expect(agents[1]).toMatchObject({ page: 'page:home', page_name: 'Home Page', since_ms: 200 })
-  expect(agents[2]).toMatchObject({ page: null, page_name: null, since_ms: 0 })
+  expect(agents[1]).toMatchObject({
+    page: 'page:home',
+    page_name: 'Home Page',
+    since_ms: 200,
+    step_ms: 260,
+  })
+  expect(agents[2]).toMatchObject({
+    page: null,
+    page_name: null,
+    since_ms: 0,
+    step_ms: 0,
+  })
   expect(agents_now_valid(agents)).toBe(true)
 })
 
@@ -65,6 +86,7 @@ test('whoever asks comes first, then the longest at work, then the idle, and few
     page: null,
     page_name: null,
     since_ms: ms,
+    step_ms: ms,
   })
   const merged = agents_now_merge([
     at(folio!, 'idle', 0),
@@ -88,4 +110,16 @@ test('what a page is sent is checked whole', () => {
   expect(agents_now_valid([{ ...good[0], name: '' }])).toBe(false)
   expect(agents_now_valid('agents')).toBe(false)
   expect(agents_now_valid([null])).toBe(false)
+})
+
+test('an agent at work with no step for a quarter of an hour may be stuck', () => {
+  const now = 10 * agent_quiet_ms
+  const working = {
+    state: 'working' as const,
+    step_ms: now - agent_quiet_ms + 1,
+  }
+  expect(agent_pace(working, now)).toBe('working')
+  expect(agent_pace({ ...working, step_ms: now - agent_quiet_ms }, now)).toBe('quiet')
+  expect(agent_pace({ state: 'asks', step_ms: 1 }, now)).toBe('working')
+  expect(agent_pace({ state: 'idle', step_ms: 0 }, now)).toBe('working')
 })

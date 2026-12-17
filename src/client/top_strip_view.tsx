@@ -1,4 +1,4 @@
-// The pen's top left, drawn: folded, one round stone, Menu; open, a strip of the list of boards,
+// The pen's top left, drawn: folded, one stone of Menu and Home; open, a strip of the list of boards,
 // Home, and the board's name after its project's, which opens the project's page. The views and
 // pages of the drawing stand after it in the title slot, and fold with it. See top_strip.ts.
 
@@ -131,6 +131,20 @@ export function TopStrip({ toggle, open, title, project, rail, ...moves }: Strip
   const root = useRef<HTMLDivElement>(null)
   use_unfurl(root, open)
   useLayoutEffect(() => button_taps(root.current!), [])
+
+  // Home, one press from any board, folded or open: going Home was Menu, then Home, most often.
+  const home = (
+    <a
+      className="rail-toggle title__home"
+      href={path_home}
+      draggable={false}
+      aria-label="Home"
+      title="Home"
+      onClick={(event) => place_go(event, 'home', moves.onPlace)}
+    >
+      {icon_home}
+    </a>
+  )
   return (
     <div ref={root} className="title title--strip" data-folded={!open}>
       {open ? (
@@ -147,29 +161,23 @@ export function TopStrip({ toggle, open, title, project, rail, ...moves }: Strip
           >
             {icon_boards}
           </button>
-          <a
-            className="rail-toggle title__home"
-            href={path_home}
-            draggable={false}
-            aria-label="Home"
-            title="Home"
-            onClick={(event) => place_go(event, 'home', moves.onPlace)}
-          >
-            {icon_home}
-          </a>
+          {home}
         </>
       ) : (
-        <button
-          ref={toggle}
-          type="button"
-          className="rail-toggle title__menu"
-          aria-expanded={false}
-          aria-label="Menu"
-          title="Menu"
-          onClick={moves.onUnfold}
-        >
-          {icon_boards}
-        </button>
+        <>
+          <button
+            ref={toggle}
+            type="button"
+            className="rail-toggle title__menu"
+            aria-expanded={false}
+            aria-label="Menu"
+            title="Menu"
+            onClick={moves.onUnfold}
+          >
+            {icon_boards}
+          </button>
+          {home}
+        </>
       )}
       {title !== null && (
         <StripName name={title} project={project} open={open} onPlace={moves.onPlace} />

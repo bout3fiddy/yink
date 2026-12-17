@@ -93,7 +93,7 @@ type CardProps = {
 type Press = { phase: 'ready' } | { phase: 'pressed'; id: number; open: () => void }
 let press: Press = { phase: 'ready' }
 
-function press_opens(open: () => void) {
+export function press_opens(open: () => void) {
   return {
     onPointerDown: (event: PointerEvent) => {
       press = { phase: 'pressed', id: event.pointerId, open }
@@ -111,7 +111,7 @@ function press_opens(open: () => void) {
 
 // Every press begins by forgetting the card of the last, so one that came down anywhere else
 // never opens a card pressed before it.
-function use_press_forgotten() {
+export function use_press_forgotten() {
   useEffect(() => {
     const forget = () => {
       press = { phase: 'ready' }

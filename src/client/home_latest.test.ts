@@ -21,6 +21,7 @@ const agent = (board: string, name: string, state: AgentNow['state'], since_ms =
   page: null,
   page_name: null,
   since_ms,
+  step_ms: since_ms,
 })
 
 const answer = (board: string, who: string, seq: number, at_ms: number): LatestEntry => ({
