@@ -45,7 +45,8 @@ import { pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
-import { AutoSend } from './auto_send'
+import type { AutoSend } from './auto_send'
+import { use_auto_board, use_auto_chat } from './use_auto_send'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
@@ -73,7 +74,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
-  const auto = use_auto_send(session, editor, take)
+  const auto = use_auto_board(session, editor, take)
   const talk_board = use_talk_board(session, editor, take, chat_open, auto)
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
@@ -206,23 +207,6 @@ function use_talk_board(
   return useMemo(() => ({ session, editor, take, chat_open, auto }), board)
 }
 
-// What is said or drawn goes by itself, where that is switched on (`auto_send.ts`).
-function use_auto_send(session: string, editor: Editor | null, take: TalkTake): AutoSend | null {
-  const on = use_features()?.auto_send === true
-  const [auto, auto_set] = useState<AutoSend | null>(null)
-  useEffect(() => {
-    if (!on || editor === null) return
-
-    const made = new AutoSend(session, editor, take)
-    auto_set(made)
-    return () => {
-      made.dispose()
-      auto_set(null)
-    }
-  }, [on, session, editor, take])
-  return auto
-}
-
 // This page's talk while sketching: one take at a time, ended when the page lets go of the
 // board, and its troubles said where the canvas says its own.
 function use_talk_take(
@@ -273,15 +257,7 @@ function DrawChat({
 }) {
   const talk = use_board_chat(chat, 'board')
   const auto = useContext(TalkBoard)?.auto ?? null
-  useEffect(() => {
-    if (auto === null) return
-
-    const { composer } = talk
-    const { agents, crew } = talk.chat
-    const sends = chat.linked && chat.online && crew.length > 0
-    const free = sends && !composer.busy && composer.pending === null
-    auto.chat = { free, agents, lane: talk.lane, aside: composer.aside }
-  })
+  use_auto_chat(auto, { ...talk, linked: chat.linked, online: chat.online })
   useEffect(
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],
