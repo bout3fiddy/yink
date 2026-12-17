@@ -511,6 +511,34 @@ test('a way that cannot be written down is not asked for', async () => {
   expect(router.ways.size).toBe(0)
 })
 
+test('a way owed stays owed when the way at its port cannot be written down', async () => {
+  const router = new Router(['pcp'])
+  const deps = router.deps()
+  let full = false
+  const kept = {
+    read: () => router.kept,
+    write: (text: string) => {
+      if (full) throw new Error('no room')
+      router.kept = text
+    },
+  }
+  const map = new PortMap({ ...deps, kept })
+  await map.look()
+  const old = await map.open(50_000, seen)
+  router.silent = true
+  await map.close(old!)
+  router.silent = false
+
+  full = true
+  expect(await map.open(50_000, seen)).toBeNull()
+  full = false
+  router.now_ms += 60_000
+  await map.look()
+  await map.close_all()
+  expect(router.ways.size).toBe(0)
+  expect(router.kept).toBe('[]')
+})
+
 test('a computer that stops waits on a way still being asked for', async () => {
   const router = new Router(['upnp'])
   const map = new PortMap(router.deps())

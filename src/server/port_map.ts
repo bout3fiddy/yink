@@ -288,8 +288,11 @@ export class PortMap {
     // Written down before the router is asked, and not asked where it cannot be written. A
     // way owed at the same port is this one now: giving the old back would take the new.
     this.asking.add(way)
-    for (const old of this.owed.keys()) if (shared(old, way)) this.owed.delete(old)
+    const replaced = [...this.owed].filter(([old]) => shared(old, way))
+    for (const [old] of replaced) this.owed.delete(old)
     if (!this.keep()) {
+      // Not written: the old ways stay owed, as the record still has them.
+      for (const [old, owed] of replaced) this.owed.set(old, owed)
       this.asking.delete(way)
       return none
     }
