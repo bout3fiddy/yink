@@ -763,7 +763,7 @@ test('the list of chats on a phone runs the full width, at work with no glow', a
       // The agent at work swells and settles, with no ring and no glow: nothing blurred.
       const disc = room(page, 'Agent').locator('.chat__disc')
       await expect(room(page, 'Agent')).toHaveAttribute('data-working', 'true')
-      await expect(disc).toHaveCSS('animation-name', 'chat-disc-pulses')
+      await expect(disc).toHaveCSS('animation-name', 'swell')
       await expect(disc).toHaveCSS('outline-style', 'none')
       expect(await blur_px(disc)).toBe(0)
       await expect(disc).toHaveCSS('filter', 'none')

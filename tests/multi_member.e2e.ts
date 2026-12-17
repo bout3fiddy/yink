@@ -259,7 +259,7 @@ test('each agent has its own conversation: the lane on screen is read and writte
       const clear = 'rgba(0, 0, 0, 0)'
       const disc = beside.locator('.chat__disc')
       await expect(disc).not.toHaveCSS('background-color', clear)
-      await expect(disc).toHaveCSS('animation-name', 'chat-disc-pulses')
+      await expect(disc).toHaveCSS('animation-name', 'swell')
       await expect(disc).toHaveCSS('outline-style', 'none')
       await expect(disc).toHaveCSS('box-shadow', 'none')
       expect(await disc.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')

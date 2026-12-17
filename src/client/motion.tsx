@@ -222,6 +222,7 @@ export function Fold({ open, className, children }: FoldProps) {
   })
   const kept = useRef<ReactNode>(children)
   const was = useRef(open)
+  const to = useRef(0)
 
   if (open) kept.current = children
 
@@ -233,7 +234,26 @@ export function Fold({ open, className, children }: FoldProps) {
     if (!opened || node === null) return
 
     // Fresh, it starts from nothing; turning back, from where its closing has it.
-    height_glide(node, 0, held_height(node), 'open', false, drawer)
+    to.current = held_height(node)
+    height_glide(node, 0, to.current, 'open', false, drawer)
+  }, [open, presence.ref])
+  // What it holds may still change its height as it opens, as words come in: it opens to that,
+  // rather than to where it was bound and then jumping, or lying over what is below it.
+  useLayoutEffect(() => {
+    const node = presence.ref.current
+
+    if (!open || node === null) return
+
+    const watch = new ResizeObserver(() => {
+      const height = held_height(node)
+
+      if (!gliding(node) || Math.abs(height - to.current) < 1) return
+
+      to.current = height
+      height_glide(node, 0, height, 'open', false, drawer)
+    })
+    watch.observe(held_of(node))
+    return () => watch.disconnect()
   }, [open, presence.ref])
 
   if (!presence.mounted) return null
