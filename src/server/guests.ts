@@ -90,6 +90,14 @@ export class Guests {
     }
   }
 
+  // When an active guest's lease ends, or null for one no longer admitted.
+  expiry(guest_id: string): number | null {
+    assert(id_pattern.test(guest_id), 'expiry names one guest')
+    const expires_ms = this.active.get(guest_id)?.expires_ms ?? null
+    assert(expires_ms === null || Number.isFinite(expires_ms), 'a lease ends at a time')
+    return expires_ms
+  }
+
   // Expiry, removal and ending a room all withdraw credentials before closing sockets.
   private revoke(id: string) {
     assert(id_pattern.test(id), 'revocation names one guest')

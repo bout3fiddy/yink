@@ -19,6 +19,7 @@ let active_guests = new Guests()
 
 type Closable = { close(code?: number, reason?: string): void }
 const guest_sockets = new Map<string, Set<Closable>>()
+const guest_leases = new Map<string, ReturnType<typeof setTimeout>>()
 
 export function guests_store(): Guests {
   assert(active_guests instanceof Guests, 'a guests store is always present')
@@ -33,6 +34,8 @@ export function guests_reset(replacement: Guests = new Guests()): Guests {
     for (const socket of sockets) socket.close(4002, 'Guest session ended.')
   }
   guest_sockets.clear()
+  for (const timer of guest_leases.values()) clearTimeout(timer)
+  guest_leases.clear()
   active_guests = replacement
   active_guests.on_revoke((guest_id) => guest_sockets_close(guest_id))
   assert(guest_sockets.size === 0, 'reset leaves no lingering guest sockets')
@@ -50,6 +53,26 @@ export function guest_socket_track(guest_id: string, socket: Closable): void {
   }
   set.add(socket)
   assert(set.has(socket), 'socket is tracked under its guest')
+  guest_lease_watch(guest_id)
+}
+
+// A guest's sockets close when the lease ends, though a socket alone makes no request that
+// sweeps it. A guest no longer admitted has no lease left, so its socket closes at once.
+function guest_lease_watch(guest_id: string): void {
+  assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
+  if (guest_leases.has(guest_id)) return
+  const expires_ms = active_guests.expiry(guest_id) ?? 0
+  const timer = setTimeout(
+    () => {
+      guest_leases.delete(guest_id)
+      active_guests.sweep(Math.max(Date.now(), expires_ms))
+      guest_sockets_close(guest_id)
+    },
+    Math.max(0, expires_ms - Date.now()),
+  )
+  timer.unref()
+  guest_leases.set(guest_id, timer)
+  assert(guest_leases.has(guest_id), 'a tracked guest has its lease watched')
 }
 
 export function guest_socket_untrack(guest_id: string, socket: Closable): void {
@@ -63,6 +86,8 @@ export function guest_socket_untrack(guest_id: string, socket: Closable): void {
 
 export function guest_sockets_close(guest_id: string): void {
   assert(id_pattern.test(guest_id), 'closing sockets names a valid guest id')
+  clearTimeout(guest_leases.get(guest_id))
+  guest_leases.delete(guest_id)
   const set = guest_sockets.get(guest_id)
   if (set === undefined) return
   guest_sockets.delete(guest_id)
