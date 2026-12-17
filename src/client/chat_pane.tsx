@@ -164,7 +164,7 @@ function Conversation(props: ChatProps) {
   return (
     <div className="chat" ref={root}>
       <ChatHead {...view} sheet={sheet} sheet_set={sheet_set} />
-      <Fold open={people !== undefined} className="chat__guests">
+      <Fold open={people !== undefined && people.line !== null} className="chat__guests">
         <Grow>{people?.line}</Grow>
       </Fold>
       <div className="chat__scroll" ref={follow.scroller}>

@@ -447,14 +447,16 @@ export function people_room(props: RoomProps): PeopleRoom | undefined {
     last: last ? `${last.author_name}: ${last.text}` : null,
     at_ms: last?.created_at_ms ?? null,
     unread: props.open ? 0 : Math.max(0, heard - props.seen),
-    line: (
-      <GuestsLine
-        guests={guests}
-        knocks={knocks}
-        onManage={props.onManage}
-        onAdmit={props.onAdmit}
-      />
-    ),
+    // Nobody at the door, no line: the fold shuts with its words still in it.
+    line:
+      guests.length > 0 || knocks.length > 0 ? (
+        <GuestsLine
+          guests={guests}
+          knocks={knocks}
+          onManage={props.onManage}
+          onAdmit={props.onAdmit}
+        />
+      ) : null,
     thread: (
       <PeopleThread lines={lines} rules="Only people read this chat. Your agents never hear it." />
     ),

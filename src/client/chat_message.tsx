@@ -27,6 +27,7 @@ import {
 } from './chat_markup'
 import { icon_copied, icon_copy, icon_recenter } from './icons'
 import { InlineList, keys_kept, LeafView, Places } from './chat_inline'
+import { motion_ms } from './motion'
 import { PlaceGo } from './place_context'
 import { AnswerFile } from './answer_file'
 import { TalkSlip } from './talk_card'
@@ -237,9 +238,6 @@ function CodeBlock({ language, text }: { language: string | null; text: string }
   )
 }
 
-// How long the tick stays after a copy.
-const copied_shown_ms = 1600
-
 // Copies the code exactly as sent. It ticks while copied; where the clipboard refuses, the
 // code is selected instead, for the iPad's own Copy.
 function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement | null> }) {
@@ -248,7 +246,8 @@ function CodeCopy({ text, code }: { text: string; code: RefObject<HTMLPreElement
   useEffect(() => {
     if (!copied) return
 
-    const timer = window.setTimeout(() => change('ready'), copied_shown_ms)
+    // The tick stays as long as any mark stays to be seen.
+    const timer = window.setTimeout(() => change('ready'), motion_ms('linger'))
     return () => window.clearTimeout(timer)
   }, [copied])
   const press = () => {
