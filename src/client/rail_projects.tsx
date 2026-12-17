@@ -18,6 +18,7 @@ import { ConfirmDelete } from './confirm_delete'
 import { mark_words, RailMark, type Tally } from './rail_mark'
 import { Fold, open_into_view } from './motion'
 import { use_name_finish } from './name_finish'
+import { relist_within } from './rail_drag'
 import { project_href } from './rail_stand'
 import { Button } from './button'
 
@@ -95,19 +96,21 @@ export function ProjectSection(props: SectionProps) {
           link={link}
           onOpen={props.onMenuOpen}
           onRename={() => editing_set(true)}
-          onDeleted={() => sessions.file((all) => projects_removed(all, project.id))}
+          onDeleted={() => {
+            const gone = () => sessions.file((all) => projects_removed(all, project.id))
+            relist_within(link.current, gone)
+          }}
           onProblem={onProblem}
         />
       </div>
       {!open && carried}
       <Fold open={open}>
-        {empty && !props.naming ? (
+        <Fold open={empty && !props.naming}>
           <p className="rail__problem" data-glide={project.id}>
             No boards in this project yet.
           </p>
-        ) : (
-          children
-        )}
+        </Fold>
+        {children}
       </Fold>
     </section>
   )

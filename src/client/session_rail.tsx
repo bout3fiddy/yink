@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MutableRefObject,
   type ReactNode,
   type RefObject,
 } from 'react'
@@ -64,12 +65,12 @@ import {
 import { use_name_finish } from './name_finish'
 import { NameField, ProjectSection } from './rail_projects'
 import { mark_words, RailMark, tally_none, tally_sum, type Tally } from './rail_mark'
-import { use_rail_drag, type Drag } from './rail_drag'
+import { relist_within, use_rail_drag, type Drag } from './rail_drag'
 import type { Held, Place } from './rail_place'
 import { BoardActions, menu_keys, use_menu_focus, use_menu_outside } from './board_actions'
 import { BoardMenuContext, type BoardMenuItem } from './board_menu'
 import { TitleSlotContext } from './title_slot'
-import { Fold, use_presence } from './motion'
+import { Fold, use_presence, use_turn } from './motion'
 import { pull_listen } from './pull'
 import {
   path_home,
@@ -575,6 +576,8 @@ function use_making(
 ) {
   const [task, change] = useState<Creation>({ kind: 'idle' })
   const [problem, problem_set] = useState<string | null>(null)
+  // How many boards and projects were made here: a field gives way at once to what it named.
+  const [made, made_set] = useState(0)
   const naming = task.kind === 'project'
   const board_naming = task.kind === 'board' ? task : null
   const creating = task.kind !== 'idle' && task.phase === 'creating'
@@ -590,6 +593,7 @@ function use_making(
     if (outcome.kind === 'failed') return problem_set('The computer did not answer. Try again.')
 
     const id = outcome.session.id
+    made_set((count) => count + 1)
     sessions.merge(outcome.session, true)
 
     if (project !== null) sessions.file((all) => projects_refiled(all, id, project))
@@ -603,11 +607,14 @@ function use_making(
     if (name === null) return change({ kind: 'idle' })
 
     change({ kind: 'project', phase: 'creating' })
-    const made = await project_create(name, stand)
+    const project = await project_create(name, stand)
     change({ kind: 'idle' })
-    problem_set(made === null ? 'Project not made. Check the list and try again.' : null)
+    problem_set(project === null ? 'Project not made. Check the list and try again.' : null)
 
-    if (made !== null) sessions.file((all) => projects_with(all, made))
+    if (project === null) return
+
+    made_set((count) => count + 1)
+    sessions.file((all) => projects_with(all, project))
   }
 
   const board_begin = (project: string | null) => {
@@ -625,7 +632,7 @@ function use_making(
     if (!creating) change({ kind: 'project', phase: 'naming' })
   }
 
-  const board = { board_naming, onBoardNamed }
+  const board = { board_naming, onBoardNamed, made }
   const making = { creating, naming, project_begin, problem, problem_set, name_project }
   return { ...making, board_begin, board }
 }
@@ -790,6 +797,9 @@ type ListProps = {
   // Where a new board is being named, if one is: its field stands where the board will.
   board_naming: BoardNaming | null
   onBoardNamed: (name: string | null, unnamed: boolean) => void
+
+  // How many boards and projects were made here, each taking its field's place at once.
+  made: number
   onStand: (id: string | null) => void
 
   // A project's name touched opens its page, on the pen; the stage has no such pages.
@@ -829,10 +839,9 @@ function RailList(props: ListProps) {
   const fold = (id: string, open: boolean) => folds_set((all) => ({ ...all, [id]: open }))
   const menu = use_row_menu()
   const { nav_set, drag } = use_list_drag(props, listed, opened, fold, menu.set)
+  const nav_ref = use_stand_turn(stand, drag !== null, nav_set)
   const { list } = sessions
-  const naming = props.naming && <ProjectNaming onNamed={props.onNamed} />
-  const board_field = (project: string | null) =>
-    props.board_naming?.project === project && <BoardNamingField onNamed={props.onBoardNamed} />
+  const { naming, board_field } = name_fields(props)
 
   if (list === null || (list.length === 0 && listed.projects.length === 0)) {
     return (
@@ -856,7 +865,7 @@ function RailList(props: ListProps) {
   return (
     <nav
       className="rail__nav"
-      ref={nav_set}
+      ref={nav_ref}
       aria-label={stood === null ? 'All boards' : `In ${stood.name}`}
       data-holding={drag !== null || undefined}
     >
@@ -871,6 +880,46 @@ function RailList(props: ListProps) {
       <BoardRows boards={own} headed={headed} row={row} />
     </nav>
   )
+}
+
+// Gone into a project or back up, the list stands and its rows rise in, as a chat's words do
+// turning to another chat. Risen a level while a board is held, its rows glide there instead.
+function use_stand_turn(
+  stand: string | null,
+  dragging: boolean,
+  nav_set: (nav: HTMLElement | null) => void,
+) {
+  const turns = useRef({ stand, count: 0 })
+
+  if (turns.current.stand !== stand) {
+    turns.current = { stand, count: turns.current.count + (dragging ? 0 : 1) }
+  }
+
+  const turn = use_turn<HTMLElement>(turns.current.count) as MutableRefObject<HTMLElement | null>
+  return useCallback(
+    (nav: HTMLElement | null) => {
+      nav_set(nav)
+      turn.current = nav
+    },
+    [nav_set, turn],
+  )
+}
+
+// A name's field folds open where what it names will stand, and back as it is let go; once
+// that is made, it stands there in the field's place. The two fields can be side by side, so
+// each has its own key: under one, the list lost the project's field and it stayed open.
+function name_fields(props: ListProps) {
+  const naming = (
+    <Fold key={`project ${props.made}`} open={props.naming}>
+      <ProjectNaming onNamed={props.onNamed} />
+    </Fold>
+  )
+  const board_field = (project: string | null) => (
+    <Fold key={`board ${props.made}`} open={props.board_naming?.project === project}>
+      <BoardNamingField onNamed={props.onBoardNamed} />
+    </Fold>
+  )
+  return { naming, board_field }
 }
 
 type NamingProps = { onNamed: (name: string | null, unnamed: boolean) => void }
@@ -1150,29 +1199,21 @@ function RailItem(props: ItemProps) {
   const [editing, editing_set] = useState(false)
   const [problem, problem_set] = useState<string | null>(null)
   const marks = { 'data-active': active, 'data-board': session.id, 'data-held': held || undefined }
+  const renamed = (outcome: Renamed) => {
+    editing_set(false)
+    problem_set(outcome === 'failed' ? 'Not renamed: the computer did not answer.' : null)
 
-  if (editing) {
-    return (
-      <li className="rail__item">
-        <RenameField
-          session={session}
-          onDone={(renamed) => {
-            editing_set(false)
-            problem_set(renamed === 'failed' ? 'Not renamed: the computer did not answer.' : null)
+    if (outcome !== null && outcome !== 'failed') onRenamed(outcome)
 
-            if (renamed !== null && renamed !== 'failed') onRenamed(renamed)
-
-            window.requestAnimationFrame(() => {
-              if (document.activeElement === document.body) link.current?.focus()
-            })
-          }}
-        />
-      </li>
-    )
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) link.current?.focus()
+    })
   }
 
+  // Renamed, the row stands and only its name turns into the field: its menu folds away as
+  // it does on every other pick, and nothing under it moves.
   return (
-    <li className="rail__item" {...marks}>
+    <li className="rail__item" {...(editing ? {} : marks)}>
       <BoardActions
         session={session}
         extra={menu}
@@ -1181,17 +1222,23 @@ function RailItem(props: ItemProps) {
         onOpen={onMenuOpen}
         onExtra={onMenu}
         onRename={() => editing_set(true)}
-        onRemove={onRemoved}
+        onRemove={(id) => relist_within(link.current, () => onRemoved(id))}
         onError={() => problem_set('Not deleted. Try again.')}
       >
-        {listening && (
-          <span
-            className="rail__listening"
-            data-testid="rail-listening"
-            data-sleeping={props.sleeping || undefined}
-          />
+        {editing ? (
+          <RenameField session={session} onDone={renamed} />
+        ) : (
+          <>
+            {listening && (
+              <span
+                className="rail__listening"
+                data-testid="rail-listening"
+                data-sleeping={props.sleeping || undefined}
+              />
+            )}
+            <BoardLink {...props} link={link} />
+          </>
         )}
-        <BoardLink {...props} link={link} />
       </BoardActions>
       {problem !== null && (
         <p className="rail__problem rail__problem--board" role="status">

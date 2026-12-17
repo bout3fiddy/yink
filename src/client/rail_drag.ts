@@ -237,7 +237,8 @@ class Slide {
     const { stand } = this.wired.current
 
     if (rising) {
-      this.spring_to('rise', () => this.wired.current.rise())
+      // Risen a level, the rows of both glide from where they were to where they stand.
+      this.spring_to('rise', () => relist(this.nav, () => this.wired.current.rise()))
       this.reveal(press.held, lifted, null, true)
       return
     }
@@ -422,6 +423,16 @@ function rows_of(nav: HTMLElement): Row[] {
 function relist(nav: HTMLElement, change: () => void): void {
   const rows = () => glides_of(nav)
   reflow(nav, rows, () => flushSync(change))
+}
+
+// The same for the list that holds `inside`, as a board or project is deleted from it: the rest
+// glide to their places rather than jump.
+export function relist_within(inside: Element | null, change: () => void): void {
+  const nav = inside?.closest<HTMLElement>('.rail__nav') ?? null
+
+  if (nav === null) return change()
+
+  relist(nav, change)
 }
 
 // What glides as the list changes, by key: its rows, and the words of an empty project.
