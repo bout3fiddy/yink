@@ -27,7 +27,14 @@ import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
 import { pack_name_pattern, packs_count_max } from '../shared/pack'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import {
+  admission_revoked,
+  body_discard,
+  body_read,
+  body_revoked,
+  json_error,
+  lookup_error,
+} from './http_body'
 import { json_no_store } from './http_sessions'
 
 const path_packs = '/api/packs'
@@ -115,7 +122,7 @@ async function packs_answer(
     return json_error(400, 'malformed_pack', 'Name the pack.')
   }
 
-  if (url.pathname === path_get) return get(home, session, name, options)
+  if (url.pathname === path_get) return get(home, session, name, request, options)
 
   if (url.pathname === path_remove) return removed(home, session, name, options)
 
@@ -155,6 +162,7 @@ async function get(
   home: string,
   session: string | null,
   name: string,
+  request: Request,
   options: PacksOptions,
 ): Promise<Response> {
   assert(pack_name_pattern.test(name), 'a pack is named plainly')
@@ -165,7 +173,16 @@ async function get(
     return json_error(404, 'unknown_pack', 'No pack on the list has that name.')
   }
 
-  const got = await in_turn(() => pack_get(home, listed, options.run ?? git))
+  // Fetching takes seconds, and the device may be forgotten meanwhile: after each Git answer
+  // its access is checked again, so a pack is never put in place for a device forgotten.
+  const run: Git = async (argv) => {
+    const answer = await (options.run ?? git)(argv)
+    return admission_revoked(request) ? { ok: false, out: '' } : answer
+  }
+  const got = await in_turn(() => pack_get(home, listed, run))
+  const denied = body_revoked(request)
+
+  if (denied !== null) return denied
 
   if ('refused' in got) return unreached(got)
 

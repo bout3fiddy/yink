@@ -7,10 +7,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { folder_find } from '../cli/board_context'
+import { git } from '../cli/packs'
 import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
+import { body_admit } from './http_body'
+import { packs_route } from './http_packs'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 
@@ -198,6 +201,33 @@ test('only a paired device or the computer changes a pack, and only a named one'
   await refused(await post(address, { name: 'design', on: 'yes' }), 400, 'malformed_pack')
   await refused(await fetch(`${origin}/api/packs?session=00000000000000aa`), 404, 'unknown_session')
   await refused(await fetch(`${origin}/api/packs/check`), 405, 'method_not_allowed')
+})
+
+test('a device forgotten while its pack is fetched gets no pack', async () => {
+  release('0.1.0', 'Look first.')
+  await post('/api/packs/check', {})
+  let paired = true
+  const body = JSON.stringify({ name: 'design' })
+  const request = new Request(`${origin}/api/packs/get`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+    body,
+  })
+  body_admit(request, () => paired)
+
+  // Forgotten once Git has named the latest release, before the pack is cloned.
+  const run = async (argv: readonly string[]) => {
+    const answer = await git(argv)
+    if (argv[0] === 'ls-remote') paired = false
+    return answer
+  }
+  const on_fatal = (error: Error) => {
+    throw error
+  }
+  const options = { registry, home, writer: true, who: 'a device', run, on_fatal }
+  const answer = await packs_route(request, new URL(request.url), options)
+  await refused(answer, 403, 'access_ended')
+  expect(fs.readdirSync(path.join(home, 'packs'))).toEqual(['.list.json'])
 })
 
 test('a list or a pack that cannot be reached says so, and changes nothing', async () => {
