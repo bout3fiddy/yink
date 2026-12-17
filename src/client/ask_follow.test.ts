@@ -33,7 +33,7 @@ test('a first read that fails is asked again, until the request is there', async
   expect(shown.at(-1)).toEqual([item, false])
 })
 
-test('a board with no agent to chat with is asked once, and a sheet put away asks no more', async () => {
+test('a board with no agent is asked once, and a sheet put away asks no more', async () => {
   let reads = 0
   const denied = { denied: true as const, startable: [], starting: null }
   const wait = async () => undefined

@@ -333,7 +333,7 @@ test('a line probed answers within the wait or is taken as gone', async () => {
   there.line.end()
 })
 
-test('a line the computer has let go by now is over at once, with no wait for an answer', async () => {
+test('a line the computer has let go by now is over at once, unasked', async () => {
   let now = 0
   const { line, dropped, state } = line_fixture(() => now)
   now = 36_000
