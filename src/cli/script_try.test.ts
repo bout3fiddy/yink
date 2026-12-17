@@ -174,6 +174,21 @@ board.on('scene', async (shapes) => {
   expect(drawing.records.get('shape:leaf')?.x).toBe(0)
 })
 
+// As on the board (labels_take): the limit is on how many shapes a run labels, not how often.
+test('a script at its limit of labels changes those it holds, and adds none', async () => {
+  const labelling = `
+board.on('scene', () => {
+  for (let n = 0; n < 64; n += 1) board.label('shape:s' + n, 'one')
+  board.label('shape:s0', 'two')
+  board.label('shape:s64', 'one')
+})`
+  const tried = await script_try(drawing_of([page]), labelling, [], 0.2)
+  expect(tried.refused.map((entry) => entry.sent)).toEqual([
+    expect.objectContaining({ kind: 'label', id: 'shape:s64' }),
+  ])
+  expect(tried.refused[0]?.why).toBe('at most 64 labels at once')
+})
+
 // Whole records, as a scene file has them: tldraw checks a shape whole once its props change.
 const whole = (id: string, type: string, props: Json): Json => ({
   ...shape(id, 0, { name: id.slice(6) }),

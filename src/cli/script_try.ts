@@ -713,7 +713,9 @@ class Run {
     else if (request.kind === 'grab') this.grabs = new Set(request.ids)
     else if (request.kind === 'label') {
       if (request.text === null) this.labels.delete(request.id)
-      else if (this.labels.size < labels_max) this.labels.add(request.id)
+      else if (this.labels.has(request.id) || this.labels.size < labels_max) {
+        this.labels.add(request.id)
+      }
       else return this.refuse({ sent: request, why: `at most ${labels_max} labels at once` })
     } else if (request.kind === 'edit') {
       const result = this.edit(request.edit)
