@@ -82,9 +82,18 @@ export class RelayClientCore {
     const f = frame_decode(data)
     if ('refused' in f) return this.leave(f.refused)
 
+    // A handshake server woken from sleep keeps only its live connections and counts its streams
+    // from one again: a request of the same number still finishing here is over, as far as it
+    // knows, and gives way. A live connection opened twice is a breach.
+    let replaced: ClientAction[] = []
     if (f.type === frame.request || f.type === frame.ws_open) {
-      if (this.streams.has(f.id)) return this.leave('a stream opened twice')
-      if (this.streams.size >= this.streams_cap) return this.leave('too many streams')
+      const stale = this.streams.get(f.id)
+      if (stale?.kind === 'live') return this.leave('a stream opened twice')
+      if (stale === undefined && this.streams.size >= this.streams_cap) {
+        return this.leave('too many streams')
+      }
+      if (stale !== undefined) replaced = [{ kind: 'cancel', id: f.id }]
+      assert(replaced.length === 0 || stale?.kind === 'http', 'only a request gives way')
     }
 
     if (f.type === frame.request) {
@@ -97,13 +106,14 @@ export class RelayClientCore {
         answered: false,
       })
       assert(this.streams.size <= this.streams_cap, 'the streams are few')
-      return [{ kind: 'fetch', id: f.id, method: f.method, path: f.path, headers: f.headers, body }]
+      const { id, method, path, headers } = f
+      return [...replaced, { kind: 'fetch', id, method, path, headers, body }]
     }
 
     if (f.type === frame.ws_open) {
       this.streams.set(f.id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
       assert(this.streams.size <= this.streams_cap, 'the streams are few')
-      return [{ kind: 'ws_open', id: f.id, path: f.path, headers: f.headers }]
+      return [...replaced, { kind: 'ws_open', id: f.id, path: f.path, headers: f.headers }]
     }
 
     const stream = this.streams.get(f.id)
