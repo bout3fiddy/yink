@@ -7,7 +7,7 @@ text to the agent. The board server never records or transcribes audio itself.</
 agents, switchable at any time in <strong>Settings → This computer → Voice heard by</strong> (over
 HTTPS) or by editing <code>voice.toml</code>:</p>
 <dl class="rows">
-<div><dt>Apple silicon</dt><dd>Runs <code>mlx-whisper</code> locally on your computer (<code>base</code> for live sketch phrases, <code>large-v3-turbo</code> for final text).</dd></div>
+<div><dt>Apple silicon</dt><dd>Runs Qwen3-ASR 0.6B locally on your computer through <code>mlx-audio</code>, for live sketch phrases and final text alike.</dd></div>
 <div><dt>Linux</dt><dd>Runs <code>faster-whisper</code> locally (<code>large-v3-turbo</code> on GPU, smaller English models on CPU).</dd></div>
 <div><dt>OpenAI or Groq</dt><dd>Sends audio to the chosen API using your API key (defaults: OpenAI <code>gpt-4o-mini-transcribe</code>, Groq <code>whisper-large-v3-turbo</code>). Optional <code>url</code> and <code>model</code> keys target any OpenAI-compatible endpoint.</dd></div>
 </dl>

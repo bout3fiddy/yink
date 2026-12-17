@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.11,<3.14"
 # dependencies = [
-#   "mlx-whisper; sys_platform == 'darwin' and platform_machine == 'arm64'",
+#   "mlx-audio==0.6.12; sys_platform == 'darwin' and platform_machine == 'arm64'",
 #   "faster-whisper; sys_platform != 'darwin' or platform_machine != 'arm64'",
 #   "av<19; sys_platform != 'darwin' or platform_machine != 'arm64'",  # 19 broke faster-whisper 1.2.1
 #   "onnxruntime",
@@ -10,8 +10,8 @@
 # ]
 # ///
 # The ear: one resident transcriber for every agent on this computer: on Apple silicon with
-# mlx-whisper, on its GPU; elsewhere, as on Linux, with faster-whisper, on an NVIDIA GPU or, with
-# smaller English models, the CPU. Or, as ~/.config/tldraw-sync/voice.toml chooses, by a service
+# Qwen3-ASR 0.6B through mlx-audio, on its GPU; elsewhere, as on Linux, with faster-whisper, on
+# an NVIDIA GPU or, with smaller English models, the CPU. Or, as ~/.config/tldraw-sync/voice.toml chooses, by a service
 # with the person's own key: OpenAI or Groq, or another that answers as OpenAI does (url, model).
 # An ear whose voice.toml changes goes after its next recording; the one after starts anew.
 # Each listener runs this file (whiteboard-listen --transcriber-stays). The first to run starts
@@ -52,6 +52,11 @@ CACHE_BYTES = 1 << 30  # what MLX may keep of the GPU buffers it frees
 REST_S = 10  # a quiet spell, after which it keeps none
 QUICK = "mlx-community/whisper-base-mlx"
 GOOD = "mlx-community/whisper-large-v3-turbo"
+# On Apple silicon one model hears both: Qwen3-ASR 0.6B. Over 141 clips (2026-12-17) it got 3.5 %
+# of English words wrong where whisper-large-v3-turbo got 4.1 % and whisper-base 8.6 %, heard a
+# 10 s message in 0.36 s where turbo took 0.53 s, in the same memory, and never repeated itself
+# without end, as both Whisper models did.
+QWEN = "mlx-community/Qwen3-ASR-0.6B-8bit"
 FASTER_GPU = {QUICK: "base", GOOD: "large-v3-turbo"}
 FASTER_CPU = {QUICK: "base.en", GOOD: "small.en"}
 APPLE = sys.platform == "darwin" and platform.machine() == "arm64"
@@ -128,36 +133,41 @@ def packages_stamp():
 # rest()). Both are used from the one thread that loaded them: MLX keeps its GPU stream per thread.
 # rest() gives back what the models held only while hearing; it is called after a quiet spell.
 def models_mlx():
-    import mlx.core as mx, mlx_whisper
-    from mlx_whisper.audio import SAMPLE_RATE, load_audio
-    from mlx_whisper.load_models import load_model
-    from mlx_whisper.transcribe import ModelHolder
+    import mlx.core as mx
+    import numpy as np
+    from mlx_audio.stt.utils import load_audio, load_model
 
-    models = {name: load_model(name, dtype=mx.float16) for name in (QUICK, GOOD)}
+    model = load_model(QWEN)
     # MLX keeps the GPU buffers it frees, to reuse them, up to a limit as large as the
     # computer's memory. Each recording is a new length, so each needs buffers of new sizes,
     # and the kept ones only grew: 4.4 GB beside 1.8 GB of models after 8 hours (2026-12-11).
     # Keep at most CACHE_BYTES, and none after REST_S with nothing to hear.
     mx.set_cache_limit(CACHE_BYTES)
 
-    # The times of words are not asked for: they took as long again as the words, 1.7 s for 0.9 s,
-    # and only served to drop what the model makes up in silence. Over 150 spoken sentences, and
-    # 45 with seconds of room noise before, after or between, the words were as right without
-    # (2026-12-17: 4.4 % wrong either way).
+    # The board's own words, as the prompt gives them, are its context: names it would not know.
+    # Quiet alone is no words: given silence the model makes some up ("I'm.").
     def heard(sound, name, prompt=""):
-        ModelHolder.model, ModelHolder.model_path = models[name], name  # no reload
-        kwargs = {
-            "path_or_hf_repo": name,
-            "language": "en",
-            "condition_on_previous_text": False,
-        }
-        if prompt:
-            kwargs["initial_prompt"] = prompt
-        words = mlx_whisper.transcribe(sound, **kwargs)
-        text = " ".join(words["text"].split())
+        if isinstance(sound, str):
+            sound = load_audio(sound, sr=16000)
+        sound = np.asarray(sound, dtype=np.float32)
+        if not spoken(sound):
+            return ""
+        said = model.generate(sound, language="English", system_prompt=prompt or None)
+        text = " ".join(said.text.split())
         return "" if is_prompt_echo(text, prompt) else text
 
-    return SAMPLE_RATE, load_audio, heard, mx.clear_cache
+    return 16000, lambda path: load_audio(path, sr=16000), heard, mx.clear_cache
+
+
+# Whether any of a stretch is loud enough to be a voice: a tenth of a second at a time.
+def spoken(sound, rate=16000):
+    import numpy as np
+
+    step = rate // 10
+    for at in range(0, max(1, len(sound) - step + 1), step):
+        if float(np.sqrt(np.mean(sound[at:at + step] ** 2))) > 0.01:
+            return True
+    return False
 
 
 # The same models for faster-whisper, which reads the recording itself (no ffmpeg needed).
@@ -193,7 +203,10 @@ def models_faster():
 # the sound is read, to cut it at the speaker's pauses; no model is loaded.
 def models_service(service):
     if APPLE:
-        from mlx_whisper.audio import SAMPLE_RATE, load_audio
+        from mlx_audio.stt.utils import load_audio as read
+
+        SAMPLE_RATE = 16000
+        load_audio = lambda path: read(path, sr=SAMPLE_RATE)  # noqa: E731
     else:
         from faster_whisper.audio import decode_audio
 
@@ -263,7 +276,7 @@ def fetch():
         print("done", flush=True)
         return
     if APPLE:
-        wanted = [(QUICK, None), (GOOD, None)]  # mlx-whisper takes all of each
+        wanted = [(QWEN, None)]  # mlx-audio takes all of it
     else:
         import ctranslate2
         from faster_whisper.utils import _MODELS
