@@ -70,6 +70,7 @@ export const webkit_journeys = [
   '**/chat_video.e2e.ts',
   '**/voice_recovery.e2e.ts',
   '**/voice_kept.e2e.ts',
+  '**/auto_send.e2e.ts',
   '**/chat_return.e2e.ts',
   '**/canvas_video.e2e.ts',
   '**/canvas_editor.e2e.ts',

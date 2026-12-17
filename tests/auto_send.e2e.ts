@@ -18,7 +18,6 @@ import {
   stroke,
 } from './whiteboard_board'
 
-test.use({ permissions: ['microphone'] })
 
 const drawn = '"selection"'
 
@@ -49,13 +48,34 @@ function messages_sent(page: Page) {
   return sent
 }
 
+// What the page gives the models that hear when a turn ends: how many pieces held any sound.
+// A page that never gives them sound waits the patient rest on every message (2026-12-17: an
+// iPad gave none, its 16 kHz context refused the 48 kHz microphone).
+function sound_given(page: Page) {
+  const given = { pieces: 0, sounded: 0 }
+  page.on('request', (request) => {
+    if (!request.url().includes('/api/autosend') || request.method() !== 'POST') return
+
+    const sound = (JSON.parse(request.postData() ?? '{}') as { sound?: string }).sound ?? ''
+    if (sound === '') return
+
+    given.pieces += 1
+    if (Buffer.from(sound, 'base64').some((byte) => byte !== 0)) given.sounded += 1
+  })
+  return given
+}
+
 async function said(ipad: Page) {
   await say(ipad, true)
   await ipad.waitForTimeout(900)
   await say(ipad, false)
 }
 
-test('what is drawn or said goes by itself, and the microphone closes as it goes', async ({ browser }) => {
+test('what is drawn or said goes by itself, and the microphone closes as it goes', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'the Pencil is drawn through Chromium')
   await board_pad(browser, async ({ ipad, cli, file, root }) => {
     const sent = messages_sent(ipad)
     const leave = agent_listening(root, file)
@@ -127,6 +147,7 @@ test('it goes by itself from the sheet on Home too, and the microphone closes wi
       await ipad.goto(`${origin}/draw`)
       await microphone_fake(ipad)
       const sent = messages_sent(ipad)
+      const given = sound_given(ipad)
       const now = ipad.getByRole('region', { name: 'Now' })
       await now.getByRole('button', { name: /^Agent/ }).click({ timeout: navigation_ms })
       const row = ipad.getByRole('group', { name: 'Recording', exact: true })
@@ -137,6 +158,7 @@ test('it goes by itself from the sheet on Home too, and the microphone closes wi
         await expect.poll(() => sent).toEqual(Array(count).fill('"voice"'))
         await expect(row).toBeHidden({ timeout: 1500 })
       }
+      expect(given.sounded).toBeGreaterThan(0)
     } finally {
       await leave()
     }

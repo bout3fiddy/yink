@@ -27,7 +27,7 @@ const tick_ms = 100
 // the sound alone, in any language, how likely the speaker has finished their turn
 // (tools/auto_send.py, Smart Turn). Finished, the words go after a short rest; not, or while the
 // model is away, the voice is given time to go on.
-export const rest = { finished: 1, going: 3 } as const
+export const rest = { finished: 0.5, going: 2 } as const
 export const finished_likely = 0.5
 const recording_quiet_max_ms = 15_000
 

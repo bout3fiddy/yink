@@ -27,9 +27,24 @@ const post_ms = 100
 const samples_held_max = rate * 5
 const path = '/api/autosend'
 const away_wait_ms = 2000
+// The microphone's own rate, brought to 16 kHz in the worklet: an iPad's context at 16 kHz
+// gave the models nothing (2026-12-17), so the context keeps the device's rate.
 const processor = `registerProcessor('auto-ear', class extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.step = sampleRate / ${rate}
+    this.at = 0
+  }
   process([[sound]]) {
-    if (sound) this.port.postMessage(sound.slice())
+    if (!sound) return true
+    const out = []
+    for (; this.at < sound.length; this.at += this.step) {
+      const i = Math.floor(this.at)
+      const next = i + 1 < sound.length ? sound[i + 1] : sound[i]
+      out.push(sound[i] + (next - sound[i]) * (this.at - i))
+    }
+    this.at -= sound.length
+    if (out.length > 0) this.port.postMessage(Float32Array.from(out))
     return true
   }
 })`
@@ -58,6 +73,7 @@ class Ear {
   private timer = 0
   private away_until = 0
   private taps = 0
+  private wake: () => void = () => undefined
 
   // The loudness the recorder measures, and how much of it belongs to messages already sent.
   private loudness: { readonly levels: readonly number[]; from: number } | null = null
@@ -121,7 +137,10 @@ class Ear {
   private listen(stream: MediaStream, live: () => boolean): () => void {
     if (typeof AudioWorkletNode === 'undefined') return () => undefined
 
-    const context = new AudioContext({ sampleRate: rate })
+    const context = new AudioContext()
+    this.wake = () => {
+      if (context.state === 'suspended') void context.resume().catch(() => undefined)
+    }
     const begin = async () => {
       const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }))
       await context.audioWorklet.addModule(url)
@@ -132,16 +151,24 @@ class Ear {
 
         this.sound.push(Int16Array.from(data, (v) => Math.max(-1, Math.min(1, v)) * 32767))
       }
-      context.createMediaStreamSource(stream).connect(node)
+      // Safari runs only what reaches the speaker: a silent path keeps the worklet running.
+      const silent = context.createGain()
+      silent.gain.value = 0
+      context.createMediaStreamSource(stream).connect(node).connect(silent)
+      silent.connect(context.destination)
       await context.resume()
     }
 
     // Closed while it opens, or a browser that cannot: the loudness is all there is.
     begin().catch(() => undefined)
-    return () => void context.close()
+    return () => {
+      this.wake = () => undefined
+      void context.close()
+    }
   }
 
   private async post(): Promise<void> {
+    this.wake()
     if (this.posting || this.sound.length === 0 || performance.now() < this.away_until) return
 
     const parts = this.sound.splice(0)
