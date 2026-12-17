@@ -2,7 +2,8 @@
 \* One request and one socket of a paired device or guest. Work between two waits
 \* is a single step, as the server runs it. The body, a file, a queue or a change
 \* can each be a wait, any number of times, and access can end in every one of them.
-CONSTANTS ActUnasked, AnswerUnasked, OpenUnasked, LeaveOpen
+\* A lease's timer may run before its end, as when the clock is set back.
+CONSTANTS ActUnasked, AnswerUnasked, OpenUnasked, LeaveOpen, LapseEarly
 VARIABLES access, request, socket, acted, told
 vars == <<access, request, socket, acted, told>>
 Init == /\ access = TRUE /\ request = "waiting" /\ socket = "opening"
@@ -25,10 +26,13 @@ Open == /\ socket = "opening"
         /\ UNCHANGED <<access, request, acted, told>>
 Message == /\ socket = "live" /\ acted' = (acted \/ ~access)
            /\ UNCHANGED <<access, request, socket, told>>
+Lapse == /\ socket = "live" /\ socket' = IF ~access \/ LapseEarly THEN "closed" ELSE socket
+         /\ UNCHANGED <<access, request, acted, told>>
 Idle == request # "waiting" /\ UNCHANGED vars
-Next == Remove \/ Act \/ Answer \/ Refuse \/ Leave \/ Open \/ Message \/ Idle
+Next == Remove \/ Act \/ Answer \/ Refuse \/ Leave \/ Open \/ Message \/ Lapse \/ Idle
 Spec == Init /\ [][Next]_vars
 Still == ~acted
 Quiet == ~told
 Closed == socket = "live" => access
+Kept == socket = "closed" => ~access
 =============================================================================

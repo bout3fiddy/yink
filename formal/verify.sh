@@ -137,6 +137,7 @@ mutate InFlight ActUnasked Still
 mutate InFlight AnswerUnasked Quiet
 mutate InFlight OpenUnasked Closed
 mutate InFlight LeaveOpen Closed
+mutate InFlight LapseEarly Kept
 
 check Chat Chat pass
 mutate Chat Remount SameRow

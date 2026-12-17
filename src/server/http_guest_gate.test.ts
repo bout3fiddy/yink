@@ -36,6 +36,39 @@ test('a guest lease that ends closes its live socket and its credential', () => 
   expect(guests.expiry(guest_id)).toBeNull()
 })
 
+// A timer counts time as it passes, the lease by the clock: a clock set back keeps the guest
+// on the board until the clock reaches the lease's end (InFlight's Kept).
+test('a clock set back leaves a guest its whole lease', () => {
+  const [now, timeout] = [Date.now, globalThis.setTimeout]
+  const timers: (() => void)[] = []
+  let now_ms = 60 * 60_000
+  Date.now = () => now_ms
+  globalThis.setTimeout = ((run: () => void) => {
+    timers.push(run)
+    return { unref: () => undefined }
+  }) as unknown as typeof setTimeout
+  try {
+    const guests = guests_reset(new Guests())
+    const guest_id = guest_admitted(guests)
+    const closed: (number | undefined)[] = []
+    guest_socket_track(guest_id, { close: (code) => closed.push(code) })
+
+    // The clock is set back ten minutes; the timer runs when its own count is up.
+    now_ms = 50 * 60_000 + guest_ttl_ms
+    timers.shift()!()
+    expect(closed).toEqual([])
+    expect(guests.expiry(guest_id)).toBe(60 * 60_000 + guest_ttl_ms)
+
+    now_ms = 60 * 60_000 + guest_ttl_ms
+    timers.shift()!()
+    expect(closed).toEqual([4002])
+    expect(guests.expiry(guest_id)).toBeNull()
+  } finally {
+    Date.now = now
+    globalThis.setTimeout = timeout
+  }
+})
+
 test('a socket that opens after its guest was removed closes at once', () => {
   jest.useFakeTimers()
   jest.setSystemTime(0)

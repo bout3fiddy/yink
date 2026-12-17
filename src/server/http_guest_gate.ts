@@ -70,6 +70,8 @@ function guest_lease_watch(guest_id: string): void {
   const timer = setTimeout(
     () => {
       guest_leases.delete(guest_id)
+      // A clock set back since leaves the lease running: it is watched again until it ends.
+      if (Date.now() < expires_ms) return guest_lease_watch(guest_id)
       active_guests.sweep(Math.max(Date.now(), expires_ms))
       guest_sockets_close(guest_id)
     },
