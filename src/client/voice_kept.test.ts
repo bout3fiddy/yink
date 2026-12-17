@@ -115,10 +115,25 @@ test('each chat keeps its own recording, and going on adds to it', () => {
   expect(kept.voice!.peaks).toHaveLength(4)
   expect(kept.strip).toEqual({ seconds: 3.5, levels: [50, 100, 50, 100], pauses: [2] })
 
-  // The board may have heard the first piece as it was made, never the whole.
+  // The board heard each piece as it was made, never the whole.
   expect(kept.voice!.early).toBeUndefined()
   expect(draft_chat_load(session, stores, pip).voice!.early).toBeDefined()
   expect(sound_of(draft_chat_load(session, stores, pip).voice!)).toEqual([9])
+})
+
+test('going on from what is kept, the piece names the whole as the board heard it', () => {
+  voice_keep(session, moss, piece([1, 2], 1), heard)
+  const after = draft_chat_load(session, stores, moss).voice!.audio
+  voice_keep(session, moss, piece([3], 1), { ...heard, after })
+  const whole = draft_chat_load(session, stores, moss).voice!
+  expect(sound_of(whole)).toEqual([1, 2, 3])
+  expect(whole.early).toBe(piece([3], 1).early!)
+
+  // What it went on from is not what is here now, or is gone: the board heard something else.
+  voice_keep(session, moss, piece([4], 1), { ...heard, after })
+  expect(draft_chat_load(session, stores, moss).voice!.early).toBeUndefined()
+  voice_keep(session, pip, piece([5], 1), { ...heard, after })
+  expect(draft_chat_load(session, stores, pip).voice!.early).toBeUndefined()
 })
 
 test('a piece that cannot be added leaves what was held', () => {

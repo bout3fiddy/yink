@@ -275,6 +275,98 @@ class SpeechStateTest(unittest.TestCase):
             self.assertIsNot(cache.get([], {}, "a"), updated)
 
 
+RATE = 16000
+
+
+def tone(seconds: float, loud: float = 0.2) -> np.ndarray:
+    return (loud * np.sin(np.arange(int(seconds * RATE)) * 0.3)).astype(np.float32)
+
+
+def room(seconds: float) -> np.ndarray:
+    return tone(seconds, 0.001)
+
+
+class RecordingsTest(unittest.TestCase):
+    """A voice message heard as it is recorded, by a model that says how long what it heard is."""
+
+    def setUp(self) -> None:
+        self.calls: list[float] = []
+        self.sound = np.zeros(0, dtype=np.float32)
+        self.busy = False
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.path = os.path.join(self.folder.name, "voice.webm")
+        Path(self.path).write_bytes(b"one file")
+        self.ear = self.made(True)
+
+    def made(self, guesses: bool) -> hear.Recordings:
+        def heard(sound, _name, _prompt=""):
+            seconds = round(len(sound) / RATE, 1) if not isinstance(sound, str) else -1
+            self.calls.append(seconds)
+            return f"{seconds}s"
+
+        return hear.Recordings(heard, lambda _path: self.sound, RATE, lambda: self.busy, guesses)
+
+    def comes(self, *parts: np.ndarray, whole: bool = False) -> str:
+        self.sound = np.concatenate(parts)
+        return self.ear.hear(self.path, "a", whole)
+
+    def test_words_are_ready_when_the_person_rests_before_sending(self) -> None:
+        self.comes(tone(3))
+        self.assertEqual(self.calls, [])
+        self.comes(tone(3), room(1))
+        self.assertEqual(self.calls, [4.0])
+        self.comes(tone(3), room(2))
+        self.assertEqual(self.calls, [4.0])
+        self.assertEqual(self.comes(tone(3), room(2.4), whole=True), "4.0s")
+        self.assertEqual(self.calls, [4.0])
+
+    def test_words_said_after_a_rest_are_heard_with_those_before_it(self) -> None:
+        self.comes(tone(3), room(1))
+        self.assertEqual(self.comes(tone(3), room(1), tone(0.5), whole=True), "4.5s")
+
+        # Last words said softly are no rest.
+        self.ear = self.made(True)
+        self.comes(tone(3), room(1))
+        self.assertEqual(self.comes(tone(3), room(1), tone(0.5, 0.05), whole=True), "4.5s")
+
+    def test_nothing_is_heard_ahead_while_another_waits_or_where_it_is_paid_for(self) -> None:
+        self.busy = True
+        self.comes(tone(3), room(1))
+        self.busy = False
+        self.ear = self.made(False)
+        self.comes(tone(3), room(1))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.comes(tone(3), room(1), whole=True), "4.0s")
+
+    def test_a_long_message_is_cut_at_its_pauses_and_each_stretch_heard_once(self) -> None:
+        first = [tone(16), room(1)]
+        self.comes(*first, tone(2))
+        self.assertEqual(self.calls, [16.3])
+        self.assertEqual(self.comes(*first, tone(4), whole=True), "16.3s 4.7s")
+        self.assertEqual(self.calls, [16.3, 4.7])
+
+    def test_a_room_is_not_heard_and_a_soft_voice_is(self) -> None:
+        self.comes(room(2))
+        self.assertEqual(self.comes(room(3), whole=True), "")
+        self.assertEqual(self.calls, [])
+        soft = [tone(1, 0.005), room(0.4), tone(1, 0.005)]
+        self.ear = self.made(True)
+        self.comes(*soft)
+        self.assertEqual(self.comes(*soft, whole=True), "2.4s")
+
+    # Gone on with after a pause, a recording comes as one file after another.
+    def test_files_one_after_another_are_read_as_one_sound(self) -> None:
+        head = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm"
+        one, two = head + b"\x1a\x45\xdf\xa3" + b"." * 99, head + b"second"
+        self.assertEqual(hear.files_split(one + two), [one, two])
+        self.assertEqual(hear.files_split(one), [one])
+        self.assertEqual(hear.files_split(b"mp4"), [b"mp4"])
+        Path(self.path).write_bytes(one + two)
+        read = hear.sound_read(self.path, lambda path: list(Path(path).read_bytes()))
+        self.assertEqual(bytes(read.tolist()), one + two)
+
+
 class LiveModelTest(unittest.TestCase):
     folder = vc.yink_env("CLEANUP_DIR")
 

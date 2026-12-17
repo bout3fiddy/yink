@@ -652,6 +652,7 @@ such a take has take in its line, and takes when the person sent several: see wh
 
 A transcriber that stays is also handed each voice message while it is still being recorded,
 about once a second, as voice-<draft>-so-far with the recorder's extension: all of it so far.
+One gone on with after a pause is there as one WebM file after another.
 What it prints for these is not used. Once sent, the message is heard as voice-<draft>, the same
 <draft>, and its line has voice.early set to it. A transcriber that keeps what it heard of the
 draft, cut at the speaker's pauses, need hear only the last words then: the words are ready

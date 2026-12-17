@@ -15,8 +15,9 @@ import {
   type VoiceDraft,
 } from '../shared/chat_voice'
 import { draft_voiced, slot_get, slot_keep, slot_release } from './composer_slots'
-import { bytes_base64 } from './picture_attach'
+import { base64_bytes, bytes_base64 } from './picture_attach'
 import { strip_level_max, type VoiceStrip } from './voice_strip'
+import type { VoiceSpent } from './voice_record'
 import { webm_join } from './webm_join'
 
 // The strip of a kept recording. One that came without it, handed back from a message that was
@@ -28,8 +29,6 @@ export function voice_strip(voice: VoiceDraft, strip: VoiceStrip | undefined): V
   const levels = voice_levels(peaks.map((peak) => peak / voice_peak_max))
   return { seconds: voice.seconds, levels, pauses: [] }
 }
-
-const base64_bytes = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
 
 // Room for a second or two more, or going on would only end at once.
 const spare_bytes = 4 * (voice_bits_per_second / 8)
@@ -43,18 +42,21 @@ export function voice_continuable(voice: VoiceDraft) {
   )
 }
 
-export function voice_spent(voice: VoiceDraft | undefined) {
+export function voice_spent(voice: VoiceDraft | undefined): VoiceSpent {
   if (voice === undefined) return { seconds: 0, bytes: 0 }
 
-  return { seconds: voice.seconds, bytes: Math.floor((voice.audio.length * 3) / 4) }
+  const { seconds, audio } = voice
+  return { seconds, bytes: Math.floor((audio.length * 3) / 4), audio }
 }
 
-// Two pieces as one recording, or null when they cannot be joined. The board may have heard
-// the first piece as it was made; it has not heard the whole, so none is named.
+// Two pieces as one recording, or null when they cannot be joined. The board has heard the whole
+// as it was made where the second piece was recorded as going on from the first, `after`; else
+// none is named.
 export function voice_joined(
   prior: VoiceDraft,
   piece: VoiceDraft,
   levels: readonly number[],
+  after?: string,
 ): VoiceDraft | null {
   assert(prior.session === piece.session, 'a recording stays on its board')
   // Only WebM is joined: the pieces of another kind would be written as what they are not.
@@ -70,7 +72,8 @@ export function voice_joined(
     peaks: voice_peaks(levels.map((level) => level / strip_level_max)),
   }
   const { session, type } = prior
-  const draft = { session, type, seconds, audio: bytes_base64(whole), ...drawn }
+  const heard = piece.early !== undefined && after === prior.audio && { early: piece.early }
+  const draft = { session, type, seconds, audio: bytes_base64(whole), ...drawn, ...heard }
   return voice_draft_valid(draft, session) ? draft : null
 }
 
@@ -84,7 +87,7 @@ export function voice_keep(
   session: string,
   chat: string | undefined,
   piece: VoiceDraft,
-  heard: { levels: readonly number[]; pauses: readonly number[] },
+  heard: { levels: readonly number[]; pauses: readonly number[]; after?: string | undefined },
 ): boolean {
   const slot = slot_get(session, chat)
 
@@ -96,7 +99,10 @@ export function voice_keep(
   const levels = [...(before?.levels ?? []), ...voice_levels(heard.levels)]
   const gaps = before ? [...before.pauses, at] : []
   const pauses = [...gaps, ...heard.pauses.map((pause) => pause + at)]
-  const voice = prior ? voice_joined(prior, piece, levels) : piece
+  // A piece that went on from what is no longer here was heard as more than it is.
+  const { early: _, ...unheard } = piece
+  const alone = heard.after === undefined ? piece : unheard
+  const voice = prior ? voice_joined(prior, piece, levels, heard.after) : alone
 
   if (voice !== null) {
     const next = draft_voiced(slot.view.draft, voice)

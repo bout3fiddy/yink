@@ -26,6 +26,7 @@ import {
   voice_ability,
   voice_record,
   VoiceError,
+  type VoiceSpent,
   type Recording,
   type VoiceAbility,
 } from './voice_record'
@@ -94,7 +95,7 @@ function recording_of(owner: Owner) {
 type Start = {
   session: string
   chat: string | undefined
-  spent: { seconds: number; bytes: number }
+  spent: VoiceSpent
   full: () => void
   trouble_set: (text: string) => void
 }

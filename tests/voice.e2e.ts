@@ -530,26 +530,33 @@ while read -r file; do
   if command -v ffmpeg >/dev/null 2>&1; then
     ffmpeg -v error -i "$file" -f null - >/dev/null 2>&1 || name="$name undecodable"
   fi
+  cp "$file" '${given}'."$name"
   echo "$name" >> '${given}'
   echo "heard \${name%%.*}"
 done
 `
 
+function ear_start(root: string, file: string) {
+  const given = path.join(root, 'given')
+  const program = path.join(root, 'stand-in-ear')
+  fs.writeFileSync(program, ear_stand_in(given), { mode: 0o755 })
+  const hearing = ['--transcriber', program, '--transcriber-stays']
+  const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl', ...hearing]
+  const ear = spawn(process.env.BUN ?? 'bun', args, {
+    env: { ...process.env, BOARD_DATA_DIR: root },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const lines = createInterface({ input: ear.stdout })[Symbol.asyncIterator]()
+  const files = () => (fs.existsSync(given) ? fs.readFileSync(given, 'utf8').trim() : '')
+  const bytes = (name: string) => fs.readFileSync(`${given}.${name}`)
+  return { ear, lines, files, bytes }
+}
+
 test('a voice message reaches the ear while it is said, and names it when sent', async ({
   browser,
 }) => {
   await board_pad(browser, async ({ root, file, ipad }) => {
-    const given = path.join(root, 'given')
-    const program = path.join(root, 'stand-in-ear')
-    fs.writeFileSync(program, ear_stand_in(given), { mode: 0o755 })
-    const hearing = ['--transcriber', program, '--transcriber-stays']
-    const args = ['src/cli/main.ts', 'whiteboard-listen', '--binding', file, '--jsonl', ...hearing]
-    const ear = spawn(process.env.BUN ?? 'bun', args, {
-      env: { ...process.env, BOARD_DATA_DIR: root },
-      stdio: ['ignore', 'pipe', 'inherit'],
-    })
-    const lines = createInterface({ input: ear.stdout })[Symbol.asyncIterator]()
-    const files = () => (fs.existsSync(given) ? fs.readFileSync(given, 'utf8').trim() : '')
+    const { ear, lines, files } = ear_start(root, file)
 
     try {
       await chat_open(ipad)
@@ -572,6 +579,46 @@ test('a voice message reaches the ear while it is said, and names it when sent',
       expect(line.transcript).toBe(`heard voice-${draft}`)
       expect(files().split('\n').at(-1)).toBe(`voice-${draft}.webm`)
       await expect(mine(ipad, 'Voice')).toHaveCount(1)
+    } finally {
+      ear.kill('SIGTERM')
+      await once(ear, 'close')
+    }
+  })
+})
+
+// Paused and gone on with, a message was heard only once it was sent: 89 seconds of one took 15
+// (2026-12-17). The ear is handed what was said before the pause ahead of what is said now.
+test('a recording gone on with reaches the ear from its beginning', async ({ browser }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
+    const { ear, lines, files, bytes } = ear_start(root, file)
+    const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+    const starts = (sound: Buffer) => sound.toString('latin1').split('\x1a\x45\xdf\xa3').length - 1
+    const drafts = () =>
+      [...new Set(files().match(/[0-9a-f-]{36}(?=-so-far)/g) ?? [])]
+
+    try {
+      await chat_open(ipad)
+      await ipad.getByRole('button', { name: 'Record a voice message' }).click()
+      await expect.poll(() => loud.count()).toBeGreaterThan(20)
+      await expect.poll(() => drafts().length, { timeout: 15_000 }).toBe(1)
+      await ipad.getByRole('button', { name: 'Pause recording' }).click()
+      const before = await loud.count()
+      await ipad.getByRole('button', { name: 'Continue recording' }).click()
+      await expect.poll(() => loud.count()).toBeGreaterThan(before + 20)
+      await expect.poll(() => drafts().length, { timeout: 15_000 }).toBe(2)
+      await ipad.getByRole('button', { name: 'Send recording' }).click()
+
+      const line = JSON.parse(String((await lines.next()).value))
+      const [first, second] = drafts()
+      expect(line.voice.early).toBe(second)
+      expect(line.transcript).toBe(`heard voice-${second}`)
+
+      // Two recordings, the first whole, then one of them both.
+      const so_far = bytes(`voice-${second}-so-far.webm`)
+      const said = bytes(`voice-${first}-so-far.webm`)
+      expect(starts(so_far)).toBe(2)
+      expect(so_far.subarray(0, said.length).equals(said)).toBe(true)
+      expect(starts(bytes(`voice-${second}.webm`))).toBe(1)
     } finally {
       ear.kill('SIGTERM')
       await once(ear, 'close')

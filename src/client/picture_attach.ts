@@ -33,6 +33,9 @@ export function pictures_among(files: FileList | null | undefined): File[] {
   return Array.from(files ?? []).filter((file) => file.type.startsWith('image/'))
 }
 
+export const base64_bytes = (text: string) =>
+  Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+
 export function bytes_base64(bytes: Uint8Array): string {
   let binary = ''
 

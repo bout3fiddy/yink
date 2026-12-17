@@ -23,12 +23,16 @@
 # a whole phrase or a voice message by the better one, so the words that are kept are right.
 # A voice message heard as it is recorded (voice-<draft>-so-far.*, then voice-<draft>.* once
 # sent) is heard a stretch at a time, cut at the speaker's pauses, and each stretch once: when
-# it is sent, only what came after the last pause is new.
-import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, threading, time
+# it is sent, only what came after the last pause is new. When the speaker rests, that is heard
+# too, so nothing is new if they then send.
+import fcntl, io, os, platform, queue, re, socket, subprocess, sys, sysconfig, tempfile, threading
+import time
 import tomllib, urllib.request, uuid, wave
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from voice_cleanup import (
@@ -136,14 +140,16 @@ def models_mlx():
     # Keep at most CACHE_BYTES, and none after REST_S with nothing to hear.
     mx.set_cache_limit(CACHE_BYTES)
 
+    # The times of words are not asked for: they took as long again as the words, 1.7 s for 0.9 s,
+    # and only served to drop what the model makes up in silence. Over 150 spoken sentences, and
+    # 45 with seconds of room noise before, after or between, the words were as right without
+    # (2026-12-17: 4.4 % wrong either way).
     def heard(sound, name, prompt=""):
         ModelHolder.model, ModelHolder.model_path = models[name], name  # no reload
         kwargs = {
             "path_or_hf_repo": name,
             "language": "en",
             "condition_on_previous_text": False,
-            "word_timestamps": True,
-            "hallucination_silence_threshold": 1.0,
         }
         if prompt:
             kwargs["initial_prompt"] = prompt
@@ -328,10 +334,18 @@ class Audience:
 
 
 @dataclass(slots=True)
+class Guess:
+    start: int
+    end: int
+    words: str
+
+
+@dataclass(slots=True)
 class Partial:
     at: float
     start: int = 0
     words: list[str] = field(default_factory=list)
+    guess: Guess | None = None
 
 
 @dataclass(slots=True)
@@ -353,6 +367,126 @@ def voice_progress(records, draft, whole, now):
     return prior
 
 
+# A recording gone on with after a pause comes, as it is made, as one file after another: what
+# was recorded before, then what is recorded now. Each starts as a recorder starts a WebM.
+def files_split(data):
+    starts = [found.start() for found in re.finditer(rb"\x1a\x45\xdf\xa3(?=.{0,64}webm)", data, re.S)]
+    starts = [0, *(at for at in starts if at > 0)]
+    return [data[at:end] for at, end in zip(starts, [*starts[1:], len(data)])]
+
+
+def sound_read(path, load_audio):
+    with open(path, "rb") as file:
+        files = files_split(file.read())
+    if len(files) == 1:
+        return load_audio(path)
+    sounds = []
+    with tempfile.TemporaryDirectory() as folder:
+        for n, data in enumerate(files):
+            part = os.path.join(folder, f"{n}.webm")
+            with open(part, "wb") as file:
+                file.write(data)
+            sounds.append(np.asarray(load_audio(part)))
+    return np.concatenate(sounds)
+
+
+# The voice messages being recorded, each heard as it comes.
+class Recordings:
+    frames_per_second = 50
+    # A 0.7 s pause after at least 15 s of speech: short clips are heard whole so Whisper keeps
+    # full sentence context (and the cleanup tagger sees whole clauses), while long clips still
+    # finish early chunks before Send.
+    pause = 35
+    stretch_s = 15
+    # Quiet for this long, the person may be about to send: all that is not yet heard is heard,
+    # whole, and these are its words if nothing more is said. Whisper takes 30 s at a time.
+    rest = 20
+    guess_s = 29
+
+    def __init__(self, heard, load_audio, rate, waiting, guesses=True):
+        self.heard, self.load_audio, self.rate = heard, load_audio, rate
+        self.waiting = waiting  # whether another recording waits to be heard
+        self.guesses = guesses
+        self.frame = rate // self.frames_per_second
+        self.kept: dict[str, Partial | Completed] = {}
+
+    def loudness(self, sound):
+        count = len(sound) // self.frame
+        frames = np.asarray(sound[: count * self.frame]).reshape(count, self.frame)
+        return np.sqrt((frames**2).mean(axis=1))
+
+    # Which 20 ms frames are quiet. Quiet is measured against the recording's own floor, so a
+    # loud room cuts as a still one, and against its voice, so that someone who speaks softly,
+    # or hardly stops, is not taken for the room and their words left out. A room with no voice in
+    # it is all quiet: it hardly changes, and Whisper makes words up for it.
+    @staticmethod
+    def quiet(loud):
+        if len(loud) == 0:
+            return np.ones(0, dtype=bool)
+        floor, voice = (float(level) for level in np.percentile(loud, (10, 90)))
+        loudest = float(loud.max())
+        if loudest < 0.004 and loudest < floor * 4:
+            return np.ones(len(loud), dtype=bool)
+        return loud < min(max(floor * 3, 0.004), voice * 0.2)
+
+    # Where the speaker paused after `start`: the middle of each quiet pause.
+    def pauses(self, quiet, start):
+        cuts, run = [], 0
+        for at in range(start // self.frame, len(quiet)):
+            run = run + 1 if quiet[at] else 0
+            if run == self.pause:
+                cuts.append((at - self.pause // 2) * self.frame)
+        return cuts
+
+    @staticmethod
+    def hint(prompt, prior_words):
+        if not prior_words:
+            return prompt
+        tail = " ".join(prior_words)[-160:].strip()
+        return f"{prompt} {tail}".strip() if prompt else tail
+
+    def hear(self, path, draft, whole, prompt=""):
+        now = time.monotonic()
+        kept = voice_progress(self.kept, draft, whole, now)
+        if isinstance(kept, Completed):
+            return self.heard(path, GOOD, prompt) if whole else ""
+        if kept is None:
+            return self.heard(path, GOOD, prompt)
+        sound = sound_read(path, self.load_audio)
+        loud = self.loudness(sound)
+        quiet = self.quiet(loud)
+        for cut in self.pauses(quiet, kept.start):
+            if cut - kept.start >= self.stretch_s * self.rate:
+                hint = self.hint(prompt, kept.words)
+                kept.words.append(self.heard(sound[kept.start : cut], GOOD, hint))
+                kept.start = cut
+        spoken = np.flatnonzero(~quiet)
+        end = (int(spoken[-1]) + 1) * self.frame if len(spoken) else 0
+        if not whole:
+            self.guess(kept, sound, end, prompt)
+            return ""
+        # The last words, unless what follows the last pause is quiet: heard already.
+        if end > kept.start:
+            kept.words.append(self.last_words(kept, sound, end, prompt))
+        self.kept[draft] = Completed(now)
+        return " ".join(words for words in kept.words if words)
+
+    def last_words(self, kept, sound, end, prompt):
+        guess = kept.guess
+        if guess is not None and guess.start == kept.start and guess.end >= end:
+            return guess.words
+        return self.heard(sound[kept.start :], GOOD, self.hint(prompt, kept.words))
+
+    def guess(self, kept, sound, end, prompt):
+        rested = len(sound) - end >= self.rest * self.frame
+        fits = end > kept.start and len(sound) - kept.start <= self.guess_s * self.rate
+        known = kept.guess is not None and kept.guess.start == kept.start and kept.guess.end >= end
+        if not self.guesses or not rested or not fits or known or self.waiting():
+            return
+        words = self.heard(sound[kept.start :], GOOD, self.hint(prompt, kept.words))
+        kept.guess = Guess(kept.start, len(sound), words)
+
+
 def ear():
     os.makedirs(HOME, mode=0o700, exist_ok=True)
     lock = open(os.path.join(HOME, "ear.lock"), "w")
@@ -366,8 +500,6 @@ def ear():
     server.bind(SOCKET)
     os.chmod(SOCKET, 0o600)
     server.listen(16)
-
-    import numpy as np
 
     stamp, packages = config_stamp(), packages_stamp()
     settings = chosen()
@@ -419,67 +551,15 @@ def ear():
         voice = re.match(r"voice-([0-9a-f-]{36})(-so-far)?\.", os.path.basename(path))
         if voice:
             whole = voice.group(2) is None
-            raw = hear_voice(path, voice.group(1), whole, prompt)
+            raw = recordings.hear(path, voice.group(1), whole, prompt)
             return finish_text(raw, vocab, whole)
         partial = "-so-far" in os.path.basename(path)
         raw = heard(path, QUICK if partial else GOOD, prompt)
         return finish_text(raw, vocab, not partial)
 
-    recordings: dict[str, Partial | Completed] = {}
-    frame = SAMPLE_RATE // 50  # 20 ms
-    # A 0.7 s pause after at least 15 s of speech: short clips are heard whole so Whisper keeps
-    # full sentence context (and the cleanup tagger sees whole clauses), while long clips still
-    # finish early chunks before Send.
-    pause = 35
-    min_stretch = SAMPLE_RATE * 15
-
-    # Which 20 ms frames are quiet. Quiet is measured against the recording's own floor, so a
-    # loud room cuts as a still one.
-    def quiet_frames(sound):
-        count = len(sound) // frame
-        if count == 0:
-            return np.ones(0, dtype=bool)
-        loud = np.sqrt((sound[: count * frame].reshape(count, frame) ** 2).mean(axis=1))
-        return loud < max(float(np.percentile(loud, 10)) * 3, 0.004)
-
-    # Where the speaker paused after `start`: the middle of each quiet pause.
-    def pauses(quiet, start):
-        cuts, run = [], 0
-        for at in range(start // frame, len(quiet)):
-            run = run + 1 if quiet[at] else 0
-            if run == pause:
-                cuts.append((at - pause // 2) * frame)
-        return cuts
-
-    def chunk_prompt(prompt, prior_words):
-        if not prior_words:
-            return prompt
-        tail = " ".join(prior_words)[-160:].strip()
-        return f"{prompt} {tail}".strip() if prompt else tail
-
-    def hear_voice(path, draft, whole, prompt=""):
-        now = time.monotonic()
-        kept = voice_progress(recordings, draft, whole, now)
-        if isinstance(kept, Completed):
-            return heard(path, GOOD, prompt) if whole else ""
-        if kept is None:
-            return heard(path, GOOD, prompt)
-        sound = load_audio(path)
-        if not whole and len(sound) - kept.start < min_stretch:
-            return ""
-        quiet = quiet_frames(sound)
-        for cut in pauses(quiet, kept.start):
-            if cut - kept.start >= min_stretch:
-                hint = chunk_prompt(prompt, kept.words)
-                kept.words.append(heard(sound[kept.start : cut], GOOD, hint))
-                kept.start = cut
-        if whole:
-            # The last words, unless what follows the last pause is quiet: heard already.
-            if not quiet[kept.start // frame :].all():
-                hint = chunk_prompt(prompt, kept.words)
-                kept.words.append(heard(sound[kept.start :], GOOD, hint))
-            recordings[draft] = Completed(now)
-        return " ".join(words for words in kept.words if words)
+    # A service is paid by what it hears: nothing is heard there that may be heard again.
+    here = settings["hear"] == "here"
+    recordings = Recordings(heard, load_audio, SAMPLE_RATE, lambda: not jobs.empty(), here)
 
     def serve(conn):
         audience.join()

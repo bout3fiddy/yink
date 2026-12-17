@@ -23,7 +23,7 @@ import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
 import { ear } from './auto_ear'
 import { page_write, reply_unused } from './page_generation'
-import { bytes_base64 } from './picture_attach'
+import { base64_bytes, bytes_base64 } from './picture_attach'
 import {
   hearing_deaf,
   hearing_deafened,
@@ -73,6 +73,9 @@ export type Recording = {
 
   // Whether anything has been heard.
   heard: () => boolean
+
+  // The recording it goes on from, which the board hears before it.
+  readonly after: string | undefined
 
   // Holds the recording where it is, and goes on with it.
   pause: () => void
@@ -419,10 +422,18 @@ export const prime_events = {
   onPointerCancel: microphone_unprime,
 } as const
 
+// Sound as it was recorded, in parts small enough to send.
+const blobs_split = (blobs: readonly Blob[]) =>
+  blobs.flatMap((blob) => {
+    const count = Math.ceil(blob.size / piece_bytes_max)
+    const at = (n: number) => n * piece_bytes_max
+    return Array.from({ length: count }, (_, n) => blob.slice(at(n), at(n + 1)))
+  })
+
 // The recording's sound, sent to the board piece by piece as it is recorded, in order and one
 // at a time. A piece the board does not take ends the sending: the message is then heard
 // whole once it is sent, as it always could be.
-function voice_early(session: string) {
+function voice_early(session: string, before: () => readonly Blob[]) {
   const draft = crypto.randomUUID()
   const url = `${whiteboard_path}voice/early?${board_query(session)}`
   let count = 0
@@ -443,13 +454,18 @@ function voice_early(session: string) {
     if (!response?.ok) phase = 'broken'
     else if (n + 1 === count) phase = 'stored'
   }
+  const post = (blob: Blob) => {
+    phase = 'posting'
+    const n = count++
+    chain = chain.then(() => send(blob, n))
+  }
   return {
     add(blob: Blob) {
       if (phase === 'broken' || blob.size === 0 || blob.size > piece_bytes_max) return
 
-      phase = 'posting'
-      const n = count++
-      chain = chain.then(() => send(blob, n))
+      if (phase === 'empty') blobs_split(before()).forEach(post)
+
+      post(blob)
     },
     // The draft a message names, when the board has had some of it.
     named: () => phase === 'stored' || phase === 'posting' ? draft : undefined,
@@ -462,7 +478,8 @@ async function pieces_joined(pieces: readonly (readonly Blob[])[]) {
   const files = (await Promise.all(read)).filter((file) => file.length > 0)
   const longer = (a: Uint8Array, b: Uint8Array) => (b.length > a.length ? b : a)
   const longest = files.reduce(longer, new Uint8Array())
-  return files.length > 1 ? (webm_join(files) ?? longest) : longest
+  const joined = files.length > 1 ? webm_join(files) : longest
+  return { data: joined ?? longest, whole: joined !== null }
 }
 
 // What was recorded, as the draft a message carries, or why it cannot be one.
@@ -473,7 +490,7 @@ async function voice_draft(
   levels: number[],
   early: string | undefined,
 ) {
-  const data = await pieces_joined(pieces)
+  const { data, whole } = await pieces_joined(pieces)
   const type = voice_container(data)
 
   if (type === null || data.length === 0) throw new VoiceError('Nothing was recorded. Try again.')
@@ -484,7 +501,7 @@ async function voice_draft(
 
   const length = Math.min(Math.max(seconds, 0.1), voice_seconds_max)
   const drawn = levels.length > 0 && { peaks: voice_peaks(levels) }
-  const heard = early !== undefined && { early }
+  const heard = whole && early !== undefined && { early }
   const draft = { session, type, seconds: length, audio: bytes_base64(data), ...drawn, ...heard }
 
   if (!voice_draft_valid(draft, session)) throw new VoiceError('Cannot send this recording.')
@@ -566,7 +583,14 @@ function recorder_end(
   return { finish, cancel }
 }
 
-const nothing_spent = { seconds: 0, bytes: 0 }
+// What the recording that this one goes on from already holds, and its sound.
+export type VoiceSpent = {
+  readonly seconds: number
+  readonly bytes: number
+  readonly audio?: string
+}
+
+const nothing_spent: VoiceSpent = { seconds: 0, bytes: 0 }
 
 // What each microphone in turn gives, recorded. `full` is called when the sizes have come to what
 // is left for this recording.
@@ -576,27 +600,33 @@ function pieces_recorder(
     format: string
     clock: ReturnType<typeof spoken_clock>
   },
-  bytes_spent: number,
+  spent: VoiceSpent,
   full: () => void,
 ) {
   const options = { mimeType: format, audioBitsPerSecond: voice_bits_per_second }
   const pieces: Piece[] = []
 
-  // The board hears one file as it is made: not one that another has been joined to.
+  // The board hears all of it as it is made, one microphone's file after another, and before
+  // them the recording this one goes on from: the ear reads them as one (`tools/hear.py`).
+  const before = () => {
+    const prior = spent.audio === undefined ? [] : [new Blob([base64_bytes(spent.audio)])]
+    return [...prior, ...pieces.flatMap((piece) => piece.parts)]
+  }
   let early: ReturnType<typeof voice_early> | null = null
   const begin = (stream: MediaStream, from: number) => {
     const recorder = new MediaRecorder(stream, options)
     const ended = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
     const parts: Blob[] = []
-    const heard = (early = pieces.length === 0 ? voice_early(session) : null)
+    const heard = (early ??= voice_early(session, before))
     pieces.push({ recorder, parts, ended, from_ms: clock.said_ms(), from })
     recorder.ondataavailable = (event) => {
+      // Before it is kept: what is kept already goes ahead of it.
+      heard.add(event.data)
       parts.push(event.data)
-      heard?.add(event.data)
       const bytes = pieces.flatMap((piece) => piece.parts).reduce((sum, { size }) => sum + size, 0)
 
       // Stop while what is recorded still fits, with a second's worth to spare.
-      if (bytes > voice_bytes_max - bytes_spent - 2 * (voice_bits_per_second / 8)) full()
+      if (bytes > voice_bytes_max - spent.bytes - 2 * (voice_bits_per_second / 8)) full()
     }
     recorder.start(1000)
   }
@@ -609,6 +639,7 @@ function pieces_recorder(
     if (!heard) {
       pieces.pop()
       piece.recorder.ondataavailable = null
+      early = null
       clock.back(piece.from_ms)
       levels.length = piece.from
     }
@@ -673,7 +704,7 @@ function pieces_pausing(
 export async function voice_record(
   session: string,
   full: () => void,
-  spent = nothing_spent,
+  spent: VoiceSpent = nothing_spent,
 ): Promise<Recording> {
   const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
 
@@ -685,7 +716,7 @@ export async function voice_record(
   const held = await microphone_taken()
   const clock = spoken_clock()
   const { said_ms } = clock
-  const taped = pieces_recorder({ session, format, clock }, spent.bytes, full)
+  const taped = pieces_recorder({ session, format, clock }, spent, full)
   const { pieces } = taped
   const { pauses, back, pause, resume } = pieces_pausing(taped, clock, () => input.levels)
   const input = microphone_mending(held, clock.live, full, {
@@ -709,5 +740,6 @@ export async function voice_record(
   const seconds = () => said_ms() / 1000
   const heard = () => pieces.length > 1 || input.heard()
   const { levels, dead, waking } = input
-  return { levels, pauses, seconds, dead, waking, heard, pause, resume, finish, cancel }
+  const after = spent.audio
+  return { levels, pauses, seconds, dead, waking, heard, after, pause, resume, finish, cancel }
 }
