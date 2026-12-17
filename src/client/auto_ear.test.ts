@@ -88,3 +88,40 @@ test('a chat closed over another leaves the one underneath able to wake its soun
     }
   }
 })
+
+// A board's recording goes on under a sheet's. Closed, the sheet leaves the board hearing its own
+// microphone again, not the sheet's finished loudness (Ear's Audible).
+test('a chat closed over another leaves the recording underneath heard', () => {
+  const board = Array<number>(20).fill(0.6)
+  const shut_board = ear.open('board')
+  const untap_board = ear.tap({} as MediaStream, () => true, board)
+  const shut_sheet = ear.open('sheet')
+  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
+  expect(ear.heard()).toMatchObject({ speaking: true })
+
+  untap_sheet()
+  shut_sheet()
+  board.push(...Array<number>(20).fill(0.6))
+  expect(ear.heard()).toMatchObject({ speaking: true })
+
+  untap_board()
+  shut_board()
+})
+
+// A microphone healed in the place of another, also under a sheet, goes on where it was: what
+// was already sent is not heard again.
+test('a healed microphone keeps what was sent', () => {
+  const board = Array<number>(20).fill(0.6)
+  const shut_board = ear.open('board')
+  const untap_lost = ear.tap({} as MediaStream, () => true, board)
+  const shut_sheet = ear.open('sheet')
+  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
+  untap_lost()
+  const untap_board = ear.tap({} as MediaStream, () => true, board)
+  untap_sheet()
+  shut_sheet()
+  expect(ear.heard()).toBeNull()
+
+  untap_board()
+  shut_board()
+})

@@ -21,6 +21,7 @@ export type Heard = {
 }
 
 type Answer = Heard & { readonly ready: boolean }
+type Loudness = { readonly levels: readonly number[]; from: number }
 
 const rate = 16_000
 const post_ms = 100
@@ -61,8 +62,9 @@ export function heard_levels(levels: readonly number[]): Heard | null {
 
 class Ear {
 
-  // The chats waiting to hear, the newest last: a sheet over a board opens after it.
-  private readonly open_for: { readonly session: string }[] = []
+  // The chats waiting to hear, the newest last: a sheet over a board opens after it. Each keeps
+  // the loudness its recorder measures, and how much of it belongs to messages already sent.
+  private readonly open_for: { readonly session: string; loudness: Loudness | null }[] = []
   private said: Answer | null = null
 
   // Whether sound has come this way: an iPad's page may be given only noughts (`voice_record.ts`).
@@ -76,9 +78,6 @@ class Ear {
   // What wakes each tap's sound, should Safari suspend it: closing one leaves the others.
   private readonly wakes = new Set<() => void>()
 
-  // The loudness the recorder measures, and how much of it belongs to messages already sent.
-  private loudness: { readonly levels: readonly number[]; from: number } | null = null
-
   // Made as the page loads, also over plain http, where a browser gives no `randomUUID`.
   private readonly page = crypto.getRandomValues(new Uint32Array(4)).join('-')
 
@@ -86,9 +85,14 @@ class Ear {
     return this.open_for.at(-1)?.session ?? null
   }
 
+  // The newest recorder is heard: closing a chat leaves the one underneath hearing its own.
+  private get loudness(): Loudness | null {
+    return this.open_for.reduce<Loudness | null>((under, { loudness }) => loudness ?? under, null)
+  }
+
   // Opens for a chat, and gives what shuts it for that chat alone.
   open(session: string): () => void {
-    const mine = { session }
+    const mine = { session, loudness: null }
     if (this.open_for.length === 0) {
       this.timer = window.setInterval(() => void this.post(), post_ms)
     }
@@ -105,7 +109,6 @@ class Ear {
       window.clearInterval(this.timer)
       this.sound = []
       this.said = null
-      this.loudness = null
     }
   }
 
@@ -118,15 +121,21 @@ class Ear {
   forget(): void {
     this.taken = true
     this.said = null
-    if (this.loudness) this.loudness.from = this.loudness.levels.length
+    for (const { loudness } of this.open_for) {
+      if (loudness) loudness.from = loudness.levels.length
+    }
   }
 
   // Hears a microphone something else opened, until told to stop.
   tap(stream: MediaStream, live: () => boolean, levels: readonly number[]): () => void {
-    if (this.session === null) return () => undefined
+    const top = this.open_for.at(-1)
+    if (top === undefined) return () => undefined
 
-    // A microphone in the place of another adds to the same loudness (`microphone_heal.ts`).
-    if (this.loudness?.levels !== levels) this.loudness = { levels, from: 0 }
+    // A microphone in the place of another adds to the same loudness (`microphone_heal.ts`),
+    // also under a chat opened over its own.
+    if (!this.open_for.some(({ loudness }) => loudness?.levels === levels)) {
+      top.loudness = { levels, from: 0 }
+    }
     this.taps += 1
     const unlisten = this.listen(stream, live)
     return () => {
