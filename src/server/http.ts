@@ -118,6 +118,7 @@ import {
 import {
   guest_credential_present,
   guest_from_request,
+  guest_lease_holds,
   guest_socket_track,
   guest_socket_untrack,
   guests_store,
@@ -357,10 +358,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
             if (work.closed) return
 
             if (!drawing(socket.data)) return socket.data.next(socket, message)
-
-            const message_text = typeof message === 'string' ? message : message.toString('utf8')
-            const board = registry.board_open(socket.data.board)
-            board?.session_message(socket.data.session_id, socket_minimal(socket), message_text)
+            socket_heard(registry, socket, socket.data, message)
           },
           () => undefined,
         ),
@@ -421,6 +419,21 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
   const accepted = lookup.board.session_open(data.session_id, data.role, minimal, data.guest)
 
   if (!accepted) socket.close(1013, 'The board has too many connections.')
+}
+
+// A guest's message is read only while its lease holds, which the clock can end first.
+function socket_heard(
+  registry: BoardRegistry,
+  socket: Socket,
+  data: DrawingData,
+  message: string | Buffer,
+): void {
+  assert(board_id_pattern.test(data.board), 'a heard socket names a valid board')
+  assert(data.session_id.length > 0, 'a heard socket names its session')
+  if (data.guest !== null && !guest_lease_holds(data.guest.id)) return
+
+  const text = typeof message === 'string' ? message : message.toString('utf8')
+  registry.board_open(data.board)?.session_message(data.session_id, socket_minimal(socket), text)
 }
 
 // A board's opening message carries every record it holds: megabytes of JSON for a large board,

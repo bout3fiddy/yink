@@ -82,6 +82,19 @@ function guest_lease_watch(guest_id: string): void {
   assert(guest_leases.has(guest_id), 'a tracked guest has its lease watched')
 }
 
+// A clock set forward ends a lease before its timer runs, so each message of a guest's socket
+// asks first: a lease that has ended takes nothing more, and its sockets close.
+export function guest_lease_holds(guest_id: string): boolean {
+  assert(id_pattern.test(guest_id), 'a held lease names a valid guest id')
+  const expires_ms = active_guests.expiry(guest_id)
+  if (expires_ms !== null && Date.now() < expires_ms) return true
+
+  active_guests.sweep(Date.now())
+  guest_sockets_close(guest_id)
+  assert(active_guests.expiry(guest_id) === null, 'an ended lease is gone')
+  return false
+}
+
 export function guest_socket_untrack(guest_id: string, socket: Closable): void {
   assert(id_pattern.test(guest_id), 'untracked socket names a valid guest id')
   const set = guest_sockets.get(guest_id)

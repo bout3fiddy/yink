@@ -22,7 +22,7 @@ import { Devices } from './devices'
 import { Guests } from './guests'
 import { device_sockets_close_one, server_start } from './http'
 import { agents_serve } from './http_agents'
-import { guest_socket_track, guests_reset } from './http_guest_gate'
+import { guest_socket_track, guests_reset, guests_store } from './http_guest_gate'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 
@@ -62,6 +62,7 @@ function files_read(folder: string): string[] {
 
 type End = { after: number; asked: number; gone: boolean; told: boolean; on_gone: () => void }
 type Opened = (socket: unknown) => void
+type Heard = (socket: unknown, message: string) => void
 
 // A paired device and a guest on the board, whose access ends when `end` says.
 function people_let_in(guests: Guests, devices: Devices, board: string, end: End) {
@@ -97,11 +98,13 @@ async function server_watched(registry: BoardRegistry, end: End) {
   // An answer is told in the turn that the route gives it, which is before a client has it.
   const serve = Bun.serve
   let opened: Opened = () => {}
+  let heard: Heard = () => {}
   const spied = spyOn(Bun, 'serve').mockImplementation(((options: {
     fetch: (request: Request, server: unknown) => Response | Promise<Response>
-    websocket: { open: Opened }
+    websocket: { open: Opened; message: Heard }
   }) => {
     opened = options.websocket.open
+    heard = options.websocket.message
     const answer = options.fetch
     const fetch = async (request: Request, server: unknown) => {
       const response = await answer(request, server)
@@ -122,8 +125,8 @@ async function server_watched(registry: BoardRegistry, end: End) {
     },
   })
   spied.mockRestore()
-  // How the server opens a live connection, to open one at a moment of the test's choosing.
-  return { server, opened }
+  // How the server opens a live connection and hears it, at moments of the test's choosing.
+  return { server, opened, heard }
 }
 
 // The body comes in two parts, the second a few turns on: access can end between them.
@@ -175,7 +178,7 @@ async function world() {
 
   const end = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
   const { token, guest_token } = people_let_in(guests, devices, made.session.id, end)
-  const { server, opened } = await server_watched(registry, end)
+  const { server, opened, heard } = await server_watched(registry, end)
   const origin = `http://127.0.0.1:${server.port}`
   const json = { 'content-type': 'application/json' }
   const mac = { authorization: `Bearer ${machine_key}`, ...json }
@@ -190,7 +193,7 @@ async function world() {
   return {
     id: made.session.id,
     registry,
-    paired: { devices, token, opened },
+    paired: { devices, token, opened, heard },
     end,
     // What another person has under way meanwhile, over before the server goes.
     aside: [] as Promise<unknown>[],
@@ -417,6 +420,40 @@ test('a device removed before its page opens has no live connection', async () =
     expect(closed).toEqual([4001])
     expect(at.board().sessions_count('draw')).toBe(0)
   } finally {
+    at.close()
+  }
+})
+
+// A clock set forward ends a guest's lease before its timer runs: the next message from its
+// live connection is not read, and the connection closes.
+test('a guest out of time by the clock, before its timer, has no live connection', async () => {
+  const at = await world()
+  const now = spyOn(Date, 'now')
+  try {
+    const guests = guests_store()
+    const invite = guests.invite_create(at.id, Date.now())
+    const knock = guests.knock(invite.code, 'Ada', [], null, Date.now())
+    if (typeof knock === 'string') throw new Error(knock)
+    const guest = guests.admit(at.id, knock.id, Date.now())
+    if (typeof guest === 'string') throw new Error(guest)
+    const closed: (number | undefined)[] = []
+    const data = {
+      session_id: 'late', role: 'draw', board: at.id, parts: false, gzip: false,
+      device: null, guest: { id: guest.id, name: guest.name },
+    }
+    const close = (code?: number) => closed.push(code)
+    const page = { data, readyState: 1, send: () => 0, close }
+    at.paired.opened(page)
+    expect(closed).toEqual([])
+
+    const read = spyOn(at.board(), 'session_message')
+    now.mockReturnValue(guest.expires_ms)
+    at.paired.heard(page, JSON.stringify({ type: 'ping' }))
+    expect(read).not.toHaveBeenCalled()
+    expect(closed).toEqual([4002])
+    expect(guests.expiry(guest.id)).toBeNull()
+  } finally {
+    now.mockRestore()
     at.close()
   }
 })
