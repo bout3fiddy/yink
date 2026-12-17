@@ -63,13 +63,16 @@ from agents. Guests cannot message agents directly: they submit frozen drafts (b
 <code>bundle_hash</code> with verbatim shape text shown to you) that reach an agent only when you
 tap <strong>Send to</strong>, carrying <code>guest_name</code> so the agent never mistakes a guest
 for you. <strong>Remove</strong> or <strong>End the room</strong> revokes the guest token and closes
-its WebSocket connections immediately. Guest invites currently authenticate directly against the
+its WebSocket connections immediately. A page that reconnects takes back only its own
+connection: one that reuses another person’s session ID is refused, so a guest cannot push you or
+another guest off the board. Guest invites currently authenticate directly against the
 board server rather than through the Cloudflare handshake Worker.</p>
 <h2 id="unpair">Losing a device</h2>
 <p>Revoke an individual device under <strong>Devices</strong> in
 <a href="home-settings.html">Settings</a>. Revoking stops its access at once: requests already on
 the way are refused, and drawing messages still queued from a connection that is closing are
-dropped rather than applied.</p>
+dropped rather than applied. A pack still being fetched for that device is never put in place:
+its access is checked again after each Git step, and the install is refused once it is gone.</p>
 <p>Running <code>yink unpair</code> wipes all stored token digests and active pairing codes,
 and immediately drops every connected device. Re-pair the devices you still own afterward.</p>
 </div></section>
