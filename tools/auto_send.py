@@ -1,87 +1,74 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11,<3.14"
-# dependencies = ["jev-style[mlx]==0.6.3", "mlx-whisper==0.4.3", "numpy"]
+# dependencies = ["numpy", "onnxruntime", "transformers", "huggingface_hub"]
 # ///
-# Hears a page's microphone for the send that happens by itself (src/client/auto_send.ts): the
-# words as they are said, and, as the voice rests, one question of them: does this ask for
-# something? Small models on this computer; none writes an answer, and the words that are sent
-# are Yink's own transcriber's, not these. The board starts it as a page with the flag on opens
+# Hears a page's microphone for the send that happens by itself (src/client/auto_send.ts): as the
+# voice rests, one question of the sound itself: has the speaker finished their turn? Smart Turn
+# v3.2 (pipecat-ai/smart-turn-v3, 8 MB, 23 languages) hears it from the voice, not from words, so
+# it is the same in any language. Nothing is transcribed here: the words that are sent are Yink's
+# own transcriber's. The board starts it as a page with the flag on opens
 # (src/server/http_auto_send.ts); a second one finds the port taken, and goes.
-import base64, json, os, queue, re, sys, threading, time
+import base64, json, os, queue, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 RATE = 16000
-IDLE_S = 30 * 60  # no page has asked for this long: the models go, until one does
+IDLE_S = 30 * 60  # no page has asked for this long: the model goes, until one does
 PORT = int(os.environ.get("AUTO_SEND_PORT", "7791"))
 LOG = os.environ.get("AUTO_SEND_LOG")
-TAG = re.compile(r"\b(right|okay|ok|yeah|you know)\?$", re.I)  # asks for a nod, not an answer
-PAUSE_S = 0.5    # a rest that ends a stretch of speech
-ASKED_MIN = 0.53 # above it, what was just said asks for something: right 43 times in 50
+PAUSE_S = 0.2     # a rest long enough to ask whether the turn has ended
+HEARD_S = 8       # the model hears at most the last eight seconds
 
 
 def models():
-    import mlx.core as mx, mlx_whisper
-    from jev_style import JevStyle, choice, noul
-    from mlx_whisper.load_models import load_model
-    from mlx_whisper.transcribe import ModelHolder
+    import onnxruntime as ort
+    from huggingface_hub import hf_hub_download
+    from transformers import WhisperFeatureExtractor
 
-    mx.set_cache_limit(128 << 20)  # it waits most of the time: what it does not use goes back
-    name = "mlx-community/whisper-base-mlx"
-    ModelHolder.model, ModelHolder.model_path = load_model(name, dtype=mx.float16), name
-    js = JevStyle.from_pretrained("chaoliangUNSW/Jev-Style-0.8B-Decision-v3-MLX", precision="8bit")
-    asked = {
-        "is": noul("This is an instruction, a request or a question."),
-        "doing": choice("What is the speaker doing?", {
-            "asking": "giving an instruction, making a request, choosing, or asking a question",
-            "thinking": "thinking aloud, giving an opinion, background or a half-finished thought"}),
-        "next": choice("After this, will the speaker say more?", {
-            "done": "no: what they wanted is said, or they signed off, as with thanks or that's it",
-            "more": "yes: they are listing, part way through, or have more to add"}),
-    }
+    path = hf_hub_download("pipecat-ai/smart-turn-v3", "smart-turn-v3.2-cpu.onnx")
+    options = ort.SessionOptions()
+    options.inter_op_num_threads, options.intra_op_num_threads = 1, 1
+    session = ort.InferenceSession(path, sess_options=options)
+    features = WhisperFeatureExtractor(chunk_length=HEARD_S)
 
-    def hear(sound):
-        said = mlx_whisper.transcribe(sound, path_or_hf_repo=name, language="en",
-                                      condition_on_previous_text=False, temperature=0.0)
-        # A stretch the ear itself doubts was speech is no words at all.
-        parts = [p for p in said["segments"] if p["no_speech_prob"] < 0.5 and p["avg_logprob"] > -1.0]
-        return " ".join(" ".join(p["text"] for p in parts).split())
+    # How likely the speaker has finished, from the sound of their last seconds.
+    def finished(sound):
+        sound = sound[-HEARD_S * RATE:]
+        sound = np.pad(sound, (HEARD_S * RATE - len(sound), 0))
+        f = features(sound, sampling_rate=RATE, return_tensors="np", padding="max_length",
+                     max_length=HEARD_S * RATE, truncation=True, do_normalize=True)
+        out = session.run(None, {"input_features": f.input_features.astype(np.float32)})
+        return float(out[0].reshape(-1)[0])
 
-    # How far what was just said asks for something, and how likely more is to follow it.
-    def weigh(words):
-        said = re.sub(r"[.,!…]+$", "", words).lower()
-        a = js.decide(said, asked)["answers"]
-        asking = (a["is"]["noul"] + a["doing"]["probabilities"]["asking"]) / 2
-        return asking, a["next"]["probabilities"]["more"]
-
-    hear(np.zeros(RATE, np.float32)); weigh("warm")
-    return hear, weigh
+    finished(np.zeros(RATE, np.float32))
+    return finished
 
 
 class Listening:
     """One page's microphone, and what was said since its last message."""
 
     def __init__(self):
-        self.sound = np.zeros(0, np.float32)  # the stretch being said
+        self.sound = np.zeros(0, np.float32)  # since the last message, up to what the model hears
         self.floor, self.streak = 0.004, 0
         self.run, self.quiet = 0.0, 99.0      # seconds of speech, and of rest after it
-        self.heard_at, self.words = 0, ""     # of the stretch being said
-        self.text, self.asked, self.more = [], False, 0.5
+        self.said = False                     # anything said since the last message
+        self.done = None                      # how likely they have finished, asked at a rest
 
-    # The message has gone. A stretch begun since belongs to the next one, and is kept.
+    # The message has gone. Speech begun since belongs to the next one, and is kept.
     def forget(self):
-        self.text, self.asked, self.more = [], False, 0.5
-        if self.run < 0.12:
-            self.words, self.quiet = "", 99.0
+        self.said, self.done = self.run >= 0.12, None
+        self.sound = self.sound[-RATE:] if self.said else self.sound[-RATE // 2:]
+        if not self.said:
+            self.quiet = 99.0
 
     def told(self):
-        return {"quiet": round(self.quiet, 2), "speaking": self.run >= 0.12, "asked": self.asked,
-                "more": round(self.more, 2), "words": " ".join([*self.text, self.words]).strip()}
+        return {"quiet": round(self.quiet, 2), "speaking": self.run >= 0.12,
+                "done": None if self.done is None else round(self.done, 3),
+                "words": "…" if self.said else ""}
 
 
-def step(page, chunk, tools):
-    hear, weigh = tools
+def step(page, chunk, finished):
     frame = RATE // 50
     for at in range(0, len(chunk) - frame + 1, frame):
         loud = float(np.sqrt(np.mean(chunk[at:at + frame] ** 2)))
@@ -89,36 +76,31 @@ def step(page, chunk, tools):
         if page.streak >= 3:                  # a Pencil on the glass is a knock, not a voice
             page.run += 0.02
             page.quiet = 0.0
+            page.done = None                  # speaking again: the last answer is old
         else:
             page.floor = 0.98 * page.floor + 0.02 * min(loud, 0.02)
             page.quiet += 0.02
-    page.sound = np.concatenate([page.sound, chunk])
-    if page.run < 0.12:
+    page.sound = np.concatenate([page.sound, chunk])[-(HEARD_S + 1) * RATE:]
+    if page.run < 0.12 and not page.said:
         page.sound = page.sound[-RATE // 2:]  # nothing said yet: keep a little lead-in
         if page.quiet > 0.4:
             page.run = 0.0
         return
-    if page.quiet >= PAUSE_S:
-        words = hear(page.sound) or page.words
-        if words:
-            began = time.perf_counter()
-            page.text.append(words)
-            asked, page.more = weigh(words)
-            question = words.endswith("?") and not TAG.search(words)
-            page.asked = asked >= ASKED_MIN or question
-            if LOG:
-                with open(LOG, "a") as file:
-                    ms = round((time.perf_counter() - began) * 1000)
-                    file.write(json.dumps({"text": words, "asked": round(asked, 2), "more": round(page.more, 2), "ms": ms}) + "\n")
-        page.sound, page.run, page.words, page.heard_at = np.zeros(0, np.float32), 0.0, "", 0
-    elif len(page.sound) - page.heard_at >= 0.35 * RATE:
-        page.words, page.heard_at = hear(page.sound), len(page.sound)
+    page.said = page.said or page.run >= 0.12
+    if page.quiet >= PAUSE_S and page.done is None:
+        began = time.perf_counter()
+        page.done = finished(page.sound)
+        page.run = 0.0
+        if LOG:
+            with open(LOG, "a") as file:
+                ms = round((time.perf_counter() - began) * 1000)
+                file.write(json.dumps({"done": round(page.done, 3), "ms": ms}) + "\n")
 
 
 def main():
     pages, jobs, ready, asked = {}, queue.Queue(maxsize=200), threading.Event(), [time.monotonic()]
 
-    def work():  # MLX keeps its GPU stream per thread: the models live and work in this one
+    def work():  # the model lives and works in this one thread
         tools = models()
         ready.set()
         print("auto send: ready", file=sys.stderr, flush=True)

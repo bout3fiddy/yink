@@ -1,0 +1,172 @@
+// The voice messages boards receive, kept on this Mac for a while so that when to send by
+// itself (`client/auto_send.ts`) can be tuned on the person's own voice. Kept as telemetry is
+// (telemetry_store.ts): in the data directory, telemetry/voice/YYYY-MM-DD/, each recording a
+// file named by its request, and one line for it in that day's notes.jsonl. Nothing leaves the
+// computer. Days past those kept go, then the oldest days until what is kept fits its bytes;
+// today is never removed. Writes are chained off the request, and one that fails is told to the
+// log and passed by: a recording kept is never worth stopping a board for.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { assert } from '../shared/assert'
+import type { VoiceRef } from '../shared/chat_voice'
+import { telemetry_day, telemetry_days_kept } from './telemetry_store'
+
+export const voice_days_kept = telemetry_days_kept
+export const voice_kept_bytes_max = 512 * 1024 * 1024
+export const voice_day_bytes_max = 128 * 1024 * 1024
+export const voice_queued_bytes_max = 32 * 1024 * 1024
+
+const day_pattern = /^\d{4}-\d{2}-\d{2}$/
+const name_pattern = /^[A-Za-z0-9_-]{1,64}$/
+const extensions = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' } as const
+
+// One recording as a board received it.
+export type VoiceNote = {
+  readonly session: string
+  readonly request_id: string
+  readonly page?: string
+  readonly at_ms: number
+  readonly ref: VoiceRef
+  readonly audio: Uint8Array
+  readonly transcript?: string
+}
+
+type Deps = {
+  readonly directory: string
+  readonly now_ms: () => number
+  readonly log: (line: string) => void
+}
+
+export class VoiceKeep {
+  private readonly deps: Deps
+  private queued_bytes = 0
+  private day: string | null = null
+  private day_bytes = 0
+  private readonly seen = new Set<string>()
+  private chain: Promise<void> = Promise.resolve()
+
+  constructor(deps: Deps) {
+    assert(path.isAbsolute(deps.directory), 'voice is kept in a definite place')
+    this.deps = deps
+  }
+
+  // Takes a recording if the queue has room; a replay of one taken already is passed by.
+  keep(note: VoiceNote): boolean {
+    assert(note.audio.length === note.ref.bytes, 'the recording kept is the one received')
+    const key = note.ref.sha256
+
+    if (this.seen.has(key)) return false
+
+    const bytes = note.audio.length
+
+    if (this.queued_bytes + bytes > voice_queued_bytes_max) return false
+
+    this.seen.add(key)
+    if (this.seen.size > 4096) this.seen.clear()
+    this.queued_bytes += bytes
+    this.chain = this.chain
+      .then(() => this.write(note))
+      .catch((error: Error) => this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`))
+      .finally(() => {
+        this.queued_bytes -= bytes
+      })
+    assert(this.queued_bytes <= voice_queued_bytes_max, 'the queue is bounded')
+    return true
+  }
+
+  // Resolves once everything taken so far is written or passed by.
+  readonly settled = (): Promise<void> => this.chain
+
+  private async write(note: VoiceNote): Promise<void> {
+    const day = telemetry_day(this.deps.now_ms())
+    const folder = path.join(this.deps.directory, day)
+
+    if (day !== this.day) {
+      await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
+      this.day = day
+      this.day_bytes = await folder_size(folder)
+      await voice_prune(this.deps.directory, day, this.deps.log)
+    }
+
+    if (this.day_bytes + note.audio.length > voice_day_bytes_max) return
+
+    const name = name_pattern.test(note.request_id) ? note.request_id : note.ref.sha256.slice(0, 16)
+    const file = `${name}.${extensions[note.ref.type]}`
+    await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
+    const line = {
+      t: note.at_ms,
+      session: note.session,
+      request_id: note.request_id,
+      ...(note.page !== undefined && { page: note.page }),
+      file,
+      type: note.ref.type,
+      seconds: note.ref.seconds,
+      bytes: note.ref.bytes,
+      sha256: note.ref.sha256,
+      ...(note.transcript !== undefined && { transcript: note.transcript }),
+    }
+    const text = `${JSON.stringify(line)}\n`
+    await fs.promises.appendFile(path.join(folder, 'notes.jsonl'), text, { mode: 0o600 })
+    this.day_bytes += note.audio.length + Buffer.byteLength(text)
+  }
+}
+
+// What the server keeps recordings with, once it has started; none in tests that do not ask.
+let current: VoiceKeep | null = null
+
+export function voice_keep_install(keep: VoiceKeep | null): void {
+  current = keep
+}
+
+export const voice_keep_current = (): VoiceKeep | null => current
+
+async function folder_size(folder: string): Promise<number> {
+  const names = await fs.promises.readdir(folder).catch(() => [] as string[])
+  const sizes = await Promise.all(
+    names.map((name) =>
+      fs.promises.stat(path.join(folder, name)).then((stat) => stat.size, () => 0),
+    ),
+  )
+  return sizes.reduce((sum, size) => sum + size, 0)
+}
+
+// Days past those kept go, and then the oldest days until what is kept is within its bytes.
+export async function voice_prune(
+  directory: string,
+  today: string,
+  log: (line: string) => void,
+): Promise<void> {
+  assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
+  assert(day_pattern.test(today), 'today is named by its date')
+  const names = await fs.promises.readdir(directory).catch(() => [] as string[])
+  const days = names.filter((name) => day_pattern.test(name) && name < today).sort()
+  const sizes = await Promise.all(days.map((day) => folder_size(path.join(directory, day))))
+  const cutoff = days_before(today, voice_days_kept - 1)
+  let kept_bytes = sizes.reduce((sum, size) => sum + size, 0)
+  kept_bytes += await folder_size(path.join(directory, today))
+
+  for (const [index, day] of days.entries()) {
+    const over = kept_bytes + voice_day_bytes_max > voice_kept_bytes_max
+
+    if (day >= cutoff && !over) break
+
+    try {
+      await fs.promises.rm(path.join(directory, day), { recursive: true, force: true })
+      kept_bytes -= sizes[index]!
+    } catch (error) {
+      log(`voice keep: ${day} was left: ${String(error).slice(0, 120)}`)
+    }
+  }
+
+  assert(days.every((day) => day < today), 'today is never pruned')
+}
+
+// The day so many days before another, by the calendar.
+function days_before(day: string, count: number): string {
+  assert(day_pattern.test(day) && count >= 0, 'a day and a count of days')
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number]
+  const before = telemetry_day(new Date(year, month - 1, date - count, 12).getTime())
+  assert(count === 0 ? before === day : before < day, 'a day before comes before')
+  return before
+}

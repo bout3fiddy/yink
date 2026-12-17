@@ -127,6 +127,7 @@ import { voice_report_path } from '../shared/chat_voice'
 import { telemetry_route } from './http_telemetry'
 import { telemetry_path } from '../shared/telemetry'
 import type { TelemetryStore } from './telemetry_store'
+import { voice_keep_install, type VoiceKeep } from './voice_keep'
 import { update_path, update_route } from './http_update'
 import { header_board_stage, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { video_bytes_max, video_route } from '../shared/chat_video'
@@ -179,6 +180,9 @@ export type ServerOptions = {
 
   // Where the person's taps are kept (http_telemetry.ts). None in tests: they are taken, unkept.
   readonly telemetry?: TelemetryStore
+
+  // Where the voice messages boards receive are kept a while (voice_keep.ts). None in tests.
+  readonly voice_keep?: VoiceKeep
 
   // A failed assertion must stop the process, not turn into a 500 that hides it.
   readonly on_fatal: (error: AssertionError) => void
@@ -294,6 +298,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
   assert(options.static_files.has('/index.html'), 'the client has been built')
   const { registry } = options
   const guard = guard_create(options.on_fatal)
+  if (options.voice_keep) voice_keep_install(options.voice_keep)
   const page = native_page(options)
   const fronted = licensed_page(options, page)
   const work = options.work ?? new HttpWork()

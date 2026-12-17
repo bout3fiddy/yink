@@ -23,42 +23,31 @@ import type { TalkTake } from './talk_take'
 
 const tick_ms = 100
 
-// How long a voice rests before its words go, in seconds.
-export const rest = {
-  asked: 1.2, // something has been asked for
-  thinking: 3, // nothing asked yet: they are still getting there
-  hanging: 2.8, // stopped on "of" or "the": the longest rest in a real message was 2.5
-} as const
+// How long a voice rests before its words go, in seconds. The model on this computer hears from
+// the sound alone, in any language, how likely the speaker has finished their turn
+// (tools/auto_send.py, Smart Turn). Finished, the words go after a short rest; not, or while the
+// model is away, the voice is given time to go on.
+export const rest = { finished: 1, going: 3 } as const
+export const finished_likely = 0.5
 const recording_quiet_max_ms = 15_000
 
+export function voice_rest({ done }: { done: number | null }): number {
+  return done !== null && done >= finished_likely ? rest.finished : rest.going
+}
+
 // How long the microphone stays open after a message has gone, for words that follow it, in
-// seconds. Nothing said or drawn in that time, and it closes: the person opens it again as
-// today. The models say how likely more is to follow, in any language; while they are away it
-// waits as for a finished request.
-export const linger = { done: 6, more: 20 } as const
-const more_likely = 0.6
+// seconds. A finished turn closes it as it goes: the person stops talking and it stops. A message
+// that went though the model heard it unfinished leaves it open a while for the rest.
+export const linger = { done: 0, more: 6 } as const
 // A microphone gone this long was closed, not only begun again after a message.
 const mic_gone_ms = 1500
 
-export function mic_linger({ more }: { more: number | null }): number {
-  return more !== null && more >= more_likely ? linger.more : linger.done
+export function mic_linger({ done }: { done: number | null }): number {
+  return done !== null && done < finished_likely ? linger.more : linger.done
 }
 
 // How long a hand rests: twice what it has been resting between these strokes, within bounds.
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
-
-const hanging = [
-  ...['a', 'an', 'the', 'of', 'to', 'and', 'or', 'but', 'so', 'for', 'with', 'in', 'on', 'at'],
-  ...['by', 'from', 'that', 'which', 'like', 'as', 'if', 'because', 'is', 'are', 'was', 'my'],
-  ...['your', 'this', 'these', 'um', 'uh'],
-]
-const hanging_words = new RegExp(`(?:^|\\s)(?:${hanging.join('|')})[\\s,.…-]*$`, 'iu')
-
-export function voice_rest({ words, asked }: { words: string; asked: boolean }): number {
-  if (hanging_words.test(words)) return rest.hanging
-
-  return asked ? rest.asked : rest.thinking
-}
 
 // `gaps` are the rests between the strokes so far, in seconds.
 export function hand_rest(gaps: readonly number[], on_something: boolean): number {
@@ -82,7 +71,8 @@ export type ChatLine = {
 
 // The chat's recorder while it records.
 export type ChatMicrophone = {
-  readonly send: (picture: CropDraft | undefined) => void
+  // `on`: another recording begins as this one goes.
+  readonly send: (picture: CropDraft | undefined, on: boolean) => void
   readonly restart: () => void
   readonly close: () => void
 }
@@ -204,14 +194,15 @@ export class AutoSend {
     this.sending = true
     const lingers = said ? mic_linger(heard) : linger.done
     try {
-      if (board && phase === 'running') await this.take_go(chat, board)
+      const on = lingers > 0
+      if (board && phase === 'running') await this.take_go(chat, board, on)
       else if (microphone !== null && said) {
-        microphone.send(inked ? await this.picture(inked.editor, marked) : undefined)
+        microphone.send(inked ? await this.picture(inked.editor, marked) : undefined, on)
       } else if (inked && !(await this.ink_go(chat, inked.editor, marked))) {
         return void (this.drew_ms = performance.now())
       }
       this.forget()
-      this.lingers = talking ? lingers : null
+      this.lingers = talking && on ? lingers : null
       this.sent_ms = performance.now()
     } finally {
       this.sending = false
@@ -231,11 +222,15 @@ export class AutoSend {
     }
   }
 
-  // The take so far goes, and another goes on from where it ended.
-  private async take_go(chat: ChatLine, { take, editor }: NonNullable<AutoSend['board']>) {
+  // The take so far goes, and, `on`, another goes on from where it ended.
+  private async take_go(
+    chat: ChatLine,
+    { take, editor }: NonNullable<AutoSend['board']>,
+    on: boolean,
+  ) {
     take.stop()
     const held = take.held.get().at(-1)
-    take.start(editor)
+    if (on) take.start(editor)
 
     if (held === undefined) return
 

@@ -2,16 +2,10 @@ import { expect, test } from 'bun:test'
 import { heard_levels } from './auto_ear'
 import { hand, hand_rest, linger, mic_linger, rest, voice_rest } from './auto_send'
 
-test('a request goes almost at once, and thinking aloud is given time', () => {
-  expect(voice_rest({ words: 'Make the heading warmer.', asked: true })).toBe(rest.asked)
-  expect(voice_rest({ words: 'It feels a bit cramped.', asked: false })).toBe(rest.thinking)
-})
-
-test('a sentence left hanging waits, even when something was asked', () => {
-  for (const words of ['show me a screen grab of', 'find a photo and...', 'Put it in the,']) {
-    expect(voice_rest({ words, asked: true })).toBe(rest.hanging)
-  }
-  expect(voice_rest({ words: 'Switch it off.', asked: true })).toBe(rest.asked)
+test('a finished turn goes after a short rest, and an unfinished one is given time', () => {
+  expect(voice_rest({ done: 0.97 })).toBe(rest.finished)
+  expect(voice_rest({ done: 0.04 })).toBe(rest.going)
+  expect(voice_rest({ done: null })).toBe(rest.going)
 })
 
 test('the hand is given twice its own rest, within bounds', () => {
@@ -26,12 +20,12 @@ test('with the models away, the loudness alone says when a voice rests', () => {
   expect(heard_levels(quiet)).toBeNull()
   expect(heard_levels([...quiet, ...loud])).toMatchObject({ speaking: true })
   const rested = heard_levels([...loud, ...quiet])
-  expect(rested).toMatchObject({ speaking: false, asked: false })
+  expect(rested).toMatchObject({ speaking: false, done: null })
   expect(rested!.quiet).toBeGreaterThan(0.9)
 })
 
-test('the microphone waits longer only when the models expect more', () => {
-  expect(mic_linger({ more: 0.85 })).toBe(linger.more)
-  expect(mic_linger({ more: 0.02 })).toBe(linger.done)
-  expect(mic_linger({ more: null })).toBe(linger.done)
+test('the microphone closes with a finished turn, and waits after an unfinished one', () => {
+  expect(mic_linger({ done: 0.9 })).toBe(linger.done)
+  expect(mic_linger({ done: null })).toBe(linger.done)
+  expect(mic_linger({ done: 0.1 })).toBe(linger.more)
 })

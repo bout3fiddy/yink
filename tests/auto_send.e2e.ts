@@ -55,7 +55,7 @@ async function said(ipad: Page) {
   await say(ipad, false)
 }
 
-test('what is drawn or said goes by itself, and the listening goes on', async ({ browser }) => {
+test('what is drawn or said goes by itself, and the microphone closes as it goes', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, cli, file, root }) => {
     const sent = messages_sent(ipad)
     const leave = agent_listening(root, file)
@@ -80,32 +80,29 @@ test('what is drawn or said goes by itself, and the listening goes on', async ({
       await stroke(ipad, { x: 300, y: 400 }, { x: 30, y: 15 })
       await expect.poll(() => sent).toEqual([drawn])
 
-      // The pen held: it goes, the chat stays put away, and the pen listens still.
+      // The pen held: it goes, the chat stays put away, and the talking stops as it goes.
       await finger_hold(ipad, rail.getByRole('button', { name: 'Pen', exact: true }), hold_ms + 160)
       await microphone_wake(ipad)
       await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
       await said(ipad)
       await expect.poll(() => sent).toEqual([drawn, 'Talked while sketching'])
-      await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
+      await expect(rail.locator('.strip__talk')).toBeHidden({ timeout: 1500 })
       await expect(ipad.getByRole('button', { name: 'Send', exact: true })).toBeHidden()
-      await rail.getByRole('button', { name: 'Stop talking' }).click()
 
-      // The chat's microphone, pressed once for two messages.
+      // The chat's microphone: each message goes and the microphone closes with it.
       await chat_open(ipad)
-      await ipad.getByRole('button', { name: 'Record a voice message' }).click()
       const row = ipad.getByRole('group', { name: 'Recording', exact: true })
       for (const count of [3, 4]) {
+        await ipad.getByRole('button', { name: 'Record a voice message' }).click()
         await expect(row).toBeVisible()
         await said(ipad)
         await expect.poll(() => sent.length).toBe(count)
+        await expect(row).toBeHidden({ timeout: 1500 })
       }
       expect(sent.slice(2)).toEqual(['"voice"', '"voice"'])
-      await expect(row).toBeVisible()
 
-      // Nothing more said, nothing more goes, and the microphone closes by itself.
-      await ipad.waitForTimeout(5000)
-      expect(sent).toHaveLength(4)
-      await expect(row).toBeHidden({ timeout: 4000 })
+      // Nothing more said, nothing more goes.
+      await ipad.waitForTimeout(3000)
       expect(sent).toHaveLength(4)
     } finally {
       await leave()
@@ -114,7 +111,7 @@ test('what is drawn or said goes by itself, and the listening goes on', async ({
 })
 
 // The first try of it on an iPad was here, and nothing went: only the board's own page listened.
-test('it goes by itself from the sheet on Home too, twice from one press', async ({ browser }) => {
+test('it goes by itself from the sheet on Home too, and the microphone closes with each message', async ({ browser }) => {
   await board_linked(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
     await chat_send(ipad, 'Draw the tide table.')
     const [event] = bound('poll').events
@@ -132,16 +129,14 @@ test('it goes by itself from the sheet on Home too, twice from one press', async
       const sent = messages_sent(ipad)
       const now = ipad.getByRole('region', { name: 'Now' })
       await now.getByRole('button', { name: /^Agent/ }).click({ timeout: navigation_ms })
-      await ipad.getByRole('button', { name: 'Record a voice message' }).click()
       const row = ipad.getByRole('group', { name: 'Recording', exact: true })
       for (const count of [1, 2]) {
+        await ipad.getByRole('button', { name: 'Record a voice message' }).click()
         await expect(row).toBeVisible()
         await said(ipad)
         await expect.poll(() => sent).toEqual(Array(count).fill('"voice"'))
+        await expect(row).toBeHidden({ timeout: 1500 })
       }
-      await expect(row).toBeVisible()
-      await expect(row).toBeHidden({ timeout: 9000 })
-      expect(sent).toHaveLength(2)
     } finally {
       await leave()
     }

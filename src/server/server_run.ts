@@ -33,6 +33,7 @@ import { rtc_compatible, rust_rtc } from './rtc'
 import { direct_log_keep } from './direct_log'
 import { tally_keep } from './direct_tally'
 import { TelemetryStore } from './telemetry_store'
+import { VoiceKeep } from './voice_keep'
 import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
 import { direct_peers, direct_peers_forget } from './http_direct'
@@ -194,6 +195,11 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     handshake_origin: () => handshake.keep?.origin() ?? null,
     telemetry: new TelemetryStore({
       directory: path.join(options.data_directory, 'telemetry'),
+      now_ms: time_real.now_ms,
+      log: (line) => console.error(line),
+    }),
+    voice_keep: new VoiceKeep({
+      directory: path.join(options.data_directory, 'telemetry', 'voice'),
       now_ms: time_real.now_ms,
       log: (line) => console.error(line),
     }),

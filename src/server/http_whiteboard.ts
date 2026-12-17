@@ -3,6 +3,7 @@
 // nothing else. The host, on this machine and holding the board's own token, may poll,
 // acknowledge, read a native scene and submit an edit. Every body is untrusted and bounded.
 
+import { voice_keep_current } from './voice_keep'
 import { helpers_valid } from '../shared/agent_helpers'
 import { origin_own } from './http_origin'
 import { project_of } from '../shared/board_project'
@@ -1061,6 +1062,19 @@ function event_submit(
   const pinned = sketch ? (hash as string) : null
   const { png, picture, more } = crop ?? {}
   const event = board.queue_event(pinned, fields_sent, png, shared, picture, more)
+
+  // A recording the board took is kept for a while on this Mac, to tune when to send by itself.
+  if (typeof event !== 'string' && crop?.voice && png) {
+    const audio = Buffer.from(png, 'base64')
+    voice_keep_current()?.keep({
+      session,
+      request_id,
+      ...(page !== undefined && { page }),
+      at_ms: Date.now(),
+      ref: crop.voice,
+      audio,
+    })
+  }
 
   if (typeof event !== 'string' && event.unpolled) registry.requests_ready(session)
 

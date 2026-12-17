@@ -60,9 +60,10 @@ function use_sent_by_itself(voice: Voice, props: ChatProps): void {
   useEffect(() => {
     if (auto === null || !voice.recording) return
 
-    const send = (picture: CropDraft | undefined) => {
+    const send = (picture: CropDraft | undefined, on: boolean) => {
       if (picture) composer.picture_add(picture)
-      voice.send_on()
+      if (on) voice.send_on()
+      else voice.send()
     }
     auto.microphone = { send, restart: voice.restart, close: voice.close }
     return () => void (auto.microphone = null)
