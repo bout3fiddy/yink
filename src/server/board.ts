@@ -32,6 +32,7 @@ import {
   save_delay_ms,
   save_delay_ms_max,
   sessions_count_max,
+  sessions_guests_max,
   sync_message_size_bytes_max,
   type Role,
 } from '../shared/constants'
@@ -438,6 +439,7 @@ export class Board {
 
     if (previous) previous.socket.close()
     else if (this.sessions.size === sessions_count_max) return false
+    else if (guest !== null && this.guest_sessions_count() === sessions_guests_max) return false
 
     this.sessions.set(session_id, { role, socket, guest })
     this.room.handleSocketConnect({
@@ -493,6 +495,15 @@ export class Board {
     for (const session of this.sessions.values()) if (session.role === role) count += 1
 
     assert(count <= this.sessions.size, 'a role is a subset of sessions')
+    return count
+  }
+
+  private guest_sessions_count(): number {
+    let count = 0
+
+    for (const session of this.sessions.values()) if (session.guest !== null) count += 1
+
+    assert(count <= sessions_guests_max, 'guests leave the owner places')
     return count
   }
 

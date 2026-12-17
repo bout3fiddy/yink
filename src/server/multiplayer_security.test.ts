@@ -15,6 +15,7 @@ import { sleep } from '../runtime/runtime'
 import { board_default_id } from '../shared/board_session'
 import { script_key } from '../shared/board_script'
 import { selection_count_max } from '../shared/chat_selection'
+import { sessions_count_max, sessions_guests_max } from '../shared/constants'
 import { guest_header, shape_guest_stamp, shape_is_guest } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
 import { ClientSocket } from '../simulation/simulated_client'
@@ -388,6 +389,28 @@ test("a page's connection is taken over only by the same person reconnecting", (
   expect(board.session_open('visit', 'draw', socket_minimal(socket_new()), guest)).toBe(true)
   expect(visitor.readyState).toBe(WebSocket.CLOSED)
   expect(board.sessions_count('draw')).toBe(2)
+})
+
+// A guest's pages leave the owner places of their own: the owner always opens their board.
+test('a guest cannot take every connection of the board', () => {
+  const { id, board } = open_new_board('Drawing')
+  const guests = guests_store()
+  const invite = guests.invite_create(id, 0)
+  const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+  if (typeof knock === 'string') throw Error(knock)
+  const guest = guests.admit(id, knock.id, 0)
+  if (typeof guest === 'string') throw Error(guest)
+  const socket = () => socket_minimal({ readyState: WebSocket.OPEN, send() {}, close() {} })
+  for (let page = 0; page < sessions_guests_max; page += 1) {
+    expect(board.session_open('guest-' + page, 'draw', socket(), guest)).toBe(true)
+  }
+  expect(board.session_open('guest-more', 'draw', socket(), guest)).toBe(false)
+  expect(board.session_open('guest-0', 'draw', socket(), guest)).toBe(true)
+
+  for (let page = sessions_guests_max; page < sessions_count_max; page += 1) {
+    expect(board.session_open('owner-' + page, 'draw', socket())).toBe(true)
+  }
+  expect(board.sessions_count('draw')).toBe(sessions_count_max)
 })
 
 test('a held take read ends with the guest kicked while it waits', async () => {

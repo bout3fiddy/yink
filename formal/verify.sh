@@ -139,6 +139,9 @@ mutate InFlight OpenUnasked Closed
 mutate InFlight LeaveOpen Closed
 mutate InFlight LapseEarly Kept
 
+check Slots Slots pass
+mutate Slots GuestsFill OwnerRoom
+
 check Chat Chat pass
 mutate Chat Remount SameRow
 mutate Chat Rekey Once

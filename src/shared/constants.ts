@@ -40,6 +40,8 @@ export type Role = (typeof roles)[number]
 // The board is a personal tool: one iPad, one Mac page, and some slack for reloads that have
 // not yet timed out on the server.
 export const sessions_count_max = 16
+// Guests together leave the owner places of their own, to open the board (formal/Slots.tla).
+export const sessions_guests_max = sessions_count_max - 4
 
 // Board sessions are listed in one registry, and every listed board may be open at once: this
 // one limit bounds the list and the memory, and no board is ever refused for want of a place.
