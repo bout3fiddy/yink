@@ -1516,7 +1516,12 @@ function route_access(
         )
       }
     }
-    if (request_writes(request) || url.pathname === path_picture) {
+    // A held take read outlives the credential that began it, so it is rechecked when it wakes.
+    const held_take_read =
+      url.searchParams.get('wait') === '1' &&
+      (url.pathname === whiteboard_path + 'take/view' ||
+        url.pathname === whiteboard_path + 'take/now')
+    if (request_writes(request) || url.pathname === path_picture || held_take_read) {
       body_admit(request, () => {
         const now = caller_guest(request, url, options, relay, local)
         return now?.id === guest.id && now.board === guest.board

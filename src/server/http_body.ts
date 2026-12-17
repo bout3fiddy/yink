@@ -28,9 +28,10 @@ export function json_error(
   )
 }
 
-// Bind a write or delayed picture read to the device or guest that began it. Reading
-// the body or making a copy can outlive it. Weak keys retire with the request, including
-// refused and aborted uploads. Local commands have no pairing to recheck.
+// Bind a write, delayed picture read or held read to the device or guest that began it. Reading
+// the body, copying a file or waiting for change can outlive it. Weak keys retire with the
+// request, including refused, aborted and expired waits. Local commands have no pairing to
+// recheck.
 const admitted = new WeakMap<Request, () => boolean>()
 
 export function body_admit(request: Request, current: () => boolean) {
@@ -41,9 +42,14 @@ export function body_admit(request: Request, current: () => boolean) {
 }
 
 export function body_revoked(request: Request): Response | null {
+  return admission_revoked(request)
+    ? json_error(403, 'access_ended', 'Board access ended while receiving this request.')
+    : null
+}
+
+export function admission_revoked(request: Request): boolean {
   const current = admitted.get(request)
-  if (current === undefined || current()) return null
-  return json_error(403, 'access_ended', 'Board access ended while receiving this request.')
+  return current !== undefined && !current()
 }
 
 // Reject before allocating. The HTTP server also enforces its own maximum request body size.

@@ -358,6 +358,30 @@ test('a queued drawing cannot land between a guest kick and the close callback',
   expect(board.sessions_count('draw')).toBe(0)
 })
 
+test('a held take read ends with the guest kicked while it waits', async () => {
+  feature_switch(home, 'multiplayer', true)
+  const { id, board } = open_new_board('Takes')
+  const { guest, headers } = await admit_guest(id, 'Sam')
+  const take = '11111111-2222-3333-4444-555555555555'
+  const piece = { take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 0 }
+  expect(board.takes.piece({ ...piece, ids: [], closed: false, audio: '' })).toBe('kept')
+  const rev = board.takes.view(take)?.rev
+  const now_rev = board.takes.now().rev
+
+  const held = (route: string, query: string) =>
+    fetch(`${origin}/api/whiteboard/take/${route}?session=${id}&${query}&wait=1`, { headers })
+  const view = held('view', `take=${take}&rev=${rev}`)
+  const now = held('now', `rev=${now_rev}`)
+  await sleep(15)
+  expect(guests_store().kick(id, guest.id)).toBe(true)
+  expect(board.takes.stop(take, 10)).toBe('kept')
+
+  for (const answer of await Promise.all([view, now])) {
+    expect(answer.status).toBe(401)
+    expect((await json_of(answer)).code).toBe('guest_ended')
+  }
+})
+
 test('people chat hides prior history from newly admitted guests', async () => {
   feature_switch(home, 'multiplayer', true)
   const { id, board } = open_new_board('Chat Board')
