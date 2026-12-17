@@ -10,6 +10,7 @@ import {
   chat_button,
   chat_open,
   chat_send,
+  ipad_landscape,
   panel_arrived,
 } from './whiteboard_board'
 import { strip_open } from './top_strip'
@@ -234,6 +235,29 @@ test('a row of work glides into its answer, and steps fold open and shut', async
     await expect(answer.getByRole('button', { name: /^Show 2 steps/ })).toBeVisible()
     const after = (await glides(ipad)).slice(before)
     expect(after.filter((one) => one.startsWith('grow')).length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+// Turned to another of what it shows, a place stands and what it holds rises in where the last
+// stood: a tab of Home, and Home turned to Settings.
+test('turned to another tab or page, the place stands and what it holds rises in', async ({
+  browser,
+}) => {
+  await board_pad(browser, async ({ ipad, origin }) => {
+    await ipad.addInitScript(glides_record)
+    await ipad.setViewportSize(ipad_landscape)
+    await ipad.goto(`${origin}/draw`)
+    const home = ipad.getByRole('main', { name: 'Home' })
+    await expect(home).toBeVisible()
+    const since = async (before: number) => (await glides(ipad)).slice(before)
+    const shown = (await glides(ipad)).length
+    await home.getByRole('tab', { name: /^To do/ }).click()
+    await expect.poll(() => since(shown)).toContain('home__view')
+    const tabbed = (await glides(ipad)).length
+    const rail = ipad.getByRole('complementary', { name: 'Boards' })
+    await rail.getByRole('link', { name: 'Settings' }).click()
+    await expect(ipad.getByRole('main', { name: 'Settings' })).toBeVisible()
+    await expect.poll(() => since(tabbed)).toContain('page-turn')
   })
 })
 

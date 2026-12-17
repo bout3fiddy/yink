@@ -3,8 +3,9 @@
 // server never has to know which board anyone is looking at. Switching boards changes the
 // address and mounts the new board afresh: nothing of one board's canvas carries to the next.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { LineNotice } from './line_notice'
+import { use_turn } from './motion'
 import {
   board_draw_path,
   board_label,
@@ -12,7 +13,7 @@ import {
   board_stage_path,
   type BoardSession,
 } from '../shared/board_session'
-import { boards_within, project_of } from '../shared/board_project'
+import { boards_within, project_of, type BoardProject } from '../shared/board_project'
 import type { Role } from '../shared/constants'
 import { use_sessions, type SessionsState } from './board_sessions'
 import { feature_of_place } from '../shared/features'
@@ -49,7 +50,7 @@ export function App({ role, initial }: { role: Role; initial: string | null }) {
 
 function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
   const address = use_address(role, initial)
-  const { board, board_set, place, choose, go, open, follow_board, follow_go } = address
+  const { board, board_set, place, choose, go, follow_board, follow_go } = address
   const flags = use_features()
   const sessions = use_sessions(role)
   const board_ids = sessions.list?.map((one) => one.id) ?? []
@@ -83,6 +84,9 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
 
   const filed = session === null ? null : project_of(sessions.projects, session.id)
   use_app_title(screen, session, filed, opened)
+  // Turned to another page of its own (Home, a project's, Settings, Packs), from one of them or
+  // from a board, the place stands and the page rises in where the last one stood.
+  const turn = use_turn(screen === 'board' ? screen : place)
 
   const shell = (
     <SessionShell
@@ -98,19 +102,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
       onScreen={go}
     >
       {screen === 'board' && board_content(role, active, session, sessions)}
-      {screen === 'home' && <HomePage sessions={sessions} onChoose={choose} onGo={go} />}
-      {screen === 'project' && (
-        <ProjectPage
-          project={opened}
-          sessions={sessions}
-          onChoose={choose}
-          onHome={() => go('home')}
-        />
-      )}
-      {screen === 'settings' && (
-        <SettingsPage entry={address.settings_entry} onHome={() => go('home')} />
-      )}
-      {screen === 'packs' && open && <PacksPage onHome={() => go('home')} />}
+      {screen !== 'board' && <OwnPage {...{ screen, opened, sessions, address, turn }} />}
       <LineNotice />
     </SessionShell>
   )
@@ -132,6 +124,31 @@ function use_home_kept(apart: boolean, answered: boolean): void {
 
     return home_next_fetch()
   }, [apart, answered])
+}
+
+type OwnProps = {
+  screen: Exclude<Screen, 'board'>
+  opened: BoardProject | null
+  sessions: SessionsState
+  address: ReturnType<typeof use_address>
+  turn: RefObject<HTMLDivElement>
+}
+
+// Home, a project's page, Settings and Packs: the pages of their own, beside no board, in one
+// place, which stands as one turns to another and the page turned to rises in.
+function OwnPage({ screen, opened, sessions, address, turn }: OwnProps) {
+  const { choose, go, open } = address
+  const home = () => go('home')
+  return (
+    <div className="page-turn" ref={turn}>
+      {screen === 'home' && <HomePage sessions={sessions} onChoose={choose} onGo={go} />}
+      {screen === 'project' && (
+        <ProjectPage project={opened} sessions={sessions} onChoose={choose} onHome={home} />
+      )}
+      {screen === 'settings' && <SettingsPage entry={address.settings_entry} onHome={home} />}
+      {screen === 'packs' && open && <PacksPage onHome={home} />}
+    </div>
+  )
 }
 
 // The tab's title, said plainly: the place, the project a board is in, then the app.

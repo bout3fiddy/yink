@@ -3,11 +3,22 @@
 // has come is seen at a glance. Its pieces are those of a project's page and of an ask opened
 // too: a card, a square, the agents' discs.
 
-import { useEffect, useState, type MouseEvent, type PointerEvent, type ReactElement } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type RefObject,
+} from 'react'
+import { flushSync } from 'react-dom'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask, AskState } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import {
+  ask_key,
   asks_now,
   asks_squares,
   asks_who,
@@ -22,7 +33,7 @@ import { use_agent_status, use_named } from './agent_presence'
 import { agent_tint } from './agent_color'
 import { agent_creature } from './agent_disc'
 import { goes } from './home_rows'
-import { Fold } from './motion'
+import { Fold, reflow } from './motion'
 import { icon_done, icon_row_opens, icon_tick } from './icons'
 import './home_work.css'
 import { Button } from './button'
@@ -115,7 +126,7 @@ function use_press_forgotten() {
 // One ask, as a card: what it is and where. One to check has a round to tick it checked.
 export function AskCard({ ask, board, onOpen, onTick }: CardProps) {
   return (
-    <li className="work__card" data-state={ask.state}>
+    <li className="work__card" data-state={ask.state} data-reflow={`ask ${ask_key(ask)}`}>
       <button type="button" className="work__open" {...press_opens(() => onOpen(ask))}>
         <span className="work__title">{ask.title}</span>
         {board !== null && (
@@ -161,7 +172,7 @@ export function AskCards({ asks, list, none, onOpen, onTick }: CardsProps) {
     />
   )
 
-  if (asks.length === 0) return <p className="home__none">{none}</p>
+  if (asks.length === 0) return <None words={none} />
 
   return <Folded cards={asks.map(card)} />
 }
@@ -179,7 +190,7 @@ type AgentProps = {
 export function AgentCard({ agent, board, onOpen }: AgentProps) {
   const doing = <StepWords text={agent.text === '' ? 'Starting' : agent.text} />
   return (
-    <li className="work__card" data-state="working">
+    <li className="work__card" data-state="working" data-reflow={`agent ${ask_key(agent)}`}>
       <button type="button" className="work__open" {...press_opens(() => onOpen(agent))}>
         <span className="work__title work__agent">
           <Disc who={agent.name} board={agent.board} small />
@@ -214,9 +225,18 @@ export function AgentCards({ agents, list, none, onOpen }: AgentsProps) {
     />
   )
 
-  if (agents.length === 0) return <p className="home__none">{none}</p>
+  if (agents.length === 0) return <None words={none} />
 
   return <Folded cards={agents.map(card)} />
+}
+
+// A column with no cards says so, coming up where they stood as they go.
+function None({ words }: { words: string }) {
+  return (
+    <p className="home__none" data-reflow={words}>
+      {words}
+    </p>
+  )
 }
 
 // A few cards, and the rest folded into one line that opens them.
@@ -248,10 +268,58 @@ function Folded({ cards }: { cards: readonly ReactElement[] }) {
   )
 }
 
+// What a list shows of what it is told: when its rows come, go or change places (`order` names
+// them, in order), it shows them as they were until where each stands is read, then as they are
+// now, each gliding there (reflow) and one new to it coming up out of nothing. Its rows are what
+// in `list` carries data-reflow, by that key; those folded away are not among them.
+export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElement>): T {
+  const shown = useRef({ told, order })
+  const [, drawn] = useState(0)
+  const moved = order !== shown.current.order
+
+  if (!moved) shown.current = { told, order }
+
+  useLayoutEffect(() => {
+    if (!moved) return
+
+    let live = true
+    const show = () => {
+      shown.current = { told, order }
+      drawn((count) => count + 1)
+    }
+    // Out of React's own drawing, so the list is drawn anew at once, between the two reads.
+    queueMicrotask(() => {
+      const node = list.current
+      const within = node?.offsetParent
+
+      if (!live) return
+
+      if (!node?.isConnected || !(within instanceof HTMLElement)) return show()
+
+      reflow(within, () => rows_marked(node), () => flushSync(show))
+    })
+    return () => {
+      live = false
+    }
+  }, [moved, told, order, list])
+  return shown.current.told
+}
+
+// The rows of a list that glide as it changes, by their keys, but for those folded away.
+function rows_marked(list: HTMLElement): Map<string, HTMLElement> {
+  const rows = new Map<string, HTMLElement>()
+
+  for (const row of list.querySelectorAll<HTMLElement>('[data-reflow]')) {
+    if (row.closest('.fold[data-open="false"]') === null) rows.set(row.dataset.reflow!, row)
+  }
+
+  return rows
+}
+
 // The head of a column: a dot for work going on, a tick for work to check, and how many.
 export function ColumnHead({ tone, count }: { tone: 'working' | 'check'; count: number }) {
   return (
-    <h3 className="work__column-head" data-tone={tone}>
+    <h3 className="work__column-head" data-tone={tone} data-reflow={`head ${tone}`}>
       {tone === 'working' ? <span className="work__dot" aria-hidden="true" /> : icon_done}
       {tone === 'working' ? state_words.working : state_words.check}
       {count > 0 && <span className="work__count">{count}</span>}
@@ -272,20 +340,21 @@ type NowProps = {
 
 // What is going on now, across every board: which agents are at work and on what, and the
 // asks that wait on the person, the ones that need their attention first.
-export function NowPart({ asks, agents, list, onOpen, onAgent, onTick }: NowProps) {
-  const now = asks_now(asks)
+export function NowPart({ asks, agents: at_work, list, onOpen, onAgent, onTick }: NowProps) {
+  const columns = useRef<HTMLDivElement>(null)
+  const { check, agents } = use_now(asks_now(asks).check, at_work, columns)
   return (
     <section className="home__part" aria-label="Now">
       <h2 className="home__head">Now</h2>
-      <div className="work__now">
+      <div className="work__now" ref={columns}>
         <div className="work__column">
           <ColumnHead tone="working" count={agents.length} />
           <AgentCards agents={agents} list={list} none="Nobody at work" onOpen={onAgent} />
         </div>
         <div className="work__column">
-          <ColumnHead tone="check" count={now.check.length} />
+          <ColumnHead tone="check" count={check.length} />
           <AskCards
-            asks={now.check}
+            asks={check}
             list={list}
             none="Nothing to check"
             onOpen={onOpen}
@@ -295,6 +364,17 @@ export function NowPart({ asks, agents, list, onOpen, onAgent, onTick }: NowProp
       </div>
     </section>
   )
+}
+
+// Now's two columns, as one list: as agents start and finish and asks come and are checked, the
+// cards in either column and what stands over them glide to their new places together.
+export function use_now(
+  check: readonly Ask[],
+  agents: readonly AgentNow[],
+  columns: RefObject<HTMLElement>,
+) {
+  const order = `${agents.map(ask_key).join(' ')} | ${check.map(ask_key).join(' ')}`
+  return use_relisted({ check, agents }, order, columns)
 }
 
 // A project's row holds a line of this many squares.

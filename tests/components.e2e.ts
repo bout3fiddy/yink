@@ -46,6 +46,9 @@ test('Home opens the pressed card when another moves under the finger', async ({
   const tick = page.getByRole('button', { name: 'Checked: ' + titles[0] })
   await tick.evaluate((one: HTMLButtonElement) => one.click())
   await expect(tick).toHaveCount(0)
+  // The cards glide up to their places (reflow), and the next comes to rest under the finger.
+  await page.locator('.work__card').evaluateAll((cards) =>
+    Promise.all(cards.flatMap((one) => one.getAnimations().map((motion) => motion.finished))))
   const below = page.getByRole('button', { name: /^Measure the tide/ })
   expect(await below.evaluate((one, p) => one.contains(document.elementFromPoint(p.x, p.y)),
     point)).toBe(true)

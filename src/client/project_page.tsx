@@ -5,7 +5,7 @@
 // columns stand one under the other and a line leaves out its latest ask. Any ask opens as on
 // Home.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import { ask_days_count, type Ask } from '../shared/board_asks'
 import { projects_within, type BoardProject } from '../shared/board_project'
@@ -27,7 +27,7 @@ import {
 import { use_follow_reads_tick } from './follow_client'
 import { agents_shown, use_latest } from './home_latest'
 import { opens } from './home_rows'
-import { AgentCards, AskCards, ColumnHead, DayBars, Discs } from './home_work'
+import { AgentCards, AskCards, ColumnHead, DayBars, Discs, use_now } from './home_work'
 import { Fold } from './motion'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
@@ -36,6 +36,7 @@ import { use_features } from './features_data'
 import { todos_for_project, TodoView, use_todo_page } from './todo_view'
 import {
   PageTabs,
+  TabView,
   use_page_views,
   workflows_shown,
   WorkflowsView,
@@ -83,45 +84,47 @@ function ProjectBody(props: BodyProps) {
           `, ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} working`}
       </p>
       <PageTabs todo={todo} flow={flow} workflows={workflows} />
-      {todo.tab === 'workflows' ? (
-        <WorkflowsView
-          page={flow}
-          workflows={workflows}
-          boards={list}
-          project={project.name}
-          agents={latest?.agents ?? []}
-        />
-      ) : todo.tab === 'todo' ? (
-        <TodoView
-          state={todo.snapshot.state}
-          loaded={todo.snapshot.loaded}
-          offline={todo.snapshot.offline}
-          onRetry={todo.snapshot.retry}
-          items={todo.items}
-          show_project={false}
-          empty_place={project.name}
-          projects={sessions.projects}
-          boards={list}
-          selected_id={todo.selected?.id ?? null}
-          onOpen={todo.open_item}
-        />
-      ) : (
-        <>
-          {latest !== null && (
-            <ProjectNow
-              {...{ check, agents, list, onAgent }}
-              onOpen={props.onOpen}
-              onTick={props.onTick}
-            />
-          )}
-          {latest !== null && busy.length > 0 && (
-            <Lines busy={busy} asks={asks} days={days} onChoose={props.onChoose} />
-          )}
-          {quiet.length > 0 && (
-            <Quiet rows={quiet} asks={asks} days={days} onChoose={props.onChoose} />
-          )}
-        </>
-      )}
+      <TabView tab={todo.tab}>
+        {todo.tab === 'workflows' ? (
+          <WorkflowsView
+            page={flow}
+            workflows={workflows}
+            boards={list}
+            project={project.name}
+            agents={latest?.agents ?? []}
+          />
+        ) : todo.tab === 'todo' ? (
+          <TodoView
+            state={todo.snapshot.state}
+            loaded={todo.snapshot.loaded}
+            offline={todo.snapshot.offline}
+            onRetry={todo.snapshot.retry}
+            items={todo.items}
+            show_project={false}
+            empty_place={project.name}
+            projects={sessions.projects}
+            boards={list}
+            selected_id={todo.selected?.id ?? null}
+            onOpen={todo.open_item}
+          />
+        ) : (
+          <>
+            {latest !== null && (
+              <ProjectNow
+                {...{ check, agents, list, onAgent }}
+                onOpen={props.onOpen}
+                onTick={props.onTick}
+              />
+            )}
+            {latest !== null && busy.length > 0 && (
+              <Lines busy={busy} asks={asks} days={days} onChoose={props.onChoose} />
+            )}
+            {latest !== null && quiet.length > 0 && (
+              <Quiet rows={quiet} asks={asks} days={days} onChoose={props.onChoose} />
+            )}
+          </>
+        )}
+      </TabView>
     </>
   )
 }
@@ -188,9 +191,11 @@ type NowProps = {
 
 // What waits on the person across the project, each with its tick, and who is at work there,
 // side by side as on Home; one under the other on a phone.
-function ProjectNow({ check, agents, list, onOpen, onAgent, onTick }: NowProps) {
+function ProjectNow({ check: asked, agents: at_work, list, onOpen, onAgent, onTick }: NowProps) {
+  const columns = useRef<HTMLDivElement>(null)
+  const { check, agents } = use_now(asked, at_work, columns)
   return (
-    <div className="work__now">
+    <div className="work__now" ref={columns}>
       <section className="work__column" aria-label="To check">
         <ColumnHead tone="check" count={check.length} />
         <AskCards

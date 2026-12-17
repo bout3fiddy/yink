@@ -1,7 +1,7 @@
 // Shared tab bar, tab state hook, and to-do list used by both Home (all projects) and each
 // Project page (one project and its child boards), keeping both screens consistent.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Ask } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -16,7 +16,7 @@ import {
   type TodoState,
 } from '../shared/todos'
 import { Button } from './button'
-import { Disc } from './home_work'
+import { Disc, use_relisted } from './home_work'
 import { icon_offline, icon_row_opens, icon_tick } from './icons'
 import { Fold } from './motion'
 import {
@@ -202,7 +202,7 @@ function TodoRow(props: RowProps) {
   const label = item.due_date !== null ? due_label(item.due_date, today) : null
   const is_done = item.status === 'done'
   return (
-    <li className="todo__row" data-done={is_done || undefined}>
+    <li className="todo__row" data-done={is_done || undefined} data-reflow={item.id}>
       <Button
         kind="icon"
         className="todo__tick"
@@ -275,7 +275,7 @@ function SuggestedRow(props: SuggestedRowProps) {
         ? days_left_label(item.expires_at_ms, now_ms)
         : null
   return (
-    <li className="todo__srow">
+    <li className="todo__srow" data-reflow={item.id}>
       <span className="todo__disc-slot">
         <Disc who={item.who} board={item.board} />
       </span>
@@ -483,18 +483,26 @@ function partition_todos(items: readonly TodoItem[]) {
   return { open, suggested, done }
 }
 
+// Where each to-do stands: in its list, and its place there.
+function todos_order(items: readonly TodoItem[]): string {
+  const { open, suggested, done } = partition_todos(items)
+  return [open, suggested, done].map((some) => some.map((one) => one.id).join(' ')).join(' | ')
+}
+
 const offline_said = 'Your list loads again as soon as your Mac reconnects.'
 
 export function TodoView(props: ViewProps) {
-  const { state, loaded, offline, onRetry, items, show_project, empty_place } = props
+  const { state, loaded, offline, onRetry, show_project, empty_place } = props
   const [done_open, done_open_set] = useState(false)
   const [busy_id, busy_id_set] = useState<string | null>(null)
   const [dismissed, dismissed_set] = useState<ReadonlySet<string>>(new Set())
+  // Ticked, kept or skipped, a to-do goes from its place and the rest glide to theirs.
+  const lane = useRef<HTMLDivElement>(null)
+  const items = use_relisted(props.items, todos_order(props.items), lane)
 
   if (offline && state === null) {
     return <LaneOffline said={offline_said} onRetry={onRetry} />
   }
-
 
   if (!loaded && state === null) return null
 
@@ -531,7 +539,7 @@ export function TodoView(props: ViewProps) {
   )
 
   return (
-    <div className="todo__lane">
+    <div className="todo__lane" ref={lane}>
       {open.length > 0 && (
         <section aria-label="To do">
           <ul className="todo__list">{open.map(row_for)}</ul>

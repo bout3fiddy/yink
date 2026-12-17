@@ -16,7 +16,16 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Where Home, a project's page, Settings and Packs stand (app.tsx): the whole of the board's
+   place, which stands as they turn from one to another. */
+.page-turn {
+  position: absolute;
+  inset: 0;
+}
+
+/* What a tab shows stands in its own place (TabView), and its parts are the page's parts. */
 .home > *,
+.home__view > *,
 .settings > * {
   max-width: 920px;
 }

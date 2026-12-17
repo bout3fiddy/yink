@@ -6,7 +6,7 @@
 // the page outside an open sheet puts it away, unless its chat holds words typed there. See
 // formal/Workflows.md.
 
-import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -20,6 +20,7 @@ import {
   TodoTabs,
   use_todo_page,
   type PageSheet,
+  type PageTab,
   type SheetState,
   type TodoPageState,
 } from './todo_view'
@@ -28,6 +29,7 @@ import { icon_play } from './icons'
 import { StepWords } from './chat_inline'
 import { DayBars } from './home_work'
 import { ask_side_query, use_media } from './use_media'
+import { use_turn } from './motion'
 import {
   count_said,
   run_open,
@@ -148,6 +150,17 @@ export function PageTabs({ todo, flow, workflows }: TabsProps) {
       todo={todo.enabled}
       workflows={flow.enabled ? workflows.length : null}
     />
+  )
+}
+
+// What a page shows under its tabs. Turned to another tab, the page stands and what the tab
+// shows rises in where the last one stood.
+export function TabView({ tab, children }: { tab: PageTab; children: ReactNode }) {
+  const turn = use_turn(tab)
+  return (
+    <div className="home__view" ref={turn}>
+      {children}
+    </div>
   )
 }
 

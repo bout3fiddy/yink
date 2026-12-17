@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { use_visit } from './visit'
 import { ConfirmDelete } from './confirm_delete'
+import { Fold } from './motion'
 import { ago_words } from './home_latest'
 import { icon_check_small, icon_computer, icon_copy, icon_phone, icon_tablet } from './icons'
 import { QrCode } from './qr_code'
@@ -60,8 +61,20 @@ function use_devices(): [readonly Device[] | null, () => void] {
 const seen_words = (seen_ms: number, now_ms: number) =>
   seen_ms > 0 ? ago_words(seen_ms, now_ms) : ''
 
+// A page that is no paired device, the Mac's own browser, is told of none and pairs none.
+// Elsewhere the devices fold open as they arrive, moving what stands under them aside.
 export function DevicesSection({ onPair }: { onPair: () => void }) {
   const [devices, reload] = use_devices()
+  return (
+    <Fold open={devices !== null}>
+      {devices !== null && <Devices devices={devices} reload={reload} onPair={onPair} />}
+    </Fold>
+  )
+}
+
+type DevicesProps = { devices: readonly Device[]; reload: () => void; onPair: () => void }
+
+function Devices({ devices, reload, onPair }: DevicesProps) {
   const [leaving, leaving_set] = useState<Device | null>(null)
   const now_ms = Date.now()
   const forget = async (device: Device) => {
@@ -69,10 +82,6 @@ export function DevicesSection({ onPair }: { onPair: () => void }) {
     await device_forget(device.id)
     reload()
   }
-
-  // A page that is no paired device, the Mac's own browser, is told of none and pairs none.
-  if (devices === null) return null
-
   return (
     <Section name="Devices">
       <ul className="settings__list">

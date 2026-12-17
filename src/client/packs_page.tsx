@@ -3,8 +3,9 @@
 // Remove; then those the list names that it does not keep yet, each with Get. Which board is
 // given which is the board's own, in its menu.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { PackShown } from '../shared/pack'
+import { use_relisted } from './home_work'
 import { use_packs, type PacksAsked, type PacksSeen } from './packs_use'
 import { Section, SettingsFrame } from './settings_parts'
 import './settings_page.css'
@@ -13,13 +14,16 @@ import { Button } from './button'
 export function PacksPage({ onHome }: { onHome: () => void }) {
   const asked = use_packs(null)
   const { seen } = asked
-  const kept = seen.packs?.filter((pack) => pack.version !== null) ?? []
-  const more = seen.packs?.filter((pack) => pack.version === null) ?? []
+  // Got or removed, a pack goes to its list, and the rest glide to their places.
+  const column = useRef<HTMLDivElement>(null)
+  const packs = use_relisted(seen.packs, packs_order(seen.packs), column)
+  const kept = packs?.filter((pack) => pack.version !== null) ?? []
+  const more = packs?.filter((pack) => pack.version === null) ?? []
   return (
     <SettingsFrame title="Packs" back="Home" onBack={onHome}>
-      <div className="settings__column" data-alone="true">
+      <div className="settings__column" data-alone="true" ref={column}>
         <p className="packs__lede">Each one teaches agents a craft.</p>
-        {seen.packs !== null && (
+        {packs !== null && (
           <Section name="On this computer">
             {kept.length === 0 && <p className="packs__none">None yet.</p>}
             <ul className="settings__list">
@@ -42,6 +46,13 @@ export function PacksPage({ onHome }: { onHome: () => void }) {
       </div>
     </SettingsFrame>
   )
+}
+
+// Where each pack stands: kept, or more to get, and its place there.
+function packs_order(packs: readonly PackShown[] | null): string {
+  const names = (kept: boolean) =>
+    (packs ?? []).filter((pack) => (pack.version !== null) === kept).map((pack) => pack.name)
+  return `${names(true).join(' ')} | ${names(false).join(' ')}`
 }
 
 // What is said of the packs as a whole: that the list is being read, or why it could not be.
@@ -86,7 +97,7 @@ function PackKept({ pack, asked }: LineProps) {
   const mine = seen.busy === pack.name
   const idle = seen.busy === null
   return (
-    <li className="packs__pack">
+    <li className="packs__pack" data-reflow={pack.name}>
       <div className="settings__said">
         <PackWords pack={pack} />
         <span className="settings__row-value">{boards_said(pack.boards)}</span>
@@ -128,7 +139,7 @@ function PackKept({ pack, asked }: LineProps) {
 export function PackMore({ pack, asked }: LineProps) {
   const { seen, get } = asked
   return (
-    <li className="packs__pack">
+    <li className="packs__pack" data-reflow={pack.name}>
       <Button
         kind="row"
         className="settings__row"

@@ -2,8 +2,9 @@
 // that may open the boards, and this Mac's voice and address. Plain lists: a row says
 // what a thing is set to and opens the few choices for it. The only field is the prompt's.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { use_visit } from './visit'
+import { Fold, use_turn } from './motion'
 import { icon_check_small, icon_copy, icon_update } from './icons'
 import {
   asks_words,
@@ -48,24 +49,35 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
   const view = detail?.entry === entry ? detail.view : top
   const view_set = (view: View) => select({ entry, view })
   const back = () => select(null)
+  // Turned to one of its own pages and back, the place stands and the page rises in.
+  const turn = use_turn(view.at === 'agent' ? `agent ${view.name}` : view.at)
+  const turned = (page: ReactNode) => (
+    <div className="page-turn" ref={turn}>
+      {page}
+    </div>
+  )
 
-  if (settings === null) return <SettingsFrame title="Settings" back="Home" onBack={onHome} />
+  if (settings === null) {
+    return turned(<SettingsFrame title="Settings" back="Home" onBack={onHome} />)
+  }
 
   const agent = view.at === 'agent' ? settings.agents.find((one) => one.name === view.name) : null
 
-  if (agent) return <AgentPage agent={agent} onBack={back} onKept={reload} />
+  if (agent) return turned(<AgentPage agent={agent} onBack={back} onKept={reload} />)
 
   if (view.at === 'voice') {
-    return <VoicePage hear={settings.voice.hear} onBack={back} onKept={reload} />
+    return turned(<VoicePage hear={settings.voice.hear} onBack={back} onKept={reload} />)
   }
 
-  if (view.at === 'pair') return <PairPage link={settings.link} onBack={back} />
+  if (view.at === 'pair') return turned(<PairPage link={settings.link} onBack={back} />)
 
-  return (
+  return turned(
     <SettingsFrame title="Settings" back="Home" onBack={onHome}>
       <div className="settings__columns">
         <div className="settings__column">
-          {mp_on && profile.loaded && <NameSection profile={profile} />}
+          <Fold open={mp_on && profile.loaded}>
+            <NameSection profile={profile} />
+          </Fold>
           <Section name="System prompt">
             <KeptField
               label="System prompt"
@@ -93,7 +105,7 @@ export function SettingsPage({ entry, onHome }: { entry: number; onHome: () => v
           <MacSection settings={settings} onVoice={() => view_set({ at: 'voice' })} />
         </div>
       </div>
-    </SettingsFrame>
+    </SettingsFrame>,
   )
 }
 

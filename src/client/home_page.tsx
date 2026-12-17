@@ -33,7 +33,13 @@ import { UpdateWaiting } from './update_data'
 import { Button } from './button'
 import { telemetry_home_shown } from './telemetry'
 import { TodoView } from './todo_view'
-import { PageTabs, use_page_views, workflows_shown, WorkflowsView } from './workflow_view'
+import {
+  PageTabs,
+  TabView,
+  use_page_views,
+  workflows_shown,
+  WorkflowsView,
+} from './workflow_view'
 
 type Props = {
   sessions: SessionsState
@@ -123,34 +129,36 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
       <main className="home" aria-label="Home">
         <HomeTop onGo={onGo} />
         <PageTabs todo={todo} flow={flow} workflows={workflows} />
-        {todo.tab === 'workflows' ? (
-          <WorkflowsView
-            page={flow}
-            workflows={workflows}
-            boards={list}
-            project={null}
-            agents={latest?.agents ?? []}
-          />
-        ) : todo.tab === 'todo' ? (
-          <TodoView
-            {...todo.snapshot}
-            onRetry={todo.snapshot.retry}
-            items={todo.items}
-            show_project={true}
-            empty_place={null}
-            projects={sessions.projects}
-            boards={list}
-            selected_id={todo.selected?.id ?? null}
-            onOpen={todo.open_item}
-          />
-        ) : (
-          <HomeOverview
-            {...overview}
-            onOpen={open_set}
-            onTick={(ask) => tick(ask, true)}
-            {...{ onChoose, onGo }}
-          />
-        )}
+        <TabView tab={todo.tab}>
+          {todo.tab === 'workflows' ? (
+            <WorkflowsView
+              page={flow}
+              workflows={workflows}
+              boards={list}
+              project={null}
+              agents={latest?.agents ?? []}
+            />
+          ) : todo.tab === 'todo' ? (
+            <TodoView
+              {...todo.snapshot}
+              onRetry={todo.snapshot.retry}
+              items={todo.items}
+              show_project={true}
+              empty_place={null}
+              projects={sessions.projects}
+              boards={list}
+              selected_id={todo.selected?.id ?? null}
+              onOpen={todo.open_item}
+            />
+          ) : (
+            <HomeOverview
+              {...overview}
+              onOpen={open_set}
+              onTick={(ask) => tick(ask, true)}
+              {...{ onChoose, onGo }}
+            />
+          )}
+        </TabView>
       </main>
       <PageSheets
         {...{ views, asks, list, untickable, tick, onChoose }}

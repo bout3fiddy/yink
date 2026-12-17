@@ -3,7 +3,7 @@
 // for the list of boards; a hidden page does not ask. Which answers are unread stays this
 // device's own knowledge, read from the marks its chats keep.
 
-import { useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { use_visit } from './visit'
 import { assert } from '../shared/assert'
 import { agents_now_valid, type AgentNow } from '../shared/board_agents_now'
@@ -28,11 +28,34 @@ const minute_ms = 60_000
 const hour_ms = 60 * minute_ms
 const day_ms = 24 * hour_ms
 
-// The last answer that came whole: at first the one this device kept, or null when it has none.
+// The last answer that came whole, kept while the app is open, as the to-dos and workflows are:
+// Home and a project's page come back showing what they showed, and fill in no later than they
+// left. At first it is the one this device kept, or null when it has none.
+let latest_kept: HomeNews | null | undefined
+const latest_listeners = new Set<() => void>()
+
+function latest_now(): HomeNews | null {
+  if (latest_kept === undefined) latest_kept = kept_read('latest', latest_parse)
+
+  return latest_kept
+}
+
+function latest_publish(next: HomeNews): void {
+  latest_kept = next
+  for (const listener of latest_listeners) listener()
+}
+
+function latest_subscribe(listener: () => void): () => void {
+  latest_listeners.add(listener)
+  return () => {
+    latest_listeners.delete(listener)
+  }
+}
+
 export function use_latest(): HomeNews | null {
-  const [latest, latest_set] = useState(() => kept_read('latest', latest_parse))
+  const latest = useSyncExternalStore(latest_subscribe, latest_now)
   use_visit(() => list_poll({
-    read: latest_read, parse: latest_parse, show: latest_set,
+    read: latest_read, parse: latest_parse, show: latest_publish,
     keep: (text) => kept_write('latest', text),
   }), [])
   return latest
