@@ -61,7 +61,11 @@ export function guest_socket_track(guest_id: string, socket: Closable): void {
 function guest_lease_watch(guest_id: string): void {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
   if (guest_leases.has(guest_id)) return
-  const expires_ms = active_guests.expiry(guest_id) ?? 0
+  const expires_ms = active_guests.expiry(guest_id)
+
+  // Not a turn later: a message already queued on the socket would reach the board meanwhile.
+  if (expires_ms === null) return guest_sockets_close(guest_id)
+
   const timer = setTimeout(
     () => {
       guest_leases.delete(guest_id)

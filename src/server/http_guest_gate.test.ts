@@ -48,3 +48,12 @@ test('a socket that opens after its guest was removed closes at once', () => {
   jest.advanceTimersByTime(1)
   expect(closed).toEqual([4002])
 })
+
+test('a socket that opens after its guest was removed closes before any message', () => {
+  const guests = guests_reset(new Guests())
+  const guest_id = guest_admitted(guests)
+  expect(guests.kick(board_default_id, guest_id)).toBe(true)
+  const closed: (number | undefined)[] = []
+  guest_socket_track(guest_id, { close: (code) => closed.push(code) })
+  expect(closed).toEqual([4002])
+})
