@@ -1,7 +1,14 @@
 // Only this local preference changes during a resize. The editor and chat stay mounted. Pulled
 // on past the narrowest, the edge takes the whole chat along with the finger (pull.ts), and
 // a pull far or fast enough puts the chat away; a resize alone never does.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
@@ -72,8 +79,34 @@ export function ChatSize({ preferred, save, controls, close }: SizeProps) {
     }
   }, [])
 
-  // The thread holds the reader's place through every change of width: through a drag, the
-  // hold taken as it began, and otherwise one for the change alone.
+  const drag = use_thread_hold(handle, width)
+  const commit = (value: number) => {
+    save(value)
+    preview_set(null)
+  }
+  const events = use_edge_events(width, maximum, preview_set, commit, close, drag)
+
+  return (
+    <div
+      ref={handle}
+      className="chat-edge"
+      role="separator"
+      tabIndex={0}
+      aria-label="Chat width"
+      aria-orientation="vertical"
+      aria-controls={controls}
+      aria-valuemin={width_min_px}
+      aria-valuemax={maximum}
+      aria-valuenow={width}
+      aria-valuetext={`${width} pixels`}
+      {...events}
+    />
+  )
+}
+
+// The thread holds the reader's place through every change of width: through a drag, the
+// hold taken as it began, and otherwise one for the change alone.
+function use_thread_hold(handle: RefObject<HTMLDivElement>, width: number) {
   const hold = useRef<ThreadHold | null>(null)
   const ending = useRef(false)
   const [, ended] = useState(0)
@@ -105,7 +138,7 @@ export function ChatSize({ preferred, save, controls, close }: SizeProps) {
     hold.current = null
   })
 
-  const drag = {
+  return {
     begin() {
       const edge = handle.current!
       const board = edge.closest<HTMLElement>('.board')
@@ -118,28 +151,6 @@ export function ChatSize({ preferred, save, controls, close }: SizeProps) {
       ended((count) => count + 1)
     },
   }
-  const commit = (value: number) => {
-    save(value)
-    preview_set(null)
-  }
-  const events = use_edge_events(width, maximum, preview_set, commit, close, drag)
-
-  return (
-    <div
-      ref={handle}
-      className="chat-edge"
-      role="separator"
-      tabIndex={0}
-      aria-label="Chat width"
-      aria-orientation="vertical"
-      aria-controls={controls}
-      aria-valuemin={width_min_px}
-      aria-valuemax={maximum}
-      aria-valuenow={width}
-      aria-valuetext={`${width} pixels`}
-      {...events}
-    />
-  )
 }
 
 type Drag = { id: number; x: number; width: number; pull: Pull }
