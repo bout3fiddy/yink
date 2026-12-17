@@ -149,15 +149,18 @@ export function standing_next(
   return next
 }
 
-// Whether a script may change this shape: one that is there, unlocked, and no script itself.
-const editable = (shape: TLShape | undefined): shape is TLShape =>
-  shape !== undefined && !shape.isLocked && script_read(shape.meta) === null
+// Whether a script may change this shape: one that is there, unlocked as tldraw counts it, by
+// itself and its groups, and no script itself.
+const editable = (editor: Editor, shape: TLShape | undefined): shape is TLShape =>
+  shape !== undefined &&
+  !editor.isShapeOrAncestorLocked(shape) &&
+  script_read(shape.meta) === null
 
 // Makes the edit as one step of the person's history, whole or not at all.
 export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; reason?: string } {
   const targets = [...edit.update.map((change) => change.id), ...edit.remove]
 
-  if (!targets.every((id) => editable(editor.getShape(id as TLShapeId)))) {
+  if (!targets.every((id) => editable(editor, editor.getShape(id as TLShapeId)))) {
     return { ok: false, reason: script_edit_refused.shapes }
   }
 

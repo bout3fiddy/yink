@@ -3,7 +3,8 @@
 
 import { expect, test } from 'bun:test'
 import { revision_change } from './sketch_run'
-import { activation, hides_take, standing_next, type Standing } from './board_scripts'
+import { activation, edit_apply, hides_take, standing_next, type Standing } from './board_scripts'
+import { script_edit_refused } from '../shared/board_script'
 
 const stand = (said: string, phase: Standing['phase']) => new Map([['a', { said, phase }]])
 const none = new Map<string, Standing>()
@@ -48,4 +49,30 @@ test('a script hides only shapes on the board, however many it names', () => {
     hides_take(editor as never, hidden, [...ids.slice(1), `shape:here-${call % 2}`])
   }
   expect([...hidden].sort()).toEqual(['shape:here-0', 'shape:here-1'])
+})
+
+test('a script edit that reaches into a locked group changes nothing at all', () => {
+  const shape = (id: string, parentId: string, isLocked: boolean) => {
+    return { id, type: 'geo', parentId, isLocked, x: 0, props: {}, meta: {} }
+  }
+  const shapes = new Map([
+    ['shape:group', shape('shape:group', 'page:p', true)],
+    ['shape:held', shape('shape:held', 'shape:group', false)],
+    ['shape:free', shape('shape:free', 'page:p', false)],
+  ])
+  const locked = (s: { parentId: string; isLocked: boolean }): boolean => {
+    const parent = shapes.get(s.parentId)
+    return s.isLocked || (parent !== undefined && locked(parent))
+  }
+  const editor = {
+    getShape: (id: string) => shapes.get(id),
+    isShapeOrAncestorLocked: locked,
+    run: () => {
+      throw new Error('nothing is made')
+    },
+  }
+
+  const edit = { update: [{ id: 'shape:free', x: 99 }], remove: ['shape:held'], add: [] }
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
