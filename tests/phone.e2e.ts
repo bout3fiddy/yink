@@ -170,6 +170,7 @@ async function message_field(page: Page) {
   await shot(page, 'phone-field-five.png')
 
   await input.fill([...five, ...five].join('\n'))
+  await settled(page)
   expect((await box(input)).height).toBe(6 * 24)
   expect(await input.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(true)
   expect(await lines_cut(input)).toBe(0)
@@ -178,6 +179,7 @@ async function message_field(page: Page) {
   expect(await lines_cut(input)).toBe(0)
 
   await input.fill('')
+  await settled(page)
   expect((await box(input)).height).toBe(44)
   await expect(voice).toBeVisible()
 }

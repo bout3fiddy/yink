@@ -177,6 +177,10 @@ test('each agent has its own conversation: the lane on screen is read and writte
       await field.fill('@')
       await expect(names).toHaveText(['Agent', 'Second'])
       await expect(names.first()).toHaveAttribute('data-next', 'true')
+      // The list pops in over the field: its rows are measured once it stands.
+      await names.first().evaluate((one) =>
+        Promise.all(one.closest('.chat__agents')!.getAnimations().map((motion) => motion.finished)),
+      )
       const rows = [await names.nth(0).boundingBox(), await names.nth(1).boundingBox()]
       expect(rows[1]!.y).toBeGreaterThan(rows[0]!.y + rows[0]!.height - 2)
       await shot_checked(ipad, 'list.png')

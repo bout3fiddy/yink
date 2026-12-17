@@ -43,7 +43,7 @@ import {
   type Linked,
   standing_trouble,
 } from './whiteboard_board'
-import { shot_checked } from './layout_faults'
+import { settled, shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
 // Disposable host bindings belong neither in traces nor in screenshots.
@@ -475,6 +475,9 @@ async function stage_chat({ stage, ipad, bound, cli, session }: Linked) {
   await expect(edge).toHaveAttribute('aria-valuenow', '440')
   await chat_send(stage, 'From the Mac: and the retry?')
   const ink = '.surface .tl-shape[data-shape-type="draw"]'
+  // The chat takes its room once it has come in, and the stage glides to the frame that
+  // leaves: the drawing is read where that puts it, before the chat is drawn wider.
+  await settled(stage)
   const fitted = await at_rest(stage, ink)
   await edge.press('End')
   await expect(edge).toHaveAttribute('aria-valuenow', '720')

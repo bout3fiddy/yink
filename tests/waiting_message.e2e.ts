@@ -301,6 +301,8 @@ test('a tap opens the card pressed, though the column moved under it', async ({ 
     await ipad.goto(`${origin}/draw`)
     const cards = to_check(ipad).locator('.work__open .work__title')
     await expect(cards).toHaveCount(3, { timeout: navigation_ms })
+    // The cards glide to their places as they come (use_relisted): the finger finds them still.
+    await settled(ipad)
     const titles = await cards.allTextContents()
     const [above, pressed, below] = titles as [string, string, string]
     const box = (await cards.nth(1).boundingBox())!
@@ -327,6 +329,7 @@ test('a tap opens the card pressed, though the column moved under it', async ({ 
     )
     expect(status).toBe(200)
     await expect(cards).toHaveText([pressed, below], { timeout: navigation_ms })
+    await settled(ipad)
     const under = () =>
       ipad.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent ?? '', at)
     expect(await under()).toContain(below)
