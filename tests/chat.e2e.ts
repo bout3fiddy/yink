@@ -230,7 +230,9 @@ test("a sprout stroke is drawn after a board's name while an agent works there",
       await expect(strokes.locator('path')).toBeVisible()
       await ipad.emulateMedia({ reducedMotion: 'no-preference' })
 
-      // Right after the name, not at the row's end.
+      // Right after the name, not at the row's end: read once the list has come in, as the
+      // name and the mark are read one after the other.
+      await settled(ipad)
       const row = boards.locator(`[data-board="${session}"]`)
       const gap = async () => {
         const name = await row.locator('.rail__name').boundingBox()
