@@ -73,7 +73,8 @@ class Ear {
   private timer = 0
   private away_until = 0
   private taps = 0
-  private wake: () => void = () => undefined
+  // What wakes each tap's sound, should Safari suspend it: closing one leaves the others.
+  private readonly wakes = new Set<() => void>()
 
   // The loudness the recorder measures, and how much of it belongs to messages already sent.
   private loudness: { readonly levels: readonly number[]; from: number } | null = null
@@ -138,9 +139,10 @@ class Ear {
     if (typeof AudioWorkletNode === 'undefined') return () => undefined
 
     const context = new AudioContext()
-    this.wake = () => {
+    const wake = () => {
       if (context.state === 'suspended') void context.resume().catch(() => undefined)
     }
+    this.wakes.add(wake)
     const begin = async () => {
       const url = URL.createObjectURL(new Blob([processor], { type: 'text/javascript' }))
       await context.audioWorklet.addModule(url)
@@ -162,13 +164,13 @@ class Ear {
     // Closed while it opens, or a browser that cannot: the loudness is all there is.
     begin().catch(() => undefined)
     return () => {
-      this.wake = () => undefined
+      this.wakes.delete(wake)
       void context.close()
     }
   }
 
   private async post(): Promise<void> {
-    this.wake()
+    for (const wake of this.wakes) wake()
     if (this.posting || this.sound.length === 0 || performance.now() < this.away_until) return
 
     const parts = this.sound.splice(0)
