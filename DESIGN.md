@@ -229,7 +229,9 @@ No other shadow. A shadow with no blur may draw a line or a ring: a disc's cut, 
 | `--tick` | 1s: a clock's tick, as a code running out. |
 
 The first three are 0ms where the reader asks for stillness, and `motion.tsx` reads the same.
-The creatures keep their own time (`cast.css`).
+The creatures keep their own time (`cast.css`). What is drawn moving, rather than coming or
+going, keeps its own motions too: the creatures, the lasso's trail, the wash over a place, a
+living sketch, the talk strip under a held pen and the strokes of a board's tally as they draw.
 
 Everything moves by five rules, so that the same kind of change looks the same everywhere:
 
@@ -256,7 +258,7 @@ Everything moves by five rules, so that the same kind of change looks the same e
 5. **One clock.** Only the tokens above, with the shared motions in `styles.css`; in code,
    `motion_ms`, `motion_ease` and `motion_curve` (for what moves a frame at a time, as the
    camera), which also keep still where the reader asks for stillness. No part has a motion, a
-   timing or a stillness check of its own.
+   timing or a stillness check of its own; `tokens.test.ts` holds every sheet and script to it.
 
 ## Parts
 

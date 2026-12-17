@@ -160,7 +160,8 @@
 
 /* The motions every part moves by, named for what they do (DESIGN.md, Motion): a panel comes in
    from its edge and goes back to it, a shade fades, what opens from a control pops, what loads
-   turns and what waits breathes. A part names one of these; it has no motion of its own. */
+   turns, what waits breathes and what works swells. A part names one of these; it has no
+   motion of its own. */
 @keyframes from-foot {
   from {
     translate: 0 100%;
@@ -233,6 +234,12 @@
 @keyframes breathe {
   50% {
     opacity: 0.25;
+  }
+}
+
+@keyframes swell {
+  50% {
+    transform: scale(1.1);
   }
 }
 
@@ -3134,13 +3141,7 @@ button {
    2026-12-08. Held still for a reader who asks for stillness; the tray says who is at work. */
 @media (prefers-reduced-motion: no-preference) {
   [data-working='true'] > .chat__disc {
-    animation: chat-disc-pulses var(--pulse) var(--breathe) infinite;
-  }
-}
-
-@keyframes chat-disc-pulses {
-  50% {
-    transform: scale(1.1);
+    animation: swell var(--pulse) var(--breathe) infinite;
   }
 }
 

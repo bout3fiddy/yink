@@ -135,6 +135,65 @@ test("motion takes the board's times and eases", () => {
   expect(wrong.map(where)).toEqual([])
 })
 
+// Every way in, out or about is one of the motions at the head of styles.css (DESIGN.md,
+// Motion). What is drawn moving keeps its own: the creatures, the lasso's trail, the wash over
+// a place, a living sketch, the talk strip, which grows under a held pen, and the strokes of a
+// board's tally as they draw.
+const own_motions = new Set([
+  ...own_time,
+  'lasso.css',
+  'place_go.css',
+  'rail_mark.css',
+  'scripts_layer.css',
+  'talk.css',
+])
+const keyframes = /@keyframes\s+([\w-]+)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g
+const shared = new Set([...styles.matchAll(keyframes)].map((match) => match[1]!))
+
+test('the shared motions stand together at the head of styles.css', () => {
+  const first = styles.indexOf('@keyframes')
+  const last = [...styles.matchAll(keyframes)].at(-1)!
+  const among = styles.slice(first, last.index + last[0].length).replace(keyframes, '')
+  expect(among.replace(/\/\*[\s\S]*?\*\//g, '').trim()).toBe('')
+})
+
+test('a part moves by the shared motions, and makes none of its own', () => {
+  const made = sheets
+    .filter(({ name }) => name !== 'styles.css' && !own_motions.has(name))
+    .flatMap(({ name, text }) => [...text.matchAll(keyframes)].map((made) => `${name} ${made[1]}`))
+  expect(made).toEqual([])
+  const word = new RegExp(
+    '^(none|infinite|forwards|backwards|both|normal|reverse|alternate(-reverse)?|paused|' +
+      'running|linear|ease(-in|-out|-in-out)?|step-(start|end)|-?\\d*\\.?\\d+(m?s)?)$',
+  )
+  const named = (value: string) => {
+    let bare = value
+    while (/[\w-]+\([^()]*\)/.test(bare)) bare = bare.replace(/[\w-]+\([^()]*\)/g, ' ')
+    return bare.split(/[\s,]+/).filter((each) => each !== '' && !word.test(each))
+  }
+  const unknown = all.filter(
+    ({ sheet, property, value }) =>
+      !own_motions.has(sheet) &&
+      /^animation(-name)?$/.test(property) &&
+      named(value).some((motion) => !shared.has(motion)),
+  )
+  expect(unknown.map(where)).toEqual([])
+})
+
+// Stillness is asked of motion.tsx alone, and a script that moves something takes its time
+// from it: no script reads the reader's wish for stillness, or times a motion, by itself.
+test('a script moves by the one clock', () => {
+  const scripts = readdirSync(dir).filter(
+    (name) => /\.tsx?$/.test(name) && !name.includes('.test.') && name !== 'motion.tsx',
+  )
+  const wrong = scripts.filter((name) => {
+    const text = readFileSync(join(dir, name), 'utf8')
+    const animates = /\.animate\(/.test(text) && !/\bmotion_ms\b/.test(text)
+    return text.includes('prefers-reduced-motion') || animates
+  })
+  expect(wrong).toEqual([])
+})
+
 test('room is a step of the scale: 2px steps to 16, then 4px steps', () => {
   const room = /^(padding|margin|gap|row-gap|column-gap)(-[a-z-]+)?$/
   const off = (px: number) => !(px === 0 || (Math.abs(px) <= 16 && px % 2 === 0) || px % 4 === 0)
