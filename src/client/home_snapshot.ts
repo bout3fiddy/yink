@@ -43,7 +43,7 @@ export function styles_named(page: Document): string {
 function home_plain(root: HTMLElement): boolean {
   if (window.location.pathname !== '/draw') return false
   if (place_named(window.location.search) !== 'home') return false
-  if (root.querySelector('main.home .home__part') === null) return false
+  if (root.querySelector('main.home .lines') === null) return false
 
   return document.querySelector('dialog[open], .bottom-sheet, .rail-scrim') === null
 }

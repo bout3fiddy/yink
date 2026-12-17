@@ -43,11 +43,18 @@
   list-style: none;
 }
 
+/* Lines stand a hair apart, so a pressed one's wash never runs into the next. */
+.lines__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* Beside a wide enough page, the agents stand in two lanes. */
 .lines__lanes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  column-gap: 32px;
+  gap: 2px 32px;
 }
 
 .lines__item {
@@ -196,6 +203,10 @@
 .button.lines__agent {
   padding-block: 6px;
   padding-left: 12px;
+}
+
+.lines__agent .lines__words {
+  gap: 4px;
 }
 
 .lines__agent .home__disc {

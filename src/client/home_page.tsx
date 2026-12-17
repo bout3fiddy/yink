@@ -1,6 +1,6 @@
-// Home: where the pen opens, on no board. Now, what is at work and what waits on the person
-// across every board; then the boards touched last, each with what it is about, to carry on
-// with; then each project, its week drawn as squares to scale. Any ask opens to where it stands.
+// Home: where the pen opens, on no board. Two sentences on how things stand, then what waits on
+// the person across every board and who is at work, as lines (home_lines.tsx). Any line opens
+// its ask's sheet; an answer swipes to be checked. Boards and projects open from the list.
 // Beside the list of boards on a wide screen; on a narrow one the list opens over it from the
 // button at its top left, where a board keeps its own.
 

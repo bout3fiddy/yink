@@ -10,6 +10,7 @@ import { agent_pace, type AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { Button } from './button'
+import { StepWords } from './chat_inline'
 import { news_unread } from './chat_lanes'
 import { reads_stored } from './chat_state'
 import { ask_is_message } from './home_asks'
@@ -30,8 +31,10 @@ import { use_swipe_check } from './swipe_check'
 import './home_lines.css'
 
 // Whether this device has yet to open an answer; one too old to tell is shown open.
-const ask_unread = (ask: Ask) =>
-  ask.seq === null || news_unread([[ask.seq, ask.chat]], reads_stored(ask.board)) > 0
+const ask_unread = (ask: Ask) => {
+  const reads = reads_stored(ask.board)
+  return ask.seq === null || reads.all === null || news_unread([[ask.seq, ask.chat]], reads) > 0
+}
 
 // When the person was last here, read once as Home opens, and this visit kept for the next.
 function use_seen(): number | null {
@@ -148,9 +151,8 @@ function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps) {
           </Button>
         </p>
       </Fold>
-      {waiting.length === 0 ? (
-        <p className="lines__none">Questions and answers wait here.</p>
-      ) : (
+      {waiting.length === 0 && <p className="lines__none">Questions and answers wait here.</p>}
+      {open.length > 0 && (
         <ul className="lines__list">
           {open.map((ask) => (
             <WaitLine
@@ -325,7 +327,9 @@ export function AgentLine({ agent, where, now_ms, onAgent }: AgentProps) {
           <span className="lines__name">
             <b>{agent.name}</b> {where}
           </span>
-          <span className="lines__doing">{doing}</span>
+          <span className="lines__doing">
+            <StepWords text={doing} />
+          </span>
         </span>
         {!quiet && <span className="lines__when">{ago === 'now' ? 'now' : `${ago} ago`}</span>}
       </Button>

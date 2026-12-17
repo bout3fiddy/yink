@@ -304,9 +304,9 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
       }),
     ]
 
+    const asked: { file: string; id: string }[] = []
     for (const [at, who] of bindings.entries()) {
-      const n = at + 1
-      await chat_send(ipad, `@${who.name} Measure the harbour wall, part ${n}`)
+      await chat_send(ipad, `@${who.name} Measure the harbour wall, part ${at + 1}`)
       const polled = cli('whiteboard-poll', '--binding', who.file, '--protocol', '4').events as {
         id: string
       }[]
@@ -315,12 +315,21 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
         cli('whiteboard-ack', '--binding', who.file, '--event', event.id, '--state', 'received')
           .status,
       ).toBe('success')
+      asked.push({ file: who.file, id: event.id })
+    }
+
+    // Answered while the person is on Home, not in the chat where they would be read.
+    await ipad.goto(`${origin}/draw`)
+    const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
+    await expect(waiting).toBeVisible({ timeout: navigation_ms })
+    for (const [at, event] of asked.entries()) {
+      const n = at + 1
       const title = `Title: The harbour wall measured end to end, part ${n} of it`
       expect(
         cli(
           'whiteboard-ack',
           '--binding',
-          who.file,
+          event.file,
           '--event',
           event.id,
           '--state',
@@ -331,8 +340,6 @@ test('long asks fit their lines, and an ask opened at the side leaves the page i
       ).toBe('success')
     }
 
-    await ipad.goto(`${origin}/draw`)
-    const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
     const card = (part: number) =>
       waiting.getByRole('button', { name: new RegExp(`^The harbour wall .* part ${part}`) })
     await expect(waiting.locator('.lines__row')).toHaveCount(6, { timeout: navigation_ms })
