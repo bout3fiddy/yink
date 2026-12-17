@@ -77,14 +77,14 @@ test('every button is a Button, but a card, a marker or a stone over the drawing
   expect(bare).toEqual([])
 })
 
-// A danger word asks once, the same way everywhere: where one stands, ConfirmDelete asks.
+// A danger word asks once, the same way everywhere: where one stands, ConfirmDelete asks, or
+// its Question does in a dialog that turns to it in place, as the agent's sheet for End.
 // To do's Delete, End the room and Remove went at once until 2026-12-13.
 test('every danger word asks through ConfirmDelete', () => {
   const danger = sources.filter(({ text }) => /kind=(?:"danger"|\{[^}]*'danger')/.test(text))
+  const asks = /import \{[^}]*\b(ConfirmDelete|Question)\b[^}]*\} from '\.\/confirm_delete'/
   const unasked = danger.filter(
-    ({ name, text }) =>
-      name !== 'confirm_delete.tsx' &&
-      !text.includes("import { ConfirmDelete } from './confirm_delete'"),
+    ({ name, text }) => name !== 'confirm_delete.tsx' && !asks.test(text),
   )
   expect(danger.length).toBeGreaterThan(2)
   expect(unasked.map(({ name }) => name)).toEqual([])

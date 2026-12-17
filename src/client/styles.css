@@ -314,6 +314,35 @@ button {
   outline-offset: 2px;
 }
 
+/* A tab is a quiet word, ink when chosen, with the green rule under it (Paper, Tabs). Turned to
+   another, the rule goes from the one to the other as its words darken, at a touch's pace:
+   every tab has it, unseen but on the one chosen. A row of tabs on a rule of its own sets the
+   rule on it (`.todo__tabs`). The tab itself is a Button (buttons.css). */
+.button:where([data-kind='quiet'][role='tab']) {
+  position: relative;
+  transition: color var(--quick) var(--ease);
+}
+
+.button:where([data-kind='quiet'][role='tab'][aria-selected='true']) {
+  color: var(--ink);
+}
+
+.button:where([data-kind='quiet'][role='tab'])::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--stroke-firm);
+  background: var(--green);
+  content: '';
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.button:where([data-kind='quiet'][role='tab'][aria-selected='true'])::after {
+  opacity: 1;
+}
+
 .board {
   position: absolute;
   inset: 0;

@@ -5,7 +5,6 @@
 
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -13,7 +12,6 @@ import {
   type ReactElement,
   type RefObject,
 } from 'react'
-import { flushSync } from 'react-dom'
 import type { AgentNow } from '../shared/board_agents_now'
 import type { Ask, AskState } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -33,7 +31,7 @@ import { use_agent_status, use_named } from './agent_presence'
 import { agent_tint } from './agent_color'
 import { agent_creature } from './agent_disc'
 import { goes } from './home_rows'
-import { Fold, reflow } from './motion'
+import { Fold, use_relisted } from './motion'
 import { icon_done, icon_row_opens, icon_tick } from './icons'
 import './home_work.css'
 import { Button } from './button'
@@ -266,54 +264,6 @@ function Folded({ cards }: { cards: readonly ReactElement[] }) {
       )}
     </>
   )
-}
-
-// What a list shows of what it is told: when its rows come, go or change places (`order` names
-// them, in order), it shows them as they were until where each stands is read, then as they are
-// now, each gliding there (reflow) and one new to it coming up out of nothing. Its rows are what
-// in `list` carries data-reflow, by that key; those folded away are not among them.
-export function use_relisted<T>(told: T, order: string, list: RefObject<HTMLElement>): T {
-  const shown = useRef({ told, order })
-  const [, drawn] = useState(0)
-  const moved = order !== shown.current.order
-
-  if (!moved) shown.current = { told, order }
-
-  useLayoutEffect(() => {
-    if (!moved) return
-
-    let live = true
-    const show = () => {
-      shown.current = { told, order }
-      drawn((count) => count + 1)
-    }
-    // Out of React's own drawing, so the list is drawn anew at once, between the two reads.
-    queueMicrotask(() => {
-      const node = list.current
-      const within = node?.offsetParent
-
-      if (!live) return
-
-      if (!node?.isConnected || !(within instanceof HTMLElement)) return show()
-
-      reflow(within, () => rows_marked(node), () => flushSync(show))
-    })
-    return () => {
-      live = false
-    }
-  }, [moved, told, order, list])
-  return shown.current.told
-}
-
-// The rows of a list that glide as it changes, by their keys, but for those folded away.
-function rows_marked(list: HTMLElement): Map<string, HTMLElement> {
-  const rows = new Map<string, HTMLElement>()
-
-  for (const row of list.querySelectorAll<HTMLElement>('[data-reflow]')) {
-    if (row.closest('.fold[data-open="false"]') === null) rows.set(row.dataset.reflow!, row)
-  }
-
-  return rows
 }
 
 // The head of a column: a dot for work going on, a tick for work to check, and how many.

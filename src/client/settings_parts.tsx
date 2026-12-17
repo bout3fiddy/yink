@@ -11,7 +11,8 @@ export function Section({ name, children }: { name: string; children: ReactNode 
   const id = useId()
   return (
     <section className="settings__part" aria-labelledby={id}>
-      <h2 className="settings__head" id={id}>
+      {/* Its head glides with the rows of a list that changes about it (use_relisted). */}
+      <h2 className="settings__head" id={id} data-reflow={`head ${name}`}>
         {name}
       </h2>
       {children}

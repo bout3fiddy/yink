@@ -35,20 +35,3 @@
   padding-left: 4px;
 }
 
-.pages__switch-tab {
-  position: relative;
-}
-
-.pages__switch-tab[aria-selected='true'] {
-  color: var(--ink);
-}
-
-.pages__switch-tab[aria-selected='true']::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: var(--green);
-  content: '';
-}

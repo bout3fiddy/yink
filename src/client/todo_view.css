@@ -10,31 +10,9 @@
   border-bottom: var(--stroke-hair) solid var(--rule);
 }
 
-/* Turned to another tab, the rule goes from the one to the other at a touch's pace, as its
-   words darken: every tab has it, unseen but on the one chosen. */
-.todo__tab {
-  position: relative;
-  transition: color var(--quick) var(--ease);
-}
-
-.todo__tab[aria-selected='true'] {
-  color: var(--ink);
-}
-
-.todo__tab::after {
-  position: absolute;
-  right: 0;
+/* The tabs stand on the row's own rule: the chosen one's rule lies on it (styles.css). */
+.todo__tabs > .todo__tab::after {
   bottom: -1px;
-  left: 0;
-  height: 2px;
-  background: var(--green);
-  content: '';
-  opacity: 0;
-  transition: opacity var(--quick) var(--ease);
-}
-
-.todo__tab[aria-selected='true']::after {
-  opacity: 1;
 }
 
 .todo__tab-count {

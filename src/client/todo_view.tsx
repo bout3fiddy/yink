@@ -16,9 +16,9 @@ import {
   type TodoState,
 } from '../shared/todos'
 import { Button } from './button'
-import { Disc, use_relisted } from './home_work'
+import { Disc } from './home_work'
 import { icon_offline, icon_row_opens, icon_tick } from './icons'
-import { Fold } from './motion'
+import { Fold, use_relisted } from './motion'
 import {
   todo_keep,
   todo_mute_board,
