@@ -1,7 +1,7 @@
 ----------------------------- MODULE Follow -----------------------------
 EXTENDS Naturals, FiniteSets
 \* Two writers, one paused replica. A blank entry is a clear tombstone.
-CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead, DropNewest, StaleWrite
+CONSTANTS Keys, Limit, Writes, ReuseSeq, CarryPage, LowerRead, DropNewest, StaleWrite, ForgetAll
 VARIABLES version, drafts, seen, mark, board, page
 vars == <<version, drafts, seen, mark, board, page>>
 Blank == [seq |-> 0, text |-> FALSE]
@@ -30,7 +30,11 @@ Read == /\ \E m \in 1..2 : mark' = IF LowerRead \/ m > mark THEN m ELSE mark
 Go == /\ board' \in 1..2
       /\ page' = IF board' = board THEN board ELSE IF CarryPage THEN page ELSE 0
       /\ UNCHANGED <<version, drafts, seen, mark>>
-Next == Sync \/ Read \/ Go \/ \E k \in Keys : Type(k)
+\* A restart whose saved place may be one since retired: only the place is forgotten.
+Restart == /\ drafts' = IF ForgetAll THEN [k \in Keys |-> Blank] ELSE drafts
+           /\ page' = 0
+           /\ UNCHANGED <<version, seen, mark, board>>
+Next == Sync \/ Read \/ Go \/ Restart \/ \E k \in Keys : Type(k)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Sync)
 Scoped == page = 0 \/ page = board
 Bounded == Cardinality(Live(drafts)) <= Limit
@@ -38,5 +42,6 @@ Monotone == [][mark' >= mark]_vars
 Inserted == [][\A k \in Keys : Type(k) => drafts[k].text \/ drafts'[k].text]_vars
 Visible == [][\A k \in Keys : (drafts'[k] # drafts[k] /\ drafts'[k].text)
                                   => drafts'[k].seq > seen[k]]_vars
+Kept == [][version' = version => Live(drafts) \subseteq Live(drafts')]_vars
 CaughtUp == <>([](\A k \in Live(drafts) : seen[k] = drafts[k].seq))
 =============================================================================

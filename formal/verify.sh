@@ -114,6 +114,7 @@ mutate Follow StaleWrite Visible
 mutate Follow DropNewest Inserted
 mutate Follow CarryPage Scoped
 mutate Follow LowerRead Monotone
+mutate Follow ForgetAll Kept
 
 check Tasks Tasks pass
 mutate Tasks CrossBoard Independent

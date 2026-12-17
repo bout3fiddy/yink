@@ -8,6 +8,7 @@ import {
   follow_apply,
   follow_empty,
   follow_patch_valid,
+  follow_place_name_valid,
   follow_prune,
   follow_state_bytes_max,
   follow_state_valid,
@@ -28,13 +29,20 @@ function state_read(disk: Disk): FollowState {
   if (!decoded.ok) return follow_empty()
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(decoded.envelope.payload)
-    const parsed: unknown = JSON.parse(text)
+    const parsed = place_retired_forget(JSON.parse(text))
     const ok = follow_state_valid(parsed)
     assert(!ok || parsed.version >= 0, 'loaded follow state carries a version')
     return ok ? parsed : follow_empty()
   } catch {
     return follow_empty()
   }
+}
+
+// A place since retired, such as Packs, is forgotten alone: reads and drafts are kept.
+function place_retired_forget(value: unknown): unknown {
+  const at = (value as { place?: { place?: unknown } } | null)?.place
+  if (typeof at?.place !== 'string' || follow_place_name_valid(at.place)) return value
+  return { ...(value as object), place: { ...at, place: null } }
 }
 
 export class FollowStore {
