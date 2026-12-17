@@ -76,3 +76,28 @@ test('a script edit that reaches into a locked group changes nothing at all', ()
   const refused = { ok: false, reason: script_edit_refused.shapes }
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
+
+// tldraw removes a group with all it holds, locked or not: the edit asks after each of them.
+test('a script edit that removes a group holding a locked shape changes nothing at all', () => {
+  const shape = (id: string, parentId: string, isLocked: boolean) => {
+    return { id, type: 'geo', parentId, isLocked, x: 0, props: {}, meta: {} }
+  }
+  const shapes = new Map([
+    ['shape:group', shape('shape:group', 'page:p', false)],
+    ['shape:held', shape('shape:held', 'shape:group', true)],
+  ])
+  const editor = {
+    getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) =>
+      new Set([...ids, ...[...shapes.values()].filter((s) => ids.includes(s.parentId))
+        .map((s) => s.id)]),
+    isShapeOrAncestorLocked: (s: { isLocked: boolean }) => s.isLocked,
+    run: () => {
+      throw new Error('nothing is made')
+    },
+  }
+
+  const edit = { update: [], remove: ['shape:group'], add: [] }
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  expect(edit_apply(editor as never, edit)).toEqual(refused)
+})

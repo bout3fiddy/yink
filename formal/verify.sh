@@ -212,6 +212,7 @@ mutate Scripts TrustShape Consent
 mutate Scripts IgnoreLock Locked
 mutate Scripts HalfBatch Atomic
 mutate Scripts EditStage ReadOnly
+mutate Scripts SkipHeld Held
 
 check Roads Roads pass
 mutate Roads RetryPost NoAutoPost

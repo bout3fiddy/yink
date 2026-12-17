@@ -304,6 +304,13 @@ export class Drawing {
 
     if (!targets.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
 
+    // A group or frame goes with all it holds, each of which must be the script's to change.
+    const removed = new Set(edit.remove)
+    const held = [...this.records.keys()].filter((id) =>
+      this.lineage(id).some((one) => removed.has(one)))
+
+    if (!held.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
+
     // Props are checked by tldraw's schema before anything is made, as a screen checks them.
     const changed = edit.update.map(({ id, text, props: laid, ...placed }): Json => {
       const shape = this.records.get(id)!
@@ -330,11 +337,7 @@ export class Drawing {
 
     for (const record of changed) this.records.set(record.id, record)
 
-    const removed = new Set(edit.remove)
-
-    for (const id of [...this.records.keys()]) {
-      if (this.lineage(id).some((held) => removed.has(held))) this.records.delete(id)
-    }
+    for (const id of held) this.records.delete(id)
 
     for (const add of edit.add) this.add(add)
 
