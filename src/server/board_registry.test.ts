@@ -4,13 +4,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { bindings_prune } from '../cli/whiteboard_file'
 import { board_default_id } from '../shared/board_session'
-import { board_sessions_count_max } from '../shared/constants'
+import { board_sessions_count_max, save_delay_ms, save_delay_ms_max } from '../shared/constants'
 import { png_blank } from '../shared/png'
 import { Prng } from '../simulation/prng'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { sketch_disk, sketch_square } from '../simulation/test_sketch'
-import { VirtualTime } from '../simulation/virtual_time'
+import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { shots_read } from './page_shot_file'
 import { BoardEvents } from './board_events'
@@ -474,6 +474,25 @@ test('a v2 registry cannot authorize cleanup of the original board', () => {
   const empty = BoardRegistry.open(env)
   expect(empty.list()).toEqual([])
   empty.close()
+})
+
+test('a stroke whose save fails is saved by the next try, with no other edit', async () => {
+  const time = new VirtualTime()
+  const disk = new SimulatedDisk()
+  Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+  const board = Board.open({ time, disk })
+  later(time, save_delay_ms)
+  await board['room'].updateStore((store) => store.put(sketch_square('shape:kept', 0)))
+  await microtasks_drain()
+
+  disk.write_fault_armed = true
+  expect(() => later(time, save_delay_ms)).toThrow(SimulatedCrash)
+  expect(disk.dead).toBe(false)
+  later(time, save_delay_ms_max)
+  const saved = envelope_decode(disk.read('board.snapshot')!, 'board')
+  if (!saved.ok) throw Error('the board is saved whole')
+  expect(new TextDecoder().decode(saved.envelope.payload)).toContain('shape:kept')
+  board.close()
 })
 
 test('old registry ids and orphan directories stay reserved after restart', () => {

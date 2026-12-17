@@ -104,7 +104,7 @@ type Image = { document_hash: string; bytes: Uint8Array }
 type DocumentState = { clock: number; hash: string; shapes_count: number }
 type Waiter = { resolve: (result: ImageResult) => void; timer: TimerHandle }
 // The first edit sets a deadline. Rescheduling may move the timer, never the deadline.
-// After a failed flush there is still an unsaved clock but no timer to cancel.
+// A failed flush leaves an unsaved clock, and an open board tries it again as a new edit.
 type Persistence =
   | { phase: 'clean' | 'saving' | 'unsaved' | 'closed' }
   | { phase: 'dirty'; timer: TimerHandle; deadline_ms: number }
@@ -901,6 +901,8 @@ export class Board {
       this.persistence = { phase: 'clean' }
     } catch (error) {
       this.persistence = { phase: 'unsaved' }
+      // A board still opening is not kept, so it never writes again.
+      if (due.phase !== 'clean') this.save_schedule()
       throw error
     }
   }
