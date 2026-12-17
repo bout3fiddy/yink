@@ -69,3 +69,6 @@ promo/
 *.crt
 *.key
 *.pem
+
+# Python caches
+__pycache__/

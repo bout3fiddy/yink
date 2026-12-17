@@ -311,6 +311,9 @@ export function use_voice(props: ChatProps) {
     // Whether the recorder still has sound that is not with the chat.
     capturing: capture.phase !== 'idle',
     send: () => recorder.finish(composer.send),
+    recording: capture.phase === 'recording',
+    ...recording_on(recorder, composer.send),
+
     // Ends the recording and keeps it with the message, then sends it as `send` would.
     kept_then: (send: () => void) => recorder.finish(send),
     primed: primes ? prime_events : {},
@@ -331,6 +334,23 @@ export function use_voice(props: ChatProps) {
     strip: () => strip_live(before, recording() ?? ('held' in capture ? capture.held : null)),
     caption: recorder.said,
     reload: recorder.reload,
+  }
+}
+
+// The send that happens by itself (`auto_send.ts`): the recording goes, or is let go, and another
+// begins.
+function recording_on(recorder: ReturnType<typeof use_recorder>, send: () => void) {
+  const again = () => void recorder.start(voice_spent(undefined))
+  return {
+    send_on: () =>
+      recorder.finish(() => {
+        send()
+        again()
+      }),
+    restart: () => {
+      recorder.discard()
+      again()
+    },
   }
 }
 

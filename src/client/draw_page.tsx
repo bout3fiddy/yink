@@ -5,7 +5,7 @@ import { SketchLayer } from './sketch_layer'
 import { BoardScripts } from './board_scripts'
 import { ScriptsLayer } from './scripts_layer'
 import { use_steady_online } from './steady_online'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DefaultSizeStyle, useValue, type Editor } from 'tldraw'
 import { assert } from '../shared/assert'
 import { AgentMarks } from './agent_marks'
@@ -44,6 +44,7 @@ import { pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
+import { AutoSend } from './auto_send'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
@@ -71,7 +72,8 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
   const take = use_talk_take(session, notice_show, chat_open_set)
-  const talk_board = use_talk_board(session, editor, take, chat_open)
+  const auto = use_auto_send(session, editor, take)
+  const talk_board = use_talk_board(session, editor, take, chat_open, auto)
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
@@ -196,9 +198,28 @@ function use_draw_stores(session: string) {
 }
 
 // What the chat and the canvas are told of this board, the same until one of these changes.
-function use_talk_board(...board: [string, Editor | null, TalkTake, boolean]): TalkBoardValue {
-  const [session, editor, take, chat_open] = board
-  return useMemo(() => ({ session, editor, take, chat_open }), board)
+function use_talk_board(
+  ...board: [string, Editor | null, TalkTake, boolean, AutoSend | null]
+): TalkBoardValue {
+  const [session, editor, take, chat_open, auto] = board
+  return useMemo(() => ({ session, editor, take, chat_open, auto }), board)
+}
+
+// What is said or drawn goes by itself, where that is switched on (`auto_send.ts`).
+function use_auto_send(session: string, editor: Editor | null, take: TalkTake): AutoSend | null {
+  const on = use_features()?.auto_send === true
+  const [auto, auto_set] = useState<AutoSend | null>(null)
+  useEffect(() => {
+    if (!on || editor === null) return
+
+    const made = new AutoSend(session, editor, take)
+    auto_set(made)
+    return () => {
+      made.dispose()
+      auto_set(null)
+    }
+  }, [on, session, editor, take])
+  return auto
 }
 
 // This page's talk while sketching: one take at a time, ended when the page lets go of the
@@ -220,8 +241,8 @@ function use_talk_take(
 
   // A stopped take is a draft in the chat: the chat opens on the pen's, to be sent or thrown away.
   useEffect(() => {
-    if (newest !== null) chat_open_set(true)
-  }, [newest, chat_open_set])
+    if (newest !== null && !take.sends_itself) chat_open_set(true)
+  }, [take, newest, chat_open_set])
   useEffect(() => {
     if (trouble === '') return
 
@@ -250,6 +271,16 @@ function DrawChat({
   onOpenCanvas: (page?: string) => void
 }) {
   const talk = use_board_chat(chat, 'board')
+  const auto = useContext(TalkBoard)?.auto ?? null
+  useEffect(() => {
+    if (auto === null) return
+
+    const { composer } = talk
+    const { agents, crew } = talk.chat
+    const sends = chat.linked && chat.online && crew.length > 0
+    const free = sends && !composer.busy && composer.pending === null
+    auto.chat = { free, agents, lane: talk.lane, aside: composer.aside }
+  })
   useEffect(
     () => marks.read(talk.chat.items, talk.chat.messages, talk.chat.agents ?? []),
     [marks, talk.chat],

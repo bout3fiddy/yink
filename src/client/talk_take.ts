@@ -228,6 +228,9 @@ export class TalkTake implements TakeShown {
   readonly held = atom<readonly TalkHeld[]>('talk held', [])
   readonly views = atom<Readonly<Record<string, TakeView>>>('talk views', {})
   readonly trouble = atom('talk trouble', '')
+
+  // A stopped take goes by itself (`auto_send.ts`), so it does not open the chat to wait there.
+  sends_itself = false
   // The takes read from the board as their words come, each with the way to give up its read.
   private readonly watching = new Map<string, AbortController>()
   private timer = 0

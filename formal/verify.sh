@@ -220,6 +220,10 @@ mutate Held ForgetCancel Owned
 mutate Held DrainEarly Complete
 bun "$source_dir/held.ts"
 
+check AutoSend AutoSend pass
+mutate AutoSend ForgetBegun NothingLost
+mutate AutoSend SendSpeaking Rested
+mutate AutoSend DropRefused NothingLost
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
 mutate Wake SendFirst Fenced

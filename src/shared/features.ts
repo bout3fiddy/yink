@@ -29,6 +29,17 @@ type Flag = {
 }
 
 export const features = {
+  // A prototype: what is said, drawn or marked is sent by itself once the person is done. Nothing
+  // on screen is new, and Send is still there. Its models run on this computer.
+  auto_send: {
+    on: false,
+    asked: '2026-12-16',
+    decide_by: '2027-01-16',
+    needs: null,
+    routes: ['/api/autosend'],
+    commands: [],
+    places: [],
+  },
   // Agents place source. Only an explicit local Play runs it.
   components: {
     on: true,

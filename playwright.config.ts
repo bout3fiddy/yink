@@ -21,6 +21,9 @@ delete process.env.TLDRAW_LICENSE
 // Nor does this Mac's own setup: a test board offers to start only the agents its test sets up.
 process.env.XDG_CONFIG_HOME = path.join(os.tmpdir(), 'tldraw-sync-e2e-no-config')
 
+// Nor are this Mac's models asked when a voice has asked for something: its quiet alone is read.
+process.env.AUTO_SEND_PORT ??= '0'
+
 // Nor does it ask GitHub for the latest release. The first page of each board waited for that
 // answer with one of its two background reads, so a journey could fail on a slow reply from
 // there. No release is told here; the journeys about updating name one of their own.

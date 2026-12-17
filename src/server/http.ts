@@ -115,6 +115,7 @@ import {
   guests_store,
 } from './http_guest_gate'
 import { multiplayer_route } from './http_multiplayer'
+import { auto_send_path, auto_send_route } from './http_auto_send'
 import { todos_route } from './http_todos'
 import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
@@ -663,6 +664,7 @@ function api_route(
   // A feature switched off has no routes: asked here once, for every flagged route there is.
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
+  if (url.pathname === auto_send_path) return auto_send_route(request)
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
   if (url.pathname === telemetry_path) {

@@ -21,6 +21,7 @@ import { assert } from '../shared/assert'
 import { piece_bytes_max } from '../shared/take'
 import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
+import { ear } from './auto_ear'
 import { page_write, reply_unused } from './page_generation'
 import { bytes_base64 } from './picture_attach'
 import {
@@ -167,6 +168,7 @@ export function meter(
   }
 
   const { context, peak } = context_listening(stream, Context)
+  const untap = ear.tap(stream, live, levels)
   let hearing = deaf_last ? hearing_deafened : hearing_none
   let beside = deaf_last ? levels_beside(stream, live) : null
   let ever = false
@@ -200,6 +202,7 @@ export function meter(
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
+    untap()
     beside?.stop()
     let_go()
     void context.close()

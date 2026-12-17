@@ -3,6 +3,7 @@
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -20,6 +21,7 @@ import { agent_tint } from './agent_color'
 import { AgentDisc } from './agent_disc'
 import { ChatAttachment, use_attachment, type Attachment } from './chat_attachment'
 import { use_voice, VoiceButton, VoiceTake, type Voice } from './chat_voice'
+import { TalkBoard } from './talk_board'
 import { TalkDraft, use_talk_draft, type TalkDrafted } from './talk_card'
 import { picture_among, pictures_among } from './picture_attach'
 import { pictures_of } from './chat_delivery'
@@ -43,6 +45,21 @@ const lost_text = {
   stage: 'The board has stopped. Your words are kept here until it is back.',
 } as const
 
+// While the chat records, the send that happens by itself may press its Send.
+function use_sent_by_itself(voice: Voice, composer: ChatProps['composer']): void {
+  const auto = useContext(TalkBoard)?.auto ?? null
+  useEffect(() => {
+    if (auto === null || !voice.recording) return
+
+    const send = (picture: CropDraft | undefined) => {
+      if (picture) composer.picture_add(picture)
+      voice.send_on()
+    }
+    auto.microphone = { send, restart: voice.restart }
+    return () => void (auto.microphone = null)
+  })
+}
+
 export function ChatComposer(props: ChatProps) {
   const composer = use_lane_names(props)
   const { composer_props, role, chat } = props
@@ -51,6 +68,7 @@ export function ChatComposer(props: ChatProps) {
   const drop = use_picture_drop(attachment, composer.film.choose)
   const voice = use_voice(props)
   const talk = use_talk_draft(props)
+  use_sent_by_itself(voice, composer)
   const caption = caption_text(props) ?? talk.caption ?? voice.caption
   const matches = address_matches(composer.text, chat.agents)
   const named = { ...props, composer }
