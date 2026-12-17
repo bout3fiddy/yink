@@ -54,33 +54,90 @@
   display: flex;
 }
 
-/* A line that waits: its lane, the agent's disc, its words, and when, all opening the chat. */
+/* A line that waits: the agent's disc, its words, and when, all opening the ask's sheet. */
 .button.lines__row,
 .button.lines__agent {
   position: relative;
   align-items: flex-start;
   gap: 14px;
   padding-block: 10px;
-  padding-left: 20px;
+  padding-left: 12px;
 }
 
-.lines__row::before {
+/* An answer swipes right to be checked (swipe_check.ts). The line covers what its swipe shows,
+   so it stands on the page's own colour, the wash of a hover laid over it. */
+.fold.lines__fold {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lines__swipe {
+  position: relative;
+  overflow-x: clip;
+}
+
+.lines__swipe > .button.lines__row {
+  background-color: var(--vellum);
+  touch-action: pan-y;
+}
+
+@media (hover: hover) {
+  .lines__swipe > .button.lines__row:enabled:hover {
+    background-image: linear-gradient(var(--wash), var(--wash));
+  }
+}
+
+/* The round action the swipe uncovers: it grows as the line is pulled, and its tick draws. */
+.lines__action {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 4px;
-  width: 3px;
-  border-radius: var(--corner-hair);
-  background: var(--rule);
-  content: '';
+  top: 50%;
+  left: 0;
+  display: grid;
+  width: var(--control);
+  height: var(--control);
+  margin: calc(var(--control) / -2) 0 0 calc(var(--control) / -2);
+  place-items: center;
+  border-radius: var(--round);
+  background: var(--green);
+  color: var(--white);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0);
 }
 
-.lines__row[data-lane='asks']::before {
-  background: var(--amber);
+.lines__action path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--drawn, 0));
 }
 
-.lines__row[data-lane='answer']::before {
-  background: var(--sprout-pale);
+/* Checked by a swipe: said, with the word that takes it back. */
+.lines__checked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 12px;
+  color: var(--lead);
+  font: var(--text-small);
+}
+
+.lines__checked > svg {
+  flex: none;
+  color: var(--green);
+}
+
+/* Undo keeps a finger's height, its word in the middle of it, in line with the words. */
+.lines__checked > .button {
+  display: flex;
+  align-items: center;
+  padding-block: 0;
+}
+
+.lines__checked-what {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lines__row .home__disc {
@@ -157,7 +214,7 @@
 .button.lines__opened {
   gap: 8px;
   min-height: var(--control);
-  padding-left: 20px;
+  padding-left: 12px;
   color: var(--lead);
   font: var(--text-small);
 }

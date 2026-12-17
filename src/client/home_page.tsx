@@ -37,6 +37,7 @@ function HomeOverview(props: {
   asks: readonly Ask[]
   onOpen: (ask: Ask) => void
   onChoose: (id: string) => void
+  onCheck: (ask: Ask, checked: boolean) => void
 }) {
   const { latest, list, agents, asks } = props
 
@@ -48,6 +49,7 @@ function HomeOverview(props: {
       working={agents.working}
       list={list}
       onAsk={props.onOpen}
+      onCheck={props.onCheck}
       onAgent={(agent) => {
         const ask = agent_ask(agent, asks)
         return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
@@ -99,7 +101,7 @@ export function HomePage({ sessions, onChoose, onGo }: Props) {
               onOpen={todo.open_item}
             />
           ) : (
-            <HomeOverview {...overview} onOpen={open_set} onChoose={onChoose} />
+            <HomeOverview {...overview} onOpen={open_set} onChoose={onChoose} onCheck={tick} />
           )}
         </TabView>
       </main>

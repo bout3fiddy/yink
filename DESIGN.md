@@ -232,7 +232,8 @@ The first three are 0ms where the reader asks for stillness, and `motion.tsx` re
 The creatures keep their own time (`cast.css`). What is drawn moving, rather than coming or
 going, keeps its own motions too: the creatures, the lasso's trail, the wash over a place, a
 living sketch, the talk strip under a held pen, the strokes of a board's tally as they draw,
-and a place in an answer reached with the keys, which hops as a sprout swipes under it.
+and a place in an answer reached with the keys, which hops as a sprout swipes under it; and a
+line swiped to be checked, which springs with the finger's speed, as a camera is moved.
 
 Everything moves by five rules, so that the same kind of change looks the same everywhere:
 
@@ -314,9 +315,12 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   still. Still for a reader who asked for stillness. The name cuts itself short for it; it never
   shrinks. Nothing on the row turns bold: the tally alone says something is new. Its words are
   the row's: agent working, 2 questions, 3 new answers.
-- **A lane** (`WaitLine`): a line of a list that waits on the person carries a thin stroke at its
-  left edge in the tally's colours: amber for a question, pale sprout for an answer to check, a
-  rule once it has been opened here. The stroke says the kind; the words never turn bold.
+- **A waiting line** (`WaitLine`): a line of a list that waits on the person, with no stroke or
+  bar beside it: the words say the kind (asks, answered), questions come first, and one opened
+  here turns to lead. The words never turn bold. An answer swipes right to be checked, as iOS
+  does it (`swipe_check.ts`): a round evergreen action grows in the gap and its tick draws; past
+  the line it rides the edge; let go, the line is thrown, folds, and "Checked … Undo" stands for
+  five seconds. A question only gives. A tap still opens the ask's sheet.
 - **An agent at work** (`AgentLine`): a quiet line with the time since its last step. One with no
   step for a quarter of an hour (`agent_pace`) comes first and says, in ink, that it may be stuck.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several

@@ -1,10 +1,11 @@
 // Home's Overview, as lines and not cards: two sentences on how things stand, then what waits
-// on the person, a line each with a lane of colour at its edge (amber, a question; evergreen,
-// an answer), the answers already opened folded into one line; then each agent at work, a quiet
-// line each with how long since its last step, one gone quiet first and saying so. Every line
-// opens its ask's sheet, as the cards did: the answer in full, its steps, the reply and Checked.
+// on the person, a line each, questions first, the answers already opened folded into one line;
+// then each agent at work, a quiet line each with how long since its last step, one gone quiet
+// first and saying so. Every line opens its ask's sheet, as the cards did: the answer in full,
+// its steps, the reply and Checked. An answer swiped right is checked there and then, as iOS
+// does it (swipe_check.ts), with a line to take it back for a few seconds.
 
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { agent_pace, type AgentNow } from '../shared/board_agents_now'
 import type { Ask } from '../shared/board_asks'
 import { board_label, type BoardSession } from '../shared/board_session'
@@ -23,8 +24,9 @@ import {
   work_words,
 } from './home_summary'
 import { Disc, press_opens, use_press_forgotten } from './home_work'
-import { icon_row_opens } from './icons'
-import { Fold } from './motion'
+import { icon_check_small, icon_row_opens, icon_tick_drawing } from './icons'
+import { Fold, motion_ms } from './motion'
+import { use_swipe_check } from './swipe_check'
 import './home_lines.css'
 
 // Whether this device has yet to open an answer; one too old to tell is shown open.
@@ -53,13 +55,40 @@ type Props = {
   // an agent's, the ask it works on.
   onAsk: (ask: Ask) => void
   onAgent: (agent: AgentNow) => void
+
+  // An answer swiped is ticked checked, or the tick taken back.
+  onCheck: (ask: Ask, checked: boolean) => void
 }
 
-export function HomeLines({ waiting, working, list, onAsk, onAgent }: Props) {
+// How long the line to take a check back stays.
+const undo_ms = 5000
+
+export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: Props) {
   use_press_forgotten()
   const seen = use_seen()
+  const [checked, checked_set] = useState<Ask | null>(null)
+  const [back, back_set] = useState('')
+  const shown = useRef<Ask | null>(null)
+  if (checked !== null) shown.current = checked
+  useEffect(() => {
+    if (checked === null) return
+    const gone = setTimeout(() => checked_set(null), undo_ms)
+    return () => clearTimeout(gone)
+  }, [checked])
+  const check = (ask: Ask) => {
+    onCheck(ask, true)
+    back_set('')
+    checked_set(ask)
+  }
+  const undo = () => {
+    if (checked === null) return
+    onCheck(checked, false)
+    back_set(ask_id(checked))
+    checked_set(null)
+  }
   const now_ms = Date.now()
-  const { open, opened } = waiting_split(waiting, ask_unread)
+  // A check taken back puts the answer back where it was, though checking it read it.
+  const { open, opened } = waiting_split(waiting, (ask) => ask_id(ask) === back || ask_unread(ask))
   const named = (id: string) => {
     const board = list.find((one) => one.id === id)
     return board === undefined ? 'a board' : board_label(board)
@@ -72,6 +101,15 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent }: Props) {
       </p>
       <section className="lines__part" aria-label="Waiting for you">
         <h2 className="lines__head">Waiting for you</h2>
+        <Fold open={checked !== null}>
+          <p className="lines__checked" role="status">
+            {icon_check_small}
+            <span className="lines__checked-what">Checked {shown.current?.title}</span>
+            <Button kind="word" onClick={undo}>
+              Undo
+            </Button>
+          </p>
+        </Fold>
         {waiting.length === 0 ? (
           <p className="lines__none">Questions and answers wait here.</p>
         ) : (
@@ -83,12 +121,21 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent }: Props) {
                 where={named(ask.board)}
                 now_ms={now_ms}
                 onAsk={onAsk}
+                onCheck={check}
+                back={back === ask_id(ask)}
               />
             ))}
           </ul>
         )}
         {opened.length > 0 && (
-          <Opened opened={opened} named={named} now_ms={now_ms} onAsk={onAsk} />
+          <Opened
+            opened={opened}
+            named={named}
+            now_ms={now_ms}
+            onAsk={onAsk}
+            onCheck={check}
+            back={back}
+          />
         )}
       </section>
       <section className="lines__part" aria-label="At work">
@@ -113,6 +160,8 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent }: Props) {
   )
 }
 
+const ask_id = (ask: Ask) => `${ask.board} ${ask.id}`
+
 // Who an ask is from and where: asks, answered, or said, on a board.
 function from_words(ask: Ask, where: string): string {
   const who = ask.who ?? 'An agent'
@@ -126,23 +175,64 @@ type WaitProps = {
   now_ms: number
   onAsk: (ask: Ask) => void
 
-  // Opened already: quieter, its lane a rule.
+  // An answer swiped away is checked; one brought back by Undo arrives from the edge.
+  onCheck?: (ask: Ask) => void
+  back?: boolean
+
+  // Opened already: its words quieter.
   seen?: boolean
 }
 
-// One thing that waits on the person: what it is, in ink, who and where under it, and when.
-export function WaitLine({ ask, where, now_ms, onAsk, seen }: WaitProps) {
+// One thing that waits on the person: what it is, in ink, who and where under it, and when. An
+// answer swipes right to be checked; a question only gives, as it wants words.
+export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, seen }: WaitProps) {
   const lane = seen ? 'seen' : ask.state === 'attention' ? 'asks' : 'answer'
+  const can =
+    onCheck !== undefined && ask.state === 'check' && ask.ended_ms !== null && !ask_is_message(ask)
+  const row = useRef<HTMLButtonElement>(null)
+  const action = useRef<HTMLSpanElement>(null)
+  const [shut, shut_set] = useState(back)
+  const swipe = use_swipe_check(
+    can,
+    () => {
+      shut_set(true)
+      setTimeout(() => onCheck?.(ask), motion_ms('standard'))
+    },
+    { row, action },
+  )
+  const arrived = useRef(!back)
+  useLayoutEffect(() => {
+    if (back && !arrived.current && !shut) {
+      arrived.current = true
+      swipe.arrive()
+    }
+    if (back && !arrived.current && shut) shut_set(false)
+  }, [back, shut, swipe])
   return (
     <li className="lines__item">
-      <Button kind="row" className="lines__row" data-lane={lane} {...press_opens(() => onAsk(ask))}>
-        <Disc who={ask.who} board={ask.board} />
-        <span className="lines__words">
-          <span className="lines__what">{ask.title}</span>
-          <span className="lines__who">{from_words(ask, where)}</span>
-        </span>
-        <span className="lines__when">{ago_words(ask.ended_ms ?? ask.at_ms, now_ms)}</span>
-      </Button>
+      <Fold open={!shut} className="lines__fold">
+        <div className="lines__swipe" {...swipe.handlers}>
+          {can && (
+            <span className="lines__action" ref={action} aria-hidden="true">
+              {icon_tick_drawing}
+            </span>
+          )}
+          <Button
+            ref={row}
+            kind="row"
+            className="lines__row"
+            data-lane={lane}
+            {...press_opens(() => onAsk(ask))}
+          >
+            <Disc who={ask.who} board={ask.board} />
+            <span className="lines__words">
+              <span className="lines__what">{ask.title}</span>
+              <span className="lines__who">{from_words(ask, where)}</span>
+            </span>
+            <span className="lines__when">{ago_words(ask.ended_ms ?? ask.at_ms, now_ms)}</span>
+          </Button>
+        </div>
+      </Fold>
     </li>
   )
 }
@@ -152,10 +242,12 @@ type OpenedProps = {
   named: (board: string) => string
   now_ms: number
   onAsk: (ask: Ask) => void
+  onCheck: (ask: Ask) => void
+  back: string
 }
 
 // The answers opened here and not yet checked: one quiet line naming whose, that opens them.
-function Opened({ opened, named, now_ms, onAsk }: OpenedProps) {
+function Opened({ opened, named, now_ms, onAsk, onCheck, back }: OpenedProps) {
   const [open, open_set] = useState(false)
   const whose = names_words(opened.map((ask) => ask.who ?? 'An agent'))
   return (
@@ -182,6 +274,8 @@ function Opened({ opened, named, now_ms, onAsk }: OpenedProps) {
               where={named(ask.board)}
               now_ms={now_ms}
               onAsk={onAsk}
+              onCheck={onCheck}
+              back={back === ask_id(ask)}
               seen
             />
           ))}

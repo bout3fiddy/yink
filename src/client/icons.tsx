@@ -128,6 +128,25 @@ export const icon_update = drawn(['M12 19V5', 'M6 11l6-6 6 6'], 20, 1.8)
 // Start: on its way, to the right. The model chosen: a tick in its disc.
 export const icon_go = drawn(['M4.5 12h15', 'M13.5 6l6 6-6 6'], 18, 2)
 export const icon_tick = drawn(['M5 12.5l4.5 4.5L19 7.5'], 14, 2.75)
+
+// The tick a swipe draws as it is pulled: its stroke runs the length of one, so a sheet draws
+// it with --drawn from 0 to 1.
+export const icon_tick_drawing = (
+  <svg
+    width={22}
+    height={22}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d="M5.5 12.5l4.2 4.2L18.5 7.5" pathLength={1} />
+  </svg>
+)
 export const icon_step_back = drawn(['M14.5 6L8.5 12l6 6'], 20, 1.75)
 export const icon_step_next = drawn(['M9.5 6l6 6-6 6'], 20, 1.75)
 export const icon_boards = (
