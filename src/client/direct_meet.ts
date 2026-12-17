@@ -210,11 +210,12 @@ async function more_said(
   for (let asks = 0; asks < more_asks_max; asks += 1) {
     await deps.wait(more_after_ms)
     if (channel.readyState !== 'connecting') return
-    const late = mine.slice(told)
-    told = mine.length
-    const theirs = await more_asked(deps, id, late, heard)
+    const theirs = await more_asked(deps, id, mine.slice(told), heard)
     // The computer has let the meeting go: there is no one to tell.
-    if (theirs === null) return
+    if (theirs === 'gone') return
+    // Not heard this time: what was to be told is told at the next asking.
+    if (theirs === null) continue
+    told = mine.length
     heard += theirs.length
     for (const one of theirs) {
       const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null
@@ -225,17 +226,19 @@ async function more_said(
 }
 
 // Tells the computer where else the page was found, and hears where else the computer was
-// since `from`. Null when the computer has no such meeting now.
+// since `from`. Gone when the computer has no such meeting now; null when it was not heard.
 async function more_asked(
   deps: MeetDeps,
   id: string,
   late: RTCIceCandidateInit[],
   from: number,
-): Promise<RTCIceCandidateInit[] | null> {
+): Promise<RTCIceCandidateInit[] | 'gone' | null> {
   assert(id.length > 0, 'a meeting is named')
   assert(Number.isInteger(from) && from >= 0, 'what was heard is counted')
-  const answered = await asked_json(deps, direct_more_path, { id, candidates: late, from })
-  if (answered === null || answered === 'off' || answered === 'full') return null
+  const body = { id, candidates: late, from }
+  const answered = await asked_json(deps, direct_more_path, body).catch(() => null)
+  if (answered === 'off' || answered === 'full') return 'gone'
+  if (answered === null) return null
   const said = answered as { candidates?: unknown }
   const theirs = Array.isArray(said.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
   assert(Array.isArray(theirs), 'what the computer found is a list')
