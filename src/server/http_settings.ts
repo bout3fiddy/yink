@@ -39,7 +39,7 @@ import {
   prompt_read,
 } from './agents_config'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import { body_discard, body_read, body_revoked, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const path_settings = '/api/settings'
@@ -236,7 +236,7 @@ async function setting_post(
   if (pathname === path_agent) return agent_keep(value)
 
   assert(pathname === path_voice, 'every setting posted is handled')
-  return voice_keep(value, check, unheard)
+  return voice_keep(value, request, check, unheard)
 }
 
 // Why words are not kept as they are, or null when they are plain and short enough.
@@ -315,6 +315,7 @@ const agents_sentence = (problem: { error: string }) =>
 // service first, as install asks it, and the file is left as it was when the service refuses.
 async function voice_keep(
   value: Record<string, unknown>,
+  request: Request,
   check: KeyCheck,
   unheard: boolean,
 ): Promise<Response> {
@@ -338,6 +339,9 @@ async function voice_keep(
   }
 
   const taken = await check(hear, key)
+  const denied = body_revoked(request)
+
+  if (denied !== null) return denied
 
   if (taken === false) return json_error(403, 'key_refused', 'The service refused that key.')
 

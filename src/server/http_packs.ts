@@ -158,12 +158,14 @@ async function check(
   run: Git,
 ): Promise<Response> {
   assert(path.isAbsolute(home), 'the shelf is in a definite place')
+  const wanted = () => ![...askers].every(admission_revoked)
   const asked: Git = async (argv) => {
     const answer = await run(argv)
-    return [...askers].every(admission_revoked) ? { ok: false, out: '' } : answer
+    return wanted() ? answer : { ok: false, out: '' }
   }
   askers.add(request)
-  checking ??= in_turn(() => list_check(home, asked)).finally(() => {
+  const read = () => list_check(home, asked, undefined, undefined, wanted)
+  checking ??= in_turn(read).finally(() => {
     checking = null
   })
   const checked = await checking.finally(() => askers.delete(request))

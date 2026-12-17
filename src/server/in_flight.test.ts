@@ -1,0 +1,446 @@
+// The code against formal/InFlight.tla: once access ends, a request already under way does
+// nothing more and tells nothing more. Method: a real server and a paired device. Each request
+// is sent again and again. The first time, the device is forgotten in the turn after the first
+// check of its access; the next time after the second check; and so on, until a run makes fewer
+// checks. So access ends in every wait that the code could have asked after, and a wait that it
+// never asked after shows as an answer told, or a change made, to a device forgotten.
+
+import { afterAll, afterEach, expect, jest, spyOn, test } from 'bun:test'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { feature_switch } from '../cli/features_kept'
+import { board_default_id } from '../shared/board_session'
+import { guest_header, guest_ttl_ms } from '../shared/multiplayer'
+import { png_blank } from '../shared/png'
+import { time_real } from '../shared/time'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { BoardRegistry } from './board_registry'
+import { Devices } from './devices'
+import { Guests } from './guests'
+import { server_start } from './http'
+import { agents_serve } from './http_agents'
+import { guest_socket_track, guests_reset } from './http_guest_gate'
+import { settings_serve } from './http_settings'
+import { pairing_create } from './pairing'
+
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'board-in-flight-'))
+// Over Tailscale, where a key may be sent: from elsewhere, and heard by no one.
+const host = 'mac.tail1234.ts.net'
+const machine_key = '07'.repeat(32)
+const take = '11111111-2222-3333-4444-555555555555'
+const checks_max = 24
+const entry_page = new TextEncoder().encode('<!doctype html><html><title>B</title></html>')
+const kept_env = ['TLDRAW_SYNC_PACKS', 'XDG_CONFIG_HOME'] as const
+const env_before = kept_env.map((name) => [name, process.env[name]] as const)
+
+type World = Awaited<ReturnType<typeof world>>
+type Kind = {
+  // Who asks: a paired device, or a guest let onto the board.
+  readonly guest?: boolean
+  readonly path: string
+  // Its address beyond the path, and what it sends: a GET sends nothing.
+  readonly query?: (at: World) => string | Promise<string>
+  readonly body?: (at: World) => unknown
+  readonly before?: (at: World) => unknown
+  // What another person does right after the device is forgotten, which wakes a held read.
+  readonly wake?: (at: World) => unknown
+}
+
+const later = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+function git(cwd: string, ...argv: string[]) {
+  execFileSync('git', argv, { cwd, stdio: 'ignore' })
+}
+
+function repo(root: string, name: string, files: Record<string, string>, tag?: string) {
+  const cwd = path.join(root, name)
+  fs.mkdirSync(cwd)
+  git(cwd, 'init', '--quiet', '--initial-branch', 'main')
+  for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(cwd, file), text)
+  git(cwd, 'add', '--all')
+  const who = ['-c', 'user.email=test@example.invalid', '-c', 'user.name=Test']
+  git(cwd, ...who, 'commit', '--quiet', '--message', 'work')
+  if (tag !== undefined) git(cwd, 'tag', tag)
+  return cwd
+}
+
+function packs_publish(root: string) {
+  const pack_json = JSON.stringify({ name: 'design', about: 'Looks', version: '0.1.0' })
+  const pack = repo(root, 'pack', { 'pack.json': pack_json, 'PACK.md': 'Look.' }, 'v0.1.0')
+  const packs = [{ name: 'design', about: 'Looks', repo: pack }]
+  process.env.TLDRAW_SYNC_PACKS = repo(root, 'list', {
+    'packs.json': JSON.stringify({ packs }),
+  })
+}
+
+function files_read(folder: string): string[] {
+  if (!fs.existsSync(folder)) return []
+  return fs.readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((one) => one.isFile() && !one.parentPath.includes('/packs/.'))
+    .map((one) => path.join(one.parentPath, one.name))
+    .sort()
+    .map((file) => `${file} ${Bun.hash(fs.readFileSync(file))}`)
+}
+
+// A server with one board, one paired device, and the moment that its access ends.
+async function world() {
+  const root = fs.mkdtempSync(path.join(directory, 'run-'))
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home)
+  // The person's own settings files are out of reach, and what is kept is seen in `left`.
+  process.env.XDG_CONFIG_HOME = path.join(home, 'config')
+  settings_serve(home, async () => {
+    await later()
+    await later()
+    return true
+  })
+  const guests = guests_reset(new Guests())
+  feature_switch(home, 'multiplayer', true)
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  const env = registry_environment_simulated(time_real)
+  const registry = BoardRegistry.open(env)
+  const made = registry.create('Posters')
+  if (made.kind !== 'created') throw new Error('the board was not made')
+
+  const end = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
+  const token = devices.pair(devices.code(Date.now()), Date.now())!
+  const invite = guests.invite_create(made.session.id, Date.now())
+  const knock = guests.knock(invite.code, 'Sam', [], null, Date.now())
+  if (typeof knock === 'string') throw new Error(knock)
+  guests.admit(made.session.id, knock.id, Date.now())
+  const polled = guests.knock_poll(knock.id, knock.secret, Date.now())
+  if (polled?.state !== 'admitted') throw new Error('the guest was not let in')
+
+  // Both are asked for through here: counted, and no one's once access has ended.
+  const stands = () => {
+    if (end.gone) return false
+    end.asked += 1
+    if (end.asked === end.after) {
+      setImmediate(() => {
+        end.gone = true
+        end.on_gone()
+      })
+    }
+    return true
+  }
+  const seen = devices.seen.bind(devices)
+  devices.seen = (shown, now_ms) => (shown === token ? stands() : seen(shown, now_ms))
+  const known = guests.authenticate.bind(guests)
+  guests.authenticate = (shown, now_ms) =>
+    shown === polled.token && !stands() ? null : known(shown, now_ms)
+
+  // An answer is told in the turn that the route gives it, which is before a client has it.
+  const serve = Bun.serve
+  const spied = spyOn(Bun, 'serve').mockImplementation(((options: {
+    fetch: (request: Request, server: unknown) => Response | Promise<Response>
+  }) => {
+    const answer = options.fetch
+    const fetch = async (request: Request, server: unknown) => {
+      const response = await answer(request, server)
+      if (request.headers.has('x-in-flight')) end.told = end.gone
+      return response
+    }
+    return serve({ ...options, fetch } as never)
+  }) as never)
+  const server = await server_start({
+    registry,
+    port: 0,
+    hostname: '127.0.0.1',
+    machine_key,
+    static_files: new Map([['/index.html', { bytes: entry_page, type: 'text/html' }]]),
+    pairing: pairing_create('mac.local', 50041),
+    on_fatal: (error) => {
+      throw error
+    },
+  })
+  spied.mockRestore()
+  const origin = `http://127.0.0.1:${server.port}`
+  const json = { 'content-type': 'application/json' }
+  const mac = { authorization: `Bearer ${machine_key}`, ...json }
+  const cookie = `tldraw-sync-device=${token}`
+  const device = { host, origin: `http://${host}`, cookie, 'x-in-flight': '1', ...json }
+  const visitor = { ...device, cookie: 'none=1', [guest_header]: polled.token }
+  const send = (route: string, body: unknown, headers: Record<string, string>) =>
+    fetch(origin + route, {
+      headers,
+      ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
+    })
+  return {
+    id: made.session.id,
+    registry,
+    end,
+    // What another person has under way meanwhile, over before the server goes.
+    aside: [] as Promise<unknown>[],
+    root,
+    home,
+    board: () => {
+      const found = registry.board(made.session.id)
+      if (found.kind !== 'board') throw new Error('the board is not open')
+      return found.board
+    },
+    as_mac: (route: string, body?: unknown) => send(route, body, mac),
+    // The body comes in two parts, the second a few turns on: access can end between them.
+    ask: (route: string, body?: unknown, guest = false) => {
+      const { promise, resolve, reject } = Promise.withResolvers<{ status: number; text: string }>()
+      const bytes = body === undefined ? '' : JSON.stringify(body)
+      const length = bytes === '' ? {} : { 'content-length': String(bytes.length) }
+      const headers = Object.entries({ ...(guest ? visitor : device), ...length })
+      const lines = headers.map(([name, value]) => `${name}: ${value}`).join('\r\n')
+      const line = net.connect(server.port!, '127.0.0.1')
+      let got = ''
+      line.on('error', reject)
+      line.on('data', (part) => {
+        got += part
+        const text = got.slice(got.indexOf('\r\n\r\n') + 4)
+        const whole = Number(/content-length: (\d+)/i.exec(got)?.[1] ?? 'NaN')
+        if (Buffer.byteLength(text) < whole || Number.isNaN(whole)) return
+        line.destroy()
+        resolve({ status: Number(got.slice(9, 12)), text })
+      })
+      line.write(`${bytes === '' ? 'GET' : 'POST'} ${route} HTTP/1.1\r\n${lines}\r\n\r\n`)
+      if (bytes !== '') {
+        line.write(bytes.slice(0, 1))
+        setTimeout(() => line.write(bytes.slice(1)), 10)
+      }
+      return promise
+    },
+    // All that a request could leave behind: files, the boards there are and what is on them.
+    left: () => [
+      ...files_read(home),
+      ...[
+        registry.list(),
+        registry.todos.read(0),
+        registry.workflows().read(),
+        registry.board_open(made.session.id)?.native.scene_read().base_sequence,
+        registry.board_open(made.session.id)?.events.chat().changes_count,
+      ].map((one, at) => `${at} ${JSON.stringify(one)}`),
+    ],
+    close() {
+      server.stop(true)
+      registry.destroy()
+      settings_serve(null)
+    },
+  }
+}
+
+const json_of = async (answer: Response | Promise<Response>) =>
+  (await (await answer).json()) as Record<string, never>
+const asked = () => ({
+  kind: 'sketch_notify', request_id: Bun.randomUUIDv7(), text: 'Hello', include_sketch: false,
+})
+const session = (at: World) => `session=${at.id}`
+const version = (route: string) => async (at: World) =>
+  `since=${(await json_of(at.as_mac(route))).version}`
+const renamed = (at: World) => at.registry.rename(at.id, 'Tides')
+const piece = { take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 0 }
+const pack = (at: World) => {
+  packs_publish(at.root)
+  return at.as_mac('/api/packs/check', {})
+}
+
+// One of each kind of request that a paired device can have under way.
+const kinds: Record<string, Kind> = {
+  'the to-dos, held': {
+    path: '/api/todos',
+    query: version('/api/todos'),
+    wake: (at) => at.registry.todos.mute_board(at.id, true, Date.now()),
+  },
+  'the workflows, held': {
+    path: '/api/workflows',
+    query: version('/api/workflows'),
+    wake: (at) => at.as_mac('/api/workflows', {
+      action: 'add', name: 'Read', board: at.id, recipe: 'Read.',
+    }),
+  },
+  'the latest, held': {
+    path: '/api/latest', query: version('/api/latest'), wake: (at) => at.registry.create('Tides'),
+  },
+  'the boards, held': {
+    path: '/api/sessions', query: version('/api/sessions'), wake: renamed,
+  },
+  'the chat, held': {
+    path: '/api/whiteboard/chat',
+    before: (at) => at.registry.change_members('a'.repeat(64), at.id, 'Kestrel'),
+    query: (at) => `${session(at)}&wait=1&since=${at.board().events.chat().changes_count}`,
+    wake: (at) => at.as_mac(`/api/whiteboard/event/v2?${session(at)}`, asked()),
+  },
+  'a take, held': {
+    path: '/api/whiteboard/take/view',
+    before: (at) => at.board().takes.piece({ ...piece, ids: [], closed: false, audio: '' }),
+    query: (at) => `${session(at)}&take=${take}&wait=1&rev=${at.board().takes.view(take)?.rev}`,
+    wake: (at) => at.board().takes.stop(take, 10),
+  },
+  'a take, held by a guest': {
+    guest: true,
+    path: '/api/whiteboard/take/view',
+    before: (at) => at.board().takes.piece({ ...piece, ids: [], closed: false, audio: '' }),
+    query: (at) => `${session(at)}&take=${take}&wait=1&rev=${at.board().takes.view(take)?.rev}`,
+    wake: (at) => at.board().takes.stop(take, 10),
+  },
+  'the list of packs': {
+    path: '/api/packs/check', before: (at) => packs_publish(at.root), body: () => ({}),
+  },
+  'a pack fetched': { path: '/api/packs/get', before: pack, body: () => ({ name: 'design' }) },
+  'a pack removed behind a fetch': {
+    path: '/api/packs/remove',
+    async before(at) {
+      await pack(at)
+      await at.as_mac('/api/packs/get', { name: 'design' })
+      // Enough fetches to still be at it when the whole body is in.
+      for (let n = 0; n < 8; n += 1) at.aside.push(at.as_mac('/api/packs/get', { name: 'design' }))
+    },
+    body: () => ({ name: 'design' }),
+  },
+  'a key for hearing': {
+    path: '/api/settings/voice', body: () => ({ hear: 'groq', key: 'gsk_test_0123456789abcdef' }),
+  },
+  'words to every agent': { path: '/api/settings/prompt', body: () => ({ text: 'Be brief.' }) },
+  'words to a board': {
+    path: '/api/board/prompt', query: session, body: () => ({ text: 'Be brief.' }),
+  },
+  'a board made': { path: '/api/sessions', body: () => ({ name: 'Tides' }) },
+  'a board renamed': {
+    path: '/api/sessions/rename', body: (at) => ({ session: at.id, name: 'Tides' }),
+  },
+  'a board deleted': { path: '/api/sessions/delete', body: (at) => ({ session: at.id }) },
+  'a workflow added': {
+    path: '/api/workflows',
+    body: (at) => ({ action: 'add', name: 'Read', board: at.id, recipe: 'Read.' }),
+  },
+  'a to-do added': {
+    path: '/api/todos', body: (at) => ({ action: 'mute_board', board: at.id, muted: true }),
+  },
+  'a picture put': {
+    path: '/api/picture',
+    query: session,
+    body: () => ({ png: Buffer.from(png_blank()).toString('base64') }),
+  },
+  'a request to an agent': {
+    path: '/api/whiteboard/event/v2',
+    before: (at) => at.registry.change_members('a'.repeat(64), at.id, 'Kestrel'),
+    query: session,
+    body: () => asked(),
+  },
+}
+
+const differs = (before: readonly string[], now: readonly string[]) => [
+  ...before.filter((one) => !now.includes(one)).map((one) => `gone: ${one}`),
+  ...now.filter((one) => !before.includes(one)).map((one) => `new: ${one}`),
+]
+
+// The device is forgotten in the turn after its check number `after`. What it was told and
+// what it changed from then on, and whether it was forgotten before the request was over.
+async function forgotten(kind: Kind, after: number) {
+  const at = await world()
+  try {
+    await kind.before?.(at)
+    const query = (await kind.query?.(at)) ?? ''
+    const body = kind.body?.(at)
+    let stood: string[] = []
+    let woken = false
+    const wake = () => {
+      if (!woken) void kind.wake?.(at)
+      woken = true
+    }
+    at.end.on_gone = () => {
+      wake()
+      stood = at.left()
+    }
+    // Woken too where its access never ends.
+    setTimeout(wake, 100)
+    at.end.after = after
+    const { status, text } = await at.ask(`${kind.path}?${query}`, body, kind.guest)
+    // What another person woke it with is not its own change.
+    const changed = at.end.gone && !kind.wake ? differs(stood, at.left()) : []
+    const told = at.end.told && status < 400 ? text.slice(0, 200) : ''
+    return { checks: at.end.asked, midway: at.end.told, status, told, changed }
+  } finally {
+    await Promise.allSettled(at.aside)
+    at.close()
+  }
+}
+
+afterEach(() => {
+  for (const [name, value] of env_before) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+})
+afterAll(() => fs.rmSync(directory, { recursive: true }))
+
+for (const [name, kind] of Object.entries(kinds)) {
+  test(`access ends midway: ${name}`, async () => {
+    const runs = []
+    for (let after = 1; after <= checks_max; after += 1) {
+      const run = await forgotten(kind, after)
+      if (process.env.IN_FLIGHT_SHOW) console.log(name, after, JSON.stringify(run).slice(0, 300))
+      runs.push({ after, ...run })
+      if (run.checks < after) break
+    }
+    // With access to the end it is answered, so a refusal above is for access and nothing else.
+    expect(runs.pop()).toMatchObject({ status: 200, midway: false })
+    expect(runs.some((run) => run.midway)).toBe(true)
+    expect(runs.filter((run) => run.told !== '' || run.changed.length > 0)).toEqual([])
+  }, 60_000)
+}
+
+// A live connection: none opens after access has ended, and one open ends with it, both before
+// anything more is read from it.
+for (const how of ['removed', 'out of time'] as const) {
+  for (const when of ['before it opens', 'while it is open'] as const) {
+    test(`a guest ${how} ${when} has no live connection`, () => {
+      jest.useFakeTimers()
+      try {
+        jest.setSystemTime(0)
+        const guests = guests_reset(new Guests())
+        const invite = guests.invite_create(board_default_id, 0)
+        const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+        if (typeof knock === 'string') throw new Error(knock)
+        const guest = guests.admit(board_default_id, knock.id, 0)
+        if (typeof guest === 'string') throw new Error(guest)
+        const closed: (number | undefined)[] = []
+        const open = () => guest_socket_track(guest.id, { close: (code) => closed.push(code) })
+        if (when === 'while it is open') open()
+        expect(closed).toEqual([])
+
+        if (how === 'removed') guests.kick(board_default_id, guest.id)
+        else if (when === 'before it opens') jest.setSystemTime(guest_ttl_ms)
+        else jest.advanceTimersByTime(guest_ttl_ms)
+        if (when === 'before it opens') open()
+        expect(closed).toEqual([4002])
+      } finally {
+        jest.useRealTimers()
+        guests_reset()
+      }
+    })
+  }
+}
+
+// Paths not asked for above yet. The list may only shrink: a new path is asked for, not added.
+const unasked = [
+  '/api/autosend', '/api/devices', '/api/devices/code', '/api/devices/cookie',
+  '/api/devices/forget', '/api/devices/forget-one', '/api/devices/name', '/api/devices/pair',
+  '/api/direct', '/api/direct/more', '/api/features', '/api/follow', '/api/held',
+  '/api/multiplayer', '/api/packs', '/api/page-shots', '/api/pairing', '/api/pdf',
+  '/api/projects', '/api/projects/delete', '/api/projects/move', '/api/projects/rename',
+  '/api/render', '/api/sessions/move', '/api/sessions/order', '/api/settings',
+  '/api/settings/agent', '/api/sketches', '/api/status', '/api/telemetry', '/api/update',
+  '/api/video', '/api/voice/report',
+]
+
+test('every path of the api is asked for above, or is on the list of those not yet', () => {
+  const folder = path.join(import.meta.dir, '..')
+  const files = ['server', 'shared'].flatMap((name) =>
+    fs.readdirSync(path.join(folder, name))
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .map((file) => fs.readFileSync(path.join(folder, name, file), 'utf8')))
+  const named = files.flatMap((text) => [...text.matchAll(/'(\/api\/[a-z/-]*[a-z])'/g)])
+  const asked_for = Object.values(kinds).map((kind) => kind.path)
+  const paths = new Set(named.map((match) => match[1]!))
+  expect([...paths].filter((one) => !asked_for.includes(one)).sort()).toEqual(unasked)
+})

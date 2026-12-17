@@ -13,6 +13,7 @@ corresponding check at that level. Some paths have several entries.
 | Tasks | Tasks WorkspaceStore | todos | Same topic on two loose boards. Skip, expire, mute, accept, complete and reopen. Preserve accepted work and reject late changes on deletion. |
 | Following a device | Follow Pages | follow place_go board_pose view_kept pages | Three draft keys, two live entries and five updates. Check sequence, read position and page scope. Two devices can reopen or delete among four pages. No pixel positions. |
 | Device and guest access | Pairing Admission | pairing_long_name pairing_networks link_chat multiplayer guest_sketch | Spend a code, approve a knock, lose the reply, expire a lease, revoke and restart. One redemption at a time. No cryptography or network identity proof. |
+| Access ending midway | InFlight | — | One request that waits any number of times and one socket, with access ending in any wait. Nothing is done or told after it. [in_flight.test.ts](../src/server/in_flight.test.ts) ends access after each check that a request makes. |
 | First layout | FirstPage | real_setup pages staged_open | Stage, pen and guest, two pages, a stale bookmark and one reconnect. No browser layout cost. |
 | Visit ownership | Visit | packs projects_nested home_settings | One effect, retiring before render or while opening. No browser timing. |
 | Follow navigation | PlaceTurn | home_settings | One local choice and two foreign turns. Delayed reads, echoes, refusal and close. No wall clock. |

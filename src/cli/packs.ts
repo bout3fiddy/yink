@@ -206,12 +206,14 @@ async function latest_of(run: Git, repo: string): Promise<string | null> {
 }
 
 // Reads the list from its repository, asks each pack's repository for its latest release, and
-// keeps both. A pack whose repository does not answer is listed with no latest.
+// keeps both. A pack whose repository does not answer is listed with no latest. Nothing is kept
+// once no one who asked may still ask.
 export async function list_check(
   home: string,
   run: Git = git,
   repo = list_repo(),
   now_ms = Date.now(),
+  wanted = () => true,
 ): Promise<ListKept | Refused> {
   assert(repo_plain(repo), 'the list is read from a plain place')
   const folder = scratch(home)
@@ -228,6 +230,9 @@ export async function list_check(
     const latest = await Promise.all(listed.map((pack) => latest_of(run, pack.repo)))
     const packs = listed.map((pack, at) => ({ ...pack, latest: latest[at]! }))
     const kept = { checked_ms: now_ms, packs }
+
+    if (!wanted()) return refused('Whoever asked for the list may no longer read it.')
+
     text_write(list_file(home), `${JSON.stringify(kept, null, 2)}\n`)
     return kept
   } finally {

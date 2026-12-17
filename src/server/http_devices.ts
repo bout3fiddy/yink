@@ -11,7 +11,13 @@
 import { assert } from '../shared/assert'
 import { device_name_length_max, devices_max } from './devices'
 import { device_named, device_paired, devices_serving, unpaired } from './http_agents'
-import { body_discard, body_read, json_error } from './http_body'
+import {
+  admission_revoked,
+  body_discard,
+  body_read,
+  body_released,
+  json_error,
+} from './http_body'
 import { device_token } from './http_gate'
 import { json_no_store } from './http_sessions'
 
@@ -96,6 +102,7 @@ function device_forget_one(
 
   assert(!serving.devices.list(null).some((device) => device.id === id), 'a forgotten device left')
   closed(id)
+  if (admission_revoked(request)) body_released(request)
   console.error(`pairing: one device forgotten by ${mac ? 'this computer' : device_named(request)}`)
   return json_no_store({ status: 'success', code: 'forgotten', id })
 }

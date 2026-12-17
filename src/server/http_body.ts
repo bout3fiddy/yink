@@ -41,6 +41,13 @@ export function body_admit(request: Request, current: () => boolean) {
   admitted.set(request, current)
 }
 
+// A request that ends its own access, as a device that forgets itself, is told that it did.
+export function body_released(request: Request): void {
+  assert(request.bodyUsed, 'access is given up by a request read whole')
+  admitted.delete(request)
+  assert(!admission_revoked(request), 'nothing more is asked of its access')
+}
+
 export function body_revoked(request: Request): Response | null {
   return admission_revoked(request)
     ? json_error(403, 'access_ended', 'Board access ended while receiving this request.')

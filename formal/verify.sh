@@ -131,6 +131,12 @@ mutate Admission Reissue Once
 mutate Admission KeepAccess Access
 mutate Admission WrongBoard Scoped
 
+check InFlight InFlight pass
+mutate InFlight ActUnasked Still
+mutate InFlight AnswerUnasked Quiet
+mutate InFlight OpenUnasked Closed
+mutate InFlight LeaveOpen Closed
+
 check Chat Chat pass
 mutate Chat Remount SameRow
 mutate Chat Rekey Once

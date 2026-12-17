@@ -52,7 +52,7 @@ import { png_measure } from './board_pictures'
 import { png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_admit, body_discard, json_error, lookup_error, preview_put } from './http_body'
+import { body_admit, body_discard, body_revoked, json_error, lookup_error, preview_put } from './http_body'
 import { page_shots_route } from './http_page_shots'
 import { path_page_shots } from '../shared/page_shots'
 import { authorized } from './whiteboard_keys'
@@ -547,7 +547,19 @@ const request_route = (
 
   if (routed === undefined) return routed
 
-  return unread_drained(request, routed)
+  return answer_admitted(request, unread_drained(request, routed))
+}
+
+// The one way out of every route that waited (formal/InFlight.tla): access may have ended during
+// any of its waits, and then its answer goes to no one. What a route changes after a wait it
+// checks itself, right before.
+function answer_admitted(
+  request: Request,
+  routed: Response | Promise<Response>,
+): Response | Promise<Response> {
+  if (routed instanceof Response) return routed
+
+  return routed.then((answer) => (answer.ok ? (body_revoked(request) ?? answer) : answer))
 }
 
 // A route that answered without reading the body it was sent: the body is read out and let go
@@ -999,9 +1011,7 @@ function gate(
 
   const paired = device_token(request, relay !== null, device_paired)
   if (paired !== null) {
-    if (request_writes(request) || url.pathname === path_picture) {
-      body_admit(request, () => device_paired(paired))
-    }
+    body_admit(request, () => device_paired(paired))
     return null
   }
 
@@ -1521,17 +1531,10 @@ function route_access(
         )
       }
     }
-    // A held take read outlives the credential that began it, so it is rechecked when it wakes.
-    const held_take_read =
-      url.searchParams.get('wait') === '1' &&
-      (url.pathname === whiteboard_path + 'take/view' ||
-        url.pathname === whiteboard_path + 'take/now')
-    if (request_writes(request) || url.pathname === path_picture || held_take_read) {
-      body_admit(request, () => {
-        const now = caller_guest(request, url, options, relay, local)
-        return now?.id === guest.id && now.board === guest.board
-      })
-    }
+    body_admit(request, () => {
+      const now = caller_guest(request, url, options, relay, local)
+      return now?.id === guest.id && now.board === guest.board
+    })
     if (!guest_route_allowed(request.method, url, guest.board)) {
       return body_discard(request).then(() =>
         json_error(403, 'guest_forbidden', 'Guest access is limited to this board.'),
