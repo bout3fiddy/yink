@@ -108,7 +108,9 @@ export function guard_page(
       else down.delete(event.pointerId)
     }
     visit()
-    if (opening && document.querySelector(mounted) && !document.querySelector('.stage-preview')) {
+    // A picture fading from over the live board is put away: the board is open under it.
+    const standing = document.querySelector(':not([data-leaving]) > .stage-preview')
+    if (opening && document.querySelector(mounted) && !standing) {
       opening = false
     }
     arm(event.timeStamp ?? 0)

@@ -92,7 +92,9 @@ export function landing_probe() {
       return false
     }
     const control = stage ? '[aria-controls="stage-pair"]' : 'button[aria-label="Pen"]'
-    return !!document.querySelector(control) && !document.querySelector('.stage-preview')
+    // The board's picture fading from over the live board (styles.css) stands there no longer.
+    const standing = document.querySelector(':not([data-leaving]) > .stage-preview')
+    return !!document.querySelector(control) && !standing
   }
   window.addEventListener('board-line', () => {
     if (document.documentElement.dataset.boardLine === 'open')

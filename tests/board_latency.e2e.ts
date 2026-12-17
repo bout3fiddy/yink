@@ -398,7 +398,9 @@ async function follow_sample(stage: Page, phone: Page, board: Board, until: 'upl
     stage.waitForFunction(
       (selector) => {
         const box = document.querySelector(selector)?.getBoundingClientRect()
-        if (box?.width && box.height && !document.querySelector('.stage-preview')) {
+        // The board's picture fading from over the live board stands there no longer.
+        const standing = document.querySelector(':not([data-leaving]) > .stage-preview')
+        if (box?.width && box.height && !standing) {
           return performance.timeOrigin + performance.now()
         }
         return null
