@@ -64,7 +64,7 @@ function guest_lease_watch(guest_id: string): void {
   const expires_ms = active_guests.expiry(guest_id)
 
   // Not a turn later: a message already queued on the socket would reach the board meanwhile.
-  if (expires_ms === null) return guest_sockets_close(guest_id)
+  if (expires_ms === null || expires_ms <= Date.now()) return guest_sockets_close(guest_id)
 
   const timer = setTimeout(
     () => {

@@ -320,10 +320,11 @@ function open_new_board(name: string): { id: string; board: Board } {
 test('a queued drawing cannot land between a guest kick and the close callback', async () => {
   const { id, board } = open_new_board('Drawing')
   const guests = guests_store()
-  const invite = guests.invite_create(id, 0)
-  const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+  const now_ms = Date.now()
+  const invite = guests.invite_create(id, now_ms)
+  const knock = guests.knock(invite.code, 'Sam', [], null, now_ms)
   if (typeof knock === 'string') throw Error(knock)
-  const guest = guests.admit(id, knock.id, 0)
+  const guest = guests.admit(id, knock.id, now_ms)
   if (typeof guest === 'string') throw Error(guest)
   const socket = {
     readyState: WebSocket.OPEN as number,
