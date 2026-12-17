@@ -12,6 +12,16 @@ type Voice = {
   say: (on: boolean) => void
   dead: (on: boolean) => void
   mute: () => void
+
+  // How many of the microphones handed out next give nothing, though live.
+  silent_next: number
+
+  // Those handed out so far give nothing from now on.
+  deafen: () => void
+  constraints: unknown[]
+
+  // Held here: Safari forgets what was set on one that nothing holds.
+  devices: MediaDevices
   wake: () => Promise<void>
   live: () => number
 }
@@ -19,20 +29,24 @@ type Voice = {
 export async function microphone_fake(page: Page) {
   await page.evaluate(() => {
     const context = new AudioContext()
-    const out = context.createMediaStreamDestination()
     const gain = context.createGain()
     const tone = context.createOscillator()
     const given: MediaStreamTrack[] = []
+    const gates: GainNode[] = []
 
     // An open microphone is never without sound: the room is there, far below a voice.
     const room = context.createGain()
     room.gain.value = 0.001
-    tone.connect(room).connect(out)
+    tone.connect(room)
     gain.gain.value = 0
     tone.frequency.value = 220
-    tone.connect(gain).connect(out)
+    tone.connect(gain)
     tone.start()
     const voice: Voice = {
+      silent_next: 0,
+      deafen: () => gates.forEach((gate) => (gate.gain.value = 0)),
+      constraints: [],
+      devices: navigator.mediaDevices,
       open_ms: 0,
       asked: 0,
       waiting: new Map(),
@@ -50,12 +64,20 @@ export async function microphone_fake(page: Page) {
       wake: () => context.resume(),
       live: () => given.filter((track) => track.readyState === 'live').length,
     }
-    navigator.mediaDevices.getUserMedia = async () => {
+    voice.devices.getUserMedia = async (asked_for) => {
+      voice.constraints.push(asked_for?.audio)
       const id = ++voice.asked
       const delay = voice.open_ms
       if (delay === 'held') await new Promise<void>((ready) => voice.waiting.set(id, ready))
       else await new Promise((resolve) => setTimeout(resolve, delay))
-      const stream = out.stream.clone()
+      const mine = context.createMediaStreamDestination()
+      const gate = context.createGain()
+      gate.gain.value = voice.silent_next > 0 ? 0 : 1
+      voice.silent_next = Math.max(0, voice.silent_next - 1)
+      room.connect(gate)
+      gain.connect(gate).connect(mine)
+      gates.push(gate)
+      const { stream } = mine
       given.push(...stream.getTracks())
       voice.granted.set(id, stream.getTracks())
       return stream
@@ -74,6 +96,19 @@ export const microphone_dead = (page: Page, on: boolean) =>
 // Every microphone handed out so far is muted by the device, though still live.
 export const microphone_muted = (page: Page) =>
   page.evaluate(() => (window as unknown as { voice: Voice }).voice.mute())
+
+// The next microphones handed out give nothing, as an iPad's do once another app has had its sound.
+export const microphones_silent = (page: Page, count: number) =>
+  page.evaluate((n) => {
+    ;(window as unknown as { voice: Voice }).voice.silent_next = n
+  }, count)
+
+// The microphones in hand give nothing from now on, though live and not muted.
+export const microphones_deafen = (page: Page) =>
+  page.evaluate(() => (window as unknown as { voice: Voice }).voice.deafen())
+
+export const microphones_asked = (page: Page) =>
+  page.evaluate(() => (window as unknown as { voice: Voice }).voice.constraints)
 
 // After a press: the tone may sound. Not waited for, since it can take longer than a press.
 export const microphone_wake = (page: Page) =>

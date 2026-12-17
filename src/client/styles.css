@@ -3403,6 +3403,7 @@ button {
 
 .chat__caption {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 16px;
   margin: 0;

@@ -317,11 +317,11 @@ test('the recording row opens with the press, before a slow microphone has', asy
     await ipad.waitForTimeout(2600)
     await expect(told).toHaveCount(0)
     await microphone_dead(ipad, true)
-    await expect(told).toHaveText(/^The microphone gives no sound/)
-    // The recorder alone heard nothing either. It is asked again while nothing is heard, of the
-    // same microphone: no other is opened.
+    await expect(told).toHaveText(/^The microphone gives no sound/, { timeout: 25_000 })
+    // Three more were opened, one at a time, and none was heard. The last is listened to still,
+    // and no other is opened.
     await ipad.waitForTimeout(1500)
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 4 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 7 })
     await shot_checked(ipad, 'dead.png')
     await microphone_dead(ipad, false)
     await expect(told).toHaveCount(0)
@@ -333,7 +333,7 @@ test('the recording row opens with the press, before a slow microphone has', asy
     // the finger asked for, and no other.
     await finger_hold(ipad, record, 60)
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 5 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 8 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
 
@@ -343,14 +343,14 @@ test('the recording row opens with the press, before a slow microphone has', asy
     const [y, right] = [box.y + box.height / 2, box.x + box.width]
     await finger_drift(ipad, { x: right - 4, y }, { x: right + 4, y })
     await expect(row).toHaveAccessibleName('Recording')
-    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 6 })
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 9 })
     await row.getByRole('button', { name: 'Discard recording' }).click()
     await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
   })
 })
 
-// A microphone silent from the first press is heard by the recorder alone before the person is
-// told. Discarded while it listens, nothing stays open and nothing is said.
+// A microphone silent from the first press makes way for another before the person is told.
+// Discarded meanwhile, nothing stays open, no other is opened, and nothing is said.
 test('discard while a silent microphone is being checked', async ({ browser }) => {
   await board_linked(browser, async ({ stage }) => {
     await chat_open(stage)
@@ -360,10 +360,10 @@ test('discard while a silent microphone is being checked', async ({ browser }) =
     await microphone_wake(stage)
     const state = () => microphone_state(stage)
     await expect.poll(state).toEqual({ live: 1, asked: 1 })
-    await stage.waitForTimeout(2400)
+    await expect.poll(async () => (await state()).asked).toBe(2)
     await stage.getByRole('button', { name: 'Discard recording' }).click()
-    await stage.waitForTimeout(2000)
-    expect(await state()).toEqual({ live: 0, asked: 1 })
+    await stage.waitForTimeout(2500)
+    expect(await state()).toEqual({ live: 0, asked: 2 })
     await expect(stage.locator('.chat__take')).toHaveCount(0)
     await expect(stage.getByText(/^The microphone gives no sound/)).toHaveCount(0)
   })

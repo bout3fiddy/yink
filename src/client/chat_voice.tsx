@@ -19,10 +19,10 @@ import type { ChatProps } from './chat_pane'
 import { touch_screen } from './finger'
 import { icon_microphone, icon_pause } from './icons'
 import {
-  dead_text,
   formats,
   microphone_permission_read,
   prime_events,
+  silent_text,
   voice_ability,
   voice_record,
   VoiceError,
@@ -163,6 +163,7 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   const capture = useValue(owner)
   const [trouble, trouble_set] = useState('')
   const [dead, dead_set] = useState(false)
+  const [waking, waking_set] = useState(false)
   const { session } = composer_props
   const recording = () => recording_of(owner)
   const save = () => {
@@ -198,9 +199,23 @@ function use_recorder({ composer, composer_props }: ChatProps) {
   }
 
   use_leaving(composer.at, owner, leave)
-  use_watched(capture.phase === 'recording', () => dead_set(recording()?.dead() ?? false))
-  const said = trouble || (dead ? dead_text : null)
-  return { capture, said, trouble_set, recording, start, pause, resume, discard, finish }
+  use_watched(capture.phase === 'recording', () => {
+    dead_set(recording()?.dead() ?? false)
+    waking_set(recording()?.waking() ?? false)
+  })
+
+  // Loaded again, the page is given a microphone that is heard. What was said is with its chat.
+  const reload = () => {
+    const again = () => window.location.reload()
+
+    if (recording()?.heard()) return void save().then(again)
+
+    discard()
+    again()
+  }
+  const said = trouble || (dead ? silent_text : null)
+  const mends = { waking: waking && capture.phase === 'recording', reload: dead ? reload : null }
+  return { ...mends, capture, said, trouble_set, recording, start, pause, resume, discard, finish }
 }
 
 // Turned to another chat, the composer closed, or, on a touch screen, the app put away: the
@@ -241,13 +256,19 @@ const voice_joins = () =>
   formats.find((type) => MediaRecorder.isTypeSupported(type))?.startsWith('audio/webm') === true
 
 // What the composer shows of its chat's recording: the recorder's, else the one that waits.
-function voice_shown(props: ChatProps, capture: Capture, ability: VoiceAbility) {
+function voice_shown(
+  props: ChatProps,
+  capture: Capture,
+  waking: boolean,
+  ability: VoiceAbility,
+) {
   const { composer } = props
   const waits = composer.voice
   const continues = !!waits && ability === 'ready' && voice_joins() && voice_continuable(waits)
   const here = 'held' in capture && capture.chat === composer.at
   const phase: 'idle' | 'starting' | 'recording' | 'paused' =
-    capture.phase === 'starting' || capture.phase === 'recording' ? capture.phase
+    waking ? 'starting'
+    : capture.phase === 'starting' || capture.phase === 'recording' ? capture.phase
     : here || continues ? 'paused'
     : 'idle'
   const before = waits ? voice_strip(waits, composer.strip) : null
@@ -260,7 +281,7 @@ export function use_voice(props: ChatProps) {
   useEffect(() => void microphone_permission_read(), [])
   const recorder = use_recorder(props)
   const { capture, recording } = recorder
-  const { phase, before, continues, saving } = voice_shown(props, capture, ability)
+  const { phase, before, continues, saving } = voice_shown(props, capture, recorder.waking, ability)
   const attached = composer.voice ?? composer.pending?.voice
   const blocked = !composer.readable || !composer_props.linked
   // A press here starts the recorder: for a first piece, or to go on with one that waits.
@@ -309,6 +330,7 @@ export function use_voice(props: ChatProps) {
     bars: () => recording()?.levels.length ?? 0,
     strip: () => strip_live(before, recording() ?? ('held' in capture ? capture.held : null)),
     caption: recorder.said,
+    reload: recorder.reload,
   }
 }
 
@@ -330,7 +352,7 @@ function use_watched(running: boolean, read: () => void) {
   useEffect(() => {
     if (!running) return
 
-    const timer = window.setInterval(() => latest.current(), 250)
+    const timer = window.setInterval(() => latest.current(), 100)
     return () => window.clearInterval(timer)
   }, [running])
 }

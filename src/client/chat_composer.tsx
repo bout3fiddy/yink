@@ -102,13 +102,22 @@ export function ChatComposer(props: ChatProps) {
           <Held {...props} voice={voice} />
           <Plate {...named} attachment={attachment} last={{ voice, talk, ready }} field={field} />
         </div>
-        {caption && (
-          <p id={caption_id} className="chat__caption" role="status">
-            {caption}
-          </p>
-        )}
+        {caption && <Caption text={caption} reload={caption === voice.caption && voice.reload} />}
       </div>
     </div>
+  )
+}
+
+function Caption({ text, reload }: { text: string; reload: (() => void) | false | null }) {
+  return (
+    <p id={caption_id} className="chat__caption" role="status">
+      {text}
+      {reload && (
+        <Button kind="word" onClick={reload}>
+          Reload
+        </Button>
+      )}
+    </p>
   )
 }
 

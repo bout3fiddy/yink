@@ -1,10 +1,20 @@
 // A phone can give the page a microphone whose sound the page cannot hear. Check the recording
 // the agent actually gets: a moving wave alone cannot tell us whether the words survived.
 import { expect, test } from './journey'
+import type { Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { board_pad, chat_open, read_event } from './whiteboard_board'
+import {
+  microphone_fake,
+  microphone_state,
+  microphone_wake,
+  microphones_asked,
+  microphones_deafen,
+  microphones_silent,
+  say,
+} from './microphone_fake'
+import { board_pad, chat_open, messages, read_event } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -109,14 +119,14 @@ test('a deaf sound context whose first clips hear nothing shows the voice once o
         return this.createGain() as unknown as MediaStreamAudioSourceNode
       }
       const decode = OfflineAudioContext.prototype.decodeAudioData
-      let silent = 20
+      const woken = window as unknown as { woken?: boolean }
       OfflineAudioContext.prototype.decodeAudioData = async function waking(
         this: OfflineAudioContext,
         data: ArrayBuffer,
       ) {
         const sound = await decode.call(this, data)
 
-        if (silent-- <= 0) return sound
+        if (woken.woken) return sound
 
         return new AudioBuffer({ length: sound.length, sampleRate: sound.sampleRate })
       } as typeof decode
@@ -140,7 +150,8 @@ test('a deaf sound context whose first clips hear nothing shows the voice once o
     await chat_open(ipad)
     await ipad.getByRole('button', { name: 'Record a voice message' }).click()
     const silent = ipad.getByText(/^The microphone gives no sound/)
-    await expect(silent).toBeVisible()
+    await expect(silent).toBeVisible({ timeout: 25_000 })
+    await ipad.evaluate(() => Object.assign(window, { woken: true }))
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
     await expect.poll(() => loud.count(), { timeout: 10_000 }).toBeGreaterThan(15)
     await expect(silent).toHaveCount(0)
@@ -205,6 +216,84 @@ test('back on screen, the next press opens a new microphone', async ({ browser }
   })
 })
 
+const loud_of = (page: Page) =>
+  page.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
+const row_of = (page: Page) => page.locator('.chat__take:not(.chat__take--picture)')
+
+// Back from Photos, where a video had played or been recorded, an iPad gave the page microphones
+// that said they were live and gave nothing, until the app was shut down and opened again
+// (2026-12-17). The recording opens another by itself, and the one press is heard.
+test('a microphone that gives nothing makes way for one that is heard', async ({ browser }) => {
+  await board_pad(browser, async ({ ipad, root, file, bound }) => {
+    await microphone_fake(ipad)
+    await chat_open(ipad)
+    const record = ipad.getByRole('button', { name: 'Record a voice message' })
+    const told = ipad.waitForRequest(/\/api\/voice\/report$/, { timeout: 20_000 })
+    await microphones_silent(ipad, 1)
+    const pressed = Date.now()
+    await record.click()
+    await microphone_wake(ipad)
+    await say(ipad, true)
+    await expect.poll(() => loud_of(ipad).count(), { intervals: [50] }).toBeGreaterThan(2)
+    console.log(`heard ${Date.now() - pressed} ms after the press on a silent microphone`)
+    await expect(row_of(ipad)).toHaveAccessibleName('Recording')
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
+    expect((await told).postDataJSON()).toMatchObject({ tries: 1, healed: { plain: false } })
+
+    // It goes silent as it is spoken to: what was said is kept, and the rest joins it.
+    await expect.poll(() => loud_of(ipad).count()).toBeGreaterThan(20)
+    await microphones_deafen(ipad)
+    await expect(row_of(ipad)).toHaveAccessibleName('Starting to record')
+    await expect(row_of(ipad)).toHaveAccessibleName('Recording')
+    const before = await loud_of(ipad).count()
+    await expect.poll(() => loud_of(ipad).count()).toBeGreaterThan(before + 20)
+    expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 3 })
+    await ipad.getByRole('button', { name: 'Send recording' }).click()
+    await expect(messages(ipad).locator('.chat__mine .chat__wave')).toHaveCount(1)
+    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+
+    const event = await read_event(root, file)
+    const saved = path.join(root, 'mended')
+    expect(bound('voice', '--event', event.id, '--out', saved).code).toBe('voice_saved')
+    const audio = execFileSync(ffmpeg, [
+      '-v', 'error', '-i', saved, '-ac', '1', '-ar', '8000', '-f', 'u8', '-',
+    ])
+    const loudest = (part: Buffer) => part.reduce((n, b) => Math.max(n, Math.abs(b - 128)), 0)
+    expect(loudest(audio.subarray(0, 4000))).toBeGreaterThan(10)
+    expect(loudest(audio.subarray(-4000))).toBeGreaterThan(10)
+  })
+})
+
+// Where no microphone is heard, the last is asked for without echo cancellation, and then the
+// person is told. The Home Screen has no way to load a page again, so the words give one, and
+// what was said before is still there.
+test('with no microphone heard, Reload stands by the words and keeps what was said', async ({
+  browser,
+}) => {
+  await board_pad(browser, async ({ ipad }) => {
+    await microphone_fake(ipad)
+    await chat_open(ipad)
+    await ipad.getByRole('button', { name: 'Record a voice message' }).click()
+    await microphone_wake(ipad)
+    await say(ipad, true)
+    await expect.poll(() => loud_of(ipad).count()).toBeGreaterThan(20)
+    await microphones_silent(ipad, 9)
+    await microphones_deafen(ipad)
+    await expect(ipad.getByText(/^The microphone gives no sound/)).toBeVisible({ timeout: 25_000 })
+    expect(await microphones_asked(ipad)).toEqual([true, true, true, { echoCancellation: false }])
+    expect((await microphone_state(ipad)).live).toBe(1)
+    await ipad.waitForTimeout(3000)
+    expect((await microphone_state(ipad)).asked).toBe(4)
+
+    const loaded = ipad.waitForEvent('load')
+    await ipad.getByRole('button', { name: 'Reload' }).click()
+    await loaded
+    await chat_open(ipad)
+    await expect(row_of(ipad)).toHaveAccessibleName('Recording paused')
+    await expect(ipad.getByRole('button', { name: 'Continue recording' })).toBeVisible()
+  })
+})
+
 // A microphone that gives nothing, to the page's sound context and to the recorder alone: the
 // page tells the Mac what it saw, and what two other ways of hearing that microphone heard, so
 // a phone that goes silent can say which part went quiet (2026-12-13).
@@ -236,7 +325,7 @@ test('a microphone that stays silent is reported to the Mac', async ({ browser }
     const report = request.postDataJSON() as Record<string, Record<string, unknown>>
     expect(report.track).toMatchObject({ state: 'live', muted: false })
     expect(report.page).toMatchObject({ visible: 'visible', hidden_times: 0 })
-    expect(report.new_context).toMatchObject({ state: 'running', peak: 0 })
+    expect(report.new_context).toMatchObject({ peak: 0 })
     expect(report.recorder_alone).toBeDefined()
     expect((await request.response())?.status()).toBe(204)
     await expect(ipad.getByText(/^The microphone gives no sound/)).toBeVisible()

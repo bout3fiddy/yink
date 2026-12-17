@@ -54,7 +54,7 @@ import {
   dead_text,
   formats,
   levels_per_second,
-  meter,
+  microphone_mending,
   microphone_prime,
   microphone_taken,
   microphone_unprime,
@@ -136,7 +136,10 @@ type Run = {
   readonly id: string
   readonly mode: TalkMode
   readonly page: string
-  readonly stream: MediaStream
+  stream: MediaStream
+
+  // Whether its microphone is making way for another.
+  turning: boolean
   readonly format: string
   readonly levels: readonly number[]
 
@@ -299,7 +302,7 @@ export class TalkTake implements TakeShown {
           return held.session_back()
         }
 
-        this.begin(editor, gather, held.stream, format, held.session_back, mode)
+        this.begin(editor, gather, held, format, mode)
       },
       (error: unknown) => {
         if (!(error instanceof VoiceError)) throw error
@@ -382,27 +385,27 @@ export class TalkTake implements TakeShown {
   private begin(
     editor: Editor,
     gather: Gather,
-    stream: MediaStream,
+    held: Awaited<ReturnType<typeof microphone_taken>>,
     format: string,
-    session_back: () => void,
     mode: TalkMode,
   ): void {
     const live = () => this.phase.get() === 'running'
-    const heard = meter(stream, live, this.stop)
-    const release = () => {
-      heard.stop()
-      session_back()
-    }
+    const heard = microphone_mending(held, live, this.stop, {
+      able: () => true,
+      away: () => this.microphone_away(run),
+      back: (stream) => this.microphone_back(run, stream),
+    })
     const run: Run = {
       id: crypto.randomUUID(),
       mode,
       page: gather.page,
-      stream: heard.stream,
+      stream: held.stream,
+      turning: false,
       format,
       levels: heard.levels,
       dead: heard.dead,
       dead_said: false,
-      release,
+      release: heard.stop,
       gather,
       shapes: gather.shapes,
       carried: new Set(),
@@ -422,6 +425,29 @@ export class TalkTake implements TakeShown {
 
     document.addEventListener('visibilitychange', this.hidden)
     window.addEventListener('pagehide', this.stop)
+  }
+
+  // A microphone that gives nothing makes way for another: what was being said is a phrase as it
+  // stands, and the take goes on with the next.
+  private microphone_away(run: Run): void {
+    if (run.segment !== null) this.segment_end(run, this.ended_phrase(run, run.segment))
+
+    run.turning = true
+    run.spoken_ms = this.said_ms(run)
+    run.live_since_ms = null
+    this.clock.set({ seconds: run.spoken_ms / 1000, level: 0 })
+  }
+
+  private microphone_back(run: Run, stream: MediaStream): void {
+    assert(this.run === run, 'a take that has ended opens no microphone')
+    run.stream = stream
+    run.turning = false
+
+    // Paused meanwhile, it goes on when the person does.
+    if (this.phase.get() !== 'running') return
+
+    run.live_since_ms = performance.now()
+    this.segment_start(run)
   }
 
   private segment_start(run: Run): void {
@@ -538,7 +564,15 @@ export class TalkTake implements TakeShown {
   private tick(editor: Editor, run: Run): void {
     const segment = run.segment
 
-    if (this.run !== run || segment === null || this.phase.get() !== 'running') return
+    if (this.run !== run || this.phase.get() !== 'running') return
+
+    const dead = run.dead()
+
+    if (dead && !run.dead_said) this.trouble.set(dead_text)
+    if (!dead && run.dead_said && this.trouble.get() === dead_text) this.trouble.set('')
+    run.dead_said = dead
+
+    if (segment === null) return
 
     const ms = this.said_ms(run)
     this.clock.set({ seconds: ms / 1000, level: run.levels.at(-1) ?? 0 })
@@ -547,11 +581,6 @@ export class TalkTake implements TakeShown {
     const failed = run.upload.phase === 'failed'
     if (full || failed || editor.getCurrentPageId() !== run.page) return this.stop()
 
-    const dead = run.dead()
-
-    if (dead && !run.dead_said) this.trouble.set(dead_text)
-    if (!dead && run.dead_said && this.trouble.get() === dead_text) this.trouble.set('')
-    run.dead_said = dead
     const levels = this.heard(run, segment)
     const rested = (performance.now() - run.gather.drew_ms) / 1000
     // A lasso points at existing ink. It never splits earlier words from their targets.
@@ -719,10 +748,10 @@ export class TalkTake implements TakeShown {
   pause = (): void => {
     const run = this.run
 
-    if (run === null || run.segment === null || this.phase.get() !== 'running') return
+    if (run === null || this.phase.get() !== 'running') return
 
     // What was being said is a phrase as it stands: nothing is recorded while paused.
-    this.segment_end(run, this.ended_phrase(run, run.segment))
+    if (run.segment !== null) this.segment_end(run, this.ended_phrase(run, run.segment))
     run.spoken_ms = this.said_ms(run)
     run.live_since_ms = null
     this.capture.set({ phase: 'paused', run })
@@ -734,8 +763,11 @@ export class TalkTake implements TakeShown {
 
     if (run === null || this.phase.get() !== 'paused') return
 
-    run.live_since_ms = performance.now()
     this.capture.set({ phase: 'running', run })
+
+    if (run.turning) return
+
+    run.live_since_ms = performance.now()
     this.segment_start(run)
   }
 

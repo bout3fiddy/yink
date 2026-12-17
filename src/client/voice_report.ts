@@ -81,7 +81,8 @@ async function context_heard(stream: MediaStream): Promise<Report> {
   const context = new (audio_context())()
 
   try {
-    await context.resume().catch(() => undefined)
+    // Safari never answers where no press allows sound, as once another microphone has opened.
+    await Promise.race([context.resume().catch(() => undefined), wait(listen_ms)])
     const analyser = context.createAnalyser()
     context.createMediaStreamSource(stream).connect(analyser)
     analyser.connect(context.createMediaStreamDestination())
@@ -136,4 +137,17 @@ export async function voice_report(stream: MediaStream, context: AudioContext): 
   const headers = { 'content-type': 'application/json' }
   const init = { method: 'POST', headers, body, cache: 'no-store' } as const
   await page_write(voice_report_path, init).then(reply_unused, () => undefined)
+}
+
+// Tells the Mac which way mended a microphone that gave nothing, how many were tried, and how
+// long it took: only the person's own devices can say which is worth trying first.
+export function voice_healed(way: Report, tries: number, took_ms: number): void {
+  if (reporting() === 'disabled') return
+
+  reports += 1
+  const page = { hidden_times: seen.hidden, shown_ago_ms: ago(seen.shown_at_ms) }
+  const report = { report: reports, healed: way, tries, took_ms: Math.round(took_ms), page }
+  const headers = { 'content-type': 'application/json' }
+  const init = { method: 'POST', headers, body: JSON.stringify(report), cache: 'no-store' } as const
+  void page_write(voice_report_path, init).then(reply_unused, () => undefined)
 }

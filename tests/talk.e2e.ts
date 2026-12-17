@@ -21,6 +21,7 @@ import {
   microphone_slow,
   microphone_state,
   microphone_wake,
+  microphones_silent,
   press_to_shown,
   say,
 } from './microphone_fake'
@@ -387,6 +388,34 @@ test('a phrase waits for what is drawn for it, and a stroke is one phrase’s', 
     await expect(rows.nth(4).locator('svg')).toHaveAttribute('width', '48')
     await ipad.waitForTimeout(400)
     await shot_checked(ipad, 'phrases.png')
+  })
+})
+
+// The pen's microphone makes way for another as the chat's does (`voice_recovery.e2e.ts`): the
+// take goes on, and what is drawn meanwhile is the next phrase's.
+test('a take whose microphone gives nothing goes on with another', async ({ browser }) => {
+  await board_pad(browser, async ({ root, file, ipad }) => {
+    const heard = listener(root, file)
+
+    try {
+      await microphone_fake(ipad)
+      const rail = ipad.getByRole('navigation', { name: 'Drawing tools' })
+      const talking = rail.locator('.strip__talk')
+      await heard.ready(ipad)
+      await microphones_silent(ipad, 1)
+      await talk_hold(ipad, rail)
+      await microphone_wake(ipad)
+      await expect(talking).toHaveAccessibleName('Talking')
+      await stroke(ipad, { x: 150, y: 200 }, { x: 40, y: 20 })
+      await say(ipad, true)
+      await expect(words_by_drawings(ipad)).toContainText('phrase 1')
+      expect(await microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
+      await rail.getByRole('button', { name: 'Stop talking' }).click()
+      await expect(ipad.locator('.talk-draft').getByRole('group')).toHaveCount(1)
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 0, asked: 2 })
+    } finally {
+      heard.stop()
+    }
   })
 })
 
