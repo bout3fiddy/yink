@@ -3,7 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { telemetry_day } from './telemetry_store'
-import { VoiceKeep, voice_day_bytes_max, voice_days_kept, voice_prune } from './voice_keep'
+import {
+  VoiceKeep,
+  voice_day_bytes_max,
+  voice_days_kept,
+  voice_kept_bytes_max,
+  voice_prune,
+} from './voice_keep'
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'voice-keep-'))
 const now = new Date(2026, 11, 17, 12).getTime()
@@ -81,6 +87,22 @@ test('days past those kept go, and today stays', async () => {
   }
   await voice_prune(directory, today, () => undefined)
   expect(fs.readdirSync(directory).sort()).toEqual([recent, today])
+})
+
+test('a day that fits beside a full today stays, whatever today holds already', async () => {
+  const directory = folder()
+  const today = telemetry_day(now)
+  const days = [3, 2, 1].map((n) => telemetry_day(now - n * day_ms))
+  // Three days of 100 MB and today with 100 MB before a restart: 428 MB at most with today full.
+  for (const day of [...days, today]) {
+    fs.mkdirSync(path.join(directory, day))
+    const file = path.join(directory, day, 'big.webm')
+    fs.writeFileSync(file, '')
+    fs.truncateSync(file, 100 * 1024 * 1024)
+  }
+  expect(300 * 1024 * 1024 + voice_day_bytes_max).toBeLessThanOrEqual(voice_kept_bytes_max)
+  await voice_prune(directory, today, () => undefined)
+  expect(fs.readdirSync(directory).sort()).toEqual([...days, today])
 })
 
 test('over its bytes, the oldest days go first', async () => {

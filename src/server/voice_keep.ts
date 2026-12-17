@@ -167,11 +167,13 @@ export async function voice_prune(
   const days = names.filter((name) => day_pattern.test(name) && name < today).sort()
   const sizes = await Promise.all(days.map((day) => folder_size(path.join(directory, day))))
   const cutoff = days_before(today, voice_days_kept - 1)
+  // Today is counted as full, as it may yet be: what it holds already is part of that.
+  const today_bytes = await folder_size(path.join(directory, today))
   let kept_bytes = sizes.reduce((sum, size) => sum + size, 0)
-  kept_bytes += await folder_size(path.join(directory, today))
+  kept_bytes += Math.max(today_bytes, voice_day_bytes_max)
 
   for (const [index, day] of days.entries()) {
-    const over = kept_bytes + voice_day_bytes_max > voice_kept_bytes_max
+    const over = kept_bytes > voice_kept_bytes_max
 
     if (day >= cutoff && !over) break
 
