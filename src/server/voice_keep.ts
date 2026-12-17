@@ -95,8 +95,6 @@ export class VoiceKeep {
       this.kept = null
     }
 
-    if (this.day_bytes + note.audio.length > voice_day_bytes_max) return
-
     const name = name_pattern.test(note.request_id) ? note.request_id : note.ref.sha256.slice(0, 16)
     const file = `${name}-${note.ref.sha256}.${extensions[note.ref.type]}`
     assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
@@ -105,7 +103,12 @@ export class VoiceKeep {
     this.kept ??= await kept_files(this.deps.directory)
     if (this.kept.has(file)) return
 
-    await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
+    // A file written before its line was lost is counted in the day already: it is replaced.
+    const audio = path.join(folder, file)
+    const replaced = await fs.promises.stat(audio).then(({ size }) => size, () => 0)
+    if (this.day_bytes - replaced + note.audio.length > voice_day_bytes_max) return
+
+    await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
     const line = {
       t: note.at_ms,
       session: note.session,
@@ -125,7 +128,7 @@ export class VoiceKeep {
     await fs.promises.appendFile(notes, text, { mode: 0o600 })
     this.whole = notes
     this.kept.add(file)
-    this.day_bytes += note.audio.length + Buffer.byteLength(text)
+    this.day_bytes += note.audio.length - replaced + Buffer.byteLength(text)
   }
 }
 

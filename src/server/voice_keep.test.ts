@@ -81,6 +81,28 @@ test('a recording sent again after a restart gets the line its first write lost'
   expect(fs.existsSync(path.join(day, lines[0].file))).toBe(true)
 })
 
+// Files whose lines were lost count in the day already: sent again, they are not counted twice.
+test('recordings sent again after a restart are counted once against the day', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  const size = 24 * 1024 * 1024
+  const shas = ['a', 'b', 'c'].map((sha) => sha.repeat(64))
+  fs.mkdirSync(day, { recursive: true })
+  for (const sha of shas) {
+    const audio = path.join(day, `${note(sha, size).request_id}-${sha}.webm`)
+    fs.writeFileSync(audio, '')
+    fs.truncateSync(audio, size)
+  }
+
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  for (const sha of [...shas, 'e'.repeat(64)]) {
+    expect(keep.keep(note(sha, size))).toBe(true)
+    await keep.settled()
+  }
+  const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+  expect(lines.map((line) => JSON.parse(line).sha256)).toEqual([...shas, 'e'.repeat(64)])
+})
+
 test('a recording sent again after a restart mends the line an append cut short', async () => {
   const directory = folder()
   const notes = path.join(directory, telemetry_day(now), 'notes.jsonl')
