@@ -44,6 +44,10 @@ export class VoiceKeep {
   private day: string | null = null
   private day_bytes = 0
   private readonly seen = new Set<string>()
+  // The files the kept days' notes name, read once a day: each recording then costs the same.
+  private kept: Set<string> | null = null
+  // The notes known to end whole, from this process's own appends: only others are mended.
+  private whole: string | null = null
   private chain: Promise<void> = Promise.resolve()
 
   constructor(deps: Deps) {
@@ -88,6 +92,7 @@ export class VoiceKeep {
       this.day = day
       this.day_bytes = await folder_size(folder)
       await voice_prune(this.deps.directory, day, this.deps.log)
+      this.kept = null
     }
 
     if (this.day_bytes + note.audio.length > voice_day_bytes_max) return
@@ -97,7 +102,8 @@ export class VoiceKeep {
     assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
 
     // A replay after a restart is no longer in `seen`, but its line, naming its file, is kept.
-    if (await kept_already(this.deps.directory, file)) return
+    this.kept ??= await kept_files(this.deps.directory)
+    if (this.kept.has(file)) return
 
     await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
     const line = {
@@ -114,8 +120,11 @@ export class VoiceKeep {
     }
     const text = `${JSON.stringify(line)}\n`
     const notes = path.join(folder, 'notes.jsonl')
-    await notes_end_mend(notes)
+    if (this.whole !== notes) await notes_end_mend(notes)
+    this.whole = null
     await fs.promises.appendFile(notes, text, { mode: 0o600 })
+    this.whole = notes
+    this.kept.add(file)
     this.day_bytes += note.audio.length + Buffer.byteLength(text)
   }
 }
@@ -130,20 +139,18 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
-// Whether a kept day's notes name this file: a file written without its line is not kept yet.
-async function kept_already(directory: string, file: string): Promise<boolean> {
+// The files the kept days' notes name: a file written without its line is not kept yet.
+async function kept_files(directory: string): Promise<Set<string>> {
   assert(path.isAbsolute(directory), 'voice is looked for in a definite place')
   const names = await fs.promises.readdir(directory).catch(() => [] as string[])
   const days = names.filter((name) => day_pattern.test(name))
-  const found = await Promise.all(
+  const notes = await Promise.all(
     days.map((day) =>
-      fs.promises.readFile(path.join(directory, day, 'notes.jsonl'), 'utf8').then(
-        (notes) => notes.split('\n').some((line) => line_whole(line)?.file === file),
-        () => false,
-      ),
+      fs.promises.readFile(path.join(directory, day, 'notes.jsonl'), 'utf8').catch(() => ''),
     ),
   )
-  return found.includes(true)
+  const files = notes.flatMap((text) => text.split('\n').map((line) => line_whole(line)?.file))
+  return new Set(files.filter((file): file is string => typeof file === 'string'))
 }
 
 // One line as written whole, or null for part of one, which an append cut short leaves.

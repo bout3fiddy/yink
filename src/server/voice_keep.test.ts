@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -97,6 +97,25 @@ test('a recording sent again after a restart mends the line an append cut short'
   await restarted.settled()
   const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'f'.repeat(64)])
+})
+
+// Each recording costs the same, however many are kept already: the notes are read once.
+test('many recordings read the kept notes once', async () => {
+  const directory = folder()
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  const read = spyOn(fs.promises, 'readFile')
+  try {
+    for (let n = 0; n < 50; n += 1) {
+      expect(keep.keep(note(n.toString(16).padStart(64, '0')))).toBe(true)
+    }
+    await keep.settled()
+    const notes = read.mock.calls.filter(([file]) => String(file).endsWith('notes.jsonl'))
+    expect(notes.length).toBeLessThanOrEqual(2)
+  } finally {
+    read.mockRestore()
+  }
+  const day = path.join(directory, telemetry_day(now))
+  expect(fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')).toHaveLength(50)
 })
 
 test('two boards that give a recording the same request id each keep their own', async () => {
