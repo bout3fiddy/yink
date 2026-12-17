@@ -393,7 +393,7 @@ export class TalkTake implements TakeShown {
     mode: TalkMode,
   ): void {
     const live = () => this.phase.get() === 'running'
-    const heard = microphone_mending(held, live, this.stop, {
+    const heard = microphone_mending(this.session, held, live, this.stop, {
       able: () => true,
       away: () => this.microphone_away(run),
       back: (stream) => this.microphone_back(run, stream),

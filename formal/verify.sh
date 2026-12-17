@@ -240,6 +240,7 @@ check Ear Ear pass
 mutate Ear KeepSpeech OwnSpeech
 mutate Ear SharedWake Wakeable
 mutate Ear SharedLoud Audible
+mutate Ear TopTaps Audible
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
 mutate Wake SendFirst Fenced

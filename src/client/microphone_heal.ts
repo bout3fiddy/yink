@@ -68,7 +68,8 @@ type Healing = Turns & {
   live: () => boolean
   ended: () => void
   open: (plain: boolean) => Promise<Held>
-  listen: typeof meter
+  listen: (stream: MediaStream, live: () => boolean, ended: () => void, levels: number[]) =>
+    ReturnType<typeof meter>
 
   // Told once a microphone is heard after others were not.
   healed: (way: Way, tries: number, took_ms: number) => void

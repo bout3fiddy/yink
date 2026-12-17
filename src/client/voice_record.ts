@@ -104,6 +104,7 @@ export const dead_text = `${silent_text} Start again, or reload if it stays sile
 
 // A microphone for a recording, which mends itself while it goes (`microphone_heal.ts`).
 export function microphone_mending(
+  session: string,
   held: Awaited<ReturnType<typeof microphone_held>>,
   live: () => boolean,
   ended: () => void,
@@ -116,7 +117,7 @@ export function microphone_mending(
     ended,
     healed,
     open: microphone_held,
-    listen: meter,
+    listen: (stream, live, ended, levels) => meter(session, stream, live, ended, levels),
   })
 }
 
@@ -152,10 +153,11 @@ function context_listening(stream: MediaStream, Context: typeof AudioContext) {
 let deaf_last = false
 
 export function meter(
+  session: string,
   stream: MediaStream,
   live: () => boolean,
   ended: () => void,
-  levels: number[] = [],
+  levels: number[],
 ) {
   const tracks = stream.getAudioTracks()
   for (const track of tracks) track.addEventListener('ended', ended)
@@ -171,7 +173,7 @@ export function meter(
   }
 
   const { context, peak } = context_listening(stream, Context)
-  const untap = ear.tap(stream, live, levels)
+  const untap = ear.tap(stream, live, levels, session)
   let hearing = deaf_last ? hearing_deafened : hearing_none
   let beside = deaf_last ? levels_beside(stream, live) : null
   let ever = false
@@ -719,7 +721,7 @@ export async function voice_record(
   const taped = pieces_recorder({ session, format, clock }, spent, full)
   const { pieces } = taped
   const { pauses, back, pause, resume, paused } = pieces_pausing(taped, clock, () => input.levels)
-  const input = microphone_mending(held, clock.live, full, {
+  const input = microphone_mending(session, held, clock.live, full, {
     able: taped.able,
     away: (heard) => taped.away(heard, input.levels),
     back,

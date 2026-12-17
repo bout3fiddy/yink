@@ -15,9 +15,9 @@ afterEach(() => {
 test('a chat closed over another takes what was said in it along', () => {
   const [loud, quiet] = [Array<number>(20).fill(0.6), Array<number>(40).fill(0.01)]
   const shut_board = ear.open('board')
-  const untap_board = ear.tap({} as MediaStream, () => true, [...loud])
+  const untap_board = ear.tap({} as MediaStream, () => true, [...loud], 'board')
   const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, [...loud, ...quiet])
+  const untap_sheet = ear.tap({} as MediaStream, () => true, [...loud, ...quiet], 'sheet')
   expect(ear.heard()).toMatchObject({ speaking: false })
 
   untap_sheet()
@@ -66,9 +66,9 @@ test('a chat closed over another leaves the one underneath able to wake its soun
   }
   try {
     const shut_board = ear.open('board')
-    const untap_board = ear.tap({} as MediaStream, () => true, [])
+    const untap_board = ear.tap({} as MediaStream, () => true, [], 'board')
     const shut_sheet = ear.open('sheet')
-    const untap_sheet = ear.tap({} as MediaStream, () => true, [])
+    const untap_sheet = ear.tap({} as MediaStream, () => true, [], 'sheet')
     await Bun.sleep(0)
     const board = contexts[0]!
     expect(board.resumes).toBe(1)
@@ -94,9 +94,9 @@ test('a chat closed over another leaves the one underneath able to wake its soun
 test('a chat closed over another leaves the recording underneath heard', () => {
   const board = Array<number>(20).fill(0.6)
   const shut_board = ear.open('board')
-  const untap_board = ear.tap({} as MediaStream, () => true, board)
+  const untap_board = ear.tap({} as MediaStream, () => true, board, 'board')
   const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
+  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'sheet')
   expect(ear.heard()).toMatchObject({ speaking: true })
 
   untap_sheet()
@@ -113,14 +113,34 @@ test('a chat closed over another leaves the recording underneath heard', () => {
 test('a healed microphone keeps what was sent', () => {
   const board = Array<number>(20).fill(0.6)
   const shut_board = ear.open('board')
-  const untap_lost = ear.tap({} as MediaStream, () => true, board)
+  const untap_lost = ear.tap({} as MediaStream, () => true, board, 'board')
   const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
+  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'sheet')
   untap_lost()
-  const untap_board = ear.tap({} as MediaStream, () => true, board)
+  const untap_board = ear.tap({} as MediaStream, () => true, board, 'board')
   untap_sheet()
   shut_sheet()
   expect(ear.heard()).toBeNull()
+
+  untap_board()
+  shut_board()
+})
+
+// A board's take begun again under a sheet, as auto-send's turn does, is the board's own
+// recording: closing the sheet leaves it heard (#66, Ear's Audible).
+test('a recording begun again under a sheet is heard once the sheet closes', () => {
+  const shut_board = ear.open('board')
+  const untap_first = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'board')
+  const shut_sheet = ear.open('sheet')
+  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'sheet')
+  untap_first()
+  const board = Array<number>(20).fill(0.6)
+  const untap_board = ear.tap({} as MediaStream, () => true, board, 'board')
+
+  untap_sheet()
+  shut_sheet()
+  board.push(...Array<number>(20).fill(0.6))
+  expect(ear.heard()).toMatchObject({ speaking: true })
 
   untap_board()
   shut_board()

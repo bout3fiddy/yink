@@ -126,15 +126,22 @@ class Ear {
     }
   }
 
-  // Hears a microphone something else opened, until told to stop.
-  tap(stream: MediaStream, live: () => boolean, levels: readonly number[]): () => void {
+  // Hears a microphone something else opened for a chat, until told to stop.
+  tap(
+    stream: MediaStream,
+    live: () => boolean,
+    levels: readonly number[],
+    session: string,
+  ): () => void {
     const top = this.open_for.at(-1)
     if (top === undefined) return () => undefined
 
     // A microphone in the place of another adds to the same loudness (`microphone_heal.ts`),
-    // also under a chat opened over its own.
+    // also under a chat opened over its own. A recording begun again under a sheet, as a take
+    // is, is its own chat's: the sheet closing does not take it along (Ear's Audible).
     if (!this.open_for.some(({ loudness }) => loudness?.levels === levels)) {
-      top.loudness = { levels, from: 0 }
+      const own = this.open_for.filter((chat) => chat.session === session).at(-1) ?? top
+      own.loudness = { levels, from: 0 }
     }
     this.taps += 1
     const unlisten = this.listen(stream, live)
