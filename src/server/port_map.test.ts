@@ -539,6 +539,30 @@ test('a way owed stays owed when the way at its port cannot be written down', as
   expect(router.kept).toBe('[]')
 })
 
+// Nor when the new way is never asked for, or the router refuses it: the old may hold the port.
+for (const how of ['a route not told', 'a refusal'] as const) {
+  test(`a way owed stays owed when the way at its port ends in ${how}`, async () => {
+    const router = new Router(['pcp'])
+    const map = new PortMap(router.deps())
+    await map.look()
+    const old = await map.open(50_000, seen)
+    router.silent = true
+    await map.close(old!)
+    router.silent = false
+
+    // PCP refuses a way at a port another word holds: here, the old way's.
+    router.lost = how === 'a route not told'
+    expect(await map.open(50_000, seen)).toBeNull()
+    router.lost = false
+    // A router that said nothing it could read is looked for again a minute on.
+    router.now_ms += 120_000
+    await map.look()
+    await map.close_all()
+    // No way is left open on the router; one it refused may stay written, to be offered again.
+    expect(router.ways.size).toBe(0)
+  })
+}
+
 test('a computer that stops waits on a way still being asked for', async () => {
   const router = new Router(['upnp'])
   const map = new PortMap(router.deps())

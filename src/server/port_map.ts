@@ -296,18 +296,20 @@ export class PortMap {
       this.asking.delete(way)
       return none
     }
-    const asked = this.ask(way)
+    const asked = this.ask(way, replaced)
     void this.waited(asked.then(() => undefined))
     return asked
   }
 
-  private async ask(way: Way): Promise<Way | null> {
+  private async ask(way: Way, replaced: readonly [Way, Owed][]): Promise<Way | null> {
     assert(this.asking.has(way), 'a way asked for is written down first')
     const { via, nonce, internal } = way
     // The network may have changed since the router was found: a way is asked only of the
     // router this computer leaves by now, for the address it has now.
     const route = await this.deps.route().catch(() => null)
     if (this.stopped || !same(route, via.route)) {
+      // Never asked: the old ways it was to take the place of are owed still.
+      for (const [old, owed] of replaced) this.owed.set(old, owed)
       if (route !== null && !this.stopped) this.forget(via)
       this.asking.delete(way)
       this.keep()
@@ -315,7 +317,13 @@ export class PortMap {
     }
     const got = await this.map(via, nonce, internal, internal, way_lifetime_s).catch(() => null)
     this.asking.delete(way)
-    return this.opened(way, got)
+    const taken = this.opened(way, got)
+    if (taken !== null || replaced.length === 0) return taken
+
+    // Not made: what holds the port may be an old way, owed still.
+    for (const [old, owed] of replaced) this.owed.set(old, owed)
+    this.keep()
+    return null
   }
 
   // What the router made of the asking for `way`, taken up: the way is held, or is not to be.
