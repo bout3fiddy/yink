@@ -16,7 +16,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Where Home, a project's page, Settings and Packs stand (app.tsx): the whole of the board's
+/* Where Home, a project's page and Settings stand (app.tsx): the whole of the board's
    place, which stands as they turn from one to another. */
 .page-turn {
   position: absolute;
@@ -57,7 +57,7 @@
   margin-right: 4px;
 }
 
-/* Beside the list of boards, Packs and Settings are rows of the list: the buttons are for a
+/* Beside the list of boards, Settings is a row of the list: the button is for a
    narrow screen. */
 .shell:not([data-narrow]) .home__settings {
   display: none;

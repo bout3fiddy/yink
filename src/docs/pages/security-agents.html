@@ -39,14 +39,13 @@ place.</p>
 board memory for shortening with Claude or Codex (run without tools; the host checks and writes the
 result). An older <code>desk</code> setting still enables this background work; remove both settings
 to turn it off.</p>
-<h2 id="folder">Working directory, code blocks and packs</h2>
+<h2 id="folder">Working directory and code blocks</h2>
 <p>Agents start in the board’s folder or its linked project directory. Yink does not enforce
 filesystem confinement itself; isolation depends on the agent CLI’s own sandbox and the permission
 mode you configure. <code>whiteboard-show</code> refuses files that look like secrets
 (<code>.env*</code>, <code>*.binding</code>, <code>*.key</code>, <code>*.pem</code>, SSH private
 keys, and anything under <code>.ssh</code>, <code>.aws</code>, or <code>.gnupg</code>, checked after
-resolving symlinks). Downloading a <a href="packs.html">pack</a> never executes code, but helper
-scripts inside an enabled pack run with the agent’s permissions, so only enable packs you trust.</p>
+resolving symlinks).</p>
 <h2 id="env">Environment</h2>
 <p>The host launches each agent with its own process environment plus the board ID
 (<code>YINK_BOARD</code> / <code>TLDRAW_SYNC_BOARD</code>). Keep secrets you do not want exposed to

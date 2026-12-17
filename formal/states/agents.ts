@@ -291,10 +291,7 @@ export const agents = {
       visited: {
         same_page: 'visited',
         new_page: 'visited',
-        change_pack: 'updated',
-        withdraw: 'updated',
       },
-      updated: { send: 'visited' },
     },
   },
   // Brief refresh

@@ -9,9 +9,7 @@ import {
 import { board_label, type BoardSession } from '../shared/board_session'
 import type { BoardMenuItem } from './board_menu'
 import { session_delete } from './board_sessions'
-import { icon_delete, icon_packs, icon_prompt, icon_rename } from './icons'
-import { BoardPacks } from './board_packs'
-import { use_features } from './features_data'
+import { icon_delete, icon_prompt, icon_rename } from './icons'
 import { BoardPrompt } from './board_prompt'
 import { ConfirmDelete } from './confirm_delete'
 import { Fold, open_into_view } from './motion'
@@ -41,7 +39,6 @@ type Props = {
 // The sheets a board's menu opens over the page. Its end is asked in a dialog of its own.
 const sheets = {
   prompt: BoardPrompt,
-  packs: BoardPacks,
 }
 
 // A board's row, and its menu under it. The row carries no button for the menu: it is the
@@ -50,7 +47,7 @@ const sheets = {
 // still opens the board.
 export function BoardActions(props: Props) {
   const { session, extra, open, onOpen, link, onRename, onRemove, onError, onExtra } = props
-  const [asking, asking_set] = useState<'prompt' | 'packs' | null>(null)
+  const [asking, asking_set] = useState<'prompt' | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const { busy, ending, ending_set, remove } = use_board_delete(link, onRemove, onError)
@@ -162,7 +159,7 @@ function restore_focus(rail: HTMLElement | null | undefined, row: HTMLAnchorElem
 }
 
 // What a board's menu offers of its own: its name, its words to its agents, its end.
-type MenuAction = 'rename' | 'prompt' | 'packs' | 'delete'
+type MenuAction = 'rename' | 'prompt' | 'delete'
 
 type MenuProps = {
   session: BoardSession
@@ -178,7 +175,6 @@ type MenuProps = {
 function ActionMenu(props: MenuProps) {
   const { session, extra, menu, trigger, onOutside, onDismiss, onPick, onExtra } = props
   use_menu_outside(menu, trigger, onOutside)
-  const flags = use_features()
 
   return (
     <div
@@ -194,11 +190,6 @@ function ActionMenu(props: MenuProps) {
       <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('prompt')}>
         {icon_prompt} Prompt
       </Button>
-      {flags?.packs === true && (
-        <Button kind="row" role="menuitem" tabIndex={-1} onClick={() => onPick('packs')}>
-          {icon_packs} Packs
-        </Button>
-      )}
       {extra.map((item) => (
         <Button
           kind="row"

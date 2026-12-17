@@ -6,7 +6,6 @@
 // never asked after shows as an answer told, or a change made, to a device forgotten.
 
 import { afterAll, afterEach, expect, jest, spyOn, test } from 'bun:test'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -34,7 +33,7 @@ const machine_key = '07'.repeat(32)
 const take = '11111111-2222-3333-4444-555555555555'
 const checks_max = 24
 const entry_page = new TextEncoder().encode('<!doctype html><html><title>B</title></html>')
-const kept_env = ['TLDRAW_SYNC_PACKS', 'XDG_CONFIG_HOME'] as const
+const kept_env = ['XDG_CONFIG_HOME'] as const
 const env_before = kept_env.map((name) => [name, process.env[name]] as const)
 
 type World = Awaited<ReturnType<typeof world>>
@@ -52,35 +51,10 @@ type Kind = {
 
 const later = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-function git(cwd: string, ...argv: string[]) {
-  execFileSync('git', argv, { cwd, stdio: 'ignore' })
-}
-
-function repo(root: string, name: string, files: Record<string, string>, tag?: string) {
-  const cwd = path.join(root, name)
-  fs.mkdirSync(cwd)
-  git(cwd, 'init', '--quiet', '--initial-branch', 'main')
-  for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(cwd, file), text)
-  git(cwd, 'add', '--all')
-  const who = ['-c', 'user.email=test@example.invalid', '-c', 'user.name=Test']
-  git(cwd, ...who, 'commit', '--quiet', '--message', 'work')
-  if (tag !== undefined) git(cwd, 'tag', tag)
-  return cwd
-}
-
-function packs_publish(root: string) {
-  const pack_json = JSON.stringify({ name: 'design', about: 'Looks', version: '0.1.0' })
-  const pack = repo(root, 'pack', { 'pack.json': pack_json, 'PACK.md': 'Look.' }, 'v0.1.0')
-  const packs = [{ name: 'design', about: 'Looks', repo: pack }]
-  process.env.TLDRAW_SYNC_PACKS = repo(root, 'list', {
-    'packs.json': JSON.stringify({ packs }),
-  })
-}
-
 function files_read(folder: string): string[] {
   if (!fs.existsSync(folder)) return []
   return fs.readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((one) => one.isFile() && !one.parentPath.includes('/packs/.'))
+    .filter((one) => one.isFile())
     .map((one) => path.join(one.parentPath, one.name))
     .sort()
     .map((file) => `${file} ${Bun.hash(fs.readFileSync(file))}`)
@@ -253,10 +227,6 @@ const version = (route: string) => async (at: World) =>
   `since=${(await json_of(at.as_mac(route))).version}`
 const renamed = (at: World) => at.registry.rename(at.id, 'Tides')
 const piece = { take, page: 'page:page', phrase: 1, piece: 0, start_ms: 0, end_ms: 0 }
-const pack = (at: World) => {
-  packs_publish(at.root)
-  return at.as_mac('/api/packs/check', {})
-}
 
 // One of each kind of request that a paired device can have under way.
 const kinds: Record<string, Kind> = {
@@ -296,20 +266,6 @@ const kinds: Record<string, Kind> = {
     before: (at) => at.board().takes.piece({ ...piece, ids: [], closed: false, audio: '' }),
     query: (at) => `${session(at)}&take=${take}&wait=1&rev=${at.board().takes.view(take)?.rev}`,
     wake: (at) => at.board().takes.stop(take, 10),
-  },
-  'the list of packs': {
-    path: '/api/packs/check', before: (at) => packs_publish(at.root), body: () => ({}),
-  },
-  'a pack fetched': { path: '/api/packs/get', before: pack, body: () => ({ name: 'design' }) },
-  'a pack removed behind a fetch': {
-    path: '/api/packs/remove',
-    async before(at) {
-      await pack(at)
-      await at.as_mac('/api/packs/get', { name: 'design' })
-      // Enough fetches to still be at it when the whole body is in.
-      for (let n = 0; n < 8; n += 1) at.aside.push(at.as_mac('/api/packs/get', { name: 'design' }))
-    },
-    body: () => ({ name: 'design' }),
   },
   'a key for hearing': {
     path: '/api/settings/voice', body: () => ({ hear: 'groq', key: 'gsk_test_0123456789abcdef' }),
@@ -441,7 +397,7 @@ const unasked = [
   '/api/autosend', '/api/devices', '/api/devices/code', '/api/devices/cookie',
   '/api/devices/forget', '/api/devices/forget-one', '/api/devices/name', '/api/devices/pair',
   '/api/direct', '/api/direct/more', '/api/features', '/api/follow', '/api/held',
-  '/api/multiplayer', '/api/packs', '/api/page-shots', '/api/pairing', '/api/pdf',
+  '/api/multiplayer', '/api/page-shots', '/api/pairing', '/api/pdf',
   '/api/projects', '/api/projects/delete', '/api/projects/move', '/api/projects/rename',
   '/api/render', '/api/sessions/move', '/api/sessions/order', '/api/settings',
   '/api/settings/agent', '/api/sketches', '/api/status', '/api/telemetry', '/api/update',

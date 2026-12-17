@@ -12,7 +12,6 @@ import { time_real } from '../shared/time'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
 import { server_start, static_files_load } from './http'
-import { packs_paths } from './http_packs'
 import { settings_serve } from './http_settings'
 import { pairing_create } from './pairing'
 
@@ -97,13 +96,8 @@ test('every route of a feature switched off is not there, then is back', async (
   }
 })
 
-test('every packs route is behind the packs flag, and the rest of the app is not', async () => {
-  feature_switch(home, 'packs', false)
-
-  for (const pathname of packs_paths) {
-    const response = await fetch(`${origin}${pathname}`, { headers: mac })
-    expect(await said(response)).toMatchObject({ code: 'feature_off' })
-  }
+test('the rest of the app stays open when a flagged feature is off', async () => {
+  feature_switch(home, 'workflows', false)
 
   expect((await fetch(`${origin}/api/sessions`, { headers: mac })).status).toBe(200)
   expect((await fetch(`${origin}/api/settings`, { headers: mac })).status).toBe(200)

@@ -71,7 +71,7 @@ marks boundaries that already had an explicit owner.
 | A19 | `AgentsAsleep` keeps wake scheduling with the sleep record it belongs to. |
 | A20 | Retained `lane_pick` selects kept or spare. `drawer_shed` retires expired lanes. |
 | A21 | `DrawerCore` owns working and waiting jobs. `Drawing` retains attached replies only. |
-| A22 | `Told` tracks the first briefing independently of delivered pages and packs. |
+| A22 | `Told` tracks the first briefing independently of delivered pages. |
 | A23 | `BriefWrite` coalesces changes while a refresh is writing. |
 | A24 | Host `note` holds a writing, tidying or cancelled worker until exit. |
 | A25 | `ChatRead` keeps a cursor only while waiting, restarting lookup after failure. |

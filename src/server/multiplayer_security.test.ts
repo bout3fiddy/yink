@@ -208,7 +208,6 @@ test('deny-by-default guest gate blocks owner, agent, and cross-board routes', a
     ['GET', '/api/sessions'],
     ['GET', '/api/settings'],
     ['GET', '/api/devices'],
-    ['GET', '/api/packs'],
     ['GET', '/api/multiplayer/name'],
     ['GET', `/api/multiplayer/chat?session=${other_id}`],
     ['POST', `/api/multiplayer/invite?session=${board_default_id}`],

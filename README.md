@@ -158,12 +158,11 @@ Invite a friend or teammate onto **one board** without installing Yink. They sca
 
 ---
 
-## Multiple agents, Home, to-dos & packs
+## Multiple agents, Home & to-dos
 
 - **Several agents on one board:** Mix Claude Code, ChatGPT (Codex), and Antigravity on the same canvas, each with its own creature disc, live awake/hibernating status, direct steering, optional **drawer** and idle notes, and cross-board `whiteboard-ask`.
 - **Home & To do:** Track active agents and replies waiting to check across all boards, reply or steer straight from Home, and review agent-suggested human follow-ups in the **To do** tab.
 - **Live follow across devices:** Your open board, page, chat thread, read marks, and unsent drafts stay in sync across your tablet, phone, and computer, so you can open your phone and pick up right where you left off.
-- **Reusable packs:** Give any board extra skill bundles (`PACK.md` + helper scripts) from the **Packs** screen or CLI.
 
 <table>
   <tr>
@@ -203,7 +202,7 @@ Full guides, architecture diagrams, security model, and CLI reference live at **
 | Topic | Link |
 | --- | --- |
 | **Get started** | [Installation](https://yink.app/docs/installation) · [Pair a device](https://yink.app/docs/pairing) · [Start an agent](https://yink.app/docs/agents) · [Voice](https://yink.app/docs/voice) · [HTTPS and remote access](https://yink.app/docs/remote-access) · [Run and troubleshoot](https://yink.app/docs/operations) |
-| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Chat, pictures and video](https://yink.app/docs/chat) · [Interactive drawings](https://yink.app/docs/interactive) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) · [Home and Settings](https://yink.app/docs/home-settings) · [Boards, projects and pages](https://yink.app/docs/boards) · [Guest multiplayer](https://yink.app/docs/multiplayer) · [Packs](https://yink.app/docs/packs) |
+| **Guides** | [Talk while you sketch](https://yink.app/docs/sketch-and-talk) · [Chat, pictures and video](https://yink.app/docs/chat) · [Interactive drawings](https://yink.app/docs/interactive) · [Code references](https://yink.app/docs/code-references) · [Several agents](https://yink.app/docs/several-agents) · [Home and Settings](https://yink.app/docs/home-settings) · [Boards, projects and pages](https://yink.app/docs/boards) · [Guest multiplayer](https://yink.app/docs/multiplayer) |
 | **Reference** | [CLI reference](https://yink.app/docs/cli) · [agents.toml](https://yink.app/docs/agents-toml) · [Connect your own agent](https://yink.app/docs/your-own-agent) |
 | **Internals** | [Architecture](https://yink.app/docs/architecture) · [Security](https://yink.app/docs/security) |
 

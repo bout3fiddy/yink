@@ -127,7 +127,6 @@ import { todos_route } from './http_todos'
 import { workflows_route } from './http_workflows'
 import { path_workflows } from '../shared/workflows'
 import { path_todos } from '../shared/todos'
-import { packs_paths, packs_route } from './http_packs'
 import { settings_home, settings_paths, settings_route } from './http_settings'
 import { voice_report_route } from './http_voice_report'
 import { voice_report_path } from '../shared/chat_voice'
@@ -712,12 +711,6 @@ function api_route(
   if (url.pathname === update_path) {
     const { writer, who } = settings_asker(request, url, server, options)
     return update_route(request, writer, who)
-  }
-
-  if (packs_paths.includes(url.pathname)) {
-    const { writer, who } = settings_asker(request, url, server, options)
-    const { registry, on_fatal } = options
-    return packs_route(request, url, { registry, home: settings_home(), writer, who, on_fatal })
   }
 
   const home = options.registry.list()[0]?.id ?? null

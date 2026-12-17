@@ -140,28 +140,6 @@ export const home = {
       opened: {},
     },
   },
-  // Pack discovery and replacement
-  F15: {
-    source: 'src/server/http_packs.ts',
-    initial: 'idle',
-    states: {
-      idle: { check: 'checking' },
-      checking: { duplicate: 'checking', fetch: 'validating', failure: 'idle' },
-      validating: { invalid: 'idle', backup: 'replacing' },
-      replacing: { success: 'idle', failure: 'restoring' },
-      restoring: { complete: 'idle' },
-    },
-  },
-  // Installed versus assigned packs
-  F16: {
-    source: 'src/cli/packs.ts',
-    initial: 'absent',
-    states: {
-      absent: { install: 'available' },
-      available: { assign: 'assigned', remove: 'absent' },
-      assigned: { unassign: 'available', remove: 'absent' },
-    },
-  },
   // Prompt autosave
   F17: {
     source: 'src/client/board_prompt.tsx',

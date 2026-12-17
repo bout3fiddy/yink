@@ -264,11 +264,6 @@ Usage: yink <command> [options]
   project-list    List projects and the boards in each
   project-create  Create a project to group boards and nested projects
   project-move    Move a project inside another project, or to the top level
-  pack-list       List installed packs and their latest available releases
-  pack-get        Download a pack, or update all installed packs
-  pack-remove     Remove an installed pack from this computer
-  pack-give       Enable an installed pack for a board
-  pack-take       Disable a pack on a board
   feature-list    List feature flags and their current state
   feature-on      Enable a feature flag on this computer
   feature-off     Disable a feature flag on this computer
@@ -412,23 +407,6 @@ Returns project_changed if the project list changed concurrently; re-run project
 List every project with its nested projects and boards, followed by ungrouped boards.
 Projects are organizational only and do not grant permissions. JSON returns projects (id, name,
 boards, and parent when nested) and loose board IDs.`,
-  'pack-list': `Usage: yink pack-list [--json | --quiet]
-A pack is a reusable skill bundle for board agents: a folder containing PACK.md (loaded on agent
-startup) along with any helper scripts or examples it references. Packs live in
-~/tldraw-sync/packs. This command refreshes the pack catalog and prints each pack's installed
-version and latest release. JSON returns packs (name, about, version, latest).`,
-  'pack-get': `Usage: yink pack-get [--name <pack>] [--json | --quiet]
-Download the latest release of --name, or update all installed packs when --name is omitted.
-Pack releases are git tags (v<version>) in each pack's repository. Updates replace the installed
-pack atomically; incomplete releases are rejected without modifying the existing copy. Fetching
-never executes code. Running agents keep their current instructions; new agents load the update.`,
-  'pack-remove': `Usage: yink pack-remove --name <pack> [--json | --quiet]
-Remove an installed pack from this computer. Boards using it will no longer load it.`,
-  'pack-give': `Usage: yink pack-give --session <id> --name <pack> [--json | --quiet]
-Enable an installed pack for a board. Agents started on that board load its PACK.md after your
-global instructions and can read files in its folder. Requires the board server to be running.`,
-  'pack-take': `Usage: yink pack-take --session <id> --name <pack> [--json | --quiet]
-Disable a pack on a board. Requires the board server to be running.`,
   'feature-list': `Usage: yink feature-list [--json | --quiet]
 List experimental features behind feature flags, showing whether each is enabled, whether it was
 overridden locally, and its target decision date. JSON returns features (name, on, switched,

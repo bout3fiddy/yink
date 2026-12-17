@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Packs|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
+      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -255,11 +255,6 @@ mutate Schedule CatchUp MissedOnce
 mutate Schedule IgnoreOff StartsOnlyOn
 mutate Schedule IgnoreWindow InWindow
 mutate Schedule SkipMissed MissedRun
-
-check Packs Packs pass
-mutate Packs TellDisabled Gate
-mutate Packs SkipUpdate Replace
-mutate Packs NeverWithdraw Gate
 
 bun "$source_dir/agents.ts"
 bun "$source_dir/extensions.ts"

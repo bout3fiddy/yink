@@ -109,7 +109,7 @@ const count_valid = (value: unknown): value is number =>
 export function follow_place_name_valid(value: unknown): value is string {
   assert(value !== undefined, 'place name check receives a value')
   if (typeof value !== 'string') return false
-  if (value === 'home' || value === 'settings' || value === 'packs') return true
+  if (value === 'home' || value === 'settings') return true
   const ok = value.startsWith('project-') && project_id_pattern.test(value.slice(8))
   assert(!ok || value.length > 8, 'a project place carries its project id')
   return ok

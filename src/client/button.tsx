@@ -106,7 +106,7 @@ const Word = forwardRef<HTMLSpanElement, ButtonHTMLAttributes<HTMLElement>>(func
 
 type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & { kind: ButtonKind }
 
-// A button that goes somewhere, as All packs does: a link, in a button's kind.
+// A button that goes somewhere: a link, in a button's kind.
 export const ButtonLink = forwardRef<HTMLAnchorElement, LinkProps>(function ButtonLink(
   { kind, className, ...rest },
   ref,

@@ -1,4 +1,4 @@
-// Feature switches and packs share the board's folder but never read its drawing.
+// Feature switches share the board's folder but never read its drawing.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

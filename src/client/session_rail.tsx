@@ -58,7 +58,6 @@ import {
   icon_pin,
   icon_plus,
   icon_project_new,
-  icon_packs,
   icon_settings,
   icon_step_back,
 } from './icons'
@@ -74,7 +73,6 @@ import { Fold, use_presence, use_turn } from './motion'
 import { pull_listen } from './pull'
 import {
   path_home,
-  path_packs,
   path_settings,
   place_project,
   RailOpenContext,
@@ -82,7 +80,6 @@ import {
   type Screen,
 } from './home_place'
 import { use_media } from './use_media'
-import { use_features } from './features_data'
 import { UpdateWaiting, use_update_waiting } from './update_data'
 import { strip_folds_here } from './top_strip'
 import { TopStrip, use_strip } from './top_strip_view'
@@ -135,8 +132,8 @@ function use_rail_place(screen: Screen, pinned: boolean, open: boolean, empty: b
   return { wide, apart, narrow, docked, mode, shown, over }
 }
 
-// The list lying over a page is put away when the screen goes elsewhere, as when a sheet it
-// opened leads to Packs. A phone with no board yet opens it over the page, to make the first:
+// The list lying over a page is put away when the screen goes elsewhere. A phone with no board
+// yet opens it over the page, to make the first:
 // nothing else on Home can be done. Closed, it stays so.
 function use_rail_open(screen: Screen, none: boolean, open_set: (open: boolean) => void) {
   useEffect(() => open_set(false), [screen, open_set])
@@ -455,32 +452,25 @@ function Rail(props: RailProps) {
   )
 }
 
-type Fixed = 'home' | 'packs' | 'settings'
+type Fixed = 'home' | 'settings'
 
-// The places under the boards: what the computer keeps for them, and how it is set up.
+// The place under the boards: how this computer is set up.
 // A dot on Settings says a newer release waits for the Mac.
 type PlacesProps = { screen: Screen; onGo: (to: Fixed) => void }
 
 function PlacesUnder({ screen, onGo }: PlacesProps) {
   const waits = useContext(UpdateWaiting)
-  const flags = use_features()
-  return (
-    <>
-      {flags?.packs === true && <PlaceRow to="packs" here={screen === 'packs'} onGo={onGo} />}
-      <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
-    </>
-  )
+  return <PlaceRow to="settings" here={screen === 'settings'} waits={waits} onGo={onGo} />
 }
 
 type PlaceProps = { to: Fixed; here: boolean; waits?: boolean; onGo: (to: Fixed) => void }
 
 const places_said = {
   home: { name: 'Home', path: path_home, icon: icon_home },
-  packs: { name: 'Packs', path: path_packs, icon: icon_packs },
   settings: { name: 'Settings', path: path_settings, icon: icon_settings },
 }
 
-// Home, above the boards, and Packs and Settings, under them: each a row as a board's is, and
+// Home, above the boards, and Settings, under them: each a row as a board's is, and
 // a real link, so any opens in a tab of its own.
 function PlaceRow({ to, here, waits = false, onGo }: PlaceProps) {
   return (

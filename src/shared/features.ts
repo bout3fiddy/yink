@@ -59,15 +59,6 @@ export const features = {
     commands: [],
     places: [],
   },
-  packs: {
-    on: true,
-    asked: '2026-12-11',
-    decide_by: '2027-01-11',
-    needs: null,
-    routes: ['/api/packs'],
-    commands: ['pack-list', 'pack-get', 'pack-remove', 'pack-give', 'pack-take'],
-    places: ['packs'],
-  },
   follow: {
     on: true,
     asked: '2026-12-11',

@@ -9,7 +9,7 @@ leaves your computer.</p>
 <div><dt>Agent model providers</dt><dd>Whatever board content or local files an agent reads is sent to Anthropic, OpenAI, or Google by the agent CLI you configured.</dd></div>
 <div><dt>Voice API</dt><dd>Audio recordings are sent to OpenAI, Groq, or a custom endpoint only if you opt into a hosted transcriber. By default, transcription and cleanup run locally.</dd></div>
 <div><dt>Cloudflare</dt><dd>The handshake server handles static app files, pairing, and WebRTC signaling; the names Worker stores your computer’s identity, hashed secret, and handshake address; and UDP STUN queries (<code>stun.cloudflare.com:3478</code>) discover public addresses for WebRTC and router port mapping. No board data passes through Cloudflare.</dd></div>
-<div><dt>GitHub</dt><dd>The handshake server fetches published app builds from GitHub releases. Your computer also contacts GitHub to check for and download Yink releases and to fetch <a href="packs.html">pack</a> catalogs and repositories when you list or install packs.</dd></div>
+<div><dt>GitHub</dt><dd>The handshake server fetches published app builds from GitHub releases. Your computer also contacts GitHub to check for and download Yink releases.</dd></div>
 <div><dt>tldraw</dt><dd>Over HTTPS, tldraw’s license verification sends the page origin and pathname with query strings and fragments stripped so pairing codes are never leaked.</dd></div>
 </dl>
 <p>Yink sends no telemetry anywhere else. Your own devices tell your computer what you tap and

@@ -103,7 +103,6 @@ describe('guest_route_allowed deny-by-default allowlist', () => {
     expect(allow('POST', '/api/sessions')).toBe(false)
     expect(allow('GET', '/api/settings')).toBe(false)
     expect(allow('GET', '/api/devices')).toBe(false)
-    expect(allow('GET', '/api/packs')).toBe(false)
     expect(allow('GET', '/api/todos')).toBe(false)
     expect(allow('GET', '/api/multiplayer/name')).toBe(false)
     expect(allow('POST', `/api/multiplayer/invite?session=${board_a}`)).toBe(false)

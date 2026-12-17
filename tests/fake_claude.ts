@@ -8,7 +8,6 @@
 //   "ask:"           -> asks before running a command, then runs it or not
 //   "Which model?"   -> answers with the model it was started with, or "default"
 //   "What were you told?" -> whether it was told the board and given the primer
-//   "Which packs?"   -> what this message told it of the board's packs
 //   "Your drawer gave back" -> the host's own message: draws it and answers "Drew it myself."
 //   anything else    -> reads a file, then answers with the words
 //
@@ -151,11 +150,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     const here = process.cwd().endsWith(`/boards/Agents (${process.env.YINK_BOARD})`)
     const told = `Told the board: ${told_board ? 'yes' : 'no'}. Primed: ${primed ? 'yes' : 'no'}.`
     result(`${told} Here: ${here ? 'yes' : 'no'}.`)
-  } else if (words.includes('Which packs?')) {
-    const changes = [...text.matchAll(/The pack "([a-z-]+)" (?:\S+ )?is switched (on|off)/g)]
-    const now = /Packs on for this board now: ([^(]+) \(/.exec(text)?.[1] ?? 'none'
-    const changed = changes.map((change) => `${change[1]} ${change[2]}`).join(', ')
-    result(`Changed: ${changed || 'nothing'}. On now: ${now}.`)
   } else if (words.includes('Which level?')) {
     result('Started ' + model + ' with ' + level + '.')
   } else if (words.includes('Which model?')) {

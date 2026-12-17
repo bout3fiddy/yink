@@ -34,25 +34,25 @@ test('agents learn sketches by default and a local switch can still hide them', 
 test('no file is no switch; a switch is kept, read back, and leaves the others alone', () => {
   expect(features_switched(home)).toEqual({})
   expect(features_switched(null)).toEqual({})
-  expect(feature_is_on('packs', home)).toBe(features.packs.on)
+  expect(feature_is_on('workflows', home)).toBe(features.workflows.on)
 
-  expect(feature_switch(home, 'packs', false)).toBe(false)
-  expect(features_switched(home)).toEqual({ packs: false })
-  expect(feature_is_on('packs', home)).toBe(false)
-  expect(feature_is_on('packs', null)).toBe(features.packs.on)
+  expect(feature_switch(home, 'workflows', false)).toBe(false)
+  expect(features_switched(home)).toEqual({ workflows: false })
+  expect(feature_is_on('workflows', home)).toBe(false)
+  expect(feature_is_on('workflows', null)).toBe(features.workflows.on)
 
-  expect(feature_switch(home, 'packs', true)).toBe(true)
-  expect(JSON.parse(fs.readFileSync(features_file(home), 'utf8'))).toEqual({ packs: true })
+  expect(feature_switch(home, 'workflows', true)).toBe(true)
+  expect(JSON.parse(fs.readFileSync(features_file(home), 'utf8'))).toEqual({ workflows: true })
 })
 
 test('a damaged or overlong switch file switches nothing', () => {
   fs.mkdirSync(home, { recursive: true })
-  fs.writeFileSync(features_file(home), '{"packs": fal')
+  fs.writeFileSync(features_file(home), '{"workflows": fal')
   expect(features_switched(home)).toEqual({})
 
-  fs.writeFileSync(features_file(home), `{"packs":false,"pad":"${'x'.repeat(8192)}"}`)
+  fs.writeFileSync(features_file(home), `{"workflows":false,"pad":"${'x'.repeat(8192)}"}`)
   expect(features_switched(home)).toEqual({})
-  expect(feature_is_on('packs', home)).toBe(features.packs.on)
+  expect(feature_is_on('workflows', home)).toBe(features.workflows.on)
 })
 
 test('every command of a feature switched off is refused, and none of any other', () => {
@@ -82,7 +82,7 @@ test('the list shows each feature, whose say it is, and one past its day as over
       overdue: false,
     })),
   )
-  feature_switch(home, 'packs', false)
-  const late = features_shown(home, '2999-01-01').find((one) => one.name === 'packs')
+  feature_switch(home, 'workflows', false)
+  const late = features_shown(home, '2999-01-01').find((one) => one.name === 'workflows')
   expect(late).toMatchObject({ on: false, switched: false, overdue: true })
 })

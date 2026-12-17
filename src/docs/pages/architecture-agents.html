@@ -25,9 +25,8 @@ when you end it from chat, delete the board, remove its data, or after an extend
 <p>The agent host writes and refreshes <code>brief.md</code> (capped at 8,000 characters) at join
 and after each turn, holding every page’s regions and text in reading order, active agents, and
 recent chat. The first request includes this brief, the first request on each page includes that
-page’s note (<code>pages/&lt;name&gt;.md</code>, up to 2,000 characters), and active
-<a href="packs.html">packs</a> and your Settings display name are injected up front (with dynamic
-updates when changed). The host also embeds a CLI primer generated dynamically from
+page’s note (<code>pages/&lt;name&gt;.md</code>, up to 2,000 characters), and your Settings display
+name is injected up front. The host also embeds a CLI primer generated dynamically from
 <code>whiteboard-directives</code> and <code>help.ts</code> (plus conditional living-sketch and to-do
 sections when those flags are on), stating the binding path once and capping its own text at 10,000
 characters.</p>

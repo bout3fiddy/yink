@@ -257,27 +257,6 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
     const kept = fs.readFileSync(path.join(config, 'agents.toml'), 'utf8')
     expect(kept).toContain('model = "fable"')
 
-    // The board's packs hold at any time, not only at its start: a pack switched on while it
-    // runs is told with its next message and named with each one after, and a pack switched
-    // off is taken back. Moss was asked of a pack switched on nine hours after it began, and
-    // knew of none.
-    const packs = async (said: RegExp) => {
-      await field(ipad).fill('Which packs?')
-      await send_button(ipad).click()
-      await expect(answers(ipad, said).last()).toBeVisible({ timeout: joined_ms })
-    }
-    const pack = path.join(root, 'home', 'packs', 'design')
-    const pack_json = { name: 'design', about: 'Designs true to the app', version: '0.1.0' }
-    await packs(/Changed: nothing\. On now: none\./)
-    fs.mkdirSync(pack, { recursive: true })
-    fs.writeFileSync(path.join(pack, 'pack.json'), JSON.stringify(pack_json))
-    fs.writeFileSync(path.join(pack, 'PACK.md'), 'Look first.')
-    fs.writeFileSync(path.join(folder, 'packs.json'), '["design"]')
-    await packs(/Changed: design on\. On now: design 0\.1\.0\./)
-    await packs(/Changed: nothing\. On now: design 0\.1\.0\./)
-    fs.writeFileSync(path.join(folder, 'packs.json'), '[]')
-    await packs(/Changed: design off\. On now: none\./)
-
     // Its listener runs inside its host, so an agent is one runtime, not two, and no signal sent
     // by name can stop its listener alone, as SIGTERM once stopped eleven agents' listeners. How
     // the host answers a listener that ends is relisten_after's, tested on its own.

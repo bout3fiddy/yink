@@ -69,7 +69,8 @@ for (const end of cases) {
       hub.push_read({ board: 'default', all: 0 })
       if (end !== 'queued') await microtasks_drain()
       hub.push_place({ board: null, place: 'settings' })
-      const turn = end === 'newer' ? snapshot(3, 'phone_tab', 'packs') :
+      const project = 'project-0123456789abcdef'
+      const turn = end === 'newer' ? snapshot(3, 'phone_tab', project) :
         snapshot(1, 'phone_tab', 'home')
       older.resolve(Response.json(turn))
       await microtasks_drain()
@@ -84,7 +85,7 @@ for (const end of cases) {
       const failed = new Response(null, { status: 503 })
       post.resolve(end === 'failed' ? failed : Response.json({ state: ack }))
       await microtasks_drain()
-      expect(seen).toEqual(end === 'failed' ? ['home'] : end === 'newer' ? ['packs'] : [])
+      expect(seen).toEqual(end === 'failed' ? ['home'] : end === 'newer' ? [project] : [])
       if (end === 'stopped') expect(hub.latest_place()).toBeNull()
       else expect(hub.latest_place()).toEqual((end === 'failed' || end === 'newer' ?
         turn : ack).place)

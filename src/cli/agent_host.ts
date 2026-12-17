@@ -65,7 +65,6 @@ import {
   type PageSeen,
   type SceneRecord,
 } from './board_context'
-import { packs_now_said, packs_on, packs_said, type PackKept } from './packs'
 import {
   note_run,
   notes_per_hour_max,
@@ -143,12 +142,11 @@ const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 type Ack = Extract<HostAction, { kind: 'ack' }>
 type Ask = Extract<HostAction, { kind: 'ask' }>
 
-// The board's own folder, shared parts and packs.
+// The board's own folder and shared parts.
 export type BoardPlace = {
   folder: string
   parts: string
   title: string
-  packs: readonly PackKept[]
 }
 
 // What an agent is told when it starts, whatever program it is: Claude Code takes it as its
@@ -181,7 +179,6 @@ export const host_system = (
     ...person_said(person),
     ...(about === null ? [] : [about_said(binding_file, about)]),
     ...(prompt === null ? [] : [prompt_said(prompt)]),
-    ...packs_said(board?.packs ?? []),
     primer(binding_file),
     ...(draws ? [drawer_said(binding_file)] : []),
   ].join('\n\n')
@@ -606,8 +603,7 @@ class AgentHost {
   // The board's folder, and what the agent has been told from it.
   private board: BoardPlace | null = null
   private pages: PageSeen[] = []
-  private home: string | null = null
-  private readonly told_agent: Told = { phase: 'first', pages: new Set(), packs: new Map() }
+  private readonly told_agent: Told = { phase: 'first', pages: new Set() }
   private brief: BriefWrite | null = null
 
   // Only while all is quiet: a page note or a tidy of AGENTS.md at a time.
@@ -727,27 +723,10 @@ class AgentHost {
       const home = context_home(data_directory(), path.join(repo_root, 'data'))
       const opened = folder_ensure(home, session, title)
       this.log(`board folder ${opened.folder}${opened.created ? ', new' : ''}`)
-      const packs = this.packs_open(home, opened.folder)
-      this.home = home
-      this.told_agent.packs = new Map(packs.map((pack) => [pack.name, pack.version]))
-      return { ...opened, parts: parts_ensure(home), title: title ?? session, packs }
+      return { ...opened, parts: parts_ensure(home), title: title ?? session }
     } catch (error) {
       this.log(`no board folder: ${String(error)}`)
       return null
-    }
-  }
-
-  // The packs the board is given. A shelf that cannot be read costs the agent its packs, never
-  // its board's folder.
-  private packs_open(home: string, folder: string): PackKept[] {
-    try {
-      const packs = packs_on(home, folder)
-      const said = packs.map((pack) => `${pack.name} ${pack.version}`).join(', ')
-      this.log(`packs: ${said || 'none'}`)
-      return packs
-    } catch (error) {
-      this.log(`no packs: ${String(error)}`)
-      return []
     }
   }
 
@@ -757,8 +736,7 @@ class AgentHost {
 
     if (board === null) return []
 
-    const packs = board.packs.map((pack) => pack.folder)
-    return [board.parts, ...packs]
+    return [board.parts]
   }
 
   // Any configured engine (Claude, Codex or Antigravity) may run a drawer.
@@ -1575,29 +1553,7 @@ class AgentHost {
       if (note !== null) told.push(`The note of page "${page}", from the board's pages/:`, note)
     }
 
-    told.push(...this.packs_now(board, said))
-
     return told.length === 0 ? null : told.join('\n\n')
-  }
-
-  // The board's packs as they are when a message is sent: what was switched on, released anew
-  // or switched off since this agent was last told, so a switch holds at any time. A shelf
-  // that cannot be read changes nothing the agent was told.
-  private packs_now(board: BoardPlace, said: Told): string[] {
-    if (this.home === null) return []
-
-    try {
-      const now = packs_now_said(said.packs, packs_on(this.home, board.folder))
-      const changed = now.said.length > 1 || now.told.size !== said.packs.size
-
-      if (changed) this.log(`packs now: ${[...now.told.keys()].join(', ') || 'none'}`)
-
-      said.packs = now.told
-      return now.said
-    } catch (error) {
-      this.log(`packs not read: ${String(error)}`)
-      return []
-    }
   }
 
   // The brief, written from the board itself: one at a time, and once more if asked meanwhile.
@@ -1911,8 +1867,8 @@ type Lane = {
 // A spare draws one simple drawing: past this it is ended, and the agent takes the drawing.
 const spare_ms_max = 180_000
 
-// What an agent has been told of the board and its packs so far.
-type Told = { phase: 'first' | 'briefed'; pages: Set<string>; packs: Map<string, string> }
+// What an agent has been told of the board so far.
+type Told = { phase: 'first' | 'briefed'; pages: Set<string> }
 
 type ChatSeen = {
   id: string

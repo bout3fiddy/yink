@@ -61,7 +61,7 @@ commands and places. It is closed at the four gates named there, never by a chec
   or dropped (take the line, and the code the failing build then points to).
 - `yink feature-list` says how each stands; tell the person of one past its day.
   `feature-on` and `feature-off --name <feature>` switch this computer only.
-- Each flag has a journey that switches it off and finds nothing of it (tests/packs.e2e.ts).
+- Each flag has a journey that switches it off and finds nothing of it.
 
 ## Release
 

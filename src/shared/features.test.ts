@@ -22,28 +22,28 @@ test("a feature is on as the build has it, unless this computer's switch says ot
     expect(features_now({ [name]: false })[name]).toBe(false)
   }
 
-  expect(feature_on('packs', { packs: true })).toBe(true)
-  expect(feature_named('packs')).toBe('packs')
+  expect(feature_on('workflows', { workflows: true })).toBe(true)
+  expect(feature_named('workflows')).toBe('workflows')
   expect(feature_named('constructor')).toBeNull()
 })
 
 test('a damaged switch file switches nothing: only known names with true or false do', () => {
   expect(switched_parse('')).toEqual({})
-  expect(switched_parse('{"packs":')).toEqual({})
+  expect(switched_parse('{"workflows":')).toEqual({})
   expect(switched_parse('[]')).toEqual({})
   expect(switched_parse('null')).toEqual({})
-  expect(switched_parse('{"packs":"off","other":false}')).toEqual({})
-  expect(switched_parse('{"packs":false}')).toEqual({ packs: false })
+  expect(switched_parse('{"workflows":"off","other":false}')).toEqual({})
+  expect(switched_parse('{"workflows":false}')).toEqual({ workflows: false })
 })
 
 test("a route, a command and a place are found by their feature, and the app's own by none", () => {
-  expect(feature_of_route('/api/packs')).toBe('packs')
-  expect(feature_of_route('/api/packs/get')).toBe('packs')
-  expect(feature_of_route('/api/packsmore')).toBeNull()
+  expect(feature_of_route('/api/workflows')).toBe('workflows')
+  expect(feature_of_route('/api/workflows/play')).toBe('workflows')
+  expect(feature_of_route('/api/workflowsmore')).toBeNull()
   expect(feature_of_route('/api/settings')).toBeNull()
-  expect(feature_of_command('pack-give')).toBe('packs')
+  expect(feature_of_command('workflow-add')).toBe('workflows')
   expect(feature_of_command('session-list')).toBeNull()
-  expect(feature_of_place('packs')).toBe('packs')
+  expect(feature_of_place('workflows')).toBe('workflows')
   expect(feature_of_place('home')).toBeNull()
 })
 
@@ -60,8 +60,4 @@ test('every flag names commands there are, a real day to decide by, and a featur
     expect(flag.needs === null || feature_named(flag.needs) !== null).toBe(true)
     expect(flag.needs).not.toBe(name)
   }
-
-  // Every command named for packs is behind the flag: a new one cannot be left open.
-  const pack_commands = commands.filter((command) => command.startsWith('pack-'))
-  expect(pack_commands.map(feature_of_command)).toEqual(pack_commands.map(() => 'packs'))
 })

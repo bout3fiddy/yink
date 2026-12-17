@@ -76,7 +76,7 @@ receiver that never answers all need separate handling.
 | Composers | [composers.ts](composers.ts) reloads two chat slots from private storage and repeats the graph with new words that match the end of the pending message. |
 | Library, Pairing | [host.ts](host.ts) exercises project and board operations and device enrollment on simulated disks. |
 | Opening, Media, Pages | [boards.ts](boards.ts) checks staged delivery and shared video retention, plus page choices for every nonempty subset of four pages. |
-| Packs | [extensions.ts](extensions.ts) compares version and withdrawal messages and checks the feature registry over all switch combinations. |
+| Features | [extensions.ts](extensions.ts) checks the feature registry over all switch combinations. |
 | Agents | [agents.ts](agents.ts) compares the wait detector with all permitted and refused new destinations for each free asker in the five-agent graph. |
 | Turns | [turns.ts](turns.ts) drives HostCore with two messages, wire echoes, stops, an unrelated agent and results. Checks the order of acknowledgements, in-hand requests and interrupts. |
 | Held | [held.ts](held.ts) uses HeldPeer and HttpWork with delayed responses, request number reuse, cancellation and shutdown. |

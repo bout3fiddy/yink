@@ -14,7 +14,7 @@ import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { RailOpenContext, type Place } from './home_place'
 import { BoardsWaiting, boards_label } from './session_rail'
-import { icon_boards, icon_packs, icon_settings } from './icons'
+import { icon_boards, icon_settings } from './icons'
 import './home_page.css'
 import { use_features } from './features_data'
 import { use_follow_reads_tick } from './follow_client'
@@ -124,22 +124,10 @@ function use_home_timed(shown: boolean): void {
 
 function HomeTop({ onGo }: { onGo: (to: Place) => void }) {
   const waits = useContext(UpdateWaiting)
-  const flags = use_features()
   return (
     <header className="home__top">
       <BoardsOpen />
       <h1 className="home__title">Home</h1>
-      {flags?.packs === true && (
-        <Button
-          kind="disc"
-          className="home__settings"
-          aria-label="Packs"
-          title="Packs"
-          onClick={() => onGo('packs')}
-        >
-          {icon_packs}
-        </Button>
-      )}
       <Button
         kind="disc"
         className="home__settings"

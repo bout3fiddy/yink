@@ -219,12 +219,6 @@
       "draws": ["Lines"]
     },
     {
-      "name": "BoardPacks",
-      "paper": "Ca7F",
-      "file": "board_packs.tsx",
-      "draws": ["BoardPacks"]
-    },
-    {
       "name": "BoardPrompt",
       "paper": "Ca7G",
       "file": "board_prompt.tsx",
@@ -811,42 +805,6 @@
       "paper": "Ca4",
       "file": "settings_parts.tsx",
       "draws": ["OpenRow"]
-    },
-    {
-      "name": "PackFailed",
-      "paper": "Ca7B",
-      "file": "packs_page.tsx",
-      "draws": ["PackFailed"]
-    },
-    {
-      "name": "PackKept",
-      "paper": "Ca7D",
-      "file": "packs_page.tsx",
-      "draws": ["PackKept"]
-    },
-    {
-      "name": "PackMore",
-      "paper": "Ca7C",
-      "file": "packs_page.tsx",
-      "draws": ["PackMore"]
-    },
-    {
-      "name": "PacksPage",
-      "paper": "Ca7E",
-      "file": "packs_page.tsx",
-      "draws": ["PacksPage"]
-    },
-    {
-      "name": "PacksStatus",
-      "paper": "Ca7A",
-      "file": "packs_page.tsx",
-      "draws": ["PacksStatus"]
-    },
-    {
-      "name": "PackWords",
-      "paper": "Ca79",
-      "file": "packs_page.tsx",
-      "draws": ["PackWords"]
     },
     {
       "name": "PageItem",

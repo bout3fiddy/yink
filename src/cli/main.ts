@@ -143,11 +143,6 @@ const options_by_command = {
     in: { type: 'string' },
     top: { type: 'boolean' },
   },
-  'pack-list': options_common,
-  'pack-get': { ...options_common, name: { type: 'string' } },
-  'pack-remove': { ...options_common, name: { type: 'string' } },
-  'pack-give': { ...options_common, ...option_session, name: { type: 'string' } },
-  'pack-take': { ...options_common, ...option_session, name: { type: 'string' } },
   'feature-list': options_common,
   'feature-on': { ...options_common, name: { type: 'string' } },
   'feature-off': { ...options_common, name: { type: 'string' } },
@@ -400,15 +395,6 @@ async function command_open(command: Command, options: Options): Promise<Outcome
     if (command === 'project-list') return project.project_list()
     if (command === 'project-create') return project.project_create(options)
     if (command === 'project-move') return project.project_move(options)
-  }
-
-  if (command.startsWith('pack-')) {
-    const { pack_fetch, pack_given, pack_list, pack_removed } = await import('./pack_commands')
-    if (command === 'pack-list') return pack_list()
-    if (command === 'pack-get') return pack_fetch(options)
-    if (command === 'pack-remove') return pack_removed(options)
-    if (command === 'pack-give') return pack_given(options, true)
-    if (command === 'pack-take') return pack_given(options, false)
   }
 
   if (command === 'stop') return stop()

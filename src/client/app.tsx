@@ -37,7 +37,6 @@ import {
 import { Notice } from './notice'
 import { use_stand } from './rail_stand'
 import { SessionShell } from './session_rail'
-import { PacksPage } from './packs_page'
 import { SettingsPage } from './settings_page'
 import { use_multiplayer_me } from './multiplayer_data'
 
@@ -84,7 +83,7 @@ function OwnerApp({ role, initial }: { role: Role; initial: string | null }) {
 
   const filed = session === null ? null : project_of(sessions.projects, session.id)
   use_app_title(screen, session, filed, opened)
-  // Turned to another page of its own (Home, a project's, Settings, Packs), from one of them or
+  // Turned to another page of its own (Home, a project's, Settings), from one of them or
   // from a board, the place stands and the page rises in where the last one stood.
   const turn = use_turn(screen === 'board' ? screen : place)
 
@@ -134,10 +133,10 @@ type OwnProps = {
   turn: RefObject<HTMLDivElement>
 }
 
-// Home, a project's page, Settings and Packs: the pages of their own, beside no board, in one
+// Home, a project's page and Settings: the pages of their own, beside no board, in one
 // place, which stands as one turns to another and the page turned to rises in.
 function OwnPage({ screen, opened, sessions, address, turn }: OwnProps) {
-  const { choose, go, open } = address
+  const { choose, go } = address
   const home = () => go('home')
   return (
     <div className="page-turn" ref={turn}>
@@ -146,7 +145,6 @@ function OwnPage({ screen, opened, sessions, address, turn }: OwnProps) {
         <ProjectPage project={opened} sessions={sessions} onChoose={choose} onHome={home} />
       )}
       {screen === 'settings' && <SettingsPage entry={address.settings_entry} onHome={home} />}
-      {screen === 'packs' && open && <PacksPage onHome={home} />}
     </div>
   )
 }
@@ -162,7 +160,7 @@ function use_app_title(
   const within = project === null ? '' : ` in ${project}`
   const named = session === null ? 'Yink' : `${board_label(session)}${within}, Yink`
   const project_title = opened?.name ?? 'Project'
-  const titles = { home: 'Home', settings: 'Settings', packs: 'Packs', project: project_title }
+  const titles = { home: 'Home', settings: 'Settings', project: project_title }
   const title = screen === 'board' ? named : `${titles[screen]}, Yink`
   useEffect(() => {
     window.document.title = title

@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test'
-import { packs_read } from './packs_data'
 import { board_prompt_read, devices_read, settings_read } from './settings_data'
 import { update_read } from './update_data'
 import { todos_read } from './todos_data'
@@ -11,8 +10,6 @@ const readers = {
   settings: (gone: AbortSignal) => settings_read(gone),
   devices: (gone: AbortSignal) => devices_read(gone),
   prompt: (gone: AbortSignal) => board_prompt_read('default', gone),
-  packs: (gone: AbortSignal) => packs_read(null, gone),
-  sheet: (gone: AbortSignal) => packs_read('default', gone),
   update: (gone: AbortSignal) => update_read(false, gone),
   fresh: (gone: AbortSignal) => update_read(true, gone),
   todos: (gone: AbortSignal) => todos_read(null, gone),

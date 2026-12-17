@@ -95,28 +95,8 @@ test('the thinker and the drawer are each told they are one agent, speaking as I
   expect(drawer.startsWith(entity_said('Moss'))).toBe(true)
 })
 
-test('an agent is told the page of each pack its board is given, after the prompt', () => {
-  const pack = {
-    name: 'design',
-    about: 'Designs true to the app',
-    version: '0.2.0',
-    folder: '/tmp/home/packs/design',
-    page: 'Look at the real screen first.\n\nDraw the phone beside the iPad.',
-  }
-  const parts = '/tmp/home/parts'
-  const board = { folder: directory, parts, title: 'Board', packs: [pack] }
-  const told = host_system('/tmp/binding.json', board, directory, prompt_read())
-  const said = `The pack "design" 0.2.0, in /tmp/home/packs/design:\n${pack.page}`
-  expect(told).toContain(`\n\n${said}\n\n`)
-  expect(told.indexOf(said)).toBeGreaterThan(told.indexOf(introduced))
-  expect(told).toContain('This board is given packs.')
-
-  const none = host_system('/tmp/binding.json', { ...board, packs: [] }, directory, null)
-  expect(none).not.toContain('pack')
-})
-
 test('the agent keeps board memory even when working in code', () => {
-  const board = { folder: directory, parts: '/parts', title: 'Board', packs: [] }
+  const board = { folder: directory, parts: '/parts', title: 'Board' }
   const thinker = host_system('/binding', board, directory, null)
   expect(thinker).toContain('folders.txt')
   expect(thinker).toContain('one absolute directory per line')

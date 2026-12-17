@@ -3988,7 +3988,7 @@ button {
 }
 
 /* A sheet's title, whichever sheet, is a heading: never the browser's own. */
-:is(.rail__confirm, .board-prompt, .board-packs__sheet) h3 {
+:is(.rail__confirm, .board-prompt) h3 {
   margin: 0;
   font: var(--text-heading);
 }

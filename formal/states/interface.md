@@ -21,8 +21,6 @@ The adjacent tables describe behavior at event boundaries. They do not execute i
 | F11 | `todo_sheet.use_save` | A save owns success or refusal until the selected task changes. |
 | F12 | `features_data.Features` | Superseding a read aborts its owner. Retain the last known set. |
 | F13 | `home_work.Press` | Keep the card through reordering. Matching cancellation or click releases it. |
-| F15 | `cli/packs.pack_place` | Replacement owns a backup for rollback. Existing `server/http_packs.in_turn` serializes changes. |
-| F16 | `cli/packs.packs_shown` | Distinguish absent, installed and assigned packs before reporting use. |
 | F17 | `KeptWords.save`, `settings_parts` | Queue another save behind the current write and use its confirmed base. |
 | F18 | `settings_page.use_preference` | Only the matching save can mark a current selection saved or refused. |
 | F19 | `settings_devices.use_devices` | One read owns naming and rereading. Forget confirms the chosen device, then refreshes. |
