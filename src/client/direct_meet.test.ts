@@ -2,7 +2,7 @@
 // when it does not, and what its closing does to the line.
 
 import { expect, test } from 'bun:test'
-import { line_meet, type MeetDeps } from './direct_meet'
+import { line_meet, line_meet_soon, type MeetDeps } from './direct_meet'
 
 class Channel {
   readyState: 'connecting' | 'open' | 'closed' = 'connecting'
@@ -190,4 +190,87 @@ test('the first channel can open before the remote description resolves', async 
   expect('line' in result).toBe(true)
   if ('line' in result) result.close()
   expect(peer.closed).toBe(true)
+})
+
+// Meetings whose clock the test moves, each on a connection of its own.
+function meetings() {
+  const peers: Peer[] = []
+  let now_ms = 0
+  const waits: { at_ms: number; done: () => void }[] = []
+  const deps: MeetDeps = {
+    fetch: async () => Response.json({ id: 'm', answer: { type: 'answer', sdp: 'v=0' } }),
+    connect: () => {
+      const peer = new Peer()
+      peers.push(peer)
+      return peer as unknown as RTCPeerConnection
+    },
+    now_ms: () => now_ms,
+    wait: (ms) => new Promise((done) => waits.push({ at_ms: now_ms + ms, done })),
+    timeout: () => new AbortController().signal,
+  }
+  const pass = async (ms: number) => {
+    for (let gone_ms = 0; gone_ms < ms; gone_ms += 50) {
+      await settle()
+      now_ms += 50
+      for (const wait of waits.splice(0)) {
+        if (wait.at_ms <= now_ms) wait.done()
+        else waits.push(wait)
+      }
+    }
+    await settle()
+  }
+  const gone = new AbortController()
+  let ended = 0
+  const met = line_meet_soon(deps, () => (ended += 1), gone.signal)
+  return { peers, pass, met, gone, ended: () => ended }
+}
+
+// Found on an iPhone: a meeting begun before its Wi-Fi was up was waited out whole.
+test('a meeting that is slow has a second beside it, and the first to open is the line', async () => {
+  const { peers, pass, met, ended } = meetings()
+  await pass(2400)
+  expect(peers).toHaveLength(1)
+  await pass(400)
+  expect(peers).toHaveLength(2)
+  peers[1]!.channels[0]!.open()
+  const line = await met
+  if (!('line' in line)) throw new Error('no line')
+
+  // The first opens after all: it is closed, and the line goes on.
+  peers[0]!.channels[0]!.open()
+  await settle()
+  expect(peers[0]!.closed).toBe(true)
+  expect(line.line.ended).toBe(false)
+  expect(ended()).toBe(0)
+  peers[1]!.channels[0]!.close()
+  expect(ended()).toBe(1)
+})
+
+test('a meeting that goes well has no second, and neither has one let go', async () => {
+  const well = meetings()
+  await well.pass(300)
+  well.peers[0]!.channels[0]!.open()
+  const line = await well.met
+  await well.pass(5000)
+  expect(well.peers).toHaveLength(1)
+  if ('line' in line) line.close()
+  expect(well.ended()).toBe(1)
+
+  const left = meetings()
+  await left.pass(300)
+  left.gone.abort()
+  await left.pass(5000)
+  expect(left.peers).toHaveLength(1)
+})
+
+test('a network in the way is told as soon as the first meeting says so', async () => {
+  const { peers, pass, met } = meetings()
+  let said: unknown = null
+  void met.then((one) => (said = one))
+  await pass(11_900)
+  expect(said).toBeNull()
+  await pass(600)
+  expect(said).toEqual({ why: 'computer_unseen' })
+  await pass(3000)
+  expect(peers.every((peer) => peer.closed)).toBe(true)
 })

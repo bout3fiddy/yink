@@ -30,6 +30,7 @@ import { names_client } from './own_name'
 import { app_files, app_id } from '../shared/app_pack'
 import { handshake_keep, type HandshakeKeep } from './handshake_keep'
 import { rtc_compatible, rust_rtc } from './rtc'
+import { direct_log_keep } from './direct_log'
 import { tally_keep } from './direct_tally'
 import { TelemetryStore } from './telemetry_store'
 import { port_map_deps } from './port_ask'
@@ -250,6 +251,7 @@ function handshake_open(
   const native = binary && rtc_compatible(binary)
   direct_peers({
     tallied: tally_keep(options.data_directory, log),
+    told: direct_log_keep(options.data_directory, time_real.now_ms, log),
     ...(asked ? { ways } : {}),
     ...(native && { rtc: () => rust_rtc(binary, 'network', true) }),
   })

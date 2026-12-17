@@ -522,3 +522,90 @@ test('a blob sent down the line goes as it is, with its kind and its length', as
   expect(told.at(-1)).toBe(300_000)
   expect(told.length).toBeGreaterThan(1)
 })
+
+// Found on an iPhone: it stopped the page halfway through a meeting, and the page, back in
+// sight, waited that meeting out, twelve seconds and more, where opening the app anew took one.
+test('a meeting the page was away from is had anew, and what waited on it is answered', async () => {
+  const { road, state, lines, noted } = road_fixture('line')
+  state.next = 'never'
+  const asked = text(road.fetch('/api/a'))
+  await tick()
+  expect(state.meetings).toBe(1)
+
+  // Looked at as it begins (the page shown, then in sight): it is left to go on.
+  road.look()
+  await tick()
+  expect(state.meetings).toBe(1)
+
+  state.now += 45_000
+  state.next = 'line'
+  road.look()
+  expect(await asked).toBe('/api/a')
+  expect(state.meetings).toBe(2)
+  expect(lines[0]!.seen).toHaveLength(1)
+  expect(noted).toEqual([{ at: 'meeting' }, { at: 'open' }])
+})
+
+test('a meeting begun on the network before this one is had anew at once', async () => {
+  const { road, state } = road_fixture('line')
+  state.next = 'never'
+  const asked = text(road.fetch('/api/a'))
+  await tick()
+  state.next = 'line'
+  state.now += 10
+  road.look(true)
+  expect(await asked).toBe('/api/a')
+  expect(state.meetings).toBe(2)
+})
+
+test('a blocked line checked on a network that was slow to wake is checked anew', async () => {
+  const { road, state, waits } = road_fixture(blocked)
+  await failed(road.fetch('/api/a'))
+  state.next = 'never'
+  waits[0]!.end()
+  await tick()
+  expect(state.meetings).toBe(2)
+  state.now += 5000
+  state.next = 'line'
+  road.look()
+  await tick()
+  expect(road.open).toBe(true)
+})
+
+test('a meeting let go that opens all the same is closed, and the line kept is the new one', async () => {
+  const opens: (() => void)[] = []
+  const signals: AbortSignal[] = []
+  const lines: ReturnType<typeof line_fixture>[] = []
+  const road = new DirectRoad({
+    origin,
+    fetch: async () => new Response('handshake'),
+    meet: (ended, gone) =>
+      new Promise<Met>((done) => {
+        signals.push(gone)
+        opens.push(() => {
+          const made = line_fixture()
+          lines.push(made)
+          const close = () => {
+            made.cut()
+            ended()
+          }
+          done({ line: made.line, close, took_ms: 1 })
+        })
+      }),
+    wait: () => new Promise(() => undefined),
+    now_ms: () => 0,
+  })
+  const asked = text(road.fetch('/api/a'))
+  await tick()
+  road.look(true)
+  await tick()
+  expect(signals.map((one) => one.aborted)).toEqual([true, false])
+  opens[1]!()
+  expect(await asked).toBe('/api/a')
+  opens[0]!()
+  await tick()
+  expect(lines[1]!.line.ended).toBe(true)
+  expect(lines[1]!.seen).toEqual([])
+  expect(lines[0]!.line.ended).toBe(false)
+  expect(road.open).toBe(true)
+})

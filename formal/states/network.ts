@@ -78,7 +78,7 @@ export const network = {
     initial: 'idle',
     states: {
       idle: { request: 'meeting', disabled: 'off' },
-      meeting: { join: 'meeting', connected: 'open', blocked: 'blocked', unmet: 'unmet' },
+      meeting: { join: 'meeting', returned: 'meeting', connected: 'open', blocked: 'blocked', unmet: 'unmet' },
       open: { short_loss: 'backoff', loss: 'idle' },
       backoff: { retry: 'meeting' },
       blocked: { retry: 'meeting' },

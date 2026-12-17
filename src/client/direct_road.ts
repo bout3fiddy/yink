@@ -5,7 +5,9 @@
 //
 // A line is met for when the page first needs one, and again whenever it is lost: when the page
 // comes back into sight, when the network returns, and after a wait that grows while nothing
-// answers. The first requests wait together. A background check of a blocked network leaves it
+// answers. A meeting the page was away from is let go when it is back, and another had in its
+// place: an iPhone stops a page halfway through one, or begins one before its Wi-Fi is up, and
+// the old one would be waited out. The first requests wait together. A background check of a blocked network leaves it
 // blocked until there is an answer. When the two cannot find each other the request fails,
 // and the page says why (`blocked`). Nothing is sent by the handshake server in its place.
 
@@ -24,6 +26,9 @@ const retry_ms = [1000, 3000, 8000, 20_000, 60_000]
 const lasted_ms_min = 5000
 // Back in sight, the computer is given this long to say it is still there.
 const probe_wait_ms = 3000
+// Back in sight, a meeting begun longer ago than this is not waited on: one that goes well has
+// ended by then, or hardly begun.
+const meeting_stale_ms = 1000
 // A line at rest is looked at this often, until nothing is on it.
 const rest_look_ms = 2000
 
@@ -33,7 +38,8 @@ export type DirectDeps = {
   // Through the handshake server.
   readonly fetch: Fetch
   readonly origin: string
-  readonly meet: (ended: () => void) => Promise<Met>
+  // `gone`: the meeting was let go for another, and need try no further.
+  readonly meet: (ended: () => void, gone: AbortSignal) => Promise<Met>
   readonly wait: (ms: number) => Promise<void>
   readonly now_ms: () => number
   // What the page shows of its line: open, being met for, or why there is none.
@@ -50,10 +56,14 @@ export type DirectState =
 // awaiting it can turn a refusal into a write to the wrong destination.
 type Route = PageLine | 'blocked' | 'handshake'
 
+// A meeting under way, and how to have another in its place.
+type Trying = { readonly began_ms: number; readonly anew: () => void }
+
 export class DirectRoad {
   private line: PageLine | null = null
   private close: (() => void) | null = null
   private meeting: Promise<Route> | null = null
+  private trying: Trying | null = null
   private state: DirectState = { at: 'idle' }
   private failures = 0
   private opened_ms = 0
@@ -104,10 +114,7 @@ export class DirectRoad {
 
   private async met(): Promise<Route> {
     if (this.state.at !== 'blocked') this.note({ at: 'meeting' })
-    let line: PageLine | null = null
-    const met = await this.deps
-      .meet(() => this.lost(line))
-      .catch((): Met => ({ unmet: 'now' }))
+    const met = await this.tried()
 
     if ('unmet' in met && met.unmet === 'off') {
       this.note({ at: 'off' })
@@ -121,7 +128,6 @@ export class DirectRoad {
       return 'why' in met ? 'blocked' : 'handshake'
     }
 
-    line = met.line
     this.line = met.line
     this.close = met.close
     this.opened_ms = this.deps.now_ms()
@@ -131,6 +137,34 @@ export class DirectRoad {
     if (this.live_waits) for (const tell of [...this.turned]) tell()
     this.live_waits = false
     return met.line
+  }
+
+  // A meeting's end, or its successor's: whoever waits on the first waits on the one that took
+  // its place, so nothing asked meanwhile fails for the change.
+  private async tried(): Promise<Met> {
+    for (;;) {
+      let line: PageLine | null = null
+      let anew = () => {}
+      const replaced = new Promise<null>((done) => (anew = () => done(null)))
+      const gone = new AbortController()
+      const trying: Trying = { began_ms: this.deps.now_ms(), anew }
+      assert(this.trying === null, 'one meeting at a time is waited on')
+      this.trying = trying
+      const meet = this.deps
+        .meet(() => this.lost(line), gone.signal)
+        .catch((): Met => ({ unmet: 'now' }))
+      const met = await Promise.race([meet, replaced])
+      this.trying = null
+
+      if (met !== null) {
+        if ('line' in met) line = met.line
+        return met
+      }
+
+      gone.abort()
+      // One let go may open all the same: nothing is sent on it, and it is closed.
+      void meet.then((late) => 'line' in late && late.close())
+    }
   }
 
   private lost(line: PageLine | null): void {
@@ -176,11 +210,20 @@ export class DirectRoad {
 
   // The page is in sight again, or the network is back: a line blocked is tried at once.
   // A line that looks open may have gone while the page slept: it is asked, and lost at once
-  // if it does not answer.
-  look(): void {
+  // if it does not answer. A meeting under way may be one the page slept through, or one begun
+  // on the network before this one (`network`): it is had anew.
+  look(network = false): void {
     if (this.open) return this.line!.probe(probe_wait_ms)
     if (!this.wanted || this.state.at === 'off') return
     this.again = null
+    const { trying } = this
+
+    if (trying !== null) {
+      const age_ms = this.deps.now_ms() - trying.began_ms
+      // A clock put back says nothing of the meeting's age: it is had anew.
+      if (network || age_ms >= meeting_stale_ms || age_ms < 0) trying.anew()
+      return
+    }
     void this.ready()
   }
 

@@ -290,3 +290,57 @@ test('on a network that keeps the two apart, the page says why and the handshake
     await contexts_close([context], board.child)
   }
 })
+
+// Found on an iPhone: back in the app, the page waited out a meeting begun before the Wi-Fi was
+// up, twelve seconds and more, while opening the app anew took under one. It says it is
+// reconnecting, and is back soon, whether or not the phone tells it the network changed.
+test('a page back before its network is has its line soon after, and says so meanwhile', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 },
+  })
+  const board = computer()
+
+  try {
+    const { handshake, session, code } = (await board.said()) as Ready
+    const page = await context.newPage()
+    const root = page.locator('html')
+    await page.addInitScript(() => {
+      const Peer = window.RTCPeerConnection
+      const shut = window as unknown as { network_shut: boolean }
+      window.RTCPeerConnection = class extends Peer {
+        constructor(config?: RTCConfiguration) {
+          super(shut.network_shut ? { ...config, iceTransportPolicy: 'relay' } : config)
+        }
+      }
+    })
+    const shut_set = (value: boolean, tell: boolean) =>
+      page.evaluate(([value, tell]) => {
+        ;(window as unknown as { network_shut: boolean }).network_shut = value!
+        if (tell) window.dispatchEvent(new Event('online'))
+      }, [value, tell])
+    await page.goto(`${handshake}/s/${session}/draw?device=${code}`)
+    await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
+    await page.goto(`${handshake}/draw`)
+    await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
+    await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
+    const notice = page.getByRole('status').filter({ hasText: 'Reconnecting' })
+    await expect(notice).toHaveCount(0)
+
+    for (const told of [false, true]) {
+      // A line that hardly lasted is met for after a wait: this one lasts.
+      await page.waitForTimeout(5500)
+      await shut_set(true, false)
+      await board.ask('drop')
+      await expect(root).toHaveAttribute('data-board-line', 'meeting')
+      if (!told) await expect(notice).toBeVisible({ timeout: 2400 })
+      await shut_set(false, told)
+      await expect(root).toHaveAttribute('data-board-line', 'open', { timeout: told ? 2000 : 5000 })
+      await expect(notice).toHaveCount(0)
+      expect(await status_read(page, session)).toEqual({ status: 200, session })
+    }
+  } finally {
+    await contexts_close([context], board.child)
+  }
+})

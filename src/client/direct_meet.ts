@@ -21,6 +21,11 @@ export const open_timeout_ms = 12_000
 // waiting for one that does not, and goes on with the first alone.
 const live_wait_ms = 2000
 
+// A meeting that goes well takes well under a second. One begun while a phone's Wi-Fi was still
+// waking says where the page was before it, and the phone does not always tell the page when the
+// network changes: after this long another is had beside it, and the first to open is the line.
+export const second_after_ms = 2500
+
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export type MeetDeps = {
@@ -42,6 +47,41 @@ export type Met =
   | { readonly unmet: 'off' | 'now' }
 
 type Answer = { id: string; answer: RTCSessionDescriptionInit; live?: unknown; join?: unknown }
+
+// A meeting, and a second beside it when the first is slow. Only a line ends the wait early:
+// why the two could not meet is the first's to say, so a network in the way is told as soon as
+// it ever was. Whichever opens after the other is closed, with nothing sent on it.
+export async function line_meet_soon(
+  deps: MeetDeps,
+  ended: () => void,
+  gone: AbortSignal,
+): Promise<Met> {
+  let chosen: PageLine | null = null
+  const had = async (): Promise<Met> => {
+    let mine: PageLine | null = null
+    const met = await line_meet(deps, () => mine !== null && mine === chosen && ended())
+    if ('line' in met) mine = met.line
+    return met
+  }
+  const first = had()
+  const slow = await Promise.race([
+    first.then(() => false, () => false),
+    deps.wait(second_after_ms).then(() => true),
+  ])
+  if (!slow || gone.aborted) {
+    const met = await first
+    if ('line' in met) chosen = met.line
+    return met
+  }
+
+  const second = had().catch((): Met => ({ unmet: 'now' }))
+  const met = await Promise.race([first, second.then((one) => ('line' in one ? one : first))])
+  if ('line' in met) chosen = met.line
+  for (const one of [first, second]) {
+    void one.then((late) => 'line' in late && late.line !== chosen && late.close(), () => {})
+  }
+  return met
+}
 
 export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met> {
   const started_ms = deps.now_ms()

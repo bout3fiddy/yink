@@ -333,6 +333,17 @@ test('a line probed answers within the wait or is taken as gone', async () => {
   there.line.end()
 })
 
+test('a line the computer has let go by now is over at once, with no wait for an answer', async () => {
+  let now = 0
+  const { line, dropped, state } = line_fixture(() => now)
+  now = 36_000
+  const sent = state.to_computer
+  line.probe(3000)
+  expect(line.ended).toBe(true)
+  expect(dropped).toEqual(['silent'])
+  expect(state.to_computer).toBe(sent)
+})
+
 // Found in review: a listener of the page's that threw stopped the line midway through ending.
 test('a listener that throws stops nothing: the line ends for everyone else', async () => {
   const { line, board, dropped, cut } = line_fixture()

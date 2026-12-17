@@ -1500,6 +1500,17 @@ button {
   }
 }
 
+/* On a phone a page of the app's own (Home, a project's, Settings) has its name and controls
+   across the top: the notice stands at the foot, over none of them. */
+@media (max-width: 720px) {
+  .shell:not([data-screen='board']) .notice--floating {
+    inset: auto auto max(var(--edge), env(safe-area-inset-bottom)) 50%;
+    width: max-content;
+    max-width: calc(100% - 2 * var(--edge));
+    transform-origin: bottom;
+  }
+}
+
 /* Led by an icon, the notice is a stone: the icon on a disc at its left, the words beside. */
 .notice--floating:has(.notice__icon) {
   display: flex;

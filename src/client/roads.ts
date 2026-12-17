@@ -5,7 +5,7 @@
 // both go straight down the line.
 
 import { assert } from '../shared/assert'
-import { line_meet } from './direct_meet'
+import { line_meet_soon } from './direct_meet'
 import { DirectRoad, type DirectState } from './direct_road'
 
 // How long the page's first word to its computer waits for the worker that carries its
@@ -65,7 +65,8 @@ export function roads_install(): void {
   const line = new DirectRoad({
     fetch: plain,
     origin: window.location.origin,
-    meet: (ended) => line_meet({ fetch: plain, connect, now_ms, wait, timeout }, ended),
+    meet: (ended, gone) =>
+      line_meet_soon({ fetch: plain, connect, now_ms, wait, timeout }, ended, gone),
     wait,
     now_ms,
     noted: direct_noted,
@@ -80,9 +81,9 @@ export function roads_install(): void {
   }) as typeof window.fetch
   window.WebSocket = sockets_by_road(window.WebSocket, line)
 
-  const look = () => {
+  const look = (event: Event) => {
     if (document.visibilityState !== 'visible') return
-    line.look()
+    line.look(event.type === 'online')
   }
   document.addEventListener('visibilitychange', look)
   window.addEventListener('online', look)
