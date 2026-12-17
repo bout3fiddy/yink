@@ -71,6 +71,8 @@ test('a registry that is damaged, or holds what no Mac wrote, is refused', () =>
     [{ ...good, name: ' padded ' }],
     [{ ...good, name: 'two\nlines' }],
     [{ ...good, name: 7 }],
+    [{ ...good, name: null }],
+    [good, good],
     [{ ...good, paired_ms: -1 }],
     [{ ...good, seen_ms: 1.5 }],
     [{ ...good, seen_ms: '2' }],
@@ -81,6 +83,11 @@ test('a registry that is damaged, or holds what no Mac wrote, is refused', () =>
     registry_write(disk, bad)
     expect(() => Devices.open(disk)).toThrow(StorageError)
   }
+
+  const torn = new SimulatedDisk()
+  const payload = new TextEncoder().encode('[{"digest":')
+  torn.write_atomic('devices.registry', envelope_encode({ kind: 'devices', label: '-', payload }))
+  expect(() => Devices.open(torn)).toThrow(StorageError)
 
   const disk = new SimulatedDisk()
   registry_write(disk, [good])
