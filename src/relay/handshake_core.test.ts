@@ -115,6 +115,20 @@ test('a message too large for the handshake server ends its connection, never th
   expect(mac.streams_open).toBe(0)
 })
 
+// A visitor's message too large to carry ends its connection on both sides: the visitor's
+// socket closes with the stream, and is not left open outside the handshake server's count.
+test('a visitor message too large to carry closes the visitor too', () => {
+  const handshake = handshake_with_mac()
+  const opened = handshake.visit(visit('/sync', [], { websocket: true, origin: own }), 1000)
+  if (!('id' in opened)) throw new Error('a live connection was refused')
+  const id = opened.id
+  handshake.from_mac(frame_encode({ type: frame.ws_accept, id, protocol: null }), 0)
+  const ended = handshake.visitor_live(id, new Uint8Array(17 * 1024 * 1024))
+  expect(ended).toContainEqual({ kind: 'shut', id, code: 1009, reason: 'Too large.' })
+  expect(ended.map((a) => a.kind)).toEqual(['mac', 'shut'])
+  expect(handshake.streams_open).toBe(0)
+})
+
 // The same live frames cross a paired line and a handshake server, in both directions.
 function live_receivers(): {
   core: RelayClientCore | VisitorCore | HandshakeCore

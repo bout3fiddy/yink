@@ -291,7 +291,10 @@ export class HandshakeCore {
     if (stream?.kind !== 'live' || stream.phase === 'connecting') return []
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
-    if (bytes.length > live_message_bytes_max) return this.visitor_gone(id, 1009, 'Too large.')
+    if (bytes.length > live_message_bytes_max) {
+      const reason = 'Too large.'
+      return [...this.visitor_gone(id, 1009, reason), { kind: 'shut', id, code: 1009, reason }]
+    }
     const step = piece_bytes_max - 1
     const actions: HandshakeAction[] = []
     for (let at = 0; at === 0 || at < bytes.length; at += step) {
