@@ -56,6 +56,13 @@ test('the oldest records go, and the newest stay', () => {
   expect(said.at(-1)!.lasted_ms).toBe(all - 1)
 })
 
+test('a reason however long or odd is one short line', () => {
+  const at = directory()
+  direct_log_keep(at, () => 0, () => undefined)({ device, what: 'closed', why: '\u0001'.repeat(5000) })
+  expect(records(at)).toHaveLength(2)
+  expect(String(records(at)[1]!.why)).toHaveLength(120)
+})
+
 test('a log that cannot be written is said once, and stops nothing', () => {
   const said: string[] = []
   const keep = direct_log_keep(path.join(directory(), 'gone'), () => 0, (line) => said.push(line))

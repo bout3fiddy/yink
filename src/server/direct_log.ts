@@ -15,6 +15,9 @@ export const direct_log_name = 'direct_log.jsonl'
 export const direct_log_records_max = 1000
 
 const mark_chars = 6
+// A reason may be all characters JSON writes as six.
+const why_chars_max = 120
+const record_chars_max = 1024
 
 function device_mark(token: string): string {
   assert(/^[0-9a-f]{64}$/.test(token), 'a device is known by its token')
@@ -38,6 +41,8 @@ export function direct_log_keep(
 
   const write = (record: object) => {
     const line = `${JSON.stringify({ at: new Date(now_ms()).toISOString(), ...record })}\n`
+    assert(line.length <= record_chars_max, 'a record is one short line')
+    assert(line.indexOf('\n') === line.length - 1, 'a record is one line')
     try {
       fs.appendFileSync(file, line, { mode: 0o600 })
       count += 1
@@ -50,7 +55,8 @@ export function direct_log_keep(
   }
 
   write({ what: 'started' })
-  return ({ device, ...event }) => write({ device: device_mark(device), ...event })
+  return ({ device, why, ...event }) =>
+    write({ device: device_mark(device), ...event, why: why?.slice(0, why_chars_max) })
 }
 
 function records_read(file: string): string[] {
@@ -59,6 +65,7 @@ function records_read(file: string): string[] {
 }
 
 function records_count(file: string): number {
+  assert(path.isAbsolute(file), 'the log is counted where it is kept')
   try {
     return records_read(file).length
   } catch {
