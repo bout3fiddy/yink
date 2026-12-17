@@ -2,6 +2,7 @@
 // the words take the whole width, and the attachment and Send stand in a row beneath them.
 // Typing never reaches the canvas shortcuts. Only a confirmed send clears the words.
 
+import { field_lines_past_one, field_room, type FieldRoom } from './field_lines'
 import {
   useContext,
   useEffect,
@@ -474,7 +475,7 @@ function Field(props: FieldProps) {
   const hint = props.taken ? 'Add a line, or just send' : field_hint(props)
   return (
     <div className="chat__field-box">
-      <span ref={mirror} className="chat__mirror" aria-hidden="true">{`${composer.text} `}</span>
+      <span ref={mirror} className="chat__mirror" aria-hidden="true" />
       {composer.text === '' && (
         <span className="chat__hint" aria-hidden="true">
           {hint}
@@ -499,29 +500,26 @@ function Field(props: FieldProps) {
   )
 }
 
-// Grown past one line beside the controls, the words take the well's whole width. The unseen
-// copy of the words is always as wide as the field is beside them, so whether they fit there
-// does not hang on which layout is showing, and the two never take turns. The layout changes
-// before the words are drawn: at once as they change, and before the next frame when the room
-// beside the controls does.
+// Grown past one line beside the controls, the words take the well's whole width. Whether
+// they still fit one line there is worked out from the words alone, with Pretext
+// (`field_lines.ts`), as they are typed: no copy of them is laid out on the page at each key.
+// The unseen mirror only says how wide the field is beside the controls, whichever layout is
+// showing, so the two never take turns. The layout changes before the words are drawn.
 function use_grown(mirror: RefObject<HTMLSpanElement>, words: string): boolean {
-  const [grown, grown_set] = useState(false)
-  const measured = () => {
+  const [room, room_set] = useState<FieldRoom | null>(null)
+  useLayoutEffect(() => {
     const copy = mirror.current
 
-    if (copy === null) return grown
+    if (copy === null) return
 
-    return copy.offsetHeight > parseFloat(getComputedStyle(copy).lineHeight) * 1.5
-  }
-  useLayoutEffect(() => grown_set(measured()), [words])
-  useLayoutEffect(() => {
-    if (mirror.current === null) return
-
-    const observer = new ResizeObserver(() => flushSync(() => grown_set(measured())))
-    observer.observe(mirror.current)
+    const measure = () => room_set(field_room(copy))
+    const observer = new ResizeObserver(() => flushSync(measure))
+    observer.observe(copy)
+    // Measured in a face still loading, the words would be counted in another.
+    void document.fonts?.ready.then(measure)
     return () => observer.disconnect()
   }, [mirror])
-  return grown
+  return room !== null && field_lines_past_one(words, room)
 }
 
 // A picture or a video pasted into the field or dropped on the composer is attached, as one

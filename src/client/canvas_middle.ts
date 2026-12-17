@@ -4,6 +4,10 @@
 // sheet, at the board's time for a change of place, rather than leaping a quarter of the screen.
 // A change of width, as to the chat beside a wide canvas or a turn of the screen, is left as
 // tldraw makes it, so nothing beside that chat moves.
+//
+// tldraw itself looks at its size at most every 200 ms, and draws only what lies inside the
+// size it last saw: as the list of boards glides in or out, or the screen turns, the strip the
+// canvas gains was drawn late. It is told of each new size here, before that frame is drawn.
 
 import type { Editor } from 'tldraw'
 import { assert } from '../shared/assert'
@@ -35,6 +39,9 @@ export function canvas_middle_install(editor: Editor): () => void {
   editor.on('stop-camera-animation', ended)
   const observer = new ResizeObserver(() => {
     const now = { w: surface.clientWidth, h: surface.clientHeight }
+
+    if (now.w > 0 && now.h > 0) editor.updateViewportScreenBounds(editor.getContainer())
+
     const before = was
     was = now
 
