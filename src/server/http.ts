@@ -452,8 +452,11 @@ type SocketSends = {
   close(code?: number, reason?: string): void
 }
 
-// What a page asked of its connection: an opening in parts, and large messages gzipped.
-type SocketAsks = Readonly<Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume'>>
+// What a page asked of its connection: an opening in parts, and large messages gzipped. A
+// guest's is sent nothing once its lease has ended, which the clock can do before its timer.
+type SocketAsks = Readonly<
+  Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume'> & { guest?: GuestStamp | null }
+>
 const asks_none: SocketAsks = { parts: false, gzip: false }
 
 // The three members the sync room uses. The room knows a connection by this object, so each
@@ -467,6 +470,7 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
   if (minimal === undefined) {
     const send = (data: string) => {
       assert(data.length > 0, 'the room sends no empty message')
+      if (asks.guest && !guest_lease_holds(asks.guest.id)) return
       const large = data.length >= compress_from_chars
       const packed = gzip && large ? sync_gzip(data) : null
       if (packed === null) socket.send(data, large)

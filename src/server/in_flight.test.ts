@@ -20,7 +20,7 @@ import { registry_environment_simulated } from '../simulation/simulated_registry
 import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
 import { Guests } from './guests'
-import { device_sockets_close_one, server_start } from './http'
+import { device_sockets_close_one, server_start, socket_minimal } from './http'
 import { agents_serve } from './http_agents'
 import { guest_socket_track, guests_reset, guests_store } from './http_guest_gate'
 import { settings_serve } from './http_settings'
@@ -452,6 +452,40 @@ test('a guest out of time by the clock, before its timer, has no live connection
     expect(read).not.toHaveBeenCalled()
     expect(closed).toEqual([4002])
     expect(guests.expiry(guest.id)).toBeNull()
+  } finally {
+    now.mockRestore()
+    at.close()
+  }
+})
+
+// Nor is a guest that only listens sent the board's changes once its lease ends by the clock.
+test('a guest out of time by the clock, before its timer, is sent nothing more', async () => {
+  const at = await world()
+  const now = spyOn(Date, 'now')
+  try {
+    const guests = guests_store()
+    const invite = guests.invite_create(at.id, Date.now())
+    const knock = guests.knock(invite.code, 'Ada', [], null, Date.now())
+    if (typeof knock === 'string') throw new Error(knock)
+    const guest = guests.admit(at.id, knock.id, Date.now())
+    if (typeof guest === 'string') throw new Error(guest)
+    const [closed, sent]: [(number | undefined)[], unknown[]] = [[], []]
+    const data = {
+      session_id: 'quiet', role: 'draw', board: at.id, parts: false, gzip: false,
+      device: null, guest: { id: guest.id, name: guest.name },
+    }
+    const close = (code?: number) => closed.push(code)
+    const page = { data, readyState: 1, send: (one: unknown) => sent.push(one), close }
+    at.paired.opened(page)
+    const room = socket_minimal(page)
+    room.send('{"type":"ping"}')
+    const heard = sent.length
+    expect(heard).toBeGreaterThan(0)
+
+    now.mockReturnValue(guest.expires_ms)
+    room.send('{"type":"ping"}')
+    expect(sent).toHaveLength(heard)
+    expect(closed).toEqual([4002])
   } finally {
     now.mockRestore()
     at.close()
