@@ -7,7 +7,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { camera_rested, canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
-import { board_linked, board_pad, chat_open, chat_send, draw, ipad_landscape, sketch_open, stroke } from './whiteboard_board'
+import {
+  board_linked,
+  board_pad,
+  chat_open,
+  chat_send,
+  draw,
+  home_line,
+  ipad_landscape,
+  sketch_open,
+  stroke,
+} from './whiteboard_board'
 import { shot_checked } from './layout_faults'
 import { strip_open } from './top_strip'
 
@@ -416,7 +426,8 @@ test('an ask opened in chat from Home turns the board to its page', async ({ bro
     }
     const open_from_home = async (title: string) => {
       await ipad.goto(`${origin}/draw`)
-      await ipad.getByRole('button', { name: new RegExp(`^${title}`) }).click()
+      // Read on the board as it came, an answer waits among those opened; the line opens it.
+      await (await home_line(ipad, new RegExp(`^${title}`))).click()
       const sheet = ipad.getByRole('group', { name: title })
       await expect(sheet).toContainText('Done.')
       await sheet.getByRole('button', { name: 'Open in chat' }).click()
