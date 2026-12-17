@@ -116,7 +116,7 @@ async function packs_answer(
   const plain = typeof body.value === 'object' && body.value !== null
   const { name, on } = (plain ? body.value : {}) as { name?: unknown; on?: unknown }
 
-  if (url.pathname === path_check) return check(home, session, options.run ?? git)
+  if (url.pathname === path_check) return check(home, session, request, options.run ?? git)
 
   if (typeof name !== 'string' || !pack_name_pattern.test(name)) {
     return json_error(400, 'malformed_pack', 'Name the pack.')
@@ -145,15 +145,32 @@ function unreached(answer: Refused): Response {
   return json_error(502, 'pack_unreached', answer.refused)
 }
 
-// One reading of the list serves everyone who asked while it was under way.
+// One reading of the list serves everyone who asked while it was under way. A device may be
+// forgotten meanwhile: the reading stops after a Git answer once no one who asked may still
+// ask, and each is checked again before it is answered.
 let checking: ReturnType<typeof list_check> | null = null
+const askers = new Set<Request>()
 
-async function check(home: string, session: string | null, run: Git): Promise<Response> {
+async function check(
+  home: string,
+  session: string | null,
+  request: Request,
+  run: Git,
+): Promise<Response> {
   assert(path.isAbsolute(home), 'the shelf is in a definite place')
-  checking ??= in_turn(() => list_check(home, run)).finally(() => {
+  const asked: Git = async (argv) => {
+    const answer = await run(argv)
+    return [...askers].every(admission_revoked) ? { ok: false, out: '' } : answer
+  }
+  askers.add(request)
+  checking ??= in_turn(() => list_check(home, asked)).finally(() => {
     checking = null
   })
-  const checked = await checking
+  const checked = await checking.finally(() => askers.delete(request))
+  const denied = body_revoked(request)
+
+  if (denied !== null) return denied
+
   assert('refused' in checked || checked.packs.length <= packs_count_max, 'a list is bounded')
   return 'refused' in checked ? unreached(checked) : shown(home, session)
 }

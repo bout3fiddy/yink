@@ -273,6 +273,41 @@ test('a device forgotten while its pack removal waits removes nothing', async ()
   expect(fs.existsSync(path.join(home, 'packs', 'design', 'pack.json'))).toBe(true)
 })
 
+test('a device forgotten while the list is read has no list read for it', async () => {
+  release('0.1.0', 'Look first.')
+  let paired = true
+  const asked = () =>
+    new Request(`${origin}/api/packs/check`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': '2' },
+      body: '{}',
+    })
+  const run = async (argv: readonly string[]) => {
+    const answer = await git(argv)
+    if (argv[0] === 'clone') paired = false
+    return answer
+  }
+  const on_fatal = (error: Error) => {
+    throw error
+  }
+  const options = { registry, home, writer: true, who: 'a device', run, on_fatal }
+  const alone = asked()
+  body_admit(alone, () => paired)
+  await refused(await packs_route(alone, new URL(alone.url), options), 403, 'access_ended')
+  expect(fs.existsSync(path.join(home, 'packs', '.list.json'))).toBe(false)
+
+  // Asked at once with the computer, the reading goes on for the computer alone.
+  paired = true
+  const device = asked()
+  body_admit(device, () => paired)
+  const computer = asked()
+  const [to_device, to_computer] = await Promise.all(
+    [device, computer].map((request) => packs_route(request, new URL(request.url), options)),
+  )
+  await refused(to_device!, 403, 'access_ended')
+  expect(await packs(to_computer!)).toHaveLength(1)
+})
+
 test('a list or a pack that cannot be reached says so, and changes nothing', async () => {
   release('0.1.0', 'Look first.')
   await post('/api/packs/check', {})
