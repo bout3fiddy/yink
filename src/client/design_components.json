@@ -15,6 +15,12 @@
       "draws": ["AgentDisc"]
     },
     {
+      "name": "AgentLine",
+      "paper": "Ca7L",
+      "file": "home_lines.tsx",
+      "draws": ["AgentLine"]
+    },
+    {
       "name": "AgentMarker",
       "paper": "Ca4O",
       "file": "agent_marks.css",
@@ -1507,6 +1513,12 @@
       "paper": "Ca14",
       "file": "chat_voice.tsx",
       "draws": ["VoiceTake", "VoiceLive"]
+    },
+    {
+      "name": "WaitLine",
+      "paper": "Ca7K",
+      "file": "home_lines.tsx",
+      "draws": ["WaitLine"]
     },
     {
       "name": "Wave",

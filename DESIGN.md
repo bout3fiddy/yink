@@ -314,6 +314,11 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
   still. Still for a reader who asked for stillness. The name cuts itself short for it; it never
   shrinks. Nothing on the row turns bold: the tally alone says something is new. Its words are
   the row's: agent working, 2 questions, 3 new answers.
+- **A lane** (`WaitLine`): a line of a list that waits on the person carries a thin stroke at its
+  left edge in the tally's colours: amber for a question, pale sprout for an answer to check, a
+  rule once it has been opened here. The stroke says the kind; the words never turn bold.
+- **An agent at work** (`AgentLine`): a quiet line with the time since its last step. One with no
+  step for a quarter of an hour (`agent_pace`) comes first and says, in ink, that it may be stuck.
 - **A sheet**: one thing. A choice from a list closes on the choice, with no button. Several
   things to set end with Done.
 - **Chosen**: one of a few has a green tick; where you are in a list of places is pale moss.
