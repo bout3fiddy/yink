@@ -133,7 +133,13 @@ async function page_kept(answer) {
     if (!file.ok) return
     await cache.put(path, file)
   }
-  const headers = { 'content-type': 'text/html; charset=utf-8' }
+  // The kept page is handed to navigations, so it keeps the server's guard
+  // (src/server/http_gate.ts page_guard_headers): framed by none, its address told to none.
+  const headers = {
+    'content-type': 'text/html; charset=utf-8',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'same-origin',
+  }
   await cache.put(app_page, new Response(html, { headers }))
   // A page of the build before may still be open, and ask for the rest of its files.
   const wanted = new Set([app_page, app_code, ...files, ...(files_named(old || '') || [])])

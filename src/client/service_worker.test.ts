@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, test } from 'bun:test'
+import { page_guard_headers } from '../server/http_gate'
 
 const script = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
 const head = (status: number) => ({ head: { status, headers: [['content-length', '2']] } })
@@ -127,4 +128,52 @@ test('cancelling while a stream pull waits sends one stop and ignores late repli
   expect((await pending).done).toBe(true)
   expect(page.commands).toEqual(['more', 'stop'])
   expect(page.state()).toEqual({ closed: 1, fetched: 0, waiting: false })
+})
+
+// A board's page is framed by none (http_gate.ts). Once kept, the worker serves it itself.
+test('the app page kept on the device keeps the server guard on it', async () => {
+  const kept = new Map<string, Response>()
+  const cache = {
+    match: async (path: string) => kept.get(path)?.clone(),
+    put: async (path: string, answer: Response) => void kept.set(path, answer),
+    keys: async () => [...kept.keys()].map((path) => new Request('https://board.example' + path)),
+    delete: async (request: Request) => kept.delete(new URL(request.url).pathname),
+  }
+  const html = '<html data-board-native="true"><meta name="yink-files" content="/assets/app.js">'
+  let fetch_handler = (_event: unknown) => {}
+  runInNewContext(script, {
+    self: {
+      location: { origin: 'https://board.example' },
+      addEventListener: (type: string, run: (event: unknown) => void) => {
+        if (type === 'fetch') fetch_handler = run
+      },
+      clients: { matchAll: async () => [] },
+    },
+    caches: { open: async () => cache },
+    fetch: async (asked: Request | string) =>
+      String(typeof asked === 'string' ? asked : asked.url).endsWith('/assets/app.js')
+        ? new Response('code')
+        : new Response(html, { headers: { 'content-type': 'text/html', ...page_guard_headers } }),
+    Request, Response, Headers, URL,
+  })
+  const open = async () => {
+    const request = new Request('https://board.example/draw')
+    Object.defineProperty(request, 'mode', { value: 'navigate' })
+    const waiting: Promise<unknown>[] = []
+    let answer: Promise<Response> | undefined
+    fetch_handler({
+      request,
+      waitUntil: (promise: Promise<unknown>) => waiting.push(promise),
+      respondWith: (given: Promise<Response>) => (answer = given),
+    })
+    const page = await answer!
+    await Promise.all(waiting)
+    return page
+  }
+  await open()
+  const served = await open()
+  expect(kept.has('/kept/page')).toBe(true)
+  for (const [name, value] of Object.entries(page_guard_headers)) {
+    expect(served.headers.get(name)).toBe(value)
+  }
 })
