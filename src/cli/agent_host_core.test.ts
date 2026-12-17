@@ -113,6 +113,16 @@ test('a request is taken, worked in steps and answered, each by its own id', () 
   expect(core.holding()).toEqual([])
 })
 
+// A receipt lost on the way leaves the request queued, and a reconnect sends it again: only the
+// receipt goes again, as nothing else can move a queued request, and the work is not run twice.
+test('a queued request sent again is received again, not worked again', () => {
+  const { core, written, acks } = host()
+  const request = { id: id(1), state: 'queued', text: 'Run the tests' }
+  expect(written(core.request(request))).toHaveLength(1)
+  expect(core.request(request)).toEqual([{ kind: 'ack', id: id(1), state: 'received' }])
+  expect(acks(core.request({ ...request, state: 'received' }))).toEqual([])
+})
+
 // A bridge tells what its agent wrote to the person mid-turn; Claude's own words between steps
 // are private, and stay off the board.
 test('what an agent tells the person mid-turn goes to its request as said, apart', () => {

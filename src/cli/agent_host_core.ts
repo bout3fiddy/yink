@@ -284,7 +284,12 @@ export class HostCore {
     assert(!this.naming, 'requests come once the agent has joined')
     const known = this.held_all().includes(request.id)
 
-    if (known || this.stopped.has(request.id)) return []
+    if (this.stopped.has(request.id)) return []
+
+    // A request sent again while queued lost its receipt: nothing else can move it on the board,
+    // so the receipt goes again. The work is already in hand.
+    if (known && request.state !== 'queued') return []
+    if (known) return [{ kind: 'ack', id: request.id, state: 'received' }]
 
     const actions: Ack[] = []
 
