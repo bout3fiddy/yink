@@ -363,7 +363,7 @@ for (const [name, kind] of Object.entries(kinds)) {
 // A live connection: none opens after access has ended, and one open ends with it, both before
 // anything more is read from it.
 for (const how of ['removed', 'out of time'] as const) {
-  for (const when of ['before it opens', 'while it is open'] as const) {
+  for (const when of ['before it opens', 'while it is open', 'beside one still open'] as const) {
     test(`a guest ${how} ${when} has no live connection`, () => {
       jest.useFakeTimers()
       try {
@@ -376,14 +376,15 @@ for (const how of ['removed', 'out of time'] as const) {
         if (typeof guest === 'string') throw new Error(guest)
         const closed: (number | undefined)[] = []
         const open = () => guest_socket_track(guest.id, { close: (code) => closed.push(code) })
-        if (when === 'while it is open') open()
+        if (when !== 'before it opens') open()
         expect(closed).toEqual([])
 
+        // Out of time beside one still open: its timer is due, and has not yet run.
         if (how === 'removed') guests.kick(board_default_id, guest.id)
-        else if (when === 'before it opens') jest.setSystemTime(guest_ttl_ms)
-        else jest.advanceTimersByTime(guest_ttl_ms)
-        if (when === 'before it opens') open()
-        expect(closed).toEqual([4002])
+        else if (when === 'while it is open') jest.advanceTimersByTime(guest_ttl_ms)
+        else jest.setSystemTime(guest_ttl_ms)
+        if (when !== 'while it is open') open()
+        expect(closed).toEqual(when === 'beside one still open' ? [4002, 4002] : [4002])
       } finally {
         jest.useRealTimers()
         guests_reset()

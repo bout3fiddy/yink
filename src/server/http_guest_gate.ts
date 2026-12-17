@@ -60,11 +60,12 @@ export function guest_socket_track(guest_id: string, socket: Closable): void {
 // sweeps it. A guest no longer admitted has no lease left, so its socket closes at once.
 function guest_lease_watch(guest_id: string): void {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
-  if (guest_leases.has(guest_id)) return
   const expires_ms = active_guests.expiry(guest_id)
 
   // Not a turn later: a message already queued on the socket would reach the board meanwhile.
+  // Asked before the timer, which another socket of this guest may have set and not yet run.
   if (expires_ms === null || expires_ms <= Date.now()) return guest_sockets_close(guest_id)
+  if (guest_leases.has(guest_id)) return
 
   const timer = setTimeout(
     () => {
