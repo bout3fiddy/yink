@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { revision_change } from './sketch_run'
-import { activation, standing_next, type Standing } from './board_scripts'
+import { activation, hides_take, standing_next, type Standing } from './board_scripts'
 
 const stand = (said: string, phase: Standing['phase']) => new Map([['a', { said, phase }]])
 const none = new Map<string, Standing>()
@@ -38,4 +38,14 @@ test('only a read-only sketch can adopt changed inputs mid-run', () => {
   expect(revision_change('one', 'one', 2)).toBe('same')
   expect(revision_change('one', 'two', 0)).toBe('refresh')
   expect(revision_change('one', 'two', 1)).toBe('stale')
+})
+
+test('a script hides only shapes on the board, however many it names', () => {
+  const editor = { getShape: (id: string) => (id.startsWith('shape:here') ? { id } : undefined) }
+  const hidden = new Set<string>()
+  for (let call = 0; call < 4; call += 1) {
+    const ids = Array.from({ length: 256 }, (_, n) => `shape:gone-${call}-${n}`)
+    hides_take(editor as never, hidden, [...ids.slice(1), `shape:here-${call % 2}`])
+  }
+  expect([...hidden].sort()).toEqual(['shape:here-0', 'shape:here-1'])
 })
