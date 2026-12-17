@@ -19,6 +19,9 @@ const slop = 6
 // A flick checks from half the pull, at this speed in px/ms.
 const flick = 0.6
 
+// A lift later than this after the last move is a finger that stopped, not a flick.
+const flick_rest_ms = 80
+
 // The springs, per ms: home is stiff and a little under critical, so it barely overshoots; the
 // action following the edge is quicker.
 const home = { k: 0.00045, c: 0.034 }
@@ -209,6 +212,7 @@ class Swipe {
     if (event.pointerId !== this.id) return
     this.id = -1
     if (this.axis !== 'x') return
+    if (event.timeStamp - this.last_ms >= flick_rest_ms) this.speed = 0
     const ended = event.type === 'pointerup'
     if (this.can && ended && lets_go(this.x, this.speed, this.past)) {
       this.cross(true)

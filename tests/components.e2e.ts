@@ -75,6 +75,19 @@ test('Home opens the pressed line when another moves under the finger', async ({
   await expect(page.getByRole('group', { name: titles[2], exact: true })).toBeVisible()
 })
 
+// Pulled past half and held still: what it lifts with is no flick, so the line springs home.
+test('Home keeps a line pulled halfway and held still before it lifts', async ({ page }) => {
+  await mount(page, files, 'home')
+  const { x, y } = await target(card(page))
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 60, y)
+  await page.waitForTimeout(1000)
+  await page.mouse.up()
+  await page.waitForTimeout(1500)
+  await expect(card(page)).toHaveCount(1)
+})
+
 test('Home lets a finger remove an unconfirmed recording and resume typing', async ({ page }) => {
   await mount(page, files, 'waiting')
   await press(page, card(page))
