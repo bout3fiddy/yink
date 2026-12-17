@@ -24,6 +24,7 @@ import {
   script_edit_refused,
   script_meta,
   script_key,
+  script_ids_max,
   script_poses_max,
   script_read,
   script_scene_shapes_max,
@@ -205,6 +206,12 @@ function props_problem(editor: Editor, change: TLShapePartial): string | null {
   } catch (error) {
     return String(error instanceof Error ? error.message : error).slice(0, 300)
   }
+}
+
+// A script hides shapes on the board alone: a run never holds more than the board has.
+export function hides_take(editor: Editor, hidden: Set<string>, ids: readonly string[]): void {
+  assert(ids.length <= script_ids_max, 'a request names few shapes')
+  for (const id of ids) if (editor.getShape(id as TLShapeId) !== undefined) hidden.add(id)
 }
 
 export class BoardScripts {
@@ -551,7 +558,7 @@ export class BoardScripts {
       this.states.set(new Map([...this.states.get(), [id, failed]]))
     } else if (request.kind === 'hide') {
       // Its own shape too: the stop that is the person's then stands in that shape's place.
-      for (const hidden of request.ids) run.hidden.add(hidden)
+      hides_take(editor, run.hidden, request.ids)
     } else if (request.kind === 'show') {
       for (const shown of request.ids) run.hidden.delete(shown)
     } else if (request.kind === 'grab') {
