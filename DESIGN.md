@@ -231,7 +231,8 @@ No other shadow. A shadow with no blur may draw a line or a ring: a disc's cut, 
 The first three are 0ms where the reader asks for stillness, and `motion.tsx` reads the same.
 The creatures keep their own time (`cast.css`). What is drawn moving, rather than coming or
 going, keeps its own motions too: the creatures, the lasso's trail, the wash over a place, a
-living sketch, the talk strip under a held pen and the strokes of a board's tally as they draw.
+living sketch, the talk strip under a held pen, the strokes of a board's tally as they draw,
+and a place in an answer reached with the keys, which hops as a sprout swipes under it.
 
 Everything moves by five rules, so that the same kind of change looks the same everywhere:
 

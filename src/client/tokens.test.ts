@@ -147,6 +147,8 @@ const own_motions = new Set([
   'scripts_layer.css',
   'talk.css',
 ])
+// So too a place in an answer reached with the keys: it hops as a sprout swipes under it.
+const drawn = new Set(['chat-place-hop', 'chat-place-swipe'])
 const keyframes = /@keyframes\s+([\w-]+)\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g
 const shared = new Set([...styles.matchAll(keyframes)].map((match) => match[1]!))
 
@@ -160,8 +162,9 @@ test('the shared motions stand together at the head of styles.css', () => {
 test('a part moves by the shared motions, and makes none of its own', () => {
   const made = sheets
     .filter(({ name }) => name !== 'styles.css' && !own_motions.has(name))
-    .flatMap(({ name, text }) => [...text.matchAll(keyframes)].map((made) => `${name} ${made[1]}`))
-  expect(made).toEqual([])
+    .flatMap(({ name, text }) => [...text.matchAll(keyframes)].map((made) => [name, made[1]!]))
+    .filter(([, motion]) => !drawn.has(motion!))
+  expect(made.map((each) => each.join(' '))).toEqual([])
   const word = new RegExp(
     '^(none|infinite|forwards|backwards|both|normal|reverse|alternate(-reverse)?|paused|' +
       'running|linear|ease(-in|-out|-in-out)?|step-(start|end)|-?\\d*\\.?\\d+(m?s)?)$',
@@ -175,7 +178,7 @@ test('a part moves by the shared motions, and makes none of its own', () => {
     ({ sheet, property, value }) =>
       !own_motions.has(sheet) &&
       /^animation(-name)?$/.test(property) &&
-      named(value).some((motion) => !shared.has(motion)),
+      named(value).some((motion) => !shared.has(motion) && !drawn.has(motion)),
   )
   expect(unknown.map(where)).toEqual([])
 })
