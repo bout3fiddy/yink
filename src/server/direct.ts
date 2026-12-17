@@ -752,13 +752,15 @@ export function place_allowed(candidate: string): boolean {
 
   if (address.includes(':')) {
     // Judged by its eight parts, so no other way of writing one of those below gets past: none,
-    // this computer, or an IPv4 address inside IPv6 (::/96, ::ffff:0:0/96, ::ffff:0:0:0/96).
+    // this computer, or an IPv4 address inside IPv6 (::/96, ::ffff:0:0/96, ::ffff:0:0:0/96,
+    // and 64:ff9b::/96, by which NAT64 carries one).
     const parts = ipv6_parts(address)
     if (parts === null) return false
     const [first, , , , fifth, sixth] = parts as [number, ...number[]]
     const zeros = (count: number) => parts.slice(0, count).every((part) => part === 0)
     const ipv4 = (zeros(5) && (sixth === 0 || sixth === 0xffff)) || (zeros(4) && fifth === 0xffff)
-    return !ipv4 && (first & 0xffc0) !== 0xfe80 && first >> 8 !== 0xff
+    const nat64 = [0x64, 0xff9b, 0, 0, 0, 0].every((part, at) => parts[at] === part)
+    return !ipv4 && !nat64 && (first & 0xffc0) !== 0xfe80 && first >> 8 !== 0xff
   }
   // A name a browser gives in place of an address it keeps to itself, and no other name: this
   // computer looks no name up for a page.

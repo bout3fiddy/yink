@@ -1237,6 +1237,14 @@ test('this computer is refused however its IPv6 address is written', () => {
   for (const address of home) expect(place_allowed(at(address))).toBe(true)
 })
 
+test('an IPv4 address carried by NAT64 is refused as the address it carries', () => {
+  const at = (address: string) => `candidate:1 1 udp 2122260223 ${address} 40000 typ host`
+  for (const address of ['64:ff9b::7f00:1', '64:ff9b::127.0.0.1', '64:ff9b:0:0:0:0:a00:5']) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
+  expect(place_allowed(at('64:ff9c::7f00:1'))).toBe(true)
+})
+
 test('a place is read field by field as the probe reads it', () => {
   const shifted = 'candidate:1\t1\tudp 2122260223 10.0.0.5 40000 127.0.0.1 40000 typ host'
   expect(place_allowed(shifted)).toBe(false)
