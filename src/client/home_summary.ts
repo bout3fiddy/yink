@@ -101,7 +101,8 @@ export function work_words(working: readonly AgentNow[], now_ms: number): string
 
   const quiet = working.filter((agent) => agent_pace(agent, now_ms) === 'quiet')
   const count = working.length
-  const at_work = `${count_words(count)} ${plural(count, 'agent')} ${count === 1 ? 'is' : 'are'} at work.`
+  const are = count === 1 ? 'is' : 'are'
+  const at_work = `${count_words(count)} ${plural(count, 'agent')} ${are} at work.`
 
   if (quiet.length === 0) return at_work
 

@@ -1,6 +1,7 @@
-// The pen's top left, drawn: folded, one stone of Menu and Home; open, a strip of the list of boards,
-// Home, and the board's name after its project's, which opens the project's page. The views and
-// pages of the drawing stand after it in the title slot, and fold with it. See top_strip.ts.
+// The pen's top left, drawn: folded, one stone of Menu and Home; open, a strip of the list of
+// boards, Home, and the board's name after its project's, which opens the project's page. The
+// views and pages of the drawing stand after it in the title slot, and fold with it. See
+// top_strip.ts.
 
 import {
   useCallback,

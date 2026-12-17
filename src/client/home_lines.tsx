@@ -66,6 +66,47 @@ const undo_ms = 5000
 export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: Props) {
   use_press_forgotten()
   const seen = use_seen()
+  const now_ms = Date.now()
+  const named = (id: string) => {
+    const board = list.find((one) => one.id === id)
+    return board === undefined ? 'a board' : board_label(board)
+  }
+  return (
+    <div className="lines">
+      <p className="lines__weather" aria-live="polite">
+        <span>{since_words(waiting, seen, now_ms)}</span>
+        <span className="lines__lead">{work_words(working, now_ms)}</span>
+      </p>
+      <Waiting {...{ waiting, named, now_ms, onAsk, onCheck }} />
+      <section className="lines__part" aria-label="At work">
+        <h2 className="lines__head">At work</h2>
+        {working.length === 0 ? (
+          <p className="lines__none">An agent at work shows here.</p>
+        ) : (
+          <ul className="lines__lanes">
+            {agents_listed(working, now_ms).map((agent) => (
+              <AgentLine
+                key={`${agent.board} ${agent.id}`}
+                agent={agent}
+                where={named(agent.board)}
+                now_ms={now_ms}
+                onAgent={onAgent}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+type WaitingProps = Pick<Props, 'waiting' | 'onAsk' | 'onCheck'> & {
+  named: (board: string) => string
+  now_ms: number
+}
+
+// The answer last checked by a swipe, said for a few seconds with Undo, and the one taken back.
+function use_checked(onCheck: Props['onCheck']) {
   const [checked, checked_set] = useState<Ask | null>(null)
   const [back, back_set] = useState('')
   const shown = useRef<Ask | null>(null)
@@ -86,77 +127,46 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: P
     back_set(ask_id(checked))
     checked_set(null)
   }
-  const now_ms = Date.now()
+  return { open: checked !== null, title: shown.current?.title, back, check, undo }
+}
+
+// What waits on the person: the answers not yet opened and the questions, then those opened.
+function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps) {
+  const checked = use_checked(onCheck)
+  const { back, check } = checked
   // A check taken back puts the answer back where it was, though checking it read it.
   const { open, opened } = waiting_split(waiting, (ask) => ask_id(ask) === back || ask_unread(ask))
-  const named = (id: string) => {
-    const board = list.find((one) => one.id === id)
-    return board === undefined ? 'a board' : board_label(board)
-  }
   return (
-    <div className="lines">
-      <p className="lines__weather" aria-live="polite">
-        <span>{since_words(waiting, seen, now_ms)}</span>
-        <span className="lines__lead">{work_words(working, now_ms)}</span>
-      </p>
-      <section className="lines__part" aria-label="Waiting for you">
-        <h2 className="lines__head">Waiting for you</h2>
-        <Fold open={checked !== null}>
-          <p className="lines__checked" role="status">
-            {icon_check_small}
-            <span className="lines__checked-what">Checked {shown.current?.title}</span>
-            <Button kind="word" onClick={undo}>
-              Undo
-            </Button>
-          </p>
-        </Fold>
-        {waiting.length === 0 ? (
-          <p className="lines__none">Questions and answers wait here.</p>
-        ) : (
-          <ul className="lines__list">
-            {open.map((ask) => (
-              <WaitLine
-                key={`${ask.board} ${ask.id}`}
-                ask={ask}
-                where={named(ask.board)}
-                now_ms={now_ms}
-                onAsk={onAsk}
-                onCheck={check}
-                back={back === ask_id(ask)}
-              />
-            ))}
-          </ul>
-        )}
-        {opened.length > 0 && (
-          <Opened
-            opened={opened}
-            named={named}
-            now_ms={now_ms}
-            onAsk={onAsk}
-            onCheck={check}
-            back={back}
-          />
-        )}
-      </section>
-      <section className="lines__part" aria-label="At work">
-        <h2 className="lines__head">At work</h2>
-        {working.length === 0 ? (
-          <p className="lines__none">An agent at work shows here.</p>
-        ) : (
-          <ul className="lines__lanes">
-            {agents_listed(working, now_ms).map((agent) => (
-              <AgentLine
-                key={`${agent.board} ${agent.id}`}
-                agent={agent}
-                where={named(agent.board)}
-                now_ms={now_ms}
-                onAgent={onAgent}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
+    <section className="lines__part" aria-label="Waiting for you">
+      <h2 className="lines__head">Waiting for you</h2>
+      <Fold open={checked.open}>
+        <p className="lines__checked" role="status">
+          {icon_check_small}
+          <span className="lines__checked-what">Checked {checked.title}</span>
+          <Button kind="word" onClick={checked.undo}>
+            Undo
+          </Button>
+        </p>
+      </Fold>
+      {waiting.length === 0 ? (
+        <p className="lines__none">Questions and answers wait here.</p>
+      ) : (
+        <ul className="lines__list">
+          {open.map((ask) => (
+            <WaitLine
+              key={ask_id(ask)}
+              ask={ask}
+              where={named(ask.board)}
+              now_ms={now_ms}
+              onAsk={onAsk}
+              onCheck={check}
+              back={back === ask_id(ask)}
+            />
+          ))}
+        </ul>
+      )}
+      {opened.length > 0 && <Opened {...{ opened, named, now_ms, onAsk, back }} onCheck={check} />}
+    </section>
   )
 }
 
