@@ -397,6 +397,7 @@ export class TalkTake implements TakeShown {
       able: () => true,
       away: () => this.microphone_away(run),
       back: (stream) => this.microphone_back(run, stream),
+      paused: () => this.phase.get() === 'paused',
     })
     const run: Run = {
       id: crypto.randomUUID(),

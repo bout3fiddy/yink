@@ -60,6 +60,7 @@ function device(heard: (boolean | 'refused')[]) {
   const said: string[] = []
   let given = 0
   let live = true
+  let paused = false
   let taken = () => {}
   const held = (n: number) => {
     const track = { muted: false, stop: () => said.push(`closed ${n}`) }
@@ -71,6 +72,7 @@ function device(heard: (boolean | 'refused')[]) {
     away: (heard: boolean) => said.push(`away ${heard}`),
     back: (stream: MediaStream) => said.push(`on ${(stream as unknown as { n: number }).n}`),
     live: () => live,
+    paused: () => paused,
     ended: () => said.push('ended'),
     healed: (_way: unknown, tries: number) => said.push(`healed ${tries}`),
     open: async (plain: boolean) => {
@@ -97,8 +99,9 @@ function device(heard: (boolean | 'refused')[]) {
     time.run_next(time.now_ms() + 1000)
     await microtasks_drain()
   }
-  const pause = () => (live = false)
-  return { input, said, turn, pause, taken: () => taken() }
+  const pause = () => (paused = !(live = false))
+  const resume = () => (live = !(paused = false))
+  return { input, said, turn, pause, resume, taken: () => taken() }
 }
 
 test('a deaf microphone is closed before another is opened, until one is heard', async () => {
@@ -154,4 +157,23 @@ test('a microphone taken while recording is replaced, and while paused is not', 
   time.run_next(time.now_ms() + 1000)
   await microtasks_drain()
   expect(paused.said).toEqual(['ended'])
+})
+
+test('a microphone paused while another is awaited opens once the person goes on', async () => {
+  for (const away of ['paused', 'hidden']) {
+    const { input, said, pause, resume } = device([false, true])
+    looks[0]!()
+    if (away === 'paused') pause()
+    else Object.assign(document, { hidden: true })
+    time.run_next(time.now_ms() + 1000)
+    await microtasks_drain()
+    expect(said).toEqual(['away false', 'stopped 0', 'back 0'])
+
+    if (away === 'paused') resume()
+    else Object.assign(document, { hidden: false })
+    time.run_next(time.now_ms() + 1000)
+    await microtasks_drain()
+    expect(said.slice(3)).toEqual(['asked', 'on 1'])
+    input.stop()
+  }
 })

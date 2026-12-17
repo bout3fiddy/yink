@@ -59,6 +59,9 @@ export type Turns = {
   // Ends what it was recording. What heard nothing is not worth keeping.
   away: (heard: boolean) => void
   back: (stream: MediaStream) => void
+
+  // Whether the person has paused it. Its clock also stands still while microphones change.
+  paused: () => boolean
 }
 
 type Healing = Turns & {
@@ -138,6 +141,9 @@ async function turn(mending: Mending, way: Way): Promise<void> {
   if (way.session) session_say(true)
 
   await wait(way.rest_ms)
+
+  // Paused or out of sight meanwhile, the next waits to be asked for.
+  while (!closed(mending) && (healing.paused() || document.hidden)) await wait(look_ms)
 
   if (closed(mending)) return session_say(false)
 
