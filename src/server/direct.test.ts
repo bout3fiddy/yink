@@ -1224,6 +1224,19 @@ test('a page may not say it is found at this computer itself, nor at no place', 
   expect((await more('192.168.1.20')).status).toBe(200)
 })
 
+test('this computer is refused however its IPv6 address is written', () => {
+  const at = (address: string) => `candidate:1 1 udp 2122260223 ${address} 40000 typ host`
+  const here = ['0:0:0:0:0:ffff:7f00:1', '0::ffff:7f00:1', '::0:ffff:7f00:1', '::ffff:0:7f00:1']
+  for (const address of [...here, '::7f00:1', '0:0:0:0:0:0:0:1', '0::0', 'FE80::1', 'febf::1']) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
+  for (const address of ['1::2::3', '1:2:3:4:5:6:7', '1:2:3:4:5:6:7:8:9', '::12345', ':::1']) {
+    expect(place_allowed(at(address))).toBe(false)
+  }
+  const home = ['2a02:8109::1', 'fd00::5', '2001:db8:0:0:0:ffff:7f00:1', '1:2:3:4:5:6:7:8']
+  for (const address of home) expect(place_allowed(at(address))).toBe(true)
+})
+
 const refused_as = (answer: Response) => refused(answer, 503, 'not_met')
 
 // Left open by a review: a server that should say where this computer is seen, and does not

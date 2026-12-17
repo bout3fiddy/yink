@@ -725,6 +725,21 @@ function place_moved(candidate: string, port: number): string {
   return words.join(' ')
 }
 
+// The eight parts of an IPv6 address written out in hexadecimal, or null for anything else.
+function ipv6_parts(address: string): number[] | null {
+  assert(address.includes(':'), 'an IPv6 address has colons')
+  const halves = address.split('::')
+  if (halves.length > 2) return null
+  const [left, right] = halves.map((half) => (half === '' ? [] : half.split(':')))
+  const written = [...left!, ...(right ?? [])]
+  if (!written.every((part) => /^[0-9a-f]{1,4}$/.test(part))) return null
+  const missing = 8 - written.length
+  if (right === undefined ? missing !== 0 : missing < 1) return null
+  const parts = [...left!, ...Array<string>(missing).fill('0'), ...(right ?? [])]
+  assert(parts.length === 8, 'an IPv6 address has eight parts')
+  return parts.map((part) => parseInt(part, 16))
+}
+
 export function place_allowed(candidate: string): boolean {
   assert(typeof candidate === 'string', 'a candidate is a line of text')
   const words = candidate.trim().split(/\s+/)
@@ -734,10 +749,14 @@ export function place_allowed(candidate: string): boolean {
   if (!Number.isInteger(port) || port < 1 || port > 65_535) return false
 
   if (address.includes(':')) {
-    // An address written out, and no other way of writing one of those below.
-    if (!/^[0-9a-f:]+$/.test(address) || address.startsWith('::ffff:')) return false
-    const none = /^[0:]+1?$/.test(address)
-    return !none && !address.startsWith('fe80:') && !address.startsWith('ff')
+    // Judged by its eight parts, so no other way of writing one of those below gets past: none,
+    // this computer, or an IPv4 address inside IPv6 (::/96, ::ffff:0:0/96, ::ffff:0:0:0/96).
+    const parts = ipv6_parts(address)
+    if (parts === null) return false
+    const [first, , , , fifth, sixth] = parts as [number, ...number[]]
+    const zeros = (count: number) => parts.slice(0, count).every((part) => part === 0)
+    const ipv4 = (zeros(5) && (sixth === 0 || sixth === 0xffff)) || (zeros(4) && fifth === 0xffff)
+    return !ipv4 && (first & 0xffc0) !== 0xfe80 && first >> 8 !== 0xff
   }
   // A name a browser gives in place of an address it keeps to itself, and no other name: this
   // computer looks no name up for a page.
