@@ -742,7 +742,9 @@ function ipv6_parts(address: string): number[] | null {
 
 export function place_allowed(candidate: string): boolean {
   assert(typeof candidate === 'string', 'a candidate is a line of text')
-  const words = candidate.trim().split(/\s+/)
+  // Read as the WebRTC library reads it, a field to each space: read another way, a candidate
+  // could name one place here and have another probed.
+  const words = candidate.split(' ')
   if (words.length < 6) return false
   const address = words[4]!.toLowerCase()
   const port = Number(words[5])

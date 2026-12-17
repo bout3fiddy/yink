@@ -1237,6 +1237,12 @@ test('this computer is refused however its IPv6 address is written', () => {
   for (const address of home) expect(place_allowed(at(address))).toBe(true)
 })
 
+test('a place is read field by field as the probe reads it', () => {
+  const shifted = 'candidate:1\t1\tudp 2122260223 10.0.0.5 40000 127.0.0.1 40000 typ host'
+  expect(place_allowed(shifted)).toBe(false)
+  expect(place_allowed('candidate:1 1 udp 2122260223 10.0.0.5 40000 typ host')).toBe(true)
+})
+
 const refused_as = (answer: Response) => refused(answer, 503, 'not_met')
 
 // Left open by a review: a server that should say where this computer is seen, and does not
