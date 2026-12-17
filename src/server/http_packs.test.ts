@@ -230,6 +230,49 @@ test('a device forgotten while its pack is fetched gets no pack', async () => {
   expect(fs.readdirSync(path.join(home, 'packs'))).toEqual(['.list.json'])
 })
 
+test('a device forgotten while its pack removal waits removes nothing', async () => {
+  release('0.1.0', 'Look first.')
+  await post('/api/packs/check', {})
+  await packs(post('/api/packs/get', { name: 'design' }))
+  let paired = true
+  const asked = (action: string) => {
+    const body = JSON.stringify({ name: 'design' })
+    return new Request(`${origin}/api/packs/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(body.length) },
+      body,
+    })
+  }
+
+  // A fetch from the computer holds the turn while the removal waits behind it.
+  let fetch_started!: () => void
+  let fetch_go!: () => void
+  const started = new Promise<void>((resolve) => (fetch_started = resolve))
+  const go = new Promise<void>((resolve) => (fetch_go = resolve))
+  const run = async (argv: readonly string[]) => {
+    fetch_started()
+    await go
+    return git(argv)
+  }
+  const on_fatal = (error: Error) => {
+    throw error
+  }
+  const options = { registry, home, writer: true, who: 'a device', run, on_fatal }
+  const held = asked('get')
+  const fetching = packs_route(held, new URL(held.url), options)
+  await started
+  const removal = asked('remove')
+  body_admit(removal, () => paired)
+  const removing = packs_route(removal, new URL(removal.url), options)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  paired = false
+  fetch_go()
+  await fetching
+  await refused(await removing, 403, 'access_ended')
+  expect(fs.existsSync(path.join(home, 'packs', 'design', 'pack.json'))).toBe(true)
+})
+
 test('a list or a pack that cannot be reached says so, and changes nothing', async () => {
   release('0.1.0', 'Look first.')
   await post('/api/packs/check', {})

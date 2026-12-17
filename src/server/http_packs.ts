@@ -124,7 +124,7 @@ async function packs_answer(
 
   if (url.pathname === path_get) return get(home, session, name, request, options)
 
-  if (url.pathname === path_remove) return removed(home, session, name, options)
+  if (url.pathname === path_remove) return removed(home, session, name, request, options)
 
   return given(home, session, name, on, options)
 }
@@ -192,15 +192,21 @@ async function get(
 }
 
 // Taken in turn with the fetches, so a pack is never removed from under one being put there.
+// A removal may wait behind a fetch, and the device may be forgotten meanwhile: its access is
+// checked again when its turn comes.
 async function removed(
   home: string,
   session: string | null,
   name: string,
+  request: Request,
   options: PacksOptions,
 ): Promise<Response> {
   assert(pack_name_pattern.test(name), 'a pack is named plainly')
   assert(path.isAbsolute(home), 'the shelf is in a definite place')
-  const gone = await in_turn(async () => pack_remove(home, name))
+  const gone = await in_turn(async () => !admission_revoked(request) && pack_remove(home, name))
+  const denied = body_revoked(request)
+
+  if (denied !== null) return denied
 
   if (!gone) return json_error(404, 'unknown_pack', 'No pack on this computer has that name.')
 
