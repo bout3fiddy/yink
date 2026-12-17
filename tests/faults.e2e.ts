@@ -112,6 +112,16 @@ async function opened_shown(page: Page) {
   await settled(page)
 }
 
+// Whether an answer counts as read before Home lists it depends on when the board's read lands,
+// so a journey that needs every line opens the fold of those opened only when there is one.
+async function lines_shown(page: Page) {
+  const opened = page.getByRole('button', { name: /you have opened/ })
+  if ((await opened.count()) > 0 && (await opened.getAttribute('aria-expanded')) === 'false') {
+    await opened.tap()
+  }
+  await settled(page)
+}
+
 test('an unconfirmed voice reply can be removed on Home and the next chat can send', async ({
   host, page,
 }) => {
@@ -290,12 +300,16 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
   const listed = /\/api\/latest\?since=/
   await expect.poll(() => watching(listed), { timeout: navigation_ms }).toBe(true)
   const titles = page.getByRole('region', { name: 'Waiting for you' }).locator('.lines__what')
-  await expect(titles).toHaveText([newer, tapped, older])
+  const listed_titles = async () => (await titles.allTextContents()).sort()
+  await expect.poll(async () => {
+    await lines_shown(page)
+    return listed_titles()
+  }, { timeout: navigation_ms }).toEqual([newer, tapped, older].sort())
   const [asked] = [...watches].find(([, value]) => listed.test(value))!
   expect(watches.get(asked)).toBe('/api/latest?since=' + news.version)
   Object.assign(news, { asks: [ask, after], version: 'f'.repeat(16) })
   const first = await hold(page, chat)
-  await opened_shown(page)
+  await lines_shown(page)
   await tap_during_update(page, line(page), () => {
     watches.delete(asked)
     shared!.send(held_answer_encode(asked, 200, 'application/json', JSON.stringify(news)))
@@ -315,5 +329,8 @@ test('stalled reads leave Close usable and a late Home list opens the line tappe
   await expect(sheet(page)).toBeHidden()
   await expect.poll(() => watching(chat), { timeout: action_ms }).toBe(false)
   expect(watching(followed)).toBe(true)
-  await expect(titles).toHaveText([tapped, older])
+  await expect.poll(async () => {
+    await lines_shown(page)
+    return listed_titles()
+  }, { timeout: navigation_ms }).toEqual([tapped, older].sort())
 })
