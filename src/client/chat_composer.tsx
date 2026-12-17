@@ -142,7 +142,7 @@ function Plate({ attachment, last, field, ...props }: PlateProps) {
 function enter_send(talk: TalkDrafted, voice: Voice, words_send: (() => void) | null): void {
   if (talk.held !== null || talk.live) return talk_send(talk, voice)
 
-  if (voice.capturing && !voice.blocked) return voice.send()
+  if (voice.capturing && !voice.unsendable) return voice.send()
 
   words_send?.()
 }
@@ -175,22 +175,28 @@ function use_lane_names({ composer, chat, lane, lane_set }: ChatProps): ChatProp
 }
 
 // The controls after the field. The microphone is there while a recording is open, and
-// whenever one could be started: beside takes, a picture, shapes or typed words, never beside
-// a recording already held or a message on its way. Send is there once there is something to
-// go, and takes an open recording with everything else.
+// whenever one could be started: beside takes, a picture, shapes or typed words, and while the
+// last message is on its way, never beside a recording already held. Send is there once there is
+// something to go, and takes an open recording with everything else. A message on its way leaves
+// nothing to go: were Send to stay until it had, the microphone would move under a finger.
 type LastProps = ChatProps & { voice: Voice; talk: TalkDrafted; ready: boolean }
 
 // The microphone stays beside words already typed, on one line or grown past it: a message to
 // one agent begins with its name, and is spoken like any other. A recording begun first still
 // takes any words typed while it is open, and stays there to be paused.
 function last_shown({ composer, voice, talk }: LastProps) {
-  const words = composer.text.trim() !== ''
+  const words = composer.text.trim() !== '' && !composer.busy
   const taken = talk.held !== null || talk.live
-  const going = !!voice.held || !!composer.pending || composer.busy
-  const speakable = voice.ability !== 'none' && (voice.open || !going)
+  const speakable = voice.ability !== 'none' && (voice.open || !composer.voice)
   const filmed = !!composer.video || composer.film.arriving !== null
   const content =
-    words || going || taken || !!composer.selection || !!composer.crop || filmed || voice.open
+    words ||
+    taken ||
+    !!composer.voice ||
+    !!composer.selection ||
+    !!composer.crop ||
+    filmed ||
+    voice.open
   return { voice: speakable, send: content || !speakable }
 }
 
@@ -200,7 +206,7 @@ function Last(props: LastProps) {
   const shown = last_shown(props)
   const send = voice.capturing ? voice.send : props.composer.send
   const press = taken ? () => talk_send(talk, voice) : send
-  const held_back = taken ? talk.blocked : voice.capturing ? voice.blocked : !ready
+  const held_back = taken ? talk.blocked : voice.capturing ? voice.unsendable : !ready
   return (
     <>
       {shown.voice && <VoiceButton voice={voice} />}
@@ -529,9 +535,8 @@ function caption_text({ composer, linked }: ChatProps): string | null {
 
   if (!composer.stored) return 'This device cannot keep the draft. It stays while open.'
 
-  if (composer.pending !== null) return 'One message is waiting above.'
-
-  if (composer.busy) return 'Sending. The words stay until the computer has them.'
+  // On its way, the thread says so: a line here would move the microphone as the message lands.
+  if (composer.pending !== null && !composer.busy) return 'One message is waiting above.'
 
   if (!linked) return 'Nothing is sent and nothing is queued for later.'
 

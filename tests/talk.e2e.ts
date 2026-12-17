@@ -212,10 +212,10 @@ test('what is said while sketching is seen as it is said, and sent tied to its s
       await expect(talking).toHaveAccessibleName('Talking')
 
       // Stopped, the take is one draft in the chat: each phrase beside its own strokes. Its
-      // microphone is closed, and the chat, open now, holds a new one for its next press.
+      // microphone is closed, and the chat, open now, opens none.
       await rail.getByRole('button', { name: 'Stop talking' }).click()
       await expect(talking).toHaveCount(0)
-      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: 2 })
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 0, asked: 1 })
       expect(await rail.boundingBox()).toEqual(rest)
       await expect(strip).toHaveCount(0)
       await expect(threads).toHaveCount(0)
@@ -554,8 +554,8 @@ test('a press shows at once, and several takes held are sent as one message', as
       await say(ipad, false)
       await expect(cards).toHaveCount(1)
 
-      // The take's microphone is closed, and the chat, opened on it, holds a new one.
-      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: asked + 2 })
+      // The take's microphone is closed, and the chat, opened on it, opens none.
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 0, asked: asked + 1 })
 
       // More takes while the first waits: each adds a card, in order, up to the bound.
       // The chat, closed to draw, opens again on the one just stopped.
@@ -567,7 +567,7 @@ test('a press shows at once, and several takes held are sent as one message', as
       const fourth = await take_quick(ipad, rail, { x: 150, y: 560 })
       await expect(cards).toHaveCount(4)
       await expect(cards.nth(3)).toHaveAccessibleName('Talked while sketching 4 of 4')
-      await expect.poll(async () => (await microphone_state(ipad)).live).toBe(1)
+      await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
       const before_full = await microphone_state(ipad)
       await talk_hold(ipad, rail)
       const full = ipad.getByText('4 takes are waiting in the chat. Send them first.')
@@ -761,8 +761,8 @@ test('the open chat writes along with the pen’s take, and Send sends it', asyn
       await expect(chat.locator('.talk-draft')).toHaveCount(0)
       await field_holds(field(ipad), '')
 
-      // The take's microphone is closed, and the open chat holds a new one for its next press.
-      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 1, asked: asked + 1 })
+      // The take's microphone is closed, and the open chat opens none.
+      await expect.poll(() => microphone_state(ipad)).toEqual({ live: 0, asked })
 
       // The agent hears one request: the take's line and phrases, then the words.
       const event = JSON.parse(String((await heard.lines.next()).value))

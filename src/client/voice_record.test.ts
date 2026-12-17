@@ -3,7 +3,7 @@ import type { Editor } from 'tldraw'
 import { TalkTake } from './talk_take'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import {
-  late_text, microphone_keep, microphone_prime, microphone_taken, microphone_unprime,
+  late_text, microphone_prime, microphone_taken, microphone_unprime,
   opening_ms_max, voice_record,
 } from './voice_record'
 
@@ -101,7 +101,6 @@ test('late microphone grants cannot take a later press or keep its session alive
     expect(live.stops()).toBe(1)
     expect(audioSession.type).toBe('auto')
   } finally {
-    microphone_keep(false)
     microphone_unprime()
     // Restore the page to the unasked state for the next test.
     grants.length = 0

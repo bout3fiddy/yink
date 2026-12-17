@@ -56,6 +56,7 @@ import type { Selection } from '../shared/chat_selection'
 import type { CropDraft } from '../shared/chat_crop'
 import { use_thumbs } from './picture_thumbs'
 import { media_forget, media_keep } from './media_kept'
+import { voice_joined, voice_strip } from './voice_kept'
 import { use_film, type Film, type FilmLanded } from './chat_film'
 import {
   board_draft_split,
@@ -897,8 +898,9 @@ function composer_carried(
     const pictures = pictures_of(slot.view.draft).filter((_, at) => at !== index)
     keep({ ...slot.view.draft, ...pictures_fields(pictures) })
   }
+  // The next message's recording, which may be made while the last message is on its way.
   const voice_set = (voice: Draft['voice']) => {
-    if (editable()) keep(draft_voiced(slot.view.draft, voice))
+    if (slot.view.readable) keep(draft_voiced(slot.view.draft, voice))
   }
 
   // A video arrives while the field is free, or while a message made beside it is sent: that
@@ -1032,7 +1034,8 @@ async function composer_send(flight: Flight, lead?: string): Promise<Outcome | n
   }
 
   // The request holds the pictures from here on: a device keeps one copy of each, not two.
-  const held = { crop: undefined, crops: undefined, voice: undefined, video: undefined }
+  const own = { crop: undefined, crops: undefined, video: undefined }
+  const held = { ...own, voice: undefined, strip: undefined }
   const sending = { ...current, ...held, pending: request }
 
   // Strict: a request that cannot be saved cannot be retried, so it is not sent.
@@ -1082,10 +1085,31 @@ function composer_discard({ props, slot, thumbs_kept }: Flight): void {
 
   if (slot.view.busy || request === null) return
 
-  const back = request_returned(slot.view.draft, request, request_words(props, request))
+  const back = request_handed_back(slot.view.draft, request, request_words(props, request))
+
+  if (back === null) {
+    return slot_set(slot, { refusal: 'Send or remove the new recording first.' })
+  }
+
   slot_keep(slot, back, { doubt: '', refusal: null })
   thumbs_kept.forget(request.request_id)
   void media_forget(slot.session, request.request_id)
+}
+
+// The field once a request is handed back to it, with what was recorded while it was on its way
+// after what it carried: two recordings are joined as one. Null where they cannot be.
+export function request_handed_back(field: Draft, request: Send, words: string): Draft | null {
+  const { voice, strip, ...rest } = field
+
+  if (!voice || field.aside) return request_returned(field, request, words)
+
+  const back = request_returned(rest, request, words)
+
+  if (!back.voice) return { ...draft_voiced(back, voice), strip }
+
+  const [before, after] = [voice_strip(back.voice, undefined), voice_strip(voice, strip)]
+  const whole = voice_joined(back.voice, voice, [...before.levels, ...after.levels])
+  return whole && draft_voiced(back, whole)
 }
 
 // A request's words as they were typed: sent in a chat of several, they went with its agent's
@@ -1236,7 +1260,9 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
   if (outcome.ok === true) {
     const text = sent_from_field ? '' : current.text
     const sent = { send: request, receipt: outcome.receipt }
-    const cleared = { text, selection, include_sketch: false, pending: null, ...chat }
+    const { voice, strip } = current
+    const next = { voice, strip, ...chat }
+    const cleared = { text, selection, include_sketch: false, pending: null, ...next }
     slot_keep(slot, cleared, { sent, doubt: '' })
     if (sent_from_field) follow_hub.push_draft(slot.session, slot.chat ?? null, '')
     props.chat.refresh()
@@ -1248,13 +1274,18 @@ function composer_settle(flight: Flight, request: Send, outcome: Outcome, origin
     // has been written since, so nothing is lost.
     const back = from_field ? '' : request_words(props, request)
     const field = from_field ? current : { ...current, selection: undefined }
-    slot_keep(slot, request_returned(field, request, back), { refusal: outcome.message })
+    const returned = request_handed_back(field, request, back)
+
+    // It cannot come back beside what has been recorded since: it waits above the field.
+    if (returned === null) return slot_set(slot, { doubt: outcome.message })
+
+    slot_keep(slot, returned, { refusal: outcome.message })
     flight.thumbs_kept.forget(request.request_id)
     void media_forget(slot.session, request.request_id)
     return
   }
 
-  const held = { crop: undefined, crops: undefined, voice: undefined, video: undefined }
+  const held = { crop: undefined, crops: undefined, video: undefined }
   const text = sent_from_field ? '' : current.text
   const left = { ...current, ...held, text, selection, preview: undefined }
   slot_keep(slot, left, { doubt: outcome.message })

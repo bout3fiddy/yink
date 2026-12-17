@@ -7,8 +7,9 @@
 // turning to another, or putting the app away: it waits there, and goes on from the same row.
 // No clock is shown, recording or after: the wave is the recording.
 // The microphone is shown where this page can record, and where it could over a secure
-// link, to say so; elsewhere Send stays alone. On a touch screen it is held open while the
-// chat is, so a press records as it lands.
+// link, to say so; elsewhere Send stays alone. It is open from a press to the pause, the send or
+// the cross that ends its recording, and at no other time, so its light says what it does. The
+// next message may be recorded while the last is still on its way.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { atom, useValue, type Atom } from 'tldraw'
@@ -20,8 +21,6 @@ import { icon_microphone, icon_pause } from './icons'
 import {
   dead_text,
   formats,
-  levels_per_second,
-  microphone_keep,
   microphone_permission_read,
   prime_events,
   voice_ability,
@@ -259,16 +258,14 @@ export function use_voice(props: ChatProps) {
   const { composer, composer_props } = props
   const ability = useMemo(voice_ability, [])
   useEffect(() => void microphone_permission_read(), [])
-  use_kept(ability === 'ready' && touch_screen())
   const recorder = use_recorder(props)
   const { capture, recording } = recorder
   const { phase, before, continues, saving } = voice_shown(props, capture, ability)
   const attached = composer.voice ?? composer.pending?.voice
-  const blocked =
-    !composer.readable || composer.busy || !!composer.pending || !composer_props.linked
+  const blocked = !composer.readable || !composer_props.linked
   // A press here starts the recorder: for a first piece, or to go on with one that waits.
   const starts =
-    (phase === 'idle' && !attached) || (capture.phase !== 'paused' && continues && !saving)
+    (phase === 'idle' && !composer.voice) || (capture.phase !== 'paused' && continues && !saving)
   const press = () => {
     if (ability === 'insecure') return recorder.trouble_set(insecure_text)
 
@@ -297,12 +294,19 @@ export function use_voice(props: ChatProps) {
     kept_then: (send: () => void) => recorder.finish(send),
     primed: primes ? prime_events : {},
     blocked,
+    // A recording may be made while the last message is on its way, and goes once that has.
+    unsendable: blocked || composer.busy || !!composer.pending,
     held: attached,
     sending: composer.busy,
 
     // A recording of the message that waits goes with that message, which comes back to the
     // field without it.
-    remove: () => composer.without(() => composer.voice_set(undefined)),
+    remove: () =>
+      composer.voice ?
+        composer.voice_set(undefined)
+      : composer.without(() => composer.voice_set(undefined)),
+    // How many bars the recording has so far, to draw each as it comes.
+    bars: () => recording()?.levels.length ?? 0,
     strip: () => strip_live(before, recording() ?? ('held' in capture ? capture.held : null)),
     caption: recorder.said,
   }
@@ -317,24 +321,6 @@ function strip_live(before: VoiceStrip | null, live: Recording | null) {
     levels: live ? [...kept, ...live.levels] : kept,
     pauses: [...gaps, ...(live?.pauses ?? []).map((pause) => pause + at)],
   }
-}
-
-// While the chat is open on a page on screen, a microphone stands open for its press
-// (`microphone_keep`).
-function use_kept(keeps: boolean) {
-  const [shown, shown_set] = useState(() => document.visibilityState === 'visible')
-
-  useEffect(() => {
-    const seen = () => shown_set(document.visibilityState === 'visible')
-    document.addEventListener('visibilitychange', seen)
-    return () => document.removeEventListener('visibilitychange', seen)
-  }, [])
-  useEffect(() => {
-    if (!keeps || !shown) return
-
-    microphone_keep(true)
-    return () => microphone_keep(false)
-  }, [keeps, shown])
 }
 
 // Whether the microphone gives sound, read from the recording while its row is open.
@@ -396,12 +382,24 @@ const live_bars = 160
 function LiveWave({ voice }: { voice: Voice }) {
   const [, redraw] = useState(0)
   const live = voice.phase === 'recording'
+  const latest = useRef(voice.bars)
+  latest.current = voice.bars
 
   useEffect(() => {
     if (!live) return
 
-    const timer = window.setInterval(() => redraw((n) => n + 1), 1000 / levels_per_second)
-    return () => window.clearInterval(timer)
+    // Drawn in the frame after a bar comes, not up to a bar's length later.
+    let [drawn, frame] = [-1, 0]
+    const look = () => {
+      const bars = latest.current()
+
+      if (bars !== drawn) redraw((n) => n + 1)
+
+      drawn = bars
+      frame = requestAnimationFrame(look)
+    }
+    look()
+    return () => cancelAnimationFrame(frame)
   }, [live])
 
   const strip = voice.strip()

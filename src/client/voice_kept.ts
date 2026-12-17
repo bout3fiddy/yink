@@ -57,6 +57,9 @@ export function voice_joined(
   levels: readonly number[],
 ): VoiceDraft | null {
   assert(prior.session === piece.session, 'a recording stays on its board')
+  // Only WebM is joined: the pieces of another kind would be written as what they are not.
+  if (prior.type !== 'audio/webm' || piece.type !== 'audio/webm') return null
+
   const whole = webm_join([base64_bytes(prior.audio), base64_bytes(piece.audio)])
 
   if (whole === null || whole.length > voice_bytes_max) return null

@@ -3,7 +3,15 @@
 
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { type VoiceDraft } from '../shared/chat_voice'
-import { draft_chat_load, drafts_lighten, draft_key, type DraftStores } from './chat_delivery'
+import {
+  draft_chat_load,
+  draft_empty,
+  draft_key,
+  drafts_lighten,
+  send_prepare,
+  type DraftStores,
+} from './chat_delivery'
+import { request_handed_back } from './chat_state'
 import { slot_get, slot_release } from './composer_slots'
 import { voice_continuable, voice_keep } from './voice_kept'
 import { webm_join } from './webm_join'
@@ -132,4 +140,31 @@ test('a full device never lets a recording go', () => {
   held.set(other, JSON.stringify(parked))
   expect(drafts_lighten(storage, draft_key(session))).toBe(false)
   expect(JSON.parse(held.get(other)!).voice).toBeDefined()
+})
+
+// The next message may be recorded while the last is on its way. Refused or let go, the last
+// comes back before it: neither recording is lost.
+test('a message handed back keeps what was recorded since, after its own', () => {
+  const said = (sounds: number[], type: VoiceDraft['type'] = 'audio/webm'): VoiceDraft => ({
+    session,
+    type,
+    seconds: 1,
+    audio: Buffer.from(recording(sounds)).toString('base64'),
+  })
+  const crop = { session, png: 'AA', width: 1, height: 1 }
+  const request = { ...send_prepare('@Moss look'), crop, voice: said([1, 2]) }
+  const strip = { seconds: 1, levels: [50], pauses: [] }
+  const field = { ...draft_empty, pending: request, voice: said([3]), strip }
+  const back = request_handed_back(field, request, 'look')!
+  expect(back).toMatchObject({ text: 'look', crop, pending: null })
+  const heard = blocks(Uint8Array.from(Buffer.from(back.voice!.audio, 'base64')))
+  expect(heard.map(([, sound]) => sound)).toEqual([1, 2, 3])
+  expect(back.voice!.seconds).toBe(2)
+
+  const words = send_prepare('@Moss look')
+  expect(request_handed_back(field, words, 'look')).toMatchObject({ voice: field.voice, strip })
+
+  // Two that cannot be one recording: nothing comes back, so nothing is written over.
+  const other = { ...field, voice: said([3], 'audio/mp4') }
+  expect(request_handed_back(other, { ...request, voice: said([1], 'audio/mp4') }, '')).toBeNull()
 })

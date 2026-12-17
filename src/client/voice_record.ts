@@ -24,12 +24,12 @@ import { whiteboard_path } from '../shared/whiteboard'
 import { page_write, reply_unused } from './page_generation'
 import { bytes_base64 } from './picture_attach'
 import {
-  heard_floor,
-  hearing_checked,
+  hearing_deaf,
+  hearing_deafened,
   hearing_none,
+  hearing_silent,
   hearing_tick,
-  recorder_levels,
-  recorder_samples,
+  levels_beside,
   samples_peak,
 } from './voice_heard'
 import { voice_report } from './voice_report'
@@ -83,10 +83,10 @@ export { levels_per_second }
 // iPad on a page open for hours, gave the page's sound context only zeroes until the page was
 // loaded again, from a microphone the browser's recorder heard plainly (2026-12-13, told by the
 // phone's own report, `voice_report.ts`). So the recording takes the microphone's own track,
-// and the context only measures it. Where the context has heard nothing for a while, the
-// recorder alone is asked (`voice_heard.ts`): if it hears, the levels come from it, a moment
-// late; if not, the microphone gives no sound, and the person is told, and it is asked again
-// every two seconds until it hears, or the context does.
+// and the context only measures it. Where the context hears nothing, the levels come at once from
+// the browser's own reading, or from the recorder alone, until the context hears again
+// (`voice_heard.ts`).
+// Where neither hears for three seconds, the microphone gives no sound, and the person is told.
 export const dead_text = 'The microphone gives no sound. Start again, or reload if it stays silent.'
 
 function audio_context(): typeof AudioContext | undefined {
@@ -116,16 +116,15 @@ function context_listening(stream: MediaStream, Context: typeof AudioContext) {
   return { context, peak }
 }
 
+// Whether the last recording's context was deaf. It stays so for recordings on end, an hour on
+// 2026-12-16, so the next listens beside it from the first, without waiting to find out.
+let deaf_last = false
+
 export function meter(stream: MediaStream, live: () => boolean, ended: () => void) {
   const levels: number[] = []
   const tracks = stream.getAudioTracks()
   for (const track of tracks) track.addEventListener('ended', ended)
-  type Meter =
-    | { phase: 'watching' | 'closed' }
-    | { phase: 'samples'; next: () => number }
-  let source: Meter = { phase: 'watching' }
   const let_go = () => {
-    source = { phase: 'closed' }
     for (const track of tracks) track.removeEventListener('ended', ended)
     stream_stop(stream)
   }
@@ -134,47 +133,42 @@ export function meter(stream: MediaStream, live: () => boolean, ended: () => voi
   if (Context === undefined) return { stream, levels, stop: let_go, dead: () => false }
 
   const { context, peak } = context_listening(stream, Context)
-  let hearing = hearing_none
-
-  // The context heard nothing for a while: the recorder alone says whether there is sound. Its
-  // answer counts only while the recording goes on. Silent the first time, the Mac is told.
-  const check = () => {
-    void recorder_samples(stream, 1000).then((heard) => {
-      if (source.phase === 'closed') return
-
-      const hears = heard !== null && samples_peak(heard.samples) > heard_floor
-      const was_silent = hearing.silent
-      hearing = hearing_checked(hearing, hears)
-
-      if (hears) {
-        const next = recorder_levels(stream, live, () => source.phase === 'closed')
-        source = { phase: 'samples', next }
-      } else if (hearing.silent && !was_silent) void voice_report(stream, context)
-    })
-  }
+  let hearing = deaf_last ? hearing_deafened : hearing_none
+  let beside = deaf_last ? levels_beside(stream, live) : null
   const timer = window.setInterval(() => {
     if (!live()) return
-
-    if (source.phase === 'samples') return void levels.push(source.next())
 
     const loudest = peak()
 
     // A context that does not run says nothing, and is asked to run as each wait begins.
-    if (loudest === null && hearing.unheard === 0) void context.resume()
+    if (loudest === null && hearing.deaf === 0) void context.resume()
 
-    if (loudest !== null) levels.push(Math.sqrt(Math.min(1, loudest)))
+    const was_silent = hearing_silent(hearing)
+    beside?.tick()
+    hearing = hearing_tick(hearing, loudest, beside?.heard() ?? false, document.hidden)
 
-    const next = hearing_tick(hearing, loudest, document.hidden)
-    hearing = next.hearing
+    deaf_last = hearing_deaf(hearing)
 
-    if (next.check) check()
+    if (deaf_last) {
+      beside ??= levels_beside(stream, live)
+      levels.push(beside.level())
+    } else {
+      beside?.stop()
+      beside = null
+
+      if (loudest !== null) levels.push(Math.sqrt(Math.min(1, loudest)))
+    }
+
+    // Silent the first time, the Mac is told.
+    if (hearing_silent(hearing) && !was_silent) void voice_report(stream, context)
   }, 1000 / levels_per_second)
   const stop = () => {
     window.clearInterval(timer)
+    beside?.stop()
     let_go()
     void context.close()
   }
-  return { stream, levels, stop, dead: () => hearing.silent }
+  return { stream, levels, stop, dead: () => hearing_silent(hearing) }
 }
 
 // An iPad gives no microphone to a page that has said it only plays sound, as a script's tone
@@ -267,22 +261,13 @@ async function microphone(): Promise<MediaStream> {
   }
 }
 
-// The microphone, with the way back to what the page said of its sound before. A recording
-// that is done with it gives it back that way, and a microphone is kept open again for the
-// next press where the chat asks for one (`microphone_keep`).
+// The microphone, with the way back to what the page said of its sound before, which a
+// recording that is done with it takes.
 export async function microphone_held() {
   const session_back = session_record()
 
   try {
-    const stream = await microphone()
-    return {
-      stream,
-      session_back: () => {
-        session_back()
-
-        if (kept) microphone_prime()
-      },
-    }
+    return { stream: await microphone(), session_back }
   } catch (error) {
     session_back()
     throw error
@@ -308,13 +293,9 @@ type Prime =
   | { phase: 'opening' | 'warm'; opening: Promise<Held>; timer: number }
 let primed: Prime = { phase: 'cold' }
 
-// An iPad takes most of a second to open its microphone, and a press can hide only the part
-// of that it lasts. While the chat is open on a touch screen it holds one open, primed with no
-// moment to end it, so a press records as it lands; one that a recording takes is opened
-// again once that recording is done with it. Nothing is kept once the chat closes or the page
-// is hidden.
-let kept = false
-
+// Nothing is open before a press comes down. From 2026-12-07 to 17 an open chat on a touch screen
+// held a microphone for its next press, which hid the second an iPad may take to open one; its
+// light stayed on, and people shown the board thought that they were being recorded.
 const held_release = ({ stream, session_back }: Held) => {
   stream_stop(stream)
   session_back()
@@ -324,7 +305,7 @@ export function microphone_prime(): void {
   if (primed.phase !== 'cold' || voice_ability() !== 'ready' || access() !== 'granted') return
 
   const opening = microphone_held()
-  const timer = kept ? 0 : window.setTimeout(microphone_unprime, primed_ms_max)
+  const timer = window.setTimeout(microphone_unprime, primed_ms_max)
   const mine: Prime = { phase: 'opening', opening, timer }
   primed = mine
 
@@ -340,7 +321,7 @@ export function microphone_prime(): void {
 }
 
 function microphone_lifted(): void {
-  if (primed.phase === 'cold' || kept) return
+  if (primed.phase === 'cold') return
   window.clearTimeout(primed.timer)
   primed.timer = window.setTimeout(microphone_unprime, lifted_ms)
 }
@@ -356,24 +337,11 @@ function prime_take(): Promise<Held> | null {
 }
 
 export function microphone_unprime(): void {
-  if (!kept) void prime_take()?.then(held_release, () => undefined)
-}
-
-// Keeps a microphone open for the next press, or no longer.
-export function microphone_keep(on: boolean): void {
-  if (kept === on) return
-
-  kept = on
-
-  if (!on) return microphone_unprime()
-
-  if (primed.phase !== 'cold') window.clearTimeout(primed.timer)
-
-  microphone_prime()
+  void prime_take()?.then(held_release, () => undefined)
 }
 
 // The microphone for a recording that is starting: the one its press primed, or a new one.
-// One kept open may since have been taken from the page: ended, or muted, as an iPad mutes it
+// One primed may since have been taken from the page: ended, or muted, as an iPad mutes it
 // for Siri, dictation, a call or another tab, and may never give it back. One that never
 // opened, as when it was asked for before the page was on screen, is asked for again by the
 // press. In each a new one opens.

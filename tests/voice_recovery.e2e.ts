@@ -10,6 +10,25 @@ test.use({ trace: 'off' })
 
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 
+async function voice_to_bar() {
+  const { loud } = window as unknown as { loud: (on: boolean) => void }
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+  const bars = () => [...document.querySelectorAll('.chat__wave[data-live="true"] i')]
+  const newest = (quiet: string) => (bars().at(-1) as HTMLElement).dataset.quiet === quiet
+  const took: number[] = []
+
+  for (let round = 0; round < 10; round++) {
+    loud(false)
+    while (!newest('true')) await frame()
+    await new Promise((resolve) => setTimeout(resolve, 150 + round * 17))
+    const begun = performance.now()
+    loud(true)
+    while (!newest('false')) await frame()
+    took.push(Math.round(performance.now() - begun))
+  }
+  return took
+}
+
 // An iPhone back from another app gave the page's sound context only zeroes from a microphone
 // the browser's recorder heard plainly (2026-12-13). Here every context the page makes of a
 // microphone is deaf: the recording, which takes the microphone's own track, keeps the voice,
@@ -34,6 +53,7 @@ test('a sound context deaf to the microphone loses nothing of the message', asyn
             tone.connect(gain).connect(out)
             tone.start()
             void speaking.resume()
+            Object.assign(window, { loud: (on: boolean) => (gain.gain.value = on ? 0.3 : 0) })
             return out.stream
           },
         },
@@ -41,8 +61,21 @@ test('a sound context deaf to the microphone loses nothing of the message', asyn
     })
     await chat_open(ipad)
     await ipad.getByRole('button', { name: 'Record a voice message' }).click()
-    const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
-    await expect.poll(() => loud.count(), { timeout: 10_000 }).toBeGreaterThan(15)
+
+    // On 2026-12-17 they came four seconds after the voice.
+    const bars = '.chat__wave[data-live="true"] i[data-quiet="false"]'
+    const begun = Date.now()
+    await ipad.waitForSelector(bars, { timeout: 10_000 })
+    const late_ms = Date.now() - begun
+    console.log(`bars ${late_ms} ms after the press`)
+    expect(late_ms).toBeLessThan(1500)
+
+    // From a voice to its bar, in the page, as it goes on and off.
+    const voice_ms = await ipad.evaluate(voice_to_bar)
+    console.log(`voice to bar ${voice_ms.join(' ')} ms`)
+    expect(voice_ms.sort((a, b) => a - b)[5]).toBeLessThan(250)
+    const loud = ipad.locator(bars)
+    await expect.poll(() => loud.count(), { timeout: 10_000 }).toBeGreaterThan(60)
     await expect(ipad.getByText(/^The microphone gives no sound/)).toHaveCount(0)
     await ipad.getByRole('button', { name: 'Send recording' }).click()
 
@@ -60,30 +93,31 @@ test('a sound context deaf to the microphone loses nothing of the message', asyn
   })
 })
 
-// While the strip is silent the recorder alone is asked again, every two seconds, not once.
+// While the strip is silent the recorder alone is listened to all along, not once.
 // An iPad whose sound context goes deaf (2026-12-13) gave a first check nothing, as a
 // microphone still waking does, and the person was told for the rest of a recording that was
 // working that their microphone gave no sound. Here the context is deaf, and the recorder's first
-// moment is read back silent.
-test('a deaf sound context whose first check hears nothing shows the voice once one does', async ({
+// clips are read back silent.
+test('a deaf sound context whose first clips hear nothing shows the voice once one does', async ({
   browser,
 }) => {
   await board_pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
+      // Nor does this browser read the microphone for a call.
+      Object.assign(window, { RTCPeerConnection: undefined })
       AudioContext.prototype.createMediaStreamSource = function deaf(this: AudioContext) {
         return this.createGain() as unknown as MediaStreamAudioSourceNode
       }
       const decode = OfflineAudioContext.prototype.decodeAudioData
-      let first = true
+      let silent = 20
       OfflineAudioContext.prototype.decodeAudioData = async function waking(
         this: OfflineAudioContext,
         data: ArrayBuffer,
       ) {
         const sound = await decode.call(this, data)
 
-        if (!first) return sound
+        if (silent-- <= 0) return sound
 
-        first = false
         return new AudioBuffer({ length: sound.length, sampleRate: sound.sampleRate })
       } as typeof decode
       Object.defineProperty(navigator, 'mediaDevices', {
@@ -113,11 +147,9 @@ test('a deaf sound context whose first check hears nothing shows the voice once 
   })
 })
 
-// The chat keeps a microphone open for the next press. Hidden, the page lets it go; shown
-// again, it opens another, so the press records as it lands.
-test('back on screen, the chat holds a microphone again for the next press', async ({
-  browser,
-}) => {
+// Back from another app, the next press opens a microphone of its own and is heard. None is open
+// between recordings.
+test('back on screen, the next press opens a new microphone', async ({ browser }) => {
   await board_pad(browser, async ({ ipad }) => {
     await ipad.evaluate(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
@@ -155,21 +187,21 @@ test('back on screen, the chat holds a microphone again for the next press', asy
     const record = ipad.getByRole('button', { name: 'Record a voice message' })
     const loud = ipad.locator('.chat__wave[data-live="true"] i[data-quiet="false"]')
 
-    // A first recording, then the chat keeps a microphone open for the next press.
+    // A first recording, its microphone closed with it.
     await chat_open(ipad)
     await record.click()
     await expect.poll(() => loud.count()).toBeGreaterThan(5)
     await ipad.getByRole('button', { name: 'Discard recording' }).click()
-    await expect.poll(states).toEqual(['ended', 'live'])
+    await expect.poll(states).toEqual(['ended'])
 
-    // Away, it is let go; back, another is held, and the press records with it.
+    // Away and back, none is opened until the press.
     await show('hidden')
-    await expect.poll(states).toEqual(['ended', 'ended'])
     await show('visible')
-    await expect.poll(states).toEqual(['ended', 'ended', 'live'])
+    await ipad.waitForTimeout(300)
+    expect(await states()).toEqual(['ended'])
     await record.click()
     await expect.poll(() => loud.count()).toBeGreaterThan(5)
-    expect(await states()).toEqual(['ended', 'ended', 'live'])
+    expect(await states()).toEqual(['ended', 'live'])
   })
 })
 
