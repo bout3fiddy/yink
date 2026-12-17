@@ -696,7 +696,7 @@ function pieces_pausing(
     clock.go()
     recorder.resume()
   }
-  return { pauses, back, pause, resume }
+  return { pauses, back, pause, resume, paused: () => paused }
 }
 
 // Starts recording. `full` is called when the recording has reached its length or size, for
@@ -718,11 +718,12 @@ export async function voice_record(
   const { said_ms } = clock
   const taped = pieces_recorder({ session, format, clock }, spent, full)
   const { pieces } = taped
-  const { pauses, back, pause, resume } = pieces_pausing(taped, clock, () => input.levels)
+  const { pauses, back, pause, resume, paused } = pieces_pausing(taped, clock, () => input.levels)
   const input = microphone_mending(held, clock.live, full, {
     able: taped.able,
     away: (heard) => taped.away(heard, input.levels),
     back,
+    paused,
   })
   taped.begin(held.stream, 0)
   const release = () => {
