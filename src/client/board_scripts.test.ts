@@ -3,7 +3,14 @@
 
 import { expect, test } from 'bun:test'
 import { revision_change } from './sketch_run'
-import { activation, edit_apply, hides_take, standing_next, type Standing } from './board_scripts'
+import {
+  activation,
+  edit_apply,
+  hides_take,
+  labels_take,
+  standing_next,
+  type Standing,
+} from './board_scripts'
 import { script_edit_refused } from '../shared/board_script'
 
 const stand = (said: string, phase: Standing['phase']) => new Map([['a', { said, phase }]])
@@ -100,4 +107,17 @@ test('a script edit that removes a group holding a locked shape changes nothing 
   const edit = { update: [], remove: ['shape:group'], add: [] }
   const refused = { ok: false, reason: script_edit_refused.shapes }
   expect(edit_apply(editor as never, edit)).toEqual(refused)
+})
+
+// The bound is on how many shapes a run labels, not on how often it changes a label.
+test('a script with all its labels shown can still change them', () => {
+  const labels = new Map<string, string>()
+  for (let n = 0; n < 64; n += 1) labels.set(`shape:${n}`, 'before')
+  labels_take(labels, 'shape:0', 'after')
+  labels_take(labels, 'shape:new', 'more')
+  expect(labels.get('shape:0')).toBe('after')
+  expect(labels.has('shape:new')).toBe(false)
+  labels_take(labels, 'shape:1', null)
+  labels_take(labels, 'shape:new', 'more')
+  expect(labels.get('shape:new')).toBe('more')
 })

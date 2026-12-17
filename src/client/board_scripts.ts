@@ -218,6 +218,13 @@ function props_problem(editor: Editor, change: TLShapePartial): string | null {
   }
 }
 
+// A run holds words beside at most labels_max shapes, and changes those it holds at will.
+export function labels_take(labels: Map<string, string>, id: string, text: string | null): void {
+  if (text === null) labels.delete(id)
+  else if (labels.has(id) || labels.size < labels_max) labels.set(id, text)
+  assert(labels.size <= labels_max, 'a run holds few labels')
+}
+
 // A script hides shapes on the board alone: a run never holds more than the board has.
 export function hides_take(editor: Editor, hidden: Set<string>, ids: readonly string[]): void {
   assert(ids.length <= script_ids_max, 'a request names few shapes')
@@ -574,8 +581,7 @@ export class BoardScripts {
     } else if (request.kind === 'grab') {
       run.grabs = new Set(request.ids)
     } else if (request.kind === 'label') {
-      if (request.text === null) run.labels.delete(request.id)
-      else if (run.labels.size < labels_max) run.labels.set(request.id, request.text)
+      labels_take(run.labels, request.id, request.text)
     } else if (request.kind === 'look') {
       const { ids, line } = request
 
