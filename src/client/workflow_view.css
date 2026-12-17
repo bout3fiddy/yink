@@ -490,6 +490,9 @@
 /* A run opened: its work as an ask's sheet shows it, under the row's words. */
 .workflow-sheet__log {
   display: grid;
+
+  /* The column is the sheet's, so a long command is cut with an ellipsis, not the card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 0 0 12px 32px;
 }
