@@ -440,7 +440,7 @@
    settle a little raised and askew on a pale sprout swipe that stays level beneath them, in
    place of the ring. Hopping, the words hold one line, underlined as their place says. Where
    the reader asks for stillness the words stand in their settled place at once. */
-:where(:root:not([data-pressed])) .chat-text__place:focus-visible {
+:where(:root:not([data-pressed])) .chat-text__place[data-place]:focus-visible {
   outline: 0;
 }
 
@@ -498,7 +498,7 @@
 }
 
 @media (forced-colors: active) {
-  :where(:root:not([data-pressed])) .chat-text__place:focus-visible {
+  :where(:root:not([data-pressed])) .chat-text__place[data-place]:focus-visible {
     outline: var(--stroke-firm) solid Highlight;
   }
 }
