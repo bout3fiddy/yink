@@ -1,9 +1,10 @@
 // Home and Settings, as the person asked for them on 2026-12-09: the pen on no board is at
-// Home, which shows the boards touched last (what it tracks is home_work.e2e.ts); Settings
-// keeps the person's words to every agent, how each agent asks, and the paired devices; a
-// paired device pairs another from a code it shows, and forgets it again; a board's menu holds
-// the board's own prompt. On a phone Home opens the list of boards from its top left, as a board
-// does: the list once sat at the foot of Home, out of sight, and the person found no way to it.
+// Home, which shows what waits on the person (what it tracks is home_work.e2e.ts), and the list
+// of boards beside it opens any board; Settings keeps the person's words to every agent, how
+// each agent asks, and the paired devices; a paired device pairs another from a code it shows,
+// and forgets it again; a board's menu holds the board's own prompt. On a phone Home opens the
+// list of boards from its top left, as a board does: the list once sat at the foot of Home, out
+// of sight, and the person found no way to it.
 //
 // Run: bun run build && npx playwright test tests/home_settings.e2e.ts
 
@@ -11,7 +12,7 @@ import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { board_linked, chat_open, ipad_landscape, navigation_ms, scan } from './whiteboard_board'
+import { board_linked, chat_open, ipad_landscape, scan } from './whiteboard_board'
 import { layout_faults, settled } from './layout_faults'
 
 test.use({ trace: 'off' })
@@ -79,14 +80,14 @@ function network_origin(scanned: URL): string {
   return `${scanned.protocol}//${address.address}:${scanned.port}`
 }
 
-test('Home shows the boards touched last, and Settings keeps the prompt, agents and devices', async ({
+test('Home shows its lines, a board opens beside it, and Settings keeps the rest', async ({
   browser,
 }) => {
   const config = config_own()
   const release_restore = release_own()
 
   try {
-    await board_linked(browser, async ({ ipad, stage, bound, cli, session }) => {
+    await board_linked(browser, async ({ ipad, stage, cli, session }) => {
       // The iPad comes by the Mac's QR, over the network: only from there is a page one of the
       // paired devices, and the code in the address pairs it.
       const scanned = await scan(stage)
@@ -97,28 +98,21 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await ipad.goto(`${origin}/s/${session}/draw${scanned.search}`)
       await chat_open(ipad)
 
-      // The pen's own address, with no board, is Home. An answer touches its board.
+      // The pen's own address, with no board, is Home: how things stand in two sentences, then
+      // what waits for the person and who is at work.
       await ipad.goto(`${origin}/draw`)
-      const key = '00000000-0000-7000-8000-0000000000a1'
-      const said = bound('say', '--idempotency-key', key, '--message', 'Drew the tide table.')
-      expect(said.code).toBe('message_sent')
       const home = ipad.getByRole('main', { name: 'Home' })
       await expect(home.getByRole('heading', { name: 'Home' })).toBeVisible()
       await expect(ipad.locator('.tl-canvas')).toHaveCount(0)
-      const carry = home.getByRole('region', { name: 'Carry on' })
-      await expect(carry.getByRole('link').first()).toBeVisible()
-      // A board is a card of words, with no picture of its drawing; one whose agents have
-      // not yet said what it is about is told by its pages.
-      const card = carry.getByRole('link', { name: /Tides/ })
-      await expect(card).toContainText('1 page')
-      await expect(card.locator('.home__card-about')).not.toBeEmpty()
-      await expect(carry.locator('img')).toHaveCount(0)
+      await expect(home.locator('.lines__weather')).toContainText('Nobody is at work.')
+      await expect(home.getByRole('region', { name: 'Waiting for you' })).toBeVisible()
+      await expect(home.getByRole('region', { name: 'At work' })).toBeVisible()
       await expect(ipad).toHaveTitle('Home, Yink')
       await shot(ipad, '1-home')
 
-      // The board touched last comes first, and opens; Back is Home again.
-      await expect(carry.getByRole('link').first()).not.toContainText('Tides')
-      await carry.getByRole('link').first().click()
+      // A board opens from the list of boards beside Home; Back is Home again.
+      const rail = ipad.getByRole('complementary', { name: 'Boards' })
+      await rail.locator(`.rail__link[href="/s/${session}/draw"]`).click()
       await expect(ipad).toHaveURL(`${origin}/s/${session}/draw`)
       await expect(ipad.locator('.tl-canvas')).toBeVisible()
       await ipad.goBack()
@@ -126,7 +120,6 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await expect(ipad).toHaveURL(`${origin}/draw`)
 
       // Settings is a row of the list of boards, with an address of its own.
-      const rail = ipad.getByRole('complementary', { name: 'Boards' })
       await rail.getByRole('link', { name: 'Settings' }).click()
       await expect(ipad).toHaveURL(`${origin}/draw?at=settings`)
       const settings = ipad.getByRole('main', { name: 'Settings' })
@@ -274,14 +267,6 @@ test('Home shows the boards touched last, and Settings keeps the prompt, agents 
       await shot(ipad, '7-board-prompt')
       await ipad.getByRole('button', { name: 'Done' }).click()
       await expect(ipad.getByRole('dialog')).toHaveCount(0)
-
-      // The line of those words that says what the board is about is what Home says of it.
-      await rail.getByRole('link', { name: 'Home' }).click()
-      const about = card.locator('.home__card-about')
-      await expect(about).toHaveText('Tide tables for the coast.', {
-        timeout: navigation_ms,
-      })
-      await shot(ipad, '8-carry-on')
     })
   } finally {
     config.restore()

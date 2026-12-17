@@ -1,11 +1,11 @@
-// On a phone, Home's asks hold no message with no way out, and a tap opens the card pressed.
+// On a phone, Home's asks hold no message with no way out, and a tap opens the line pressed.
 // On 2026-12-14 an ask's sheet showed a recording under "One message is waiting above", with
 // nothing above it, and a cross that did nothing: one message the computer never confirmed,
 // anywhere on the board, held every chat's composer. Each chat keeps its own message now: one
 // waiting in another chat holds up nothing, and one waiting here stands above the composer with
 // Send again and Discard, and its recording's cross takes it back. The same day, a tap on a
 // card to check opened the next card down: the column was drawn again, a card shorter, between
-// the press and its click.
+// the press and its click. Home's cards are lines now, and the same holds for them.
 //
 // Run: bun run build && npx playwright test tests/waiting_message.e2e.ts
 
@@ -20,6 +20,7 @@ import {
   chat_open,
   field,
   field_holds,
+  home_line,
   loose_send,
   mine,
   navigation_ms,
@@ -123,8 +124,7 @@ async function recording_seen(page: Page, root: string): Promise<string> {
   return JSON.stringify({ ...seen, told }, null, 1)
 }
 
-const to_check = (page: Page) =>
-  page.getByRole('region', { name: 'Now' }).locator('.work__column').nth(1)
+const waiting_for_you = (page: Page) => page.getByRole('region', { name: 'Waiting for you' })
 
 // The next messages sent go as told: lost on the way, or answered only after the board's chat
 // has given the page its own copy. One route for all of them: a route put in place of a spent
@@ -194,8 +194,8 @@ test('a message that never confirms holds no composer with no way out', async ({
     const late_place = await hold_follow(ipad, origin, session)
     await ipad.goto(`${origin}/draw`)
     await microphone_tone(ipad)
-    const card = to_check(ipad).getByRole('button', { name: /^Measure the paired board/ })
-    await card.click({ timeout: navigation_ms })
+    // Read in the chat already, its line may wait among those opened.
+    await (await home_line(ipad, /^Measure the paired board/)).click()
     const sheet = ipad.getByRole('group', { name: 'Measure the paired board' })
     await expect(field(ipad)).toBeVisible({ timeout: navigation_ms })
     await late_place()
@@ -275,9 +275,9 @@ test('a message that never confirms holds no composer with no way out', async ({
   })
 })
 
-// WebKit gives a tap's click to what is under the finger when it lifts. The column is drawn
-// again between the press and the click, without the card above: the card pressed opens.
-test('a tap opens the card pressed, though the column moved under it', async ({ browser }) => {
+// WebKit gives a tap's click to what is under the finger when it lifts. The lines are drawn
+// again between the press and the click, without the line above: the line pressed opens.
+test('a tap opens the line pressed, though the lines moved under it', async ({ browser }) => {
   await board_linked(browser, async (board) => {
     const { ipad, origin, session, root, cli } = board
     const ids = new Map<string, string>()
@@ -299,22 +299,22 @@ test('a tap opens the card pressed, though the column moved under it', async ({ 
 
     await ipad.setViewportSize(phone)
     await ipad.goto(`${origin}/draw`)
-    const cards = to_check(ipad).locator('.work__open .work__title')
+    const cards = waiting_for_you(ipad).locator('.lines__row .lines__what')
     await expect(cards).toHaveCount(3, { timeout: navigation_ms })
-    // The cards glide to their places as they come (use_relisted): the finger finds them still.
+    // The finger finds the lines still.
     await settled(ipad)
     const titles = await cards.allTextContents()
     const [above, pressed, below] = titles as [string, string, string]
     const box = (await cards.nth(1).boundingBox())!
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 
-    // The press comes down on the second card.
+    // The press comes down on the second line.
     await ipad.evaluate(({ x, y }) => {
       const down = { bubbles: true, clientX: x, clientY: y, pointerType: 'touch', isPrimary: true }
       document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', down))
     }, at)
 
-    // The card above it is ticked checked elsewhere, and Home draws the column again.
+    // The line above it is ticked checked elsewhere, and Home draws the lines again.
     const status = await ipad.evaluate(
       async ({ url, id }) => {
         const generation = document.documentElement.dataset.boardGeneration

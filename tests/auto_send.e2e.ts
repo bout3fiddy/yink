@@ -148,8 +148,9 @@ test('it goes by itself from the sheet on Home too, and the microphone closes wi
       await microphone_fake(ipad)
       const sent = messages_sent(ipad)
       const given = sound_given(ipad)
-      const now = ipad.getByRole('region', { name: 'Now' })
-      await now.getByRole('button', { name: /^Agent/ }).click({ timeout: navigation_ms })
+      const home = ipad.getByRole('main', { name: 'Home' })
+      const at_work = home.getByRole('region', { name: 'At work' })
+      await at_work.getByRole('button', { name: /^Agent/ }).click({ timeout: navigation_ms })
       const row = ipad.getByRole('group', { name: 'Recording', exact: true })
       for (const count of [1, 2]) {
         await ipad.getByRole('button', { name: 'Record a voice message' }).click()

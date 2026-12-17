@@ -19,6 +19,7 @@ import {
   chat_pill,
   command,
   field,
+  home_opened_show,
   ipad_portrait,
   messages,
   navigation_ms,
@@ -143,6 +144,9 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await page.goto(`http://127.0.0.1:${port}/draw`)
     await expect.poll(fake_procs, { timeout: joined_ms }).toBe(0)
     await expect.poll(() => host_pids(root, session).length, { timeout: joined_ms }).toBe(0)
+    // Its answers, read in the chat, wait on Home in the fold of those opened, each with its
+    // disc asleep.
+    await home_opened_show(page)
     const discs = page.locator('.home__disc[data-agent-status="sleeping"]')
     await expect(discs.first()).toHaveAccessibleName('Pip, sleeping')
     await page.getByRole('button', { name: 'Fold Coast' }).click()

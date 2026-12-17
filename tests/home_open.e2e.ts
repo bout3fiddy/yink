@@ -16,7 +16,8 @@ type Host = { handshake: string; code: string; boards: { id: string; name: strin
 type Run = { host: Host; context: BrowserContext; tell: (word: 'unpair' | 'away' | 'back') => Promise<void> }
 
 const trusted = { args: ['--ignore-certificate-errors'] }
-const card = (page: Page) => page.locator('.home__card-name').first()
+// Home's two sentences on how things stand: there only once Home has its data.
+const weather = (page: Page) => page.locator('.lines__weather')
 
 const it = test.extend<{ run: Run }>({
   run: async ({ playwright, browserName }, use) => {
@@ -50,7 +51,7 @@ const it = test.extend<{ run: Run }>({
 async function first_visit({ host, context }: Run): Promise<void> {
   const page = await context.newPage()
   await page.goto(`${host.handshake}/draw?device=${host.code}`)
-  await expect(card(page)).toBeVisible()
+  await expect(weather(page)).toBeVisible()
   await expect
     .poll(() => page.evaluate(() => caches.match('/kept/page').then((kept) => kept !== undefined)), {
       timeout: 40_000,
@@ -71,7 +72,7 @@ it('Home opens whole with no network, before the app runs, and a board opens fro
   // What the page shows as its own first script begins, with the app still to be fetched.
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
-      const shown = document.querySelector('.home__card-name')?.textContent ?? null
+      const shown = document.querySelector('.lines__weather')?.textContent ?? null
       Object.assign(window, { first_shown: shown })
     })
     new MutationObserver(() => {
@@ -84,7 +85,7 @@ it('Home opens whole with no network, before the app runs, and a board opens fro
   await page.goto(`${host.handshake}/draw?device=${host.code}`)
   expect(await page.evaluate(() => (window as { first_shown?: string }).first_shown)).toBeTruthy()
   await expect(page.locator('html')).toHaveAttribute('data-home-kept', '')
-  await expect(card(page)).toBeVisible()
+  await expect(weather(page)).toBeVisible()
 
   // The app itself takes over from the picture, still with no network.
   // A press on the picture itself, at the first moment there is one, is the app's to answer.
@@ -150,7 +151,7 @@ it('a newer build takes the place of the kept one', async ({ run }) => {
   await older(page)
   await page.goto(`${host.handshake}/draw`)
   await expect(page.locator('meta[name="older"]')).toHaveCount(0)
-  await expect(card(page)).toBeVisible()
+  await expect(weather(page)).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-board-line', 'open', { timeout: 30_000 })
 })
 

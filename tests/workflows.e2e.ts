@@ -24,6 +24,7 @@ import {
   chat_pill,
   command,
   field,
+  home_line,
   ipad_landscape,
   ipad_portrait,
   navigation_ms,
@@ -379,12 +380,12 @@ test('the sheet is the page’s one: tabs, asks, the shade and the list put it a
         await expect(sheet).toHaveCount(0)
       }
 
-      // An ask opened from Overview stands alone, never over or under a workflow's sheet.
+      // An ask opened from Overview stands alone, never over or under a workflow's sheet. Opened
+      // once, it waits among the answers opened.
       await opened(/^Check broken links/)
       await expect(sheet).toBeVisible()
       await tab_to('Overview')
-      const now = home.getByRole('region', { name: 'Now' })
-      await now.getByText('Release check').first().click()
+      await (await home_line(page, /^Release check/)).click()
       await expect(sheets).toHaveCount(1)
       await expect(page.locator('[data-place="workflow-mark"]')).toContainText(
         'Workflow Release check',

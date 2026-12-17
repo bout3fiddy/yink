@@ -1,6 +1,7 @@
-// The pen's top left is one stone, Menu, until it is pressed: then it is a strip of Boards,
-// Home, the board's name and the drawing's views and pages. A journey that acts on any of those
-// on the pen opens the strip first. On the stage, which keeps its row, this does nothing.
+// The pen's top left is one stone, Menu and Home, until Menu is pressed: then it is a strip of
+// Boards, Home, the board's name and the drawing's views and pages. A journey that acts on any of
+// those but Home on the pen opens the strip first. On the stage, which keeps its row, this does
+// nothing.
 
 import { expect, type Page } from '@playwright/test'
 

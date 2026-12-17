@@ -8,21 +8,32 @@ import { ChatDrawer } from '../../src/client/chat_drawer'
 import { ChatPane } from '../../src/client/chat_pane'
 import { use_board_chat } from '../../src/client/chat_state'
 import { draft_empty, draft_save, send_prepare } from '../../src/client/chat_delivery'
-import { NowPart } from '../../src/client/home_work'
+import { HomeLines } from '../../src/client/home_lines'
 import type { Ask } from '../../src/shared/board_asks'
 import { asks, session } from './component_data'
 import '../../src/client/home_page.css'
 import '../../src/client/styles.css'
 
+// Home's lines of what waits. An answer checked on another device leaves them as Home's next
+// list would take it away: `checked_elsewhere` names it by its title.
 function Home() {
   const [shown, show] = useState(asks)
   const [ask, open] = useState<Ask | null>(null)
-  const tick = (done: Ask) => show((cards) => cards.filter((one) => one.id !== done.id))
+  const tick = (done: Ask) => show((lines) => lines.filter((one) => one.id !== done.id))
   const cards = { asks: shown, list: [], onOpen: open, onTick: tick }
+  const elsewhere = (title: string) => show((lines) => lines.filter((one) => one.title !== title))
+  Object.assign(window, { checked_elsewhere: elsewhere })
   return (
     <>
       <main className="home">
-        <NowPart {...cards} agents={[]} onAgent={() => {}} />
+        <HomeLines
+          waiting={shown}
+          working={[]}
+          list={[]}
+          onAsk={open}
+          onAgent={() => {}}
+          onCheck={(done, checked) => checked && tick(done)}
+        />
       </main>
       <AskSheet {...cards} ask={ask} untickable={() => false} onChoose={() => {}} />
     </>

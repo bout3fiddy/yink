@@ -30,9 +30,11 @@ async function press(page: Page, button: Locator) {
 }
 
 const card = (page: Page) => page.getByRole('button', { name: /^Mark the pier/ })
+const line = (page: Page, title: string) =>
+  page.getByRole('button', { name: new RegExp('^' + title) })
 const panel = (page: Page) => page.getByRole('group', { name: titles[1], exact: true })
 
-test('Home opens the pressed card when another moves under the finger', async ({ page }) => {
+test('Home opens the pressed line when another moves under the finger', async ({ page }) => {
   await mount(page, files, 'home')
   const point = await target(card(page))
   const down = {
@@ -43,13 +45,13 @@ test('Home opens the pressed card when another moves under the finger', async ({
     const one = document.elementFromPoint(event.clientX, event.clientY)!
     one.dispatchEvent(new PointerEvent('pointerdown', event))
   }, down)
-  // An update from elsewhere removes the first card without moving the finger.
-  const tick = page.getByRole('button', { name: 'Checked: ' + titles[0] })
-  await tick.evaluate((one: HTMLButtonElement) => one.click())
-  await expect(tick).toHaveCount(0)
-  // The cards glide up to their places (reflow), and the next comes to rest under the finger.
-  await page.locator('.work__card').evaluateAll((cards) =>
-    Promise.all(cards.flatMap((one) => one.getAnimations().map((motion) => motion.finished))))
+  // An update from elsewhere removes the first line without moving the finger.
+  await page.evaluate((title) => {
+    (window as unknown as { checked_elsewhere: (title: string) => void }).checked_elsewhere(title)
+  }, titles[0])
+  await expect(line(page, titles[0])).toHaveCount(0)
+  // The lines move up to their places, and the next comes to rest under the finger.
+  await settled(page)
   const below = page.getByRole('button', { name: /^Measure the tide/ })
   expect(await below.evaluate((one, p) => one.contains(document.elementFromPoint(p.x, p.y)),
     point)).toBe(true)
@@ -62,7 +64,14 @@ test('Home opens the pressed card when another moves under the finger', async ({
   await expect(panel(page)).toBeVisible()
   await panel(page).getByRole('button', { name: 'Close' }).tap()
   await expect(panel(page)).toHaveCount(0)
-  await page.touchscreen.tap(point.x, point.y)
+  // Read, the answers fold into the line of those opened. A plain tap after opens what it lands
+  // on, not the line pressed before.
+  const opened = page.getByRole('button', { name: /you have opened/ })
+  await press(page, opened)
+  await expect(opened).toHaveAttribute('aria-expanded', 'true')
+  await expect(panel(page)).toHaveCount(0)
+  await settled(page)
+  await press(page, line(page, titles[2]))
   await expect(page.getByRole('group', { name: titles[2], exact: true })).toBeVisible()
 })
 

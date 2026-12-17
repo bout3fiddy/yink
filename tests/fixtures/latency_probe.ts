@@ -37,6 +37,8 @@ type Picker = {
   loaded_before_gap?: number
   long_max_ms?: number
 }
+// cards_ms: until Home shows what it has, its lines' two sentences now as its cards once; the
+// probes, run in the page, name both, so a build from before the lines still compares.
 type Home = { main_ms?: number; cards_ms?: number; gap_ms: number; long_ms?: number }
 
 declare global {
@@ -101,7 +103,7 @@ export function landing_probe() {
       state.line_ms ??= Math.round(performance.now())
   })
   function shell() {
-    if (document.querySelector('.home__cards li, .board--stage .corner')) {
+    if (document.querySelector('.lines__weather, .home__cards li, .board--stage .corner')) {
       state.shell_ms = Math.round(performance.now())
     } else requestAnimationFrame(shell)
   }
@@ -240,7 +242,7 @@ export function home_probe() {
         previous = now
         const elapsed = Math.round(now - start)
         if (document.querySelector('main.home')) sample.main_ms ??= elapsed
-        if (document.querySelector('.home__cards li')) sample.cards_ms ??= elapsed
+        if (document.querySelector('.lines__weather, .home__cards li')) sample.cards_ms ??= elapsed
         if (sample.cards_ms !== undefined && elapsed >= 2 * sample.cards_ms + 300) {
           tasks_stop()
           state.home = sample

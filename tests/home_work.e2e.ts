@@ -1,8 +1,9 @@
 // Home tracks what the person asked, as they asked for it on 2026-12-10: the Latest list was
-// too busy and too wordy, and they wanted to see what is going on and what needs them. Now
-// holds each ask at work and each to check, named by the agent's title; ticked, an answer is
-// done, for every device. Each project has a row, a square for each ask of the week, and a page
-// of its own with its boards in lanes. Any ask opens to how it went.
+// too busy and too wordy, and they wanted to see what is going on and what needs them. Home's
+// lines say it: each agent at work, and each answer or question waiting for the person, named by
+// the agent's title; checked, an answer is done, for every device. Each project has a page of
+// its own, opened from the list of boards, with its boards in lanes. Any line opens to how it
+// went.
 //
 // Run: bun run build && npx playwright test tests/home_work.e2e.ts
 
@@ -47,7 +48,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) })
 }
 
-test('an ask is tracked from Working to To check, ticked Done, in its project too', async ({
+test('an ask is tracked from At work to Waiting for you, checked, in its project too', async ({
   browser,
 }) => {
   await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
@@ -63,41 +64,46 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     expect(told('--state', 'working', '--message', 'Reading the tides')).toBe('success')
     expect(told('--state', 'working', '--message', 'Running `bun tides.ts`')).toBe('success')
 
-    // Working tells which agents are at work and on what, as the person asked: an agent that
+    // At work tells which agents are at work and on what, as the person asked: an agent that
     // is not there is not at work, whatever it said last.
     await ipad.goto(`${origin}/draw`)
     const home = ipad.getByRole('main', { name: 'Home' })
-    const now = home.getByRole('region', { name: 'Now' })
-    await expect(now.getByText('Nobody at work')).toBeVisible({ timeout: navigation_ms })
+    const weather = home.locator('.lines__weather')
+    const waiting = home.getByRole('region', { name: 'Waiting for you' })
+    const at_work = home.getByRole('region', { name: 'At work' })
+    const nobody = at_work.getByText('An agent at work shows here.')
+    const nothing = waiting.getByText('Questions and answers wait here.')
+    await expect(nobody).toBeVisible({ timeout: navigation_ms })
+    await expect(weather).toContainText('Nobody is at work.')
     const leave = listener(root, file)
     const there = () => cli('whiteboard-members', '--session', session).listening?.length ?? 0
     await expect.poll(there, { timeout: navigation_ms }).toBe(1)
-    const card = now.getByRole('button', { name: /^Agent/ })
+    const card = at_work.getByRole('button', { name: /^Agent/ })
     await expect(card).toContainText('bun tides.ts', { timeout: navigation_ms })
     await expect(card.locator('code')).toHaveText('bun tides.ts')
-    await expect(now.getByText('Nothing to check')).toBeVisible()
+    await expect(weather).toContainText('One agent is at work.')
+    await expect(nothing).toBeVisible()
+    await expect(weather).toContainText('Nothing waits for you.')
     await expect(home.getByRole('region', { name: 'Latest' })).toHaveCount(0)
     await expect(home.getByRole('tab')).toHaveText(['Overview', /^To do/, /^Workflows/])
-    const projects = home.getByRole('region', { name: 'Projects' })
-    const row = projects.getByRole('link', { name: /Coast/ })
-    await expect(row.getByRole('img')).toHaveAccessibleName('1 Working')
     await shot(ipad, '1-now-working')
-    // The agent's disc holds its status at its corner, whole, not cut off by the card's line.
+    // The agent's disc holds its status at its corner, whole, not cut off by the line's edge.
     await expect(card.locator('.home__disc')).toHaveAttribute('data-agent-status', 'awake')
     expect(await layout_faults(ipad)).toEqual([])
 
-    // Now comes first, above Carry on, as the design has it.
-    const top = async (name: string) => (await home.getByRole('region', { name }).boundingBox())!.y
-    expect(await top('Now')).toBeLessThan(await top('Carry on'))
+    // The two sentences come first, then what waits, then who is at work, as the design has it.
+    const top = async (place: Locator) => (await place.boundingBox())!.y
+    expect(await top(weather)).toBeLessThan(await top(waiting))
+    expect(await top(waiting)).toBeLessThan(await top(at_work))
 
-    // Opened, the agent's card shows its ask, then the work as the chat's tray shows it, the
+    // Opened, the agent's line shows its ask, then the work as the chat's tray shows it, the
     // same row the chat runs: what it is doing, its steps behind the caret, and Stop.
     await card.click()
     const sheet = ipad.getByRole('group', { name: 'Draw the tide table for the coast.' })
     const tray = sheet.getByRole('region', { name: 'At work' })
     await expect(tray.getByRole('status')).toHaveAccessibleName('Running bun tides.ts')
     await expect(tray.getByRole('button', { name: 'Stop' })).toBeVisible()
-    // The agent wears the chat's disc on Home too: its card's disc is the creature and colour
+    // The agent wears the chat's disc on Home too: its line's disc is the creature and colour
     // the chat's tray draws for it, not a letter on a colour of Home's own.
     const look = (disc: Locator) =>
       disc.evaluate((one) => [getComputedStyle(one).backgroundColor, one.innerHTML])
@@ -128,16 +134,15 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await sheet.getByRole('button', { name: 'Close' }).click()
     await expect(sheet).toHaveCount(0)
 
-    // Answered, it waits to be checked, by the title the agent gave it; the answer is read
-    // without its title line.
+    // Answered, it waits for the person, by the title the agent gave it, saying who answered and
+    // where; the answer is read without its title line.
     expect(told('--state', 'updated', '--message', 'Title: Tide table\n\nDrawn the table.')).toBe(
       'success',
     )
-    const titled = now.getByRole('button', { name: /^Tide table/ })
+    const titled = waiting.getByRole('button', { name: /^Tide table/ })
     await expect(titled).toBeVisible({ timeout: navigation_ms })
-    await expect(now.getByText('Nobody at work')).toBeVisible()
-    await expect(row.getByRole('img')).toHaveAccessibleName('1 To check')
-    await expect(row).toContainText('1 to check')
+    await expect(titled.locator('.lines__who')).toHaveText(/answered on /)
+    await expect(nobody).toBeVisible()
     await shot(ipad, '3-now-to-check')
     await titled.click()
     const answered = ipad.getByRole('group', { name: 'Tide table' })
@@ -150,17 +155,17 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     // device: Home read again says so.
     await answered.getByRole('button', { name: 'Checked' }).click()
     await expect(answered).toHaveCount(0)
-    await expect(now.getByText('Nothing to check')).toBeVisible()
-    await expect(row).toContainText('1 done')
-    await expect(home.getByRole('region', { name: 'Projects' })).toContainText('This week')
-    await expect(home.locator('.work__key')).toHaveCount(0)
+    await expect(nothing).toBeVisible()
     await ipad.reload()
-    await expect(row.getByRole('img')).toHaveAccessibleName('1 Done', { timeout: navigation_ms })
+    await expect(nothing).toBeVisible({ timeout: navigation_ms })
+    await expect(titled).toHaveCount(0)
     await shot(ipad, '5-done')
 
-    // The project opens its page, laid out as Home is: nothing to check, nobody at work, then
-    // its board a line, with its latest ask, today's bar of two weeks and one done.
-    await row.click()
+    // The project's name in the list of boards opens its page, as Home lays it out: nothing to
+    // check, nobody at work, then its board a line, with its latest ask, today's bar of two
+    // weeks and one done. Its caret only folds it.
+    const boards = ipad.getByRole('complementary', { name: 'Boards' })
+    await boards.getByRole('link', { name: /^Coast/ }).click()
     await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
     const page = ipad.getByRole('main', { name: 'Coast' })
     await expect(page.getByRole('region', { name: 'To check' })).toContainText('Nothing to check')
@@ -174,16 +179,11 @@ test('an ask is tracked from Working to To check, ticked Done, in its project to
     await page.getByRole('button', { name: 'Home' }).click()
     await expect(home).toBeVisible()
 
-    // The project's name in the list of boards opens its page too; its caret only folds it.
-    const boards = ipad.getByRole('complementary', { name: 'Boards' })
-    await boards.getByRole('link', { name: /^Coast/ }).click()
-    await expect(ipad).toHaveURL(`${origin}/draw?at=project-${project}`)
-    await page.getByRole('button', { name: 'Home' }).click()
-    await expect(home).toBeVisible()
-
-    // On a phone the columns stand one under the other.
+    // On a phone the lines stand as they do on the iPad, one part under the other.
     await ipad.setViewportSize({ width: 393, height: 852 })
-    await expect(now).toBeVisible()
+    await expect(waiting).toBeVisible()
+    await expect(at_work).toBeVisible()
+    await expect.poll(() => layout_faults(ipad)).toEqual([])
     await shot(ipad, '7-phone')
     await leave()
   })
@@ -199,8 +199,8 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     expect(told('--state', 'received')).toBe('success')
     await sketch_open(ipad)
     await ipad.goto(`${origin}/draw`)
-    const now = ipad.getByRole('region', { name: 'Now' })
-    await expect(now).toBeVisible()
+    const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
+    await expect(waiting).toBeVisible()
     expect(told('--state', 'updated', '--message', 'Title: Tides\n\nHere are the tides.')).toBe(
       'success',
     )
@@ -208,7 +208,7 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     const chat = stage.getByTestId('chat-unread')
     await expect(rail).toHaveAttribute('data-answers', '1')
     await expect(chat).toHaveText('1')
-    await now.getByRole('button', { name: /^Tides/ }).click()
+    await waiting.getByRole('button', { name: /^Tides/ }).click()
     const sheet = ipad.getByRole('group', { name: 'Tides' })
     await expect(sheet).toContainText('Here are the tides.')
     await expect(rail).toHaveCount(0)
@@ -221,9 +221,10 @@ test('reading and replying on Home keeps the board list and chat in sync', async
     await field_holds(field(ipad), '')
     const [next] = bound('poll').events
     expect(bound('ack', '--event', next.id, '--state', 'received').status).toBe('success')
-    await expect(now.getByText('Nothing to check')).toBeVisible()
+    const nothing = waiting.getByText('Questions and answers wait here.')
+    await expect(nothing).toBeVisible()
     await ipad.reload()
-    await expect(now.getByText('Nothing to check')).toBeVisible()
+    await expect(nothing).toBeVisible()
     await expect(rail).toHaveCount(0)
 
     // The next answer still waits, on both screens.
@@ -236,8 +237,8 @@ test('reading and replying on Home keeps the board list and chat in sync', async
 
 // Nothing is wider than its place, as the person found on the iPad on 2026-12-10: cards wider
 // than their column ran over the next and off the screen, and the page panned sideways; the
-// sheet's body scrolled sideways; the panel lay over the page. Long titles, more to check than
-// are shown, the rest opened, an ask opened at the side: on an iPad either way and a phone.
+// sheet's body scrolled sideways; the panel lay over the page. Long titles, many waiting, those
+// opened folded and opened again, an ask opened at the side: on an iPad either way and a phone.
 async function overflows(page: Page): Promise<string[]> {
   const wide = await page.evaluate(() => {
     const wide: string[] = []
@@ -245,11 +246,11 @@ async function overflows(page: Page): Promise<string[]> {
 
     if (main !== null && main.scrollWidth > main.clientWidth) wide.push('the page pans sideways')
 
-    for (const card of document.querySelectorAll('.work__card')) {
-      const cell = card.closest('.work__column, [role="cell"], .bottom-sheet__body')!
+    for (const card of document.querySelectorAll('.work__card, .lines__item')) {
+      const cell = card.closest('.work__column, [role="cell"], .bottom-sheet__body, .lines__part')!
       const [inner, outer] = [card.getBoundingClientRect(), cell.getBoundingClientRect()]
 
-      if (inner.right > outer.right + 0.5) wide.push(`a card runs past: ${card.textContent}`)
+      if (inner.right > outer.right + 0.5) wide.push(`a line runs past: ${card.textContent}`)
     }
 
     const body = document.querySelector('.ask-sheet .bottom-sheet__body')
@@ -272,7 +273,7 @@ async function overflows(page: Page): Promise<string[]> {
   return [...wide, ...(await layout_faults(page))]
 }
 
-test('long asks fit their columns, and an ask opened at the side leaves the page in view', async ({
+test('long asks fit their lines, and an ask opened at the side leaves the page in view', async ({
   browser,
 }) => {
   await board_pad(browser, async ({ root, file, ipad, bound, cli, session, origin }) => {
@@ -286,7 +287,7 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     await ipad.setViewportSize(ipad_landscape)
 
     // One still at work on the initial agent, and six answered by distinct agents so each gets
-    // its own card in To check (more than now_shown_max, testing the fold and overflow).
+    // its own line waiting for the person, each the latest of its agent.
     await chat_send(ipad, 'Measure the harbour wall, part 0')
     const [first] = bound('poll').events as { id: string }[]
     expect(bound('ack', '--event', first!.id, '--state', 'received').status).toBe('success')
@@ -331,19 +332,10 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     }
 
     await ipad.goto(`${origin}/draw`)
-    const now = ipad.getByRole('region', { name: 'Now' })
-    await expect(now.getByRole('button', { name: '1 more' })).toBeVisible({
-      timeout: navigation_ms,
-    })
-    // Its caret points the way the list goes: down for more, up for fewer.
-    const caret = (name: string) =>
-      now
-        .getByRole('button', { name })
-        .locator('.home__fold')
-        .evaluate((node) => getComputedStyle(node).rotate)
-    expect(await caret('1 more')).toBe('90deg')
-    await now.getByRole('button', { name: '1 more' }).click()
-    await expect.poll(() => caret('Fewer')).toBe('-90deg')
+    const waiting = ipad.getByRole('region', { name: 'Waiting for you' })
+    const card = (part: number) =>
+      waiting.getByRole('button', { name: new RegExp(`^The harbour wall .* part ${part}`) })
+    await expect(waiting.locator('.lines__row')).toHaveCount(6, { timeout: navigation_ms })
 
     for (const size of [ipad_landscape, ipad_portrait, { width: 393, height: 852 }]) {
       await ipad.setViewportSize(size)
@@ -352,7 +344,7 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
 
     // Opened at the side, the page narrows beside it; nothing scrolls sideways.
     await ipad.setViewportSize(ipad_landscape)
-    await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+    await card(6).click()
     const sheet = ipad.getByRole('group', { name: /part 6 of it/ })
     await expect(sheet).toContainText('Measured.')
     await expect.poll(() => overflows(ipad)).toEqual([])
@@ -367,8 +359,6 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
       await reading.promise
       await route.continue()
     })
-    const card = (part: number) =>
-      now.getByRole('button', { name: new RegExp(`^The harbour wall .* part ${part}`) })
     const fifth = ipad.getByRole('group', { name: /part 5 of it/ })
     try {
       await card(5).click()
@@ -380,6 +370,17 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
       await ipad.unrouteAll({ behavior: 'wait' })
     }
     await expect(fifth).toContainText('Measured.')
+
+    // The answers opened here fold into one line naming whose they are, which opens them again;
+    // its caret points the way the list goes: along while shut, down once open.
+    const opened = waiting.getByRole('button', { name: /^2 you have opened: / })
+    await expect(opened).toHaveText('2 you have opened: Moss and Fern')
+    await expect(card(6)).toBeHidden()
+    const caret = () =>
+      opened.locator('.home__fold').evaluate((node) => getComputedStyle(node).rotate)
+    expect(await caret()).toBe('none')
+    await opened.click()
+    await expect.poll(caret).toBe('90deg')
     await card(6).click()
     await expect(sheet).toContainText('Measured.')
 
@@ -439,6 +440,7 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     // where it stays while the answer comes: on the iPhone the sheet rose short and grew when
     // the chat came, and the X went up from under the finger (2026-12-10).
     await ipad.goto(`${origin}/draw`)
+    await waiting.getByRole('button', { name: /you have opened/ }).click()
     // Hold the real response until the first measurement. A timer could expire
     // during the slide and let us compare two measurements of the loaded sheet.
     const chat_read = '**/api/whiteboard/chat?**'
@@ -452,7 +454,7 @@ test('long asks fit their columns, and an ask opened at the side leaves the page
     const close = sheet.getByRole('button', { name: 'Close' })
     let coming
     try {
-      await now.getByRole('button', { name: /^The harbour wall measured end to end, part 6/ }).click()
+      await card(6).click()
       await sheet.evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)))
       await expect.poll(() => requested).toBe(true)
       await expect(sheet).not.toContainText('Measured.')

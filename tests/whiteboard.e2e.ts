@@ -79,9 +79,9 @@ function target_problems(list: Target[], screen: { width: number; height: number
 type Shown = { x: number; y: number; width: number; height: number }
 
 // What the iPad's one canvas is made of, as the design draws it: a surface from edge to edge,
-// the board's title and its Boards button at the top left, Chat at the top right, six tools at
-// the left, with no legend at the foot. `retired_count` is every tab, layer switch or control the
-// board had before; `footers_count` every band under the canvas.
+// the board's title and its Boards button (Menu, Home beside it) at the top left, Chat at the
+// top right, six tools at the left, with no legend at the foot. `retired_count` is every tab,
+// layer switch or control the board had before; `footers_count` every band under the canvas.
 type CanvasSeen = {
   screen: { width: number; height: number }
   footers_count: number
@@ -138,7 +138,8 @@ async function canvas_seen(page: Page): Promise<CanvasSeen> {
     screen: page.viewportSize()!,
     footers_count: await page.locator('footer, .agent-rail').count(),
     retired_count: await retired_controls(page).count(),
-    boards: await targets(page, '.rail-toggle'),
+    // Menu, the list's stone; Home beside it is not the list's.
+    boards: await targets(page, '.rail-toggle:not(.title__home)'),
     chat: await targets(page, '.chat-toggle__button'),
     tools: await targets(page, '.strip .strip__button'),
     key: keys[0] ?? null,

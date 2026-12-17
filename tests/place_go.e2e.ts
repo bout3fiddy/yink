@@ -12,9 +12,9 @@ import {
   chat_button,
   chat_open,
   chat_send,
+  home_line,
   ipad_landscape,
   ipad_narrow,
-  navigation_ms,
 } from './whiteboard_board'
 
 // No trace: a private host binding never belongs in a browser recording.
@@ -189,11 +189,7 @@ test('a comment in an answer on Home opens its board at the place', async ({ bro
       editor.setCurrentPage(editor.getPages().find((page) => page.name === 'Elsewhere')!.id)
     })
     await ipad.goto(`${origin}/draw`)
-    const home = ipad.getByRole('main', { name: 'Home' })
-    const now = home.getByRole('region', { name: 'Now' })
-    await now.getByRole('button', { name: /^Where are the few lines/ }).click({
-      timeout: navigation_ms,
-    })
+    await (await home_line(ipad, /^Where are the few lines/)).click()
     await expect(place(ipad, 'The few lines')).toBeVisible()
     await ipad.waitForTimeout(700)
     await ipad.screenshot({ path: test.info().outputPath('pad_sheet.png') })

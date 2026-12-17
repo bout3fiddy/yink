@@ -374,6 +374,34 @@ export const retired_controls = (page: Page) =>
     .or(page.getByRole('tablist'))
     .or(page.locator('dialog.notepad, .dock, .inbox, .views, .agent-pane'))
 
+// Home's answers this device has opened, as one read in its board's chat, fold into one line
+// naming whose they are; pressed, it opens them. Opens it, once Home has them.
+export async function home_opened_show(page: Page) {
+  const home = page.getByRole('main', { name: 'Home' })
+  const opened = home.getByRole('button', { name: /you have opened/ })
+  await expect(opened).toBeVisible({ timeout: navigation_ms })
+
+  if ((await opened.getAttribute('aria-expanded')) !== 'true') await opened.click()
+
+  await expect(opened).toHaveAttribute('aria-expanded', 'true')
+}
+
+// A line on Home that waits for the person, by its title. One this device has opened, or read
+// on another screen, as reads follow the person, waits in the fold of those opened: the fold is
+// opened to reach it.
+export async function home_line(page: Page, title: RegExp): Promise<Locator> {
+  const home = page.getByRole('main', { name: 'Home' })
+  const waiting = home.getByRole('region', { name: 'Waiting for you' })
+  const line = waiting.getByRole('button', { name: title })
+  const opened = home.getByRole('button', { name: /you have opened/ })
+  await expect(line.or(opened).first()).toBeVisible({ timeout: navigation_ms })
+
+  if (!(await line.isVisible())) await home_opened_show(page)
+
+  await expect(line).toBeVisible()
+  return line
+}
+
 // The canvas holds the entire shared drawing.
 export const surface = (page: Page) => page.getByRole('region', { name: 'Canvas' })
 

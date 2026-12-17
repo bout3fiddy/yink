@@ -1,8 +1,9 @@
-// The pen's top left, on the iPad and a phone. A board opens with the row folded into one stone,
-// Menu. Pressed, it opens sideways into a strip: Boards, Home, the project's name, which opens
-// the project's page, the board's name, and the drawing's pages. A press on the canvas, Escape,
-// or going anywhere folds it; the list of boards or the pages opened from it do not. A board in
-// no project shows Home then its name. On a phone with the chat open, long names give way, the
+// The pen's top left, on the iPad and a phone. A board opens with the row folded into one stone
+// of two, Menu and Home, so Home is one press from any board. Menu pressed, it opens sideways
+// into a strip: Boards, Home, the project's name, which opens the project's page, the board's
+// name, and the drawing's pages. A press on the canvas, Escape, or going anywhere folds it; the
+// list of boards or the pages opened from it do not. A board in no project shows Home then its
+// name. On a phone with the chat open, long names give way, the
 // board's first, and nothing in the row runs into anything. The stage keeps its row as it was.
 //
 // Run: bun run build && bunx playwright test tests/top_bar.e2e.ts
@@ -70,8 +71,8 @@ const box = async (page: Page, selector: string) => (await page.locator(selector
 
 async function folded(page: Page) {
   await expect(strip_menu(page)).toBeVisible()
+  await expect(home(page)).toBeVisible()
   await expect(boards(page)).toHaveCount(0)
-  await expect(home(page)).toHaveCount(0)
   await expect(pages(page)).toHaveCount(0)
 }
 
@@ -87,15 +88,17 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   const signup = await board(page, 'Sign-up', coffee)
   const loose = await board(page, 'Kitchen', null)
 
-  // Folded on arrival: one stone, and the board's name still the page's heading.
+  // Folded on arrival: one stone of Menu then Home, and the board's name still the page's
+  // heading.
   await page.goto(`http://127.0.0.1:${port}/s/${signup}/draw`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Coffee appSign-up')
-  // Round, and the size of the other stones: Chat's beside it.
+  // As tall as the other stones, Chat's beside it, and as wide as its two.
   const stone = await box(page, '.title')
-  expect(stone.width).toBe(stone.height)
+  expect(stone.width).toBeGreaterThan(stone.height)
   expect(stone.height).toBe((await box(page, '.chat-toggle')).height)
+  expect((await box(page, '.title__menu')).x).toBeLessThan((await box(page, '.title__home')).x)
   await shot_checked(page, 'ipad-folded.png')
 
   // Menu opens the strip, which takes the focus to its first button.
@@ -151,8 +154,14 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await expect(canvas(page)).toBeVisible()
   await folded(page)
 
-  // Home goes Home.
+  // Home goes Home, from the strip open and folded alike.
   await strip_open(page)
+  await home(page).click()
+  await expect(page).toHaveURL(/\/draw$/)
+  await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
+  await page.goBack()
+  await expect(canvas(page)).toBeVisible()
+  await folded(page)
   await home(page).click()
   await expect(page).toHaveURL(/\/draw$/)
   await expect(page.getByRole('main', { name: 'Home' })).toBeVisible()
@@ -176,9 +185,11 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   await page.goto(`http://127.0.0.1:${port}/s/${long}/draw`)
   await expect(canvas(page)).toBeVisible()
   await folded(page)
+  // Folded, Menu and Home are one stone as tall as Chat's, as wide as its two.
   const menu = await box(page, '.title')
   const chat = await box(page, '.chat-toggle__button')
-  expect([menu.width, menu.height]).toEqual([chat.width, chat.height])
+  expect(menu.height).toBe(chat.height)
+  expect(menu.width).toBeGreaterThan(chat.width)
   await shot_checked(page, 'phone-folded.png')
   await chat_open(page)
   await page.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')

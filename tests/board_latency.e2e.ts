@@ -103,11 +103,12 @@ async function visit(page: Page, screen: Screen, board: Board, way: Way = {}) {
   const { after_ms, from_home = false, bounded = true } = way
   const stage = screen === 'stage'
   const href = '/s/' + board.id + (stage ? '' : '/draw')
-  let link = page.locator('.home__card-link[href="' + href + '"]')
-  if (!from_home) {
+  const link = page.locator('.rail__link[href="' + href + '"]')
+  // From a board the list of boards opens from the strip; from Home, from Home's own button.
+  if (from_home) await page.locator('.home__boards').tap()
+  else {
     await strip_open(page)
     await page.getByRole('button', { name: 'Boards', exact: true }).click()
-    link = page.locator('.rail__link[href="' + href + '"]')
   }
   await page.evaluate(visit_probe, {
     shape: target(board), stage, session: board.id, after_ms, require_upload: way.require_upload,
@@ -185,7 +186,7 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
   }
 }
 
-// Home, from a board, to its first card.
+// Home, from a board, to what it shows.
 async function home(page: Page) {
   await strip_open(page)
   await page.getByRole('button', { name: 'Boards', exact: true }).click()

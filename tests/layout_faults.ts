@@ -99,7 +99,7 @@ export async function layout_faults(
 
       const outer = root.getBoundingClientRect();
 
-      // A row that scrolls sideways, as Carry on's cards, holds more than it shows on purpose.
+      // A row that scrolls sideways holds more than it shows on purpose.
       const scrolls = (box: Element) => {
         for (
           let node = box.parentElement;

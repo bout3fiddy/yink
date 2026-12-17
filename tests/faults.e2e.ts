@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { worker_daemons } from './board_child'
+import { settled } from './layout_faults'
 import {
   test as journey, expect, type Locator, type Page, type Request, type Route, type WebSocketRoute,
 } from './journey'
@@ -98,15 +99,24 @@ test.use({
   trace: 'off', permissions: ['microphone'], actionTimeout: action_ms, navigationTimeout: navigation_ms,
 })
 
-const card = (page: Page) => page.getByRole('button', { name: new RegExp('^' + tapped) })
+const line = (page: Page) => page.getByRole('button', { name: new RegExp('^' + tapped) })
 const sheet = (page: Page) => page.getByRole('group', { name: tapped, exact: true })
 const close = (page: Page) => sheet(page).getByRole('button', { name: 'Close', exact: true })
+
+// An answer once opened folds into Home's line of those opened, which opens them again. The
+// lines are pressed once they stand, not while they fold open.
+async function opened_shown(page: Page) {
+  const opened = page.getByRole('button', { name: /you have opened/ })
+  await expect(opened).toBeVisible()
+  if ((await opened.getAttribute('aria-expanded')) === 'false') await opened.tap()
+  await settled(page)
+}
 
 test('an unconfirmed voice reply can be removed on Home and the next chat can send', async ({
   host, page,
 }) => {
   await page.goto(host.origin + '/draw')
-  await card(page).tap()
+  await line(page).tap()
   const panel = sheet(page)
   const voice = /\/api\/whiteboard\/event\/voice\?/
   const pending = await hold(page, voice)
@@ -121,7 +131,8 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   const remove = panel.getByRole('button', { name: 'Remove voice message' })
   await close(page).tap()
   await expect(panel).toBeHidden()
-  await card(page).tap()
+  await opened_shown(page)
+  await line(page).tap()
   await expect(panel).toBeVisible()
   // Send in another lane with the first POST still unanswered. A board-wide
   // lock can otherwise go unnoticed when the test itself breaks the connection.
@@ -135,7 +146,8 @@ test('an unconfirmed voice reply can be removed on Home and the next chat can se
   // local recording or prevent removing it while the link is being checked.
   const statuses = new RegExp('/api/status\\?session=' + host.session + '$')
   const checking = await hold(page, statuses)
-  await card(page).tap()
+  await opened_shown(page)
+  await line(page).tap()
   await expect(panel).toBeVisible()
   const status = await checking()
   await send.abort('failed')
@@ -219,8 +231,8 @@ async function tap_during_update(page: Page, button: Locator, update: () => void
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
     update()
     await page.waitForFunction(({ point, older }) => {
-      const under = document.elementFromPoint(point.x, point.y)?.closest('.work__open')
-      return under?.querySelector('.work__title')?.textContent === older
+      const under = document.elementFromPoint(point.x, point.y)?.closest('.lines__row')
+      return under?.querySelector('.lines__what')?.textContent === older
     }, { point, older }, { timeout: action_ms })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   } finally {
@@ -228,7 +240,7 @@ async function tap_during_update(page: Page, button: Locator, update: () => void
   }
 }
 
-test('stalled reads leave Close usable and a late Home list opens the card tapped', async ({
+test('stalled reads leave Close usable and a late Home list opens the line tapped', async ({
   host, page,
 }) => {
   const follow = await hold(page, /\/api\/follow$/)
@@ -252,7 +264,7 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   const stalled = new Set<Request>()
   page.on('requestfailed', (request) => stalled.delete(request))
   await page.route(chat, (route) => { stalled.add(route.request()) })
-  // Simulate two neighbouring cards. Only the newest disappears during the touch.
+  // Simulate two neighbouring lines. Only the newest disappears during the touch.
   const path = /\/api\/latest$/
   const news = { ...host.news }
   const ask = news.asks.find((item) => item.title === tapped)
@@ -263,10 +275,10 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   news.asks = [before, ask, after]
   await page.route(path, (route) => route.fulfill({ json: news }))
   await page.goto(host.origin + '/draw')
-  await expect(card(page)).toBeVisible()
+  await expect(line(page)).toBeVisible()
   const waiting = await follow()
   expect(waiting.request().method()).toBe('GET')
-  await card(page).tap()
+  await line(page).tap()
   await expect.poll(() => stalled.size, { timeout: action_ms }).toBe(1)
   await close(page).tap()
   await expect(sheet(page)).toBeHidden()
@@ -277,19 +289,20 @@ test('stalled reads leave Close usable and a late Home list opens the card tappe
   // Home has shown one list, and its next question waits on the socket for another.
   const listed = /\/api\/latest\?since=/
   await expect.poll(() => watching(listed), { timeout: navigation_ms }).toBe(true)
-  const titles = page.locator('.work__card[data-state="check"] .work__title')
+  const titles = page.getByRole('region', { name: 'Waiting for you' }).locator('.lines__what')
   await expect(titles).toHaveText([newer, tapped, older])
   const [asked] = [...watches].find(([, value]) => listed.test(value))!
   expect(watches.get(asked)).toBe('/api/latest?since=' + news.version)
   Object.assign(news, { asks: [ask, after], version: 'f'.repeat(16) })
   const first = await hold(page, chat)
-  await tap_during_update(page, card(page), () => {
+  await opened_shown(page)
+  await tap_during_update(page, line(page), () => {
     watches.delete(asked)
     shared!.send(held_answer_encode(asked, 200, 'application/json', JSON.stringify(news)))
   })
   const opened = page.locator('.ask-sheet [role="group"]').first()
   await expect(opened).toHaveAccessibleName(tapped, { timeout: action_ms })
-  // Follow or Back can name Home again. The same open card still owns its
+  // Follow or Back can name Home again. The same open line still owns its
   // first read, even if the answer hasn't arrived when the address repeats.
   const answer = await first()
   await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')))
