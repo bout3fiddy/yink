@@ -73,6 +73,7 @@ import {
   device_named,
   device_pair_code,
   device_pair_route,
+  device_kept,
   device_paired,
 } from './http_agents'
 import {
@@ -291,6 +292,16 @@ export function device_sockets_close_one(id: string): void {
   assert(![...device_sockets].some(own), 'a forgotten device keeps no live connection')
 }
 
+// A device forgotten after its upgrade had no connection here yet to close, so its opening asks.
+function device_forgotten(socket: Socket): boolean {
+  const page = socket.data
+  assert(!(page instanceof RequestListener), 'a listener belongs to an agent')
+  assert(page.device === null || /^[0-9a-f]{16}$/.test(page.device), 'a device is named by its id')
+  const forgotten = page.device !== null && !device_kept(page.device)
+  assert(!forgotten || !device_sockets.has(socket), 'a forgotten page has taken no place yet')
+  return forgotten
+}
+
 // Stop in-flight reads at revocation. The socket still occupies its place until close.
 function device_socket_revoke(socket: Socket): void {
   const page = socket.data
@@ -329,6 +340,8 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
             if (work.closed) return socket.close(1001)
 
             if (socket.data instanceof RequestListener) return socket.data.open(socket)
+
+            if (device_forgotten(socket)) return device_socket_revoke(socket)
 
             if (socket.data instanceof HeldPeer) return held_open(socket, socket.data)
 

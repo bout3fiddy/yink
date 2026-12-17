@@ -310,6 +310,14 @@ export class Devices {
     return { devices: this.devices.map((device) => device.digest), codes }
   }
 
+  // Whether a device is still kept, named by its id: what a live connection knows it by.
+  kept(id: string): boolean {
+    assert(id_pattern.test(id), 'a device is named by its id')
+    const kept = this.devices.some((device) => device_id(device.digest) === id)
+    assert(!kept || this.devices.length > 0, 'a kept device is among those kept')
+    return kept
+  }
+
   paired(token: string | null): boolean {
     const paired = this.find(token) !== null
     assert(!paired || token !== null, 'only a token shown is paired')

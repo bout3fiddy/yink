@@ -20,7 +20,7 @@ import { registry_environment_simulated } from '../simulation/simulated_registry
 import { BoardRegistry } from './board_registry'
 import { Devices } from './devices'
 import { Guests } from './guests'
-import { server_start } from './http'
+import { device_sockets_close_one, server_start } from './http'
 import { agents_serve } from './http_agents'
 import { guest_socket_track, guests_reset } from './http_guest_gate'
 import { settings_serve } from './http_settings'
@@ -61,6 +61,7 @@ function files_read(folder: string): string[] {
 }
 
 type End = { after: number; asked: number; gone: boolean; told: boolean; on_gone: () => void }
+type Opened = (socket: unknown) => void
 
 // A paired device and a guest on the board, whose access ends when `end` says.
 function people_let_in(guests: Guests, devices: Devices, board: string, end: End) {
@@ -95,9 +96,12 @@ function people_let_in(guests: Guests, devices: Devices, board: string, end: End
 async function server_watched(registry: BoardRegistry, end: End) {
   // An answer is told in the turn that the route gives it, which is before a client has it.
   const serve = Bun.serve
+  let opened: Opened = () => {}
   const spied = spyOn(Bun, 'serve').mockImplementation(((options: {
     fetch: (request: Request, server: unknown) => Response | Promise<Response>
+    websocket: { open: Opened }
   }) => {
+    opened = options.websocket.open
     const answer = options.fetch
     const fetch = async (request: Request, server: unknown) => {
       const response = await answer(request, server)
@@ -118,7 +122,8 @@ async function server_watched(registry: BoardRegistry, end: End) {
     },
   })
   spied.mockRestore()
-  return server
+  // How the server opens a live connection, to open one at a moment of the test's choosing.
+  return { server, opened }
 }
 
 // The body comes in two parts, the second a few turns on: access can end between them.
@@ -170,7 +175,7 @@ async function world() {
 
   const end = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
   const { token, guest_token } = people_let_in(guests, devices, made.session.id, end)
-  const server = await server_watched(registry, end)
+  const { server, opened } = await server_watched(registry, end)
   const origin = `http://127.0.0.1:${server.port}`
   const json = { 'content-type': 'application/json' }
   const mac = { authorization: `Bearer ${machine_key}`, ...json }
@@ -185,6 +190,7 @@ async function world() {
   return {
     id: made.session.id,
     registry,
+    paired: { devices, token, opened },
     end,
     // What another person has under way meanwhile, over before the server goes.
     aside: [] as Promise<unknown>[],
@@ -392,6 +398,28 @@ for (const how of ['removed', 'out of time'] as const) {
     })
   }
 }
+
+// A device forgotten between its upgrade and its opening: the forget found no connection of it
+// to close, so the opening asks again.
+test('a device removed before its page opens has no live connection', async () => {
+  const at = await world()
+  try {
+    const id = at.paired.devices.id_of(at.paired.token)!
+    at.paired.devices.forget_one(id)
+    device_sockets_close_one(id)
+    const closed: (number | undefined)[] = []
+    const data = {
+      session_id: 'forgotten', role: 'draw', board: at.id, parts: false, gzip: false,
+      device: id, guest: null,
+    }
+    const close = (code?: number) => closed.push(code)
+    at.paired.opened({ data, readyState: 1, send: () => 0, close })
+    expect(closed).toEqual([4001])
+    expect(at.board().sessions_count('draw')).toBe(0)
+  } finally {
+    at.close()
+  }
+})
 
 // Paths not asked for above yet. The list may only shrink: a new path is asked for, not added.
 const unasked = [

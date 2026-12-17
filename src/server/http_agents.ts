@@ -500,6 +500,14 @@ export function device_paired(token: string | null): boolean {
   return paired
 }
 
+// Whether the device a live connection was let in for is still paired.
+export function device_kept(id: string): boolean {
+  assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
+  const kept = state?.devices.kept(id) ?? false
+  assert(!kept || state !== null, 'a kept device has a registry')
+  return kept
+}
+
 // A code traded for a token, or null when the code is spent, too old or no code at all.
 export function device_pair_code(code: unknown, request: Request): string | null {
   const token = state?.devices.pair(code, state.now_ms(), device_kind(request)) ?? null
