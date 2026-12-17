@@ -24,7 +24,9 @@ test('what one agent asked another shows in the asker’s conversation and opens
     const second = path.join(root, 'second.json')
     const join = ['whiteboard-join', '--session', session, '--label', 'Second', '--out', second]
     expect(cli(...join).code).toBe('joined')
-    const question = 'Is the hero gap 48 or 64 on a phone?'
+    // Asked as agents write, in markdown: a heading and bold.
+    const question = '## Hero gap\nIs the **hero gap** 48 or 64 on a phone?'
+    const plain = 'Is the hero gap 48 or 64 on a phone?'
     const key = '018f1f2e-7b3c-7a11-8a22-0123456789ab'
     const ask = ['--to', 'Second', '--message', question, '--idempotency-key', key]
     const asked = cli('whiteboard-ask', '--binding', file, ...ask)
@@ -39,7 +41,13 @@ test('what one agent asked another shows in the asker’s conversation and opens
     await expect(line).toHaveCount(1)
     await expect(line).toContainText('Agent asked Second')
     await expect(line).toContainText('waiting')
-    await expect(line).toContainText(question)
+    await expect(line).toContainText(plain)
+    // The question is set as answers are: no marks of its markdown are left in the words.
+    const waiting = line.getByRole('region', { name: 'Agent’s question' })
+    await expect(waiting.locator('strong')).toHaveText('hero gap')
+    await expect(waiting.locator('.chat-text__heading')).toHaveText('Hero gap')
+    await expect(waiting).not.toContainText('**')
+    await expect(waiting).not.toContainText('##')
     await ipad.screenshot({ path: info.outputPath('asked-waiting.png') })
 
     // Handed to Second, naming who asked, and answered with Second's own binding.
@@ -74,12 +82,14 @@ test('what one agent asked another shows in the asker’s conversation and opens
     const head = line.getByRole('button', { name: /Agent asked Second/ })
     await expect(head).toHaveAttribute('aria-expanded', 'false')
     await expect(head).toContainText('answered')
-    await expect(line).not.toContainText(question)
+    await expect(line).not.toContainText(plain)
     await ipad.screenshot({ path: info.outputPath('asked-folded.png') })
     await head.click()
     await expect(head).toHaveAttribute('aria-expanded', 'true')
     await expect(line.locator('.chat__asked-said > li')).toHaveCount(2)
-    await expect(line).toContainText(question)
+    await expect(line).toContainText(plain)
+    const opened = line.getByRole('region', { name: 'Agent’s question' })
+    await expect(opened.locator('strong')).toHaveText('hero gap')
 
     // The answer is set as answers are: no marks of its markdown are left in the words.
     const window = line.getByRole('region', { name: 'Second’s answer' })

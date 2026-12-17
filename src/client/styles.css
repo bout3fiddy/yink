@@ -2773,7 +2773,6 @@ button {
 .chat__asked-text {
   margin: 0 0 2px 56px;
   color: var(--lead);
-  font: var(--text-body);
   overflow-wrap: anywhere;
 }
 
@@ -2842,7 +2841,9 @@ button {
 
 .chat__asked-answer .chat-text__heading {
   padding-top: 4px;
+  color: var(--ink);
   font: var(--text-agent);
+  font-weight: 600;
 }
 
 /* What was heard is set aslant under its recording; typed words follow below. */

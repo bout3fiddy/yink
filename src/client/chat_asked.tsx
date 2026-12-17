@@ -3,8 +3,9 @@
 // what an agent is doing. While the other agent has the question, the line holds the question
 // and says it waits. Once answered it folds to who asked whom; touched, it opens in place into
 // the question and the answer, each with its time, and a touch anywhere on it closes it. The
-// answer is set as an agent's answers are, in a short window of its own that scrolls, so a long
-// one is read a little at a time and never runs down the whole chat.
+// question and the answer are each set as an agent's answers are, headings, lists and tables
+// drawn, in a short window of its own that scrolls, so a long one is read a little at a time and
+// never runs down the whole chat.
 
 import { useCallback, useState, type KeyboardEvent, type MouseEvent, type UIEvent } from 'react'
 import { assert } from '../shared/assert'
@@ -49,7 +50,9 @@ export function AskedLine({ asked, agents, time_of }: Props) {
             waiting
           </span>
         </div>
-        <p className="chat__asked-text">{asked.text}</p>
+        <div className="chat__asked-text">
+          <Said label={`${asked.by}’s question`} text={asked.text} />
+        </div>
       </li>
     )
   }
@@ -77,9 +80,10 @@ export function AskedLine({ asked, agents, time_of }: Props) {
         <ol className="chat__asked-said" onClick={close_on_touch(() => open_set(false))}>
           <li>
             <time>{time_of(asked.at_ms)}</time>
-            <span>
-              <b>{asked.by}</b> {asked.text}
-            </span>
+            <div className="chat__asked-reply">
+              <b>{asked.by}</b>
+              <Said label={`${asked.by}’s question`} text={asked.text} />
+            </div>
           </li>
           <li>
             <time>{time_of(asked.answered_ms)}</time>
@@ -104,9 +108,9 @@ function close_on_touch(close: () => void) {
   }
 }
 
-// The answer as an agent's answers are set, in a window a few lines tall that scrolls; it
-// fades at its foot while there is more below.
-function Answer({ name, reply }: { name: string | null; reply: string | null }) {
+// The answer, or the question, as an agent's answers are set, in a window a few lines tall
+// that scrolls; it fades at its foot while there is more below.
+function Said({ label, text }: { label: string; text: string }) {
   const [more, more_set] = useState(true)
   const scrolled = (event: UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
@@ -117,22 +121,28 @@ function Answer({ name, reply }: { name: string | null; reply: string | null }) 
     if (element) more_set(element.scrollHeight > element.clientHeight + 2)
   }, [])
   return (
+    <div
+      className="chat__asked-answer"
+      ref={measured}
+      data-more={more}
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+      onScroll={scrolled}
+    >
+      <AnswerText text={text} />
+    </div>
+  )
+}
+
+function Answer({ name, reply }: { name: string | null; reply: string | null }) {
+  return (
     <div className="chat__asked-reply">
       {name !== null && <b>{name}</b>}
       {reply === null ? (
         <span>No answer came.</span>
       ) : (
-        <div
-          className="chat__asked-answer"
-          ref={measured}
-          data-more={more}
-          tabIndex={0}
-          role="region"
-          aria-label={name === null ? 'Answer' : `${name}’s answer`}
-          onScroll={scrolled}
-        >
-          <AnswerText text={reply} />
-        </div>
+        <Said label={name === null ? 'Answer' : `${name}’s answer`} text={reply} />
       )}
     </div>
   )
