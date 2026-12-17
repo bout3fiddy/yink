@@ -28,7 +28,8 @@ export function field_lines_past_one(words: string, room: FieldRoom): boolean {
   if (room.width <= 0) return false
 
   if (kept === null || kept.words !== words || kept.font !== room.font) {
-    kept = { words, font: room.font, prepared: prepare(words, room.font, { whiteSpace: 'pre-wrap' }) }
+    const prepared = prepare(words, room.font, { whiteSpace: 'pre-wrap' })
+    kept = { words, font: room.font, prepared }
   }
 
   return layout(kept.prepared, room.width, room.line).lineCount > 1
