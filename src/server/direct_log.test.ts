@@ -58,7 +58,8 @@ test('the oldest records go, and the newest stay', () => {
 
 test('a reason however long or odd is one short line', () => {
   const at = directory()
-  direct_log_keep(at, () => 0, () => undefined)({ device, what: 'closed', why: '\u0001'.repeat(5000) })
+  const keep = direct_log_keep(at, () => 0, () => undefined)
+  keep({ device, what: 'closed', why: '\u0001'.repeat(5000) })
   expect(records(at)).toHaveLength(2)
   expect(String(records(at)[1]!.why)).toHaveLength(120)
 })
