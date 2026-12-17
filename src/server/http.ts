@@ -52,7 +52,14 @@ import { png_measure } from './board_pictures'
 import { png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_admit, body_discard, body_revoked, json_error, lookup_error, preview_put } from './http_body'
+import {
+  body_admit,
+  body_discard,
+  body_revoked,
+  json_error,
+  lookup_error,
+  preview_put,
+} from './http_body'
 import { page_shots_route } from './http_page_shots'
 import { path_page_shots } from '../shared/page_shots'
 import { authorized } from './whiteboard_keys'
@@ -559,7 +566,12 @@ function answer_admitted(
 ): Response | Promise<Response> {
   if (routed instanceof Response) return routed
 
-  return routed.then((answer) => (answer.ok ? (body_revoked(request) ?? answer) : answer))
+  assert(typeof routed.then === 'function', 'what is no answer yet is one that waits')
+  return routed.then((answer) => {
+    const denied = answer.ok ? body_revoked(request) : null
+    assert(denied === null || !denied.ok, 'an answer held back is a refusal')
+    return denied ?? answer
+  })
 }
 
 // A route that answered without reading the body it was sent: the body is read out and let go

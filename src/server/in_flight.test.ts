@@ -86,33 +86,15 @@ function files_read(folder: string): string[] {
     .map((file) => `${file} ${Bun.hash(fs.readFileSync(file))}`)
 }
 
-// A server with one board, one paired device, and the moment that its access ends.
-async function world() {
-  const root = fs.mkdtempSync(path.join(directory, 'run-'))
-  const home = path.join(root, 'home')
-  fs.mkdirSync(home)
-  // The person's own settings files are out of reach, and what is kept is seen in `left`.
-  process.env.XDG_CONFIG_HOME = path.join(home, 'config')
-  settings_serve(home, async () => {
-    await later()
-    await later()
-    return true
-  })
-  const guests = guests_reset(new Guests())
-  feature_switch(home, 'multiplayer', true)
-  const devices = Devices.open(new SimulatedDisk())
-  agents_serve(devices)
-  const env = registry_environment_simulated(time_real)
-  const registry = BoardRegistry.open(env)
-  const made = registry.create('Posters')
-  if (made.kind !== 'created') throw new Error('the board was not made')
+type End = { after: number; asked: number; gone: boolean; told: boolean; on_gone: () => void }
 
-  const end = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
+// A paired device and a guest on the board, whose access ends when `end` says.
+function people_let_in(guests: Guests, devices: Devices, board: string, end: End) {
   const token = devices.pair(devices.code(Date.now()), Date.now())!
-  const invite = guests.invite_create(made.session.id, Date.now())
+  const invite = guests.invite_create(board, Date.now())
   const knock = guests.knock(invite.code, 'Sam', [], null, Date.now())
   if (typeof knock === 'string') throw new Error(knock)
-  guests.admit(made.session.id, knock.id, Date.now())
+  guests.admit(board, knock.id, Date.now())
   const polled = guests.knock_poll(knock.id, knock.secret, Date.now())
   if (polled?.state !== 'admitted') throw new Error('the guest was not let in')
 
@@ -133,7 +115,10 @@ async function world() {
   const known = guests.authenticate.bind(guests)
   guests.authenticate = (shown, now_ms) =>
     shown === polled.token && !stands() ? null : known(shown, now_ms)
+  return { token, guest_token: polled.token }
+}
 
+async function server_watched(registry: BoardRegistry, end: End) {
   // An answer is told in the turn that the route gives it, which is before a client has it.
   const serve = Bun.serve
   const spied = spyOn(Bun, 'serve').mockImplementation(((options: {
@@ -159,12 +144,65 @@ async function world() {
     },
   })
   spied.mockRestore()
+  return server
+}
+
+// The body comes in two parts, the second a few turns on: access can end between them.
+function ask_in_parts(port: number, route: string, body: unknown, asker: Record<string, string>) {
+  const { promise, resolve, reject } = Promise.withResolvers<{ status: number; text: string }>()
+  const bytes = body === undefined ? '' : JSON.stringify(body)
+  const length = bytes === '' ? {} : { 'content-length': String(bytes.length) }
+  const headers = Object.entries({ ...asker, ...length })
+  const lines = headers.map(([name, value]) => `${name}: ${value}`).join('\r\n')
+  const line = net.connect(port, '127.0.0.1')
+  let got = ''
+  line.on('error', reject)
+  line.on('data', (part) => {
+    got += part
+    const text = got.slice(got.indexOf('\r\n\r\n') + 4)
+    const whole = Number(/content-length: (\d+)/i.exec(got)?.[1] ?? 'NaN')
+    if (Buffer.byteLength(text) < whole || Number.isNaN(whole)) return
+    line.destroy()
+    resolve({ status: Number(got.slice(9, 12)), text })
+  })
+  line.write(`${bytes === '' ? 'GET' : 'POST'} ${route} HTTP/1.1\r\n${lines}\r\n\r\n`)
+  if (bytes !== '') {
+    line.write(bytes.slice(0, 1))
+    setTimeout(() => line.write(bytes.slice(1)), 10)
+  }
+  return promise
+}
+
+// A server with one board, one paired device, and the moment that its access ends.
+async function world() {
+  const root = fs.mkdtempSync(path.join(directory, 'run-'))
+  const home = path.join(root, 'home')
+  fs.mkdirSync(home)
+  // The person's own settings files are out of reach, and what is kept is seen in `left`.
+  process.env.XDG_CONFIG_HOME = path.join(home, 'config')
+  settings_serve(home, async () => {
+    await later()
+    await later()
+    return true
+  })
+  const guests = guests_reset(new Guests())
+  feature_switch(home, 'multiplayer', true)
+  const devices = Devices.open(new SimulatedDisk())
+  agents_serve(devices)
+  const env = registry_environment_simulated(time_real)
+  const registry = BoardRegistry.open(env)
+  const made = registry.create('Posters')
+  if (made.kind !== 'created') throw new Error('the board was not made')
+
+  const end = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
+  const { token, guest_token } = people_let_in(guests, devices, made.session.id, end)
+  const server = await server_watched(registry, end)
   const origin = `http://127.0.0.1:${server.port}`
   const json = { 'content-type': 'application/json' }
   const mac = { authorization: `Bearer ${machine_key}`, ...json }
   const cookie = `tldraw-sync-device=${token}`
   const device = { host, origin: `http://${host}`, cookie, 'x-in-flight': '1', ...json }
-  const visitor = { ...device, cookie: 'none=1', [guest_header]: polled.token }
+  const visitor = { ...device, cookie: 'none=1', [guest_header]: guest_token }
   const send = (route: string, body: unknown, headers: Record<string, string>) =>
     fetch(origin + route, {
       headers,
@@ -184,31 +222,8 @@ async function world() {
       return found.board
     },
     as_mac: (route: string, body?: unknown) => send(route, body, mac),
-    // The body comes in two parts, the second a few turns on: access can end between them.
-    ask: (route: string, body?: unknown, guest = false) => {
-      const { promise, resolve, reject } = Promise.withResolvers<{ status: number; text: string }>()
-      const bytes = body === undefined ? '' : JSON.stringify(body)
-      const length = bytes === '' ? {} : { 'content-length': String(bytes.length) }
-      const headers = Object.entries({ ...(guest ? visitor : device), ...length })
-      const lines = headers.map(([name, value]) => `${name}: ${value}`).join('\r\n')
-      const line = net.connect(server.port!, '127.0.0.1')
-      let got = ''
-      line.on('error', reject)
-      line.on('data', (part) => {
-        got += part
-        const text = got.slice(got.indexOf('\r\n\r\n') + 4)
-        const whole = Number(/content-length: (\d+)/i.exec(got)?.[1] ?? 'NaN')
-        if (Buffer.byteLength(text) < whole || Number.isNaN(whole)) return
-        line.destroy()
-        resolve({ status: Number(got.slice(9, 12)), text })
-      })
-      line.write(`${bytes === '' ? 'GET' : 'POST'} ${route} HTTP/1.1\r\n${lines}\r\n\r\n`)
-      if (bytes !== '') {
-        line.write(bytes.slice(0, 1))
-        setTimeout(() => line.write(bytes.slice(1)), 10)
-      }
-      return promise
-    },
+    ask: (route: string, body?: unknown, guest = false) =>
+      ask_in_parts(server.port!, route, body, guest ? visitor : device),
     // All that a request could leave behind: files, the boards there are and what is on them.
     left: () => [
       ...files_read(home),
