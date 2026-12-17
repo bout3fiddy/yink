@@ -507,18 +507,27 @@ function Field(props: FieldProps) {
 // showing, so the two never take turns. The layout changes before the words are drawn.
 function use_grown(mirror: RefObject<HTMLSpanElement>, words: string): boolean {
   const [room, room_set] = useState<FieldRoom | null>(null)
+  const watched = useRef<{ copy: HTMLElement; stop: () => void } | null>(null)
+  // The field may come after the composer does: whichever mirror is on the page is watched.
   useLayoutEffect(() => {
     const copy = mirror.current
 
-    if (copy === null) return
+    if (copy === watched.current?.copy) return
+
+    watched.current?.stop()
+    watched.current = null
+
+    if (copy === null) return room_set(null)
 
     const measure = () => room_set(field_room(copy))
     const observer = new ResizeObserver(() => flushSync(measure))
     observer.observe(copy)
+    measure()
     // Measured in a face still loading, the words would be counted in another.
-    void document.fonts?.ready.then(measure)
-    return () => observer.disconnect()
-  }, [mirror])
+    void document.fonts?.ready.then(() => watched.current?.copy === copy && measure())
+    watched.current = { copy, stop: () => observer.disconnect() }
+  })
+  useLayoutEffect(() => () => watched.current?.stop(), [])
   return room !== null && field_lines_past_one(words, room)
 }
 
