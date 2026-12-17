@@ -59,6 +59,28 @@ test('a recording sent again after a restart is kept once', async () => {
   expect(lines).toHaveLength(1)
 })
 
+// The file can be written and its line not, as when notes.jsonl cannot be appended to.
+test('a recording sent again after a restart gets the line its first write lost', async () => {
+  const directory = folder()
+  const sha = 'f'.repeat(64)
+  const day = path.join(directory, telemetry_day(now))
+  const notes = path.join(day, 'notes.jsonl')
+  fs.mkdirSync(notes, { recursive: true })
+  const errors: string[] = []
+  const first = new VoiceKeep({ directory, now_ms: () => now, log: (line) => errors.push(line) })
+  expect(first.keep(note(sha))).toBe(true)
+  await first.settled()
+  expect(errors).toHaveLength(1)
+  fs.rmdirSync(notes)
+
+  const restarted = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(restarted.keep(note(sha))).toBe(true)
+  await restarted.settled()
+  const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  expect(lines).toHaveLength(1)
+  expect(fs.existsSync(path.join(day, lines[0].file))).toBe(true)
+})
+
 test('two boards that give a recording the same request id each keep their own', async () => {
   const directory = folder()
   const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })

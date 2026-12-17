@@ -96,7 +96,7 @@ export class VoiceKeep {
     const file = `${name}-${note.ref.sha256}.${extensions[note.ref.type]}`
     assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
 
-    // A replay after a restart is no longer in `seen`, but its file, named by both, is kept.
+    // A replay after a restart is no longer in `seen`, but its line, naming its file, is kept.
     if (await kept_already(this.deps.directory, file)) return
 
     await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
@@ -128,15 +128,16 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
-// Whether a kept day holds this file already.
+// Whether a kept day's notes name this file: a file written without its line is not kept yet.
 async function kept_already(directory: string, file: string): Promise<boolean> {
   assert(path.isAbsolute(directory), 'voice is looked for in a definite place')
   const names = await fs.promises.readdir(directory).catch(() => [] as string[])
   const days = names.filter((name) => day_pattern.test(name))
+  const named = `"file":${JSON.stringify(file)}`
   const found = await Promise.all(
     days.map((day) =>
-      fs.promises.access(path.join(directory, day, file)).then(
-        () => true,
+      fs.promises.readFile(path.join(directory, day, 'notes.jsonl'), 'utf8').then(
+        (notes) => notes.includes(named),
         () => false,
       ),
     ),
