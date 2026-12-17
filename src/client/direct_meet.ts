@@ -17,6 +17,11 @@ const found_wait_ms = 150
 const ask_timeout_ms = 8000
 const more_after_ms = 1200
 export const open_timeout_ms = 12_000
+// What either side learns of itself later is said every so often while the channel waits, not
+// once: a phone's Wi-Fi that wakes in the middle of a meeting is then still of use to it.
+export const more_asks_max = Math.floor(open_timeout_ms / more_after_ms)
+// What the page saw of a meeting that did not open, as it tells its computer (saw_said).
+export const saw_chars_max = 120
 // The line's second channel opens with the first or a moment after: a line is not kept
 // waiting for one that does not, and goes on with the first alone.
 const live_wait_ms = 2000
@@ -35,6 +40,9 @@ export type MeetDeps = {
   readonly now_ms: () => number
   readonly wait: (ms: number) => Promise<void>
   readonly timeout: (ms: number) => AbortSignal
+  // What the page saw of its last meeting that did not open: told to the computer with the next
+  // offer, and then forgotten. Counts only, never an address.
+  readonly saw?: { said: string | null }
 }
 
 export type Met =
@@ -115,7 +123,12 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
     const offer = peer.localDescription
     assert(offer !== null && offer.type === 'offer', 'a page that offers has an offer')
     told = mine.length
-    const asked = await asked_json(deps, direct_path, { offer: { type: 'offer', sdp: offer.sdp } })
+    const saw = deps.saw?.said ?? null
+    if (deps.saw) deps.saw.said = null
+    const asked = await asked_json(deps, direct_path, {
+      offer: { type: 'offer', sdp: offer.sdp },
+      ...(saw === null ? {} : { saw }),
+    })
     if (asked === 'full') return give_up({ why: 'pages_full' })
     if (asked === null || asked === 'off') return give_up({ unmet: asked === null ? 'now' : 'off' })
     met = asked as Answer
@@ -127,22 +140,12 @@ export async function line_meet(deps: MeetDeps, ended: () => void): Promise<Met>
   const computer = found_in(met.answer.sdp ?? '')
   const opened = wait_for_open(channel)
 
-  // What either side learned of itself after the first word, said once.
-  const more = async () => {
-    await deps.wait(more_after_ms)
-    if (channel.readyState !== 'connecting') return
-    const theirs = await more_asked(deps, met.id, mine.slice(told))
-    for (const one of theirs) {
-      const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null
-      if (read !== null) computer.push(read)
-      await peer.addIceCandidate(one).catch(() => undefined)
-    }
-  }
-  void more().catch(() => undefined)
+  void more_said(deps, peer, channel, met.id, mine, told, computer).catch(() => undefined)
 
   const open = await Promise.race([opened, deps.wait(open_timeout_ms).then(() => false)])
   if (!open) {
     const page = mine.map((one) => found_read(one.candidate ?? '')).filter((one) => one !== null)
+    if (deps.saw) deps.saw.said = await saw_said(peer).catch(() => null)
     return give_up({ why: direct_why(page as Found[], computer) })
   }
 
@@ -191,19 +194,88 @@ async function live_opened(
   return null
 }
 
-// Tells the computer where else the page was found, and hears where else the computer was.
+// What either side learned of itself after the first word, said while the channel waits: the
+// page's places from `told` on, and the computer's, heard into `computer`.
+async function more_said(
+  deps: MeetDeps,
+  peer: RTCPeerConnection,
+  channel: RTCDataChannel,
+  id: string,
+  mine: readonly RTCIceCandidateInit[],
+  told: number,
+  computer: Found[],
+): Promise<void> {
+  assert(told <= mine.length, 'what was told was found')
+  let heard = 0
+  for (let asks = 0; asks < more_asks_max; asks += 1) {
+    await deps.wait(more_after_ms)
+    if (channel.readyState !== 'connecting') return
+    const late = mine.slice(told)
+    told = mine.length
+    const theirs = await more_asked(deps, id, late, heard)
+    // The computer has let the meeting go: there is no one to tell.
+    if (theirs === null) return
+    heard += theirs.length
+    for (const one of theirs) {
+      const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null
+      if (read !== null) computer.push(read)
+      await peer.addIceCandidate(one).catch(() => undefined)
+    }
+  }
+}
+
+// Tells the computer where else the page was found, and hears where else the computer was
+// since `from`. Null when the computer has no such meeting now.
 async function more_asked(
   deps: MeetDeps,
   id: string,
   late: RTCIceCandidateInit[],
-): Promise<RTCIceCandidateInit[]> {
+  from: number,
+): Promise<RTCIceCandidateInit[] | null> {
   assert(id.length > 0, 'a meeting is named')
-  const answered = await asked_json(deps, direct_more_path, { id, candidates: late, from: 0 })
-  const none = answered === 'off' || answered === 'full'
-  const said = none ? null : (answered as { candidates?: unknown } | null)
-  const theirs = Array.isArray(said?.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
+  assert(Number.isInteger(from) && from >= 0, 'what was heard is counted')
+  const answered = await asked_json(deps, direct_more_path, { id, candidates: late, from })
+  if (answered === null || answered === 'off' || answered === 'full') return null
+  const said = answered as { candidates?: unknown }
+  const theirs = Array.isArray(said.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
   assert(Array.isArray(theirs), 'what the computer found is a list')
   return theirs.slice(0, 32)
+}
+
+type Stat = Record<string, unknown> & { readonly type: string }
+const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
+
+// What the page saw of a meeting that did not open, in a few counts: where it found itself
+// (h host, s seen from outside, r relayed; v4, v6, or a name it keeps to itself), how many
+// places it knew the computer at, and how its checks went. No address, nothing of the board.
+export async function saw_said(peer: RTCPeerConnection): Promise<string> {
+  const stats: Stat[] = []
+  ;(await peer.getStats()).forEach((one: Stat) => stats.push(one))
+  const local = stats.filter((one) => one.type === 'local-candidate')
+  const kind = (one: Stat) => String(one.candidateType ?? '?').slice(0, 1)
+  const family = (one: Stat) => {
+    const at = String(one.address ?? one.ip ?? '')
+    return at.endsWith('.local') ? 'nm' : at.includes(':') ? 'v6' : at === '' ? 'no' : 'v4'
+  }
+  const mine = new Map<string, number>()
+  for (const one of local) {
+    const named = `${kind(one)}${family(one)}`
+    mine.set(named, (mine.get(named) ?? 0) + 1)
+  }
+  const pairs = stats.filter((one) => one.type === 'candidate-pair')
+  const sum = (field: string) => pairs.reduce((all, one) => all + count(one[field]), 0)
+  const states = new Set(pairs.map((one) => String(one.state ?? '?').slice(0, 4)))
+  const net = local.map((one) => one.networkType).find((one) => typeof one === 'string')
+  const words = [
+    `mine ${[...mine].map(([named, n]) => `${named}=${n}`).join(' ') || 'none'}`,
+    `theirs ${stats.filter((one) => one.type === 'remote-candidate').length}`,
+    `pairs ${pairs.length} ${[...states].join('/')}`,
+    `sent ${sum('requestsSent')} got ${sum('responsesReceived')} heard ${sum('requestsReceived')}`,
+    `online ${globalThis.navigator?.onLine === false ? 0 : 1}`,
+    ...(net === undefined ? [] : [`net ${String(net).slice(0, 10)}`]),
+  ]
+  const said = words.join('; ').toLowerCase().replace(/[^a-z0-9 ;=/.-]/g, '')
+  return said.slice(0, saw_chars_max)
 }
 
 function line_on(

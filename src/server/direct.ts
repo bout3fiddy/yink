@@ -92,10 +92,17 @@ export type Ended = 'opened' | Why
 
 export type LineEvent = {
   readonly device: string
-  readonly what: 'opened' | 'closed' | 'unopened'
+  // `saw`: what a page saw of its last meeting that did not open, as it said with its next.
+  readonly what: 'opened' | 'closed' | 'unopened' | 'saw'
   readonly why?: string
   readonly lasted_ms?: number
+  // For a meeting that did not open: where each side said it was, by kind alone (sides_said).
+  readonly sides?: string
 }
+
+// What a page may say it saw: a few counts, in words of its own (client/direct_meet.ts).
+export const saw_chars_max = 120
+const saw_shape = /^[a-z0-9 ;=/.-]{1,120}$/
 
 type Peer = {
   readonly id: string
@@ -633,9 +640,21 @@ export class DirectPeers {
     const read = peer.found.map((one) => found_read(one.candidate))
     const computer = read.filter((one) => one !== null)
     const why = direct_why(peer.page, computer)
-    this.deps.log(`direct: a meeting did not open (${why})`)
+    const sides = sides_said(peer.page, computer, peer.told)
+    this.deps.log(`direct: a meeting did not open (${why}; ${sides})`)
     this.deps.tallied?.(why)
-    this.deps.told?.({ device: peer.device, what: 'unopened', why })
+    this.deps.told?.({ device: peer.device, what: 'unopened', why, sides })
+  }
+
+  // A page says what it saw of its last meeting that did not open: kept beside it in the log,
+  // when it is a few counts and nothing else.
+  saw(device: string, said: unknown): void {
+    assert(/^[0-9a-f]{64}$/.test(device), 'only a device by its token says what it saw')
+    if (typeof said !== 'string' || !saw_shape.test(said)) return
+    // Counts, not an address.
+    if (/\d+\.\d+\.\d+/.test(said)) return
+    assert(said.length <= saw_chars_max, 'what a page saw is a few words')
+    this.deps.told?.({ device, what: 'saw', why: said })
   }
 
   // Now and then: a meeting that never opened, a page gone silent, a device no longer paired.
@@ -675,6 +694,22 @@ export class DirectPeers {
     assert(this.peers.size === 0, 'a stopped computer meets no one')
     await Promise.all(this.retiring.keys())
   }
+}
+
+// Where each side said it was, by kind and family alone: `page h2 s1 v6 1 late 1; mac h12 s0`.
+export function sides_said(
+  page: readonly Found[],
+  computer: readonly Found[],
+  late: number,
+): string {
+  assert(Number.isInteger(late) && late >= 0, 'what came late is counted')
+  assert(page.length <= 2 * candidates_max, 'what the page said is bounded')
+  const counted = (side: readonly Found[]) => {
+    const of = (kind: Found['kind']) => side.filter((one) => one.kind === kind).length
+    const v6 = side.filter((one) => one.v6).length
+    return `h${of('host')} s${of('outside')} o${of('other')} v6 ${v6}`
+  }
+  return `page ${counted(page)} late ${late}; mac ${counted(computer)}`
 }
 
 function offer_read(value: unknown): string | null {

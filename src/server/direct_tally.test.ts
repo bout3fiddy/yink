@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'bun:test'
 import { RTCPeerConnection } from 'werift'
-import { DirectPeers, type Ended } from './direct'
+import { DirectPeers, sides_said, type Ended, type LineEvent } from './direct'
 import { tally_keep, tally_name, tally_read } from './direct_tally'
 
 const made: string[] = []
@@ -91,12 +91,47 @@ test('a meeting that never opens is counted once, by why; stopping counts none',
   peers.sweep()
   peers.sweep()
   expect(ended).toEqual(['no_way_between', 'web_only'])
-  expect(said.filter((line) => line.startsWith('direct: a meeting did not open'))).toEqual([
-    'direct: a meeting did not open (no_way_between)',
-    'direct: a meeting did not open (web_only)',
-  ])
+  // Each says where either side was, by kind alone: never an address.
+  const unopened = said.filter((line) => line.startsWith('direct: a meeting did not open'))
+  const mac = 'mac h\\d+ s\\d+ o\\d+ v6 \\d+'
+  const head = 'direct: a meeting did not open \\('
+  expect(unopened).toHaveLength(2)
+  const between = `no_way_between; page h0 s1 o0 v6 0 late 0; ${mac}`
+  expect(unopened[0]).toMatch(new RegExp(`^${head}${between}\\)$`))
+  expect(unopened[1]).toMatch(new RegExp(`^${head}web_only; page h1 s0 o0 v6 0 late 0; ${mac}\\)$`))
+  expect(unopened.join(' ')).not.toContain('192.0.2')
 
   expect(await peers.meet(device, local, origin, await offer(inside))).not.toBeNull()
   peers.stop()
   expect(ended.length).toBe(2)
+})
+
+test('what a page saw of a meeting is kept when it is counts, and only then', () => {
+  const told: LineEvent[] = []
+  const peers = new DirectPeers({
+    now_ms: () => 1_000_000,
+    log: () => undefined,
+    paired: () => true,
+    stun: [],
+    told: (event) => told.push(event),
+  })
+  closing.push(() => peers.stop())
+  const device = 'cd'.repeat(32)
+  const counts = 'mine hnm=1 sv6=1; theirs 12; pairs 9 fail; sent 40 got 0 heard 0; online 1'
+
+  peers.saw(device, counts)
+  // An address, a word of another shape, too long, or no words: none is kept.
+  for (const other of ['mine hv4=1 at 192.168.1.4', 'mine <b>', 'a'.repeat(121), '', 7, null]) {
+    peers.saw(device, other)
+  }
+  expect(told).toEqual([{ device, what: 'saw', why: counts }])
+})
+
+test('each side is said by kind and family alone', () => {
+  const host = { kind: 'host', v6: false } as const
+  const seen = { kind: 'outside', v6: true } as const
+  expect(sides_said([host, host, seen], [host], 2)).toBe(
+    'page h2 s1 o0 v6 1 late 2; mac h1 s0 o0 v6 0',
+  )
+  expect(sides_said([], [], 0)).toBe('page h0 s0 o0 v6 0 late 0; mac h0 s0 o0 v6 0')
 })

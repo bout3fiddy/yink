@@ -2,7 +2,13 @@
 // when it does not, and what its closing does to the line.
 
 import { expect, test } from 'bun:test'
-import { line_meet, line_meet_soon, type MeetDeps } from './direct_meet'
+import {
+  line_meet,
+  line_meet_soon,
+  more_asks_max,
+  saw_chars_max,
+  type MeetDeps,
+} from './direct_meet'
 
 class Channel {
   readyState: 'connecting' | 'open' | 'closed' = 'connecting'
@@ -273,4 +279,77 @@ test('a network in the way is told as soon as the first meeting says so', async 
   expect(said).toEqual({ why: 'computer_unseen' })
   await pass(3000)
   expect(peers.every((peer) => peer.closed)).toBe(true)
+})
+
+// Found on an iPhone back from another app: what either side learned after the first word was
+// said once, at a moment its Wi-Fi had not yet woken, and the meeting went on without it.
+test('a waiting meeting keeps saying where it is, and tells the next what it saw', async () => {
+  const peer = new Peer()
+  const stats = [
+    { type: 'local-candidate', candidateType: 'host', address: 'a1b2c3d4-0000.local' },
+    { type: 'local-candidate', candidateType: 'srflx', address: '2001:db8::7' },
+    { type: 'remote-candidate' },
+    { type: 'candidate-pair', state: 'failed', requestsSent: 9, responsesReceived: 0 },
+  ]
+  Object.assign(peer, { getStats: async () => new Map(stats.map((one, at) => [String(at), one])) })
+  const asked: { path: string; body: Record<string, unknown> }[] = []
+  let theirs = 0
+  let now_ms = 0
+  const waits: { at_ms: number; done: () => void }[] = []
+  const saw: { said: string | null } = { said: null }
+  const deps: MeetDeps = {
+    fetch: async (input, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      asked.push({ path: String(input), body })
+      if (String(input) === '/api/direct') {
+        return Response.json({ id: 'm', answer: { type: 'answer', sdp: 'v=0' }, live: false })
+      }
+      // The computer finds one place more on each asking, and says those since `from`.
+      theirs += 1
+      const found = Array.from({ length: theirs }, (_, at) => ({
+        candidate: `candidate:${at} 1 udp 1 192.0.2.${at + 1} 5000 typ host`,
+      }))
+      return Response.json({ candidates: found.slice(Number(body.from)) })
+    },
+    connect: () => peer as unknown as RTCPeerConnection,
+    now_ms: () => now_ms,
+    wait: (ms) => new Promise((done) => waits.push({ at_ms: now_ms + ms, done })),
+    timeout: () => new AbortController().signal,
+    saw,
+  }
+  const pass = async (ms: number) => {
+    await settle()
+    now_ms += ms
+    for (const wait of waits.splice(0)) {
+      if (wait.at_ms <= now_ms) wait.done()
+      else waits.push(wait)
+    }
+    await settle()
+  }
+
+  const met = line_meet(deps, () => undefined)
+  for (let i = 0; i < 12; i++) await pass(1200)
+  await pass(1000)
+  expect(await met).toEqual({ why: 'web_only' })
+  const more = asked.filter((one) => one.path === '/api/direct/more')
+  expect(more.length).toBeGreaterThan(3)
+  expect(more.length).toBeLessThanOrEqual(more_asks_max)
+  // Each asks only for what it has not heard.
+  expect(more.map((one) => one.body.from)).toEqual(more.map((_, at) => at))
+  const counts = 'mine hnm=1 sv6=1; theirs 1; pairs 1 fail; sent 9 got 0 heard 0; online 1'
+  expect(saw.said).toBe(counts)
+  expect(saw.said!.length).toBeLessThanOrEqual(saw_chars_max)
+
+  // The next meeting tells it, once.
+  const next = new Peer()
+  const connect = () => next as unknown as RTCPeerConnection
+  const again = line_meet({ ...deps, connect }, () => undefined)
+  await pass(200)
+  const offers = asked.filter((one) => one.path === '/api/direct')
+  expect(offers[0]!.body.saw).toBeUndefined()
+  expect(offers[1]!.body.saw).toBe(counts)
+  expect(saw.said).toBeNull()
+  next.channels[0]!.open()
+  await pass(10)
+  expect('line' in (await again)).toBe(true)
 })

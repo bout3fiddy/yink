@@ -62,11 +62,13 @@ export function roads_install(): void {
   const now_ms = () => Date.now()
   const connect = (stun: readonly string[]) =>
     new RTCPeerConnection({ iceServers: [{ urls: [...stun] }] })
+  // What the last meeting that did not open saw, told to the computer with the next.
+  const saw: { said: string | null } = { said: null }
   const line = new DirectRoad({
     fetch: plain,
     origin: window.location.origin,
     meet: (ended, gone) =>
-      line_meet_soon({ fetch: plain, connect, now_ms, wait, timeout }, ended, gone),
+      line_meet_soon({ fetch: plain, connect, now_ms, wait, timeout, saw }, ended, gone),
     wait,
     now_ms,
     noted: direct_noted,

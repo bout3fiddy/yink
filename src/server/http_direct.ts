@@ -71,6 +71,7 @@ export async function direct_route(
   const local = `http://127.0.0.1:${port}`
 
   if (url.pathname === direct_path) {
+    if (said.saw !== undefined) admitted.saw(device, said.saw)
     const met = await admitted.meet(device, local, relay_origin, said.offer)
     if (met === null) {
       return json_error(503, 'not_met', 'This computer could not take the meeting now.')
