@@ -3769,15 +3769,16 @@ button {
   border-radius: var(--round);
 }
 
-/* Lifting, setting down and the moss come and go softly, as the rows glide. */
+/* Lifting and setting down come and go softly, as the rows glide; the moss of where you are
+   comes and goes at a touch's pace, as it does on every list (DESIGN.md, Chosen). */
 .rail__row,
 .rail__project-head,
 .rail__up {
   transition:
     scale var(--open) var(--ease),
     box-shadow var(--open) var(--ease),
-    background-color var(--standard) var(--ease),
-    color var(--standard) var(--ease);
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 
 /* A board or project held to be moved is lifted off the list, and latches from place to place

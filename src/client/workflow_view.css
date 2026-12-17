@@ -59,7 +59,11 @@
   min-width: 0;
 }
 
-/* The line chosen is pale moss whole, under Play too. */
+/* The line chosen is pale moss whole, under Play too, coming and going as a board's does. */
+.workflows__row {
+  transition: background-color var(--quick) var(--ease);
+}
+
 .workflows__row[data-selected] {
   border-radius: var(--corner-l);
   corner-shape: var(--corner);

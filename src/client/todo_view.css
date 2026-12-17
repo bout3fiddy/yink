@@ -110,6 +110,11 @@
   min-width: 0;
 }
 
+/* The to-do open in its sheet is green (Paper, TodoRow), turning so at the moss's pace. */
+.todo__open {
+  transition: color var(--quick) var(--ease);
+}
+
 .todo__open[data-selected='true'] {
   color: var(--green);
 }

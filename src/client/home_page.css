@@ -214,7 +214,14 @@
   height: var(--rail-slot);
 }
 
-/* The place on screen as the board on screen: pale moss, soft square ends, dark ink. */
+/* The place on screen as the board on screen: pale moss, soft square ends, dark ink, coming
+   and going as the board's does. */
+.rail__place {
+  transition:
+    background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease);
+}
+
 .rail__place[aria-current='page'] {
   border-radius: var(--corner-l);
   corner-shape: var(--corner);
