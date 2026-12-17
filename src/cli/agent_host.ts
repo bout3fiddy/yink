@@ -1269,6 +1269,7 @@ class AgentHost {
       else if (next.status !== 200) {
         this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
       }
+      if (next.status !== null) this.core.heard(action)
       return
     }
   }

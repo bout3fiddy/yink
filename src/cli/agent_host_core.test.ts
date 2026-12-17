@@ -205,6 +205,18 @@ test('another agent asking mid-turn waits for its own turn; the person keeps the
   expect(core.busy()).toBe(false)
 })
 
+// Turns' OneAnswer: an answer lost on the way leaves the request working on the board, which
+// sends it again. The answer goes again, and the work is not run twice.
+test('a request sent again after its answer went unheard is answered again, not run again', () => {
+  const { core, written } = host()
+  const request = { id: id(1), state: 'queued', text: 'Run the tests' }
+  const [message] = written(core.request(request))
+  core.claude(replay(message.uuid))
+  const [answer] = core.claude(result('All 12 pass.'))
+  expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
+  expect(core.busy()).toBe(false)
+})
+
 test('the person waits on an agent’s question only for its turn, says why, and goes first', () => {
   const { core, written } = host()
   const thistle = { asked_by: 'Thistle', asked_from: 'f53bef65e9000013' }

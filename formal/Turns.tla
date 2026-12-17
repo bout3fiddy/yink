@@ -2,7 +2,8 @@
 EXTENDS Naturals, FiniteSets
 \* Two messages from the person. A distinct sender must wait. A steering
 \* message sent before a result can be echoed after it in a different turn.
-CONSTANTS JoinOnSend, StopWaiting, ForgetStop
+\* An answer the board did not hear has the message sent again: it is not run again.
+CONSTANTS JoinOnSend, StopWaiting, ForgetStop, ForgetAnswered
 VARIABLES phase, group, stopped, interrupt, count, result, unrelated
 vars == <<phase, group, stopped, interrupt, count, result, unrelated>>
 Ids == {1,2}
@@ -32,13 +33,16 @@ Finish ==
     /\ interrupt' = FALSE /\ count' = count + (IF interrupt THEN 0 ELSE 1)
     /\ result' = IF interrupt THEN result ELSE result \cup {Head}
     /\ UNCHANGED <<group,stopped,unrelated>>
+Resend(i) == /\ ForgetAnswered /\ phase[i] = "done" /\ i \in result /\ unrelated # "running"
+             /\ phase' = [phase EXCEPT ![i] = "sent"] /\ group' = [group EXCEPT ![i] = 0]
+             /\ UNCHANGED <<stopped,interrupt,count,result,unrelated>>
 Other == /\ unrelated = "held" /\ InHand = {} /\ At("sent") = {}
          /\ unrelated' = "running"
          /\ UNCHANGED <<phase,group,stopped,interrupt,count,result>>
 Release == /\ unrelated = "running" /\ unrelated' = "done"
            /\ UNCHANGED <<phase,group,stopped,interrupt,count,result>>
 Ack == \E i \in Ids: Echo(i)
-Next == Finish \/ Other \/ Release \/ Ack \/ (\E i \in Ids: Send(i) \/ Stop(i))
+Next == Finish \/ Other \/ Release \/ Ack \/ (\E i \in Ids: Send(i) \/ Stop(i) \/ Resend(i))
         \/ (At("done") = Ids /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Ack) /\ WF_vars(Finish)
 EchoOnly == /\ \A i \in At("sent") : group[i] = 0

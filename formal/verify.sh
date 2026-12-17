@@ -343,6 +343,7 @@ bun "$source_dir/turns.ts"
 mutate Turns JoinOnSend EchoOnly
 mutate Turns StopWaiting Targets
 mutate Turns ForgetStop Targets
+mutate Turns ForgetAnswered OneAnswer
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly

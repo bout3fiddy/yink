@@ -206,6 +206,8 @@ export class HostCore {
   private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
   private readonly said = new Map<string, string>()
+  // Answers the board has not yet heard: a request sent again is answered again, not run again.
+  private readonly unheard = new Map<string, Ack>()
 
   private naming = false
   private naming_echoed = false
@@ -283,7 +285,9 @@ export class HostCore {
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
     const known = this.held_all().includes(request.id)
+    const answer = this.unheard.get(request.id)
 
+    if (answer !== undefined) return [answer]
     if (this.stopped.has(request.id)) return []
 
     // A request sent again while queued lost its receipt: nothing else can move it on the board,
@@ -515,7 +519,15 @@ export class HostCore {
     }
 
     const answered = this.answered(open, interrupted, message, words, first)
+    for (const action of answered) {
+      if (action.kind === 'ack' && !this.owned.has(action.id)) this.unheard.set(action.id, action)
+    }
     return [...answered, ...this.released()]
+  }
+
+  // The board heard an answer: a request sent again after it is the board's to refuse.
+  heard(action: Ack): void {
+    if (this.unheard.get(action.id) === action) this.unheard.delete(action.id)
   }
 
   private answered(
