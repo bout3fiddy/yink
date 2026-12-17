@@ -358,6 +358,38 @@ test('a queued drawing cannot land between a guest kick and the close callback',
   expect(board.sessions_count('draw')).toBe(0)
 })
 
+test("a page's connection is taken over only by the same person reconnecting", () => {
+  const { id, board } = open_new_board('Drawing')
+  const guests = guests_store()
+  const invite = guests.invite_create(id, 0)
+  const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+  if (typeof knock === 'string') throw Error(knock)
+  const guest = guests.admit(id, knock.id, 0)
+  if (typeof guest === 'string') throw Error(guest)
+  const socket_new = () => ({
+    readyState: WebSocket.OPEN as number,
+    send() {},
+    close() {
+      this.readyState = WebSocket.CLOSED
+    },
+  })
+  const owner = socket_new()
+  expect(board.session_open('page', 'draw', socket_minimal(owner))).toBe(true)
+  expect(board.session_open('page', 'draw', socket_minimal(socket_new()), guest)).toBe(false)
+  expect(owner.readyState).toBe(WebSocket.OPEN)
+
+  const again = socket_new()
+  expect(board.session_open('page', 'draw', socket_minimal(again))).toBe(true)
+  expect(owner.readyState).toBe(WebSocket.CLOSED)
+  expect(board.sessions_count('draw')).toBe(1)
+
+  const visitor = socket_new()
+  expect(board.session_open('visit', 'draw', socket_minimal(visitor), guest)).toBe(true)
+  expect(board.session_open('visit', 'draw', socket_minimal(socket_new()), guest)).toBe(true)
+  expect(visitor.readyState).toBe(WebSocket.CLOSED)
+  expect(board.sessions_count('draw')).toBe(2)
+})
+
 test('a held take read ends with the guest kicked while it waits', async () => {
   feature_switch(home, 'multiplayer', true)
   const { id, board } = open_new_board('Takes')

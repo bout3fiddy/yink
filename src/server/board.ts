@@ -433,6 +433,9 @@ export class Board {
     assert(session_id.length > 0, 'session id is not empty')
     const previous = this.sessions.get(session_id)
 
+    // A page reconnecting takes its own place, never another person's.
+    if (previous && previous.guest?.id !== guest?.id) return false
+
     if (previous) previous.socket.close()
     else if (this.sessions.size === sessions_count_max) return false
 
