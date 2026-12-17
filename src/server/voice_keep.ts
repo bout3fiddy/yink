@@ -95,6 +95,10 @@ export class VoiceKeep {
     const name = name_pattern.test(note.request_id) ? note.request_id : note.ref.sha256.slice(0, 16)
     const file = `${name}-${note.ref.sha256}.${extensions[note.ref.type]}`
     assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
+
+    // A replay after a restart is no longer in `seen`, but its file, named by both, is kept.
+    if (await kept_already(this.deps.directory, file)) return
+
     await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
     const line = {
       t: note.at_ms,
@@ -123,6 +127,22 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 }
 
 export const voice_keep_current = (): VoiceKeep | null => current
+
+// Whether a kept day holds this file already.
+async function kept_already(directory: string, file: string): Promise<boolean> {
+  assert(path.isAbsolute(directory), 'voice is looked for in a definite place')
+  const names = await fs.promises.readdir(directory).catch(() => [] as string[])
+  const days = names.filter((name) => day_pattern.test(name))
+  const found = await Promise.all(
+    days.map((day) =>
+      fs.promises.access(path.join(directory, day, file)).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  )
+  return found.includes(true)
+}
 
 async function folder_size(folder: string): Promise<number> {
   assert(path.isAbsolute(folder), 'a folder is measured in a definite place')

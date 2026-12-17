@@ -38,6 +38,21 @@ test('a recording is kept beside a line that names it, once', async () => {
   expect(fs.statSync(path.join(day, line.file)).size).toBe(64)
 })
 
+test('a recording sent again after a restart is kept once', async () => {
+  const directory = folder()
+  const sha = 'd'.repeat(64)
+  const started_and_sent = async () => {
+    const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+    expect(keep.keep(note(sha))).toBe(true)
+    await keep.settled()
+  }
+  await started_and_sent()
+  await started_and_sent()
+  const day = path.join(directory, telemetry_day(now))
+  const lines = fs.readFileSync(path.join(day, 'notes.jsonl'), 'utf8').trim().split('\n')
+  expect(lines).toHaveLength(1)
+})
+
 test('two boards that give a recording the same request id each keep their own', async () => {
   const directory = folder()
   const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
