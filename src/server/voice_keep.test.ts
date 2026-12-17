@@ -81,6 +81,24 @@ test('a recording sent again after a restart gets the line its first write lost'
   expect(fs.existsSync(path.join(day, lines[0].file))).toBe(true)
 })
 
+test('a recording sent again after a restart mends the line an append cut short', async () => {
+  const directory = folder()
+  const notes = path.join(directory, telemetry_day(now), 'notes.jsonl')
+  const first = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(first.keep(note('a'.repeat(64)))).toBe(true)
+  expect(first.keep(note('f'.repeat(64)))).toBe(true)
+  await first.settled()
+  // The second line stopped partway, just after it named its file.
+  const written = fs.readFileSync(notes, 'utf8')
+  fs.writeFileSync(notes, written.slice(0, written.lastIndexOf('"type"')))
+
+  const restarted = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(restarted.keep(note('f'.repeat(64)))).toBe(true)
+  await restarted.settled()
+  const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'f'.repeat(64)])
+})
+
 test('two boards that give a recording the same request id each keep their own', async () => {
   const directory = folder()
   const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
