@@ -164,6 +164,13 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     return { ok: false, reason: script_edit_refused.shapes }
   }
 
+  // A group or frame goes with all it holds, each of which must be the script's to change.
+  const held = editor.getShapeAndDescendantIds(edit.remove as TLShapeId[])
+
+  if (![...held].every((id) => editable(editor, editor.getShape(id)))) {
+    return { ok: false, reason: script_edit_refused.shapes }
+  }
+
   // Props are checked by tldraw before anything is made, so one it refuses makes nothing.
   const changes = edit.update.map(({ id, text, props: given, ...placed }) => {
     const shape = editor.getShape(id as TLShapeId)!
