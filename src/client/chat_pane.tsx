@@ -475,6 +475,9 @@ function use_read_away(scroller: { current: HTMLElement | null }) {
       const reading = chat.dataset.reading === 'true'
       top = element.scrollTop
 
+      // The thread holding the reader's place through a drawn edge is not the reader moving.
+      if (chat.dataset.holding === 'true') return
+
       if (performance.now() - resized_at < resize_settle_ms) return
 
       if (!reading && moved > 4 && gap >= 48 && top > 48) {
@@ -564,6 +567,12 @@ function use_follow(count: number, lane: string | null, answered: boolean, carry
     // the last line are followed: an answer set in its type after it arrives, a picture loaded.
     let top = element.scrollTop
     const scrolled = () => {
+      // The thread holding the reader's place through a drawn edge is not the reader moving.
+      if (element.closest<HTMLElement>('.chat')?.dataset.holding === 'true') {
+        top = element.scrollTop
+        return
+      }
+
       if (following.current && beside_resizing(element)) element.scrollTop = thread_end(element)
 
       const gap = thread_end(element) - element.scrollTop

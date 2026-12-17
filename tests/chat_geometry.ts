@@ -17,7 +17,9 @@ const drawer = (page: Page) => page.getByRole('complementary', { name: 'Chat' })
 const camera = (page: Page) =>
   page.locator('.surface .tl-shapes').evaluate((layer) => getComputedStyle(layer).transform)
 
-async function split(page: Page, width: number) {
+// Mid-drag, the canvas lies whole under the chat and gives up its room once, as the edge is
+// let go, so what the edge uncovers is drawn already.
+async function split(page: Page, width: number, dragging = false) {
   await expect(edge(page)).toHaveAttribute('aria-valuenow', String(width))
   // Measured at rest: let go past the narrowest, the chat glides back to its place first.
   await expect
@@ -33,6 +35,12 @@ async function split(page: Page, width: number) {
   expect(grip.x).toBeGreaterThanOrEqual(chat.x)
   expect(grip.x - chat.x).toBeLessThanOrEqual(1)
   expect(chat.width).toBe(width)
+
+  if (dragging) {
+    expect(canvas.x + canvas.width).toBe(chat.x + chat.width)
+    return
+  }
+
   expect(canvas.x + canvas.width).toBe(chat.x)
   expect(canvas.width).toBeGreaterThanOrEqual(360)
 }
@@ -100,7 +108,7 @@ async function touch_drag(page: Page, cancel: boolean) {
       type: 'touchMove',
       touchPoints: [{ x: x - 64, y }],
     })
-    await split(page, before + 64)
+    await split(page, before + 64, true)
     await client.send('Input.dispatchTouchEvent', {
       type: cancel ? 'touchCancel' : 'touchEnd',
       touchPoints: [],

@@ -406,6 +406,13 @@ button {
   right: calc(var(--chat-room) * min(var(--drawer-width), 100%));
 }
 
+/* While the chat's edge is drawn, the canvas lies whole under the chat, so what the edge
+   uncovers is drawn already; it gives up the chat's room once, as the edge is let go. tldraw
+   keeps the camera's top left, so nothing on it moves either time. */
+.board[data-chat='true'][data-resizing] .surface {
+  right: 0;
+}
+
 /* Too narrow to share sideways: the chat comes from the bottom, the long side of the screen, as
    it comes from the right of a wide one (`chat_sheet.tsx`). Resting halfway, the canvas gives
    up the height it lies over, so a comment pressed in the chat brings its shapes into the half
@@ -2158,6 +2165,13 @@ button {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* While the chat's edge is drawn, only the messages on screen are laid out again; each one
+   off screen stands at the height its words will have (thread_resize.ts). */
+.chat[data-resizing] .chat__log > * {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--row-h, auto 200px);
 }
 
 @container (max-width: 479px) {

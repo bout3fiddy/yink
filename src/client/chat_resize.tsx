@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEven
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import { pull_away, pull_move, pull_show, pull_start, type Pull } from './pull'
+import { thread_hold, type ThreadHold } from './thread_resize'
 
 const width_default_px = 440
 const width_min_px = 320
@@ -71,18 +72,57 @@ export function ChatSize({ preferred, save, controls, close }: SizeProps) {
     }
   }, [])
 
+  // The thread holds the reader's place through every change of width: through a drag, the
+  // hold taken as it began, and otherwise one for the change alone.
+  const hold = useRef<ThreadHold | null>(null)
+  const ending = useRef(false)
+  const [, ended] = useState(0)
   useLayoutEffect(() => {
     const shell = handle.current?.closest<HTMLElement>('.shell')
     assert(shell != null, 'the drawer shares its width with the canvas and the headline')
+    const once = hold.current ?? thread_hold(drawer_of(handle.current!), false)
+    once?.before()
     shell.style.setProperty('--drawer-width', `${width}px`)
-    return () => void shell.style.removeProperty('--drawer-width')
+    once?.after(width)
   }, [width])
+  useLayoutEffect(() => {
+    const shell = handle.current?.closest<HTMLElement>('.shell')
+    const board = handle.current?.closest<HTMLElement>('.board')
+    return () => {
+      shell?.style.removeProperty('--drawer-width')
+      if (board) delete board.dataset.resizing
+    }
+  }, [])
+  // After the width the drag ends at is set: the canvas takes its room again, once, and every
+  // message is laid out at that width.
+  useLayoutEffect(() => {
+    if (!ending.current) return
 
+    ending.current = false
+    const board = handle.current?.closest<HTMLElement>('.board')
+    if (board) delete board.dataset.resizing
+    hold.current?.end()
+    hold.current = null
+  })
+
+  const drag = {
+    begin() {
+      const edge = handle.current!
+      const board = edge.closest<HTMLElement>('.board')
+      // The canvas lies whole under the chat while its edge moves, and is drawn once.
+      if (board) board.dataset.resizing = 'true'
+      hold.current = thread_hold(drawer_of(edge), true)
+    },
+    finish() {
+      ending.current = true
+      ended((count) => count + 1)
+    },
+  }
   const commit = (value: number) => {
     save(value)
     preview_set(null)
   }
-  const events = use_edge_events(width, maximum, preview_set, commit, close)
+  const events = use_edge_events(width, maximum, preview_set, commit, close, drag)
 
   return (
     <div
@@ -152,12 +192,14 @@ function use_edge_events(
   preview: (width: number | null) => void,
   commit: (width: number) => void,
   close: () => void,
+  lifted: { begin: () => void; finish: () => void },
 ) {
   const drag = useRef<Drag | null>(null)
   const cancel = (edge: HTMLElement) => {
     drag.current = null
     preview(null)
     pull_show(drawer_of(edge), null)
+    lifted.finish()
   }
   const track = (event: PointerEvent<HTMLDivElement>, phase: 'preview' | 'commit') => {
     const start = drag.current
@@ -172,6 +214,8 @@ function use_edge_events(
     if (phase === 'commit') drag.current = null
 
     edge_move(event, start, phase, max, { preview, commit }, close)
+
+    if (phase === 'commit') lifted.finish()
   }
 
   return {
@@ -188,6 +232,7 @@ function use_edge_events(
         width,
         pull: pull_start(event.clientX, event.timeStamp),
       }
+      lifted.begin()
     },
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => track(event, 'preview'),
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => track(event, 'commit'),
