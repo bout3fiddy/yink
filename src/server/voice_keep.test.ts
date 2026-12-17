@@ -144,6 +144,24 @@ test('the part of a line mended away is not counted against the day', async () =
   expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'b'.repeat(64)])
 })
 
+// Mended before the day is asked: a recording that fits only once the part goes is kept.
+test('a recording that fits once the part of a line goes is kept', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  fs.mkdirSync(day, { recursive: true })
+  const filler = path.join(day, 'filler.webm')
+  fs.writeFileSync(filler, '')
+  fs.truncateSync(filler, voice_day_bytes_max - 1_000_000)
+  const notes = path.join(day, 'notes.jsonl')
+  fs.writeFileSync(notes, `{"t":${'9'.repeat(3995)}`)
+
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(keep.keep(note('b'.repeat(64), 1_000_000 - 2400))).toBe(true)
+  await keep.settled()
+  const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  expect(lines.map((line) => line.sha256)).toEqual(['b'.repeat(64)])
+})
+
 // Each recording costs the same, however many are kept already: the notes are read once.
 test('many recordings read the kept notes once', async () => {
   const directory = folder()

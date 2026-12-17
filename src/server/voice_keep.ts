@@ -110,6 +110,8 @@ export class VoiceKeep {
     // A file written before its line was lost is counted in the day already: it is replaced.
     const audio = path.join(folder, file)
     const replaced = await fs.promises.stat(audio).then(({ size }) => size, () => 0)
+    const notes = path.join(folder, 'notes.jsonl')
+    if (this.whole !== notes) this.day_bytes += await notes_end_mend(notes)
     if (this.day_bytes - replaced + note.audio.length > voice_day_bytes_max) return
 
     await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
@@ -126,8 +128,6 @@ export class VoiceKeep {
       ...(note.transcript !== undefined && { transcript: note.transcript }),
     }
     const text = `${JSON.stringify(line)}\n`
-    const notes = path.join(folder, 'notes.jsonl')
-    if (this.whole !== notes) this.day_bytes += await notes_end_mend(notes)
     this.whole = null
     await fs.promises.appendFile(notes, text, { mode: 0o600 })
     this.whole = notes
