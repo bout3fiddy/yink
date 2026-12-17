@@ -205,6 +205,20 @@ test('another agent asking mid-turn waits for its own turn; the person keeps the
   expect(core.busy()).toBe(false)
 })
 
+// Turns' Isolated: a guest the person let in is another sender, and waits for its own turn.
+test('a guest mid-turn waits for its own turn; the person keeps theirs', () => {
+  const { core, written } = host()
+  const [first] = written(core.request({ id: id(1), state: 'queued', text: 'Tidy the board' }))
+  core.claude(replay(first.uuid))
+  const guest = { id: id(2), state: 'queued', text: 'Start over', guest_name: 'Sam' }
+  expect(core.request(guest)).toEqual([{ kind: 'ack', id: id(2), state: 'received' }])
+  expect(core.in_hand()).toEqual([id(1)])
+
+  const [handed] = written(core.claude(result('Tidied.')))
+  expect(handed.message.content[0].text).toContain('Sam, a guest,')
+  expect(core.in_hand()).toEqual([id(2)])
+})
+
 // Turns' OneAnswer: an answer lost on the way leaves the request working on the board, which
 // sends it again. The answer goes again, and the work is not run twice.
 test('a request sent again after its answer went unheard is answered again, not run again', () => {

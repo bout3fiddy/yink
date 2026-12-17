@@ -599,6 +599,7 @@ export class HostCore {
 
 // Who a request is from: the person, or an agent of a board, named as the board names it.
 function sender_of(request: HostRequest): string {
+  if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
   return request.asked_by === undefined ? '' : `${request.asked_by} ${request.asked_from ?? ''}`
 }
 
