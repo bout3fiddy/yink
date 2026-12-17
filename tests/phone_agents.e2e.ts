@@ -187,6 +187,8 @@ test('agents are started and carried on from a phone held upright', async ({ bro
     await chat_pill(page).focus()
     await page.keyboard.press('Shift+F10')
     const pip = page.getByRole('dialog', { name: 'Pip', exact: true })
+    // The sheet rises from the foot: End is pressed once it stands.
+    await settled(page)
     await pip.getByRole('button', { name: 'End Pip' }).click()
     const ending = page.getByRole('dialog', { name: 'End Pip?' })
     // WebKit can lay out the thread after removing the field but before

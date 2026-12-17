@@ -3,6 +3,7 @@
 import { expect, test, type Locator, type Page } from './journey'
 import { titles } from './fixtures/component_data'
 import { component_bundle, mount } from './fixtures/component_mount'
+import { settled } from './layout_faults'
 
 test.use({ viewport: { width: 393, height: 659 }, hasTouch: true, isMobile: true })
 let files: Awaited<ReturnType<typeof component_bundle>>
@@ -92,6 +93,8 @@ test('ending an agent keeps the newest answer clear of the carry bar', async ({ 
   await page.locator('.chat__switch').press('Shift+F10')
   const end = page.getByRole('button', { name: 'End Pip' })
   await expect(end).toBeVisible()
+  // On a phone the question rises from the foot: it is pressed once it stands.
+  await settled(page)
   // Read the layout at the instant React removes the composer. The intermediate
   // space can clamp scrollTop, without a resize once the replacement goes in.
   const positions = await page.locator('.chat__composer').evaluateHandle((one) => {
