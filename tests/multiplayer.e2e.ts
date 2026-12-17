@@ -8,7 +8,7 @@
 
 import { expect, test, type Page } from './journey'
 import os from 'node:os'
-import { board_linked, chat_open, ipad_landscape, scan } from './whiteboard_board'
+import { board_linked, chat_open, ipad_landscape, navigation_ms, scan } from './whiteboard_board'
 
 test.use({ trace: 'off' })
 
@@ -94,12 +94,16 @@ async function fits_dialog(page: Page) {
   expect(wide).toBe(0)
 }
 
+// The page may still be opening: what leads to the drawer is waited for, never only glanced at,
+// or a slow page shows neither button yet and the drawer is never asked for.
 async function open_boards_drawer(page: Page) {
   const menu = page.getByRole('button', { name: 'Menu', exact: true })
-  if (await menu.isVisible()) await menu.click()
   const boards = page.getByRole('button', { name: 'Boards', exact: true })
-  if (await boards.isVisible()) await boards.click()
   const rail = page.getByRole('complementary', { name: 'Boards' })
+  await expect(menu.or(boards).or(rail).first()).toBeVisible({ timeout: navigation_ms })
+  if (await menu.isVisible()) await menu.click()
+  await expect(boards.or(rail).first()).toBeVisible()
+  if (await boards.isVisible()) await boards.click()
   await expect(rail).toBeVisible()
   return rail
 }

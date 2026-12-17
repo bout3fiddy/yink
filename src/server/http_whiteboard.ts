@@ -1063,22 +1063,31 @@ function event_submit(
   const { png, picture, more } = crop ?? {}
   const event = board.queue_event(pinned, fields_sent, png, shared, picture, more)
 
-  // A recording the board took is kept for a while on this Mac, to tune when to send by itself.
-  if (typeof event !== 'string' && crop?.voice && png) {
-    const audio = Buffer.from(png, 'base64')
-    voice_keep_current()?.keep({
-      session,
-      request_id,
-      ...(page !== undefined && { page }),
-      at_ms: Date.now(),
-      ref: crop.voice,
-      audio,
-    })
-  }
-
-  if (typeof event !== 'string' && event.unpolled) registry.requests_ready(session)
+  if (typeof event !== 'string') queued(registry, event, { session, request_id, page }, crop)
 
   return event_response(event, sketch, hash, request_id, text)
+}
+
+// A request the board took: agents waiting are told, and a recording is kept for a while on this
+// Mac, to tune when to send by itself.
+function queued(
+  registry: BoardRegistry,
+  event: { readonly unpolled?: boolean; readonly request_id?: string },
+  named: { readonly session: string; readonly request_id: string; readonly page?: string },
+  crop: Carried | undefined,
+): void {
+  const { session, request_id, page } = named
+  assert(session.length > 0 && request_id.length > 0, 'a request taken is named on its board')
+  if (event.unpolled) registry.requests_ready(session)
+
+  const voice = crop?.voice
+  if (voice === undefined || crop?.png === undefined) return
+
+  assert(voice.session === session, 'a recording is kept with its own board')
+  const audio = Buffer.from(crop.png, 'base64')
+  assert(audio.length === voice.bytes, 'the recording kept is the one committed')
+  const note = { session, request_id, ...(page && { page }), at_ms: Date.now(), ref: voice }
+  voice_keep_current()?.keep({ ...note, audio })
 }
 
 // What a Send names beside its words, each of this board and never with the sketch: shapes,

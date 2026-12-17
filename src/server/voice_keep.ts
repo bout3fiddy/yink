@@ -81,6 +81,7 @@ export class VoiceKeep {
   private async write(note: VoiceNote): Promise<void> {
     const day = telemetry_day(this.deps.now_ms())
     const folder = path.join(this.deps.directory, day)
+    assert(day_pattern.test(day), 'a day is named by its date')
 
     if (day !== this.day) {
       await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
@@ -93,6 +94,7 @@ export class VoiceKeep {
 
     const name = name_pattern.test(note.request_id) ? note.request_id : note.ref.sha256.slice(0, 16)
     const file = `${name}.${extensions[note.ref.type]}`
+    assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
     await fs.promises.writeFile(path.join(folder, file), note.audio, { mode: 0o600 })
     const line = {
       t: note.at_ms,
@@ -116,12 +118,14 @@ export class VoiceKeep {
 let current: VoiceKeep | null = null
 
 export function voice_keep_install(keep: VoiceKeep | null): void {
+  assert(keep === null || keep instanceof VoiceKeep, 'a keeper, or none')
   current = keep
 }
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
 async function folder_size(folder: string): Promise<number> {
+  assert(path.isAbsolute(folder), 'a folder is measured in a definite place')
   const names = await fs.promises.readdir(folder).catch(() => [] as string[])
   const sizes = await Promise.all(
     names.map((name) =>
