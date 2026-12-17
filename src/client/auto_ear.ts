@@ -78,6 +78,9 @@ class Ear {
     void this.give(new Int16Array(0))
     return () => {
       this.open_for.splice(this.open_for.indexOf(mine), 1)
+      // A chat closing on top of another leaves its speech behind, where the one underneath
+      // would hear it as its own. Forget it, as a chat does whose message has just gone.
+      this.forget()
       if (this.open_for.length > 0) return
 
       window.clearInterval(this.timer)
