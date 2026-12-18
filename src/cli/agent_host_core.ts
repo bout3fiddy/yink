@@ -20,6 +20,14 @@ import {
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 
+// Written before handing work over, then replaced with the answer before sending it.
+export type WorkKept = { readonly id: string; readonly answer?: Ack }
+export type WorkStore = {
+  read(): readonly WorkKept[]
+  write(kept: readonly WorkKept[]): void
+}
+export const work_kept_max = 256
+
 export type HostAction =
   | { kind: 'write'; line: string }
   | {
@@ -190,9 +198,6 @@ type RunningTurn =
   | { phase: 'idle'; ids: [] }
   | { phase: 'running' | 'interrupting'; ids: string[] }
 
-// The answers kept until the board takes them.
-const unheard_max = 256
-
 export class HostCore {
   // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
   private readonly sent = new Map<string, string>()
@@ -209,8 +214,7 @@ export class HostCore {
   private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
   private readonly said = new Map<string, string>()
-  // Answers the board has not yet heard: a request sent again is answered again, not run again.
-  private readonly unheard = new Map<string, Ack>()
+  private kept: readonly WorkKept[]
 
   private naming = false
   private naming_echoed = false
@@ -226,7 +230,20 @@ export class HostCore {
     private readonly uuid: () => string,
     private readonly context: (request: HostRequest) => string | null = () => null,
     private readonly person: () => string | null = () => null,
-  ) {}
+    private readonly store?: WorkStore,
+  ) {
+    this.kept = store?.read().slice(-work_kept_max) ?? []
+  }
+
+  // Replace all the records of a turn together. Without a store they live for this host alone.
+  private keep(remove: readonly string[], add: readonly WorkKept[] = []): void {
+    const rest = this.kept.filter(({ id }) => !remove.includes(id))
+    if (rest.length === this.kept.length && add.length === 0) return
+
+    const next = [...rest, ...add].slice(-work_kept_max)
+    this.store?.write(next)
+    this.kept = next
+  }
 
   // Before it joins, the agent chooses what it is called on the board, apart from the names
   // there and, as far as it can, from those on the person's other boards.
@@ -288,7 +305,7 @@ export class HostCore {
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
     const known = this.held_all().includes(request.id)
-    const answer = this.unheard.get(request.id)
+    const answer = this.kept.find(one => one.id === request.id)?.answer
 
     // Queued still, the board lost the receipt as well: it goes first, as the board takes no
     // answer to a queued request.
@@ -335,6 +352,7 @@ export class HostCore {
       this.hand().every((id) => this.from.get(id) === sender),
       'the requests in hand are from one sender',
     )
+    if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
     const uuid = this.uuid()
     this.sent.set(uuid, request.id)
     this.from.set(request.id, sender)
@@ -527,18 +545,16 @@ export class HostCore {
     }
 
     const answered = this.answered(open, interrupted, message, words, first)
-    for (const action of answered) {
-      if (action.kind === 'ack' && !this.owned.has(action.id)) this.unheard.set(action.id, action)
-    }
-    // Those the board will never send again are few: the oldest go past a bound.
-    for (const id of [...this.unheard.keys()].slice(0, -unheard_max)) this.unheard.delete(id)
+    this.keep(turn, answered.flatMap(answer =>
+      this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
+    ))
     return [...answered, ...this.released()]
   }
 
   // The board took an answer: a request sent again after it is the board's to refuse. One it
   // did not take, a failure or a refusal, is given again.
   heard(action: Ack, status: number): void {
-    if (status === 200 && this.unheard.get(action.id) === action) this.unheard.delete(action.id)
+    if (status === 200 && this.kept.some(one => one.answer === action)) this.keep([action.id])
   }
 
   private answered(
@@ -547,7 +563,7 @@ export class HostCore {
     message: Record<string, unknown>,
     words: string,
     first: string | undefined,
-  ): HostAction[] {
+  ): Ack[] {
     if (open.length === 0) return []
 
     if (interrupted) {
@@ -569,7 +585,7 @@ export class HostCore {
     return [
       ...open
         .filter((id) => id !== last)
-        .map((id): HostAction => ({
+        .map((id): Ack => ({
           kind: 'ack', id, state: 'updated', message: carried_message,
           ...(first && { turn: { id: first, part: 'carried' } }),
         })),
