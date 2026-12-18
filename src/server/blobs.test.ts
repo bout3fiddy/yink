@@ -221,6 +221,194 @@ test('legacy files acquire one row each and share the store with new uploads', a
   expect(rows()).toEqual(expected)
 })
 
+// 1.13.0 never opens the index. It finishes a new file by rename, even when
+// renewing a video that this build shared with another board by hard link.
+function old_put(board: string, folder: 'pictures' | 'videos', bytes: Buffer, at = now) {
+  const dir = path.join(board, folder)
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, hash(bytes))
+  const temp = folder === 'pictures' ? file + '.tmp' : path.join(dir, '1'.repeat(32) + '.part')
+  fs.writeFileSync(temp, bytes, { flag: 'wx' })
+  fs.utimesSync(temp, at / 1000, at / 1000)
+  fs.renameSync(temp, file)
+  return file
+}
+
+test('1.13.0 adds a picture beside a kept video on an indexed board', async () => {
+  await send(disk_open(root))
+  const movie = path.join(root, 'videos', video.sha256)
+  same_file(webm, movie)
+  expect(rows()).toEqual([{ session: 'default', ...video }])
+  const file = old_put(root, 'pictures', png)
+  const part = png_make(1, 1, () => red)
+  fs.writeFileSync(path.join(root, 'pictures', hash(part) + '.tmp'), part.subarray(0, 7))
+
+  for (let i = 0; i < 2; i++) {
+    const disk = disk_open(root)
+    const pictures = BoardPictures.open(disk)
+    expect(pictures.info(picture.sha256)).toEqual(details)
+    expect(Buffer.from(pictures.read(picture.sha256)!)).toEqual(png)
+    expect(disk.picture_hashes()).toEqual([picture.sha256])
+    expect(pictures.put(png)).toEqual(details)
+    await read(disk)
+    expect(rows()).toEqual([{ session: 'default', ...picture }, { session: 'default', ...video }])
+    same_file(png, file)
+    same_file(webm, movie)
+  }
+  expect(BoardPictures.open(disk_open(root)).keep(new Set())).toBe(1)
+  expect(fs.existsSync(file)).toBe(false)
+  expect(disk_open(root).picture_hashes()).toEqual([])
+  expect(fs.existsSync(blob(png))).toBe(false)
+})
+
+test('1.13.0 adds a video beside a kept picture, a partial and an unowned link', async () => {
+  const board = path.join(root, 'sessions', a)
+  const disk = session_storage(root).disk_board(a)
+  expect(BoardPictures.open(disk).put(png)).toEqual(details)
+  const image = path.join(board, 'pictures', picture.sha256)
+  same_file(png, image)
+  expect(rows()).toEqual([{ session: a, ...picture }])
+  const file = old_put(board, 'videos', webm)
+  const stray = Buffer.from(second.audio)
+  fs.writeFileSync(blob(stray), stray)
+  const link = path.join(board, 'videos', hash(stray))
+  fs.linkSync(blob(stray), link)
+  fs.writeFileSync(path.join(board, 'videos', '2'.repeat(32) + '.part'), stray.subarray(0, 7))
+  const cut = hash(Buffer.concat([webm, Buffer.of(3)]))
+  fs.writeFileSync(path.join(board, 'videos', cut), webm.subarray(0, 7))
+
+  for (let i = 0; i < 2; i++) {
+    const reopened = session_storage(root).disk_board(a)
+    await read(reopened)
+    expect(reopened.video_info(video.sha256)?.modified_ms).toBe(now)
+    const videos = new BoardVideos(reopened, new VirtualTime(), () => new Set())
+    expect(videos.bytes_kept()).toBe(webm.length)
+    expect(reopened.video_info(cut)).toBeNull()
+    expect(fs.existsSync(path.join(root, 'blobs', cut))).toBe(false)
+    expect(await reopened.video_blob(hash(stray))).toBeNull()
+    expect(fs.existsSync(link)).toBe(false)
+    expect(fs.existsSync(blob(stray))).toBe(false)
+    expect(rows()).toEqual([{ session: a, ...picture }, { session: a, ...video }])
+    same_file(webm, file)
+    same_file(png, image)
+  }
+})
+
+test('1.13.0 renews only its own copy of a shared video', async () => {
+  const storage = session_storage(root)
+  await send(storage.disk_board(a))
+  await send(storage.disk_board(b))
+  const file = old_put(path.join(root, 'sessions', a), 'videos', webm, now + 1000)
+  for (let i = 0; i < 2; i++) {
+    const left = storage.disk_board(a)
+    expect(left.video_info(video.sha256)?.modified_ms).toBe(now + 1000)
+    expect(storage.disk_board(b).video_info(video.sha256)?.modified_ms).toBe(now)
+    same_file(webm, file)
+    expect(rows()).toEqual([{ session: a, ...video }, { session: b, ...video }])
+  }
+})
+
+for (const kind of ['picture', 'video'] as const) {
+  test(`1.13.0 removes a shared ${kind} from one board, then the last`, async () => {
+    const storage = session_storage(root)
+    const item = kind === 'picture' ? picture : video
+    const bytes = kind === 'picture' ? png : webm
+    for (const id of [a, b]) {
+      const disk = storage.disk_board(id)
+      if (kind === 'picture') expect(BoardPictures.open(disk).put(png)).toEqual(details)
+      else await send(disk)
+    }
+    expect(rows()).toEqual([{ session: a, ...item }, { session: b, ...item }])
+    for (const id of [a, b]) {
+      const file = path.join(root, 'sessions', id, kind + 's', item.sha256)
+      same_file(bytes, file)
+      fs.unlinkSync(file)
+      for (let i = 0; i < 2; i++) {
+        const disk = storage.disk_board(id)
+        if (kind === 'picture') expect(BoardPictures.open(disk).read(item.sha256)).toBeNull()
+        else expect(await disk.video_blob(item.sha256)).toBeNull()
+        expect(rows()).toEqual(id === a ? [{ session: b, ...item }] : [])
+        expect(fs.existsSync(file)).toBe(false)
+        expect(fs.existsSync(blob(bytes))).toBe(id === a)
+      }
+    }
+  })
+}
+
+function check_notes(...expected: VoiceNote[]) {
+  const db = index()
+  try {
+    const actual = db.prepare('SELECT day, line, charged FROM notes ORDER BY rowid').all()
+    expect(actual).toEqual(expected.map(n => ({
+      day: telemetry_day(n.at_ms), line: entry(n).line.trimEnd(), charged: entry(n).charged,
+    })))
+    for (const n of expected) {
+      same_file(Buffer.from(n.audio), path.join(voice(), telemetry_day(n.at_ms), entry(n).file))
+    }
+  } finally {
+    db.close()
+  }
+}
+
+test('1.13.0 appends a voice note and cuts the next line, leaving one exact fit', async () => {
+  const part = recording(a, Buffer.concat([webm, Buffer.of(3)]))
+  const fits = recording(b, Buffer.concat([webm, Buffer.of(4)]))
+  const extra = recording(a, Buffer.concat([webm, Buffer.of(5)]))
+  const kept = [first, second, fits]
+  leave_room(kept.reduce((bytes, n) => bytes + entry(n).charged, part.audio.length))
+  await offer(keeper(), first)
+  check_notes(first)
+  expect(fs.readFileSync(notes(), 'utf8')).toBe(entry(first).line)
+  fs.writeFileSync(path.join(today(), entry(second).file), second.audio)
+  fs.appendFileSync(notes(), entry(second).line)
+  fs.writeFileSync(path.join(today(), entry(part).file), part.audio)
+  fs.appendFileSync(notes(), entry(part).line.slice(0, -2))
+
+  // No redelivery of the append until the restored keeper has accounted for it.
+  await offer(keeper(), fits, extra)
+  check_notes(...kept)
+  await offer(keeper(), second, first, extra)
+  check_notes(...kept)
+  expect(fs.readFileSync(notes(), 'utf8')).toBe(kept.map(n => entry(n).line).join(''))
+  expect(fs.existsSync(blob(part.audio))).toBe(false)
+  expect(fs.readFileSync(path.join(today(), entry(part).file))).toEqual(Buffer.from(part.audio))
+})
+
+test('1.13.0 adds a sound also kept as video, then this build opens a day later', async () => {
+  await send(disk_open(root))
+  await offer(keeper(), second)
+  check_notes(second)
+  const file = path.join(today(), entry(first).file)
+  fs.writeFileSync(file, first.audio)
+  fs.appendFileSync(notes(), entry(first).line)
+
+  const tomorrow = now + 86_400_000
+  await offer(keeper(tomorrow), second)
+  check_notes(second, first)
+  await offer(keeper(tomorrow), first)
+  expect(fs.existsSync(path.join(voice(), telemetry_day(tomorrow), 'notes.jsonl'))).toBe(false)
+  expect(fs.readFileSync(notes(), 'utf8')).toBe(entry(second).line + entry(first).line)
+  disk_open(root).video_remove(video.sha256)
+  same_file(webm, file)
+  check_notes(second, first)
+})
+
+test('1.13.0 prunes a voice day while a board still keeps its sound as video', async () => {
+  await send(disk_open(root))
+  await offer(keeper(), first)
+  check_notes(first)
+  fs.rmSync(today(), { recursive: true })
+  const later = now + voice_days_kept * 86_400_000
+  const next = { ...second, at_ms: later }
+  await offer(keeper(later), next)
+  await offer(keeper(later), next)
+  check_notes(next)
+  expect(fs.existsSync(today())).toBe(false)
+  await read(disk_open(root))
+  disk_open(root).video_remove(video.sha256)
+  expect(fs.existsSync(blob(webm))).toBe(false)
+})
+
 test('pictures and videos keep one row per board through retry, release and deletion', async () => {
   const storage = session_storage(root)
   const disk = storage.disk_board(a)

@@ -6,11 +6,13 @@ EXTENDS Naturals, FiniteSets
 \* its line one more. Keep three days including today.
 CONSTANTS ByRequest, AddToday, TrustBlob, TrustFragment, ScanRows,
           ChargeAgain, ChargeFragment, CheckFirst, IgnoreBare, IgnoreReadError,
-          Estimate, PublishEarly, BillReplay, SweepOne, AdoptLoose
+          Estimate, PublishEarly, BillReplay, SweepOne, AdoptLoose,
+          IgnoreAdded, KeepRemoved, BillAdoptionTwice
 VARIABLES day, rows, blobs, charged, phase, note, legacy, bare, loose, fragment
-VARIABLES links, pending, paid
+VARIABLES links, pending, paid, paths, lines
 voice == <<day,rows,blobs,charged,phase,note,legacy,bare,loose,fragment>>
-board == <<links,pending,paid>>
+mirror == <<paths,lines>>
+board == <<links,pending,paid,mirror>>
 vars == <<voice,board>>
 DayLimit == 6
 KeepLimit == 10
@@ -47,6 +49,7 @@ Init ==
     /\ charged = Sound(bare)
     /\ loose = {} /\ fragment = FALSE
     /\ links = {} /\ pending = <<>> /\ paid = [k \in Accounts |-> 0]
+    /\ paths = {} /\ lines = {}
 
 \* Missing notes open as empty. A different read error fails recording 2.
 \* The next recording must open the original notes again before its lookup.
@@ -119,14 +122,14 @@ Restart ==
 Boards ==
     /\ phase = "idle" /\ day = 1 /\ rows \subseteq {<<1,1>>}
     /\ bare = {} /\ loose = {} /\ ~fragment /\ note = 1
-    /\ phase' = "ready"
-    /\ UNCHANGED <<day,rows,blobs,charged,note,legacy,bare,loose,fragment,board>>
+    /\ phase' = "ready" /\ lines' = rows
+    /\ UNCHANGED <<day,rows,blobs,charged,note,legacy,bare,loose,fragment,links,pending,paid,paths>>
 Start ==
     /\ phase = "ready" /\ pending' \in Offers /\ phase' = "writing"
-    /\ UNCHANGED <<blobs,links,paid>>
+    /\ UNCHANGED <<blobs,links,paid,mirror>>
 Finish ==
     /\ phase = "writing" /\ phase' = "whole"
-    /\ UNCHANGED <<blobs,links,pending,paid>>
+    /\ UNCHANGED <<blobs,board>>
 Publish ==
     /\ phase = "whole" /\ phase' = "published"
     /\ blobs' = blobs \cup {pending[1]}
@@ -137,34 +140,76 @@ Link ==
     IN  /\ phase = "published" \/ (PublishEarly /\ phase = "writing")
         /\ IF paid[k] + extra <= 2
            THEN /\ links' = links \cup {pending}
+                /\ paths' = paths \cup {pending}
                 /\ paid' = [paid EXCEPT ![k] = @ + extra]
-           ELSE UNCHANGED <<links,paid>>
+           ELSE UNCHANGED <<links,paid,paths>>
         /\ phase' = "ready" /\ pending' = <<>>
-        /\ blobs' = blobs \cap Named'
+        /\ blobs' = blobs \cap Named' /\ UNCHANGED lines
 Release ==
     /\ phase = "ready" /\ \E r \in links :
         /\ links' = links \ {r}
+        /\ paths' = paths \ {r}
         /\ paid' = [paid EXCEPT ![r[2]] = @ - Cost(r)]
         /\ blobs' = IF SweepOne THEN blobs \ {r[1]} ELSE Named'
-    /\ UNCHANGED <<phase,pending>>
+    /\ UNCHANGED <<phase,pending,lines>>
 Interrupt ==
     /\ phase \in {"writing","whole","published"} /\ phase' = "recover"
     /\ UNCHANGED <<blobs,board>>
-Recover ==
-    /\ phase = "recover" /\ phase' = "ready" /\ pending' = <<>>
-    /\ links' = IF AdoptLoose /\ pending[1] \in blobs /\ Spent(links,pending[2]) = 0
-                THEN links \cup {pending} ELSE links
-    /\ blobs' = Named' /\ paid' = [k \in Accounts |-> Spent(links',k)]
 Expire ==
     /\ phase = "ready" /\ rows # {} /\ day' = 4
-    /\ rows' = {} /\ charged' = 0 /\ blobs' = Names(links)
-    /\ UNCHANGED <<phase,note,legacy,bare,loose,fragment,board>>
+    /\ rows' = {} /\ lines' = {} /\ charged' = 0 /\ blobs' = Names(links)
+    /\ UNCHANGED <<phase,note,legacy,bare,loose,fragment,links,pending,paid,paths>>
+
+\* Only one release runs. 1.13.0 owns whole files renamed to a board's
+\* final paths and whole lines with their sounds. An interrupted upload
+\* (part, loose blob or uncommitted hard link) is not such an owner.
+\* The index, its charges and sealed store stand still while it runs.
+Old == phase \in {"old","pruned"}
+Downgrade ==
+    /\ phase \in {"ready","recover"} /\ phase' = "old"
+    /\ UNCHANGED mirror
+OldKeep ==
+    /\ phase = "old" /\ \E r \in Offers \ paths :
+        /\ Spent(paths \cup {r},r[2]) <= 2 /\ paths' = paths \cup {r}
+    /\ UNCHANGED <<phase,lines>>
+OldRemove ==
+    /\ phase = "old" /\ \E r \in paths : paths' = paths \ {r}
+    /\ UNCHANGED <<phase,lines>>
+OldAppend ==
+    /\ phase = "old" /\ day = 1
+    /\ \E r \in {<<1,1>>,<<2,1>>} \ lines : lines' = lines \cup {r}
+    /\ UNCHANGED <<phase,paths>>
+OldPrune ==
+    /\ phase = "old" /\ lines # {} /\ phase' = "pruned"
+    /\ lines' = {} /\ UNCHANGED paths
+
+\* Reopen from the old owners, even after an earlier import. A pending
+\* name gains a row only if 1.13.0 itself finished a file at that path.
+Reconcile ==
+    LET owned == (links \cap paths) \cup (IF IgnoreAdded THEN {} ELSE paths \ links)
+                                    \cup (IF KeepRemoved THEN links \ paths ELSE {})
+        stray == IF pending = <<>> THEN {} ELSE
+                    IF Spent(owned,pending[2]) = 0 THEN {pending} ELSE {}
+    IN  /\ phase' = "ready" /\ pending' = <<>>
+        /\ links' = IF AdoptLoose THEN owned \cup stray ELSE owned
+        /\ rows' = IF IgnoreAdded THEN rows \cap lines ELSE lines
+        /\ day' = IF phase = "pruned" THEN 4 ELSE day
+        /\ charged' = Bytes({r \in rows' : r[2] = day'})
+        /\ paid' = [k \in Accounts |-> Spent(links',k) +
+                       (IF BillAdoptionTwice THEN Spent(links' \ links,k) ELSE 0)]
+        /\ blobs' = Named' /\ UNCHANGED mirror
+Recover == phase = "recover" /\ Reconcile
+Upgrade == Old /\ Reconcile
 Next ==
     \/ /\ ReadError \/ MeasureError \/ Open \/ Offer \/ Check \/ Seal \/ Commit \/ Restart
        /\ UNCHANGED board
     \/ Boards \/ Expire
     \/ /\ UNCHANGED <<day,rows,charged,note,legacy,bare,loose,fragment>>
-       /\ Start \/ Finish \/ Publish \/ Link \/ Release \/ Interrupt \/ Recover
+       /\ Start \/ Finish \/ Publish \/ Link \/ Release \/ Interrupt
+    \/ /\ UNCHANGED <<day,rows,blobs,charged,note,legacy,bare,loose,fragment,links,pending,paid>>
+       /\ Downgrade \/ OldKeep \/ OldRemove \/ OldAppend \/ OldPrune
+    \/ /\ UNCHANGED <<note,legacy,bare,loose,fragment>>
+       /\ Recover \/ Upgrade
 Spec == Init /\ [][Next]_vars
 
 Sealed == Named \subseteq blobs /\ (phase = "sealed" => note \in blobs)
@@ -194,5 +239,9 @@ Measured == [][phase = "measuring" =>
 Exact == \A k \in Accounts : paid[k] = Spent(links,k) /\ paid[k] <= 2
 Visible == [][(phase = "published" /\ phase' = "ready") =>
     links' = IF Spent(links \cup {pending},pending[2]) <= 2 THEN links \cup {pending} ELSE links]_vars
-Unlinked == [][(phase \in {"writing","whole","recover"}) => UNCHANGED links]_vars
+Unlinked == [][/\ phase \in {"writing","whole","recover"} => UNCHANGED <<links,paths>>
+               /\ Old /\ ~Old' => (links' \ links) \subseteq paths]_vars
+\* Equality checks both directions, by owner even when the bytes are shared.
+Served == IF Old THEN mirror ELSE <<links,rows>>
+RoundTrip == [][(Old # Old') => UNCHANGED Served]_vars
 =============================================================================

@@ -185,6 +185,9 @@ mutate VoiceKeep PublishEarly Sealed
 mutate VoiceKeep BillReplay Exact
 mutate VoiceKeep SweepOne Sealed
 mutate VoiceKeep AdoptLoose Unlinked
+mutate VoiceKeep IgnoreAdded RoundTrip
+mutate VoiceKeep KeepRemoved RoundTrip
+mutate VoiceKeep BillAdoptionTwice Exact
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped
