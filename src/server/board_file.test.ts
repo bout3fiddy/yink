@@ -813,7 +813,7 @@ test('version 2 gains an empty receipt table without losing chat, ink or revisio
     db.close()
 
     board_file_open(root, headers_only(root)).close()
-    expect(user_version_of(file)).toBe(3)
+    expect(user_version_of(file)).toBe(board_file_version)
     const migrated = sqlite_open(file)
     expect(migrated.prepare('SELECT store, clock, outcomes FROM canvas_receipts').all()).toEqual([])
     migrated.close()
@@ -870,6 +870,38 @@ test('the private version 1 layout with scoped receipts keeps its outcomes', () 
     const migrated = sqlite_open(file)
     expect(migrated.prepare('SELECT * FROM canvas_receipts').all()).toEqual([
       { store: 'device:pen', clock: 0, outcomes },
+    ])
+    migrated.close()
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('version 3 drops only rewrite data and preserves receipt clocks and masks', () => {
+  const root = directory_temporary('v3-receipts')
+  try {
+    const { old } = old_files()
+    const board = board_file_open(root, old)
+    board.write('asks.state', kept('asks.state', '[1]'))
+    board.close()
+    const file = path.join(root, board_file_name)
+    const db = sqlite_open(file)
+    const insert = db.prepare('INSERT INTO canvas_receipts VALUES(?, ?, ?)')
+    insert.run('device:pen', 3, JSON.stringify({
+      1: [1, 0], 2: [[1, 0]], pushRewrites: { 1: { 'shape:a': { x: ['put', 5] } } },
+    }))
+    insert.run('device:other', 2, null)
+    insert.run('guest:ink', 0, '{"0":[]}')
+    db.exec('PRAGMA user_version=3')
+    db.close()
+
+    board_file_open(root, old).close()
+    expect(user_version_of(file)).toBe(4)
+    const migrated = sqlite_open(file)
+    expect(migrated.prepare('SELECT * FROM canvas_receipts ORDER BY rowid').all()).toEqual([
+      { store: 'device:pen', clock: 3, outcomes: '{"1":[1,0],"2":[[1,0]]}' },
+      { store: 'device:other', clock: 2, outcomes: null },
+      { store: 'guest:ink', clock: 0, outcomes: '{"0":[]}' },
     ])
     migrated.close()
   } finally {

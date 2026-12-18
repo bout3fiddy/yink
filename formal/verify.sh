@@ -513,17 +513,16 @@ mutate Pending ForgetCut Replay
 mutate Pending UseExpired Replay
 mutate Pending AssumeHeard Replay
 mutate Pending Overflow Bounded
-mutate Pending OverwriteLater Replay
+mutate Pending FilterOffline Replay
 mutate Pending SkipAhead Ordered
 mutate Pending Rewind Ordered
 mutate Pending TrustPushId Owned
-mutate Pending TakeLive Owned
+mutate Pending KeepBoth Owned
 mutate Pending ShareGrant Owned
-mutate Pending SkipFirstConflict Replay
-mutate Pending ForgetStamp Replay
+mutate Pending FilterUndo Replay
+mutate Pending RefuseOwner Owned
 mutate Pending ResumeWithoutClock Clocked
-mutate Pending IgnoreSentCreate MoveSafe
-mutate Pending IgnorePeerMove MoveSafe
+mutate Pending RefuseLegacy Clocked
 
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit
