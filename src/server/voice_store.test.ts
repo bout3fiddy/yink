@@ -362,3 +362,46 @@ test('pruning collects loose blobs and releases exactly the expired day', async 
   check_index(b)
   expect(errors).toEqual([])
 })
+
+test('unversioned voice index migrates and newer layouts are refused untouched', async () => {
+  const first = note(1)
+  const second = note(2)
+  await offer(start(), first)
+  const file = path.join(directory, 'notes.sqlite')
+
+  // Simulate commit aa883772: notes table present with user_version = 0.
+  const db = sqlite_open(file)
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 0;')
+  } finally {
+    db.close()
+  }
+
+  await offer(start(), first, second)
+  check_index(first, second)
+  const upgraded = sqlite_open(file)
+  try {
+    expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
+  } finally {
+    upgraded.close()
+  }
+
+  // A newer voice index version is refused without touching the file.
+  const newer_dir = path.join(directory, 'newer-voice')
+  fs.mkdirSync(newer_dir)
+  const newer_file = path.join(newer_dir, 'notes.sqlite')
+  const future = sqlite_open(newer_file)
+  future.exec('CREATE TABLE future (id INTEGER PRIMARY KEY); PRAGMA user_version = 2;')
+  future.close()
+  const before = fs.readFileSync(newer_file)
+  const newer_errors: string[] = []
+  const keep = new VoiceKeep({
+    directory: newer_dir,
+    now_ms: () => now,
+    log: (line) => newer_errors.push(line),
+  })
+  expect(keep.keep(note(3))).toBe(true)
+  await keep.settled()
+  expect(newer_errors).toHaveLength(1)
+  expect(fs.readFileSync(newer_file)).toEqual(before)
+})

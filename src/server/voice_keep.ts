@@ -12,8 +12,8 @@ import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import type { VoiceRef } from '../shared/chat_voice'
 import {
-  blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_link_once_async,
-  blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
+  blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_index_version,
+  blob_link_once_async, blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
 } from './blob_store'
 import { blob_files, directory_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
@@ -32,6 +32,7 @@ const schema = `
   CREATE TABLE notes (day TEXT NOT NULL, line TEXT NOT NULL, charged INTEGER NOT NULL,
     ${columns.map((c) => `${c} AS (json_extract(line, '$.${c}'))`).join(', ')});
   CREATE UNIQUE INDEX notes_sound ON notes (sha256); CREATE INDEX notes_day ON notes (day, charged);
+  PRAGMA user_version = ${blob_index_version};
 `
 const has_notes = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes'"
 

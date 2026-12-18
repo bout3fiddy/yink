@@ -7,10 +7,11 @@ import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
 import type { RevisionJournal } from './native_edit_revision'
-import { revision_rows_read, revision_rows_write } from './revision_rows'
+import { revision_rows_read, revision_rows_write, revision_schema } from './revision_rows'
 import {
-  journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
-  journal_file_present, journal_open, journal_tables_write, type JournalState,
+  journal_board_clear, journal_board_migrate_v1, journal_board_read, journal_board_schema,
+  journal_board_write, journal_file_present, journal_open, journal_tables_write,
+  type JournalState,
 } from './approval_journal'
 import {
   board_file_limits, BoardFileError, envelope_decode, envelope_encode, header_size_bytes_max,
@@ -18,6 +19,7 @@ import {
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
+export const board_file_version = 2
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
 export type HeldName = (typeof board_file_held)[number]
 export const board_file_holds = (name: string): name is HeldName =>
@@ -37,7 +39,58 @@ const schema = `
   CREATE TABLE files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL,
     CHECK(name IN ('takes.state', 'asks.state', 'events.state')));
   ${journal_board_schema}
+  ${revision_schema}
+  PRAGMA user_version=${board_file_version};
 `
+
+const base_tables = ['stamp', 'files', 'journal', 'events'] as const
+const journal_v2_tables = ['event_crops', 'event_messages'] as const
+const revision_tables = ['revisions', 'revision_meta'] as const
+const canvas_tables = ['canvas_documents', 'canvas_tombstones', 'canvas_metadata'] as const
+const stamp_names = new Set<string>([...board_file_held, 'board.snapshot', 'native.journal'])
+
+type BoardLayout = {
+  readonly migrate: boolean
+  readonly has_chat_retired: boolean
+  readonly stamps: Map<string, string | null>
+}
+
+function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
+  assert(version === 1 || version === board_file_version, 'only known versions are checked')
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
+  const tables = new Set(rows.map((row) => String(row.name)))
+  const has = (required: readonly string[]) => required.every((name) => tables.has(name))
+  if (!has(base_tables)) throw Error('Incomplete board file.')
+  const cols = db.prepare('PRAGMA table_info(journal)').all().map((col) => String(col.name))
+  const has_chat_retired = cols.includes('chat_retired')
+  if (version === board_file_version) {
+    if (!has_chat_retired || !has(journal_v2_tables) || !has(revision_tables)) {
+      throw Error('Incomplete board file.')
+    }
+  } else if (has_chat_retired) {
+    if (!has(journal_v2_tables)) throw Error('Incomplete board file.')
+  } else if (tables.has('event_crops') || tables.has('event_messages')) {
+    throw Error('Incomplete board file.')
+  }
+  const stamp_rows = db.prepare('SELECT name, header FROM stamp LIMIT ?').all(stamp_names.size + 1)
+  if (stamp_rows.length > stamp_names.size) throw Error('Incomplete board file.')
+  const stamps = new Map<string, string | null>()
+  for (const row of stamp_rows) {
+    const name = typeof row.name === 'string' ? row.name : ''
+    const header = row.header === null || typeof row.header === 'string' ? row.header : undefined
+    if (!stamp_names.has(name) || header === undefined) throw Error('Invalid board file stamp.')
+    stamps.set(name, header)
+  }
+  for (const name of board_file_held) {
+    if (!stamps.has(name)) throw Error('Missing board file stamp.')
+  }
+  if (stamps.has('board.snapshot') && !has(canvas_tables)) throw Error('Incomplete canvas tables.')
+  if (stamps.has('native.journal') && !has(revision_tables)) {
+    throw Error('Incomplete revision tables.')
+  }
+  assert(stamps.size >= board_file_held.length, 'every held file has a stamp')
+  return { migrate: version === 1, has_chat_retired, stamps }
+}
 
 // A null header stamps absence. An incomplete header never matches a stamp.
 export function board_file_header(bytes: Uint8Array): string {
@@ -72,18 +125,23 @@ class BoardFile {
       const version = db.prepare('PRAGMA user_version').get()?.user_version
       // An interrupted first transaction can leave an empty database.
       if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) return
-      if (version !== 1) throw Error('Unknown board file version.')
-      const stamps = db.prepare(
-        `SELECT name, header FROM stamp
-          WHERE name NOT IN ('board.snapshot', 'native.journal') LIMIT ?`,
-      ).all(board_file_held.length + 1)
-      if (stamps.length !== board_file_held.length) throw Error('Incomplete board file.')
-
+      if (version !== 1 && version !== board_file_version) {
+        throw Error('Unknown board file version.')
+      }
+      const layout = board_layout_check(db, version)
+      if (layout.migrate) {
+        sqlite_write(db, () => {
+          if (!layout.has_chat_retired) {
+            journal_board_migrate_v1(db, board_file_limits['events.state'])
+          }
+          db.exec(revision_schema)
+          db.exec(`PRAGMA user_version=${board_file_version}`)
+        })
+      }
       this.state = 'current'
       for (const name of board_file_held) {
-        const stamp = stamps.find((one) => one.name === name)
-        if (!stamp) throw Error('Missing board file stamp.')
-        if (stamp.header === '' || stamp.header !== old.header(name)) this.state = 'stale'
+        const header = layout.stamps.get(name)
+        if (header === '' || header !== old.header(name)) this.state = 'stale'
       }
     } catch (cause) {
       this.close()

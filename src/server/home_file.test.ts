@@ -1249,3 +1249,21 @@ test('an oversized owner-name file does not stop Yink from starting', async () =
     reopened.close()
   }
 })
+
+test('a home file from a newer layout is refused without touching it', async () => {
+  const { HomeFile } = await load_home_file()
+  const dir = path.join(root, 'home-newer')
+  const home = path.join(dir, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'profile.json'), JSON.stringify({ name: 'Maya' }) + '\n')
+
+  const file = path.join(dir, 'home.sqlite')
+  const future = sqlite_open(file)
+  future.exec('CREATE TABLE future (id INTEGER PRIMARY KEY); PRAGMA user_version = 2;')
+  future.close()
+  const before = fs.readFileSync(file)
+
+  expect(() => HomeFile.open(dir, { home })).toThrow(StorageError)
+  expect(fs.readFileSync(file)).toEqual(before)
+  expect(profile_read(home, dir)).toBe('Maya')
+})
