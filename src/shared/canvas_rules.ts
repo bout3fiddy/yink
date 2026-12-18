@@ -68,10 +68,12 @@ export function asset_own(record: CanvasRuleRecord, session: string, media: Canv
 
   if (record.type === 'video') {
     const video = media.video(hash)
+    assert(video === null || video.sha256 === hash, 'the video lookup answers for this asset')
     return video !== null && canvas_video_asset_proper(record, session, video)
   }
   if (record.type !== 'image') return false
   const picture = media.picture(hash)
+  assert(picture === null || picture.hash === hash, 'the picture lookup answers for this asset')
   return picture !== null && picture_asset_proper(record, session, picture)
 }
 
@@ -140,7 +142,9 @@ export function record_authorize<T extends CanvasRuleRecord>(
   if (guest !== null) {
     if (shape_has_script(next)) return refused
     if (prev === null) {
-      if (context.guest_shapes_count() >= guest_shapes_max) return refused
+      const count = context.guest_shapes_count()
+      assert(Number.isSafeInteger(count) && count >= 0, 'guest marks have a whole count')
+      if (count >= guest_shapes_max) return refused
     } else {
       const stamp = shape_guest_stamp(next)
       if (stamp?.id !== guest.id || stamp.name !== guest.name) return refused
@@ -153,6 +157,10 @@ export function record_authorize<T extends CanvasRuleRecord>(
   if (guest === null || prev !== null) return { kind: 'kept', record: next }
 
   const stamped = shape_as_guest(next, guest)
-  assert(guest_owns_shape(stamped, guest), 'guest shape carries the server stamp')
+  const stamp = shape_guest_stamp(stamped)
+  assert(stamped.meta !== next.meta, 'stamping leaves the offered metadata untouched')
+  assert(stamp?.id === guest.id, 'guest shape carries the server stamp')
+  assert(stamp.name === guest.name, 'the room supplies the guest name')
+  assert(!('sketch' in (stamped.meta ?? {})), 'guest ink carries no sketch')
   return { kind: 'stamped', record: stamped }
 }

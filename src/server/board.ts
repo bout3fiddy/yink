@@ -177,6 +177,10 @@ export class Board {
     const authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
       const write = { ...args, guest: args.session.meta.guest }
       const decision = canvas_rules.record_authorize<T>(write, this.canvas)
+      if (decision.kind === 'stamped') {
+        assert(args.type === 'create', 'the room can rewrite only a new record')
+        assert(write.guest !== null && args.next.typeName === 'shape', 'only guest ink is stamped')
+      }
       return decision.kind === 'refused' ? null : decision.record
     }
     const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
