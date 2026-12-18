@@ -108,7 +108,10 @@ export class BoardMultiplayer {
       text: text.trim(),
       created_at_ms: Math.floor(now_ms),
     }
-    this.messages.push({ message, order: this.time.order_next() })
+    const order = this.time.order_next()
+    assert(Number.isSafeInteger(order), 'message order is exact')
+    assert(order > (this.messages.at(-1)?.order ?? 0), 'a post follows all earlier messages')
+    this.messages.push({ message, order })
     if (this.messages.length > guest_chat_messages_max) this.messages.shift()
     this.changes_count += 1
     assert(this.messages.length <= guest_chat_messages_max, 'people chat stays bounded')

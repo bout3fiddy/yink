@@ -541,6 +541,18 @@ test('BoardTakes and StagePreviewCache measure retention on elapsed time across 
   }
 })
 
+test('a fractional frame and its tie are due at the same simulated instant', () => {
+  const time = new VirtualTime()
+  const at = time.now_ms() + 1000 / 30
+  const frames: number[] = []
+  time.timeout_set(() => frames.push(1), 1000 / 30)
+  time.timeout_set(() => frames.push(2), 1000 / 30)
+  expect(time.run_next(at)).toBe(true)
+  expect(time.run_next(time.now_ms())).toBe(true)
+  expect(time.run_next(at)).toBe(false)
+  expect(frames).toEqual([1, 2])
+})
+
 test('admission and message order stay off the wire', async () => {
   const time = new VirtualTime()
   const guests = guests_reset(new Guests(time))

@@ -178,14 +178,13 @@ export class PortMap {
     const now_ms = this.deps.time.elapsed_ms()
     assert(Number.isFinite(now_ms), 'a looking happens at a time')
     if (this.stopped) return Promise.resolve()
-    // Rested, or the clock was put back.
     const settled_ms = this.settled_ms
-    if (settled_ms === null || Math.abs(now_ms - settled_ms) >= settle_rest_ms) {
+    if (settled_ms === null || now_ms - settled_ms >= settle_rest_ms) {
       void this.waited(this.settle())
     }
     const previous = this.discovery
     if (previous.phase === 'probing') return previous.done
-    if (previous.phase !== 'unknown' && Math.abs(now_ms - previous.looked_ms) < look_rest_ms) {
+    if (previous.phase !== 'unknown' && now_ms - previous.looked_ms < look_rest_ms) {
       return Promise.resolve()
     }
     const done = this.find()
@@ -348,6 +347,7 @@ export class PortMap {
     }
     way.port = got.port
     way.renew_at_ms = now_ms + Math.max(1, Math.min(got.lifetime_s, way_lifetime_s)) * 500
+    assert(way.renew_at_ms > now_ms, 'a new mapping has time before its renewal')
     this.open_ways.set(way, 'attached')
     this.keep()
     return way
@@ -356,8 +356,8 @@ export class PortMap {
   // Whether the router may be asked for one more way this minute.
   private budget(): boolean {
     const now_ms = this.deps.time.elapsed_ms()
-    // A clock put back does not leave the minute full for good.
-    this.asked_ms = this.asked_ms.filter((at_ms) => at_ms <= now_ms && now_ms - at_ms < 60_000)
+    assert((this.asked_ms.at(-1) ?? 0) <= now_ms, 'router requests are in elapsed order')
+    this.asked_ms = this.asked_ms.filter((at_ms) => now_ms - at_ms < 60_000)
     if (this.asked_ms.length >= asks_per_minute_max) return false
     this.asked_ms.push(now_ms)
     assert(this.asked_ms.length <= asks_per_minute_max, 'the router is asked for few ways')
@@ -487,6 +487,7 @@ export class PortMap {
     this.settled_ms = now_ms
     assert(this.owed.size <= ways_max, 'the ways owed are few')
     for (const [way, { since_ms }] of [...this.owed]) {
+      assert(since_ms <= now_ms, 'cleanup starts no earlier than the debt')
       const keep_ms = way.via.by === 'upnp' ? owed_keep_ms : 2 * way_lifetime_s * 1000
       if (now_ms - since_ms >= keep_ms) this.owed.delete(way)
     }
@@ -545,8 +546,6 @@ export class PortMap {
       const since_ms = way.since_ms
       const written = typeof since_ms === 'number' && since_ms <= now_ms
       const age = written ? now_ms - since_ms : 0
-      // Recovery only gives a way back. It never renews an old meeting.
-      way.renew_at_ms = 0
       this.owed.set(way, { phase: 'pending', since_ms: elapsed - age })
     }
     await this.settle()

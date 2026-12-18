@@ -53,7 +53,7 @@ test('a tally that cannot be read begins again; one that cannot be written is sa
 
 // A page's offer that names one place, of the kind asked for.
 async function offer(place: string) {
-  const peer = new RTCPeerConnection({ iceServers: [] })
+  const peer = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void peer.close())
   peer.createDataChannel('board')
   await peer.setLocalDescription(await peer.createOffer())

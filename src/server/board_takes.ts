@@ -427,6 +427,7 @@ export class BoardTakes {
     const now_ms = this.time.elapsed_ms()
     const recording = this.load().filter((take) => {
       const since_ms = now_ms - (this.pieced_ms.get(take.id) ?? Number.NEGATIVE_INFINITY)
+      assert(since_ms >= 0, 'a piece already received is in the past')
       const phase = take.stopped ? 'stopped' : since_ms <= take_live_quiet_ms ? 'live' : 'quiet'
       return phase === 'live'
     })

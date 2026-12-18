@@ -15,16 +15,18 @@ const epoch_ms = 1_700_000_000_000
 export class VirtualTime implements Time {
   private readonly timers = new Map<number, Timer>()
   private sequence = 0
-  private elapsed = 0
+  // Keep the simulator's original precision for fractional frame timers. Only the displayed
+  // date moves on a wall step, so comparing a due time with now_ms() round-trips exactly.
+  private tick_ms = epoch_ms
   private wall_offset_ms = 0
   private order = 0
 
   now_ms(): number {
-    return epoch_ms + this.wall_offset_ms + this.elapsed
+    return this.tick_ms + this.wall_offset_ms
   }
 
   elapsed_ms(): number {
-    return this.elapsed
+    return this.tick_ms - epoch_ms
   }
 
   order_next(): number {
@@ -39,7 +41,7 @@ export class VirtualTime implements Time {
   }
 
   advance(duration_ms: number): void {
-    const target = this.elapsed + duration_ms
+    const target = this.tick_ms + duration_ms
     assert(Number.isSafeInteger(target), 'advance ends on a whole millisecond')
     while (this.run_due(target)) {}
   }
@@ -57,7 +59,7 @@ export class VirtualTime implements Time {
     const delay = Number.isFinite(delay_ms) ? Math.max(0, delay_ms) : 0
     this.sequence += 1
     this.timers.set(this.sequence, {
-      at_ms: this.elapsed + delay, sequence: this.sequence, callback, interval_ms,
+      at_ms: this.tick_ms + delay, sequence: this.sequence, callback, interval_ms,
     })
     return this.sequence
   }
@@ -69,11 +71,11 @@ export class VirtualTime implements Time {
   // Runs the earliest timer due at or before `until_ms`. Returns false, with the clock moved
   // to `until_ms`, when none is due. Ties run in the order the timers were created.
   run_next(until_ms: number): boolean {
-    return this.run_due(until_ms - (epoch_ms + this.wall_offset_ms))
+    return this.run_due(until_ms - this.wall_offset_ms)
   }
 
   private run_due(until_ms: number): boolean {
-    assert(until_ms >= this.elapsed, 'time does not run backwards')
+    assert(until_ms >= this.tick_ms, 'time does not run backwards')
     let next: Timer | null = null
     let next_id = 0
     for (const [id, timer] of this.timers) {
@@ -86,16 +88,16 @@ export class VirtualTime implements Time {
       }
     }
     if (next === null) {
-      this.elapsed = until_ms
+      this.tick_ms = until_ms
       return false
     }
 
-    this.elapsed = next.at_ms
+    this.tick_ms = next.at_ms
     if (next.interval_ms === null) {
       this.timers.delete(next_id)
     } else {
       this.sequence += 1
-      next.at_ms = this.elapsed + Math.max(1, next.interval_ms)
+      next.at_ms = this.tick_ms + Math.max(1, next.interval_ms)
       next.sequence = this.sequence
     }
     next.callback()

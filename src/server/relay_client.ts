@@ -175,7 +175,9 @@ export class RelayClient {
     const call = this.connection
     if (call.phase !== 'connected' || call.socket.readyState !== WebSocket.OPEN) return
     assert(Number.isFinite(call.heard_ms), 'the current call opened at a known time')
-    if (this.options.devices.time.elapsed_ms() - call.heard_ms > silent_ms_max) {
+    const silent_ms = this.options.devices.time.elapsed_ms() - call.heard_ms
+    assert(silent_ms >= 0, 'silence is measured since the last frame')
+    if (silent_ms > silent_ms_max) {
       this.options.log('handshake: silent, calling again')
       this.dropped('idle')
       this.later()

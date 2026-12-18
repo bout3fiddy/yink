@@ -194,7 +194,7 @@ export class Door {
 
   // The build the Mac runs, as the handshake server keeps it, or the answer to give without it.
   private async pack(app: App) {
-    const pack = await app_pack(this.env, app.id, this.time.now_ms()).catch(() => undefined)
+    const pack = await app_pack(this.env, app.id, this.time.elapsed_ms()).catch(() => undefined)
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
     return pack ?? refusal({ status: 503, words: build_unknown })
   }

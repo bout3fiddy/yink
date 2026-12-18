@@ -31,6 +31,7 @@ const guest_end = (guest_id: string) => {
   assert(id_pattern.test(guest_id), 'closing sockets names a valid guest id')
   const grant = guest_leases.get(guest_id)
   if (grant) grant_end(grant)
+  assert(!guest_leases.has(guest_id), 'revocation releases the watched lease')
 }
 
 // Used by tests to isolate each run with a fresh Guests instance.
@@ -55,7 +56,9 @@ export function guest_socket_track(guest_id: string, socket: Closable) {
 
 export function guest_lease_holds(guest_id: string, grant = guest_grant(guest_id)): boolean {
   assert(grant.kind === 'guest' && grant.id === guest_id, 'a page has its own guest lease')
-  return grant.live
+  const live = grant.live
+  assert(!live || guest_leases.get(guest_id) === grant, 'only the current lease can send')
+  return live
 }
 
 // The first request or socket starts the single lease on the admitting clock.
@@ -63,21 +66,25 @@ export function guest_lease_holds(guest_id: string, grant = guest_grant(guest_id
 export function guest_grant(guest_id: string): Grant {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
   const existing = guest_leases.get(guest_id)
-  if (existing) return existing
+  if (existing) {
+    assert(existing.time === active_guests.time, 'the lease stays on the admitting clock')
+    return existing
+  }
   const guest = active_guests.session(guest_id)
   const grant = grant_open({
     kind: 'guest', id: guest_id, time: active_guests.time, board: guest?.board,
     until_ms: active_guests.expiry_elapsed_ms(guest_id) ?? 0,
   })
-  if (!grant.live) {
-    if (guest) active_guests.kick(guest.board, guest_id)
+  if (!guest) {
+    assert(!grant.live, 'a removed guest receives no lease')
     return grant
   }
+  assert(grant.until_ms !== null && grant.until_ms > 0, 'an admitted guest has a lease end')
   guest_leases.set(guest_id, grant)
-  assert(guest_leases.has(guest_id), 'a tracked guest has its lease watched')
+  // Ownership runs the same cleanup immediately if the lease has already elapsed.
   grant_own(grant, () => {
     guest_leases.delete(guest_id)
-    active_guests.kick(guest!.board, guest_id)
+    active_guests.kick(guest.board, guest_id)
     assert(active_guests.expiry(guest_id) === null, 'an ended lease is gone')
   })
   return grant
@@ -98,7 +105,7 @@ export function guest_from_request(
   ]
 
   for (const token of candidates) {
-    if (token === null || !token_pattern.test(token)) continue
+    if (token === null) continue
     const session = active_guests.authenticate(token)
     if (session !== null) return session
   }

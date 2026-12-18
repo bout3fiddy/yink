@@ -47,6 +47,7 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
     work.clear()
     if (threw) throw failed
   }
+  // The platform bounds a single wait. An early callback also waits out the remainder.
   const watch = () => {
     if (until_ms === undefined) return
     const left_ms = until_ms - time.elapsed_ms()

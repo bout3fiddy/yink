@@ -129,6 +129,7 @@ export class Devices {
   private write(devices: readonly Device[]): void {
     assert(devices.length <= devices_max, 'the devices kept are few')
     const kept = devices.map(({ digest, name, paired_ms, seen_ms }) => {
+      assert(time_valid(paired_ms) && time_valid(seen_ms), 'stored device dates can be reopened')
       return { digest, name, paired_ms, seen_ms }
     })
     const payload = new TextEncoder().encode(JSON.stringify(kept))
@@ -156,39 +157,28 @@ export class Devices {
     return found
   }
 
-  // A code for one device to pair with, until it is used or its minutes run out.
-  code(): string {
+  // The same instant decides whether to advertise a code, spend it or free its place.
+  private codes_sweep(): number {
     const elapsed = this.time.elapsed_ms()
+    assert(time_valid(elapsed), 'codes are swept at a whole elapsed millisecond')
     for (const [code, { until_elapsed_ms }] of this.codes) {
+      assert(until_elapsed_ms <= elapsed + device_code_ms, 'a code cannot gain lifetime')
       if (until_elapsed_ms <= elapsed) this.codes.delete(code)
     }
+    return elapsed
+  }
 
+  // A code for one device to pair with, until it is used or its minutes run out.
+  code(): string {
+    const elapsed = this.codes_sweep()
     if (this.codes.size >= codes_max) this.codes.delete(this.codes.keys().next().value!)
 
     const code = randomBytes(16).toString('hex')
+    assert(!this.codes.has(code), 'a fresh code cannot restore a previous pairing budget')
     this.codes.set(code, { until_elapsed_ms: elapsed + device_code_ms, pairs: 0 })
     assert(this.codes.size <= codes_max, 'few codes wait at a time')
     this.listener?.()
     return code
-  }
-
-  // Spend before enrolment. A failed disk write cannot restore a use.
-  private redeem(code: string): 'missing' | 'expired' | 'valid' | 'last' {
-    const minted = this.codes.get(code)
-    if (minted === undefined) return 'missing'
-
-    if (minted.until_elapsed_ms <= this.time.elapsed_ms()) {
-      this.codes.delete(code)
-      return 'expired'
-    }
-
-    const pairs = minted.pairs + 1
-    assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
-    if (pairs === code_pairs_max) this.codes.delete(code)
-    else minted.pairs = pairs
-
-    assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
-    return pairs === code_pairs_max ? 'last' : 'valid'
   }
 
   // The token a device keeps, for a code still good; after its last pairing the code is spent.
@@ -200,8 +190,15 @@ export class Devices {
     // device let in could so put out all the others. One is forgotten first, by the person.
     if (this.devices.length >= devices_max) return null
 
-    const redemption = this.redeem(code)
-    if (redemption === 'missing' || redemption === 'expired') return null
+    // Spend before enrolment. A failed disk write cannot restore a use.
+    const at = this.codes_sweep()
+    const minted = this.codes.get(code)
+    if (!minted) return null
+    assert(minted.until_elapsed_ms > at, 'only a live code can enrol a device')
+    const pairs = ++minted.pairs
+    assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
+    if (pairs === code_pairs_max) this.codes.delete(code)
+    assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
 
     const token = randomBytes(32).toString('hex')
     const name = board_name_clean(guess, device_name_length_max) ?? name_unknown
@@ -314,13 +311,13 @@ export class Devices {
   // The digests of the devices' tokens, and of the codes still good: whom the handshake server may
   // let in. Neither a token nor a code leaves this Mac; only their digests do.
   admitted(): { devices: string[]; codes: [string, number][] } {
-    const elapsed = this.time.elapsed_ms()
+    const elapsed = this.codes_sweep()
     const wall = Math.floor(this.time.now_ms())
     const codes: [string, number][] = []
     for (const [code, { until_elapsed_ms }] of this.codes) {
       const left = until_elapsed_ms - elapsed
-      if (left > 0) codes.push([digest(code), wall + left])
-      else this.codes.delete(code)
+      assert(left > 0 && left <= device_code_ms, 'only a live code is advertised')
+      codes.push([digest(code), wall + left])
     }
     assert(codes.length <= codes_max, 'few codes wait at a time')
     return { devices: this.devices.map((device) => device.digest), codes }
@@ -350,7 +347,9 @@ export class Devices {
     if (device === null) return false
 
     device.seen_ms = Math.max(device.seen_ms, Math.floor(this.time.now_ms()))
-    device.seen_elapsed_ms = this.time.elapsed_ms()
+    const elapsed = this.time.elapsed_ms()
+    assert(elapsed >= device.seen_elapsed_ms, 'a sighting follows the previous sighting')
+    device.seen_elapsed_ms = elapsed
 
     if (device.seen_elapsed_ms - device.kept_elapsed_ms < seen_keep_ms) return true
 

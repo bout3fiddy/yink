@@ -116,7 +116,7 @@ const meeting = (board: Board, headers: Record<string, string>, body: unknown) =
 
 // A page's side of a meeting: an offer, with a channel named as the board's is.
 async function offering(label = 'board') {
-  const peer = new RTCPeerConnection({ iceServers: [] })
+  const peer = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void peer.close())
   const channel = peer.createDataChannel(label)
   await peer.setLocalDescription(await peer.createOffer())
@@ -370,7 +370,7 @@ test('a line has one second channel, by its name', async () => {
 // it first brings, may reach the computer before the first's has made the line.
 test('a second channel that is here before the first is kept for the line', async () => {
   const board = await computer()
-  const page = new RTCPeerConnection({ iceServers: [] })
+  const page = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void page.close())
   // Made in this order, their openings arrive in it.
   const live = page.createDataChannel('live')
@@ -400,7 +400,7 @@ test('a second channel that is here before the first is kept for the line', asyn
 
 test('a second channel says little before there is a line, or the meeting ends', async () => {
   const board = await computer()
-  const page = new RTCPeerConnection({ iceServers: [] })
+  const page = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void page.close())
   // No first channel is ever made: the line never comes, and what is said waits for it.
   const live = page.createDataChannel('live')

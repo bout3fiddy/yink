@@ -112,7 +112,6 @@ const port_files: Record<string, readonly RawPortKind[]> = {
 // in http.ts, http_agents.ts and server_run.ts) are intentionally omitted so they move onto
 // the passed-in Time port.
 const port_exceptions: Record<string, PortCounts> = {
-  'relay/app_forget.ts': { clock: 1 },
   'relay/app_publish.ts': { file: 1, file_use: 2 },
   'server/agent_models.ts': { timer: 2, file: 1, file_use: 1 },
   'server/agent_sleep.ts': { file: 1, file_use: 10 },

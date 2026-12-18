@@ -3,7 +3,7 @@
 
 import { assert } from './assert'
 
-export type TimerHandle = { readonly timer: unique symbol; unref?(): void }
+export type TimerHandle = { readonly timer: unique symbol }
 
 export type Time = {
   now_ms(): number // Wall dates. May jump in either direction.
@@ -28,9 +28,9 @@ export const time_real: Time = {
     return ++order
   },
   timeout_set(callback, delay_ms, unref) {
-    const handle = setTimeout(callback, delay_ms) as unknown as TimerHandle
+    const handle = setTimeout(callback, delay_ms)
     if (unref) handle.unref?.()
-    return handle
+    return handle as unknown as TimerHandle
   },
   timeout_clear: (handle) => clearTimeout(handle as unknown as ReturnType<typeof setTimeout>),
 }

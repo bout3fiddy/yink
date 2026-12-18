@@ -398,7 +398,7 @@ export class DirectPeers {
   // A meeting held up with nothing learned from outside: the server asked did not answer. The
   // next meetings go without it for a while, by the addresses this computer has of its own.
   private stun_judge(peer: Peer, took_ms: number): void {
-    assert(took_ms >= 0 || Number.isFinite(took_ms), 'a meeting took some time')
+    assert(took_ms >= 0 && Number.isFinite(took_ms), 'a meeting took some time')
     const seen = peer.found.some((one) => / typ (srflx|prflx) /.test(`${one.candidate} `))
     if (seen || took_ms < stun_slow_ms) return
     this.stun_rest_until_ms = this.deps.time.elapsed_ms() + stun_rest_ms
@@ -497,7 +497,7 @@ export class DirectPeers {
     assert(peers_per_device_max >= 1 && peers_per_device_max < peers_max, 'room for others')
     const mine = [...this.peers.values()].filter((peer) => peer.device === device)
     const unopened = mine.filter((peer) => peer.channels.phase !== 'attached')
-    unopened.sort((a, b) => a.made_ms - b.made_ms)
+    // The map already visits meetings in admission order, including ties on the clock.
     let held = mine.length
     while (held >= peers_per_device_max && unopened.length > 0) {
       this.close(unopened.shift()!, 'a newer meeting')
