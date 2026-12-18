@@ -126,8 +126,6 @@ const port_exceptions: Record<string, PortCounts> = {
   'server/local_wake.ts': { timer: 2 },
   'server/own_https_fixture.ts': { file: 1, file_use: 4 },
   'server/own_name.ts': { file: 1, file_use: 6 },
-  'server/port_ask.ts': { file: 1, file_use: 4 },
-  'server/profile.ts': { file: 1, file_use: 6 },
   'server/receiver_endpoint.ts': { file: 1, file_use: 5 },
   'server/rtc.ts': { timer: 2 },
   'server/server_run.ts': { file: 1, file_use: 2 },
