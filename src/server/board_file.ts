@@ -18,8 +18,12 @@ import {
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
-// Keep the most recent writing pages, including those offline during a restart.
+// After 256 newer writing streams, reconnect uses sync-core's original squashed
+// replay. An offline undo of an unanswered create can then leave the create behind.
 export const push_receipts_max = 256
+// Only unanswered non-exact pushes need masks. After this much plus at most one
+// bounded push, reconnect before accepting more, keeping the whole receipt.
+const outcome_chars_max = 64 * 1024
 const push_store_id = /^[a-zA-Z0-9_-]{21}$/
 // About SQLite's default checkpoint threshold of 1,000 four-KiB pages.
 const checkpoint_bytes = 4 * 1024 * 1024
@@ -57,6 +61,54 @@ export function board_file_open(directory: string, old: OldFiles): BoardFile {
   assert(directory === ':memory:' || path.isAbsolute(directory), 'a board has a definite home')
   const file = directory === ':memory:' ? directory : path.join(directory, board_file_name)
   return new BoardFile(file, old)
+}
+
+// The room reads on connect and writes inside the same transaction as the ink.
+// A fresh socket replays its outstanding edits before starting the next batch.
+function push_receipts(db: Sqlite) {
+  db.exec(`CREATE TABLE IF NOT EXISTS canvas_receipts (
+    store TEXT PRIMARY KEY, clock INTEGER NOT NULL, outcomes TEXT)`)
+  const columns = db.prepare('PRAGMA table_info(canvas_receipts)').all()
+  if (!columns.some(column => column.name === 'outcomes')) {
+    db.exec('ALTER TABLE canvas_receipts ADD COLUMN outcomes TEXT')
+  }
+  const read = db.prepare('SELECT clock, outcomes FROM canvas_receipts WHERE store=?')
+  // REPLACE moves this stream to the newest row.
+  const save = db.prepare('INSERT OR REPLACE INTO canvas_receipts VALUES(?, ?, ?)')
+  const prune = db.prepare(`DELETE FROM canvas_receipts WHERE rowid <= (
+    SELECT rowid FROM canvas_receipts ORDER BY rowid DESC LIMIT 1 OFFSET ?)`)
+  return {
+    getPushStream(meta: { holder: string }, store: unknown) {
+      if (typeof store !== 'string' || !push_store_id.test(store)) return
+      const id = meta.holder + ':' + store
+      const outcomes: Record<number, unknown[]> = {}
+      return {
+        id,
+        full: false,
+        read() {
+          const row = read.get(id)
+          if (!row) return { nextClientClock: 0 }
+          const { clock, outcomes } = row
+          assert(typeof clock === 'number' && Number.isSafeInteger(clock), 'exact push clock')
+          assert(clock >= 0 && clock < Number.MAX_SAFE_INTEGER, 'the next clock fits')
+          const nextClientClock = clock + 1
+          return typeof outcomes === 'string'
+            ? { nextClientClock, pushOutcomes: JSON.parse(outcomes) }
+            : { nextClientClock, lastCommittedClientClock: clock }
+        },
+        write(clock: number, first = 0, outcome?: unknown[]) {
+          assert(Number.isSafeInteger(clock) && clock >= 0, 'the room accepted the next clock')
+          if (!Number.isSafeInteger(first) || first < 0 || first > clock) first = 0
+          for (const n of Object.keys(outcomes)) if (Number(n) < first) delete outcomes[Number(n)]
+          if (outcome) outcomes[clock] = outcome
+          const text = Object.keys(outcomes).length ? JSON.stringify(outcomes) : null
+          save.run(id, clock, text)
+          prune.run(push_receipts_max)
+          this.full = (text?.length ?? 0) >= outcome_chars_max
+        },
+      }
+    },
+  }
 }
 
 export type { BoardFile }
@@ -278,26 +330,7 @@ class BoardFile {
       const storage = new SQLiteSyncStorage<TLRecord>({
         sql, snapshot: current ? undefined : snapshot,
       })
-      // The sync-core patch calls these inside the connect and push transactions.
-      // REPLACE moves a page to the newest row. A miss uses the old replay rule.
-      db.exec(`CREATE TABLE IF NOT EXISTS canvas_receipts (
-        store TEXT PRIMARY KEY, clock INTEGER NOT NULL)`)
-      const read = db.prepare('SELECT clock FROM canvas_receipts WHERE store=?')
-      const write = db.prepare('INSERT OR REPLACE INTO canvas_receipts VALUES(?, ?)')
-      const prune = db.prepare(`DELETE FROM canvas_receipts WHERE rowid <= (
-        SELECT rowid FROM canvas_receipts ORDER BY rowid DESC LIMIT 1 OFFSET ?)`)
-      Object.assign(storage, {
-        readPushClock(store: unknown) {
-          if (typeof store !== 'string' || !push_store_id.test(store)) return
-          return read.get(store)?.clock
-        },
-        writePushClock(store: unknown, clock: number) {
-          if (typeof store !== 'string' || !push_store_id.test(store)) return
-          if (!Number.isSafeInteger(clock) || clock < 0) return
-          write.run(store, clock)
-          prune.run(push_receipts_max)
-        },
-      })
+      Object.assign(storage, push_receipts(db))
       // Only sync-core's handlePushRequest tags its transaction with this id.
       // Enter the board transaction here, before the SQL wrapper loses the tag.
       const transact = storage.transaction.bind(storage)
