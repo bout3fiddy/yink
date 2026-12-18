@@ -508,3 +508,23 @@ test('a duplicate receipt rolls back every row before any old file is replaced',
     fs.rmSync(directory, { recursive: true })
   }
 })
+
+test('each board file companion marks a used root and leaves with the board', () => {
+  const root = directory_temporary('cleanup')
+  try {
+    const sessions = session_storage(root)
+    const unrelated = path.join(root, 'unrelated')
+    fs.writeFileSync(unrelated, 'keep')
+    for (const suffix of ['', '-wal', '-shm']) {
+      const file = path.join(root, board_file_name + suffix)
+      fs.symlinkSync(unrelated, file)
+      expect(sessions.root_unused()).toBe(false)
+      sessions.disk_remove('default')
+      expect(sessions.root_unused()).toBe(true)
+      expect(fs.readdirSync(root)).toEqual(['unrelated'])
+      expect(fs.readFileSync(unrelated, 'utf8')).toBe('keep')
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})

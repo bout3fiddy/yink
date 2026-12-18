@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import { journal_read, journal_save, journal_sqlite } from './approval_journal'
+import { board_file_name } from './board_file'
 import { file_blob, wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
@@ -529,6 +530,19 @@ function video_upload_open(
   }
 }
 
+// The same set of board files rules out an unused root and goes with a deleted board.
+function board_files_on_disk() {
+  return [
+    ...board_file_names,
+    ...board_file_names.map((name) => `${name}.tmp`),
+    'events.state-journal',
+    'events.state.tmp-journal',
+    board_file_name,
+    `${board_file_name}-wal`,
+    `${board_file_name}-shm`,
+  ]
+}
+
 // Only registered board files under real session directories are ours. Never recurse or
 // follow a directory symlink, and leave unrelated contents in place. The daemon exclusively
 // owns the storage tree. A crash may leave any prefix of the unlinks already completed.
@@ -574,10 +588,7 @@ export function session_storage(root: string) {
         'agents.state',
         'agents.state.tmp',
         'summaries.state', 'summaries.state.tmp',
-        ...board_file_names,
-        ...board_file_names.map((name) => `${name}.tmp`),
-        'events.state-journal',
-        'events.state.tmp-journal',
+        ...board_files_on_disk(),
       ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
@@ -617,15 +628,11 @@ function board_files_unlink(directory: string): void {
   pictures_unlink(path.join(directory, pictures_directory))
   videos_unlink(path.join(directory, videos_directory))
 
-  for (const name of board_file_names) {
-    const extras = name === 'events.state' ? ['-journal', '.tmp-journal'] : []
-    for (const suffix of ['', '.tmp', ...extras]) {
-      const file = path.join(directory, name + suffix)
-      assert(path.dirname(file) === directory, 'only direct board files are removed')
-
-      if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) {
-        fs.rmSync(file, { force: true })
-      }
+  for (const name of board_files_on_disk()) {
+    const file = path.join(directory, name)
+    assert(path.dirname(file) === directory, 'only direct board files are removed')
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) {
+      fs.rmSync(file, { force: true })
     }
   }
 
