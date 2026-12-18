@@ -301,7 +301,8 @@ export class DirectPeers {
     if (!connection) return null
     const id = crypto.randomUUID()
     const made_ms = this.deps.now_ms()
-    const page = found_in(sdp).slice(0, candidates_max)
+    const page = found_in(sdp)
+    assert(page.length <= candidates_max, 'an offer names few places')
     const found: Candidate[] = []
     const peer: Peer = {
       id, device, connection, made_ms, found, page, frames: new LineFrames(candidates_max),
@@ -436,7 +437,8 @@ export class DirectPeers {
 
     for (const { value: candidate } of fresh) {
       const read = found_read(candidate.candidate)
-      if (read !== null && peer.page.length < 2 * candidates_max) peer.page.push(read)
+      if (read !== null) peer.page.push(read)
+      assert(peer.page.length <= 2 * candidates_max, 'what the page said stays bounded')
       // One the library cannot read is passed over: the others may still lead here.
       await peer.connection.addIceCandidate(candidate).catch(() => undefined)
       if (!this.current(peer)) return null

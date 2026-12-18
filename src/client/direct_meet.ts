@@ -206,7 +206,6 @@ async function more_said(
   told: number,
   computer: Found[],
 ): Promise<void> {
-  assert(told <= mine.length, 'what was told was found')
   const poll = new LinePoll(told, more_after_ms)
   const incoming = new LineFrames(candidates_max)
   for (let asks = 0; asks < more_asks_max; asks += 1) {
@@ -253,9 +252,7 @@ async function more_asked(
   if (answered === 'off' || answered === 'full') return 'gone'
   if (answered === null) return null
   const said = answered as { candidates?: unknown }
-  const theirs = Array.isArray(said.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
-  assert(Array.isArray(theirs), 'what the computer found is a list')
-  return theirs.slice(0, 32)
+  return Array.isArray(said.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
 }
 
 type Stat = Record<string, unknown> & { readonly type: string }
