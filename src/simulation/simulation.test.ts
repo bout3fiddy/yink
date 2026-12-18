@@ -1152,14 +1152,13 @@ test('a new page replays offline ink when a 1.13.0 Mac sends no receipt', async 
   try {
     const pen = world.add_client('pen')
     const deliver = pen.socket.message_deliver.bind(pen.socket)
+    Reflect.deleteProperty(world.board['room'].storage, 'getPushStream')
     let omitted = 0
-    pen.socket.message_deliver = (message) => {
-      // A legacy room also omits the stream clock on the first opening.
-      Reflect.deleteProperty(message, 'nextClientClock')
-      if ('lastCommittedClientClock' in message) {
-        omitted++
-        const { lastCommittedClientClock, ...old } = message
-        return deliver(old)
+    pen.socket.message_deliver = message => {
+      if ('type' in message && message.type === 'connect') {
+        expect(message).not.toHaveProperty('nextClientClock')
+        expect(message).not.toHaveProperty('lastCommittedClientClock')
+        if (world.acks_lost) omitted++
       }
       deliver(message)
     }
@@ -1448,7 +1447,7 @@ test('after 256 newer streams a lost answer uses the same replay as a 1.13.0 roo
   }
 })
 
-test('an offline undo cannot erase another writer after a lost reply', async () => {
+test('an offline undo replays over another writer after a lost reply', async () => {
   const world = new PendingWorld(714)
   try {
     const pen = world.add_client('pen')
@@ -1470,15 +1469,15 @@ test('an offline undo cannot erase another writer after a lost reply', async () 
     await world.advance(100)
     world.connect(pen)
     await world.advance(200)
-    expect(shape_from_board(world.board, x.id)).toEqual({ ...x, x: 2 })
-    expect(shape_from_board(world.board, y.id)).toEqual({ ...y, x: 3 })
+    expect(shape_from_board(world.board, x.id)).toEqual(x)
+    expect(shape_from_board(world.board, y.id)).toBeUndefined()
     world.assert_converged()
   } finally {
     world.close()
   }
 })
 
-test('before the first push a reconnect keeps later peer fields and independent ink', async () => {
+test('before the first push offline edits replay over later peer fields', async () => {
   const world = new PendingWorld(715)
   try {
     const peer = world.add_client('peer')
@@ -1498,14 +1497,14 @@ test('before the first push a reconnect keeps later peer fields and independent 
     expect(world.sent_pushes.every(push => push.client === peer.name)).toBe(true)
     world.connect(pen)
     await world.advance(200)
-    expect(shape_from_board(world.board, shape.id)).toEqual({ ...shape, x: 30, y: 1 })
+    expect(shape_from_board(world.board, shape.id)).toEqual({ ...shape, x: 20, y: 1 })
     world.assert_converged()
   } finally {
     world.close()
   }
 })
 
-test('undo of a rewritten guest create follows the stamp but leaves later edits', async () => {
+test('offline move and delete replay after a stamped guest create', async () => {
   const world = new PendingWorld(716)
   try {
     const guest = { id: '0000000000000003', name: 'visitor' }
@@ -1515,18 +1514,25 @@ test('undo of a rewritten guest create follows the stamp but leaves later edits'
     world.connect(peer)
     await world.advance(100)
     const undo = geo_record('shape:undo', 1)
-    const keep = geo_record('shape:keep', 2)
+    const shared = geo_record('shape:shared', 2)
     const move = geo_record('shape:move', 3)
+    const twice = geo_record('shape:twice', 4)
     const replies: unknown[] = []
     pen.connection!.server_socket.send = text => replies.push(...JSON.parse(text).data)
-    pen.store.put([undo, keep, move])
+    pen.store.put([undo, shared, move, twice])
     await world.advance(100)
     expect(replies[0]).toHaveProperty('action.rebaseWithDiff')
     expect(shape_from_board(world.board, undo.id)).toEqual(shape_as_guest(undo, guest))
+    // A second accepted push supersedes part of the stamp's original record.
+    pen.store.put([{ ...twice, x: 5 }, { ...shared, x: 5 }])
+    await world.advance(100)
+    expect(replies).toHaveLength(2)
+    const saved = shape_as_guest({ ...twice, x: 5 }, guest)
+    expect(shape_from_board(world.board, twice.id)).toEqual(saved)
     world.disconnect(pen)
-    pen.store.remove([undo.id, keep.id])
-    pen.store.put([{ ...move, x: 4 }])
-    const later = shape_as_guest({ ...keep, x: 5 }, guest)
+    pen.store.remove([undo.id, shared.id])
+    pen.store.put([{ ...move, x: 4 }, { ...twice, x: 6 }])
+    const later = shape_as_guest({ ...shared, x: 7 }, guest)
     peer.store.put([later])
     await world.advance(100)
     await world.restart(false)
@@ -1534,8 +1540,10 @@ test('undo of a rewritten guest create follows the stamp but leaves later edits'
     world.connect(peer)
     await world.advance(200)
     expect(shape_from_board(world.board, undo.id)).toBeUndefined()
-    expect(shape_from_board(world.board, keep.id)).toEqual(later)
+    expect(shape_from_board(world.board, shared.id)).toBeUndefined()
     expect(shape_from_board(world.board, move.id)).toEqual(shape_as_guest({ ...move, x: 4 }, guest))
+    const final = shape_as_guest({ ...twice, x: 6 }, guest)
+    expect(shape_from_board(world.board, twice.id)).toEqual(final)
     world.assert_converged()
   } finally {
     world.close()
@@ -1565,7 +1573,78 @@ test('a move after an unanswered create survives an expired receipt', async () =
     world.connect(pen)
     await world.advance(200)
     expect(shape_from_board(world.board, shape.id)).toEqual(moved)
-    expect(shape_from_board(world.board, shared.id)).toEqual(later)
+    expect(shape_from_board(world.board, shared.id)).toEqual({ ...shared, x: 20 })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('an acknowledged move does not block the next offline move over a peer', async () => {
+  const world = new PendingWorld(718)
+  try {
+    const pen = world.add_client('pen')
+    const peer = world.add_client('peer')
+    world.connect(pen)
+    world.connect(peer)
+    await world.advance(100)
+    const shape = geo_record('shape:shared', 1)
+    pen.store.put([{ ...shape, x: 0 }])
+    await world.advance(100)
+    pen.store.put([shape])
+    await world.advance(100)
+    expect(peer.store.get(shape.id)).toEqual(shape)
+    world.disconnect(pen)
+    pen.store.put([{ ...shape, x: 2 }])
+    peer.store.put([{ ...shape, x: 3, y: 4 }])
+    await world.advance(100)
+    world.connect(pen)
+    await world.advance(200)
+    expect(shape_from_board(world.board, shape.id)).toEqual({ ...shape, x: 2, y: 4 })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('silent loss hands the stream to the next socket and replays only offline ink', async () => {
+  const world = new PendingWorld(719)
+  try {
+    const pen = world.add_client('pen')
+    const peer = world.add_client('peer')
+    world.connect(peer)
+    world.connect(pen)
+    await world.advance(100)
+    const old = pen.connection!.server_socket
+    old.send = () => {}
+    const saved = geo_record('shape:saved', 1)
+    pen.store.put([saved])
+    await world.advance(100)
+    expect(shape_from_board(world.board, saved.id)).toEqual(saved)
+
+    // The page changed networks. The room still has the old open socket.
+    pen.connection = null
+    pen.socket.status_set('offline')
+    const offline = geo_record('shape:offline', 2)
+    pen.store.put([offline])
+    const later = { ...saved, x: 5 }
+    peer.store.put([later])
+    await world.advance(50)
+    expect(old.readyState).toBe(1)
+    const clock = world.board.document_state().clock
+    // A fresh transport session prevents Board.session_open replacing it by id.
+    Object.assign(pen, { session_id: 'replacement' })
+    world.connect(pen)
+    await world.advance(200)
+    expect(old.readyState).toBe(3)
+    expect(pen.connection).not.toBeNull()
+    expect(world.connects.filter(c => c.client === pen.name)).toHaveLength(2)
+    const pushed = world.sent_pushes.filter(p => p.client === pen.name)
+      .map(p => Object.keys(p.diff))
+    expect(pushed).toEqual([[saved.id], [offline.id]])
+    expect(world.board.document_state().clock).toBe(clock + 1)
+    expect(shape_from_board(world.board, saved.id)).toEqual(later)
+    expect(shape_from_board(world.board, offline.id)).toEqual(offline)
     world.assert_converged()
   } finally {
     world.close()

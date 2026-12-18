@@ -11,9 +11,9 @@ CONSTANTS MaxRestarts,
           DropOnReconnect, DropOnWipe, ForgetOnSend, ReapplyAcked, SkipClockJump,
           MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline,
           CountPartial, CountRebase, CoverDiscard, ForgetCut, SkipAhead, Rewind,
-          TrustPushId, TakeLive, ShareGrant, UseExpired, OverwriteLater,
-          AssumeHeard, Overflow, SkipFirstConflict, ForgetStamp, ResumeWithoutClock,
-          IgnoreSentCreate, IgnorePeerMove
+          TrustPushId, KeepBoth, RefuseOwner, ShareGrant, UseExpired,
+          AssumeHeard, Overflow, FilterOffline, FilterUndo,
+          ResumeWithoutClock, RefuseLegacy
 Ids == {1, 2}
 Pages == {1, 2}
 Unsent == [i \in Ids |-> 0]
@@ -169,22 +169,24 @@ Taken(kind) == CASE kind \in {"full", "stamped"} -> First
                  [] OTHER -> {}
 Owner == <<"device", 1>>
 Guest == <<"guest", 1>>
-Stream(grant, id) == <<IF ShareGrant THEN "device" ELSE grant, id>>
 Idle == [stage |-> "idle", writes |-> <<>>, proof |-> <<>>, clocks |-> <<>>,
-         stream |-> Owner, readers |-> {Owner}, holders |-> {1}, kind |-> "full",
+         stream |-> Owner, claimant |-> Owner, holders |-> {1}, kind |-> "full",
          heard |-> 0, full |-> FALSE,
          later |-> {}, actual |-> {}, retained |-> FALSE, net |-> {}, redo |-> {}, undo |-> {}]
 Init == BaseInit /\ trial = Idle
 
-\* A grant scopes a stream. A duplicate live connect on that grant cannot
-\* observe its receipt. A guest with the same id names a separate stream.
+\* A second socket claims the same live id. Only its grant may replace
+\* the old socket. The committed prefix belongs to the stream, not the socket.
 Bind ==
   /\ trial = Idle /\ BaseInit /\ page[2] = 1
-  /\ \E key \in {Owner, Guest, <<"device", 2>>} :
-       LET same == Stream(key[1], key[2]) = Owner
-       IN trial' = [Idle EXCEPT !.stage = "live",
-                     !.holders = IF same /\ TakeLive THEN @ \cup {2} ELSE @,
-                     !.readers = IF same THEN @ \cup {key} ELSE @]
+  /\ trial' = [Idle EXCEPT !.stage = "live"]
+
+Replace ==
+  /\ trial.stage = "live"
+  /\ \E key \in {Owner, Guest} :
+      LET accepted == IF key = Owner THEN ~RefuseOwner ELSE ShareGrant
+      IN trial' = [trial EXCEPT !.stage = "reconnecting", !.claimant = key,
+                    !.holders = IF ~accepted THEN @ ELSE IF KeepBoth THEN {1, 2} ELSE {2}]
 
 \* Dense document clocks (the implementation counts presence on the live
 \* socket too). Try gaps and stale clocks even though the wire is FIFO.
@@ -208,12 +210,15 @@ Receive(n, kind, heard, full) ==
              !.kind = IF n = 1 THEN kind ELSE @,
              !.stream = IF TrustPushId THEN <<"device", 2>> ELSE Owner]
 
-\* A resumed socket has no stream clock. A fresh handshake is required
-\* before a second document push, even if the socket itself survived.
+\* Only a stream snapshot needs a fresh handshake to recover its clock.
+\* A legacy client can continue on its original socket without receipts.
 Resume ==
   /\ trial.stage = "live" /\ trial.clocks = <<1>> /\ ~trial.full
-  /\ trial' = [trial EXCEPT !.stage = "resumed",
-                !.writes = IF ResumeWithoutClock THEN Append(@, Second) ELSE @]
+  /\ \/ trial' = [trial EXCEPT !.stage = "resumed",
+                   !.writes = IF ResumeWithoutClock THEN Append(@, Second) ELSE @]
+     \/ trial' = [trial EXCEPT !.stage = "legacy",
+                   !.writes = IF RefuseLegacy THEN @ ELSE Append(@, Second),
+                   !.clocks = Append(@, 2)]
 
 \* Drop any suffix of pushes and any suffix of their replies. Connect may
 \* itself be lost repeatedly (stuttering). Restart preserves the same proof.
@@ -221,7 +226,7 @@ Resume ==
 \* identities the receipt is absent and only the library's squashed diff
 \* remains. Once and NoLostInk for receipts assume retention, not eviction.
 Recover ==
-  /\ trial.stage = "live"
+  /\ trial.stage = "reconnecting" /\ trial.claimant = Owner
   /\ \E heard \in trial.heard..Len(trial.writes), newer \in {255, 256},
         cancel \in SUBSET (First \cup Second), later \in {{}, {"x"}, {"y"}, {"z"}} :
       LET retained == newer < 256
@@ -232,48 +237,38 @@ Recover ==
           proven == IF (~retained /\ ~UseExpired) \/ (ForgetCut /\ trial.kind # "full")
                     THEN {} ELSE UNION {trial.proof[i] : i \in answered}
           net == changes \ cancel
-          fresh == trial.clocks = <<>>
-          protect == IF ~retained \/ OverwriteLater \/ (fresh /\ SkipFirstConflict)
-                     THEN {} ELSE later
-          \* A stamped create of x is still our own write. Comparing the sent
-          \* record to the stamped one would falsely classify it as a peer edit.
-          mismatch == IF ForgetStamp /\ trial.kind = "stamped" THEN {"x"} ELSE {}
+          \* Replay over the hydrated room even if another writer moved the
+          \* same record. An undo of a committed effect is itself a new edit.
+          redo == net \ proven
+          undo == cancel \cap proven
       IN trial' = [trial EXCEPT !.stage = "replayed",
                    !.actual = written, !.retained = retained,
                    !.net = net, !.later = later,
-                   !.redo = (net \ proven) \ protect,
-                   !.undo = (cancel \cap proven) \ (protect \cup mismatch)]
-
-\* After eviction the ordinary squashed replay is all we have. If it contains
-\* a moved create, compare the hydrated record with the unanswered put.
-MoveAfterEviction ==
-  /\ trial.stage = "replayed" /\ ~trial.retained /\ trial.kind = "full"
-  /\ "x" \in trial.redo \cap trial.actual
-  /\ LET current == IF "x" \in trial.later THEN "peer" ELSE "sent"
-         before == IF IgnoreSentCreate THEN "absent" ELSE "sent"
-     IN trial' = [trial EXCEPT !.stage = IF before = current \/ IgnorePeerMove
-                                        THEN "moved" ELSE "kept"]
+                   !.redo = IF FilterOffline THEN redo \ later ELSE redo,
+                   !.undo = IF FilterUndo THEN undo \ later ELSE undo]
 
 TrialNext ==
   /\ UNCHANGED base
-  /\ \/ Bind
+  /\ \/ Bind \/ Replace
      \/ \E n \in 1..2, k \in Outcomes, h \in 0..1, f \in BOOLEAN : Receive(n, k, h, f)
-     \/ Recover \/ Resume \/ MoveAfterEviction
-     \/ trial.stage \in {"replayed", "resumed", "moved", "kept"} /\ UNCHANGED trial
+     \/ Recover \/ Resume
+     \/ trial.stage \in {"replayed", "resumed", "legacy"} /\ UNCHANGED trial
+     \/ trial.stage = "reconnecting" /\ trial.claimant = Guest /\ UNCHANGED trial
 
 Next == (trial = Idle /\ BaseNext /\ UNCHANGED trial) \/ TrialNext
 
 Bounded == [][trial.full => UNCHANGED trial.writes]_vars
-MoveSafe == trial.stage \in {"moved", "kept"} =>
-             (trial.stage = "moved" <=> "x" \notin trial.later)
 Clocked == Len(trial.writes) = Len(trial.clocks)
 Ordered == trial.clocks \in {<<>>, <<1>>, <<1, 2>>}
-Owned == trial.holders = {1} /\ trial.stream = Owner /\ trial.readers = {Owner}
+Owned ==
+  /\ trial.stream = Owner
+  /\ trial.holders = IF trial.stage \in {"reconnecting", "replayed"} /\ trial.claimant = Owner
+                     THEN {2} ELSE {1}
 Replay ==
   trial.stage = "replayed" =>
     IF trial.retained
-    THEN /\ trial.redo = (trial.net \ trial.actual) \ trial.later
-         /\ trial.undo = (trial.actual \ trial.net) \ trial.later
+    THEN /\ trial.redo = trial.net \ trial.actual
+         /\ trial.undo = trial.actual \ trial.net
          /\ trial.redo \cap trial.actual = {}
     ELSE trial.redo = trial.net /\ trial.undo = {}
 

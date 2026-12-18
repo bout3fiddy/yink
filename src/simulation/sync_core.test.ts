@@ -181,10 +181,10 @@ test('a push can write only the stream of its own connect', () => with_room(room
   expect(session(room, 'again', other).reply.lastCommittedClientClock).toBe(1)
 }))
 
-test('a second live socket cannot read or take a stream', () => with_room(room => {
+test('a different grant cannot read or take a live stream', () => with_room(room => {
   const pen = session(room, 'pen', stream)
   pen.put(0, 0)
-  const peer = session(room, 'peer', stream)
+  const peer = session(room, 'peer', stream, true)
   expect(peer.reply).toBeUndefined()
   expect(peer.socket.readyState).toBe(3)
   peer.put(1, 2)
@@ -414,5 +414,32 @@ test('resuming a socket without a stream handshake cannot bypass the receipt clo
     expect(room.shapes()).toEqual([sketch_square('shape:a', 0)])
     expect(socket.readyState).toBe(3)
     expect(open(room, stream).reply.lastCommittedClientClock).toBe(0)
+  })
+})
+
+test('a session without a store id resumes and pushes without a handshake', () => {
+  with_room(room => {
+    const pen = open(room)
+    pen.put(0)
+    const core = room['room']
+    const snapshot = core.getSessionSnapshot('a')!
+    expect(snapshot).toBeDefined()
+    expect(snapshot).not.toHaveProperty('pushStream')
+    pen.close()
+    const replies: string[] = []
+    const socket = {
+      readyState: 1, send(text: string) { replies.push(text) }, close() { this.readyState = 3 },
+    }
+    core.handleSocketResume({
+      sessionId: 'a', socket, snapshot, meta: { guest: null, holder: 'local:owner' },
+    })
+    expect(socket.readyState).toBe(1)
+    core.handleSocketMessage('a', JSON.stringify({
+      type: 'push', clientClock: 7, diff: { 'shape:a': ['patch', { x: ['put', 9] }] },
+    }))
+    expect(JSON.parse(replies[0]!).data[0]).toMatchObject({
+      type: 'push_result', clientClock: 7, action: 'commit',
+    })
+    expect(room.shapes()).toEqual([sketch_square('shape:a', 9)])
   })
 })
