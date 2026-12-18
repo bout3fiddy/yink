@@ -1,0 +1,120 @@
+diff --git a/dist-esm/lib/TLSyncClient.mjs b/dist-esm/lib/TLSyncClient.mjs
+index 2812027fe72c07505de0b529d6caced68cae91dd..75f30bacdd51fbc8d4b66d002e2b2ec37d7b12e7 100644
+--- a/dist-esm/lib/TLSyncClient.mjs
++++ b/dist-esm/lib/TLSyncClient.mjs
+@@ -118,6 +118,8 @@ class TLSyncClient {
+    * implemented.
+    */
+   clientClock = 0;
++  // A new clock stream even if a tab or store is reused.
++  pushStoreId = uniqueId();
+   /**
+    * Callback executed immediately after successful connection to sync room.
+    * Use this to perform any post-connection setup required for your application,
+@@ -177,6 +179,7 @@ class TLSyncClient {
+       }
+       const pushRequest = {
+         type: "push",
++        storeId: diff ? this.pushStoreId : void 0,
+         clientClock: this.clientClock,
+         diff,
+         presence
+@@ -307,6 +310,7 @@ class TLSyncClient {
+     this.latestConnectRequestId = uniqueId();
+     this.socket.sendMessage({
+       type: "connect",
++      storeId: this.pushStoreId,
+       connectRequestId: this.latestConnectRequestId,
+       schema: this.store.schema.serialize(),
+       protocolVersion: getTlsyncProtocolVersion(),
+@@ -328,9 +332,7 @@ class TLSyncClient {
+     this.lastPushedPresenceState = null;
+     this.isConnectedToRoom = false;
+     this.firstUnansweredPingAt = null;
+-    this.pendingPushRequests = [];
+     this.incomingDiffBuffer = [];
+-    this.unsentChanges.nextDiff = void 0;
+     this.unsentChanges.nextPresence = void 0;
+     if (this.socket.connectionStatus === "online") {
+       this.socket.restart();
+@@ -352,11 +354,6 @@ class TLSyncClient {
+       this.resetConnection(true);
+       return;
+     }
+-    if (this.pendingPushRequests.length > 0) {
+-      console.error("pendingPushRequests should already be empty when we reconnect");
+-      this.resetConnection(true);
+-      return;
+-    }
+     try {
+       this.store._flushHistory();
+     } catch (e) {
+@@ -364,6 +361,13 @@ class TLSyncClient {
+     }
+     transact(() => {
+       const stashedChanges = this.speculativeChanges;
++      // Undo the whole speculative diff, but replay only after a known receipt.
++      // No match (including older rooms) keeps the original combined replay.
++      const sent = this.pendingPushRequests;
++      const through = sent.findIndex(p => p.diff && p.clientClock === event.lastCommittedClientClock);
++      const tail = through < 0 ? stashedChanges : this.unsentChanges.nextDiff;
++      this.pendingPushRequests = [];
++      this.unsentChanges.nextDiff = void 0;
+       this.speculativeChanges = { added: {}, updated: {}, removed: {} };
+       this.store.mergeRemoteChanges(() => {
+         const wipeDiff = {};
+@@ -378,11 +382,15 @@ class TLSyncClient {
+         }
+         this.applyNetworkDiff({ ...wipeDiff, ...event.diff }, true);
+         this.isConnectedToRoom = true;
+-        const networkDiff = getNetworkDiff(stashedChanges);
+-        if (!networkDiff) return;
++        const networkDiff = tail && getNetworkDiff(tail);
+         const speculativeChanges = this.store.filterChangesByScope(
+           this.store.extractingChanges(() => {
+-            this.applyNetworkDiff(networkDiff, true);
++            if (through >= 0) {
++              for (const { diff } of sent.slice(through + 1)) {
++                if (diff) this.applyNetworkDiff(diff, true);
++              }
++            }
++            if (networkDiff) this.applyNetworkDiff(networkDiff, true);
+           }),
+           "document"
+         );
+@@ -467,12 +475,11 @@ class TLSyncClient {
+   push(change) {
+     this.debug("push", change);
+     squashRecordDiffsMutable(this.speculativeChanges, [change]);
+-    if (!this.isConnectedToRoom) return;
+     if (!this.unsentChanges.nextDiff) {
+       this.unsentChanges.nextDiff = { added: {}, updated: {}, removed: {} };
+     }
+     squashRecordDiffsMutable(this.unsentChanges.nextDiff, [change]);
+-    this.sendUnsentChanges();
++    if (this.isConnectedToRoom) this.sendUnsentChanges();
+   }
+   /** Get the target FPS for network operations based on presence mode */
+   getSyncFps() {
+diff --git a/dist-esm/lib/TLSyncRoom.mjs b/dist-esm/lib/TLSyncRoom.mjs
+index f5df6799c9874fbbb8f3120acde49e97fbce449f..a6297ed2ce48118b0077bf955ee0965a578bd7b9 100644
+--- a/dist-esm/lib/TLSyncRoom.mjs
++++ b/dist-esm/lib/TLSyncRoom.mjs
+@@ -818,6 +818,7 @@ class TLSyncRoom {
+       return {
+         type: "connect",
+         connectRequestId: message.connectRequestId,
++        lastCommittedClientClock: this.storage.readPushClock?.(message.storeId),
+         hydrationType: docChanges?.wipeAll ? "wipe_all" : "wipe_presence",
+         protocolVersion: getTlsyncProtocolVersion(),
+         schema: this.schema.serialize(),
+@@ -1043,6 +1044,9 @@ class TLSyncRoom {
+             }
+           }
+         }
++        if (session && docChanges.diffs) {
++          this.storage.writePushClock?.(message.storeId, message.clientClock);
++        }
+         return { docChanges, presenceChanges };
+       },
+       { id: this.internalTxnId, emitChanges: "when-different" }
