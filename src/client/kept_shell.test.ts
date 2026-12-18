@@ -623,3 +623,40 @@ test('refreshing only headers keeps the previous build available to open pages',
   build = 3
   expect((await sw.asset('/assets/v1.js'))!.status).toBe(200)
 })
+
+test('keeping a paired page twice needs one fetch and the icon still opens offline', async () => {
+  const html = html_of(['/assets/app.js'])
+  let visits = 0
+  const sw = worker(async (asked) => {
+    if (url_path(asked) === '/assets/app.js') return new Response('app()')
+    if (++visits > 1) throw new Error('offline')
+    return new Response(html)
+  })
+  const code = 'a'.repeat(32)
+  await sw.message({ board_keep: { code } })
+  await sw.message({ board_keep: { code } })
+  expect(visits).toBe(1)
+  expect(await (await sw.open('/draw?device=' + code))!.text()).toBe(html)
+})
+
+test('a refusal need not wait for a file and its late arrival cannot keep a code', async () => {
+  const requested = Promise.withResolvers<void>()
+  const file = Promise.withResolvers<Response>()
+  let visits = 0
+  const sw = worker(async (asked) => {
+    if (url_path(asked) === '/assets/app.js') {
+      requested.resolve()
+      return file.promise
+    }
+    return ++visits === 1 ? new Response(html_of(['/assets/app.js'])) : pair_first()
+  })
+  const saving = sw.message({ board_keep: { code: 'a'.repeat(32) } })
+  await requested.promise
+  await sw.open()
+  expect(sw.stores.has('yink-app-1')).toBe(false)
+  file.resolve(new Response('app()'))
+  await saving
+  expect(sw.stores.has('yink-app-1')).toBe(false)
+  const late = await sw.message({ board_shown: `${generation_id}|/assets/app.js` })
+  expect(late.messages).toEqual([{ board_page: 'refused' }])
+})
