@@ -30,7 +30,7 @@ class Recorder {
   }
 }
 
-function page(time: VirtualTime, requests: Promise<MediaStream>[], recorder = Recorder) {
+function page(requests: Promise<MediaStream>[], recorder = Recorder) {
   const audioSession = { type: 'auto' }
   const mediaDevices = {
     getUserMedia: () => requests.shift() ?? Promise.reject(new DOMException('', 'NotAllowedError')),
@@ -39,11 +39,6 @@ function page(time: VirtualTime, requests: Promise<MediaStream>[], recorder = Re
     document: new EventTarget(),
     window: Object.assign(new EventTarget(), {
       isSecureContext: true,
-      setTimeout: time.timeout_set.bind(time),
-      clearTimeout: time.timeout_clear.bind(time),
-      // These cases advance through gestures and device events, without a clock tick.
-      setInterval: () => 1,
-      clearInterval: () => {},
     }),
     navigator: { audioSession, mediaDevices },
     MediaRecorder: recorder,
@@ -70,7 +65,7 @@ test('late microphone grants cannot take a later press or keep its session alive
     Promise.resolve(first.stream), late.promise, Promise.resolve(stale.stream),
     Promise.resolve(live.stream),
   ]
-  const { audioSession, restore } = page(time, grants)
+  const { audioSession, restore } = page(grants)
   const scope = chat_scope('default', time)
   try {
     scope.primed.onPointerDown()
@@ -81,8 +76,8 @@ test('late microphone grants cannot take a later press or keep its session alive
     expect(first.stops()).toBe(1)
     expect(audioSession.type).toBe('auto')
 
-    const opening = microphone_taken()
-    time.run_next(time.now_ms() + opening_ms_max)
+    const opening = microphone_taken(time)
+    time.run_next_elapsed(time.elapsed_ms() + opening_ms_max)
     await expect(opening).rejects.toThrow(late_text)
 
     scope.primed.onPointerDown()
@@ -103,7 +98,7 @@ test('late microphone grants cannot take a later press or keep its session alive
     scope.close()
     // Restore the page to the unasked state for the next test.
     grants.length = 0
-    await microphone_taken().catch(() => undefined)
+    await microphone_taken(time).catch(() => undefined)
     restore()
   }
 })
@@ -125,13 +120,13 @@ for (const order of [[0, 1], [1, 0]]) {
       }
     }
     const time = new VirtualTime()
-    const { restore } = page(time, [Promise.resolve(source().stream)], Delayed)
+    const scope = chat_scope('default', time)
+    const { restore } = page([Promise.resolve(source().stream)], Delayed)
     const editor = {
       getCurrentPageId: () => 'page:test',
       isIn: () => false,
     } as unknown as Editor
-    const take = new TalkTake('default')
-    const clock = Object.getOwnPropertyDescriptor(performance, 'now')
+    const take = new TalkTake('default', scope)
     const fetch = globalThis.fetch
     const posted: (number | 'end')[] = []
     const audio: [number, string][] = []
@@ -144,18 +139,12 @@ for (const order of [[0, 1], [1, 0]]) {
       return new Response(null, { status: 200 })
     }) as typeof fetch
     try {
-      const now = () => time.now_ms()
-      const advance = (ms: number) => {
-        const end = now() + ms
-        while (time.run_next(end)) {}
-      }
-      Object.defineProperty(performance, 'now', { value: now, configurable: true })
       take.start(editor, 'lasso')
       await microtasks_drain()
-      advance(3000)
+      time.advance(3000)
       take.pause()
       take.resume()
-      advance(3000)
+      time.advance(3000)
       take.stop()
       expect(take.held.get()[0]?.said.length).toBe(2)
       take.sent(take.held.get().map((one) => one.id))
@@ -165,9 +154,8 @@ for (const order of [[0, 1], [1, 0]]) {
       expect(audio).toEqual([[1, 'voice-0'], [2, 'voice-1']])
     } finally {
       take.dispose()
-      await microphone_taken().catch(() => undefined)
-      if (clock) Object.defineProperty(performance, 'now', clock)
-      else Reflect.deleteProperty(performance, 'now')
+      scope.close()
+      await microphone_taken(time).catch(() => undefined)
       globalThis.fetch = fetch
       restore()
     }

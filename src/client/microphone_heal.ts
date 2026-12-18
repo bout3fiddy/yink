@@ -13,7 +13,7 @@ type Stop = () => void
 const noop: Stop = () => undefined
 
 export type HealTimers = {
-  now_ms(): number
+  elapsed_ms(): number
   after(ms: number, run: () => void): Stop
   every(ms: number, run: () => void): Stop
 }
@@ -140,7 +140,7 @@ function let_go(mending: Mending): void {
 
   if (state.phase !== 'open') return
 
-  if (mending.tries === 0) mending.silent_since_ms = mending.timers.now_ms()
+  if (mending.tries === 0) mending.silent_since_ms = mending.timers.elapsed_ms()
 
   healing.away(state.heard.hearing().ever)
   state.heard.stop()
@@ -162,7 +162,7 @@ function turn(mending: Mending, way: Way): void {
   mending.tries += 1
   mending.turns += 1
   if (way.session) session_say(true)
-  const rest_until_ms = mending.timers.now_ms() + way.rest_ms
+  const rest_until_ms = mending.timers.elapsed_ms() + way.rest_ms
   wait_turn(mending, way, rest_until_ms, way.rest_ms)
 }
 
@@ -228,7 +228,7 @@ function look(mending: Mending): void {
 
     if (way) {
       plain_heard ||= way.plain
-      healing.healed(way, tries, mending.timers.now_ms() - silent_since_ms)
+      healing.healed(way, tries, mending.timers.elapsed_ms() - silent_since_ms)
     }
 
     mending.tries = 0
@@ -274,7 +274,7 @@ function mending_resume(mending: Mending): void {
   if (mending.state.phase === 'open') mending.state.heard.resume?.()
   if (mending.state.phase === 'waiting') {
     const { way, rest_until_ms } = mending.state
-    const left = rest_until_ms - mending.timers.now_ms()
+    const left = rest_until_ms - mending.timers.elapsed_ms()
     if (left > 0) {
       if (way.session) session_say(true)
       wait_turn(mending, way, rest_until_ms, left)

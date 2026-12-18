@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { VirtualTime } from '../simulation/virtual_time'
+import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { chat_scope } from './chat_scope'
 
 let time: VirtualTime
@@ -77,15 +77,14 @@ test('a chat closed over another leaves the one underneath able to wake its soun
   const sheet = chat_scope('sheet', time)
   const sheet_ear = sheet.auto_send(null).ear
   const untap_sheet = sheet_ear.tap({} as MediaStream, () => true, [])
-  await Bun.sleep(0)
+  await microtasks_drain()
   const audio = contexts[0]!
   expect(audio.resumes).toBe(1)
 
   untap_sheet()
   sheet.close()
   audio.state = 'suspended'
-  const end = time.now_ms() + 100
-  while (time.run_next(end)) {}
+  time.advance(100)
   expect(audio.resumes).toBe(2)
 
   untap_board()

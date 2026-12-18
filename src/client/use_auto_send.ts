@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Editor } from 'tldraw'
+import { time_real } from '../shared/time'
 import type { AutoSend } from './auto_send'
 import { chat_scope, type ChatScope } from './chat_scope'
 import type { ChatProps } from './chat_pane'
@@ -18,7 +19,7 @@ export function use_chat_scope(session: string | null): ChatScope | null {
   useEffect(() => {
     if (session === null) return
 
-    const scope = chat_scope(session)
+    const scope = chat_scope(session, time_real)
     held_set({ session, scope })
     return () => {
       scope.close()

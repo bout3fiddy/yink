@@ -97,10 +97,6 @@ beforeEach(() => {
     navigator: { mediaDevices, audioSession: { type: 'auto' } },
     window: Object.assign(new EventTarget(), {
       isSecureContext: true,
-      setTimeout: time.timeout_set.bind(time),
-      clearTimeout: time.timeout_clear.bind(time),
-      setInterval: (run: () => void, ms: number) => time.timer_add(run, ms, ms),
-      clearInterval: time.timer_remove.bind(time),
     }),
     MediaRecorder: Recorder,
     fetch: async (url: string) => {
@@ -115,7 +111,7 @@ afterEach(async () => {
   grants.length = 0
   recorders.length = 0
   // Return the device's permission cache to the unasked state, as in voice_record.test.
-  if (requests) await microphone_taken().catch(() => undefined)
+  if (requests) await microphone_taken(time).catch(() => undefined)
   for (const [name, was] of saved) {
     if (was) Object.defineProperty(globalThis, name, was)
     else Reflect.deleteProperty(globalThis, name)
@@ -124,13 +120,13 @@ afterEach(async () => {
 })
 
 async function advance(ms: number) {
-  const end = time.now_ms() + ms
-  while (time.run_next(end)) await microtasks_drain()
+  const end = time.elapsed_ms() + ms
+  while (time.run_next_elapsed(end)) await microtasks_drain()
   await microtasks_drain()
 }
 
 function idle() {
-  expect(time.run_next(time.now_ms() + 60_000)).toBe(false)
+  expect(time.run_next_elapsed(time.elapsed_ms() + 60_000)).toBe(false)
 }
 
 for (const away of ['pause', 'hide']) {
@@ -138,7 +134,7 @@ for (const away of ['pause', 'hide']) {
     const first = microphone()
     const next = microphone()
     grants.push(Promise.resolve(first.stream), Promise.resolve(next.stream))
-    const recording = await voice_record('default', () => {})
+    const recording = await voice_record('default', () => {}, undefined, time)
     try {
       first.end()
       expect(first.stops()).toBe(1)
@@ -162,7 +158,7 @@ for (const away of ['pause', 'hide']) {
 test('the recorder cancels its pending rest when it ends', async () => {
   const first = microphone()
   grants.push(Promise.resolve(first.stream))
-  const recording = await voice_record('default', () => {})
+  const recording = await voice_record('default', () => {}, undefined, time)
   first.end()
   expect(recording.waking()).toBe(true)
   recording.cancel()
@@ -173,7 +169,7 @@ test('the recorder cancels its pending rest when it ends', async () => {
 test('pausing a canvas take retires the device wait and the clock together', async () => {
   const first = microphone()
   grants.push(Promise.resolve(first.stream))
-  const take = new TalkTake('default')
+  const take = new TalkTake('default', await open())
   try {
     take.start({ getCurrentPageId: () => 'page:test' } as unknown as Editor, 'lasso')
     await microtasks_drain()
@@ -194,7 +190,7 @@ for (const away of ['pause', 'hide', 'close']) {
     const next = microphone()
     const late = Promise.withResolvers<MediaStream>()
     grants.push(Promise.resolve(first.stream), late.promise)
-    const recording = await voice_record('default', () => {})
+    const recording = await voice_record('default', () => {}, undefined, time)
     try {
       first.end()
       await advance(250)
@@ -218,6 +214,8 @@ test('a pause ends one lifetime, a close ends the chat', async () => {
   const queued: Stop[] = []
   const sheet = await open({
     now_ms: () => time.now_ms(),
+    elapsed_ms: () => time.elapsed_ms(),
+    order_next: () => time.order_next(),
     timeout_set(run, ms) {
       queued.push(run)
       return time.timeout_set(run, ms)
@@ -523,5 +521,52 @@ test('worklets, wake callbacks and delayed answers stay with their chat', async 
   reopened.close()
   board.close()
   expect(a.context.state).toBe('closed')
+  idle()
+})
+
+test('wall clock jumps do not shift recording durations or healing deadlines', async () => {
+  const scope = await open()
+  const first = microphone()
+  const next = microphone()
+  const third = microphone()
+  grants.push(...[first, next, third].map(({ stream }) => Promise.resolve(stream)))
+  const recording = await scope.record(() => {})
+  expect(recording).not.toBeNull()
+  try {
+    await advance(500)
+    expect(recording!.seconds()).toBe(0.5)
+    time.wall_step(-60_000)
+    await advance(500)
+    expect(recording!.seconds()).toBe(1)
+    time.wall_step(600_000)
+    await advance(500)
+    expect(recording!.seconds()).toBe(1.5)
+    first.end()
+    await advance(100)
+    recording!.pause()
+    time.wall_step(-60_000)
+    recording!.resume()
+    await advance(149)
+    expect(requests).toBe(1)
+    await advance(1)
+    expect(requests).toBe(2)
+  } finally {
+    recording!.cancel()
+  }
+  const take = new TalkTake('default', scope)
+  try {
+    take.start(
+      { getCurrentPageId: () => 'page:test', isIn: () => false } as unknown as Editor,
+      'lasso',
+    )
+    await microtasks_drain()
+    await advance(500)
+    time.wall_step(-60_000)
+    await advance(500)
+    expect(take.clock.get().seconds).toBe(1)
+  } finally {
+    take.dispose()
+  }
+  scope.close()
   idle()
 })

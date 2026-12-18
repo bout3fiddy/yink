@@ -18,7 +18,7 @@ import {
   type VoiceDraft,
 } from '../shared/chat_voice'
 import { assert } from '../shared/assert'
-import type { Time, TimerHandle } from '../shared/time'
+import { time_real, type Time, type TimerHandle } from '../shared/time'
 import { piece_bytes_max } from '../shared/take'
 import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
@@ -40,18 +40,10 @@ import { webm_join } from './webm_join'
 export type Stop = () => void
 const noop: Stop = () => undefined
 
-export const browser_time: Time = {
-  now_ms: () => performance.now(),
-  timeout_set: (callback, delay_ms) =>
-    window.setTimeout(callback, delay_ms) as unknown as TimerHandle,
-  timeout_clear: (handle) =>
-    window.clearTimeout(handle as unknown as ReturnType<typeof window.setTimeout>),
-}
-
 export type Lifetime = {
   readonly signal: AbortSignal
   readonly phase: 'live' | 'paused' | 'closed'
-  now_ms(): number
+  elapsed_ms(): number
   after(ms: number, run: () => void): Stop
   every(ms: number, run: () => void): Stop
   on_end(run: Stop): Stop
@@ -114,7 +106,7 @@ export function lifetime_create(time: Time): Lifetime {
   return {
     get signal() { return controller.signal },
     get phase() { return phase },
-    now_ms: () => time.now_ms(),
+    elapsed_ms: () => time.elapsed_ms(),
     after: (ms, run) =>
       phase === 'live' ? timer_after(time, controller.signal, ends, ms, run) : noop,
     every: (ms, run) =>
@@ -534,7 +526,7 @@ export type Held = { readonly stream: MediaStream; readonly session_back: () => 
 
 export async function microphone_open(
   plain = plain_wanted(),
-  time: Time = browser_time,
+  time: Time = time_real,
   sig?: AbortSignal,
 ): Promise<Held | null> {
   if (sig?.aborted) return null
@@ -574,8 +566,8 @@ export const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
 // Opens a microphone directly without any shared prime cache.
-export async function microphone_taken(): Promise<Held> {
-  const held = await microphone_open()
+export async function microphone_taken(time: Time = time_real): Promise<Held> {
+  const held = await microphone_open(plain_wanted(), time)
   assert(held !== null, 'an uncanceled microphone request opens or throws')
   return held
 }
@@ -693,11 +685,11 @@ async function voice_draft(
 }
 
 // Time spoken: it runs while the recording is live and stands still while it is paused.
-function spoken_clock(now_ms: () => number) {
+function spoken_clock(elapsed_ms: () => number) {
   let spoken_ms = 0
-  let live_since_ms: number | null = now_ms()
+  let live_since_ms: number | null = elapsed_ms()
   const said_ms = () =>
-    spoken_ms + (live_since_ms === null ? 0 : now_ms() - live_since_ms)
+    spoken_ms + (live_since_ms === null ? 0 : elapsed_ms() - live_since_ms)
   return {
     said_ms,
     live: () => live_since_ms !== null,
@@ -706,7 +698,7 @@ function spoken_clock(now_ms: () => number) {
       live_since_ms = null
     },
     go() {
-      live_since_ms = now_ms()
+      live_since_ms = elapsed_ms()
     },
     // Held, at an earlier time: what was recorded since is not kept.
     back(to_ms: number) {
@@ -896,7 +888,7 @@ function recording_build(
   host: RecordHost,
 ): Recording {
   const { signal, timers } = host
-  const clock = spoken_clock(() => timers.now_ms())
+  const clock = spoken_clock(() => timers.elapsed_ms())
   const { said_ms } = clock
   const taped = pieces_recorder(
     { session, format, clock, after: timers.after, signal }, spent, full,
@@ -984,9 +976,10 @@ export async function voice_record(
   session: string,
   full: () => void,
   spent: VoiceSpent = nothing_spent,
+  time: Time = time_real,
 ): Promise<Recording> {
-  const life = lifetime_create(browser_time)
-  const timers = { now_ms: life.now_ms, after: life.after, every: life.every }
+  const life = lifetime_create(time)
+  const timers = { elapsed_ms: life.elapsed_ms, after: life.after, every: life.every }
   try {
     const recording = await record_in_scope(
       session,
@@ -994,8 +987,8 @@ export async function voice_record(
       {
         signal: life.signal,
         timers,
-        take_microphone: () => microphone_open(plain_wanted(), browser_time, life.signal),
-        open_microphone: (plain) => microphone_open(plain, browser_time, life.signal),
+        take_microphone: () => microphone_open(plain_wanted(), time, life.signal),
+        open_microphone: (plain) => microphone_open(plain, time, life.signal),
         unprime: noop,
         tap_ear: () => noop,
         on_end: life.on_end,

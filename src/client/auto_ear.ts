@@ -29,7 +29,7 @@ export type ScopeEar = {
 export type EarHost = {
   readonly session: string
   readonly signal: () => AbortSignal
-  now_ms(): number
+  elapsed_ms(): number
   every(ms: number, run: () => void): () => void
 }
 
@@ -208,7 +208,7 @@ export class ChatEar implements ScopeEar {
 
   private async post(): Promise<void> {
     for (const wake of this.wakes) wake()
-    if (this.posting || this.sound.length === 0 || this.host.now_ms() < this.away_until) return
+    if (this.posting || this.sound.length === 0 || this.host.elapsed_ms() < this.away_until) return
 
     const sig = this.host.signal()
     const parts = this.sound.splice(0)
@@ -258,7 +258,7 @@ export class ChatEar implements ScopeEar {
 
       if (this.epoch === epoch) this.said = null
       this.taken ||= taken
-      this.away_until = this.host.now_ms() + away_wait_ms
+      this.away_until = this.host.elapsed_ms() + away_wait_ms
     }
   }
 }

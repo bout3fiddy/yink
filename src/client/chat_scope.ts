@@ -4,12 +4,11 @@
 
 import type { PointerEvent } from 'react'
 import { assert } from '../shared/assert'
-import type { Time } from '../shared/time'
+import { time_real, type Time } from '../shared/time'
 import { ChatEar, type ScopeEar } from './auto_ear'
 import { AutoSend } from './auto_send'
 import { plain_wanted, type HealTimers, type Turns } from './microphone_heal'
 import {
-  browser_time,
   held_release,
   lifted_ms,
   lifetime_create,
@@ -49,7 +48,7 @@ export type ChatScope = {
 
 export type ScopeRuntime = {
   readonly time: Time
-  now_ms(): number
+  elapsed_ms(): number
   signal(): AbortSignal
   every(ms: number, run: () => void): Stop
   on_end(run: Stop): Stop
@@ -165,7 +164,7 @@ function scope_ears(session: string, life: Lifetime) {
     const ear = new ChatEar({
       session,
       signal: () => life.signal,
-      now_ms: () => life.now_ms(),
+      elapsed_ms: () => life.elapsed_ms(),
       every: (ms, run) => life.every(ms, run),
     })
     active_ear = ear
@@ -176,7 +175,7 @@ function scope_ears(session: string, life: Lifetime) {
     const auto = new AutoSend(session, board, {
       ear,
       signal: () => life.signal,
-      now_ms: () => life.now_ms(),
+      elapsed_ms: () => life.elapsed_ms(),
       every: (ms, run) => life.every(ms, run),
       on_dispose: () => {
         ear.pause()
@@ -204,11 +203,11 @@ function scope_ears(session: string, life: Lifetime) {
   return { tap_ear, auto_send, pause, resume, close }
 }
 
-export function chat_scope(session: string, time: Time = browser_time): ChatScope {
+export function chat_scope(session: string, time: Time = time_real): ChatScope {
   const life = lifetime_create(time)
   const primer = scope_primer(life, time)
   const ears = scope_ears(session, life)
-  const timers: HealTimers = { now_ms: life.now_ms, after: life.after, every: life.every }
+  const timers: HealTimers = { elapsed_ms: life.elapsed_ms, after: life.after, every: life.every }
   const open_for = (sig: AbortSignal) => (plain: boolean) => microphone_open(plain, time, sig)
   const scope: ChatScope = {
     get signal() { return life.signal },
@@ -251,7 +250,7 @@ export function chat_scope(session: string, time: Time = browser_time): ChatScop
   }
   runtimes.set(scope, {
     time,
-    now_ms: life.now_ms,
+    elapsed_ms: life.elapsed_ms,
     signal: () => life.signal,
     every: life.every,
     on_end: life.on_end,
