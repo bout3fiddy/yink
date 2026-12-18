@@ -116,9 +116,6 @@ export class VoiceKeep {
       this.day_bytes += await notes_end_mend(notes)
       this.whole = notes
     }
-    if (this.day_bytes - replaced + note.audio.length > voice_day_bytes_max) return
-
-    await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
     const line = {
       t: note.at_ms,
       session: note.session,
@@ -132,11 +129,15 @@ export class VoiceKeep {
       ...(note.transcript !== undefined && { transcript: note.transcript }),
     }
     const text = `${JSON.stringify(line)}\n`
+    const added = note.audio.length + Buffer.byteLength(text)
+    if (this.day_bytes - replaced + added > voice_day_bytes_max) return
+
+    await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
     this.whole = null
     await fs.promises.appendFile(notes, text, { mode: 0o600 })
     this.whole = notes
     this.kept.add(file)
-    this.day_bytes += note.audio.length - replaced + Buffer.byteLength(text)
+    this.day_bytes += added - replaced
   }
 }
 

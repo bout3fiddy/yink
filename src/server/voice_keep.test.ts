@@ -217,6 +217,22 @@ test('notes that could not be read are mended at the next recording', async () =
   expect(lines.map((line) => line.sha256)).toEqual(['b'.repeat(64)])
 })
 
+// The day counts a recording's line too: one whose audio fits and line does not is not kept.
+test('a recording fits the day with its line, or is not kept', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  fs.mkdirSync(day, { recursive: true })
+  const filler = path.join(day, 'filler.webm')
+  fs.writeFileSync(filler, '')
+  fs.truncateSync(filler, voice_day_bytes_max - 1000)
+
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(keep.keep(note('a'.repeat(64), 900))).toBe(true)
+  await keep.settled()
+  expect(fs.existsSync(path.join(day, 'notes.jsonl'))).toBe(false)
+  expect(fs.readdirSync(day)).toEqual(['filler.webm'])
+})
+
 // Each recording costs the same, however many are kept already: the notes are read once.
 test('many recordings read the kept notes once', async () => {
   const directory = folder()
