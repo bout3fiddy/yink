@@ -37,11 +37,6 @@ beforeEach(() => {
   const globals = {
     document: { hidden: false },
     navigator: {},
-    window: {
-      setTimeout: time.timeout_set.bind(time),
-      setInterval: (look: () => void) => looks.push(look),
-      clearInterval: () => void (looks = []),
-    },
   }
   for (const [name, value] of Object.entries(globals)) {
     before.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
@@ -92,11 +87,22 @@ function device(heard: (boolean | 'refused')[]) {
       }
     }) as never,
   }
-  const input = microphone_healing(held(0), healing)
+  const timers = {
+    elapsed_ms: () => time.elapsed_ms(),
+    after: (ms: number, run: () => void) => {
+      const handle = time.timeout_set(run, ms)
+      return () => time.timeout_clear(handle)
+    },
+    every: (_ms: number, run: () => void) => {
+      looks.push(run)
+      return () => { looks = [] }
+    },
+  }
+  const input = microphone_healing(held(0), healing, timers)
   const turn = async () => {
     looks[0]?.()
     await microtasks_drain()
-    time.run_next(time.now_ms() + 1000)
+    time.run_next_elapsed(time.elapsed_ms() + 1000)
     await microtasks_drain()
   }
   const pause = () => (paused = !(live = false))
@@ -124,7 +130,7 @@ test('with every way tried the person is told, and no more are opened', async ()
   const { input, said, turn } = device([false, false, 'refused', 'refused', true])
   await turn()
   await turn()
-  time.run_next(time.now_ms() + 1000)
+  time.run_next_elapsed(time.elapsed_ms() + 1000)
   await microtasks_drain()
   expect(said.filter((line) => line.startsWith('asked'))).toEqual(['asked', 'asked', 'asked plain'])
   expect(input.dead()).toBe(true)
@@ -137,7 +143,7 @@ test('with every way tried the person is told, and no more are opened', async ()
 test('a recording ended while another microphone opens opens none', async () => {
   const { input, said } = device([false, true])
   looks[0]!()
-  time.run_next(time.now_ms() + 1000)
+  time.run_next_elapsed(time.elapsed_ms() + 1000)
   input.stop()
   await microtasks_drain()
   expect(said).toEqual(['away false', 'stopped 0', 'back 0'])
@@ -147,14 +153,14 @@ test('a recording ended while another microphone opens opens none', async () => 
 test('a microphone taken while recording is replaced, and while paused is not', async () => {
   const recording = device([true, true])
   recording.taken()
-  time.run_next(time.now_ms() + 1000)
+  time.run_next_elapsed(time.elapsed_ms() + 1000)
   await microtasks_drain()
   expect(recording.said).toContain('on 1')
 
   const paused = device([true, true])
   paused.pause()
   paused.taken()
-  time.run_next(time.now_ms() + 1000)
+  time.run_next_elapsed(time.elapsed_ms() + 1000)
   await microtasks_drain()
   expect(paused.said).toEqual(['ended'])
 })
@@ -165,13 +171,13 @@ test('a microphone paused while another is awaited opens once the person goes on
     looks[0]!()
     if (away === 'paused') pause()
     else Object.assign(document, { hidden: true })
-    time.run_next(time.now_ms() + 1000)
+    time.run_next_elapsed(time.elapsed_ms() + 1000)
     await microtasks_drain()
     expect(said).toEqual(['away false', 'stopped 0', 'back 0'])
 
     if (away === 'paused') resume()
     else Object.assign(document, { hidden: false })
-    time.run_next(time.now_ms() + 1000)
+    time.run_next_elapsed(time.elapsed_ms() + 1000)
     await microtasks_drain()
     expect(said.slice(3)).toEqual(['asked', 'on 1'])
     input.stop()

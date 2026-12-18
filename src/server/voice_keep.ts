@@ -68,7 +68,7 @@ export class VoiceKeep {
   private queued_bytes = 0
   private readonly seen = new Set<string>()
   private index: Sqlite | null = null
-  // The day whose notes were last written whole from the index; null writes them again.
+  // The day whose notes match the index. On failure check them again before appending.
   private day: string | null = null
   // Files in today's folder that no indexed row names: counted until replaced.
   private bare = new Map<string, number>()
@@ -96,9 +96,9 @@ export class VoiceKeep {
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
-        // A write that failed partway can leave the day's notes cut short: they are written again.
-        this.day = null
+        // Take the replay even if only the append failed. The index knows what committed.
         this.seen.delete(key)
+        this.day = null
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
       })
       .finally(() => { this.queued_bytes -= bytes })
@@ -114,11 +114,13 @@ export class VoiceKeep {
     const { directory, blob_root, log } = this.deps
     const { blobs_dir } = store_paths(directory, blob_root)
     await blob_files.mkdir_async(directory, true)
+    // Leave unreadable notes alone. Repair a lost or cut line from the index before appending.
+    const mirror = await notes_read(notes)
     if (blob_root !== undefined) await blob_files.mkdir_async(blob_root, true)
     const opened = this.index === null
     const index = this.index ?? await index_open(directory, blob_root)
     try {
-      await reconcile_voice_days(index, directory, blobs_dir, day)
+      await reconcile_voice_days(index, directory, blobs_dir, day, mirror)
       await blob_files.mkdir_async(folder, true)
 
       const rows = index.prepare(
@@ -135,8 +137,8 @@ export class VoiceKeep {
         }
       }
       const text = rows.map((row) => `${row.line}\n`).join('')
-      if (text) await blob_files.write_text_async(notes, text)
-      else await blob_files.rm_async(notes)
+      if (!text) await blob_files.rm_async(notes)
+      else if (text !== mirror) await blob_files.write_text_async(notes, text)
       this.index = index
       this.bare = bare
       this.day = day
@@ -199,6 +201,13 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 }
 
 export const voice_keep_current = (): VoiceKeep | null => current
+
+// Notes not there yet are none; notes that could not be read are not taken for none, or whole.
+const notes_read = (notes: string): Promise<string> =>
+  blob_files.read_text_async(notes).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
 
 // Opens the index and migrates a prior standalone notes.sqlite when joining the host store.
 // Whole additions from 1.13.0 and pruned days are reconciled on every day opening.
@@ -281,7 +290,7 @@ type VoiceAddition = {
 // Reconcile kept day folders against the index: drop rows whose entire day folder was pruned,
 // keep committed rows whose notes.jsonl alone disappeared, and import whole 1.13.0 additions.
 async function reconcile_voice_days(
-  index: Sqlite, directory: string, blobs_dir: string, today: string,
+  index: Sqlite, directory: string, blobs_dir: string, today: string, mirror: string,
 ): Promise<void> {
   assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'reconcile paths are absolute')
   assert(day_pattern.test(today), 'reconciled day is named by its date')
@@ -291,8 +300,7 @@ async function reconcile_voice_days(
   const disk_set = new Set(disk_days)
   const kept_days = disk_days.filter((d) => d >= days_before(today, voice_days_kept - 1))
   const texts = await Promise.all(kept_days.map((d) =>
-    blob_files.read_text_async(path.join(directory, d, 'notes.jsonl'))
-      .catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw e }),
+    d === today ? mirror : notes_read(path.join(directory, d, 'notes.jsonl')),
   ))
   const has_table = Boolean(index.prepare(has_notes).get())
   const seen = new Set<string>()

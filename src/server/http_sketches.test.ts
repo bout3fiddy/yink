@@ -41,3 +41,18 @@ test('even a fresh revision cannot move a locked, guest or cross-page selection'
     expect(sketch_plan(scene(records), request)).toBeNull()
   }
 })
+
+test('a group moves with all it holds, so not with a locked shape inside', () => {
+  const moving = { ...caption, meta: { sketch: { ...sketch, roles: { Place: [group.id] } } } }
+  const inner = { ...group, id: 'shape:inner', parentId: group.id }
+  const request = {
+    id: moving.id,
+    revision: document_hash([moving, group]),
+    edit: { update: [{ id: group.id, x: 42 }] },
+  }
+  for (const isLocked of [false, true]) {
+    const held = { ...shape, id: 'shape:held', parentId: inner.id, isLocked }
+    const plan = sketch_plan(scene([moving, group, inner, held]), request)
+    expect(plan === null).toBe(isLocked)
+  }
+})

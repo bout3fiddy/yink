@@ -101,6 +101,14 @@ check Claims Members pass
 mutate Claims DropReplay Ownership
 mutate Claims CutAll OnlyTarget
 mutate Claims AllowStale Confirmed
+mutate Claims DropOnEnd KeptUntilHeard
+mutate Claims DropOnRefusal KeptUntilHeard
+mutate Claims DropOnRestart KeptUntilHeard
+mutate Claims AnswerFirst Delivers
+mutate Claims NeedAnchor Delivers
+mutate Claims RerunUnknown OneRun
+mutate Claims AskFirst PersonLast
+mutate Claims TakeOld Stable
 
 check Revisions Revisions pass
 mutate Revisions AckEarly Durable
@@ -260,6 +268,9 @@ mutate LiveViews LeakPage Clean
 mutate LiveViews DoubleInput OneTarget
 mutate LiveViews LoseField Stable
 mutate LiveViews PublishEvent Private
+mutate LiveViews SaveLive NoRows
+mutate LiveViews PassOlder Latest
+mutate LiveViews ShareSlot Latest
 
 check Canvas Canvas pass
 mutate Canvas IgnoreHash UnchangedTarget
@@ -307,6 +318,10 @@ mutate Ear KeepSpeech OwnSpeech
 mutate Ear SharedWake Wakeable
 mutate Ear SharedLoud Audible
 mutate Ear TopTaps Audible
+mutate Ear KeepTimer Together
+mutate Ear LateOpen Allowed
+mutate Ear LateGrant Together
+mutate Ear LateAnswer Retired
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
 mutate Wake SendFirst Fenced
@@ -422,11 +437,14 @@ mutate Turns JoinOnSend EchoOnly
 mutate Turns StopWaiting Targets
 mutate Turns ForgetStop Targets
 mutate Turns ForgetAnswered OneAnswer
+mutate Turns GuestSteers Isolated
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly
 mutate Gestures LateHold CanHold
 mutate Gestures StickyZoom Recovered
+mutate Gestures IgnoreRest Rested
+mutate Gestures CarrySpeed Timed
 
 check TabSession TabSession pass
 mutate TabSession ForgetProbe Watched

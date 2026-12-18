@@ -45,8 +45,8 @@ import { pen_ink_set, pointer_tool, ToolStrip } from './tool_strip'
 import { TalkBoard, TalkMarks, TalkStrip, type TalkBoardValue } from './talk_board'
 import { TalkTake } from './talk_take'
 import { TalkThreads } from './talk_threads'
-import type { AutoSend } from './auto_send'
-import { use_auto_board, use_auto_chat } from './use_auto_send'
+import type { ChatScope } from './chat_scope'
+import { use_auto_board, use_auto_chat, use_chat_scope } from './use_auto_send'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
@@ -73,9 +73,9 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   const { views, log, lasso, marks, scripts } = use_draw_stores(session)
   const logging = use_undo_log(log, editor, online)
   const mount = use_draw_mount(session, started_ms, views, notice_show, editor_set, log)
-  const take = use_talk_take(session, notice_show, chat_open_set)
-  const auto = use_auto_board(session, editor, take)
-  const talk_board = use_talk_board(session, editor, take, chat_open, auto)
+  const { take, talk_board } = use_board_talk(
+    session, editor, chat_open, notice_show, chat_open_set,
+  )
   const open_canvas = use_canvas_open(session, editor, chat_open, chat_open_set)
   const mp = use_draw_multiplayer(session, title)
   use_place_from_home(session, editor, notice_show)
@@ -199,18 +199,29 @@ function use_draw_stores(session: string) {
   return { views, log, lasso, marks, scripts }
 }
 
-// What the chat and the canvas are told of this board, the same until one of these changes.
-function use_talk_board(
-  ...board: [string, Editor | null, TalkTake, boolean, AutoSend | null]
-): TalkBoardValue {
-  const [session, editor, take, chat_open, auto] = board
-  return useMemo(() => ({ session, editor, take, chat_open, auto }), board)
+// What the chat and the canvas share on this board: one scope, its take and optional auto-send.
+function use_board_talk(
+  session: string,
+  editor: Editor | null,
+  chat_open: boolean,
+  notice_show: (text: string) => void,
+  chat_open_set: (open: boolean) => void,
+): { take: TalkTake; talk_board: TalkBoardValue } {
+  const scope = use_chat_scope(session)
+  const take = use_talk_take(session, scope, notice_show, chat_open_set)
+  const auto = use_auto_board(scope, editor, take)
+  const talk_board = useMemo<TalkBoardValue>(
+    () => ({ session, editor, take, chat_open, auto, scope }),
+    [session, editor, take, chat_open, auto, scope],
+  )
+  return { take, talk_board }
 }
 
 // This page's talk while sketching: one take at a time, ended when the page lets go of the
 // board, and its troubles said where the canvas says its own.
 function use_talk_take(
   session: string,
+  scope: ChatScope | null,
   notice_show: (text: string) => void,
   chat_open_set: (open: boolean) => void,
 ): TalkTake {
@@ -222,6 +233,9 @@ function use_talk_take(
     () => take.held.get().filter((held) => held.mode === 'sketch').at(-1)?.id ?? null,
     [take],
   )
+  useEffect(() => {
+    take.bind_scope(scope)
+  }, [take, scope])
   useEffect(() => () => take.dispose(), [take])
 
   // A stopped take is a draft in the chat: the chat opens on the pen's, to be sent or thrown away.
