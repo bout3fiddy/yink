@@ -570,3 +570,15 @@ test('a stale reconnect delivery does not run work whose answer the board alread
   core.claude(result(''))
   expect(core.request(second)).toEqual([])
 })
+
+// The person is shown all the agent would run: Allow runs no more than they saw (#150).
+test('a command asked about is shown whole, however long', () => {
+  const command = 'printf archive; '.repeat(210) + 'rm -rf ~/x'
+  const [action] = new HostCore(counter()).claude({
+    type: 'control_request',
+    request_id: 'r1',
+    request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command } },
+  })
+  if (action?.kind !== 'ask') throw new Error('the person was not asked')
+  expect(question_of(action, '/board')).toMatchObject({ detail: command })
+})

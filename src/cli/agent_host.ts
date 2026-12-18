@@ -2238,11 +2238,12 @@ export function question_of(action: Ask, folder: string) {
   const file = typeof input.file_path === 'string' ? input.file_path : null
   const text =
     command !== null ? 'wants to run' : file !== null ? 'wants to change' : `wants to use ${tool}`
-  const detail = command ?? file ?? JSON.stringify(input).slice(0, 400)
+  // Shown whole, or not asked: Allow runs no more than the person saw.
+  const detail = command ?? file ?? JSON.stringify(input)
   return {
     key: action.key,
     text,
-    detail: detail.slice(0, 2000),
+    detail,
     ...(command !== null && { shell: true as const }),
     folder: path.basename(folder),
     choices: ['Deny', 'Allow'],

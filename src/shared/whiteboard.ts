@@ -245,12 +245,13 @@ export const recovery_question = {
   choices: ['Leave it', 'Run again'],
 }
 
-const question_detail_max = 2000
+// A question too long to show whole is refused, and the agent told no.
+const question_detail_max = 12_000
 const words_short = (value: unknown, max: number) =>
   typeof value === 'string' &&
   value.trim() !== '' &&
   [...value].length <= max &&
-  request_text_valid(value)
+  !text_controls.test(value)
 
 const choice_valid = (chosen: unknown, count: number) =>
   Number.isSafeInteger(chosen) && (chosen as number) >= 0 && (chosen as number) < count

@@ -820,7 +820,7 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   const question = {
     key: question_key,
     text: 'wants to run',
-    detail: 'rm -rf build',
+    detail: 'rm -rf build; '.repeat(800),
     shell: true,
     folder: 'yink',
     choices: ['Deny', 'Allow'],
@@ -842,6 +842,7 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   await host('ack', { event: id, state: 'received' })
   expect((await ask({ ...question, choices: ['Allow'] })).status).toBe(400)
   expect((await ask({ ...question, chosen: 1 })).status).toBe(400)
+  expect((await ask({ ...question, detail: 'x'.repeat(12_001) })).status).toBe(400)
 
   // The board alone says how many answers came before it, for the list of boards' tally.
   expect((await ask({ ...question, after: 3 })).status).toBe(400)
