@@ -9,7 +9,7 @@ import { SimulatedDisk } from '../simulation/simulated_disk'
 import { sketch_disk, sketch_save, sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
-import { disk_open } from './storage'
+import { disk_open, envelope_encode } from './storage'
 
 test('one guest push counts its own creates and deletes and caches only the final room', () => {
   const guest = { id: 'aaaaaaaaaaaaaaaa', name: 'Sam' }
@@ -90,6 +90,39 @@ test('the 1.13.0 copy waits for quiet or the deadline and imports old edits', as
     expect(disk.read('board.snapshot')).toEqual(older)
     board = Board.open({ disk, time })
     expect(board.shapes().map(record => record.id)).toEqual(['shape:old'])
+  } finally {
+    board?.destroy()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('the timed copy matches sync-core byte for byte with Unicode and deletions', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-bytes-'))
+  const disk = disk_open(directory)
+  const time = new VirtualTime()
+  let board: Board | undefined
+  try {
+    Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+    board = Board.open({ disk, time })
+    const room = board['room']
+    const first = sketch_square('shape:one', 42)
+    const last = sketch_square('shape:two', 15)
+    await room.updateStore(store => {
+      store.put(first)
+      store.put({ ...last, meta: { note: '🖊️ Één, "two"\n]}\\' } })
+    })
+    await room.updateStore(store => store.delete(first.id))
+    time.advance(save_delay_ms)
+    const snapshot = room.getCurrentSnapshot()
+    expect(snapshot.tombstones?.[first.id]).toBe(snapshot.documentClock)
+    const payload = new TextEncoder().encode(JSON.stringify(snapshot))
+    const expected = envelope_encode({ kind: 'board', label: '-', payload })
+    expect(disk.read('board.snapshot')).toEqual(expected)
+    const copy = fs.readFileSync(path.join(directory, 'board.snapshot'))
+    expect(expected).toEqual(new Uint8Array(copy))
+    board.destroy()
+    board = undefined
+    expect(disk.read('board.snapshot')).toEqual(expected)
   } finally {
     board?.destroy()
     fs.rmSync(directory, { recursive: true, force: true })

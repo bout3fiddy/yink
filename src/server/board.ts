@@ -228,7 +228,8 @@ export class Board {
       documents: records.map((state) => ({ state, lastChangedClock: 0 })),
     }
     assert(shapes_count(records) === 0, 'new rooms contain no ink')
-    snapshot_save(disk, snapshot)
+    const payload = new TextEncoder().encode(JSON.stringify(snapshot))
+    snapshot_save(disk, envelope_encode({ kind: 'board', label: '-', payload }))
     NativeScene.create_file(disk, { room_epoch, id_namespace })
   }
 
@@ -911,7 +912,9 @@ export class Board {
     if (due) time.timeout_clear(due.timer)
     this.copy_due = undefined
     try {
-      snapshot_save(disk, this.room.getCurrentSnapshot())
+      const current = disk.read('board.snapshot')
+      assert(current !== null, 'the open room has a committed canvas')
+      snapshot_save(disk, current)
     } catch (error) {
       // Retry a failed copy even if the pen never moves again.
       if (due) this.copy_schedule()
@@ -944,9 +947,7 @@ export class Board {
   }
 }
 
-function snapshot_save(disk: Disk, snapshot: RoomSnapshot): void {
-  const payload = new TextEncoder().encode(JSON.stringify(snapshot))
-  const bytes = envelope_encode({ kind: 'board', label: '-', payload })
+function snapshot_save(disk: Disk, bytes: Uint8Array): void {
   assert(envelope_decode(bytes, 'board').ok, 'the snapshot copy decodes')
   // The disk checks the actual file here. A logical read would return the live canvas.
   disk.write_atomic('board.snapshot', bytes)
