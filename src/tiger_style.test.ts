@@ -134,7 +134,6 @@ const port_exceptions: Record<string, PortCounts> = {
   'server/socket_wire.ts': { timer: 2 },
   'server/tailnet.ts': { file: 1, file_use: 1 },
   'server/telemetry_store.ts': { file: 1, file_use: 5 },
-  'server/voice_keep.ts': { file: 1, file_use: 20 },
 }
 
 const global_roots = new Set(['globalThis', 'window', 'global'])

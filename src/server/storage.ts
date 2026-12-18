@@ -2,6 +2,7 @@
 // payload's size and checksum, so a file is verified on every read and again straight after
 // every write. A file is replaced atomically, so a crash leaves the old one or the new one.
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
@@ -713,5 +714,178 @@ export function directory_sync(directory: string): void {
     fs.fsyncSync(descriptor)
   } finally {
     fs.closeSync(descriptor)
+  }
+}
+
+export type FileStat = {
+  readonly is_file: boolean
+  readonly is_dir: boolean
+  readonly size: number
+  readonly dev: number
+  readonly ino: number
+  readonly nlink: number
+  readonly mtime_ms: number
+}
+
+export type StagedUpload = {
+  write(chunk: Uint8Array): Promise<void>
+  sync(): Promise<void>
+  close(): Promise<void>
+}
+
+const stat_view = (stat: fs.Stats): FileStat => ({
+  is_file: stat.isFile(),
+  is_dir: stat.isDirectory(),
+  size: stat.size,
+  dev: stat.dev,
+  ino: stat.ino,
+  nlink: stat.nlink,
+  mtime_ms: stat.mtimeMs,
+})
+
+// File-system port for the sealed blob store and voice keeper: every raw fs call lives here.
+export const blob_files = {
+  lstat_sync: (file: string): FileStat | null => {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    return stat ? stat_view(stat) : null
+  },
+  lstat_async: async (file: string): Promise<FileStat | null> => {
+    try {
+      return stat_view(await fs.promises.lstat(file))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  },
+  stat_size_async: async (file: string): Promise<number> => (await fs.promises.stat(file)).size,
+  mkdir_sync: (dir: string, recursive = false): void => {
+    try {
+      fs.mkdirSync(dir, { recursive, mode: 0o700 })
+    } catch (error) {
+      if (recursive || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  },
+  mkdir_async: async (dir: string, recursive = false): Promise<void> => {
+    try {
+      await fs.promises.mkdir(dir, { recursive, mode: 0o700 })
+    } catch (error) {
+      if (recursive || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  },
+  create_sync: (file: string): void => {
+    try {
+      fs.closeSync(fs.openSync(file, 'wx', 0o600))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  },
+  readdir_sync: (dir: string): string[] => fs.readdirSync(dir),
+  readdir_async: (dir: string): Promise<string[]> => fs.promises.readdir(dir),
+  read_bytes_sync: (file: string): Uint8Array => new Uint8Array(fs.readFileSync(file)),
+  read_text_async: (file: string): Promise<string> => fs.promises.readFile(file, 'utf8'),
+  write_text_async: (file: string, text: string): Promise<void> =>
+    fs.promises.writeFile(file, text, { mode: 0o600 }),
+  append_text_async: (file: string, text: string): Promise<void> =>
+    fs.promises.appendFile(file, text, { mode: 0o600 }),
+  rm_sync: (target: string, recursive = false): void =>
+    fs.rmSync(target, { recursive, force: true }),
+  rm_async: (target: string, recursive = false): Promise<void> =>
+    fs.promises.rm(target, { recursive, force: true }),
+  link_sync: (from: string, to: string): void => fs.linkSync(from, to),
+  link_async: (from: string, to: string): Promise<void> => fs.promises.link(from, to),
+  rename_sync: (from: string, to: string): void => fs.renameSync(from, to),
+  rename_async: (from: string, to: string): Promise<void> => fs.promises.rename(from, to),
+  utimes_sync: (file: string, ms: number): void => fs.utimesSync(file, ms / 1000, ms / 1000),
+  utimes_async: (file: string, ms: number): Promise<void> =>
+    fs.promises.utimes(file, ms / 1000, ms / 1000),
+}
+
+export function file_sha256_sync(
+  file: string, max_bytes: number,
+): { sha256: string; bytes: number } {
+  assert(path.isAbsolute(file), 'hashed file uses an absolute path')
+  assert(max_bytes > 0, 'hashed file size is bounded')
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    const hash = createHash('sha256')
+    const chunk = new Uint8Array(64 * 1024)
+    let bytes = 0
+    for (;;) {
+      const read = fs.readSync(fd, chunk, 0, chunk.byteLength, null)
+      if (read === 0) break
+      bytes += read
+      if (bytes > max_bytes) break
+      hash.update(chunk.subarray(0, read))
+    }
+    return { sha256: hash.digest('hex'), bytes }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+export function file_stage_bytes_sync(temp: string, bytes: Uint8Array): void {
+  assert(path.isAbsolute(temp), 'staged bytes live at an absolute path')
+  assert(bytes.byteLength > 0, 'staged bytes are nonempty')
+  const fd = fs.openSync(temp, 'wx', 0o600)
+  try {
+    fs.writeFileSync(fd, bytes)
+    fs.fsyncSync(fd)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+export async function file_stage_bytes_async(temp: string, bytes: Uint8Array): Promise<void> {
+  assert(path.isAbsolute(temp), 'staged bytes live at an absolute path')
+  assert(bytes.byteLength > 0, 'staged bytes are nonempty')
+  const handle = await fs.promises.open(temp, 'wx', 0o600)
+  try {
+    await handle.writeFile(bytes)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+export function file_stage_copy_sync(
+  source: string, temp: string, expected_bytes: number, modified_ms: number,
+): void {
+  assert(path.isAbsolute(source) && path.isAbsolute(temp), 'staged copy uses absolute paths')
+  assert(expected_bytes > 0, 'staged copy has bounded positive size')
+  const src = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    const dst = fs.openSync(temp, 'wx', 0o600)
+    try {
+      const chunk = new Uint8Array(64 * 1024)
+      let copied = 0
+      for (;;) {
+        const read = fs.readSync(src, chunk, 0, chunk.byteLength, null)
+        if (read === 0) break
+        for (let at = 0; at < read; ) at += fs.writeSync(dst, chunk, at, read - at)
+        copied += read
+      }
+      if (copied !== expected_bytes) throw new StorageError('Incomplete media file.')
+      if (modified_ms > 0) fs.futimesSync(dst, modified_ms / 1000, modified_ms / 1000)
+      fs.fsyncSync(dst)
+    } finally {
+      fs.closeSync(dst)
+    }
+  } finally {
+    fs.closeSync(src)
+  }
+}
+
+export async function file_upload_open_async(file: string): Promise<StagedUpload> {
+  assert(path.isAbsolute(file), 'upload file lives at an absolute path')
+  const handle = await fs.promises.open(file, 'wx', 0o600)
+  assert(fs.lstatSync(file).isFile(), 'opened upload is a regular file')
+  return {
+    write: async (chunk) => {
+      for (let at = 0; at < chunk.byteLength; ) {
+        at += (await handle.write(chunk, at)).bytesWritten
+      }
+    },
+    sync: () => handle.sync(),
+    close: () => handle.close(),
   }
 }

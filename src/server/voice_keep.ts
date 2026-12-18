@@ -7,7 +7,6 @@
 // that fails is told to the log and passed by: a recording kept is never worth stopping a
 // board for.
 
-import fs from 'node:fs'
 import path from 'node:path'
 import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
@@ -16,7 +15,7 @@ import {
   blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_link_once_async,
   blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
 } from './blob_store'
-import { directory_sync } from './storage'
+import { blob_files, directory_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
 
 export const voice_days_kept = telemetry_days_kept
@@ -114,15 +113,13 @@ export class VoiceKeep {
     assert(day_pattern.test(day), 'an opened day is named by its date')
     const { directory, blob_root, log } = this.deps
     const { blobs_dir } = store_paths(directory, blob_root)
-    await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 })
-    if (blob_root !== undefined) {
-      await fs.promises.mkdir(blob_root, { recursive: true, mode: 0o700 })
-    }
+    await blob_files.mkdir_async(directory, true)
+    if (blob_root !== undefined) await blob_files.mkdir_async(blob_root, true)
     const opened = this.index === null
     const index = this.index ?? await index_open(directory, blob_root)
     try {
       await reconcile_voice_days(index, directory, blobs_dir, day)
-      await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
+      await blob_files.mkdir_async(folder, true)
 
       const rows = index.prepare(
         'SELECT line, file, sha256 FROM notes WHERE day = ? ORDER BY rowid',
@@ -133,13 +130,13 @@ export class VoiceKeep {
       await voice_prune(directory, day, log, blob_root, index)
       for (const row of rows) {
         const blob = path.join(blobs_dir, String(row.sha256))
-        if (fs.lstatSync(blob, { throwIfNoEntry: false })?.isFile()) {
+        if (blob_files.lstat_sync(blob)?.is_file) {
           await blob_hardlink_async(blob, path.join(folder, String(row.file)))
         }
       }
       const text = rows.map((row) => `${row.line}\n`).join('')
-      if (text) await fs.promises.writeFile(notes, text, { mode: 0o600 })
-      else await fs.promises.rm(notes, { force: true })
+      if (text) await blob_files.write_text_async(notes, text)
+      else await blob_files.rm_async(notes)
       this.index = index
       this.bare = bare
       this.day = day
@@ -189,7 +186,7 @@ export class VoiceKeep {
     }
     await blob_hardlink_async(blob, path.join(folder, file))
     this.bare.delete(file)
-    await fs.promises.appendFile(notes, `${line}\n`, { mode: 0o600 })
+    await blob_files.append_text_async(notes, `${line}\n`)
   }
 }
 
@@ -226,7 +223,7 @@ async function migrate_standalone(
 ): Promise<boolean> {
   assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'migration paths are absolute')
   const old_file = path.join(directory, 'notes.sqlite')
-  if (!fs.lstatSync(old_file, { throwIfNoEntry: false })?.isFile()) return false
+  if (!blob_files.lstat_sync(old_file)?.is_file) return false
   const old = blob_index_open(old_file, false)
   let rows: Record<string, unknown>[]
   try {
@@ -235,7 +232,7 @@ async function migrate_standalone(
   } finally {
     old.close()
   }
-  await fs.promises.mkdir(blobs_dir, { recursive: true, mode: 0o700 })
+  await blob_files.mkdir_async(blobs_dir, true)
   const imported: { day: string; line: string; charged: number; target: string; shown: string }[] =
     []
   for (const row of rows) {
@@ -246,8 +243,8 @@ async function migrate_standalone(
     const target = path.join(blobs_dir, sha256)
     const shown = path.join(directory, day, file)
     const old_blob = path.join(directory, blob_directory, sha256)
-    const source = fs.lstatSync(old_blob, { throwIfNoEntry: false })?.isFile() ? old_blob : shown
-    if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) continue
+    const source = blob_files.lstat_sync(old_blob)?.is_file ? old_blob : shown
+    if (!blob_files.lstat_sync(source)?.is_file) continue
     await blob_link_once_async(source, target)
     imported.push({ day, line: String(row.line), charged: Number(row.charged), target, shown })
   }
@@ -258,15 +255,15 @@ async function migrate_standalone(
     for (const item of imported) add.run(item.day, item.line, item.charged)
   })
   for (const item of imported) {
-    if (fs.lstatSync(item.shown, { throwIfNoEntry: false })?.isFile()) {
+    if (blob_files.lstat_sync(item.shown)?.is_file) {
       await blob_hardlink_async(item.target, item.shown)
     }
   }
   if (path.resolve(directory, blob_directory) !== path.resolve(blobs_dir)) {
-    await fs.promises.rm(path.join(directory, blob_directory), { recursive: true, force: true })
+    await blob_files.rm_async(path.join(directory, blob_directory), true)
   }
   for (const suffix of ['', '-wal', '-shm', '-journal']) {
-    await fs.promises.rm(old_file + suffix, { force: true })
+    await blob_files.rm_async(old_file + suffix)
   }
   assert(Boolean(index.prepare(has_notes).get()), 'migrated notes table is committed')
   return true
@@ -288,14 +285,13 @@ async function reconcile_voice_days(
 ): Promise<void> {
   assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'reconcile paths are absolute')
   assert(day_pattern.test(today), 'reconciled day is named by its date')
-  const disk_days = (await fs.promises.readdir(directory))
-    .filter((n) => day_pattern.test(n) &&
-      fs.lstatSync(path.join(directory, n), { throwIfNoEntry: false })?.isDirectory())
+  const disk_days = (await blob_files.readdir_async(directory))
+    .filter((n) => day_pattern.test(n) && blob_files.lstat_sync(path.join(directory, n))?.is_dir)
     .sort()
   const disk_set = new Set(disk_days)
   const kept_days = disk_days.filter((d) => d >= days_before(today, voice_days_kept - 1))
   const texts = await Promise.all(kept_days.map((d) =>
-    fs.promises.readFile(path.join(directory, d, 'notes.jsonl'), 'utf8')
+    blob_files.read_text_async(path.join(directory, d, 'notes.jsonl'))
       .catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw e }),
   ))
   const has_table = Boolean(index.prepare(has_notes).get())
@@ -317,15 +313,15 @@ async function reconcile_voice_days(
       if (typeof sha256 !== 'string' || !blob_sha_pattern.test(sha256) || seen.has(sha256)) continue
       if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0) continue
       const shown = path.join(directory, d, file)
-      const stat = fs.lstatSync(shown, { throwIfNoEntry: false })
-      if (!stat?.isFile() || stat.size !== bytes) continue
+      const stat = blob_files.lstat_sync(shown)
+      if (!stat?.is_file || stat.size !== bytes) continue
       seen.add(sha256)
       const charged = bytes + Buffer.byteLength(line) + 1
       additions.push({ day: d, line, charged, sha256, shown, created: false })
     }
   }
   if (additions.length > 0) {
-    await fs.promises.mkdir(blobs_dir, { recursive: true, mode: 0o700 })
+    await blob_files.mkdir_async(blobs_dir, true)
     for (const item of additions) {
       item.created = await blob_link_once_async(item.shown, path.join(blobs_dir, item.sha256))
     }
@@ -357,14 +353,14 @@ async function folder_files(
   assert(path.isAbsolute(folder), 'a folder is measured in a definite place')
   let names: string[]
   try {
-    names = await fs.promises.readdir(folder)
+    names = await blob_files.readdir_async(folder)
   } catch (error) {
     if (missing_ok && (error as NodeJS.ErrnoException).code === 'ENOENT') return new Map()
     throw error
   }
   const kept = names.filter((name) => !skip?.has(name))
   const measured = await Promise.all(kept.map(async (name): Promise<[string, number]> => [
-    name, (await fs.promises.stat(path.join(folder, name))).size,
+    name, await blob_files.stat_size_async(path.join(folder, name)),
   ]))
   assert(measured.length === kept.length, 'every file in the folder was measured')
   return new Map(measured)
@@ -384,7 +380,7 @@ export async function voice_prune(
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
   assert(day_pattern.test(today), 'today is named by its date')
-  const names = await fs.promises.readdir(directory).catch((error: NodeJS.ErrnoException) => {
+  const names = await blob_files.readdir_async(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [] as string[]
     throw error
   })
@@ -401,7 +397,7 @@ export async function voice_prune(
     const day = days[gone]!
     if (day >= cutoff && kept_bytes <= voice_kept_bytes_max) break
     try {
-      await fs.promises.rm(path.join(directory, day), { recursive: true, force: true })
+      await blob_files.rm_async(path.join(directory, day), true)
       kept_bytes -= sizes[gone]!
     } catch (error) {
       log(`voice keep: ${day} was left: ${String(error).slice(0, 120)}`)
@@ -411,7 +407,7 @@ export async function voice_prune(
   assert(days.every((day) => day < today), 'today is never pruned')
   assert(first <= today, "today's rows stay")
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
-  if (!open_index && !fs.lstatSync(db_file, { throwIfNoEntry: false })) return
+  if (!open_index && !blob_files.lstat_sync(db_file)) return
   const index = open_index ?? blob_index_open(db_file, false)
   try {
     if (index.prepare(has_notes).get()) {
