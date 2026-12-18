@@ -83,6 +83,35 @@ test('a recording sent again after a restart is kept once, though a read failed'
   expect(fs.readFileSync(notes, 'utf8').trim().split('\n')).toHaveLength(1)
 })
 
+// A recording whose write failed is not one kept: sent again, it is kept then.
+test('a recording sent again after its write failed is kept', async () => {
+  const directory = folder()
+  const first = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(first.keep(note('a'.repeat(64)))).toBe(true)
+  await first.settled()
+  const notes = path.join(directory, telemetry_day(now), 'notes.jsonl')
+  const read = fs.promises.readFile.bind(fs.promises)
+  let reads = 0
+  const failing = spyOn(fs.promises, 'readFile').mockImplementation(((file: string, ...rest: []) =>
+    String(file) === notes && ++reads === 1
+      ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+      : read(file, ...rest)) as typeof fs.promises.readFile)
+  const errors: string[] = []
+  const log = (line: string) => errors.push(line)
+  const restarted = new VoiceKeep({ directory, now_ms: () => now, log })
+  try {
+    expect(restarted.keep(note('b'.repeat(64)))).toBe(true)
+    await restarted.settled()
+    expect(errors).toHaveLength(1)
+  } finally {
+    failing.mockRestore()
+  }
+  expect(restarted.keep(note('b'.repeat(64)))).toBe(true)
+  await restarted.settled()
+  const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  expect(lines.map((line) => line.sha256)).toEqual(['a'.repeat(64), 'b'.repeat(64)])
+})
+
 // The file can be written and its line not, as when notes.jsonl cannot be appended to.
 test('a recording sent again after a restart gets the line its first write lost', async () => {
   const directory = folder()

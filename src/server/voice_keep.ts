@@ -72,6 +72,8 @@ export class VoiceKeep {
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
+        // A recording whose write failed is not kept: its replay is taken again, not passed by.
+        this.seen.delete(key)
         // A write that failed partway leaves bytes the day has not counted: it is measured again.
         this.day = null
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
