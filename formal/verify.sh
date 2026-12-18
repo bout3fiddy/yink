@@ -211,6 +211,7 @@ mutate VoiceKeep IgnoreAdded RoundTrip
 mutate VoiceKeep KeepRemoved RoundTrip
 mutate VoiceKeep BillAdoptionTwice Exact
 mutate VoiceKeep DropReplay Retried
+mutate VoiceKeep OneRetry Retried
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped

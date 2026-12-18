@@ -7,13 +7,13 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS ByRequest, AddToday, TrustBlob, TrustFragment, ScanRows,
           ChargeAgain, ChargeFragment, CheckFirst, IgnoreBare, IgnoreReadError,
           Estimate, PublishEarly, BillReplay, SweepOne, AdoptLoose,
-          IgnoreAdded, KeepRemoved, BillAdoptionTwice, DropReplay
+          IgnoreAdded, KeepRemoved, BillAdoptionTwice, DropReplay, OneRetry
 VARIABLES day, rows, blobs, charged, phase, note, legacy, bare, loose, fragment
-VARIABLES links, pending, paid, paths, lines, again
+VARIABLES links, pending, paid, paths, lines, again, owed
 voice == <<day,rows,blobs,charged,phase,note,legacy,bare,loose,fragment>>
 mirror == <<paths,lines>>
 board == <<links,pending,paid,mirror>>
-vars == <<voice,board,again>>
+vars == <<voice,board,again,owed>>
 DayLimit == 6
 KeepLimit == 10
 Names(s) == {r[1] : r \in s}
@@ -50,8 +50,10 @@ Init ==
     /\ loose = {} /\ fragment = FALSE
     /\ links = {} /\ pending = <<>> /\ paid = [k \in Accounts |-> 0]
     /\ paths = {} /\ lines = {}
-    \* The same recording can be sent again while that write is in flight.
-    /\ again \in IF phase \in {"unreadable","measuring"} THEN BOOLEAN ELSE {FALSE}
+    \* The same recording can be sent again, twice, while that write is in flight.
+    \* The keeper owes each a try; with OneRetry it remembers only that one came.
+    /\ again \in IF phase \in {"unreadable","measuring"} THEN 0..2 ELSE {0}
+    /\ owed = IF OneRetry /\ again > 1 THEN 1 ELSE again
 
 \* Missing notes open as empty. A different read error fails recording 2.
 \* The next recording must open the original notes again before its lookup.
@@ -81,8 +83,9 @@ Open ==
 \* The next lookup sees at most the matching row. Loose sound and a
 \* discarded fragment are remembered only to exercise the negative checks.
 Offer ==
-    /\ phase = "idle" /\ note' \in IF again /\ ~DropReplay THEN {note} ELSE 1..3
-    /\ phase' = "check"
+    /\ phase = "idle" /\ note' \in IF owed > 0 /\ ~DropReplay THEN {note} ELSE 1..3
+    \* A try owed may fail as the first did.
+    /\ phase' \in IF owed > 0 THEN {"check","unreadable"} ELSE {"check"}
     /\ UNCHANGED <<day,rows,blobs,charged,legacy,bare,loose,fragment>>
 Lookup == IF ScanRows THEN rows ELSE {r \in rows : r[1] = note}
 \* Only the file this offer would replace has already paid for its sound.
@@ -204,19 +207,20 @@ Reconcile ==
 Recover == phase = "recover" /\ Reconcile
 Upgrade == Old /\ Reconcile
 \* A recording sent again while its write is in flight is passed by. Should
-\* that write fail, it is offered again; a restart forgets it.
-Again == again /\ phase # "idle" /\ phase' # "open" /\ (phase' = "idle" => phase = "failed")
+\* that write fail, it is offered again, once for each send; a restart forgets it.
+Left(n) == IF phase' = "open" \/ (phase' = "idle" /\ phase \notin {"failed","idle"}) THEN 0
+           ELSE IF phase = "idle" /\ n > 0 THEN n - 1 ELSE n
 Next ==
     \/ /\ ReadError \/ MeasureError \/ Open \/ Offer \/ Check \/ Seal \/ Commit \/ Restart
-       /\ UNCHANGED board /\ again' = Again
+       /\ UNCHANGED board /\ again' = Left(again) /\ owed' = Left(owed)
     \/ /\ Boards \/ Expire
-       /\ UNCHANGED again
-    \/ /\ UNCHANGED <<day,rows,charged,note,legacy,bare,loose,fragment,again>>
+       /\ UNCHANGED <<again,owed>>
+    \/ /\ UNCHANGED <<day,rows,charged,note,legacy,bare,loose,fragment,again,owed>>
        /\ Start \/ Finish \/ Publish \/ Link \/ Release \/ Interrupt
     \/ /\ UNCHANGED <<day,rows,blobs,charged,note,legacy,bare,loose,fragment,links,pending,paid>>
-       /\ UNCHANGED again
+       /\ UNCHANGED <<again,owed>>
        /\ Downgrade \/ OldKeep \/ OldRemove \/ OldAppend \/ OldPrune
-    \/ /\ UNCHANGED <<note,legacy,bare,loose,fragment,again>>
+    \/ /\ UNCHANGED <<note,legacy,bare,loose,fragment,again,owed>>
        /\ Recover \/ Upgrade
 Spec == Init /\ [][Next]_vars
 
@@ -242,7 +246,8 @@ Admitted == [][(phase = "check" /\ phase' # "open") =>
     ((phase' = "temp") = (note \notin Names(rows) /\
         Bytes(Today(rows) \cup New) + Sound(bare \ New) <= DayLimit))]_vars
 Saved == [][(phase = "sealed" /\ phase' = "idle") => rows' = rows \cup New]_vars
-Retried == [][(again /\ phase = "idle" /\ phase' = "check") => note' = note]_vars
+Retried == [][(again > 0 /\ phase = "idle" /\ phase' \in {"check","unreadable"})
+               => note' = note]_vars
 Measured == [][phase = "measuring" =>
     (phase' = "failed" /\ UNCHANGED <<day,rows,blobs,charged,note,legacy,bare,loose,fragment>>)]_vars
 Exact == \A k \in Accounts : paid[k] = Spent(links,k) /\ paid[k] <= 2
