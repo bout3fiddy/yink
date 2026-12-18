@@ -123,7 +123,10 @@ class Listening:
         with self.lock:
             heard = " ".join(self.words)
             going = self.pending > 0 or self.run >= 0.12
-        words = (heard + (" …" if going else "")).strip() if heard else ("…" if self.said else "")
+        if heard:
+            words = (heard + (" …" if going else "")).strip()
+        else:
+            words = "…" if self.said else ""
         return {"quiet": round(self.quiet, 2), "speaking": self.run >= 0.12,
                 "done": None if self.done is None else round(self.done, 3), "words": words}
 

@@ -558,7 +558,9 @@ function VoiceLive({ voice }: { voice: Voice }) {
       aria-label={live_names[voice.phase]}
       data-paused={paused}
     >
-      {words ? <p className="chat__take-words">{words_newest(words)}</p> : <LiveWave voice={voice} />}
+      {words ?
+        <p className="chat__take-words">{words_newest(words)}</p>
+      : <LiveWave voice={voice} />}
       <Button
         kind="close"
         className="chat__take-remove"
