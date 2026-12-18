@@ -29,7 +29,7 @@ import {
   type WorkflowThinking,
 } from '../shared/workflows'
 import type { BoardRegistry } from './board_registry'
-import { body_read, body_discard, json_error } from './http_body'
+import { body_read, body_discard, body_grant, body_revoked, json_error } from './http_body'
 import { held_look } from './http_news'
 import { json_no_store } from './http_sessions'
 import { workflow_thinking_default, workflow_thinking_offered } from './http_agents'
@@ -37,10 +37,7 @@ import { bound_agent } from './http_todos'
 import { StorageError } from './storage'
 import { model_always, type ScheduleAsked } from './workflow_store'
 
-export type WorkflowsContext = {
-  readonly registry: BoardRegistry
-  readonly machine_key?: string
-}
+export type WorkflowsContext = { readonly registry: BoardRegistry }
 
 const refusal_status: Record<WorkflowRefusal, number> = {
   not_found: 404,
@@ -59,12 +56,11 @@ export async function workflows_route(
   context: WorkflowsContext,
 ): Promise<Response> {
   assert(url.pathname === path_workflows, 'only the workflows route comes here')
-  assert(context.machine_key === undefined || context.machine_key !== '', 'a machine key is set')
 
   try {
     if (request.method === 'GET') return await workflows_get(request, url, context.registry)
 
-    if (request.method === 'POST') return await workflows_post(request, url, context)
+    if (request.method === 'POST') return await workflows_post(request, context)
   } catch (error) {
     if (!(error instanceof StorageError) || error instanceof AssertionError) throw error
 
@@ -107,7 +103,7 @@ async function workflows_list(request: Request, url: URL, registry: BoardRegistr
     const state = registry.workflows().read()
     return state.version === version ? null : json_no_store(state)
   }
-  const answer = await held_look(request.signal, registry.news, look)
+  const answer = await held_look(request, registry.news, look)
   assert(answer !== null || version !== null, 'a read that names no version is answered')
   return answer ?? json_no_store({ version, unchanged: true })
 }
@@ -187,6 +183,7 @@ function fields_read(input: Record<string, unknown>, adding: boolean) {
 // a model it offers and a level that model offers. Null is refused: a workflow always has a
 // model. Left out, a change keeps it, and an add takes the default.
 async function thinking_read(
+  request: Request,
   value: unknown,
 ): Promise<WorkflowThinking | null | undefined | Response> {
   if (value === undefined) return value
@@ -208,7 +205,7 @@ async function thinking_read(
 
   assert(typeof t.model === 'string', 'a model asked is named')
   const agent = typeof t.agent === 'string' ? t.agent : null
-  const offered = await workflow_thinking_offered(agent, t.model, effort)
+  const offered = await workflow_thinking_offered(agent, t.model, effort, body_grant(request))
 
   if (offered === 'unavailable') {
     return json_error(400, 'unknown_model', 'No agents can be started here.')
@@ -327,7 +324,7 @@ function post_named(
   return change_response(workflows.play(id, key, by))
 }
 
-async function workflows_post(request: Request, url: URL, context: WorkflowsContext) {
+async function workflows_post(request: Request, context: WorkflowsContext) {
   const body = await body_read(request, workflows_body_bytes_max)
 
   if (!body.ok) return body.response
@@ -338,7 +335,7 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
     return json_error(400, 'invalid_workflow', 'Send a JSON object.')
   }
 
-  const agent = bound_agent(request, url, context.registry, context.machine_key)
+  const agent = bound_agent(request, context.registry)
 
   if (request.headers.has('x-board-owner') && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
@@ -349,13 +346,15 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
   assert(agent === null || asker.board === agent.board, 'an agent asks for its own board')
 
   const writes = input.action === 'add' || input.action === 'change'
-  const thinking = writes ? await thinking_read(input.thinking) : undefined
+  const thinking = writes ? await thinking_read(request, input.thinking) : undefined
 
+  const denied = body_revoked(request)
+  if (denied) return denied
   if (thinking instanceof Response) return thinking
 
   if (input.action === 'add') {
-    const model = thinking ?? (await workflow_thinking_default())
-    return post_add(input, asker, context.registry, model)
+    const model = thinking ?? (await workflow_thinking_default(body_grant(request)))
+    return body_revoked(request) ?? post_add(input, asker, context.registry, model)
   }
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)

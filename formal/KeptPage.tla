@@ -1,66 +1,122 @@
 ----------------------------- MODULE KeptPage -----------------------------
 EXTENDS Naturals
-\* The app's page and files kept on a device, and the last answers Home drew. The
-\* computer may move to a newer build, lose its network or turn the device away.
-\* A page asks for files of its own build only. Files of old builds leave the
-\* computer, so a kept page is worth nothing unless its files are kept with it.
-\* shown: 0 nothing, else the build of the page on screen. "gate" is the pairing page.
-CONSTANTS Builds, KeepBeforeFiles, KeepRefusal, ReloadTouched
-VARIABLES computer, paired, online, page, files, answers, shown, touched, told
-vars == <<computer, paired, online, page, files, answers, shown, touched, told>>
-world == <<computer, paired, online>>
-Init == /\ computer = 1 /\ paired = TRUE /\ online \in BOOLEAN
-        /\ page = 0 /\ files = {} /\ answers = FALSE
-        /\ shown = 0 /\ touched = FALSE /\ told = "none"
+\* The app's page, its response headers and files kept on a device, and the last
+\* answers Home drew. The computer may move to a newer build, tighten its page
+\* headers, lose its network or turn the device away (directly or through the
+\* handshake server). A page asks for files of its own build only. Files of old
+\* builds leave the computer, so a kept page is worth nothing unless its files
+\* are kept with it. A kept page must keep the headers the computer sent, as
+\* sent, and a refusal from the computer empties every cache on the device.
+\* shown: 0 nothing, else the build of the page on screen.
+CONSTANTS Builds, Policies, KeepBeforeFiles, KeepRefusal, ReloadTouched,
+          StripHeaders, HardcodeHeaders, SkipHeaderUpdate,
+          IgnoreHandshakeRefusal, StaleAfterRefusal
+VARIABLES computer, policy, paired, online, page, kept_headers, sent_headers,
+          files, answers, shown, shown_headers, touched, told, refused, stale_ok
+vars == <<computer, policy, paired, online, page, kept_headers, sent_headers,
+          files, answers, shown, shown_headers, touched, told, refused, stale_ok>>
+world == <<computer, policy, paired, online>>
+Init == /\ computer = 1 /\ policy = 1 /\ paired = TRUE /\ online \in BOOLEAN
+        /\ page = 0 /\ kept_headers = 0 /\ sent_headers = 0
+        /\ files = {} /\ answers = FALSE
+        /\ shown = 0 /\ shown_headers = 0 /\ touched = FALSE /\ told = "none"
+        /\ refused = FALSE /\ stale_ok = FALSE
 Upgrade == /\ computer < Builds /\ computer' = computer + 1
-           /\ UNCHANGED <<paired, online, page, files, answers, shown, touched, told>>
+           /\ UNCHANGED <<policy, paired, online, page, kept_headers, sent_headers,
+                          files, answers, shown, shown_headers, touched, told,
+                          refused, stale_ok>>
+Tighten == /\ policy < Policies /\ policy' = policy + 1
+           /\ UNCHANGED <<computer, paired, online, page, kept_headers, sent_headers,
+                          files, answers, shown, shown_headers, touched, told,
+                          refused, stale_ok>>
 Unpair == /\ paired /\ paired' = FALSE
-          /\ UNCHANGED <<computer, online, page, files, answers, shown, touched, told>>
+          /\ UNCHANGED <<computer, policy, online, page, kept_headers, sent_headers,
+                         files, answers, shown, shown_headers, touched, told,
+                         refused, stale_ok>>
 Network == /\ online' = ~online
-           /\ UNCHANGED <<computer, paired, page, files, answers, shown, touched, told>>
-\* A kept page is shown without the network. Otherwise the computer gives its own.
+           /\ UNCHANGED <<computer, policy, paired, page, kept_headers, sent_headers,
+                          files, answers, shown, shown_headers, touched, told,
+                          refused, stale_ok>>
+\* A kept page is shown without the network, carrying the headers kept with it.
+\* Otherwise the computer gives its own page and headers.
 Open == /\ shown = 0
-        /\ \/ page # 0 /\ shown' = page
-           \/ page = 0 /\ online /\ paired /\ shown' = computer
+        /\ \/ page # 0 /\ shown' = page /\ shown_headers' = kept_headers
+           \/ page = 0 /\ online /\ paired /\ shown' = computer /\ shown_headers' = policy
         /\ touched' = FALSE /\ told' = "none"
-        /\ UNCHANGED <<world, page, files, answers>>
-Leave == /\ shown # 0 /\ shown' = 0 /\ touched' = FALSE /\ told' = "none"
-         /\ UNCHANGED <<world, page, files, answers>>
+        /\ stale_ok' = (stale_ok \/ (online /\ paired))
+        /\ UNCHANGED <<world, page, kept_headers, sent_headers, files, answers, refused>>
+Leave == /\ shown # 0 /\ shown' = 0 /\ shown_headers' = 0
+         /\ touched' = FALSE /\ told' = "none"
+         /\ UNCHANGED <<world, page, kept_headers, sent_headers, files, answers,
+                        refused, stale_ok>>
 Touch == /\ shown # 0 /\ ~touched /\ touched' = TRUE
-         /\ UNCHANGED <<world, page, files, answers, shown, told>>
-Answer == /\ shown # 0 /\ online /\ paired /\ told # "refused" /\ answers' = TRUE
-          /\ UNCHANGED <<world, page, files, shown, touched, told>>
+         /\ UNCHANGED <<world, page, kept_headers, sent_headers, files, answers,
+                        shown, shown_headers, told, refused, stale_ok>>
+Answer == /\ shown # 0 /\ online /\ paired /\ ~refused /\ told # "refused"
+          /\ answers' = TRUE
+          /\ UNCHANGED <<world, page, kept_headers, sent_headers, files,
+                         shown, shown_headers, touched, told, refused, stale_ok>>
 \* Each opening asks the computer for its page behind the one on screen.
 Fetch == /\ shown # 0 /\ online /\ paired /\ computer \notin files
          /\ files' = files \cup {computer}
          /\ page' = IF KeepBeforeFiles THEN computer ELSE page
-         /\ UNCHANGED <<world, answers, shown, touched, told>>
-\* The page may name a build the computer ran a moment ago, never one it has not run.
-Keep == /\ shown # 0 /\ online /\ paired /\ computer \in files /\ page # computer
+         /\ kept_headers' = IF KeepBeforeFiles THEN policy ELSE kept_headers
+         /\ sent_headers' = IF KeepBeforeFiles THEN policy ELSE sent_headers
+         /\ stale_ok' = TRUE
+         /\ UNCHANGED <<world, answers, shown, shown_headers, touched, told, refused>>
+KeptPolicy(p) ==
+  IF StripHeaders THEN 0
+  ELSE IF HardcodeHeaders THEN 1
+  ELSE IF SkipHeaderUpdate /\ page = computer THEN kept_headers
+  ELSE p
+\* The page keeps the headers the computer sent, even when only headers changed.
+Keep == /\ shown # 0 /\ online /\ paired /\ computer \in files
+        /\ (page # computer \/ sent_headers # policy)
         /\ page' = computer /\ files' = {page, computer} \ {0}
+        /\ sent_headers' = policy /\ kept_headers' = KeptPolicy(policy)
         /\ told' = IF shown # computer THEN "newer" ELSE told
-        /\ UNCHANGED <<world, answers, shown, touched>>
+        /\ UNCHANGED <<world, answers, shown, shown_headers, touched, refused, stale_ok>>
 KeepEarly == /\ KeepBeforeFiles /\ shown # 0 /\ online /\ paired /\ page # computer
-             /\ page' = computer /\ UNCHANGED <<world, files, answers, shown, touched, told>>
-\* The computer's refusal empties the device, whatever the person was doing.
-Refused == /\ shown # 0 /\ online /\ ~paired
-           /\ page' = IF KeepRefusal THEN page ELSE 0
-           /\ files' = IF KeepRefusal THEN files ELSE {}
-           /\ answers' = IF KeepRefusal THEN answers ELSE FALSE
-           /\ shown' = 0 /\ touched' = FALSE /\ told' = "refused"
-           /\ UNCHANGED world
+             /\ page' = computer /\ sent_headers' = policy /\ kept_headers' = policy
+             /\ UNCHANGED <<world, files, answers, shown, shown_headers, touched,
+                            told, refused, stale_ok>>
+\* A refusal, directly or by the handshake server, empties every cache on the device.
+Refused(kind) ==
+  /\ shown # 0 /\ online /\ ~paired
+  /\ refused' = TRUE
+  /\ IF KeepRefusal \/ (IgnoreHandshakeRefusal /\ kind = "handshake")
+     THEN /\ told' = IF KeepRefusal THEN "refused" ELSE told
+          /\ UNCHANGED <<world, page, kept_headers, sent_headers, files, answers,
+                         shown, shown_headers, touched, stale_ok>>
+     ELSE /\ page' = 0 /\ kept_headers' = 0 /\ sent_headers' = 0
+          /\ files' = {} /\ answers' = FALSE
+          /\ shown' = 0 /\ shown_headers' = 0 /\ touched' = FALSE /\ told' = "refused"
+          /\ UNCHANGED <<world, stale_ok>>
+Refuse == \E kind \in {"mac", "handshake"} : Refused(kind)
+\* An older in-flight reply that arrives after a refusal must not repopulate the cache.
+StaleKeep == /\ StaleAfterRefusal /\ refused /\ stale_ok /\ page = 0
+             /\ page' = 1 /\ files' = {1} /\ kept_headers' = 1 /\ sent_headers' = 1
+             /\ stale_ok' = FALSE
+             /\ UNCHANGED <<world, answers, shown, shown_headers, touched, told, refused>>
 \* A newer page takes the place of one nobody has touched. Words being typed stay.
 Reload == /\ told = "newer" /\ shown # 0 /\ (ReloadTouched \/ ~touched)
-          /\ shown' = page /\ told' = "none" /\ touched' = FALSE
-          /\ UNCHANGED <<world, page, files, answers>>
-Next == \/ Upgrade \/ Unpair \/ Network \/ Open \/ Leave \/ Touch \/ Answer
-        \/ Fetch \/ Keep \/ KeepEarly \/ Refused \/ Reload
-Spec == Init /\ [][Next]_vars /\ WF_vars(Reload) /\ WF_vars(Refused)
+          /\ shown' = page /\ shown_headers' = kept_headers
+          /\ told' = "none" /\ touched' = FALSE
+          /\ UNCHANGED <<world, page, kept_headers, sent_headers, files, answers,
+                         refused, stale_ok>>
+Next == \/ Upgrade \/ Tighten \/ Unpair \/ Network \/ Open \/ Leave \/ Touch \/ Answer
+        \/ Fetch \/ Keep \/ KeepEarly \/ Refuse \/ StaleKeep \/ Reload
+Spec == Init /\ [][Next]_vars /\ WF_vars(Reload) /\ WF_vars(Refuse)
 \* A kept page can always open a board: its files are here too.
 Whole == page # 0 => page \in files
-\* Nothing is kept of a build the computer never ran.
-Bounded == \A f \in files : f <= computer
-Forgotten == told = "refused" => (page = 0 /\ ~answers)
+\* Nothing is kept of a build or header policy the computer never sent.
+Bounded == (\A f \in files : f <= computer) /\ kept_headers <= policy /\ sent_headers <= policy
+\* A kept page keeps the exact headers the computer sent; a shown page never lacks them.
+HeadersKept == /\ (page # 0 => (kept_headers = sent_headers /\ kept_headers > 0))
+               /\ (shown # 0 => shown_headers > 0)
+\* A refusal empties every cache on the device and keeps nothing after.
+Forgotten == (told = "refused" \/ refused) =>
+  (page = 0 /\ files = {} /\ kept_headers = 0 /\ ~answers /\ shown = 0)
 \* Nothing but the person, or a refusal, takes a touched page away.
 Untaken == [][(touched /\ shown # 0 /\ shown' # shown) => shown' = 0]_vars
 =============================================================================

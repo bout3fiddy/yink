@@ -4,6 +4,7 @@
 // last words are new. The message itself is sent as always, whole, and names the draft its
 // sound came in as. The board hears nothing, and keeps the sound in memory for a few minutes.
 
+import { wait_for_change } from './http_wait'
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import {
@@ -37,7 +38,7 @@ export class VoiceEarly {
   private readonly drafts = new Map<string, Draft>()
   private readonly watchers = new Set<() => void>()
 
-  constructor(private readonly now_ms: () => number) {}
+  constructor(private readonly elapsed_ms: () => number) {}
 
   // Piece `n` of a draft, counted from nought. The first names the container; each after
   // follows the last kept.
@@ -64,7 +65,7 @@ export class VoiceEarly {
 
     draft.parts.push(bytes)
     draft.bytes += bytes.length
-    draft.at_ms = this.now_ms()
+    draft.at_ms = this.elapsed_ms()
     this.drafts.delete(id)
     this.drafts.set(id, draft)
 
@@ -114,7 +115,7 @@ export class VoiceEarly {
   }
 
   private expire(): void {
-    const now = this.now_ms()
+    const now = this.elapsed_ms()
     assert(Number.isFinite(now), 'the clock reads a time')
     for (const [id, draft] of this.drafts) {
       if (now - draft.at_ms > early_kept_ms) this.drafts.delete(id)
@@ -180,16 +181,6 @@ function grown(board: Board, request: Request): Promise<void> {
 
   if (request.signal.aborted) return Promise.resolve()
 
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      stop()
-      request.signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const stop = board.early.watch(done)
-    const timer = setTimeout(done, chat_wait_ms)
-    request.signal.addEventListener('abort', done, { once: true })
-    assert(!request.signal.aborted, 'the question is held while it is open')
-  })
+  assert(!request.signal.aborted, 'the question is held while it is open')
+  return wait_for_change(request, board.early, chat_wait_ms).then(() => undefined)
 }

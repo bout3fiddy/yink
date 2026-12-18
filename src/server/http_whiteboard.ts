@@ -60,7 +60,9 @@ import { wake_route } from './http_wake'
 import type { BoardWake } from './board_wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import {
+  body_admit, body_discard, body_grant, body_read, json_error, lookup_error,
+} from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
 import { wait_for_change } from './http_wait'
 import { authorized } from './whiteboard_keys'
@@ -355,8 +357,7 @@ const told_routes = new Map([
 ])
 
 const posted_routes = new Map<string, typeof picture_put_route>([
-  ['pdf', (request, registry, session, current) =>
-    video_put_route(request, registry, session, current, true)],
+  ['pdf', (req, reg, id) => video_put_route(req, reg, id, () => true, true)],
   [picture_route, picture_put_route],
   [canvas_video_route, video_show_route],
   [render_action, render_route],
@@ -365,14 +366,10 @@ const posted_routes = new Map<string, typeof picture_put_route>([
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const member = registry.member_for_owner(session, owner)
-  const current = () =>
-    owner !== null &&
-    member !== null &&
-    registry.member_for_owner(session, owner)?.id === member.id &&
-    owner === request.headers.get('x-board-owner') &&
-    authorized(request, registry.credential(key, session, owner))
-
-  if (owner === null || !member || !current()) return denied(request)
+  if (!owner || !member || !authorized(request, registry.credential(key, session, owner))) {
+    return denied(request)
+  }
+  if (!body_grant(request)) body_admit(request, registry.agent_grant(session, member.id))
 
   const carried = carried_routes.get(action)
 
@@ -384,11 +381,11 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
 
     const author = registry.managed(session) ? member : undefined
-    return say_route(request, registry, session, current, author)
+    return say_route(request, registry, session, author)
   }
 
-  if (action === 'ask') return ask_hosted(scoped, current, member)
-  if (action === 'question') return question_route(scoped, current, member.id)
+  if (action === 'ask') return ask_hosted(scoped, member)
+  if (action === 'question') return question_route(scoped, member.id)
   const told = told_routes.get(action)
   if (told) return told(scoped, member.id)
 
@@ -397,7 +394,7 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
       return denied(request)
     }
 
-    return wake_route(request, registry, session, wake, current, member.id)
+    return wake_route(request, registry, session, wake, member.id)
   }
 
   if (wake?.owns(session, member.id) && (action === 'poll' || action === 'ack')) {
@@ -414,15 +411,14 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
 
   const posted = posted_routes.get(action)
 
-  if (posted && request.method === 'POST') return posted(request, registry, session, current)
+  if (posted && request.method === 'POST') return posted(request, registry, session)
 
   if (action === native_route_edit && request.method === 'POST') {
-    return native_edit_route(request, registry, session, current, member)
+    return native_edit_route(request, registry, session, member)
   }
 
   if (action === 'ack' && request.method === 'POST') {
-    const consuming = () => current() && !wake?.owns(session, member.id)
-    return ack_route(request, registry, session, consuming, member.id)
+    return ack_route(request, registry, session, () => !wake?.owns(session, member.id), member.id)
   }
 
   if (request.method === 'GET' && (action === 'poll' || action === native_route_scene)) {
@@ -756,7 +752,7 @@ function agent_route({ request, registry, session, key, action, local }: ScopedR
 }
 
 // The agent holding a request asks the person something on it: see `BoardEvents.question`.
-async function question_route(scoped: ScopedRequest, current: () => boolean, member: string) {
+async function question_route(scoped: ScopedRequest, member: string) {
   const { request, registry, session } = scoped
 
   if (request.method !== 'POST') return json_error(405, 'method', 'Ask a question with POST.')
@@ -765,8 +761,6 @@ async function question_route(scoped: ScopedRequest, current: () => boolean, mem
   const body = await body_read(request, 4096)
 
   if (!body.ok) return body.response
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const { event, ...asked } = (body.value ?? {}) as Record<string, unknown>
   const shell = asked.shell === true ? { shell: true as const } : {}
@@ -1086,7 +1080,7 @@ function queued(
   assert(voice.session === session, 'a recording is kept with its own board')
   const audio = Buffer.from(crop.png, 'base64')
   assert(audio.length === voice.bytes, 'the recording kept is the one committed')
-  const note = { session, request_id, ...(page && { page }), at_ms: Date.now(), ref: voice }
+  const note = { session, request_id, ...(page && { page }), at_ms: registry.now_ms(), ref: voice }
   voice_keep_current()?.keep({ ...note, audio })
 }
 
@@ -1184,7 +1178,7 @@ async function chat_held(
     if (roster !== listening_key(shown.map((member) => member.id))) return read()
   }
 
-  await wait_for_change(request.signal, events, chat_wait_ms)
+  await wait_for_change(request, events, chat_wait_ms)
   assert(session.length > 0, 'a held reader still names its board')
   return read()
 }
@@ -1258,14 +1252,11 @@ async function say_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
   author?: BoardMember,
 ) {
   const body = await body_read(request, ack_body_bytes_max)
 
   if (!body.ok) return body.response
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const value = body.value as { key?: unknown; message?: unknown } | null
 
@@ -1306,7 +1297,7 @@ function asked_shown(registry: BoardRegistry, event: BoardEvent, read: ChatsRead
 }
 
 // POST asks another agent; GET with `event` reads back what this agent asked.
-function ask_hosted(scoped: ScopedRequest, current: () => boolean, member: BoardMember) {
+function ask_hosted(scoped: ScopedRequest, member: BoardMember) {
   const { request, registry, session, url } = scoped
 
   if (request.method === 'GET') return asked_route(scoped, member.id)
@@ -1314,7 +1305,7 @@ function ask_hosted(scoped: ScopedRequest, current: () => boolean, member: Board
   if (request.method !== 'POST' || url.search !== `?session=${session}`) return denied(request)
 
   assert(scoped.action === 'ask', 'only an ask reaches here')
-  return ask_route(request, registry, session, current, member)
+  return ask_route(request, registry, session, member)
 }
 
 // The board an agent asks on: its own, or another board of the same project, named by its id or
@@ -1352,14 +1343,11 @@ async function ask_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
   member: BoardMember,
 ) {
   const body = await body_read(request, request_size_bytes_max)
 
   if (!body.ok) return body.response
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const value = body.value as {
     key?: unknown

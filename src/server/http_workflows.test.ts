@@ -206,7 +206,6 @@ function agents_offered() {
       return { ended: new Promise(() => {}) }
     },
     () => agents,
-    Date.now,
     {
       ask: async (agent) =>
         agent.name === 'Claude' ? listed : agent.name === 'Gemini' ? gemini : null,

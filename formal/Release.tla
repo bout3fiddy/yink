@@ -3,31 +3,85 @@ EXTENDS Naturals
 \* A push can overtake a gate. A tag names exactly the version commit
 \* tested. A partial installation must never produce a success record.
 CONSTANTS StaleTag, EarlyPublish, IgnoreFailure
+CONSTANTS InlineValues, DefaultFolder, ResetState, SkipCheck, SplitSwitch
 VARIABLES main, candidate, passed, tagged, published, install, downloaded, exitOk
-vars == <<main,candidate,passed,tagged,published,install,downloaded,exitOk>>
+VARIABLES original, settings, process, staged, pending, live, running, folder, place, saved
+release == <<main,candidate,passed,tagged,published>>
+update == <<install,downloaded,exitOk>>
+board == <<running,folder,place,saved>>
+host == <<original,settings,process,staged,pending,live,board>>
+vars == <<release,update,host>>
+
+\* Commit 1 is installed. A build holds both the command and its matching page.
+Build(id) == [command |-> id, page |-> id]
+History == {"chat","draft","lane draft","reads","version"}
+Values == [data |-> original, key |-> "private"]
 Init == /\ main = 1 /\ candidate = 0 /\ passed = 0 /\ tagged = 0
         /\ published = FALSE /\ install = "idle" /\ downloaded = FALSE /\ exitOk = FALSE
+        /\ original \in {"default","custom"} /\ folder = original
+        /\ settings = [data |-> "", key |-> ""] /\ process = {}
+        /\ staged = 0 /\ pending = 0 /\ live = Build(1) /\ running = 1
+        /\ place \in {"kept","retired"} /\ saved = History
 Push == /\ main < 3 /\ main' = main+1
-        /\ UNCHANGED <<candidate,passed,tagged,published,install,downloaded,exitOk>>
+        /\ UNCHANGED <<candidate,passed,tagged,published,update,host>>
 Bump == /\ candidate = 0 /\ main < 3 /\ main' = main+1 /\ candidate' = main'
-        /\ UNCHANGED <<passed,tagged,published,install,downloaded,exitOk>>
+        /\ UNCHANGED <<passed,tagged,published,update,host>>
 Green == /\ candidate > 0 /\ passed' = candidate
-         /\ UNCHANGED <<main,candidate,tagged,published,install,downloaded,exitOk>>
+         /\ UNCHANGED <<main,candidate,tagged,published,update,host>>
 Tag == /\ passed # 0 /\ tagged = 0 /\ tagged' = IF StaleTag THEN main ELSE passed
-       /\ UNCHANGED <<main,candidate,passed,published,install,downloaded,exitOk>>
+       /\ UNCHANGED <<main,candidate,passed,published,update,host>>
 Publish == /\ (tagged # 0 \/ EarlyPublish) /\ published' = TRUE
-           /\ UNCHANGED <<main,candidate,passed,tagged,install,downloaded,exitOk>>
-Start == /\ published /\ install = "idle" /\ install' = "updating"
-         /\ UNCHANGED <<main,candidate,passed,tagged,published,downloaded,exitOk>>
-Fetch == /\ install = "updating" /\ downloaded' = TRUE
-         /\ UNCHANGED <<main,candidate,passed,tagged,published,install,exitOk>>
-Complete == /\ install = "updating" /\ exitOk' \in BOOLEAN
-            /\ install' = IF IgnoreFailure \/ (exitOk' /\ downloaded) THEN "done" ELSE "failed"
-            /\ UNCHANGED <<main,candidate,passed,tagged,published,downloaded>>
-Restart == UNCHANGED vars
-Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ Start \/ Fetch \/ Complete \/ Restart
-Spec == Init /\ [][Next]_vars
+           /\ UNCHANGED <<main,candidate,passed,tagged,update,host>>
+
+\* Capture the effective settings once. Both launch paths refer to the same private file.
+Start ==
+    /\ published /\ install \in {"idle","failed"} /\ live = Build(1)
+    /\ install' = "updating" /\ downloaded' = FALSE /\ exitOk' = FALSE
+    /\ settings' = Values /\ process' = IF InlineValues THEN {Values.key} ELSE {"file"}
+    /\ staged' = 0 /\ pending' = 0
+    /\ UNCHANGED <<release,original,live,board>>
+\* A complete transfer can contain an old build or an incomplete package (4).
+Fetch ==
+    /\ install = "updating" /\ ~downloaded /\ downloaded' = TRUE
+    /\ staged' \in {1,tagged,4}
+    /\ UNCHANGED <<release,install,exitOk,original,settings,process,pending,live,board>>
+Check ==
+    /\ install = "updating" /\ downloaded /\ pending = 0
+    /\ (staged = tagged \/ SkipCheck) /\ pending' = staged
+    /\ UNCHANGED <<release,update,original,settings,process,staged,live,board>>
+\* One rename publishes the checked tree. No reader follows the pending link.
+Switch ==
+    /\ install = "updating" /\ pending # 0 /\ live = Build(1)
+    /\ live' = IF SplitSwitch THEN [live EXCEPT !.command = pending] ELSE Build(pending)
+    /\ UNCHANGED <<release,update,original,settings,process,staged,pending,board>>
+\* The first open after a switch, or any later restart, reads from the stable home.
+Restart ==
+    /\ install # "idle" /\ running' = live.command
+    /\ folder' = IF DefaultFolder THEN "default" ELSE settings.data
+    /\ LET retired == running' # 1 /\ place = "retired"
+       IN /\ place' = IF retired THEN "none" ELSE place
+          /\ saved' = IF retired /\ ResetState THEN {} ELSE saved
+    /\ UNCHANGED <<release,update,original,settings,process,staged,pending,live>>
+\* Interruption at any step loses the pending link. The published tree survives even
+\* when the installer dies between rename and confirmation.
+Complete ==
+    /\ install = "updating" /\ exitOk' \in BOOLEAN
+    /\ install' = IF IgnoreFailure \/ (exitOk' /\ downloaded /\ running = tagged)
+                  THEN "done" ELSE "failed"
+    /\ staged' = 0 /\ pending' = 0
+    /\ UNCHANGED <<release,downloaded,original,settings,process,live,board>>
+
+Next == Push \/ Bump \/ Green \/ Tag \/ Publish \/ Start \/ Fetch \/ Check \/ Switch
+        \/ Complete \/ Restart \/ UNCHANGED vars
+Spec == Init /\ [][Next]_vars /\ WF_vars(Restart)
 ExactCommit == tagged # 0 => tagged = passed /\ tagged = candidate
 Built == published => tagged # 0
-Installed == install = "done" => downloaded /\ exitOk /\ published
+Installed == install = "done" => downloaded /\ exitOk /\ published /\ running = tagged
+Private == install # "idle" => settings = Values /\ process = {"file"}
+SameFolder == folder = original
+Preserved == saved = History
+Checked == pending # 0 => downloaded /\ pending = staged /\ staged = tagged
+Whole == live = Build(1) \/ live = Build(tagged)
+Authorized == [][live' = live \/ (live = Build(1) /\ pending # 0 /\ pending = tagged)]_vars
+Reopens == (live # Build(1)) ~> (running = tagged /\ place # "retired")
 =============================================================================

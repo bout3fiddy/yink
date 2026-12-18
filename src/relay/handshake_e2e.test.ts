@@ -210,7 +210,6 @@ function mac_connect(
     local: `http://127.0.0.1:${board.port}`,
     devices: own,
     app: { id: published, generation: board.generation },
-    now_ms: () => Date.now(),
     log,
     connect: (url, headers) =>
       new (WebSocket as any)(url, { headers: { ...headers, host }, tls: insecure }),
@@ -232,7 +231,7 @@ function visit(route: string, init: RequestInit & { cookie?: string } = {}) {
 // A device paired as a person pairs one: the Mac shows a code; the device opens it at the handshake
 // server.
 async function device_paired(): Promise<string> {
-  const code = devices.code(Date.now())
+  const code = devices.code()
   await Bun.sleep(300)
   const page = await visit(`/s/${board.id}/draw?device=${code}`)
   expect(page.status).toBe(200)

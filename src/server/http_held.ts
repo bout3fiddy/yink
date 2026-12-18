@@ -53,6 +53,7 @@ export const held_local_sockets_max = 32
 export const held_backlog_bytes_max = held_answer_bytes_max
 
 export class HeldPeer {
+  release?: () => void
   private readonly asks = new Map<number, AbortController>()
   private readonly headers: Headers
   private readonly base: URL
