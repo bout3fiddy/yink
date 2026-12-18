@@ -10,7 +10,6 @@ import {
   guest_ttl_ms,
 } from '../shared/multiplayer'
 import { cookie_read } from '../shared/relay_frames'
-import { time_real, type Time } from '../shared/time'
 import { grant_end, grant_open, grant_own, type Grant } from './grant'
 import { Guests, type GuestSession } from './guests'
 
@@ -46,23 +45,29 @@ export function guests_reset(replacement: Guests = new Guests()): Guests {
 
 active_guests.on_revoke(guest_end)
 
-export function guest_socket_track(guest_id: string, socket: Closable, time = time_real) {
+export function guest_socket_track(guest_id: string, socket: Closable) {
   assert(id_pattern.test(guest_id), 'tracked socket names a valid guest id')
-  const grant = guest_grant(guest_id, time)
+  const grant = guest_grant(guest_id)
   const release = grant_own(grant, () => socket.close(4002, 'Your guest session ended.'))
   assert(release !== null || !grant.live, 'late opens close synchronously')
   return { grant, release }
 }
 
-// The first request or socket starts the guest's single lease. Expiry withdraws the
-// credential too, including when a clock jump is first noticed by a socket.
-export function guest_grant(guest_id: string, time: Time): Grant {
+export function guest_lease_holds(guest_id: string, grant = guest_grant(guest_id)): boolean {
+  assert(grant.kind === 'guest' && grant.id === guest_id, 'a page has its own guest lease')
+  return grant.live
+}
+
+// The first request or socket starts the single lease on the admitting clock.
+// Expiry withdraws the credential even when a socket notices before the timer.
+export function guest_grant(guest_id: string): Grant {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
   const existing = guest_leases.get(guest_id)
   if (existing) return existing
   const guest = active_guests.session(guest_id)
   const grant = grant_open({
-    kind: 'guest', id: guest_id, time, board: guest?.board, until_ms: guest?.expires_ms ?? 0,
+    kind: 'guest', id: guest_id, time: active_guests.time, board: guest?.board,
+    until_ms: active_guests.expiry_elapsed_ms(guest_id) ?? 0,
   })
   if (!grant.live) {
     if (guest) active_guests.kick(guest.board, guest_id)
@@ -83,10 +88,8 @@ export function guest_grant(guest_id: string, time: Time): Grant {
 export function guest_from_request(
   request: Request,
   relay: boolean,
-  now_ms: number = time_real.now_ms(),
 ): GuestSession | null {
   assert(typeof relay === 'boolean', 'relay flag is boolean')
-  assert(Number.isFinite(now_ms) && now_ms >= 0, 'guest check has a timestamp')
   const cookies = request.headers.get('cookie')
   const candidates = [
     request.headers.get(guest_header),
@@ -96,7 +99,7 @@ export function guest_from_request(
 
   for (const token of candidates) {
     if (token === null || !token_pattern.test(token)) continue
-    const session = active_guests.authenticate(token, now_ms)
+    const session = active_guests.authenticate(token)
     if (session !== null) return session
   }
   return null

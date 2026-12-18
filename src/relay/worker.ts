@@ -5,6 +5,7 @@
 // which sleeps between messages so an idle Mac costs nothing. Deploy: wrangler deploy -c
 // src/relay/wrangler.jsonc
 
+import { time_real, type Time } from '../shared/time'
 import type { App } from '../shared/app_pack'
 import { cookie_read, device_cookie, headers_crossing } from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
@@ -111,6 +112,7 @@ export class Door {
   constructor(
     private readonly ctx: DurableObjectState,
     private readonly env: Env,
+    private readonly time: Time = time_real,
   ) {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
     // What the handshake server kept is read before anything else runs, so a handshake server woken
@@ -177,7 +179,7 @@ export class Door {
       key_digest: key === null ? null : await sha256(key),
       code_digest: device !== null && /^[0-9a-f]{32}$/.test(device) ? await sha256(device) : null,
     }
-    const result = core.visit(visit, Date.now())
+    const result = core.visit(visit, this.time.now_ms())
 
     if ('refused' in result) return refusal(result.refused)
 
@@ -192,7 +194,7 @@ export class Door {
 
   // The build the Mac runs, as the handshake server keeps it, or the answer to give without it.
   private async pack(app: App) {
-    const pack = await app_pack(this.env, app.id, Date.now()).catch(() => undefined)
+    const pack = await app_pack(this.env, app.id, this.time.now_ms()).catch(() => undefined)
     if (pack === undefined) return refusal({ status: 503, words: fetch_failed })
     return pack ?? refusal({ status: 503, words: build_unknown })
   }
@@ -253,10 +255,10 @@ export class Door {
       const finish = (protocol: string | null | undefined) => {
         if (this.opening.get(id) !== finish) return
         this.opening.delete(id)
-        clearTimeout(deadline)
+        this.time.timeout_clear(deadline)
         resolve(protocol)
       }
-      const deadline = setTimeout(() => finish(undefined), accept_wait_ms)
+      const deadline = this.time.timeout_set(() => finish(undefined), accept_wait_ms)
       this.opening.set(id, finish)
     })
     this.act(actions)
@@ -281,7 +283,7 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
-      return this.act(core.from_mac(message, Date.now()))
+      return this.act(core.from_mac(message, this.time.now_ms()))
     }
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id

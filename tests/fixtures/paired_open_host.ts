@@ -135,7 +135,7 @@ console.log(
     boards, picture, pid: process.pid,
     local: 'http://127.0.0.1:' + local.port,
     handshake,
-    code: devices.code(Date.now()),
+    code: devices.code(),
   }),
 )
 

@@ -98,7 +98,8 @@ test('grants never call Date.now, setTimeout or clearTimeout directly', () => {
   const clear_spy = spyOn(globalThis, 'clearTimeout')
   try {
     const start = clock.now_ms()
-    const grant = grant_open({ kind: 'guest', id: 'g1', time: clock, until_ms: start + 1_000 })
+    const until_ms = clock.elapsed_ms() + 1_000
+    const grant = grant_open({ kind: 'guest', id: 'g1', time: clock, until_ms })
     const places = grant_places_open(4, 2)
     let closed = 0
     let timed = 0
@@ -377,7 +378,8 @@ test('a leased guest grant closes live sockets when VirtualTime reaches expiry',
   const clock = new VirtualTime()
   const start = clock.now_ms()
   const ttl_ms = 4 * 60 * 60 * 1000
-  const guest = grant_open({ kind: 'guest', id: 'g1', time: clock, until_ms: start + ttl_ms })
+  const until_ms = clock.elapsed_ms() + ttl_ms
+  const guest = grant_open({ kind: 'guest', id: 'g1', time: clock, until_ms })
   const closed: string[] = []
   expect(grant_own(guest, () => closed.push('socket-1'))).not.toBeNull()
   expect(grant_own(guest, () => closed.push('held-read'))).not.toBeNull()

@@ -24,6 +24,8 @@ import { socket_minimal } from './http'
 import { guest_lease_holds, guest_socket_track, guests_reset } from './http_guest_gate'
 import { multiplayer_route } from './http_multiplayer'
 import { pairing_create } from './pairing'
+import { PortMap, way_lifetime_s } from './port_map'
+import { Router } from './port_router_fixture'
 
 // The target Time port in src/shared/time.ts and VirtualTime in src/simulation/virtual_time.ts.
 type PortTime = Omit<Time, 'timeout_set'> & {
@@ -537,4 +539,100 @@ test('BoardTakes and StagePreviewCache measure retention on elapsed time across 
   } finally {
     cache.clear()
   }
+})
+
+test('admission and message order stay off the wire', async () => {
+  const time = new VirtualTime()
+  const guests = guests_reset(new Guests(time))
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const made = registry.create('People')
+    if (made.kind !== 'created') throw Error(made.kind)
+    const board = made.session.id
+    const base = {
+      registry, home: null, secure: false, pairing: pairing_create('127.0.0.1', 5173),
+      handshake_origin: null, owner: true, guest: null,
+    }
+    const route = async (path: string, body?: unknown, guest: GuestSession | null = null) => {
+      const url = new URL(`http://board.local/api/multiplayer/${path}?session=${board}`)
+      const request = json_request(url.href, body === undefined ? 'GET' : 'POST', body)
+      const reply = await multiplayer_route(request, url, { ...base, guest, owner: !guest })
+      expect(reply.status).toBe(200)
+      return reply.json()
+    }
+    const { code } = guests.invite_create(board)
+    const knock = guests.knock(code, 'Sam', [], null)
+    if (typeof knock === 'string') throw Error(knock)
+    const admitted = await route('admit', { knock_id: knock.id })
+    const polled = await route('knock/poll', { id: knock.id, secret: knock.secret })
+    const session = guests.session(admitted.guest.id)!
+    const me = await route('me', undefined, session)
+    await route('chat', { text: 'Hello' })
+    const chat = await route('chat')
+    const visible = {
+      id: session.id, board, name: 'Sam',
+      admitted_ms: time.now_ms(), expires_ms: time.now_ms() + guest_ttl_ms,
+    }
+    expect(admitted.guest).toEqual(visible)
+    expect(polled.guest).toEqual(visible)
+    expect(me.guest).toEqual(visible)
+    expect(chat.guests).toEqual([visible])
+    expect(Object.keys(chat.messages[0]).sort()).toEqual([
+      'author_id', 'author_kind', 'author_name', 'created_at_ms', 'id', 'text',
+    ])
+  } finally {
+    registry.destroy()
+  }
+})
+
+test('a reopened device keeps only the remaining wait before its next seen write', () => {
+  const disk = new SimulatedDisk()
+  const first = new VirtualTime()
+  first.advance(123)
+  const devices = Devices.open(disk, first)
+  const token = devices.pair(devices.code())
+  const restarted = new VirtualTime()
+  restarted.wall_step(first.now_ms() + seen_keep_ms - 1 - restarted.now_ms())
+  const opened = Devices.open(disk, restarted)
+  restarted.wall_step(seen_keep_ms)
+  expect(opened.seen(token)).toBe(true)
+  expect(Devices.open(disk).list(token)[0]?.seen_ms).toBe(first.now_ms())
+  restarted.advance(1)
+  expect(opened.seen(token)).toBe(true)
+  expect(Devices.open(disk).list(token)[0]?.seen_ms).toBe(restarted.now_ms())
+})
+
+test('router renewal follows elapsed time and cleanup reopens from a wall date', async () => {
+  const time = new VirtualTime()
+  const router = new Router(['pcp'])
+  const map = new PortMap({ ...router.deps(), time })
+  await map.look()
+  const way = await map.open(50_000, '8.8.4.4')
+  if (!way) throw Error('expected a mapping')
+  const renew_ms = way_lifetime_s * 500
+  const asked = router.asked.length
+  time.wall_step(4 * renew_ms)
+  time.advance(renew_ms - 1)
+  expect(await map.renew(way)).toBe(true)
+  expect(router.asked).toHaveLength(asked)
+  time.wall_step(-8 * renew_ms)
+  time.advance(1)
+  expect(await map.renew(way)).toBe(true)
+  expect(router.asked).toHaveLength(asked + 1)
+  router.silent = true
+  await map.close(way)
+  await map.close_all()
+  expect(JSON.parse(router.kept!)[0].since_ms).toBe(time.now_ms())
+
+  const after = new VirtualTime()
+  after.wall_step(time.now_ms() + 4 * renew_ms - 1 - after.now_ms())
+  const next = new PortMap({ ...router.deps(), time: after })
+  await next.recover()
+  expect(JSON.parse(router.kept!)).toHaveLength(1)
+  await next.close_all()
+  after.advance(1)
+  const last = new PortMap({ ...router.deps(), time: after })
+  await last.recover()
+  expect(JSON.parse(router.kept!)).toEqual([])
+  await last.close_all()
 })

@@ -9,7 +9,7 @@ type Admission = {
   id: string
   time: Time
   board?: string
-  until_ms?: number
+  until_ms?: number // Deadline in elapsed milliseconds on this grant’s clock.
 }
 
 export type Grant = Readonly<Pick<Admission, 'kind' | 'id' | 'time'> & {
@@ -49,17 +49,16 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
   }
   const watch = () => {
     if (until_ms === undefined) return
-    const left_ms = until_ms - time.now_ms()
+    const left_ms = until_ms - time.elapsed_ms()
     if (left_ms <= 0) return end()
-    timer = time.timeout_set(watch, Math.min(left_ms, 2 ** 31 - 1))
-    timer.unref?.()
+    timer = time.timeout_set(watch, Math.min(left_ms, 2 ** 31 - 1), true)
   }
   watch()
   return {
     kind, id, time, board: board ?? null, until_ms: until_ms ?? null, signal, end,
     get live() {
       // A late timer must not leave the lease open for one more turn.
-      if (until_ms !== undefined && time.now_ms() >= until_ms) end()
+      if (until_ms !== undefined && time.elapsed_ms() >= until_ms) end()
       return !signal.aborted
     },
     get owned() {
@@ -96,8 +95,7 @@ export function grant_timer(grant: Grant, run: Stop, delay_ms: number): Stop | n
     timer = undefined
     release()
     if (live && grant.live) run()
-  }, delay_ms)
-  timer.unref?.()
+  }, delay_ms, true)
   return () => { release(); clear() }
 }
 

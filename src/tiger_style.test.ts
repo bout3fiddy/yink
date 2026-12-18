@@ -114,39 +114,30 @@ const port_files: Record<string, readonly RawPortKind[]> = {
 const port_exceptions: Record<string, PortCounts> = {
   'relay/app_forget.ts': { clock: 1 },
   'relay/app_publish.ts': { file: 1, file_use: 2 },
-  'relay/worker.ts': { clock: 3, timer: 2 },
   'server/agent_models.ts': { timer: 2, file: 1, file_use: 1 },
   'server/agent_sleep.ts': { file: 1, file_use: 10 },
-  'server/agents_asleep.ts': { clock: 1, timer: 1, file: 1, file_use: 2 },
+  'server/agents_asleep.ts': { file: 1, file_use: 2 },
   'server/agents_config.ts': { file: 1, file_use: 6 },
   'server/canvas_license.ts': { file: 1, file_use: 2 },
   'server/direct_log.ts': { file: 1, file_use: 4 },
   'server/direct_tally.ts': { file: 1, file_use: 3 },
-  'server/handshake_keep.ts': { timer: 1 },
   'server/http.ts': { file: 1, file_use: 2 },
   'server/http_agents.ts': { file: 1, file_use: 1 },
-  'server/http_auto_send.ts': { clock: 2 },
-  'server/http_latest.ts': { clock: 1 },
   'server/http_settings.ts': { file: 1, file_use: 10 },
-  'server/http_whiteboard.ts': { clock: 1 },
   'server/local_wake.ts': { timer: 2 },
-  'server/native_edit_fill.ts': { clock: 1 },
   'server/own_https_fixture.ts': { file: 1, file_use: 4 },
   'server/own_name.ts': { file: 1, file_use: 6 },
-  'server/port_ask.ts': { clock: 1, timer: 6, file: 1, file_use: 4 },
-  'server/port_map.ts': { timer: 4 },
+  'server/port_ask.ts': { file: 1, file_use: 4 },
   'server/profile.ts': { file: 1, file_use: 6 },
   'server/receiver_endpoint.ts': { file: 1, file_use: 5 },
-  'server/relay_client.ts': { timer: 4 },
   'server/rtc.ts': { timer: 2 },
-  'server/server_run.ts': { timer: 2, file: 1, file_use: 2 },
+  'server/server_run.ts': { file: 1, file_use: 2 },
   'server/server_state.ts': { file: 1, file_use: 5 },
   'server/site_license.ts': { file: 1, file_use: 3 },
   'server/socket_wire.ts': { timer: 2 },
-  'server/tailnet.ts': { clock: 2, file: 1, file_use: 1 },
+  'server/tailnet.ts': { file: 1, file_use: 1 },
   'server/telemetry_store.ts': { file: 1, file_use: 5 },
   'server/voice_keep.ts': { file: 1, file_use: 20 },
-  'shared/todos.ts': { clock: 1 },
 }
 
 const global_roots = new Set(['globalThis', 'window', 'global'])
@@ -226,6 +217,9 @@ function raw_port_kind(node: ts.Node): RawPortKind | null {
       member_of(node, 'Bun', 'nanoseconds')
     ) {
       return 'clock'
+    }
+    if (member_of(node, 'AbortSignal', 'timeout') || member_of(node, 'Bun', 'sleep')) {
+      return 'timer'
     }
     if (member_of(node, 'Bun', 'file') || member_of(node, 'Bun', 'write')) return 'file'
     if (
@@ -349,6 +343,8 @@ test('raw port gate catches new calls, rejects stale exceptions, and allows port
     'disk.promises.readFile("one"); disk.writeFileSync("two", ""); stat("three")',
   ].join('\n'))
   expect(raw_port_calls(calls)).toEqual({ file: 1, file_use: 3 })
+  const waits = parse('timers.ts', 'AbortSignal.timeout(1); Bun.sleep(1)')
+  expect(raw_port_calls(waits)).toEqual({ timer: 2 })
   // A port file may only use its own capability: raw file I/O in shared/time.ts is rejected.
   const leaked_port = port_findings_collect(
     ['shared/time.ts'],

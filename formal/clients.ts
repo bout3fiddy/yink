@@ -77,36 +77,37 @@ function history(): Machine {
 }
 
 function admission(): Machine {
-  let guests = new Guests()
-  let now = 0
+  const time = new VirtualTime()
+  let guests = new Guests(time)
   let ticket: KnockStarted | undefined
   let token: string | null = null
   let id = ''
   let revoked = false
   let delivered = 0
-  const { code } = guests.invite_create(board, now)
+  const { code } = guests.invite_create(board)
   guests.on_revoke((who) => { assert.equal(who, id); revoked = true })
   function poll() {
-    return ticket ? guests.knock_poll(ticket.id, ticket.secret, now) : null
+    return ticket ? guests.knock_poll(ticket.id, ticket.secret) : null
   }
   return {
     read() {
-      const active = guests.list(board, now).length === 1
-      const invite = guests.invite_board(code, now) === board
-      const usable = guests.authenticate(token, now)?.board === board
+      const active = guests.list(board).length === 1
+      const invite = guests.invite_board(code) === board
+      const usable = guests.authenticate(token)?.board === board
       // Never consume an unclaimed token while observing the state.
-      const knock = active && !token && now < invite_ttl_ms ? 'approved' : poll()?.state ?? 'none'
+      const approved = active && !token && time.elapsed_ms() < invite_ttl_ms
+      const knock = approved ? 'approved' : poll()?.state ?? 'none'
       return { active, invite, usable, knock, revoked, delivered }
     },
     actions: {
       Knock() {
-        const found = guests.knock(code, 'Sam', [], null, now)
+        const found = guests.knock(code, 'Sam', [], null)
         assert(typeof found === 'object')
         ticket = found
-        assert.equal(guests.knock(code, 'Lee', [], null, now), 'invalid_code')
+        assert.equal(guests.knock(code, 'Lee', [], null), 'invalid_code')
       },
       Admit() {
-        const granted = guests.admit(board, ticket!.id, now)
+        const granted = guests.admit(board, ticket!.id)
         assert(typeof granted === 'object')
         id = granted.id
       },
@@ -120,16 +121,19 @@ function admission(): Machine {
       },
       Kick: () => assert(guests.kick(board, id)),
       Elsewhere() {
-        assert.equal(guests.admit(other, ticket?.id, now), 'missing')
+        assert.equal(guests.admit(other, ticket?.id), 'missing')
         assert(!guests.kick(other, id))
         assert.equal(guests.end_board(other), 0)
       },
-      Age() { now = Math.max(now, invite_ttl_ms); guests.sweep(now) },
-      Expire() { now += guest_ttl_ms; guests.sweep(now) },
+      Age() {
+        time.advance(Math.max(0, invite_ttl_ms - time.elapsed_ms()))
+        guests.sweep()
+      },
+      Expire() { time.advance(guest_ttl_ms); guests.sweep() },
       End: () => guests.end_board(board),
       Restart() {
-        revoked ||= guests.list(board, now).length > 0
-        guests = new Guests()
+        revoked ||= guests.list(board).length > 0
+        guests = new Guests(time)
       },
     },
   }

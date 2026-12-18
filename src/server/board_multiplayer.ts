@@ -2,6 +2,7 @@
 // brief.md) and frozen Guest Drafts awaiting the owner's Accept or Dismiss.
 
 import { createHash, randomUUID } from 'node:crypto'
+import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
 import { script_key } from '../shared/board_script'
 import {
@@ -79,9 +80,11 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
 }
 
 export class BoardMultiplayer {
-  private readonly messages: PeopleMessage[] = []
+  private readonly messages: { message: PeopleMessage; order: number }[] = []
   private readonly drafts: FrozenDraft[] = []
   private changes_count = 0
+
+  constructor(private readonly time: Time = time_real) {}
 
   get changes(): number {
     return this.changes_count
@@ -92,8 +95,8 @@ export class BoardMultiplayer {
     author_id: string | null,
     author_name: string,
     text: string,
-    now_ms: number,
   ): PeopleMessage | null {
+    const now_ms = this.time.now_ms()
     assert(Number.isFinite(now_ms) && now_ms >= 0, 'message carries a timestamp')
     if (!plain_words_valid(text)) return null
 
@@ -105,17 +108,17 @@ export class BoardMultiplayer {
       text: text.trim(),
       created_at_ms: Math.floor(now_ms),
     }
-    this.messages.push(message)
+    this.messages.push({ message, order: this.time.order_next() })
     if (this.messages.length > guest_chat_messages_max) this.messages.shift()
     this.changes_count += 1
     assert(this.messages.length <= guest_chat_messages_max, 'people chat stays bounded')
     return message
   }
 
-  // Guests pass since_ms = guest.admitted_ms so earlier messages stay completely hidden.
-  list_messages(since_ms = 0): PeopleMessage[] {
-    assert(Number.isFinite(since_ms) && since_ms >= 0, 'since_ms is non-negative')
-    const shown = this.messages.filter((m) => m.created_at_ms >= since_ms)
+  // Admission and messages share one sequence, even when their dates are identical.
+  list_messages(after_order = 0): PeopleMessage[] {
+    assert(Number.isSafeInteger(after_order) && after_order >= 0, 'valid admission order')
+    const shown = this.messages.filter((m) => m.order > after_order).map((m) => m.message)
     assert(shown.length <= guest_chat_messages_max, 'listed messages stay bounded')
     return shown
   }

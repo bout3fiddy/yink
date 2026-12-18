@@ -13,7 +13,7 @@ test('guest expiry releases a held subscription without a board change', async (
   const time = new VirtualTime()
   const registry = BoardRegistry.open(registry_environment_simulated(time))
   const until_ms = time.now_ms() + 10
-  const guest = grant_open({ kind: 'guest', id: 'guest', time, until_ms })
+  const guest = grant_open({ kind: 'guest', id: 'guest', time, until_ms: time.elapsed_ms() + 10 })
   const request = new Request('http://localhost/')
   body_admit(request, () => true, guest)
   const pending = wait_for_change(request, registry.news, 500)

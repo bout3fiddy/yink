@@ -66,12 +66,12 @@ type Heard = (socket: unknown, message: string) => void
 
 // A paired device and a guest on the board, whose access ends when `end` says.
 function people_let_in(guests: Guests, devices: Devices, board: string, end: End) {
-  const token = devices.pair(devices.code(Date.now()), Date.now())!
-  const invite = guests.invite_create(board, Date.now())
-  const knock = guests.knock(invite.code, 'Sam', [], null, Date.now())
+  const token = devices.pair(devices.code())!
+  const invite = guests.invite_create(board)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
   if (typeof knock === 'string') throw new Error(knock)
-  guests.admit(board, knock.id, Date.now())
-  const polled = guests.knock_poll(knock.id, knock.secret, Date.now())
+  guests.admit(board, knock.id)
+  const polled = guests.knock_poll(knock.id, knock.secret)
   if (polled?.state !== 'admitted') throw new Error('the guest was not let in')
 
   // Both are asked for through here: counted, and no one's once access has ended.
@@ -87,10 +87,9 @@ function people_let_in(guests: Guests, devices: Devices, board: string, end: End
     return true
   }
   const seen = devices.seen.bind(devices)
-  devices.seen = (shown, now_ms) => (shown === token ? stands() : seen(shown, now_ms))
+  devices.seen = (shown) => (shown === token ? stands() : seen(shown))
   const known = guests.authenticate.bind(guests)
-  guests.authenticate = (shown, now_ms) =>
-    shown === polled.token && !stands() ? null : known(shown, now_ms)
+  guests.authenticate = (shown) => shown === polled.token && !stands() ? null : known(shown)
   return { token, guest_token: polled.token }
 }
 
@@ -377,11 +376,11 @@ for (const how of ['removed', 'out of time'] as const) {
       jest.useFakeTimers()
       try {
         jest.setSystemTime(0)
-        const guests = guests_reset(new Guests())
-        const invite = guests.invite_create(board_default_id, 0)
-        const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+        const guests = guests_reset(new Guests({ ...time_real, elapsed_ms: () => Date.now() }))
+        const invite = guests.invite_create(board_default_id)
+        const knock = guests.knock(invite.code, 'Sam', [], null)
         if (typeof knock === 'string') throw new Error(knock)
-        const guest = guests.admit(board_default_id, knock.id, 0)
+        const guest = guests.admit(board_default_id, knock.id)
         if (typeof guest === 'string') throw new Error(guest)
         const closed: (number | undefined)[] = []
         const open = () => guest_socket_track(guest.id, { close: (code) => closed.push(code) })
@@ -424,17 +423,17 @@ test('a device removed before its page opens has no live connection', async () =
   }
 })
 
-// A clock set forward ends a guest's lease before its timer runs: the next message from its
+// Elapsed time reaches the end of a guest's lease before its timer runs: the next message from its
 // live connection is not read, and the connection closes.
 test('a guest out of time by the clock, before its timer, has no live connection', async () => {
   const at = await world()
-  const now = spyOn(Date, 'now')
+  const now = spyOn(guests_store().time, 'elapsed_ms')
   try {
     const guests = guests_store()
-    const invite = guests.invite_create(at.id, Date.now())
-    const knock = guests.knock(invite.code, 'Ada', [], null, Date.now())
+    const invite = guests.invite_create(at.id)
+    const knock = guests.knock(invite.code, 'Ada', [], null)
     if (typeof knock === 'string') throw new Error(knock)
-    const guest = guests.admit(at.id, knock.id, Date.now())
+    const guest = guests.admit(at.id, knock.id)
     if (typeof guest === 'string') throw new Error(guest)
     const closed: (number | undefined)[] = []
     const data = {
@@ -447,7 +446,7 @@ test('a guest out of time by the clock, before its timer, has no live connection
     expect(closed).toEqual([])
 
     const read = spyOn(at.board(), 'session_message')
-    now.mockReturnValue(guest.expires_ms)
+    now.mockReturnValue(guests.expiry_elapsed_ms(guest.id)!)
     at.paired.heard(page, JSON.stringify({ type: 'ping' }))
     expect(read).not.toHaveBeenCalled()
     expect(closed).toEqual([4002])
@@ -461,13 +460,13 @@ test('a guest out of time by the clock, before its timer, has no live connection
 // Nor is a guest that only listens sent the board's changes once its lease ends by the clock.
 test('a guest out of time by the clock, before its timer, is sent nothing more', async () => {
   const at = await world()
-  const now = spyOn(Date, 'now')
+  const now = spyOn(guests_store().time, 'elapsed_ms')
   try {
     const guests = guests_store()
-    const invite = guests.invite_create(at.id, Date.now())
-    const knock = guests.knock(invite.code, 'Ada', [], null, Date.now())
+    const invite = guests.invite_create(at.id)
+    const knock = guests.knock(invite.code, 'Ada', [], null)
     if (typeof knock === 'string') throw new Error(knock)
-    const guest = guests.admit(at.id, knock.id, Date.now())
+    const guest = guests.admit(at.id, knock.id)
     if (typeof guest === 'string') throw new Error(guest)
     const [closed, sent]: [(number | undefined)[], unknown[]] = [[], []]
     const data = {
@@ -482,7 +481,7 @@ test('a guest out of time by the clock, before its timer, is sent nothing more',
     const heard = sent.length
     expect(heard).toBeGreaterThan(0)
 
-    now.mockReturnValue(guest.expires_ms)
+    now.mockReturnValue(guests.expiry_elapsed_ms(guest.id)!)
     room.send('{"type":"ping"}')
     expect(sent).toHaveLength(heard)
     expect(closed).toEqual([4002])

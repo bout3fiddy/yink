@@ -1,5 +1,6 @@
 // The tally of how meetings end: kept across restarts, and never in a meeting's way.
 
+import { time_real } from '../shared/time'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -68,7 +69,7 @@ test('a meeting that never opens is counted once, by why; stopping counts none',
   const ended: Ended[] = []
   const said: string[] = []
   const peers = new DirectPeers({
-    now_ms: () => now_ms,
+    time: { ...time_real, elapsed_ms: () => now_ms },
     log: (line) => said.push(line),
     paired: () => true,
     stun: [],
@@ -109,7 +110,7 @@ test('a meeting that never opens is counted once, by why; stopping counts none',
 test('what a page saw of a meeting is kept when it is counts, and only then', () => {
   const told: LineEvent[] = []
   const peers = new DirectPeers({
-    now_ms: () => 1_000_000,
+    time: { ...time_real, elapsed_ms: () => 1_000_000 },
     log: () => undefined,
     paired: () => true,
     stun: [],

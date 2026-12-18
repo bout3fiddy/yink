@@ -158,7 +158,7 @@ console.log(
     boards,
     local: 'http://127.0.0.1:' + local.port,
     handshake,
-    code: devices.code(Date.now()),
+    code: devices.code(),
   }),
 )
 
