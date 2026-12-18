@@ -165,6 +165,11 @@ mutate VoiceKeep ChargeFragment Atomic
 mutate VoiceKeep CheckFirst Admitted
 mutate VoiceKeep IgnoreBare Admitted
 mutate VoiceKeep IgnoreReadError ReadSafe
+mutate VoiceKeep Estimate Atomic
+mutate VoiceKeep PublishEarly Sealed
+mutate VoiceKeep BillReplay Exact
+mutate VoiceKeep SweepOne Sealed
+mutate VoiceKeep AdoptLoose Unlinked
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped
