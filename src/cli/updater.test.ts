@@ -401,7 +401,10 @@ for (const platform of ['Linux', 'Darwin']) {
 // Simulate the manager's start and the replies from each service, including a bad start.
 function round_trip(fault = '') {
   const board = upgrading()
-  const { home, data, root } = board
+  const { home, root } = board
+  const data = path.join(root, "Rae's boards & notes")
+  board.data = data
+  board.env.BOARD_DATA_DIR = data
   fs.mkdirSync(path.join(home, 'dist'))
   fs.writeFileSync(path.join(home, 'dist/index.html'), '1.13.0')
   fs.writeFileSync(path.join(home, 'package.json'), '{ "name": "yink", "version": "1.13.0" }')
@@ -455,7 +458,8 @@ test('return to 1.13.0 without a download, then update again in the same folder'
 })
 
 for (const fault of ['timeout', 'empty']) {
-  test(`a return with ${fault} boards restores the service and names the data folder`, () => {
+  const failure = fault === 'timeout' ? 'times out' : 'opens only the default board'
+  test(`if 1.13.0 ${failure}, Yink restores the service and names the data folder`, () => {
     const { back, previous, running, current, data, root } = round_trip(fault)
     expect(back.exitCode).not.toBe(0)
     expect(back.stderr.toString()).toContain('untouched')
