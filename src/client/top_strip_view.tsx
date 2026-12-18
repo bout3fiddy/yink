@@ -1,5 +1,6 @@
 // The pen's top left, drawn: folded, one stone of Menu and Home; open, a strip of the list of
 // boards, Home, and the board's name after its project's, which opens the project's page. The
+// board's name opens the board's home (board_home.tsx). The
 // views and pages of the drawing stand after it in the title slot, and fold with it. See
 // top_strip.ts.
 
@@ -18,6 +19,7 @@ import { icon_boards, icon_home } from './icons'
 import { path_home, place_path, type Place } from './home_place'
 import { motion_ease, motion_ms } from './motion'
 import { strip_folds, strip_open, type StripPress } from './top_strip'
+import { board_home_set, use_board_home } from './board_home_open'
 
 // Whether the strip is open on the board on screen, and its moves. While the list of boards is
 // shown the strip is not on screen, and nothing folds it: it is as it was when the list closes.
@@ -116,6 +118,8 @@ function press_place(target: EventTarget | null): StripPress {
 }
 
 type StripProps = {
+  // The board on screen, whose name opens its home.
+  board: string | null
   toggle: RefObject<HTMLButtonElement>
   open: boolean
   title: string | null
@@ -128,7 +132,7 @@ type StripProps = {
   onPlace: (to: Place) => void
 }
 
-export function TopStrip({ toggle, open, title, project, rail, ...moves }: StripProps) {
+export function TopStrip({ board, toggle, open, title, project, rail, ...moves }: StripProps) {
   const root = useRef<HTMLDivElement>(null)
   use_unfurl(root, open)
   useLayoutEffect(() => button_taps(root.current!), [])
@@ -181,13 +185,20 @@ export function TopStrip({ toggle, open, title, project, rail, ...moves }: Strip
         </>
       )}
       {title !== null && (
-        <StripName name={title} project={project} open={open} onPlace={moves.onPlace} />
+        <StripName
+          board={board}
+          name={title}
+          project={project}
+          open={open}
+          onPlace={moves.onPlace}
+        />
       )}
     </div>
   )
 }
 
 type NameProps = {
+  board: string | null
   name: string
   project: BoardProject | null
   open: boolean
@@ -195,9 +206,11 @@ type NameProps = {
 }
 
 // The board's name, after its project's, which is a way to the project's page. Folded, it is
-// still the page's heading, for a screen reader alone.
-function StripName({ name, project, open, onPlace }: NameProps) {
+// still the page's heading, for a screen reader alone. Open, the board's name opens the board's
+// home, and pressed again, puts it away.
+function StripName({ board, name, project, open, onPlace }: NameProps) {
   const to: Place | null = project === null ? null : `project-${project.id}`
+  const home = use_board_home(board)
   return (
     <h1 className="title__name">
       {project !== null && to !== null && open && (
@@ -211,7 +224,18 @@ function StripName({ name, project, open, onPlace }: NameProps) {
         </a>
       )}
       {project !== null && !open && <span className="title__project">{project.name}</span>}
-      <span className="title__board">{name}</span>
+      {open && board !== null ? (
+        <button
+          type="button"
+          className="title__board"
+          aria-expanded={home}
+          onClick={() => board_home_set(home ? null : board)}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="title__board">{name}</span>
+      )}
     </h1>
   )
 }

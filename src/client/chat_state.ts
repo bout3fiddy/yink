@@ -3,6 +3,8 @@
 // board's link reads and sends. Each belongs to one board: another board's page starts with its
 // own.
 
+import { lane_key } from './agent_open'
+import { use_chat_page } from './chat_page_link'
 import { chat_of } from '../shared/board_news'
 import type { WorkflowAbout } from '../shared/workflows'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -326,7 +328,6 @@ async function chat_read(
 
 export const read_key = (session: string) => `tldraw-sync.chat.read.${session}`
 const read_lanes_key = (session: string) => `tldraw-sync.chat.read.lanes.${session}`
-const lane_key = (session: string) => `tldraw-sync.chat.lane.${session}`
 
 // The answers this device has seen on this board, as counts of the board's answers. The
 // first time a device reads a board, what is already there is history, not news. While the
@@ -674,7 +675,12 @@ export function use_board_chat(props: BoardChatProps, surface: ChatSurface) {
   const { chats } = props
   const shown = useMemo(() => (chats ? chat_kept(chat, chats) : chat), [chat, chats])
   const joined = shown.members
-  const { lane, lane_set, follow } = use_chat_lane(session, shown, joined, surface, !!chats)
+  const lanes = use_chat_lane(session, shown, joined, surface, !!chats)
+  const { lane, lane_set: lane_keep, follow } = lanes
+  const board = surface === 'board' && !chats
+  const items = shown.items
+  const linked_page = { session, board, editor: props.editor, items, joined, lane_set: lane_keep }
+  const lane_set = use_chat_page(linked_page)
   const { read_seq, reads, unread } = use_chat_read(session, chat, viewing, lane)
   const composer_props = { ...props, chat, lane }
   const composer = use_composer(composer_props)

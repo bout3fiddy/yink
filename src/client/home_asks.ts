@@ -51,7 +51,7 @@ export function ask_message_seq(ask: Pick<Ask, 'id'>): number | null {
 export function asks_with_unread(
   asks: readonly Ask[],
   entries: readonly LatestEntry[],
-  list: readonly BoardSession[],
+  list: readonly Pick<BoardSession, 'id'>[],
   unread: (entry: LatestEntry) => boolean = entry_unread,
 ): Ask[] {
   const listed = new Set(list.map((one) => one.id))

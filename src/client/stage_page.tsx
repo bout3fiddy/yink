@@ -32,6 +32,7 @@ import { OpenFailure, StageOpening, StagePreview, use_stage_preview } from './st
 import { Surface } from './surface'
 import { Button } from './button'
 import { follow_page_turned } from './follow_bindings'
+import { page_turned_by_hand } from './agent_open'
 import { use_follow_page } from './follow_page'
 
 type Pairing = { url: string; modules: string[] }
@@ -152,6 +153,7 @@ function StagePages({ session, editor, title, started_ms, following }: PagesProp
   const turned = () => {
     following.set(false)
     follow_page_turned(session, editor)
+    page_turned_by_hand(session, editor.getCurrentPageId())
   }
   return (
     <BoardPages

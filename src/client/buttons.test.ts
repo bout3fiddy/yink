@@ -50,6 +50,14 @@ const apart = new Set([
   'strip__button',
   // The agent's pill at the head of the chat, a stone of the chat's top row.
   'chat__switch',
+  // The board's name in the top strip, pressed to open the board's home, beside its project's
+  // name, which is a link.
+  'title__board',
+  // A board's pages and folders on its home, drawn as the list of boards draws its boards and
+  // projects (rail__link, rail__project-open): the row is pressed, held to move, or held for
+  // its menu.
+  'folders__page',
+  'folders__name',
   // Never seen: a row's actions, opened by holding the row.
   'visually-hidden',
 ])

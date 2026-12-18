@@ -13,7 +13,6 @@ import { board_label, type BoardSession } from '../shared/board_session'
 import { PageSheets } from './page_sheets'
 import type { SessionsState } from './board_sessions'
 import {
-  agent_ask,
   ask_latest,
   asks_listed,
   asks_now,
@@ -29,6 +28,7 @@ import { agents_shown, use_latest } from './home_latest'
 import { opens } from './home_rows'
 import { AgentCards, AskCards, ColumnHead, DayBars, Discs, use_now } from './home_work'
 import { Fold } from './motion'
+import { agent_open } from './agent_open'
 import { icon_back, icon_row_opens } from './icons'
 import './home_page.css'
 import { Button } from './button'
@@ -72,10 +72,7 @@ function ProjectBody(props: BodyProps) {
   const { check } = asks_now(asks)
   const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
   const workflows = workflows_shown(flow.snapshot.state, new Set(boards.map((one) => one.id)))
-  const onAgent = (agent: AgentNow) => {
-    const ask = agent_ask(agent, asks)
-    return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
-  }
+  const onAgent = (agent: AgentNow) => agent_open(agent, props.onChoose)
   return (
     <>
       <p className="work__sub">

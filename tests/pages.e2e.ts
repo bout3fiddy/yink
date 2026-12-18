@@ -1,6 +1,7 @@
 // A board is a pad of pages. Turning to a new page keeps what was drawn, each device stays on
 // its own page, and a request names the page it was sent from so the agent draws there. A page
-// may be named, by the person or by the agent that made it, and every screen sees the name.
+// may be named, by the person or by the agent that made it, and every screen sees the name. A pen
+// finds its pages on the board's home; the Mac keeps its stone with their pictures.
 
 import { expect, test, type Page } from './journey'
 import fs from 'node:fs'
@@ -19,12 +20,13 @@ import {
   stroke,
 } from './whiteboard_board'
 import { shot_checked } from './layout_faults'
-import { strip_open } from './top_strip'
+import { board_home_open, page_turn, strip_open } from './top_strip'
+import { pages_listed } from '../src/client/board_pages'
 
 // Each case owns its disposable board, screens and files. Either worker can take it.
 test.describe.configure({ mode: 'parallel' })
 
-// The pages stone, in the pen's row opened first: on the pen it folds into Menu.
+// The Mac's pages stone. A pen has none: its pages are on the board's home.
 async function pill(page: Page) {
   await strip_open(page)
   return page.getByRole('button', { name: /^Pages/ })
@@ -32,19 +34,47 @@ async function pill(page: Page) {
 const page_in_front = async (page: Page) =>
   (await canvas_editor(page)).evaluate((editor) => editor.getCurrentPageId())
 
+// The page in front by its number and its name, in the words the Mac's stone says them.
+async function front(page: Page) {
+  const { pages, id } = await (await canvas_editor(page)).evaluate((editor) => ({
+    pages: editor.getPages().map(({ id, name, index }) => ({ id, name, index })),
+    id: editor.getCurrentPageId() as string,
+  }))
+  const listed = pages_listed(pages, null)
+  const here = listed.find((one) => one.id === id)!
+  if (listed.length < 2) return 'Pages'
+
+  return `Pages, page ${here.number} of ${listed.length}${here.name === null ? '' : ', ' + here.name}`
+}
+const front_is = (page: Page, said: string) => expect.poll(() => front(page)).toBe(said)
+
+// A new page from the board's home, which turns to it and puts the home away.
+async function page_add(page: Page) {
+  await board_home_open(page)
+  await page.locator('.board-home').getByRole('button', { name: 'New page', exact: true }).click()
+  await expect(page.locator('.board-home')).toHaveCount(0)
+}
+
+// A page row's menu, from the keyboard, as a held row brings it.
+async function row_menu(page: Page, row: RegExp) {
+  const tree = await board_home_open(page)
+  await tree.getByRole('button', { name: row }).focus()
+  await page.keyboard.press('Shift+F10')
+  return tree.getByRole('menu')
+}
+
 test('a page turned on one device stays there, and a request names it', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, cli, bound, origin, session }) => {
     expect(cli('feature-off', '--name', 'follow')).toMatchObject({ code: 'feature_off' })
     await ipad.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages')
-    await (await pill(ipad)).click()
-    const pages = ipad.getByRole('dialog', { name: 'Pages' })
-    await expect(pages.getByRole('button', { name: /^Page 1, Today, you are here/ })).toBeVisible()
-    await pages.getByRole('button', { name: 'New page' }).click()
-    await expect(pages).toHaveCount(0)
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    await front_is(ipad, 'Pages')
+    const tree = await board_home_open(ipad)
+    await expect(tree.getByRole('button', { name: /^Page 1/ })).toHaveAttribute('aria-current', 'page')
+    await ipad.keyboard.press('Escape')
+    await page_add(ipad)
+    await front_is(ipad, 'Pages, page 2 of 2')
     const second = await page_in_front(ipad)
     expect(second).not.toBe('page:page')
 
@@ -63,33 +93,31 @@ test('a page turned on one device stays there, and a request names it', async ({
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
     await other.goto(`${origin}/s/${session}/draw`)
-    await expect(await pill(other)).toHaveAccessibleName('Pages, page 2 of 2')
-    await (await pill(other)).click()
-    await other.getByRole('button', { name: /^Page 1/ }).click()
-    await expect(await pill(other)).toHaveAccessibleName('Pages, page 1 of 2')
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    await front_is(other, 'Pages, page 2 of 2')
+    await page_turn(other, /^Page 1/)
+    await front_is(other, 'Pages, page 1 of 2')
+    await front_is(ipad, 'Pages, page 2 of 2')
 
     // Each keeps its own page across a reload.
     await other.reload()
-    await expect(await pill(other)).toHaveAccessibleName('Pages, page 1 of 2')
+    await front_is(other, 'Pages, page 1 of 2')
     await ipad.reload()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    await front_is(ipad, 'Pages, page 2 of 2')
     await phone.close()
   })
 })
 
-// A page is deleted by holding it, as a board in the list is, and the board asks first. The person
-// could not delete a page at all. It goes from every screen; a device that had it in front turns
-// to the page before it, not to the first; Undo on the device that deleted it brings it back.
+// A page is deleted from its row's menu on the board's home, held as a board in the list is, and
+// the board asks first. The person could not delete a page at all. It goes from every screen; a
+// device that had it in front turns to the page before it, not to the first; Undo on the device
+// that deleted it brings it back.
 test('a page held is deleted, once asked, from every screen, and Undo brings it back', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, origin, session }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
-    const pages = ipad.getByRole('dialog', { name: 'Pages' })
     for (const n of [2, 3]) {
-      await (await pill(ipad)).click()
-      await pages.getByRole('button', { name: 'New page' }).click()
-      await expect(await pill(ipad)).toHaveAccessibleName(`Pages, page ${n} of ${n}`)
+      await page_add(ipad)
+      await front_is(ipad, `Pages, page ${n} of ${n}`)
       await draw(ipad)
     }
     const [first, second, third] = await (await canvas_editor(ipad)).evaluate((editor) =>
@@ -101,50 +129,53 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
     await phone.addInitScript(pencil_owned)
     const other = await phone.newPage()
     await other.goto(`${origin}/s/${session}/draw`)
-    await expect(await pill(other)).toHaveAccessibleName('Pages, page 3 of 3')
+    await front_is(other, 'Pages, page 3 of 3')
 
-    // A page held asks; Cancel keeps it, and the pages stay open.
-    await (await pill(ipad)).click()
-    const older = pages.getByRole('button', { name: /^Page 2, Today/ })
-    await expect(older).toHaveAccessibleDescription('Hold to delete Page 2')
+    // A page held brings its menu; Delete asks, Cancel keeps it, and the home stays open.
+    const tree = await board_home_open(ipad)
+    const older = tree.getByRole('button', { name: /^Page 2/ })
+    await expect(older).toHaveAccessibleDescription('Hold for actions')
     await finger_hold(ipad, older, 600)
+    await tree.getByRole('menuitem', { name: 'Delete page' }).click()
     const asked = ipad.getByRole('dialog', { name: 'Delete page 2?' })
     await expect(asked).toBeVisible()
     await asked.getByRole('button', { name: 'Cancel' }).click()
     await expect(asked).toHaveCount(0)
-    await expect(pages).toBeVisible()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 3 of 3')
+    await expect(tree).toBeVisible()
+    await front_is(ipad, 'Pages, page 3 of 3')
 
     // The page in front, held and deleted: both screens turn to the page before it.
-    await finger_hold(ipad, pages.getByRole('button', { name: /^Page 3, Today, you are here/ }), 600)
-    const front = ipad.getByRole('dialog', { name: 'Delete page 3?' })
+    await finger_hold(ipad, tree.locator('[aria-current="page"]'), 600)
+    await tree.getByRole('menuitem', { name: 'Delete page' }).click()
+    const deleting = ipad.getByRole('dialog', { name: 'Delete page 3?' })
     await shot_checked(ipad, 'page-delete-asked.png')
-    await front.getByRole('button', { name: 'Delete page' }).click()
-    await expect(front).toHaveCount(0)
-    await expect(pages.getByRole('button', { name: /^Page \d/ })).toHaveCount(2)
-    await expect(pages.getByRole('button', { name: /^Page 2, Today, you are here/ })).toBeVisible()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
-    await expect(await pill(other)).toHaveAccessibleName('Pages, page 2 of 2')
+    await deleting.getByRole('button', { name: 'Delete page' }).click()
+    await expect(deleting).toHaveCount(0)
+    await expect(tree.locator('.folders__page')).toHaveCount(2)
+    await expect(tree.locator('[aria-current="page"]')).toHaveAccessibleName(/^Page 2/)
+    await front_is(ipad, 'Pages, page 2 of 2')
+    await front_is(other, 'Pages, page 2 of 2')
     expect(await page_in_front(other)).toBe(second)
     const left = (await canvas_editor(other)).evaluate((editor) => editor.getPages().map((page) => page.id))
     expect((await left).sort()).toEqual([first, second].sort())
     await shot_checked(ipad, 'page-deleted.png')
 
-    // From the keyboard, Shift+F10 asks too, with Cancel ready; Escape is Cancel.
-    await pages.getByRole('button', { name: /^Page 1, Today/ }).focus()
-    await ipad.keyboard.press('Shift+F10')
+    // From the keyboard, Shift+F10 brings the menu too; Delete asks with Cancel ready, and
+    // Escape is Cancel.
+    const menu = await row_menu(ipad, /^Page 1/)
+    await menu.getByRole('menuitem', { name: 'Delete page' }).press('Enter')
     const keyed = ipad.getByRole('dialog', { name: 'Delete page 1?' })
     await expect(keyed.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await ipad.keyboard.press('Escape')
     await expect(keyed).toHaveCount(0)
-    await expect(pages).toBeVisible()
+    await expect(tree).toBeVisible()
 
     // Undo on the iPad brings the third page back, with its drawing, on both screens.
     await ipad.keyboard.press('Escape')
-    await expect(pages).toHaveCount(0)
+    await expect(ipad.locator('.board-home')).toHaveCount(0)
     await (await canvas_editor(ipad)).evaluate((editor) => void editor.undo())
-    await expect(await pill(ipad)).toHaveAccessibleName(/^Pages, page \d of 3$/)
-    await expect(await pill(other)).toHaveAccessibleName('Pages, page 2 of 3')
+    await expect.poll(() => front(ipad)).toMatch(/^Pages, page \d of 3$/)
+    await front_is(other, 'Pages, page 2 of 3')
     const back = (await canvas_editor(other)).evaluate(
       (editor, id) => editor.getPageShapeIds(id as never).size,
       String(third),
@@ -154,22 +185,19 @@ test('a page held is deleted, once asked, from every screen, and Undo brings it 
   })
 })
 
-// The last page of a board cannot be deleted: holding it is a tap.
+// The last page of a board cannot be deleted: its menu offers only Rename.
 test('the only page of a board is not offered to delete', async ({ browser }) => {
   await board_pad(browser, async ({ ipad }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
-    await (await pill(ipad)).click()
-    const only = ipad.getByRole('dialog', { name: 'Pages' }).getByRole('button', { name: /^Page 1/ })
-    await expect(only).not.toHaveAttribute('aria-description')
-    await only.focus()
-    await ipad.keyboard.press('Shift+F10')
-    await expect(ipad.getByRole('dialog', { name: /^Delete/ })).toHaveCount(0)
+    const menu = await row_menu(ipad, /^Page 1/)
+    await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: 'Delete page' })).toHaveCount(0)
   })
 })
 
 // Inside its card's padding, whatever the page's shape: the person's tall page ran out of the
-// foot of its card, over the ring that marks the page they are on, on the iPad and the phone.
+// foot of its card, over the ring that marks the page they are on.
 async function picture_inside(page: Page) {
   const shot = page.getByRole('dialog', { name: 'Pages' }).locator('.pages__shot:has(img)')
   await expect(shot).toHaveCount(1)
@@ -191,58 +219,59 @@ async function picture_inside(page: Page) {
   expect(picture.right).toBeLessThanOrEqual(card.right + 0.5)
 }
 
-test('a tall page is pictured inside its card, on the iPad and the phone', async ({ browser }) => {
-  await board_pad(browser, async ({ ipad }) => {
+// The Mac's list of pages pictures them; a pen lists them by name on the board's home.
+test('a tall page is pictured inside its card, on the Mac wide and narrow', async ({ browser }) => {
+  await board_linked(browser, async ({ ipad, stage }) => {
     await ipad.setViewportSize(ipad_landscape)
 
     // A page far taller than it is wide.
     await stroke(ipad, { x: 400, y: 80 }, { x: 0, y: 220 })
     await stroke(ipad, { x: 440, y: 80 }, { x: 4, y: 220 })
 
-    for (const size of [ipad_landscape, { width: 393, height: 852 }]) {
-      await ipad.setViewportSize(size)
-      await (await pill(ipad)).click()
-      await picture_inside(ipad)
-      await ipad.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
-      await shot_checked(ipad, `pages-${size.width}.png`)
-      await ipad.keyboard.press('Escape')
-      await expect(ipad.getByRole('dialog', { name: 'Pages' })).toHaveCount(0)
+    for (const size of [{ width: 1440, height: 900 }, { width: 720, height: 900 }]) {
+      await stage.setViewportSize(size)
+      await (await pill(stage)).click()
+      await picture_inside(stage)
+      await stage.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+      await shot_checked(stage, `pages-${size.width}.png`)
+      await stage.keyboard.press('Escape')
+      await expect(stage.getByRole('dialog', { name: 'Pages' })).toHaveCount(0)
     }
   })
 })
 
-// The page in front is named by pressing its name. The name is the board's: the pill says it,
-// another device lists it, and a request from the page tells the agent.
+// A page is named from its row's menu on the board's home. The name is the board's: the row says
+// it, another device lists it, and a request from the page tells the agent.
 test('a page is named where it stands, and the agent is told its name', async ({ browser }) => {
   await board_pad(browser, async ({ ipad, bound }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
-    await (await pill(ipad)).click()
-    const pages = ipad.getByRole('dialog', { name: 'Pages' })
-    await pages.getByRole('button', { name: 'New page' }).click()
-    await (await pill(ipad)).click()
-    await pages.getByRole('button', { name: 'Name Page 2' }).click()
-    const field = pages.getByRole('textbox', { name: 'Name of page 2' })
+    await page_add(ipad)
+    const menu = await row_menu(ipad, /^Page 2/)
+    await menu.getByRole('menuitem', { name: 'Rename' }).click()
+    const tree = ipad.getByRole('navigation', { name: 'Pages' })
+    const field = tree.getByRole('textbox', { name: 'Page name' })
     await expect(field).toBeFocused()
     await field.fill('Login   flow ')
     await field.press('Enter')
-    await expect(pages.getByRole('button', { name: 'Rename Login flow' })).toBeFocused()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Login flow')
+    await expect(tree.getByRole('button', { name: /^Login flow/ })).toBeFocused()
+    await front_is(ipad, 'Pages, page 2 of 2, Login flow')
 
-    // Escape keeps the name it had, and the pages stay open.
-    await pages.getByRole('button', { name: 'Rename Login flow' }).click()
+    // Escape keeps the name it had, and the home stays open.
+    await (await row_menu(ipad, /^Login flow/)).getByRole('menuitem', { name: 'Rename' }).click()
     await field.fill('Something else')
     await field.press('Escape')
-    await expect(pages).toBeVisible()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Login flow')
+    await expect(tree).toBeVisible()
+    await front_is(ipad, 'Pages, page 2 of 2, Login flow')
     await shot_checked(ipad, 'pages-named.png')
 
     // Put away mid-word, the name is kept as typed.
-    await pages.getByRole('button', { name: 'Rename Login flow' }).click()
+    await (await row_menu(ipad, /^Login flow/)).getByRole('menuitem', { name: 'Rename' }).click()
     await field.fill('Sign-in flow')
-    await ipad.mouse.click(8, 400)
-    await expect(pages).toHaveCount(0)
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Sign-in flow')
+    await ipad.locator('.board-home__title').click()
+    await front_is(ipad, 'Pages, page 2 of 2, Sign-in flow')
+    await ipad.keyboard.press('Escape')
+    await expect(ipad.locator('.board-home')).toHaveCount(0)
 
     await chat_send(ipad, 'Draw it here.')
     expect(bound('poll').events.at(-1)).toMatchObject({ page_name: 'Sign-in flow' })
@@ -250,13 +279,13 @@ test('a page is named where it stands, and the agent is told its name', async ({
     // On the phone the name leads its row; a name taken away leaves the page its number.
     await ipad.setViewportSize({ width: 393, height: 852 })
     await ipad.getByRole('separator', { name: 'Chat height' }).press('ArrowDown')
-    await (await pill(ipad)).click()
-    await expect(pages.getByRole('button', { name: /^Sign-in flow, page 2, Today/ })).toBeVisible()
+    await board_home_open(ipad)
+    await expect(tree.getByRole('button', { name: /^Sign-in flow/ })).toBeVisible()
     await shot_checked(ipad, 'pages-named-phone.png')
-    await pages.getByRole('button', { name: 'Rename Sign-in flow' }).click()
+    await (await row_menu(ipad, /^Sign-in flow/)).getByRole('menuitem', { name: 'Rename' }).click()
     await field.fill('  ')
     await field.press('Enter')
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    await front_is(ipad, 'Pages, page 2 of 2')
     const name = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPage().name)
     expect(await name).toBe('Page 2')
   })
@@ -295,12 +324,11 @@ test('an agent puts work on a named page of its own, and no screen turns', async
     const written = cli('whiteboard-edit', '--binding', file, '--file', edit_file)
     expect(written.code, written.message).toBe('edit_written')
 
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 1 of 2')
+    await front_is(ipad, 'Pages, page 1 of 2')
     const here = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPageShapeIds().size)
     expect(await here).toBe(0)
-    await (await pill(ipad)).click()
-    await ipad.getByRole('button', { name: /^Agent plan, page 2/ }).click()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2, Agent plan')
+    await page_turn(ipad, /^Agent plan/)
+    await front_is(ipad, 'Pages, page 2 of 2, Agent plan')
     const there = (await canvas_editor(ipad)).evaluate((editor) => editor.getCurrentPageShapeIds().size)
     expect(await there).toBe(2)
   })
@@ -316,8 +344,7 @@ test('the Mac turns its own page, and following again goes back to the page draw
     await stage.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
-    await (await pill(ipad)).click()
-    await ipad.getByRole('dialog', { name: 'Pages' }).getByRole('button', { name: 'New page' }).click()
+    await page_add(ipad)
     await draw(ipad)
     await expect(await pill(stage)).toHaveAccessibleName('Pages, page 2 of 2')
 
@@ -380,14 +407,13 @@ test('Show on canvas turns to the page the answer drew on', async ({ browser }) 
     for (const [name, screen] of [['ipad', ipad], ['mac', stage], ['phone', ipad]] as const) {
       if (name === 'phone') {
         await screen.setViewportSize({ width: 390, height: 844 })
-        await (await pill(screen)).click()
-        await screen.getByRole('button', { name: /^Page 1, Today/ }).click()
+        await page_turn(screen, /^Page 1/)
       }
       expect(await page_in_front(screen)).toBe('page:page')
       await chat_open(screen)
       await screen.getByRole('button', { name: 'Show on canvas', exact: true }).click()
       await expect(screen.locator('.board')).toHaveAttribute('data-chat', 'false')
-      await expect(await pill(screen)).toHaveAccessibleName('Pages, page 2 of 2, Plan')
+      await front_is(screen, 'Pages, page 2 of 2, Plan')
       await camera_rested(screen)
       await shot_checked(screen, `canvas-${name}.png`)
       await expect(screen.locator('.tl-shape').getByText('Start here', { exact: true }).first())
@@ -402,10 +428,8 @@ test('an ask opened in chat from Home turns the board to its page', async ({ bro
   await board_pad(browser, async ({ root, file, ipad, cli, bound, origin, session }) => {
     await ipad.setViewportSize(ipad_landscape)
     await draw(ipad)
-    const pages = ipad.getByRole('dialog', { name: 'Pages' })
-    await (await pill(ipad)).click()
-    await pages.getByRole('button', { name: 'New page' }).click()
-    await expect(await pill(ipad)).toHaveAccessibleName('Pages, page 2 of 2')
+    await page_add(ipad)
+    await front_is(ipad, 'Pages, page 2 of 2')
     const second = await page_in_front(ipad)
 
     const asked = async (words: string) => {
@@ -420,8 +444,7 @@ test('an ask opened in chat from Home turns the board to its page', async ({ bro
     }
     const left_on_first = async () => {
       await sketch_open(ipad)
-      await (await pill(ipad)).click()
-      await pages.getByRole('button', { name: /^Page 1/ }).click()
+      await page_turn(ipad, /^Page 1/)
       await expect.poll(() => page_in_front(ipad)).toBe('page:page')
     }
     const open_from_home = async (title: string) => {

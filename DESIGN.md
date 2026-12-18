@@ -195,6 +195,7 @@ One ordered list, lowest first; within a part, 0, 1, 2 or -1.
 | `--layer-agent-marks` | 340: agents' marks. |
 | `--layer-talk-strip` | 390: the talk strip. |
 | `--layer-tools` | 400: tools over the drawing, a floating notice, the undo log. |
+| `--layer-board-home` | 450: the board's home, over the drawing and its tools, under the top row. |
 | `--layer-headline` | 500: the board's top row, and a guest's pill in it. |
 | `--layer-scrim` | 590: the shade under the rail. |
 | `--layer-rail` | 600: the rail, the guest's bar. |
@@ -305,6 +306,17 @@ menu items, which it offers with `use_board_menu` (`board_menu.ts`), each with a
 - **Boards and projects**: what a project holds stands one step in from the project's name. A
   new board or project is named in a field where it will stand, before it is made; a board left
   unnamed is a Scratch pad.
+- **A board's home** (`BoardHome`): the board's name in the top row opens it, over the drawing
+  on the vellum, and shuts it again, as Escape does; the chat steps aside while it is open. On an
+  iPad two columns: the name, About, Waiting for you, At work, and the two newest files with All
+  N files on the left; Pages, with New folder and New page discs, on the right. On a phone one
+  column: name, About, Waiting, Pages, At work, Files. A page touched turns to the front and the
+  home goes; a line or an agent opens the chat on its page.
+- **Folders of pages** (`PageFolder`, `PageRow`): a board's pages are filed as boards are in
+  projects, one level deep, with the same caret, tally, count and gestures: held to move, held
+  and let go for Rename and Delete. A page is a board's row; the page in front is pale moss.
+  Pages in no folder stand under the folders with no heading. Deleting a folder deletes no page.
+  The folders are the board's, kept with its document, the same on every screen.
 - **A board's tally** (`RailMark`): right after a board's name in the list, and a folded
   project's, summed over its boards, a short slanted stroke for each thing waiting, in the order
   it came: an answer not yet read in evergreen, a question an agent waits on the person to

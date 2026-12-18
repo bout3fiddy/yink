@@ -199,7 +199,7 @@ export function SessionShell(props: ShellProps) {
       <HeadRow
         shown={shown || apart}
         slot={slot_set}
-        {...{ role, waiting, toggle, title, project, strip }}
+        {...{ role, waiting, toggle, title, project, strip, active }}
         onOpen={() => open_set(true)}
         onPlace={place}
       />
@@ -287,6 +287,7 @@ function use_shell_moves(
 
 type HeadlineProps = {
   role: Role
+  active: string | null
   waiting: number
   toggle: RefObject<HTMLButtonElement>
   title: string | null
@@ -316,6 +317,7 @@ function Headline(props: HeadlineProps) {
   if (strip_folds_here(role)) {
     return (
       <TopStrip
+        board={props.active}
         toggle={toggle}
         open={strip.open}
         title={title}

@@ -123,6 +123,9 @@ export type ChatItem = {
   readonly answered_at_ms: number | null
   readonly canvas_revision: number | null
   readonly canvas_page?: string
+
+  // The page the person was on when they sent it, where its agent was set to work.
+  readonly page?: string
 }
 
 // A request one agent asked another, as the asker's conversation shows it: who asked whom,
@@ -259,6 +262,7 @@ export function chat_item(
     answered_at_ms: event.answered_at_ms ?? null,
     canvas_revision: moved ? answered : null,
     ...(moved && page !== undefined && { canvas_page: page }),
+    ...(event.page !== undefined && request_page_valid(event.page) && { page: event.page }),
   }
   assert(item.include_sketch || item.sketch_hash === null, 'words alone name no sketch')
   assert(chat_item_valid(item), 'the board serves only what a reader accepts')
@@ -395,6 +399,7 @@ export function chat_item_valid(value: unknown): value is ChatItem {
     nullable(item.answered_at_ms, count_valid(0)) &&
     (item.canvas_page === undefined ||
       (item.canvas_revision !== null && request_page_valid(item.canvas_page))) &&
+    (item.page === undefined || request_page_valid(item.page)) &&
     nullable(item.canvas_revision, count_valid(1))
   )
 }

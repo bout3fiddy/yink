@@ -62,6 +62,9 @@ export type DragWiring = {
 
   // Opens the menu of a row, or with null closes whichever is open.
   menu(held: Held | null): void
+
+  // One level only, as a board's folders of pages are: a project is never put in another.
+  flat?: boolean
 }
 
 type Wired = { readonly current: DragWiring }
@@ -99,6 +102,7 @@ function drag_listen(nav: HTMLElement, wired: Wired, show: Show) {
     ['pointermove', (event: PointerEvent) => slide.move(event)],
     ['pointerup', (event: PointerEvent) => slide.up(event)],
     ['pointercancel', () => slide.end(false)],
+    ['mousedown', (event: Event) => slide.still(event), { capture: true }],
     ['click', (event: Event) => slide.still(event), { capture: true }],
     ['touchmove', (event: Event) => slide.still(event), { passive: false }],
     ['contextmenu', (event: Event) => slide.context(event)],
@@ -251,7 +255,9 @@ class Slide {
       return
     }
 
-    const place = place_over(lifted, press.held, hit.over, hit.lower, stand)
+    const over = place_over(lifted, press.held, hit.over, hit.lower, stand)
+    const nested = this.wired.current.flat === true && press.held.kind === 'project'
+    const place = nested && over !== null && over.to !== null ? null : over
 
     if (place !== null) this.at = place
 
@@ -376,9 +382,10 @@ class Slide {
   }
 
   // While something is held the list does not scroll under the finger, open a link's menu or
-  // drag the link.
+  // drag the link. The tap a browser makes of a finger let go is no press: its mouse down would
+  // focus the link and so shut the menu the hold just opened.
   still(event: Event): void {
-    const click = this.dropped && event.type === 'click'
+    const click = this.dropped && (event.type === 'click' || event.type === 'mousedown')
 
     if ((this.press && this.press.phase !== 'waiting') || click) event.preventDefault()
 
@@ -534,7 +541,9 @@ function drag_keys(event: KeyboardEvent, nav: HTMLElement, wiring: DragWiring): 
       const place =
         near && found?.to === over.id ? place_last(wiring.filing, held, over.id) : found
 
-      if (place === null || places_same(place, from)) continue
+      const nested = wiring.flat === true && held.kind === 'project' && place?.to !== null
+
+      if (place === null || nested || places_same(place, from)) continue
 
       const change = () => {
         if (place.to !== null && wiring.folded(place.to)) wiring.unfold(place.to)

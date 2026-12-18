@@ -50,6 +50,8 @@ import { use_auto_board, use_auto_chat, use_chat_scope } from './use_auto_send'
 import { UndoLog } from './undo_log'
 import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
+import { page_turned_by_hand } from './agent_open'
+import { BoardHome } from './board_home'
 import { use_follow_page } from './follow_page'
 import { use_features } from './features_data'
 import { use_board_menu } from './board_menu'
@@ -86,7 +88,6 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
   view_render_expect(board.store, views)
 
   const pages = { session, title, started_ms }
-  const turn_page = editor === null ? undefined : () => follow_page_turned(session, editor)
   const paste = async () => {
     if (editor) await picture_paste(editor, session, notice_show)
   }
@@ -110,7 +111,7 @@ export function DrawPage({ session, title, started_ms }: DrawProps) {
             views={views}
           />
         </LiveProvider>
-        {editor && <BoardPages {...pages} editor={editor} onTurn={turn_page} />}
+        {editor && <BoardPlaces {...pages} editor={editor} onChat={chat_open_set} />}
         {editor && <Downloads key={session} editor={editor} session={session} />}
         <Presence show={notice !== ''}><Notice floating text={notice} /></Presence>
         {logging && <UndoLogPanel log={log} />}
@@ -143,6 +144,41 @@ function use_place_from_home(
     (arrived) => follow_page_turned(session, arrived),
     () => notice_show('That is not on the board now'),
   )
+}
+
+type PlacesProps = {
+  editor: Editor
+  session: string
+  title: string
+  started_ms: number | null
+  onChat: (open: boolean) => void
+}
+
+// The board's home, from its name in the top strip, and the box of its files and pages, which
+// the home opens on its files.
+function BoardPlaces({ editor, session, title, started_ms, onChat }: PlacesProps) {
+  const [files_asked, files_asked_set] = useState(false)
+  const files_answered = useCallback(() => files_asked_set(false), [])
+  const onTurn = () => page_turned(session, editor)
+  const pages = { editor, session, title, started_ms, onTurn }
+  return (
+    <>
+      <BoardPages {...pages} stone={false} asked={files_asked} onAsked={files_answered} />
+      <BoardHome
+        editor={editor}
+        session={session}
+        title={title}
+        onChat={() => onChat(true)}
+        onFiles={() => files_asked_set(true)}
+      />
+    </>
+  )
+}
+
+// A page turned to here by hand: the other devices follow, and the chat turns to its agent.
+function page_turned(session: string, editor: Editor) {
+  follow_page_turned(session, editor)
+  page_turned_by_hand(session, editor.getCurrentPageId())
 }
 
 const draw_tools = [...pencil_tools, LassoTool]

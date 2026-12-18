@@ -88,7 +88,13 @@ export function ProjectSection(props: SectionProps) {
         ) : (
           <ProjectOpen {...props} link={link} />
         )}
-        {open && <ProjectNew name={project.name} creating={creating} onCreate={onCreate} />}
+        {open && (
+          <ProjectNew
+            label={`New board in ${project.name}`}
+            creating={creating}
+            onCreate={onCreate}
+          />
+        )}
         <ProjectActions
           project={project}
           sessions={sessions}
@@ -120,7 +126,7 @@ type FoldProps = { name: string; open: boolean; onToggle(): void }
 
 // The caret folds the project's boards away. Opened, it brings them into sight however low in
 // the list the project was.
-function ProjectFold({ name, open, onToggle }: FoldProps) {
+export function ProjectFold({ name, open, onToggle }: FoldProps) {
   const toggle = (caret: HTMLElement) => {
     const section = caret.closest<HTMLElement>('.rail__project')
     assert(section !== null, 'a caret is in its project')
@@ -143,16 +149,17 @@ function ProjectFold({ name, open, onToggle }: FoldProps) {
   )
 }
 
-type NewProps = { name: string; creating: boolean; onCreate(): void }
+type NewProps = { label: string; creating: boolean; onCreate(): void }
 
-// Open, a project makes a new board among its boards; folded, it counts them instead.
-function ProjectNew({ name, creating, onCreate }: NewProps) {
+// Open, a project makes a new board among its boards; folded, it counts them instead. A folder
+// of pages makes a new page among its pages the same way (page_folders_view.tsx).
+export function ProjectNew({ label, creating, onCreate }: NewProps) {
   return (
     <Button
       kind="icon"
       className="rail__project-new"
-      aria-label={`New board in ${name}`}
-      title={`New board in ${name}`}
+      aria-label={label}
+      title={label}
       disabled={creating}
       onClick={onCreate}
     >

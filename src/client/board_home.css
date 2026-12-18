@@ -1,0 +1,168 @@
+/* The board's home (board_home.tsx): over the drawing and its tools, under the top row, on the
+   page's own vellum. Two columns beside each other on an iPad, one on a phone. */
+
+.board-home {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-board-home);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--vellum);
+  animation: fade-in var(--open) var(--ease) backwards;
+}
+
+.board-home[data-leaving] {
+  animation: fade-out var(--standard) var(--ease-away) forwards;
+}
+
+/* The chat stands above the drawing, so it steps aside while the home is open: on a phone it
+   covered the home's pages. It is back as the home goes. */
+.board:has(.board-home:not([data-leaving])) .drawer {
+  visibility: hidden;
+}
+
+/* The board's name, About and what waits, who works and the files on the left; the pages on the
+   right, from the top to the foot. */
+.board-home__body {
+  display: grid;
+  grid-template-columns: minmax(0, 540px) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto auto 1fr;
+  align-content: start;
+  column-gap: 64px;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: calc(max(var(--edge), env(safe-area-inset-top)) + var(--module) + 24px)
+    max(64px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom))
+    max(64px, env(safe-area-inset-left));
+}
+
+.board-home__title {
+  grid-column: 1;
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-title);
+  overflow-wrap: anywhere;
+}
+
+.board-home__about {
+  grid-column: 1;
+  margin: 0;
+  padding-top: 8px;
+  color: var(--lead);
+  font: var(--text-waits);
+}
+
+.board-home__waiting {
+  grid-column: 1;
+  padding-top: 36px;
+}
+
+.board-home__work {
+  grid-column: 1;
+  padding-top: 28px;
+}
+
+.board-home__files {
+  grid-column: 1;
+  padding-top: 28px;
+}
+
+/* A line reaches past the column's edge by its own room, so its words stand on the column's. */
+.board-home :is(.lines__list, .lines__lanes) {
+  margin-inline: -12px;
+}
+
+.board-home__lines.lines__lanes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.board-home__files .file-line {
+  padding-right: 4px;
+}
+
+.button.board-home__file {
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+}
+
+.board-home__all {
+  display: flex;
+  padding-top: 2px;
+}
+
+.board-home__all svg {
+  width: 14px;
+  height: 14px;
+}
+
+.board-home__pages {
+  grid-row: 1 / -1;
+  grid-column: 2;
+  min-width: 0;
+}
+
+.board-home__pages-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: -2px;
+  padding-bottom: 4px;
+}
+
+.board-home__heading {
+  flex: 1;
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-heading);
+}
+
+/* The folders and pages stand as the list of boards does (styles.css, .rail), on the home's
+   own vellum: the same rows, lane and step. */
+.rail__nav.folders {
+  --rail-row: 48px;
+  --rail-inset: 16px;
+  --rail-slot: 18px;
+  --rail-lane: calc(var(--rail-inset) + var(--rail-slot) + 12px);
+  --rail-step: calc(var(--rail-slot) + 12px);
+
+  margin-left: -12px;
+  overflow: visible;
+}
+
+.folders .rail__project .rail__list {
+  padding-left: var(--rail-step);
+}
+
+.folders__empty {
+  padding: 0 0 6px calc(var(--rail-lane) + var(--rail-step));
+}
+
+.folders__naming {
+  padding-left: calc(var(--rail-lane) - 12px);
+}
+
+/* A phone: one column, the pages after what waits, then who works and the files. */
+@media (max-width: 720px) {
+  .board-home__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    padding-inline: max(var(--edge), env(safe-area-inset-left))
+      max(var(--edge), env(safe-area-inset-right));
+  }
+
+  .board-home__pages {
+    grid-row: auto;
+    grid-column: 1;
+    padding-top: 36px;
+  }
+}
+
+/* A page's row and a folder's name are pressed, so they are buttons, drawn as the list's links
+   are: no edge or fill of their own. */
+.folders :is(.folders__page, .folders__name) {
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}

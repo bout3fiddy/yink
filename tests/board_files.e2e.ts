@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { canvas_editor } from './canvas_editor'
 import { board_linked } from './whiteboard_board'
-import { strip_open } from './top_strip'
+import { board_home_open } from './top_strip'
 
 // No trace: a private host binding never belongs in a browser recording.
 test.use({ trace: 'off' })
@@ -85,20 +85,22 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     expect(result.suggestedFilename()).toBe('What the whiteboard forgets.pdf')
     expect(fs.readFileSync(await result.path()).equals(bytes)).toBe(true)
 
-    // In the pages box: its count is a switch, and its files are the PDF, not the picture.
+    // From the board's home, its files open in the pages box, whose count is a switch; its
+    // files are the PDF, not the picture.
     const pages = ipad.getByRole('dialog', { name: 'Pages' })
-    const open_pages = async () => {
-      await strip_open(ipad)
-      await ipad.locator('.pages-pill__button').click()
+    const open_files = async () => {
+      await board_home_open(ipad)
+      await ipad.locator('.board-home__all').getByRole('button').click()
       await expect(pages).toBeVisible()
     }
     const picture = await held_picture(ipad)
-    await open_pages()
+    await open_files()
     const files = pages.getByRole('tab', { name: '1 file' })
-    await expect(pages.getByRole('tab', { name: '1 page' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    await expect(files).toHaveAttribute('aria-selected', 'true')
+    await expect(pages.getByRole('listitem')).toHaveCount(1)
+    const grid = pages.getByRole('tab', { name: '1 page' })
+    await grid.click()
+    await expect(grid).toBeFocused()
     // WebKit can deliver a click without moving focus to its button.
     // Reproduce that sequence even on the Chromium gate.
     await files.evaluate((tab) => {
@@ -106,11 +108,8 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
     })
     await files.click()
     await expect(files).toBeFocused()
-    await expect(pages.getByRole('listitem')).toHaveCount(1)
-    expect(await picture.jsonValue()).toEqual({ reads: 1, closed: true })
-    const grid = pages.getByRole('tab', { name: '1 page' })
+    await expect.poll(() => picture.evaluate((probe) => probe.closed)).toBe(true)
     await grid.click()
-    await expect(grid).toBeFocused()
     await expect(pages.locator('.pages__shot img')).toHaveCount(1)
     expect(await picture.evaluate((probe) => probe.reads)).toBeGreaterThan(1)
     await files.click()
@@ -125,23 +124,22 @@ test('a shared PDF is a card with Download, listed in the board files, and gone 
 
     // On a phone, the same switch in the pages over the whole screen.
     await ipad.setViewportSize({ width: 390, height: 844 })
-    await open_pages()
-    await files.click()
-    await expect(files).toBeFocused()
+    await open_files()
+    await expect(files).toHaveAttribute('aria-selected', 'true')
     await expect(show).toBeVisible()
     await ipad.screenshot({ path: test.info().outputPath('3-phone-files.png') })
     await ipad.keyboard.press('Escape')
     await expect(pages).toHaveCount(0)
 
-    // Off: the PDF is the plain card it was, and the pages box says its count alone.
+    // Off: the PDF is the plain card it was, and the board's home lists no files.
     expect(cli('feature-off', '--name', 'files')).toMatchObject({
       code: 'feature_off',
     })
     await looked(ipad)
     await expect(card).toHaveCount(0)
-    await open_pages()
-    await expect(pages.getByRole('tab')).toHaveCount(0)
-    await expect(pages).toContainText('1 page')
+    await board_home_open(ipad)
+    await expect(ipad.locator('.board-home__files')).toHaveCount(0)
+    await ipad.keyboard.press('Escape')
     await expect(ipad.locator('.tl-shape[data-shape-type="geo"]')).toContainText(
       'What the whiteboard forgets',
     )

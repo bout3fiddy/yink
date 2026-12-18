@@ -29,3 +29,19 @@ async function strip_rested(page: Page) {
     return one.isConnected && one.getAnimations().length === 0
   })).toBe(true)
 }
+
+// The board's home, from the board's name in the open strip; its pages, in folders, are given.
+export async function board_home_open(page: Page) {
+  await strip_open(page)
+  const name = page.locator('button.title__board')
+  if ((await name.getAttribute('aria-expanded')) !== 'true') await name.click()
+  await expect(page.locator('.board-home')).toBeVisible()
+  return page.getByRole('navigation', { name: 'Pages' })
+}
+
+// A page turned to by hand from the board's home, by the start of its name.
+export async function page_turn(page: Page, name: RegExp) {
+  const tree = await board_home_open(page)
+  await tree.getByRole('button', { name }).click()
+  await expect(page.locator('.board-home')).toHaveCount(0)
+}

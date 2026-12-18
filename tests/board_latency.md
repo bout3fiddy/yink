@@ -9,8 +9,6 @@ bun run latency rtc --repeat-each=4
 bun run latency setup --profile --project=webkit
 bun run latency media --project=webkit
 bun run latency keeper --profile --project=webkit
-bun run latency pages --project=webkit
-bun run latency reopen
 bun run latency switch --profile --project=chromium
 bun run latency stage --profile --project=webkit
 bun run latency follow
@@ -32,9 +30,8 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | Drawing during a transfer | [rtc](#rust-peer) | `ink_ms`, `ack_ms`, `transfer_ms`, `cpu_ms` |
 | The Mac stalls while idle | `keeper` | `gap_ms`, `kept_by_mac_ms`, `archive-keeper.gaps.json` |
 | Picture and video requests wait together | `media` | `media-*` steps and the request guard |
-| Drawing stalls after Pages | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
-| The list shows empty cards | `pages` | `kept_by_mac_ms`, `list_ms`, `first_ms`, `all_ms` |
-| The list is slow after time away | `reopen` | `shot_reads`, `first_ms`, `all_ms` |
+| Drawing stalls after the board's home | `setup` | `before_gap_ms`, `pages-to-stroke.gaps.json` |
+| The Mac's list of pages is slow | `stage` | `list_ms`, `first_ms`, `all_ms`, `gap_ms` |
 | Changing boards or returning Home | `switch`, `local` | `ready_ms`, `pictures_ms`, `cards_ms` |
 | A desktop freezes after opening | `stage` | `before_gap_ms`, `after_gap_ms`, `upload_ms` |
 | The desktop trails a phone | `follow` | `stage_ms` and `phone_ms` from the same press, `gap_ms` |
@@ -42,22 +39,22 @@ test contexts. The real-board journeys and full pixel comparison stay out of rou
 | The gap appears only on a slow CPU | `slow` | Compare the eight labels with the 720 labels |
 | The exported drawing looks wrong | `pixels` | `overview.png`, image size and differing pixels |
 
-`all` runs away, pages, switch, stage and follow. `local` uses HTTP on the phone.
+`all` runs away, switch, stage and follow. `local` uses HTTP on the phone.
 Use `setup` for two desktops and the phone on the same board. In its JSON,
 `stage_ms` and `draw_ms` are the two desktops measured from the phone's press.
 For each, add the three intervals ending at its socket, first reply and
 visible drawing. For the pen window these are `draw_sync_ms`,
 `draw_to_message_ms` and `draw_to_paint_ms`. Replace `draw_` with `stage_` for
 the presentation. Both frame gaps cover the switch until all screens report.
-Each board turn has a distinct step number. The final segment opens Pages on
-a board with photos and video, dismisses it and draws on the phone.
+Each board turn has a distinct step number. The final segment opens the board's home
+on a board with photos and video, dismisses it and draws on the phone.
 `media` repeats that setup with a 900 ms delay on just the phone's media
 reads. It checks that both types of media were requested and the stroke
 appeared on all three screens. Both the delay and profiling stay on demand.
 A failed stroke prints each test screen's tool, current page and stroke
 counts on the page and in the whole store.
-`switch` includes the cold list without a Mac and a return after another board.
-`pages` waits for the Mac to finish, then checks the phone drew no previews of its own.
+`switch` measures the phone's turns and Home. A pen lists pages by name on the board's
+home, so only `stage` opens the list of page pictures, twice and after another board.
 On a picker stall, `gap_at_ms` and `loaded_before_gap` locate it relative to the pictures.
 A long task in Chromium helps distinguish busy JavaScript from a gap between frames.
 During an interaction the journey guard samples a timer every 100 ms. Its failure
@@ -724,11 +721,10 @@ bun test tests/latency_exports.test.ts src/client/{page_thumbs,video_still,pictu
 
 ## When the Mac has closed the board
 
-Use the same eight Atlas pages for three cases. `switch` asks the phone to
-draw from scratch. `pages` waits for the Mac to finish. `reopen` also closes
-the stage, advances only the temporary host's clock and requires the idle
-sweep to evict the board. The phone must then load eight pictures without
-doing any exports. No live daemon setting, route or timer changes for the test.
+The phone's `pages` and `reopen` runs measured its list of page pictures after the Mac
+had drawn them, and after the idle sweep closed the board. A pen now lists pages by name
+on the board's home, so both runs went with that list (2026-12-19). The Mac's stage keeps
+the list; `stage` measures it.
 
 On an orderly close, up to 2 MiB per board can be reused. A later request
 checks the board, live page hash, PNG and size again. A missing or unreadable

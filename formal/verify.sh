@@ -422,6 +422,9 @@ check Pages Pages pass
 mutate Pages EmptyPad HasPage
 mutate Pages ShareCursor Independent
 mutate Pages TrustGone Active
+check PageFolders PageFolders pass
+mutate PageFolders DeleteCascade PagesKept
+mutate PageFolders TrustMeta ShownListed
 
 check Contacts Contacts pass
 mutate Contacts InkOnPinch NoGhostInk

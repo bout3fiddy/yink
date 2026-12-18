@@ -31,7 +31,7 @@ import { use_swipe_check } from './swipe_check'
 import './home_lines.css'
 
 // Whether this device has yet to open an answer; one too old to tell is shown open.
-const ask_unread = (ask: Ask) => {
+export const ask_unread = (ask: Ask) => {
   const reads = reads_stored(ask.board)
   return ask.seq === null || reads.all === null || news_unread([[ask.seq, ask.chat]], reads) > 0
 }
@@ -80,7 +80,7 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: P
         <span>{since_words(waiting, seen, now_ms)}</span>
         <span className="lines__lead">{work_words(working, now_ms)}</span>
       </p>
-      <Waiting {...{ waiting, named, now_ms, onAsk, onCheck }} />
+      <Waiting {...{ waiting, now_ms, onAsk, onCheck }} named={(ask) => named(ask.board)} />
       <section className="lines__part" aria-label="At work">
         <h2 className="lines__head">At work</h2>
         {working.length === 0 ? (
@@ -103,8 +103,8 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: P
   )
 }
 
-type WaitingProps = Pick<Props, 'waiting' | 'onAsk' | 'onCheck'> & {
-  named: (board: string) => string
+export type WaitingProps = Pick<Props, 'waiting' | 'onAsk' | 'onCheck'> & {
+  named: (ask: Ask) => string
   now_ms: number
 }
 
@@ -134,7 +134,7 @@ function use_checked(onCheck: Props['onCheck']) {
 }
 
 // What waits on the person: the answers not yet opened and the questions, then those opened.
-function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps) {
+export function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps) {
   const checked = use_checked(onCheck)
   const { back, check } = checked
   // A check taken back puts the answer back where it was, though checking it read it.
@@ -158,7 +158,7 @@ function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps) {
             <WaitLine
               key={ask_id(ask)}
               ask={ask}
-              where={named(ask.board)}
+              where={named(ask)}
               now_ms={now_ms}
               onAsk={onAsk}
               onCheck={check}
@@ -251,7 +251,7 @@ export function WaitLine({ ask, where, now_ms, onAsk, onCheck, back = false, see
 
 type OpenedProps = {
   opened: readonly Ask[]
-  named: (board: string) => string
+  named: (ask: Ask) => string
   now_ms: number
   onAsk: (ask: Ask) => void
   onCheck: (ask: Ask) => void
@@ -283,7 +283,7 @@ function Opened({ opened, named, now_ms, onAsk, onCheck, back }: OpenedProps) {
             <WaitLine
               key={`${ask.board} ${ask.id}`}
               ask={ask}
-              where={named(ask.board)}
+              where={named(ask)}
               now_ms={now_ms}
               onAsk={onAsk}
               onCheck={onCheck}

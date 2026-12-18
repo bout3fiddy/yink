@@ -1,8 +1,10 @@
-// The board's pages, a press away beside its name. The pill says which page is in front; on a
-// board of one page it is the page icon alone. Pressed, it opens every page of the board: on an
-// iPad in a box in the middle of the board, as a grid of pictures, and on a phone over the whole
-// screen, as a list. "New page" comes first, then the newest page, down to the first. A page
-// chosen comes to the front on this device only.
+// The board's pages with their pictures. On the Mac a pill beside the board's name opens them;
+// a pen has no pill: its pages are on the board's home (board_home.tsx), whose Files opens this
+// box on its files. The pill says which page is in front; on a board of one page it is the page
+// icon alone. Pressed, it opens every page of the board: on an iPad in a box in the middle of
+// the board, as a grid of pictures, and on a phone over the whole screen, as a list. "New page"
+// comes first, then the newest page, down to the first. A page chosen comes to the front on this
+// device only.
 //
 // A page may be named, and its name is the board's: every screen, and every agent, sees it.
 // The page in front is renamed by pressing its name; an agent names the pages it makes.
@@ -56,7 +58,7 @@ import { PictureReads } from './picture_reads'
 import { picture_fetch } from './page_shots'
 import { page_thumbs_for } from './page_thumbs'
 import { use_second } from './press_hold'
-import { camera_fit } from './surface_fit'
+import { page_front } from './page_front'
 import { Grow, use_presence, use_turn } from './motion'
 import { TitleSlotContext } from './title_slot'
 import { use_media } from './use_media'
@@ -143,17 +145,35 @@ type Props = {
 
   // Told when a page is chosen here by hand, after it has come to the front.
   onTurn?: () => void
+
+  // Whether the stone stands in the title's slot: on the pen, the board's home opens the box
+  // instead, on its files (board_home.tsx). Asked for, it opens on them, and says it has.
+  stone?: boolean
+  asked?: boolean
+  onAsked?: () => void
 }
 
-export function BoardPages({ editor, session, title, started_ms, onTurn }: Props) {
+export function BoardPages(props: Props) {
+  const { editor, session, title, started_ms, onTurn, stone: stands = true } = props
   const slot = useContext(TitleSlotContext)
   const [open, open_set] = useState(false)
+  const [first_view, first_view_set] = useState<'pages' | 'files'>('pages')
   const loading = board_loading(editor.store)
+  const { asked, onAsked } = props
+  useEffect(() => {
+    if (!asked) return
+
+    first_view_set('files')
+    loading?.finish()
+    open_set(true)
+    onAsked?.()
+  }, [asked, onAsked, loading])
   // Page turns, deletion and thumbnails all need the complete page, including its groups.
   const ready = useValue('pages ready', () => loading?.whole.get() ?? true, [loading])
   const phase = !open ? 'closed' : ready ? 'listed' : 'waiting'
   const show = () => {
     loading?.finish()
+    first_view_set('pages')
     open_set(true)
   }
   const pill = useRef<HTMLButtonElement>(null)
@@ -172,27 +192,19 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
   }
 
   const stone = (
-    <div className="pages-pill" data-open={open}>
-      <button
-        ref={pill}
-        type="button"
-        className="pages-pill__button"
-        aria-label={pill_said(here, listed.length)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? dialog : undefined}
-        title="Pages"
-        onClick={() => (open ? close() : show())}
-      >
-        {icon_pages}
-        {many && <span className="pages-pill__number">{here.number}</span>}
-      </button>
-    </div>
+    <PagesStone
+      pill={pill}
+      open={open}
+      dialog={dialog}
+      said={pill_said(here, listed.length)}
+      number={many ? here.number : null}
+      onPress={() => (open ? close() : show())}
+    />
   )
 
   return (
     <>
-      {slot !== null && createPortal(stone, slot)}
+      {stands && slot !== null && createPortal(stone, slot)}
       {presence.mounted && (
         <PagesOpen
           id={dialog}
@@ -204,9 +216,41 @@ export function BoardPages({ editor, session, title, started_ms, onTurn }: Props
           close={close}
           onTurn={onTurn}
           presence={presence}
+          first_view={first_view}
         />
       )}
     </>
+  )
+}
+
+type StoneProps = {
+  pill: RefObject<HTMLButtonElement>
+  open: boolean
+  dialog: string
+  said: string
+  number: number | null
+  onPress: () => void
+}
+
+// The stone in the title's slot that opens the pages, saying which page is in front.
+function PagesStone({ pill, open, dialog, said, number, onPress }: StoneProps) {
+  return (
+    <div className="pages-pill" data-open={open}>
+      <button
+        ref={pill}
+        type="button"
+        className="pages-pill__button"
+        aria-label={said}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? dialog : undefined}
+        title="Pages"
+        onClick={onPress}
+      >
+        {icon_pages}
+        {number !== null && <span className="pages-pill__number">{number}</span>}
+      </button>
+    </div>
   )
 }
 
@@ -222,6 +266,7 @@ type OpenProps = {
 
   // What keeps it on the page while it goes. Inside the portal, where its motion is.
   presence: { ref: RefObject<HTMLDivElement>; props: object }
+  first_view: 'pages' | 'files'
 }
 
 function PagesOpen(props: OpenProps) {
@@ -239,7 +284,7 @@ function PagesOpen(props: OpenProps) {
 
   const { editable, full, go } = use_page_go(editor, listed, close, onTurn)
   const count = `${listed.length} ${listed.length === 1 ? 'page' : 'pages'}`
-  const files = use_files_view(editor, listed, close, onTurn)
+  const files = use_files_view(editor, listed, close, onTurn, props.first_view)
   const grid = files.shown === null
   const { shots, items, thumbs, reads } = use_shots(editor, session, newest_first, grid)
   // Turned between its pages and its files, the box glides to its new height, and what it
@@ -383,12 +428,13 @@ function use_files_view(
   editor: Editor,
   listed: readonly PageListed[],
   close: (back?: boolean) => void,
-  onTurn?: () => void,
+  onTurn: (() => void) | undefined,
+  first_view: 'pages' | 'files',
 ) {
   const board = useContext(TalkBoard)
   const flags = use_features()
   const pages = use_file_pages(editor, flags?.files === true ? (board?.session ?? null) : null)
-  const [view, view_set] = useState<'pages' | 'files'>('pages')
+  const [view, view_set] = useState<'pages' | 'files'>(first_view)
   const named = (id: string) => {
     const page = listed.find((one) => one.id === id)
     return page === undefined ? '' : page_title(page)
@@ -703,7 +749,7 @@ function pill_said(here: PageListed, count: number): string {
 
 // A name for every screen. Named nothing, the page is called by its number again. Naming is not
 // a change to the drawing that Undo takes back.
-function page_rename(editor: Editor, page: PageListed, name: string | null) {
+export function page_rename(editor: Editor, page: PageListed, name: string | null) {
   if (name === page.name) return
 
   const kept = name ?? `Page ${page.number}`
@@ -723,7 +769,7 @@ type DeletingProps = {
 }
 
 // The board asks before the page held is deleted.
-function PageDeleting({ editor, page, back, done }: DeletingProps) {
+export function PageDeleting({ editor, page, back, done }: DeletingProps) {
   return (
     <ConfirmDelete
       {...page_delete_said(page)}
@@ -739,7 +785,7 @@ function PageDeleting({ editor, page, back, done }: DeletingProps) {
 }
 
 // What the board asks before a page is deleted.
-function page_delete_said(page: PageListed): { title: string; said: string } {
+export function page_delete_said(page: PageListed): { title: string; said: string } {
   if (page.name === null) {
     return {
       title: `Delete page ${page.number}?`,
@@ -755,7 +801,7 @@ function page_delete_said(page: PageListed): { title: string; said: string } {
 
 // The page and its drawing go, on every screen, as one step that Undo takes back. Deleted while
 // in front here, the page before it comes to the front first.
-function page_delete(editor: Editor, page: TLPageId) {
+export function page_delete(editor: Editor, page: TLPageId) {
   const listed = pages_listed(editor.getPages(), null)
   const beside = page_beside(listed, page) as TLPageId | null
 
@@ -770,20 +816,9 @@ function page_delete(editor: Editor, page: TLPageId) {
   assert(editor.getCurrentPageId() !== page, 'a deleted page is not in front')
 }
 
-// The page comes to the front. One this device has never looked at shows its whole drawing.
-function page_front(editor: Editor, page: TLPageId) {
-  assert(editor.getPage(page) !== undefined, 'a page chosen is a page of the board')
-  editor.setCurrentPage(page)
-  const camera = editor.getCamera()
-  const untouched = camera.x === 0 && camera.y === 0 && camera.z === 1
-  const box = editor.getCurrentPageBounds()
-
-  if (untouched && box) camera_fit(editor, box)
-}
-
 // A blank page on top of the others, started today, and in front here. Turning the page is not
 // a change to the drawing that Undo takes back.
-function page_new(editor: Editor, listed: readonly PageListed[]) {
+export function page_new(editor: Editor, listed: readonly PageListed[]): TLPageId {
   const top = editor.getPages().reduce((a, b) => (a.index > b.index ? a : b))
   const id = PageRecordType.createId()
   editor.run(
@@ -799,4 +834,5 @@ function page_new(editor: Editor, listed: readonly PageListed[]) {
   )
   assert(editor.getPage(id) !== undefined, 'a new page is made')
   editor.setCurrentPage(id)
+  return id
 }

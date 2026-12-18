@@ -9,9 +9,10 @@ import type { Ask } from '../shared/board_asks'
 import type { BoardSession } from '../shared/board_session'
 import { PageSheets } from './late_pages'
 import type { SessionsState } from './board_sessions'
-import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
+import { asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
+import { agent_open } from './agent_open'
 import { RailOpenContext, type Place } from './home_place'
 import { BoardsWaiting, boards_label } from './session_rail'
 import { icon_boards, icon_settings } from './icons'
@@ -50,10 +51,7 @@ function HomeOverview(props: {
       list={list}
       onAsk={props.onOpen}
       onCheck={props.onCheck}
-      onAgent={(agent) => {
-        const ask = agent_ask(agent, asks)
-        return ask === null ? props.onChoose(agent.board) : props.onOpen(ask)
-      }}
+      onAgent={(agent) => agent_open(agent, props.onChoose)}
     />
   )
 }

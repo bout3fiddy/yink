@@ -9,8 +9,8 @@ paired {"shell_ms":120}
 local {"shell_ms":175}
 stage {"shell_ms":210}
 paired {"pass":"first","board":"book","ready_ms":160}
-paired {"picker":"first","first_ms":600,"all_ms":1722}
-paired {"picker":"return","first_ms":22,"all_ms":72}
+stage {"picker":"first","first_ms":600,"all_ms":1722}
+stage {"picker":"return","first_ms":22,"all_ms":72}
 paired {"pass":"first","board":"archive","ready_ms":500,"live_bytes":200000}
 paired {"pass":"return","board":"archive","ready_ms":400,"live_bytes":180000}
 local {"pass":"first","board":"dense","ready_ms":120}
@@ -128,8 +128,8 @@ test('a fast first visit cannot hide a slow return or repeated thumbnail export'
   })
   expect(results.filter((row) => row.failed).map((row) => row.name)).toEqual([
     'paired return archive ready_ms',
-    'paired picker return all_ms',
     'stage return dense ready_ms',
+    'stage picker return all_ms',
   ])
 })
 
@@ -154,7 +154,7 @@ test('compare every thumbnail, the following stage and the third window too', ()
       .replace('155', '450').replace(':5}', ':4000}')
   })
   expect(results.filter((row) => row.failed).map((row) => row.name)).toEqual([
-    'paired picker first all_ms',
+    'stage picker first all_ms',
     'followed dense stage_ms',
     'followed dense stage_gap_ms',
     'three windows all three queued_ms',

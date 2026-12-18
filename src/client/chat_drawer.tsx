@@ -5,6 +5,7 @@
 // whether its chat was open. Its edge sets its width, and pulled on past the narrowest, takes
 // the chat with the finger and, let go far or fast enough, puts it away.
 
+import { chat_view_key } from './agent_open'
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Role } from '../shared/constants'
 import { follow_hub } from './follow_client'
@@ -20,7 +21,7 @@ export const chat_drawer_id = 'board-chat'
 // choice, such as the retired Side by side or Agent canvas, opens the canvas and is written
 // over.
 export function use_chat_open(role: Role, session?: string): [boolean, (open: boolean) => void] {
-  const key = `tldraw-sync.view.${role}`
+  const key = chat_view_key(role)
   const [open, open_set] = useState(() => chat_stored(key))
   const choose = useCallback(
     (next: boolean) => {
@@ -43,12 +44,12 @@ export function use_chat_open(role: Role, session?: string): [boolean, (open: bo
 }
 
 export function chat_open_stored(role: Role): boolean {
-  return chat_stored(`tldraw-sync.view.${role}`)
+  return chat_stored(chat_view_key(role))
 }
 
 // Kept open or shut for the next board this device opens, as a board on its chat from an ask.
 export function chat_open_keep(role: Role, open: boolean): void {
-  chat_store(`tldraw-sync.view.${role}`, open)
+  chat_store(chat_view_key(role), open)
 }
 
 function chat_stored(key: string): boolean {

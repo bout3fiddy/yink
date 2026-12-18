@@ -142,6 +142,7 @@
   --layer-agent-marks: 340;
   --layer-talk-strip: 390;
   --layer-tools: 400;
+  --layer-board-home: 450;
   --layer-headline: 500;
   --layer-scrim: 590;
   --layer-rail: 600;
@@ -789,6 +790,17 @@ button {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The board's name, pressed, opens the board's home: a name in the strip, as its project's is,
+   with no edge or fill of its own. */
+button.title__board {
+  min-height: var(--control);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
 }
 
 .title--strip .title__project + .title__board::before {

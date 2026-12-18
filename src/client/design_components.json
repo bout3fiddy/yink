@@ -207,6 +207,12 @@
       "draws": ["BlockFace", "BlockWindow"]
     },
     {
+      "name": "BoardHome",
+      "paper": "Ca7O",
+      "file": "board_home.tsx",
+      "draws": ["BoardHome", "HomeOpen", "PagesHead", "AtWork", "HomeFiles"]
+    },
+    {
       "name": "BoardLine",
       "paper": "Ca4F",
       "file": "project_page.tsx",
@@ -807,10 +813,22 @@
       "draws": ["OpenRow"]
     },
     {
+      "name": "PageFolder",
+      "paper": "Ca7N",
+      "file": "page_folders_view.tsx",
+      "draws": ["FolderSection", "FolderName", "PagesTree", "RowActions"]
+    },
+    {
       "name": "PageItem",
       "paper": "Ca2O",
       "file": "board_pages_view.tsx",
       "draws": ["PageItem", "PageWords"]
+    },
+    {
+      "name": "PageRow",
+      "paper": "Ca7M",
+      "file": "page_folders_view.tsx",
+      "draws": ["PageRow"]
     },
     {
       "name": "PageNew",

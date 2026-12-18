@@ -48,14 +48,9 @@ type Screen = 'paired' | 'local' | 'stage'
 // The boards shaped like a person's own (fixtures/latency_real.ts) are made only when asked for.
 const real_names = ['atlas', 'ledger']
 
-async function with_host(
-  run: (host: Host, evict: () => Promise<void>) => Promise<void>,
-  real = false,
-  reopen = false,
-) {
+async function with_host(run: (host: Host) => Promise<void>, real = false) {
   const root = mkdtempSync(join(tmpdir(), 'board-latency-'))
   const args = ['tests/fixtures/latency_board.ts', join(root, 'boards'), real ? 'real' : '']
-  if (reopen) args.push('reopen')
   const child = spawn('bun', args, {
     stdio: ['pipe', 'pipe', 'inherit'],
   })
@@ -63,13 +58,7 @@ async function with_host(
     const lines = createInterface({ input: child.stdout })
     const [line] = await once(lines, 'line', { signal: AbortSignal.timeout(20_000) })
     const host: Host = JSON.parse(line)
-    await run(host, async () => {
-      if (!reopen) throw new Error('This host does not close idle boards')
-      const answer = once(lines, 'line', { signal: AbortSignal.timeout(10_000) })
-      child.stdin.write('close\n')
-      const [line] = await answer
-      expect(line).toBe('closed')
-    })
+    await run(host)
   } finally {
     await child_stop(child)
     rmSync(root, { recursive: true, force: true })
@@ -82,14 +71,14 @@ function target(board: Board) {
   )
 }
 
+// Only the Mac's stage keeps the list of page pictures; a pen lists pages on the board's home.
 async function pages(page: Page, count: number, bounded = true) {
-  await strip_open(page)
   if (!bounded) await page.evaluate(shot_probe)
   await page.evaluate(picker_probe, count)
-  await page.locator('.pages-pill__button').tap()
+  await page.locator('.pages-pill__button').click()
   await page.waitForFunction(() => window.boardLatency.picker, undefined, { timeout: 30_000 })
   const sample = await page.evaluate(() => window.boardLatency.picker!)
-  await page.getByRole('button', { name: 'Close pages' }).tap()
+  await page.getByRole('button', { name: 'Close pages' }).click()
   if (bounded && !baseline) {
     expect(sample.gap_ms, JSON.stringify(sample)).toBeLessThan(picker_gap_ms_max)
   }
@@ -174,7 +163,7 @@ async function measure(browser: Browser, host: Host, screen: Screen) {
       for (const board of host.boards.filter((one) => !real_names.includes(one.name))) {
         const sample = await visit(page, screen, board)
         record({ pass, board: board.name, pages: board.pages, labels: board.labels, ...sample })
-        if (screen === 'paired' && board.name === 'book' && pass === 'first') {
+        if (screen === 'stage' && board.name === 'book' && pass === 'first') {
           for (const picker of ['first', 'return']) {
             record({ picker, pages: board.pages, ...(await pages(page, board.pages)) })
           }
@@ -196,6 +185,25 @@ async function home(page: Page) {
   return page.evaluate(() => window.boardLatency.home!)
 }
 
+// The stage's list of pages twice, then again after another board: a new canvas, whose
+// list finds the pictures this one drew.
+async function pickers(
+  page: Page, screen: Screen, record: (sample: object) => void, [atlas, ledger]: Board[],
+) {
+  const way = { after_ms: 1500, bounded: false }
+  await visit(page, screen, atlas!, way)
+  for (const picker of ['first', 'return']) {
+    const sample = await profile_list(page, 'pages-' + picker, () =>
+      pages(page, atlas!.pages, false),
+    )
+    record({ picker, board: atlas!.name, ...sample })
+  }
+  await visit(page, screen, ledger!, way)
+  await visit(page, screen, atlas!, way)
+  const sample = await profiled(page, 'pages-again', () => pages(page, atlas!.pages, false))
+  record({ picker: 'after another board', board: atlas!.name, ...sample })
+}
+
 // Boards shaped like a person's own: switching between two in the list, Home and back from it,
 // and the list of pages. Each sample stays a while past the drawing for what follows it.
 async function measure_real(browser: Browser, host: Host, screen: Screen) {
@@ -212,24 +220,12 @@ async function measure_real(browser: Browser, host: Host, screen: Screen) {
       )
       record({ step, board: board!.name, ...sample })
     }
-    if (screen === 'stage') return
+    if (screen === 'stage') return await pickers(page, screen, record, [atlas!, ledger!])
     record({ step: 'home', ...(await profiled(page, 'home', () => home(page))) })
     const back = await profiled(page, 'from-home', () =>
       visit(page, screen, ledger!, { ...way, from_home: true }),
     )
     record({ step: 'from home', board: ledger!.name, ...back })
-    await visit(page, screen, atlas!, way)
-    for (const picker of ['first', 'return']) {
-      const sample = await profile_list(page, 'pages-' + picker, () =>
-        pages(page, atlas!.pages, false),
-      )
-      record({ picker, board: atlas!.name, ...sample })
-    }
-    // Another board and back: a new canvas, whose list finds the pictures this one drew.
-    await visit(page, screen, ledger!, way)
-    await visit(page, screen, atlas!, way)
-    const sample = await profiled(page, 'pages-again', () => pages(page, atlas!.pages, false))
-    record({ picker: 'after another board', board: atlas!.name, ...sample })
   } finally {
     await close()
   }
@@ -244,52 +240,6 @@ async function pictures_ready(stage: Page, board: Board) {
     return Object.keys((await response.json()).pages).length
   }, board.id)
   await expect.poll(count, { timeout: 60_000 }).toBe(board.pages)
-}
-
-// The board keeps the pictures of the pages that the Mac draws while nobody is at it, so a
-// phone's list draws none of its own.
-async function measure_kept(
-  browser: Browser, host: Host, screen: Screen, evict?: () => Promise<void>,
-) {
-  const atlas = host.boards.find((one) => one.name === 'atlas')!
-  const mac = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-  try {
-    const stage = await mac.newPage()
-    const started_ms = Date.now()
-    await stage.goto(host.local + '/s/' + atlas.id)
-    await expect(stage.locator(target(atlas))).toBeVisible()
-    await pictures_ready(stage, atlas)
-    console.log(screen, JSON.stringify({ kept_by_mac_ms: Date.now() - started_ms }))
-    if (evict) {
-      await stage.close()
-      await evict()
-    }
-    const { page, record, close } = await screen_open(browser, host, screen)
-    try {
-      await visit(page, screen, atlas, { after_ms: 1500, bounded: false })
-      const editor = await canvas_editor(page)
-      const rendered = await editor.evaluateHandle((editor) => {
-        const draws = { count: 0 }
-        const original = editor.getSvgElement.bind(editor)
-        editor.getSvgElement = (...args) => {
-          draws.count++
-          return original(...args)
-        }
-        return draws
-      })
-      for (const picker of ['kept first', 'kept return']) {
-        const sample = await profiled(page, picker, () => pages(page, atlas.pages, false))
-        record({ picker: evict ? 'reopened ' + picker : picker, board: atlas.name, ...sample })
-        expect(sample.shot_reads).toBe(atlas.pages)
-        expect(sample.shot_done_ms).toBeLessThanOrEqual(sample.all_ms!)
-        expect(await rendered.evaluate((draws) => draws.count)).toBe(0)
-      }
-    } finally {
-      await close()
-    }
-  } finally {
-    await mac.close()
-  }
 }
 
 // A small, uncached read separates time waiting for a browser connection from time
@@ -513,20 +463,10 @@ if (benchmark) {
 }
 
 if (real_benchmark) {
-  test('a phone reopens a board after idle close', async ({ browser }) => {
-    await with_host((host, evict) => measure_kept(browser, host, 'paired', evict), true, true)
-  })
-
   test('follow a phone with both CPUs slowed', async ({ browser, page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CPU throttling needs Chromium')
     await with_host((host) => follow(browser, page, host, 7))
   })
-
-  for (const screen of ['paired', 'local'] as const) {
-    test('real pages kept by the Mac on ' + screen, async ({ browser }) => {
-      await with_host((host) => measure_kept(browser, host, screen), true)
-    })
-  }
 
   for (const screen of ['paired', 'local', 'stage'] as const) {
     test('real boards on ' + screen, async ({ browser }) => {

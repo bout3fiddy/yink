@@ -7,7 +7,7 @@
 
 import { expect, test, type Page } from './journey'
 import path from 'node:path'
-import { strip_open } from './top_strip'
+import { board_home_open, page_turn, strip_open } from './top_strip'
 import {
   action_ms,
   board_linked,
@@ -122,15 +122,12 @@ test('follow is off by default and syncs board, page, chat, reads and drafts whe
 
     // Add a second page on Second from iPad, then turn back to Page 1 -> stage follows both!
     await sketch_open(ipad)
-    await ipad.getByRole('button', { name: 'Menu' }).click()
-    await ipad.getByRole('button', { name: /^Pages/ }).click()
-    const pages = ipad.getByRole('dialog', { name: 'Pages' })
-    await pages.getByRole('button', { name: 'New page' }).click()
+    await board_home_open(ipad)
+    await ipad.getByRole('button', { name: 'New page' }).click()
     await expect(stage.getByRole('button', { name: /^Pages/ })).toHaveAccessibleName(
       'Pages, page 2 of 2',
     )
-    await ipad.getByRole('button', { name: /^Pages/ }).click()
-    await pages.getByRole('button', { name: /^Page 1/ }).click()
+    await page_turn(ipad, /^Page 1/)
     await expect(stage.getByRole('button', { name: /^Pages/ })).toHaveAccessibleName(
       'Pages, page 1 of 2',
     )

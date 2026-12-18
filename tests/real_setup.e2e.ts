@@ -19,7 +19,7 @@ import { phone_line } from './fixtures/phone_line'
 import { archive_illustrate } from './fixtures/real_media'
 import { limits } from './guards'
 import { expect, test as journey } from './journey'
-import { strip_open } from './top_strip'
+import { board_home_open, strip_open } from './top_strip'
 import { draw, pen_take } from './whiteboard_board'
 
 type Board = { id: string; name: string; pages: number }
@@ -155,35 +155,29 @@ async function visit(phone: Page, desktop: Page[], board: Board, step: string) {
   }
 }
 
-// Opening the list used to start ten SVG exports, oldest first, continuing even
-// after closing it. Count the expensive operation at its source, including work
-// after dismissal. A cheaper renderer can avoid editor.toImage altogether.
+// Opening the list of pages used to start ten SVG exports, oldest first, continuing even
+// after closing it. The board's home lists them by name; count the expensive operation at
+// its source, including work after dismissal. It should start none.
 async function pages(phone: Page) {
-  await strip_open(phone)
   const editor = await canvas_editor(phone)
-  const current = '.pages__item[data-here="true"] .pages__shot img'
-  const work = await editor.evaluateHandle((editor, current) => {
+  const work = await editor.evaluateHandle((editor) => {
     const count = { started: 0, closed: 0, active: 0 }
     const render = editor.toImage.bind(editor)
     editor.toImage = (...args) => {
-      const image = document.querySelector<HTMLImageElement>(current)
-      if (!image?.complete || !image.naturalWidth) count.started++
-      if (!document.querySelector('.pages__items')) count.closed++
+      count.started++
+      if (!document.querySelector('.board-home')) count.closed++
       count.active++
       return render(...args).finally(() => { count.active-- })
     }
     return count
-  }, current)
-  await phone.getByRole('button', { name: /^Pages/ }).tap()
-  await phone.waitForFunction(({ current, work }) => {
-    const image = document.querySelector<HTMLImageElement>(current)
-    return work.started > 3 || (image?.complete && image.naturalWidth)
-  }, { current, work }, { timeout: 10_000 })
-  // Still dismiss the list and draw if it did too much work.
+  })
+  const tree = await board_home_open(phone)
+  await expect(tree.locator('.folders__page').first()).toBeVisible()
+  // Still dismiss the home and draw if it did too much work.
   const { started } = await work.jsonValue()
-  expect.soft(started, 'exports before the current page').toBeLessThanOrEqual(3)
-  await expect.soft(phone.locator(current)).toBeInViewport({ timeout: 3000 })
-  await phone.getByRole('button', { name: 'Close pages' }).tap()
+  expect.soft(started, 'exports while the home is open').toBe(0)
+  await phone.keyboard.press('Escape')
+  await expect(phone.locator('.board-home')).toHaveCount(0)
   return work
 }
 
@@ -250,7 +244,7 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
     await expect(phone.locator('.surface .tl-shape[data-shape-type="image"]')).toHaveCount(2)
     await expect(phone.locator('.surface .board-video__play')).toBeVisible()
     await profiled(phone, 'pages-to-stroke', async () => {
-      const work = await test.step('Open Pages and dismiss it', () => pages(phone))
+      const work = await test.step("Open the board's home and dismiss it", () => pages(phone))
       await pen_take(phone)
       if (chromium) await draw(phone)
       else {
@@ -274,7 +268,7 @@ test('two desktops follow a paired phone switching boards and drawing', async ({
       const closed = await work.evaluate((work) =>
         new Promise<number>((resolve) => requestAnimationFrame(() => resolve(work.closed))),
       )
-      expect(closed, 'exports started after Pages closed').toBe(0)
+      expect(closed, 'exports started after the home closed').toBe(0)
     })
   } finally {
     await phone.close()

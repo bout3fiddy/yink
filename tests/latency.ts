@@ -10,13 +10,11 @@ import type {
 } from '@playwright/test/reporter'
 
 const cases = {
-  reopen: 'a phone reopens a board after idle close',
   away: 'opens a large board on',
   rtc: 'a phone draws while downloading',
   keeper: 'the Mac prepares an illustrated archive',
   setup: 'two desktops follow a paired phone',
   media: 'two desktops follow a paired phone',
-  pages: 'real pages kept by the Mac on paired',
   switch: 'real boards on paired',
   stage: 'real boards on stage',
   slow: 'follow a phone with both CPUs slowed',
@@ -25,7 +23,7 @@ const cases = {
   local: 'real boards on local',
   pixels: 'dense stage image matches native export|pattern fills on demand|plain preview labels',
 }
-const usual = ['away', 'pages', 'switch', 'stage', 'follow'] as const
+const usual = ['away', 'switch', 'stage', 'follow'] as const
 const help = [
   'bun run latency [' + [...Object.keys(cases), 'all'].join('|') + ']',
   'bun run latency report [test-results/latency.json ...] for p50, p95 and worst times.',

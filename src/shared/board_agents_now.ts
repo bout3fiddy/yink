@@ -24,6 +24,9 @@ export type AgentNow = {
 
   // The question it asks, or what it says it is doing; none when idle.
   readonly text: string
+
+  // The page it last worked on: where its answer drew, else where it was asked. Its name only
+  // while it works there.
   readonly page: string | null
   readonly page_name: string | null
 
@@ -49,15 +52,16 @@ export type AgentAsked = {
   }[]
   readonly page?: string
   readonly page_name?: string
+  readonly canvas_page?: string
 }
 
-const idle = (board: string, member: BoardMember): AgentNow => ({
+const idle = (board: string, member: BoardMember, page: string | null): AgentNow => ({
   board,
   id: member.id,
   name: member.label,
   state: 'idle',
   text: '',
-  page: null,
+  page,
   page_name: null,
   since_ms: 0,
   step_ms: 0,
@@ -66,6 +70,16 @@ const idle = (board: string, member: BoardMember): AgentNow => ({
 // Whose a request is: nobody's until it is read, and the board's first agent's when it was
 // read before requests named who took them.
 const holder = (event: AgentAsked) => (event.unpolled ? null : (event.claim?.id ?? 'initial'))
+
+// The page an agent last worked on, of the requests it took: an agent pressed anywhere opens
+// its board there (agent_pages.ts).
+function page_last(events: readonly AgentAsked[], member: string): string | null {
+  assert(member.length > 0, 'an agent is named by its id')
+  const worked = events.filter((e) => holder(e) === member && (e.canvas_page ?? e.page))
+  const page = worked.at(-1)?.canvas_page ?? worked.at(-1)?.page ?? null
+  assert(worked.length <= events.length, 'only requests of the board are read')
+  return page !== null && page_id_pattern.test(page) ? page : null
+}
 
 // The agents of one board that are there (`present`), each with the request it has in hand, if
 // any: the newest it claimed that has not ended.
@@ -80,16 +94,17 @@ export function board_agents_now(
     .filter((member) => present(member.id))
     .map((member) => {
       const held = events.filter((e) => e.state === 'working' && holder(e) === member.id).at(-1)
+      const page = page_last(events, member.id)
 
-      if (held === undefined) return idle(board, member)
+      if (held === undefined) return idle(board, member, page)
 
       const asks = held.question !== undefined && held.question.chosen === undefined
       const doing = held.steps?.at(-1)?.text ?? held.message ?? ''
       return {
-        ...idle(board, member),
+        ...idle(board, member, page),
         state: asks ? ('asks' as const) : ('working' as const),
         text: latest_text(asks ? held.question!.text : doing),
-        page: held.page ?? null,
+        page: held.page ?? page,
         page_name: held.page === undefined ? null : (held.page_name ?? null),
         since_ms: Math.max(0, Math.trunc(held.created_at_ms)),
         step_ms: Math.max(0, Math.trunc(held.steps?.at(-1)?.at_ms ?? held.created_at_ms)),

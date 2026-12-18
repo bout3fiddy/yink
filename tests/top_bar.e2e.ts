@@ -65,7 +65,8 @@ const board = async (page: Page, name: string, project: string | null): Promise<
 
 const boards = (page: Page) => page.getByRole('button', { name: 'Boards', exact: true })
 const home = (page: Page) => page.locator('.headline').getByRole('link', { name: 'Home' })
-const pages = (page: Page) => page.getByRole('button', { name: /^Pages/ })
+// The board's name, which opens the board's home: a button only while the strip is open.
+const pages = (page: Page) => page.locator('button.title__board')
 const canvas = (page: Page) => page.getByRole('region', { name: 'Canvas' })
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!
 
@@ -128,12 +129,12 @@ test('the pen folds its top left into Menu, and opens it into a strip', async ({
   await folded(page)
   expect(await page.locator('.headline').evaluate((row) => row.inert)).toBe(false)
 
-  // The pages opened from it, and the list of boards, leave it open; Escape folds it.
+  // The board's home opened from it, and the list of boards, leave it open; Escape folds it.
   await strip_open(page)
   await pages(page).click()
-  await expect(page.getByRole('dialog', { name: 'Pages' })).toBeVisible()
+  await expect(page.locator('.board-home')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog', { name: 'Pages' })).toHaveCount(0)
+  await expect(page.locator('.board-home')).toHaveCount(0)
   await expect(boards(page)).toBeVisible()
   await boards(page).click()
   const list = page.getByRole('complementary', { name: 'Boards' })
@@ -204,12 +205,13 @@ test('on a phone with the chat open, long names give way and nothing runs into a
   expect(cut).toBe(true)
 
   // The row stays clear of Chat, and nothing in it overlaps or runs out of it.
+  // The pen has no pages stone in the slot; a drawing's views stand there when it has some.
   const row = await box(page, '.title')
-  const slot = await box(page, '.headline__slot')
+  const slot = await page.locator('.headline__slot').boundingBox()
   const corner = await box(page, '.corner')
   expect(row.x).toBeGreaterThanOrEqual(0)
-  expect(row.x + row.width).toBeLessThanOrEqual(slot.x)
-  expect(slot.x + slot.width).toBeLessThanOrEqual(corner.x)
+  expect(row.x + row.width).toBeLessThanOrEqual(slot?.x ?? corner.x)
+  if (slot !== null) expect(slot.x + slot.width).toBeLessThanOrEqual(corner.x)
   expect(await layout_faults(page, '.headline')).toEqual([])
   await shot_checked(page, 'phone-open-chat.png')
   await context.close()
