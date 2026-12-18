@@ -708,23 +708,35 @@ test('independent writers share CAS and Undo but not their edit replay keys', as
   human(board_of(native))(initial)
   const a = await tidy_edit(native)
 
-  // Inject an operator action at COMMIT and at the final copy for 1.13.0.
+  // Ask to revoke at the first durable write. Even the earliest subsequent
+  // turn has to see the receipt. The writer holds its grant through both copies.
   const disk = native.env.disks.get(session)!
   const proof = registry.membership_revision(key, session)
-  const refusals: unknown[] = []
-  disk.on_write = (name) => {
-    if (!refusals.length || name === 'native.journal') {
-      refusals.push(registry.change_members(key, session, null, 'initial', proof))
-    }
+  const grant = registry.agent_grant(session, 'initial')
+  const held: boolean[] = []
+  let removal: Promise<unknown> | undefined
+  disk.on_write = () => {
+    held.push(grant.live)
+    removal ??= Promise.resolve().then(() => {
+      expect(board_of(native).native.revision).toBe(1)
+      expect(journal_read(disk)?.entries[0]?.author?.id).toBe('initial')
+      return registry.change_members(key, session, null, 'initial', proof)
+    })
   }
   expect((await native.run(request('native/edit', native.host, a))).status).toBe(200)
-  expect(refusals).toEqual(['member_writing', 'member_writing'])
   disk.on_write = () => {}
+  expect(held).toEqual([true, true, true])
+  expect(await removal).toEqual({ member: null })
+  expect(grant.live).toBe(false)
+  expect((await native.run(request('native/edit', native.host, a))).status).toBe(403)
 
   // Even identical request bytes from the second member are a new transaction, not a replay.
   expect((await second(a)).status).toBe(409)
-  const b = await tidy_edit(native)
-  b.updates[0].record.x = 500
+  const read = await native.run(request('native/scene', token, undefined, undefined, member.id))
+  expect(read.status).toBe(200)
+  const { base_sequence, hashes } = await read.json() as Json
+  const update = { record: { ...a.updates[0].record, x: 500 }, base_hash: hashes[initial.id] }
+  const b = { ...a, base_sequence, updates: [update] }
   expect(await (await second(b)).json()).toMatchObject({ sequence: 2 })
   restart(native, false)
   expect(await (await second(b)).json()).toMatchObject({ sequence: 2 })

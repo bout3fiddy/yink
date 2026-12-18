@@ -496,12 +496,12 @@ export class Board {
   }
 
   // Whether nothing here holds the board open: no page or stage connected, no picture or render
-  // waited for, no edit being written. The registry closes a board idle for long enough.
+  // waited for. The registry closes a board idle for long enough.
   idle(): boolean {
     assert(!this.closed, 'only open rooms can be considered for eviction')
     assert(this.waiters.size <= fetch_waiters_count_max, 'waiting image readers are bounded')
     const waiting = this.waiters.size > 0 || !this.renders.idle()
-    return this.sessions.size === 0 && !waiting && this.native.idle()
+    return this.sessions.size === 0 && !waiting
   }
 
   sessions_count(role: Role): number {

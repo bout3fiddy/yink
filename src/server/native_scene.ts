@@ -45,7 +45,6 @@ import {
   revisions_retained_max,
 } from './native_edit_revision'
 import type { BoardFile } from './board_file'
-import type { Grant } from './grant'
 import type { EditDefaults } from './native_edit_fill'
 import { record_schema_problem } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
@@ -110,9 +109,6 @@ const journal_file = 'native.journal'
 const journal_label = '-'
 const scene_type_names = ['page', 'shape', 'binding']
 
-// Writers share one room queue. Refuse excess concurrent edits rather than growing a backlog.
-const writes_queued_max = 16
-
 assert(native_trail_max === revisions_retained_max, 'the trail names every retained revision')
 
 type Room = Pick<
@@ -120,15 +116,7 @@ type Room = Pick<
   'getCurrentSnapshot' | 'getRecord' | 'storage'
 >
 
-type WriteState =
-  | { phase: 'ready' }
-  | { phase: 'writing'; member: string | null }
-
 export class NativeScene {
-  private readonly writes = new Set<() => Promise<void>>()
-  private draining = false
-  private state: WriteState = { phase: 'ready' }
-
   private copy?: Uint8Array
 
   private constructor(
@@ -184,11 +172,6 @@ export class NativeScene {
     if (!this.copy) return
     disk.write_atomic(journal_file, this.copy)
     this.copy = undefined
-  }
-
-  idle(): boolean {
-    assert(this.writes.size >= 0 && this.writes.size <= writes_queued_max, 'writes are bounded')
-    return this.writes.size === 0
   }
 
   get revision(): number {
@@ -269,103 +252,41 @@ export class NativeScene {
     return { base_sequence: this.journal.sequence_next, records, hashes, view_controls }
   }
 
-  writing(member: string) {
-    return this.state.phase === 'writing' && this.state.member === member
-  }
-
-  edit(edit: NativeEdit, authorized: () => boolean, grant?: Grant): Promise<NativeOutcome> {
+  edit(edit: NativeEdit, authorized: () => boolean): NativeOutcome {
     assert(edit.base_sequence >= 1, 'a base sequence was validated')
+    if (!authorized()) return { kind: 'not_authorized' }
 
-    return this.serialized(grant, async () => {
-      if (!authorized()) return { kind: 'not_authorized' }
+    const window = replay_window(this.journal, edit)
+    if (window === 'base_unknown' || window === 'replay_expired') return { kind: window }
 
-      const window = replay_window(this.journal, edit)
-
-      if (window === 'base_unknown' || window === 'replay_expired') return { kind: window }
-
-      const action: RevisionAction = {
-        kind: 'edit',
-        author: edit.author,
-        request_id: edit.request_id,
-        request: edit.request,
-        defaults: edit.defaults,
-      }
-
-      // A prepared intent must settle before the operator revokes this writer. Requests still
-      // queued behind it recheck their own binding, not this one, before preparing an intent.
-      const result = await this.write(action, edit.dry === true)
-
-      if (result.kind !== 'replayed') return outcome(result)
-
-      assert(window === 'retained', 'only a known request can replay')
-      // The ids and hashes the revision gave, as it wrote them: the records may have changed
-      // since, and an edit from these hashes is then refused as stale.
-      const entry = this.journal.entries.find((candidate) => candidate.sequence === result.sequence)
-      assert(entry !== undefined, 'a replayed revision is retained')
-      const minted = minted_replayed(entry, edit.request)
-      return { ...outcome(result), minted, hashes: revision_hashes(entry) }
-    })
+    const action: RevisionAction = {
+      kind: 'edit',
+      author: edit.author,
+      request_id: edit.request_id,
+      request: edit.request,
+      defaults: edit.defaults,
+    }
+    const result = this.write(action, edit.dry === true)
+    assert(result.kind !== 'replayed' || window === 'retained', 'only a known request can replay')
+    return outcome(result, edit.request)
   }
 
   revert(
     sequence: number,
     seen: number | undefined,
     authorized: () => boolean,
-    grant?: Grant,
-  ): Promise<NativeOutcome> {
+  ): NativeOutcome {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a sequence was validated')
+    if (!authorized()) return { kind: 'not_authorized' }
 
-    return this.serialized(grant, async () => {
-      if (!authorized()) return { kind: 'not_authorized' }
+    // A disjoint later edit passes record CAS but is still the newer Undo step.
+    if (seen !== undefined && seen !== this.revision) return { kind: 'stale_history' }
 
-      // A disjoint later edit passes record CAS but is still the newer Undo step.
-      if (seen !== undefined && seen !== this.revision) return { kind: 'stale_history' }
-
-      return outcome(await this.write({ kind: 'revert', sequence }))
-    })
-  }
-
-  // Writes run one at a time, in arrival order. A full queue is refused, never grown.
-  private serialized(
-    grant: Grant | undefined, work: () => Promise<NativeOutcome>,
-  ): Promise<NativeOutcome> {
-    if (this.writes.size === writes_queued_max) {
-      return Promise.resolve({ kind: 'unavailable', reason: 'busy' })
-    }
-    const result = Promise.withResolvers<NativeOutcome>()
-    let release: (() => void) | null | undefined
-    const start = async () => {
-      release?.()
-      try {
-        result.resolve(await work())
-      } catch (error) {
-        if (error instanceof AssertionError) return result.reject(error)
-        result.resolve({ kind: 'unavailable', reason: 'storage_failure' })
-      } finally {
-        this.writes.delete(start)
-      }
-    }
-    this.writes.add(start)
-    assert(this.writes.size <= writes_queued_max, 'queued writes are bounded')
-    release = grant?.own(() => {
-      this.writes.delete(start)
-      result.resolve({ kind: 'not_authorized' })
-    })
-    if (release !== null && !this.draining) {
-      this.draining = true
-      void Promise.resolve().then(async () => {
-        for (const next of this.writes) await next()
-        this.draining = false
-        assert(this.writes.size === 0, 'every admitted write settled or was cancelled')
-      })
-    }
-    return result.promise
+    return outcome(this.write({ kind: 'revert', sequence }))
   }
 
   private write(action: RevisionAction, dry = false): RevisionWriteResult {
     assert(!dry || action.kind === 'edit', 'only an edit is tried dry')
-    const member = action.kind === 'edit' ? action.author?.id ?? 'initial' : null
-    this.state = { phase: 'writing', member }
     try {
       let copy: Uint8Array | undefined
       const result = revision_write({
@@ -391,8 +312,12 @@ export class NativeScene {
         }
       }
       return result
-    } finally {
-      this.state = { phase: 'ready' }
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+      return {
+        kind: 'unavailable', room_problem: 'storage_failure', journal: this.journal,
+        plan: null, sequence: null,
+      }
     }
   }
 }
@@ -453,7 +378,7 @@ function plan_fits(plan: RevisionPlan): string | null {
   return null
 }
 
-function outcome(result: RevisionWriteResult): NativeOutcome {
+function outcome(result: RevisionWriteResult, request?: SceneRequest): NativeOutcome {
   const plan = result.plan
   const base_sequence = result.journal.sequence_next
 
@@ -466,9 +391,14 @@ function outcome(result: RevisionWriteResult): NativeOutcome {
   }
 
   if (result.kind === 'replayed') {
-    assert(result.sequence !== null, 'a replay names its revision')
+    // Give the original ids and hashes, even if a later edit changed these records.
     const sequence = result.sequence
-    return { kind: 'replayed', sequence, reverts: null, minted: [], hashes: {}, base_sequence }
+    assert(sequence !== null && request !== undefined, 'a replay names its edit')
+    const entry = result.journal.entries.find((candidate) => candidate.sequence === sequence)
+    assert(entry !== undefined, 'a replayed revision is retained')
+    const minted = minted_replayed(entry, request)
+    const hashes = revision_hashes(entry)
+    return { kind: 'replayed', sequence, reverts: null, minted, hashes, base_sequence }
   }
 
   if (result.kind === 'refused') {
