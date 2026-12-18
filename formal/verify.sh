@@ -252,6 +252,9 @@ mutate LiveViews LeakPage Clean
 mutate LiveViews DoubleInput OneTarget
 mutate LiveViews LoseField Stable
 mutate LiveViews PublishEvent Private
+mutate LiveViews SaveLive NoRows
+mutate LiveViews PassOlder Latest
+mutate LiveViews ShareSlot Latest
 
 check Canvas Canvas pass
 mutate Canvas IgnoreHash UnchangedTarget
