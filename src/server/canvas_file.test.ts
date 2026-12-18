@@ -6,7 +6,7 @@ import path from 'node:path'
 import { restart_clock_jump, save_delay_ms, save_delay_ms_max } from '../shared/constants'
 import { guest_shapes_max, shape_as_guest } from '../shared/multiplayer'
 import { SimulatedDisk } from '../simulation/simulated_disk'
-import { sketch_disk, sketch_save, sketch_square } from '../simulation/test_sketch'
+import { sketch_disk, sketch_save, sketch_square, sketch_write } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { disk_open } from './storage'
@@ -55,7 +55,7 @@ test('the 1.13.0 copy waits for quiet or the deadline and imports old edits', as
     Board.initialize_native(disk, '0000000000000001', '0000000000000002')
     board = Board.open({ disk, time })
     const initial = copy()
-    const put = (x: number) => board!['room'].updateStore((store) =>
+    const put = (x: number) => sketch_write(board!['room'], (store) =>
       store.put(sketch_square('shape:ink', x)))
     await put(0)
     const live = disk.read('board.snapshot')

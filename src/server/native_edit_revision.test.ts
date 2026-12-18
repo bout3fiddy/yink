@@ -21,6 +21,7 @@ import {
 } from 'tldraw'
 import { assert } from '../shared/assert'
 import { Prng } from '../simulation/prng'
+import { sketch_write } from '../simulation/test_sketch'
 import { globals_install, VirtualTime } from '../simulation/virtual_time'
 import {
   record_canonical,
@@ -716,7 +717,7 @@ test('a restart settles a pending revision from the room and never reuses minted
   const planned = revision_edit_plan(board.journal, board.view(), 'request-crash', parsed)
   assert(planned.kind === 'planned', 'the edit is plannable')
   const saved_intent = legacy_intent(board.journal, planned.plan)
-  await board.room.updateStore((store) => {
+  sketch_write(board.room, (store) => {
     const clock = board.room.getCurrentDocumentClock()
     expect(revision_apply(store, planned.plan, clock)).toBe('applied')
   })
@@ -797,7 +798,7 @@ test('a delete-only revision is recognized after a restart by its exact marker o
   const intended = revision_journal_decode(legacy_intent(board.journal, planned.plan))
   assert(intended.ok, 'the plan is current')
   const marker = revision_marker(room_epoch, planned.plan.entry)
-  await board.room.updateStore((store) => {
+  sketch_write(board.room, (store) => {
     const clock = board.room.getCurrentDocumentClock()
     expect(revision_apply(store, planned.plan, clock)).toBe('applied')
     const document = store.get(TLDOCUMENT_ID)
@@ -875,7 +876,7 @@ test('a failed intent save or a diverged write leaves the room and journal untou
   assert(intended.ok, 'the plan is current')
   board.human_put({ ...board.record('shape:rough'), x: 7 })
   const raced = board.state()
-  await board.room.updateStore((store) => {
+  sketch_write(board.room, (store) => {
     const clock = board.room.getCurrentDocumentClock()
     expect(revision_apply(store, planned.plan, clock)).toBe('diverged')
   })
