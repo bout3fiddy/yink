@@ -1,4 +1,5 @@
 import { assert } from '../shared/assert'
+import { body_reserve } from './http_body'
 
 type Route = Response | Promise<Response> | undefined
 
@@ -11,6 +12,8 @@ export const requests_max = 2048
 export const held_waiting_max = 1024
 
 export class HttpWork {
+  // Space is reusable at revocation. Shutdown still joins disk cleanup already under way.
+  private joining = 0
   private pending = 0
   private held = 0
   private settle: (() => void) | null = null
@@ -18,18 +21,18 @@ export class HttpWork {
 
   get closed() { return this.stopping }
 
-  run(handle: () => Route): Route {
+  run(handle: () => Route, request?: Request): Route {
     assert(this.pending <= requests_max, 'requests at work are bounded')
-    return this.counted(handle, false)
+    return this.counted(handle, false, request)
   }
 
   // A question a page's held connection carries, in its own room.
-  held_run(handle: () => Route): Route {
+  held_run(handle: () => Route, request?: Request): Route {
     assert(this.held <= held_waiting_max, 'held questions at work are bounded')
-    return this.counted(handle, true)
+    return this.counted(handle, true, request)
   }
 
-  private counted(handle: () => Route, held: boolean): Route {
+  private counted(handle: () => Route, held: boolean, request?: Request): Route {
     const full = held ? this.held >= held_waiting_max : this.pending >= requests_max
     if (this.closed || full) return new Response(null, { status: 503 })
 
@@ -37,15 +40,18 @@ export class HttpWork {
 
     if (!(result instanceof Promise)) return result
 
-    if (held) this.held++
-    else this.pending++
+    if (held) this.held++; else this.pending++
     assert(this.pending <= requests_max && this.held <= held_waiting_max, 'one slot each')
-    return result.finally(() => {
+    this.joining++
+    const release = body_reserve(request, () => {
       assert((held ? this.held : this.pending) > 0, 'a completed operation held a slot')
-      if (held) this.held--
-      else this.pending--
-
-      if (this.pending + this.held === 0) this.settle?.()
+      if (held) this.held--; else this.pending--
+    })
+    return result.finally(() => {
+      release()
+      this.joining--
+      assert(this.joining >= this.pending + this.held, 'shutdown joins every reserved slot')
+      if (this.joining === 0) this.settle?.()
     })
   }
 
@@ -53,7 +59,7 @@ export class HttpWork {
     assert(!this.closed, 'one shutdown owns the drain')
     this.stopping = true
     assert(this.settle === null, 'no other waiter')
-    return this.pending + this.held === 0
+    return this.joining === 0
       ? Promise.resolve()
       : new Promise<void>((resolve) => {
           this.settle = resolve

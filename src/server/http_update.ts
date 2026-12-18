@@ -3,6 +3,7 @@
 // the new version. What became of an update is kept beside the boards (cli/update.ts), so the
 // board that starts after it can say "Updated", and a failure can be told.
 
+import { time_real } from '../shared/time'
 import { assert } from '../shared/assert'
 import {
   update_launch,
@@ -14,7 +15,7 @@ import {
   version_valid,
   type UpdateRecord,
 } from '../cli/update'
-import { body_discard, body_revoked, json_error } from './http_body'
+import { body_discard, body_grant, body_revoked, body_wait, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const update_path = '/api/update'
@@ -94,13 +95,13 @@ export function update_answer(
 }
 
 export async function update_route(request: Request, writer: boolean, who: string) {
-  const now_ms = Date.now()
+  const now_ms = (body_grant(request)?.time ?? time_real).now_ms()
   assert(who.length > 0, 'the asker is named for the log')
 
   if (request.method === 'GET') {
     const fresh = new URL(request.url).searchParams.get('fresh') === '1'
 
-    if (fresh || lookup.latest === null) await latest_ask(now_ms)
+    if (fresh || lookup.latest === null) await body_wait(request, latest_ask(now_ms))
     else if (now_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(now_ms)
 
     const answer = update_answer(
@@ -130,7 +131,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (now.state === 'updating') return json_no_store(now)
 
-  await latest_ask(now_ms)
+  await body_wait(request, latest_ask(now_ms))
   const revoked = body_revoked(request)
   if (revoked) return revoked
   const to = lookup.latest?.version ?? null

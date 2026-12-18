@@ -142,6 +142,21 @@ mutate InFlight LapseEarly Kept
 check Slots Slots pass
 mutate Slots GuestsFill OwnerRoom
 
+check Grant Grant pass
+mutate Grant KeepHeldRead NoActAfterEnd
+mutate Grant DropLeaseTimer ExpiryClosed
+mutate Grant KeepInstall NoActAfterEnd
+mutate Grant CrossGrantReplace SessionOwned
+mutate Grant DeferRevokedOpen NoLiveAfterEnd
+mutate Grant KeepQueued NoActAfterEnd
+mutate Grant KeepRefresh NoActAfterEnd
+mutate Grant SkipOpenExpiry NoLateOpen
+mutate Grant TrustExistingTimer NoLateOpen
+mutate Grant SkipDeviceOpenCheck NoLiveAfterEnd
+mutate Grant GuestsFillBoard OwnerRoom
+mutate Grant KeepUploadSpace SpaceReleased
+mutate Grant KeepDirectReport NoActAfterEnd
+
 check Chat Chat pass
 mutate Chat Remount SameRow
 mutate Chat Rekey Once
@@ -239,6 +254,10 @@ mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked
 mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
+mutate Roads StopPolling Retry
+mutate Roads Recount Once
+mutate Roads AckNew Snapshot
+mutate Roads ReserveLate Once
 
 bun "$source_dir/roads.ts"
 
@@ -344,6 +363,13 @@ check JournalSwitch JournalSwitch pass
 mutate JournalSwitch PublishEarly Published
 mutate JournalSwitch ReadTemp Published
 mutate JournalSwitch DropOld Preserved
+
+check BoardFile BoardFile pass
+mutate BoardFile IgnoreStamp NothingLost
+mutate BoardFile AckUnmirrored NothingLost
+mutate BoardFile RefuseAfterMirror NoGhost
+mutate BoardFile SplitImport NothingLost
+mutate BoardFile RemoveOld NothingLost
 
 check TurnReview TurnReview pass
 mutate TurnReview GuessTime FollowsAnswer

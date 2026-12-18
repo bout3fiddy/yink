@@ -6,6 +6,7 @@
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
+import { candidates_max, LineFrames, LinePoll } from '../shared/line_poll'
 import { PageLine } from './direct_line'
 
 export const direct_path = '/api/direct'
@@ -205,24 +206,33 @@ async function more_said(
   told: number,
   computer: Found[],
 ): Promise<void> {
-  assert(told <= mine.length, 'what was told was found')
-  let heard = 0
+  const poll = new LinePoll(told, more_after_ms)
+  const incoming = new LineFrames(candidates_max)
   for (let asks = 0; asks < more_asks_max; asks += 1) {
-    await deps.wait(more_after_ms)
+    await deps.wait(poll.wait_ms)
     if (channel.readyState !== 'connecting') return
-    const late = mine.slice(told)
-    const theirs = await more_asked(deps, id, late, heard)
+    const { batch, from, end } = poll.snapshot(mine)
+    const theirs = await more_asked(deps, id, batch, from)
+    if (channel.readyState !== 'connecting') return
     // The computer has let the meeting go: there is no one to tell.
     if (theirs === 'gone') return
-    // Not heard this time: what was to be told is told at the next asking.
-    if (theirs === null) continue
+    // Not heard this time: back off and retry on the same meeting with any places found since.
+    if (theirs === null) {
+      poll.miss()
+      continue
+    }
     // Only what was said: a place found meanwhile is told at the next asking.
-    told += late.length
-    heard += theirs.length
-    for (const one of theirs) {
-      const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null
+    poll.answer(end, theirs.length)
+    const valid = theirs.filter(
+      (one): one is RTCIceCandidateInit & { readonly candidate: string } =>
+        typeof one?.candidate === 'string' && one.candidate.length > 0,
+    )
+    const fresh = incoming.reserve(valid) ?? []
+    for (const { value: one } of fresh) {
+      const read = found_read(one.candidate)
       if (read !== null) computer.push(read)
       await peer.addIceCandidate(one).catch(() => undefined)
+      if (channel.readyState !== 'connecting') return
     }
   }
 }
@@ -232,7 +242,7 @@ async function more_said(
 async function more_asked(
   deps: MeetDeps,
   id: string,
-  late: RTCIceCandidateInit[],
+  late: readonly RTCIceCandidateInit[],
   from: number,
 ): Promise<RTCIceCandidateInit[] | 'gone' | null> {
   assert(id.length > 0, 'a meeting is named')
@@ -242,9 +252,7 @@ async function more_asked(
   if (answered === 'off' || answered === 'full') return 'gone'
   if (answered === null) return null
   const said = answered as { candidates?: unknown }
-  const theirs = Array.isArray(said.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
-  assert(Array.isArray(theirs), 'what the computer found is a list')
-  return theirs.slice(0, 32)
+  return Array.isArray(said.candidates) ? (said.candidates as RTCIceCandidateInit[]) : []
 }
 
 type Stat = Record<string, unknown> & { readonly type: string }
