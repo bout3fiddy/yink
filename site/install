@@ -1059,7 +1059,7 @@ install_native() {
   runtime=$(cat "$tmp/runtime")
   staged_version=$(cat "$tmp/version")
   legacy=no
-  case $staged_version in 1.*) legacy=yes ;; esac
+  case $staged_version in [01].*) legacy=yes ;; esac
   old_link=$(readlink "$home/current" 2>/dev/null || true)
   previous_release=$old_link
   package_files='lib dist tools package.json BUILD Dockerfile .dockerignore README.md'

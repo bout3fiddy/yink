@@ -398,17 +398,17 @@ for (const platform of ['Linux', 'Darwin']) {
   })
 }
 
-// A flat install of 1.13.0. Its command can only find the boards by BOARD_DATA_DIR.
+// A flat install of 1.13.0, or of 0.5.0. Its command can only find the boards by BOARD_DATA_DIR.
 // Simulate the manager's start and the replies from each service, including a bad start.
-function round_trip(fault = '') {
+function round_trip(fault = '', old = '1.13.0') {
   const board = upgrading()
   const { home, root } = board
   const data = path.join(root, "Rae's boards & notes")
   board.data = data
   board.env.BOARD_DATA_DIR = data
   fs.mkdirSync(path.join(home, 'dist'))
-  fs.writeFileSync(path.join(home, 'dist/index.html'), '1.13.0')
-  fs.writeFileSync(path.join(home, 'package.json'), '{ "name": "yink", "version": "1.13.0" }')
+  fs.writeFileSync(path.join(home, 'dist/index.html'), old)
+  fs.writeFileSync(path.join(home, 'package.json'), `{ "name": "yink", "version": "${old}" }`)
   fs.writeFileSync(path.join(home, 'lib/yink.mjs'), `
     if (process.argv[2] === 'session-list') {
       if (process.env.BOARD_DATA_DIR !== ${JSON.stringify(data)}) process.exit(1)
@@ -427,36 +427,43 @@ function round_trip(fault = '') {
         restart|start) cat "$home/current/dist/index.html" > "$HOME/running" ;;
       esac
     }
-    board_up() { [ "$fault" != timeout ] || [ "$(cat "$HOME/running")" != 1.13.0 ]; }
+    board_up() { [ "$fault" != timeout ] || [ "$(cat "$HOME/running")" != "$old" ]; }
     main "$target"
   `], {
     cwd: root, timeout: 5000,
     env: { ...board.env, platform: 'Linux', runner: process.execPath, interrupt: 'no',
-      YINK_HOME: folder, target, fault },
+      YINK_HOME: folder, target, fault, old },
   })
   const first = run('')
   expect(first.exitCode, first.stderr.toString()).toBe(0)
   const previous = fs.realpathSync(board.current)
-  update_record_write({ state: 'updating', from: version, to: '1.13.0', at_ms: 20 }, data)
-  const back = run('1.13.0')
+  update_record_write({ state: 'updating', from: version, to: old, at_ms: 20 }, data)
+  const back = run(old)
   const running = fs.readFileSync(path.join(root, 'running'), 'utf8')
   return { ...board, back, previous, running, run }
 }
 
-test('return to 1.13.0 without a download, then update again in the same folder', () => {
-  const { back, running, current, data, root, run } = round_trip()
-  expect(back.exitCode, back.stderr.toString()).toBe(0)
-  expect(running).toBe('1.13.0')
-  const list = Bun.spawnSync([path.join(root, '.local/bin/yink'), 'session-list', '--quiet'], {
-    env: { HOME: root },
+// Rollback SameHome: the manager starts the old release on the original folder and port.
+for (const old of ['1.13.0', '0.5.0']) {
+  test(`return to ${old} without a download, then update again in the same folder`, () => {
+    const { back, running, current, data, root, run, settings } = round_trip('', old)
+    expect(back.exitCode, back.stderr.toString()).toBe(0)
+    expect(running).toBe(old)
+    const file = path.join(root, '.config/systemd/user/tldraw-sync.service')
+    const unit = fs.readFileSync(file, 'utf8')
+    expect(unit).toContain(`serve --port ${settings.YINK_PORT}`)
+    expect(unit).toContain(`Environment="BOARD_DATA_DIR=${data}"`)
+    const list = Bun.spawnSync([path.join(root, '.local/bin/yink'), 'session-list', '--quiet'], {
+      env: { HOME: root },
+    })
+    expect(list.stdout.toString()).toBe('default\n0123456789abcdef\n')
+    update_record_write({ state: 'updating', from: old, to: version, at_ms: 30 }, data)
+    // The old release gives the installer its own real package directory as YINK_HOME.
+    const forward = run('', fs.realpathSync(current))
+    expect(forward.exitCode, forward.stderr.toString()).toBe(0)
+    expect(fs.readFileSync(path.join(current, 'dist/index.html'), 'utf8')).toBe(version)
   })
-  expect(list.stdout.toString()).toBe('default\n0123456789abcdef\n')
-  update_record_write({ state: 'updating', from: '1.13.0', to: version, at_ms: 30 }, data)
-  // 1.13.0 gives the installer its own real package directory as YINK_HOME.
-  const forward = run('', fs.realpathSync(current))
-  expect(forward.exitCode, forward.stderr.toString()).toBe(0)
-  expect(fs.readFileSync(path.join(current, 'dist/index.html'), 'utf8')).toBe(version)
-})
+}
 
 for (const fault of ['timeout', 'empty']) {
   const failure = fault === 'timeout' ? 'times out' : 'opens only the default board'
