@@ -127,7 +127,7 @@ export class Board {
   private readonly canvas: canvas_rules.RecordAuthContext
   readonly session: string
   readonly native: NativeScene
-  readonly multiplayer = new BoardMultiplayer()
+  readonly multiplayer: BoardMultiplayer
 
   // The pictures of the pages, for the list of pages on every screen (`page_shots.ts`).
   readonly page_shots = new PageShots({
@@ -199,7 +199,8 @@ export class Board {
     this.clock_opened = this.clock_saved
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
     this.takes = new BoardTakes(environment.disk, environment.time)
-    this.early = new VoiceEarly(() => environment.time.now_ms())
+    this.multiplayer = new BoardMultiplayer(environment.time)
+    this.early = new VoiceEarly(() => environment.time.elapsed_ms())
     events.videos_shown_by(() => this.videos_on_canvas())
     this.renders = new BoardRenders(environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
@@ -860,7 +861,7 @@ export class Board {
     if (this.closed || this.room.getCurrentDocumentClock() === this.clock_saved) return
 
     const { time } = this.environment
-    const now_ms = time.now_ms()
+    const now_ms = time.elapsed_ms()
     const due = this.persistence
     assert(due.phase !== 'saving', 'snapshot writes are synchronous')
     const deadline_ms = due.phase === 'dirty' ? due.deadline_ms : now_ms + save_delay_ms_max

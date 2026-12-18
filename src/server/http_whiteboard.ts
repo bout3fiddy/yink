@@ -1080,7 +1080,7 @@ function queued(
   assert(voice.session === session, 'a recording is kept with its own board')
   const audio = Buffer.from(crop.png, 'base64')
   assert(audio.length === voice.bytes, 'the recording kept is the one committed')
-  const note = { session, request_id, ...(page && { page }), at_ms: Date.now(), ref: voice }
+  const note = { session, request_id, ...(page && { page }), at_ms: registry.now_ms(), ref: voice }
   voice_keep_current()?.keep({ ...note, audio })
 }
 

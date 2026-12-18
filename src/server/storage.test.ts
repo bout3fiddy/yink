@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { document_hash } from '../shared/document_hash'
 import type { BoardEvent } from '../shared/whiteboard'
+import { board_file_name } from './board_file'
 import { BoardEvents } from './board_events'
 import { disk_open, envelope_decode, envelope_encode, event_journal_bytes_max } from './storage'
 import { previews_bytes_max, session_storage } from './storage'
@@ -156,5 +157,19 @@ test('saved previews are bounded before reading even on the real disk', () => {
     expect(() => disk.read('pages.cache')).toThrow('Invalid pages.cache')
   } finally {
     fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('deleting a board removes a rollback journal an interrupted write left', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-board-journal-'))
+  try {
+    const journal = path.join(root, `${board_file_name}-journal`)
+    fs.writeFileSync(journal, 'left by an interrupted write')
+    const sessions = session_storage(root)
+    sessions.disk_remove('default')
+    expect(fs.existsSync(journal)).toBe(false)
+    expect(sessions.root_unused()).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
   }
 })

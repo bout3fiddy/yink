@@ -48,7 +48,7 @@ export const latest_opens_max = 2
 const opened_ms = new WeakMap<BoardRegistry, number>()
 
 function opens_now(registry: BoardRegistry, held: boolean): number {
-  const now_ms = performance.now()
+  const now_ms = registry.clock().elapsed_ms()
   const since_ms = now_ms - (opened_ms.get(registry) ?? Number.NEGATIVE_INFINITY)
   assert(since_ms >= 0, 'boards were last opened before now')
   if (held && since_ms < news_waits.recheck_ms) return 0
@@ -112,7 +112,13 @@ export function latest_response(registry: BoardRegistry, opens_max = latest_open
   // whose helpers work after its request ended is at work.
   const shown = agents
     .filter((agent) => registry.present(agent.board, agent.id))
-    .map((agent) => agent_with_helpers(agent, registry.helpers(agent.board, agent.id)))
+    .map((agent) =>
+      agent_with_helpers(
+        agent,
+        registry.helpers(agent.board, agent.id),
+        registry.helpers_step_ms(agent.board, agent.id),
+      ),
+    )
   const work = { agents: agents_now_merge(shown), asks: asks_merge(asks), days }
   return json_no_store({ ...latest, ...work })
 }

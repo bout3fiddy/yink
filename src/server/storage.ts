@@ -5,7 +5,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
-import { journal_read, journal_save, journal_sqlite } from './approval_journal'
+import type { Sqlite } from '../runtime/sqlite'
+import {
+  journal_file_present, journal_open, journal_read, journal_save, journal_sqlite,
+  type JournalState,
+} from './approval_journal'
 import {
   board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
   type BoardFile, type OldFiles,
@@ -22,6 +26,8 @@ import { asks_kept_max } from '../shared/board_asks'
 export type Disk = {
   // A resident board keeps one connection. Inspections finish with the operation.
   board_active?(active: boolean): void
+  transaction<T>(work: () => T): T
+  journal_write(state: JournalState, bytes: Uint8Array, approval?: boolean): void
   read(name: FileName): Uint8Array | null
   write_atomic(name: FileName, bytes: Uint8Array, approval?: boolean): void
   picture_hashes(): string[]
@@ -230,16 +236,12 @@ function checksum_hex(payload: Uint8Array): string {
   return checksum
 }
 
-// The real disk. Writes are synchronous on purpose: a save runs to completion, so there is no
-// interleaving to reason about, and it happens only after the pen has rested.
-export function disk_open(directory: string): Disk {
-  assert(path.isAbsolute(directory), 'data directory is an absolute path')
-  fs.mkdirSync(directory, { recursive: true })
-  assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
-
-  // The three old files stay readable and writable by 1.13.0. Only this adapter
-  // knows whether a guest approval has already changed events.state to SQLite.
-  const old: OldFiles = {
+// The three old files stay readable and writable by 1.13.0. Only this adapter
+// knows whether a guest approval has already changed events.state to SQLite.
+function old_files_open(directory: string): OldFiles {
+  assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
+  assert(fs.statSync(directory).isDirectory(), 'mirrored board directory exists')
+  return {
     header(name) {
       const bytes = file_read(directory, name, true)
       return bytes === null ? null : board_file_header(bytes)
@@ -260,10 +262,21 @@ export function disk_open(directory: string): Disk {
       file_replace(directory, name, bytes)
     },
   }
+}
+
+// The real disk. Writes are synchronous on purpose: a save runs to completion, so there is no
+// interleaving to reason about, and it happens only after the pen has rested.
+export function disk_open(directory: string): Disk {
+  assert(path.isAbsolute(directory), 'data directory is an absolute path')
+  fs.mkdirSync(directory, { recursive: true })
+  assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
+  const old = old_files_open(directory)
 
   let held: BoardFile | undefined
+  let active_tx: BoardFile | undefined
   const use = <T>(work: (file: BoardFile) => T) => {
-    if (held) return work(held)
+    const current = active_tx ?? held
+    if (current) return work(current)
     const file = board_file_open(directory, old)
     try {
       return work(file)
@@ -276,12 +289,28 @@ export function disk_open(directory: string): Disk {
     ...pictures_open(path.join(directory, pictures_directory)),
     ...videos_open(path.join(directory, videos_directory)),
     board_active(active) {
+      assert(!active_tx, 'board lifecycle changes outside a transaction')
       assert(active === !held, 'a board holds one file from opening until close')
       if (active) held = board_file_open(directory, old)
       else {
         held!.close()
         held = undefined
       }
+    },
+    transaction<T>(work: () => T): T {
+      const existing = active_tx ?? held
+      if (existing) return existing.transaction(work)
+      const file = board_file_open(directory, old)
+      active_tx = file
+      try {
+        return file.transaction(work)
+      } finally {
+        active_tx = undefined
+        file.close()
+      }
+    },
+    journal_write(state, bytes, approval) {
+      use((file) => file.write_journal(state, bytes, approval))
     },
     read: (name) => board_file_holds(name)
       ? use((file) => file.read(name)) : file_read(directory, name),
@@ -291,6 +320,71 @@ export function disk_open(directory: string): Disk {
       file_replace(directory, name, bytes)
     },
   }
+}
+
+// The daemon is the only writer. Publish the initial database only after importing
+// the whole home, so even an interrupted first open leaves no half-built home.sqlite.
+export function home_database_open(file: string, initialize: (db: Sqlite) => void): Sqlite {
+  assert(path.isAbsolute(file), 'the home file has a definite directory')
+  assert(path.basename(file) === 'home.sqlite', 'only the home database is installed here')
+  const directory = path.dirname(file)
+  const exists = journal_file_present(file)
+  if (!exists) {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const staging = file + '.tmp'
+    for (const suffix of ['-journal', '-wal', '-shm']) {
+      if (journal_file_present(file + suffix)) throw new StorageError('Incomplete home file.')
+      fs.rmSync(staging + suffix, { force: true })
+    }
+    fs.rmSync(staging, { force: true })
+    try {
+      const db = journal_open(staging, true)
+      try {
+        initialize(db)
+      } finally {
+        db.close()
+      }
+      assert(fs.statSync(staging).size > 0, 'the imported database has a schema')
+      fs.renameSync(staging, file)
+      directory_sync(directory)
+    } finally {
+      fs.rmSync(staging, { force: true })
+    }
+  }
+  if ((fs.statSync(file).mode & 0o777) !== 0o600) fs.chmodSync(file, 0o600)
+  return journal_open(file)
+}
+
+export const home_mirrors = [
+  'devices.registry', 'ways_open.json', 'agents.state', 'profile.json',
+] as const
+export type HomeMirror = typeof home_mirrors[number]
+
+export function mirror_read(directory: string, name: HomeMirror): Uint8Array | null {
+  assert(home_mirrors.includes(name), 'only a home file may be read')
+  assert(path.isAbsolute(directory), 'a mirror has a definite directory')
+  const file = path.join(directory, name)
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return null
+  const limit = name === 'devices.registry'
+    ? file_size_limits[name]! : 512 * 1024 + header_size_bytes_max
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) {
+    throw new StorageError(`Invalid ${name} file.`)
+  }
+  return fs.readFileSync(file)
+}
+
+export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Array | null) {
+  assert(home_mirrors.includes(name), 'only a home file is mirrored')
+  assert(path.isAbsolute(directory), 'a mirror has a definite directory')
+  if (name === 'profile.json') fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  if (bytes !== null) {
+    assert(bytes.length > 0, 'even an empty registry or list has a representation')
+    return file_replace(directory, name, bytes)
+  }
+  assert(name === 'agents.state', 'only the agent state is removed')
+  fs.rmSync(path.join(directory, name), { force: true })
+  directory_sync(directory)
 }
 
 function file_read(directory: string, name: FileName, header = false): Uint8Array | null {
@@ -345,6 +439,12 @@ function events_read(file: string, size: number, header = false): Uint8Array {
   } catch (cause) {
     throw new StorageError('Damaged event journal.', { cause })
   }
+}
+
+export function file_remove(file: string): void {
+  assert(path.isAbsolute(file), 'a file is removed by its whole name')
+  fs.rmSync(file, { force: true })
+  assert(!fs.existsSync(file), 'the file is gone')
 }
 
 export function file_replace(directory: string, name: string, bytes: Uint8Array): void {
@@ -588,6 +688,7 @@ function board_files_on_disk() {
     board_file_name,
     `${board_file_name}-wal`,
     `${board_file_name}-shm`,
+    `${board_file_name}-journal`,
   ]
 }
 

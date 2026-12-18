@@ -18,6 +18,7 @@ import { effort_valid, model_pattern, type Effort } from '../shared/agent_models
 import { member_id_valid } from '../shared/board_member'
 import { agent_name_pattern } from './agents_config'
 import { env_ms } from './env_wait'
+import { file_remove } from './storage'
 
 export type SleepRecord = {
   readonly session: string
@@ -154,17 +155,16 @@ export function sleepers(directory: string, session?: string): Map<string, Sleep
 // Only the last host to leave this place drops its work. Sleep keeps both files.
 export function binding_drop(binding: string) {
   const work = work_kept_file(binding)
-  fs.rmSync(work, { force: true })
-  fs.rmSync(binding, { force: true })
-  assert(!fs.existsSync(work) && !fs.existsSync(binding), 'nothing left for a successor')
+  file_remove(`${work}.tmp`)
+  file_remove(work)
+  file_remove(binding)
 }
 
 // A record and its binding go together, when the agent is ended or retired asleep.
 export function sleep_drop(file: string) {
   const binding = binding_file_of(file)
-  fs.rmSync(file, { force: true })
+  file_remove(file)
   binding_drop(binding)
-  assert(!fs.existsSync(file) && !fs.existsSync(binding), 'an agent dropped leaves nothing')
 }
 
 // When an agent sleeps and retires, and how often that is looked at: the same for a host awake

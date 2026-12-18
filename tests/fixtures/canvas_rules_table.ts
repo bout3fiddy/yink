@@ -417,6 +417,7 @@ function binding_rows(seed: CanvasRulesSeed): CanvasRuleRow[] {
   const b_new_sam = binding_record('binding:new_sam', seed.shape_sam.id, to)
   const b_sam_end = binding_record(seed.binding_sam.id, seed.shape_sam.id, to, 'end')
   const b_owner_end = binding_record(seed.binding_owner.id, seed.shape_owner.id, to, 'end')
+  const b_owner_taken = binding_record(seed.binding_owner.id, seed.shape_sam.id, to, 'end')
   const b_from_owner = binding_record('binding:guest_from_owner', seed.shape_owner.id, to)
   const b_from_lee = binding_record('binding:guest_from_lee', seed.shape_lee.id, to)
   const b_from_missing = binding_record('binding:guest_from_missing', 'shape:absent', to)
@@ -432,6 +433,14 @@ function binding_rows(seed: CanvasRulesSeed): CanvasRuleRow[] {
       guest_sam,
       seed.binding_owner,
       b_owner_end,
+      'refused',
+      n,
+    ),
+    row(
+      'guest moves owner binding to own shape',
+      guest_sam,
+      seed.binding_owner,
+      b_owner_taken,
       'refused',
       n,
     ),

@@ -18,10 +18,10 @@ let peers: DirectPeers | null = null
 export function direct_peers(deps: Partial<DirectDeps> = {}): DirectPeers {
   assert(peers === null || Object.keys(deps).length === 0, 'the lines are made once')
   peers ??= new DirectPeers({
-    now_ms: () => (deps.time ?? time_real).now_ms(),
     log: (line) => console.error(line),
     paired: (token) => device_paired(token),
     ...deps,
+    time: deps.time ?? time_real,
   })
   assert(peers.size >= 0, 'the lines are counted')
   return peers

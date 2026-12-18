@@ -61,7 +61,12 @@ import {
   request_id_pattern,
 } from '../shared/whiteboard'
 import type { BoardEvent } from '../shared/whiteboard'
-import { helpers_valid, type HelpersReport } from '../shared/agent_helpers'
+import {
+  helpers_at_work,
+  helpers_same,
+  helpers_valid,
+  type HelpersReport,
+} from '../shared/agent_helpers'
 import { grant_open, type Grant } from './grant'
 import type { Time } from '../shared/time'
 import { Board } from './board'
@@ -205,8 +210,10 @@ export class BoardRegistry {
     phase: 'awake' | 'sleeping'
 
     // The agent's helpers at work, as its host last said: kept with its listener, so they go
-    // with the host that told of them.
+    // with the host that told of them. `helpers_step_ms` begins at the report's start and
+    // advances only on actual report changes, never on retries or reads.
     helpers?: HelpersReport
+    helpers_step_ms?: number
   }>()
 
   // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
@@ -572,6 +579,14 @@ export class BoardRegistry {
     const listener = this.listeners.get(`${session}:${member}`)
     if (listener === undefined) return false
 
+    const prior = listener.helpers ?? null
+    if (!helpers_at_work(report)) {
+      listener.helpers_step_ms = 0
+    } else if (!helpers_at_work(prior)) {
+      listener.helpers_step_ms = report.since_ms
+    } else if (!helpers_same(prior, report)) {
+      listener.helpers_step_ms = Math.max(report.since_ms, this.now_ms())
+    }
     listener.helpers = report
     this.news.ring()
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
@@ -583,6 +598,13 @@ export class BoardRegistry {
     const report = this.listeners.get(`${session}:${member}`)?.helpers ?? null
     assert(report === null || helpers_valid(report), 'a report kept whole')
     return report
+  }
+
+  helpers_step_ms(session: string, member: string): number | undefined {
+    assert(session.length > 0 && member.length > 0, 'a member of a board is asked')
+    const step_ms = this.listeners.get(`${session}:${member}`)?.helpers_step_ms
+    assert(step_ms === undefined || (Number.isSafeInteger(step_ms) && step_ms >= 0), 'step is ms')
+    return step_ms
   }
 
   listening(session: string, member: string) {
@@ -1284,7 +1306,7 @@ export class BoardRegistry {
     if (open !== undefined) {
       this.boards.delete(id)
       this.boards.set(id, open)
-      this.used_ms.set(id, this.now_ms())
+      this.used_ms.set(id, this.clock().elapsed_ms())
       assert(open.session === id, 'a cached lookup cannot cross a board boundary')
       this.reconcile(open)
       return { kind: 'board', board: open }
@@ -1308,7 +1330,7 @@ export class BoardRegistry {
     }
 
     this.boards.set(id, board)
-    this.used_ms.set(id, this.now_ms())
+    this.used_ms.set(id, this.clock().elapsed_ms())
     this.summary_forget(id)
     this.board_observed(id, board)
 
@@ -1358,7 +1380,7 @@ export class BoardRegistry {
   // it as it works. The first board stays open: it is read from the data directory itself.
   // Returns why any board that should have closed could not, which stays open to be tried again.
   boards_close_idle(): string[] {
-    const now_ms = this.now_ms()
+    const now_ms = this.clock().elapsed_ms()
     const failures: string[] = []
 
     for (const [id, board] of [...this.boards]) {

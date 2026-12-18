@@ -76,11 +76,16 @@ function envelope(records: TLRecord[]) {
 const root = process.argv[2]!
 mkdirSync(root, { mode: 0o700 })
 const disk = disk_open(root)
-let elapsed_ms = 0
+let idle_ms = 0
 const env = {
   disk,
   ...session_storage(root),
-  time: { ...time_real, now_ms: () => time_real.now_ms() + elapsed_ms },
+  // The baseline measures board idleness by date. The new registry uses elapsed time.
+  time: {
+    ...time_real,
+    now_ms: () => time_real.now_ms() + idle_ms,
+    elapsed_ms: () => time_real.elapsed_ms() + idle_ms,
+  },
   id_create: () => randomBytes(8).toString('hex'),
 }
 const registry = BoardRegistry.open(env)
@@ -130,6 +135,9 @@ if (process.argv[3] === 'real') {
   }
 }
 const devices = Devices.open(disk)
+// The gate copies this fixture into main, where code requires the issue date.
+// Stores with their own clock ignore the extra argument.
+const pairing_codes: { code(now_ms: number): string } = devices
 agents_serve(devices)
 direct_peers({ stun: [] })
 const common = {
@@ -158,7 +166,7 @@ console.log(
     boards,
     local: 'http://127.0.0.1:' + local.port,
     handshake,
-    code: devices.code(Date.now()),
+    code: pairing_codes.code(time_real.now_ms()),
   }),
 )
 
@@ -173,7 +181,7 @@ if (process.argv[4] === 'reopen') {
     if (!board) throw new Error('Atlas was not prepared')
     const until = performance.now() + 5000
     while (!board.idle() && performance.now() < until) await Bun.sleep(10)
-    elapsed_ms += board_idle_close_ms
+    idle_ms += board_idle_close_ms
     const failures = registry.boards_close_idle()
     console.log(!registry.board_open(id) && !failures.length ? 'closed' : 'busy')
   })

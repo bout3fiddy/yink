@@ -338,11 +338,10 @@ function open_new_board(name: string): { id: string; board: Board } {
 test('a queued drawing cannot land between a guest kick and the close callback', async () => {
   const { id, board } = open_new_board('Drawing')
   const guests = guests_store()
-  const now_ms = Date.now()
-  const invite = guests.invite_create(id, now_ms)
-  const knock = guests.knock(invite.code, 'Sam', [], null, now_ms)
+  const invite = guests.invite_create(id)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
   if (typeof knock === 'string') throw Error(knock)
-  const guest = guests.admit(id, knock.id, now_ms)
+  const guest = guests.admit(id, knock.id)
   if (typeof guest === 'string') throw Error(guest)
   const socket = {
     readyState: WebSocket.OPEN as number,
@@ -380,10 +379,10 @@ test('a queued drawing cannot land between a guest kick and the close callback',
 test("a page's connection is taken over only by the same person reconnecting", () => {
   const { id, board } = open_new_board('Drawing')
   const guests = guests_store()
-  const invite = guests.invite_create(id, 0)
-  const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+  const invite = guests.invite_create(id)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
   if (typeof knock === 'string') throw Error(knock)
-  const guest = guests.admit(id, knock.id, 0)
+  const guest = guests.admit(id, knock.id)
   if (typeof guest === 'string') throw Error(guest)
   const socket_new = () => ({
     readyState: WebSocket.OPEN as number,
@@ -413,10 +412,10 @@ test("a page's connection is taken over only by the same person reconnecting", (
 test('a guest cannot take every connection of the board', () => {
   const { id, board } = open_new_board('Drawing')
   const guests = guests_store()
-  const invite = guests.invite_create(id, 0)
-  const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+  const invite = guests.invite_create(id)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
   if (typeof knock === 'string') throw Error(knock)
-  const guest = guests.admit(id, knock.id, 0)
+  const guest = guests.admit(id, knock.id)
   if (typeof guest === 'string') throw Error(guest)
   const socket = () => socket_minimal({ readyState: WebSocket.OPEN, send() {}, close() {} })
   for (let page = 0; page < sessions_guests_max; page += 1) {
@@ -649,7 +648,7 @@ test('unpairing cuts off a pending approval and its later receipt', async () => 
   const devices = Devices.open(new SimulatedDisk())
   agents_serve(devices)
   for (const replay of [false, true]) {
-    const token = devices.pair(devices.code(Date.now()), Date.now())!
+    const token = devices.pair(devices.code())!
     const headers = { 'x-board-device': token }
     await in_flight(id, 'draft/decide', headers, decision, () => devices.forget_all())
     expect(board.events.chat().events).toHaveLength(Number(replay))
@@ -676,7 +675,7 @@ test('a forgotten owner loses every pending room management write', async () => 
   const devices = Devices.open(new SimulatedDisk())
   agents_serve(devices)
   for (const route of ['name', 'invite', 'admit', 'deny', 'kick', 'chat']) {
-    const token = devices.pair(devices.code(Date.now()), Date.now())!
+    const token = devices.pair(devices.code())!
     const headers = { 'x-board-device': token }
     const data = { name: 'Late', all: true, text: 'Late' }
     await in_flight(id, route, headers, data, () => devices.forget_all())

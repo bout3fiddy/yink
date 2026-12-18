@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import { expect, test } from 'bun:test'
 import { frame, frame_decode } from '../shared/relay_frames'
+import { VirtualTime } from '../simulation/virtual_time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import {
   code_pairs_max,
@@ -31,8 +32,21 @@ function registry_read(disk: SimulatedDisk): unknown {
   return JSON.parse(new TextDecoder().decode(decoded.envelope.payload))
 }
 
-function pair(devices: Devices, now_ms: number, name?: string): string {
-  const token = devices.pair(devices.code(now_ms), now_ms, name)
+// The dates in these histories can go back. Only a new high advances elapsed time.
+function registry_timed(disk = new SimulatedDisk()) {
+  const time = new VirtualTime()
+  time.wall_step(-time.now_ms())
+  const devices = Devices.open(disk, time)
+  const at_ms = (date: number) => {
+    time.advance(Math.max(0, date - time.elapsed_ms()))
+    time.wall_step(date - time.now_ms())
+    return devices
+  }
+  return { devices, at_ms }
+}
+
+function pair(devices: Devices, name?: string): string {
+  const token = devices.pair(devices.code(), name)
   if (token === null) throw new Error('Could not pair.')
   return token
 }
@@ -41,7 +55,7 @@ test('a registry of bare digests, as an older Mac wrote it, still opens', () => 
   const disk = new SimulatedDisk()
   const old = 'ab'.repeat(32)
   registry_write(disk, [sha(old), sha('cd'.repeat(32))])
-  const devices = Devices.open(disk)
+  const { devices, at_ms } = registry_timed(disk)
 
   expect(devices.paired(old)).toBe(true)
   expect(devices.list(old)).toEqual([
@@ -50,7 +64,7 @@ test('a registry of bare digests, as an older Mac wrote it, still opens', () => 
   ])
 
   // The next write is in the new form, and opens again with the old devices in it.
-  const token = pair(devices, 5000, 'iPad')
+  const token = pair(at_ms(5000), 'iPad')
   const kept = registry_read(disk) as Record<string, unknown>[]
   expect(kept.map((device) => Object.keys(device))).toEqual(
     Array(3).fill(['digest', 'name', 'paired_ms', 'seen_ms']),
@@ -96,9 +110,9 @@ test('a registry that is damaged, or holds what no Mac wrote, is refused', () =>
 
 test('a name is bounded and cleaned, and a device names only itself', () => {
   const disk = new SimulatedDisk()
-  const devices = Devices.open(disk)
-  const first = pair(devices, 1000, 'x'.repeat(device_name_length_max + 1))
-  const second = pair(devices, 2000, 'iPhone')
+  const { devices, at_ms } = registry_timed(disk)
+  const first = pair(at_ms(1000), 'x'.repeat(device_name_length_max + 1))
+  const second = pair(at_ms(2000), 'iPhone')
   const names = () => devices.list(first).map((device) => device.name)
 
   // A guess that cannot be a name is no name: the device is a Device.
@@ -124,8 +138,8 @@ test('a name is bounded and cleaned, and a device names only itself', () => {
 })
 
 test('the list is newest first, marks this device, and holds nothing to come in with', () => {
-  const devices = Devices.open(new SimulatedDisk())
-  const tokens = [pair(devices, 1000, 'iPad'), pair(devices, 3000, 'Mac'), pair(devices, 2000)]
+  const { devices, at_ms } = registry_timed()
+  const tokens = [pair(at_ms(1000), 'iPad'), pair(at_ms(3000), 'Mac'), pair(at_ms(2000))]
   const listed = devices.list(tokens[0]!)
 
   expect(listed.map((device) => [device.name, device.paired_ms, device.this])).toEqual([
@@ -148,9 +162,9 @@ test('the list is newest first, marks this device, and holds nothing to come in 
     expect(text.includes(token) || text.includes(sha(token))).toBe(false)
     for (const shown of [id, id.repeat(4), device_id(sha(token)).padEnd(64, '0')]) {
       expect(devices.paired(shown)).toBe(false)
-      expect(devices.seen(shown, 4000)).toBe(false)
+      expect(at_ms(4000).seen(shown)).toBe(false)
     }
-    expect(devices.admitted(4000).devices).not.toContain(id)
+    expect(at_ms(4000).admitted().devices).not.toContain(id)
   }
   expect(devices.id_of(null)).toBeNull()
   expect(devices.id_of('f'.repeat(64))).toBeNull()
@@ -158,8 +172,8 @@ test('the list is newest first, marks this device, and holds nothing to come in 
 
 test('one device forgotten is refused at once; the others stay, and the disk agrees', () => {
   const disk = new SimulatedDisk()
-  const devices = Devices.open(disk)
-  const tokens = [pair(devices, 1000), pair(devices, 2000), pair(devices, 3000)]
+  const { devices, at_ms } = registry_timed(disk)
+  const tokens = [pair(at_ms(1000)), pair(at_ms(2000)), pair(at_ms(3000))]
   const [kept, gone, other] = tokens as [string, string, string]
   const id = devices.id_of(gone)!
   let told = 0
@@ -174,14 +188,14 @@ test('one device forgotten is refused at once; the others stay, and the disk agr
   expect(devices.forget_one(id)).toBe(true)
   expect(told).toBe(1)
   expect(devices.paired(gone)).toBe(false)
-  expect(devices.seen(gone, 4000)).toBe(false)
+  expect(at_ms(4000).seen(gone)).toBe(false)
   expect(devices.id_of(gone)).toBeNull()
   expect(devices.paired(kept) && devices.paired(other)).toBe(true)
   expect(devices.list(kept).map((device) => device.id)).toEqual([
     devices.id_of(other)!,
     devices.id_of(kept)!,
   ])
-  expect(devices.admitted(4000).devices).toEqual([sha(kept), sha(other)])
+  expect(at_ms(4000).admitted().devices).toEqual([sha(kept), sha(other)])
   expect(devices.forget_one(id)).toBe(false)
   expect(told).toBe(1)
 
@@ -192,15 +206,15 @@ test('one device forgotten is refused at once; the others stay, and the disk agr
   // A device may be the last, and may be paired again after: a new token, a new entry.
   expect(devices.forget_one(devices.id_of(kept)!)).toBe(true)
   expect(devices.forget_one(devices.id_of(other)!)).toBe(true)
-  expect(devices.admitted(4000).devices).toEqual([])
+  expect(at_ms(4000).admitted().devices).toEqual([])
   expect(Devices.open(disk).list(null)).toEqual([])
 })
 
 test('when a device was last seen is kept in memory, and on the disk once an hour', () => {
   const disk = new SimulatedDisk()
-  const devices = Devices.open(disk)
-  const token = pair(devices, 1000)
-  const other = pair(devices, 1000)
+  const { devices, at_ms } = registry_timed(disk)
+  const token = pair(at_ms(1000))
+  const other = pair(at_ms(1000))
   let writes = 0
   const write = disk.write_atomic.bind(disk)
   disk.write_atomic = (name, bytes) => {
@@ -212,20 +226,20 @@ test('when a device was last seen is kept in memory, and on the disk once an hou
   // `paired` asks without noting; `seen` notes. A token not paired is noted nowhere.
   expect(devices.paired(token)).toBe(true)
   expect(seen_ms(devices)).toBe(1000)
-  expect(devices.seen('f'.repeat(64), 5000)).toBe(false)
-  for (const at of [2000, 1000 + seen_keep_ms - 1]) expect(devices.seen(token, at)).toBe(true)
+  expect(at_ms(5000).seen('f'.repeat(64))).toBe(false)
+  for (const at of [2000, 1000 + seen_keep_ms - 1]) expect(at_ms(at).seen(token)).toBe(true)
   expect(seen_ms(devices)).toBe(1000 + seen_keep_ms - 1)
   expect(writes).toBe(0)
   expect(seen_ms(Devices.open(disk))).toBe(1000)
 
-  expect(devices.seen(token, 1000 + seen_keep_ms)).toBe(true)
+  expect(at_ms(1000 + seen_keep_ms).seen(token)).toBe(true)
   expect(writes).toBe(1)
   expect(seen_ms(Devices.open(disk))).toBe(1000 + seen_keep_ms)
-  for (let at = 1; at < 100; at += 1) devices.seen(token, 1000 + seen_keep_ms + at)
+  for (let at = 1; at < 100; at += 1) at_ms(1000 + seen_keep_ms + at).seen(token)
   expect(writes).toBe(1)
 
   // A clock that steps back moves no time back; the other device's time is its own.
-  devices.seen(token, 500)
+  at_ms(500).seen(token)
   expect(seen_ms(devices)).toBe(1000 + seen_keep_ms + 99)
   expect(devices.list(other).find((device) => device.this)!.seen_ms).toBe(1000)
 
@@ -235,41 +249,41 @@ test('when a device was last seen is kept in memory, and on the disk once an hou
     throw new Error('disk full')
   }
   const late = 1000 + 3 * seen_keep_ms
-  expect(devices.seen(token, late)).toBe(true)
-  expect(devices.seen(token, late + 1)).toBe(true)
+  expect(at_ms(late).seen(token)).toBe(true)
+  expect(at_ms(late + 1).seen(token)).toBe(true)
   expect(writes).toBe(2)
-  expect(devices.seen(token, late + seen_keep_ms)).toBe(true)
+  expect(at_ms(late + seen_keep_ms).seen(token)).toBe(true)
   expect(writes).toBe(3)
 })
 
 test('the limits on codes and on devices are as they were', () => {
-  const devices = Devices.open(new SimulatedDisk())
-  const codes = [1, 2, 3, 4, 5].map((at) => devices.code(at))
+  const { devices, at_ms } = registry_timed()
+  const codes = [1, 2, 3, 4, 5].map((at) => at_ms(at).code())
 
   // Four codes wait at a time: a fifth puts the oldest out.
-  expect(devices.admitted(10).codes).toHaveLength(4)
-  expect(devices.pair(codes[0], 10)).toBeNull()
+  expect(at_ms(10).admitted().codes).toHaveLength(4)
+  expect(at_ms(10).pair(codes[0])).toBeNull()
 
   // A code pairs three devices, then is spent; another is too old after its ten minutes.
   for (let pairs = 0; pairs < code_pairs_max; pairs += 1) {
-    expect(devices.pair(codes[1], 10)).toMatch(/^[0-9a-f]{64}$/)
+    expect(at_ms(10).pair(codes[1])).toMatch(/^[0-9a-f]{64}$/)
   }
-  expect(devices.pair(codes[1], 10)).toBeNull()
-  expect(devices.pair(codes[2], 3 + device_code_ms - 1)).not.toBeNull()
-  expect(devices.pair(codes[2], 3 + device_code_ms)).toBeNull()
-  expect(devices.pair(codes[3], 4 + device_code_ms)).toBeNull()
+  expect(at_ms(10).pair(codes[1])).toBeNull()
+  expect(at_ms(3 + device_code_ms - 1).pair(codes[2])).not.toBeNull()
+  expect(at_ms(3 + device_code_ms).pair(codes[2])).toBeNull()
+  expect(at_ms(4 + device_code_ms).pair(codes[3])).toBeNull()
 
   // At most 32 devices are kept, and a full list takes no one more: the security review of
   // 2026-12-09 found that a device let in, which can now make codes, put out all the others
   // by pairing 32 times. One is forgotten first.
-  const first = pair(devices, 20)
-  while (devices.list(null).length < devices_max) pair(devices, 21)
-  const code = devices.code(100)
-  expect(devices.pair(code, 100)).toBeNull()
+  const first = pair(at_ms(20))
+  while (devices.list(null).length < devices_max) pair(at_ms(21))
+  const code = at_ms(100).code()
+  expect(at_ms(100).pair(code)).toBeNull()
   expect(devices.list(null)).toHaveLength(devices_max)
   expect(devices.paired(first)).toBe(true)
   expect(devices.forget_one(devices.list(first).find((device) => device.this)!.id)).toBe(true)
-  expect(devices.pair(devices.code(101), 101)).not.toBeNull()
+  expect(at_ms(101).pair(devices.code())).not.toBeNull()
 })
 
 // The handshake server lets in whoever shows a token whose digest the Mac listed (relay_client.ts):
@@ -283,16 +297,16 @@ test('the handshake server hears one device forgotten, and is sent only digests'
     close: () => undefined,
     onopen: null as null | (() => void),
   }
-  const devices = Devices.open(new SimulatedDisk())
-  const kept = pair(devices, 1000, 'iPad')
-  const gone = pair(devices, 2000, 'iPhone')
+  const { devices, at_ms } = registry_timed()
+  const kept = pair(at_ms(1000), 'iPad')
+  const gone = pair(at_ms(2000), 'iPhone')
+  at_ms(3000)
   const client = new RelayClient({
     handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
     devices,
     app: { id: 'e'.repeat(64), generation: null },
-    now_ms: () => 3000,
     log: () => undefined,
     connect: () => socket as unknown as WebSocket,
   })
@@ -321,24 +335,24 @@ test('the handshake server hears one device forgotten, and is sent only digests'
 // The security review of 2026-12-09: a device made itself a code while it was let in, and came
 // back in with it after it was forgotten.
 test('a forgotten device does not come back with a code it made before', () => {
-  const devices = Devices.open(new SimulatedDisk())
-  const owner = pair(devices, 1)
-  const intruder = pair(devices, 2)
-  const kept = devices.code(3)
-  expect(devices.admitted(4).codes.length).toBeGreaterThan(0)
+  const { devices, at_ms } = registry_timed()
+  const owner = pair(at_ms(1))
+  const intruder = pair(at_ms(2))
+  const kept = at_ms(3).code()
+  expect(at_ms(4).admitted().codes.length).toBeGreaterThan(0)
 
   expect(devices.forget_one(devices.list(intruder).find((device) => device.this)!.id)).toBe(true)
-  expect(devices.admitted(4).codes).toEqual([])
-  expect(devices.pair(kept, 4)).toBeNull()
+  expect(at_ms(4).admitted().codes).toEqual([])
+  expect(at_ms(4).pair(kept)).toBeNull()
   expect(devices.paired(intruder)).toBe(false)
   expect(devices.paired(owner)).toBe(true)
 })
 
 // Pairing.tla's Expire is for good, whatever the clock reads later.
 test('a code that has ended stays ended', () => {
-  const devices = Devices.open(new SimulatedDisk())
-  const code = devices.code(1_000_000)
-  expect(devices.admitted(1_000_000 + device_code_ms).codes).toEqual([])
-  expect(devices.pair(code, 1_000_000 - 60_000)).toBeNull()
-  expect(devices.admitted(1_000_000 - 60_000).codes).toEqual([])
+  const { at_ms } = registry_timed()
+  const code = at_ms(1_000_000).code()
+  expect(at_ms(1_000_000 + device_code_ms).admitted().codes).toEqual([])
+  expect(at_ms(1_000_000 - 60_000).pair(code)).toBeNull()
+  expect(at_ms(1_000_000 - 60_000).admitted().codes).toEqual([])
 })
