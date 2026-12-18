@@ -201,3 +201,29 @@ test('a board keeps the sound of a few recordings, for a few minutes', () => {
   expect(early.hear(null, 0)).toBeNull()
   expect(early.put(drafts[1]!, 2, start)).toBe('order')
 })
+
+test('a first voice piece arriving after Send does not bring back the sent draft', async () => {
+  const { body, visit, session, registry } = setup()
+  const lookup = registry.board(session)
+  if (lookup.kind !== 'board') throw Error('No test room')
+
+  const draft = '0190a0b0-0000-4000-8000-0000000000aa'
+  const piece = (id: string, n: number, audio: string) =>
+    visit('voice/early', { draft: id, n, audio })
+  const send = (id: string, request_id: string) =>
+    visit('event/voice', { ...body, request_id, voice: { ...body.voice, early: id } })
+
+  // Piece 0 arrived before Send, then a late or retried piece 0 arrives after Send retired it.
+  expect((await piece(draft, 0, webm(1))).status).toBe(200)
+  expect((await send(draft, '00000000-0000-7100-8000-000000000001')).ok).toBe(true)
+  expect(lookup.board.early.hear(draft, 0)).toBeNull()
+  expect((await piece(draft, 0, webm(1))).status).toBe(409)
+  expect(lookup.board.early.hear(draft, 0)).toBeNull()
+
+  // Send overtook piece 0 before any piece of the draft reached the board.
+  const overtaken = '0190a0b0-0000-4000-8000-0000000000bb'
+  expect((await send(overtaken, '00000000-0000-7100-8000-000000000002')).ok).toBe(true)
+  expect((await piece(overtaken, 0, webm(2))).status).toBe(409)
+  expect(lookup.board.early.hear(overtaken, 0)).toBeNull()
+  registry.close()
+})

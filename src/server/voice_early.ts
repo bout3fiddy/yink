@@ -20,6 +20,7 @@ import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const early_drafts_max = 4
+export const early_retired_max = 32
 export const early_kept_ms = 10 * 60_000
 // A piece a second, and a few to spare for a recorder that sends them sooner.
 export const early_pieces_max = voice_seconds_max + 8
@@ -36,6 +37,8 @@ export type EarlySound = {
 export class VoiceEarly {
   // Oldest first: a draft that grows moves to the end.
   private readonly drafts = new Map<string, Draft>()
+  // Drafts retired by a sent message, so a late first piece cannot bring one back.
+  private readonly retired = new Map<string, number>()
   private readonly watchers = new Set<() => void>()
 
   constructor(private readonly elapsed_ms: () => number) {}
@@ -50,6 +53,7 @@ export class VoiceEarly {
     if (bytes.length === 0 || bytes.length > piece_bytes_max) return 'invalid'
 
     this.expire()
+    if (this.retired.has(id)) return 'order'
     const prior = this.drafts.get(id)
     const type = n === 0 && prior === undefined ? voice_container(bytes) : (prior?.type ?? null)
 
@@ -102,8 +106,14 @@ export class VoiceEarly {
   // Lets a draft go once its message is sent: what comes of it after is not kept.
   forget(id: string): void {
     assert(voice_early_pattern.test(id), 'a draft is named')
+    this.expire()
     this.drafts.delete(id)
-    assert(!this.drafts.has(id), 'the draft is gone')
+    this.retired.delete(id)
+    this.retired.set(id, this.elapsed_ms())
+    if (this.retired.size > early_retired_max) {
+      this.retired.delete(this.retired.keys().next().value!)
+    }
+    assert(!this.drafts.has(id) && this.retired.size <= early_retired_max, 'the draft is retired')
   }
 
   // Calls `changed` when a draft grows, until the returned function is called.
@@ -120,7 +130,11 @@ export class VoiceEarly {
     for (const [id, draft] of this.drafts) {
       if (now - draft.at_ms > early_kept_ms) this.drafts.delete(id)
     }
+    for (const [id, at_ms] of this.retired) {
+      if (now - at_ms > early_kept_ms) this.retired.delete(id)
+    }
     assert(this.drafts.size <= early_drafts_max, 'few drafts are kept')
+    assert(this.retired.size <= early_retired_max, 'few retired drafts are kept')
   }
 }
 
