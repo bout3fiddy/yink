@@ -3,6 +3,7 @@
 // every list it is judged by was read whole: a list that fails, or reads as anything but what it
 // should, lets go of nothing, as a numbered release's pack let go of is a build its Macs lose.
 
+import { time_real } from '../shared/time'
 import { assert } from '../shared/assert'
 
 export type Gh = (args: string[]) => Promise<string>
@@ -57,6 +58,6 @@ async function gh_run(args: string[]): Promise<string> {
 }
 
 if (import.meta.main) {
-  const gone = await packs_forget(gh_run, Date.now())
+  const gone = await packs_forget(gh_run, time_real.now_ms())
   console.log(gone.length === 0 ? 'No pack let go of.' : `Let go of ${gone.join(', ')}.`)
 }

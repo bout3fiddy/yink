@@ -38,7 +38,7 @@ export class VoiceEarly {
   private readonly drafts = new Map<string, Draft>()
   private readonly watchers = new Set<() => void>()
 
-  constructor(private readonly now_ms: () => number) {}
+  constructor(private readonly elapsed_ms: () => number) {}
 
   // Piece `n` of a draft, counted from nought. The first names the container; each after
   // follows the last kept.
@@ -65,7 +65,7 @@ export class VoiceEarly {
 
     draft.parts.push(bytes)
     draft.bytes += bytes.length
-    draft.at_ms = this.now_ms()
+    draft.at_ms = this.elapsed_ms()
     this.drafts.delete(id)
     this.drafts.set(id, draft)
 
@@ -115,7 +115,7 @@ export class VoiceEarly {
   }
 
   private expire(): void {
-    const now = this.now_ms()
+    const now = this.elapsed_ms()
     assert(Number.isFinite(now), 'the clock reads a time')
     for (const [id, draft] of this.drafts) {
       if (now - draft.at_ms > early_kept_ms) this.drafts.delete(id)

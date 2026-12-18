@@ -1,5 +1,6 @@
 // Run on demand with bun tests/fixtures/rtc_exchange.ts [binary].
 // The two peers use this machine's interfaces. No board, STUN server or browser.
+import { time_real } from '../../src/shared/time'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { RTCPeerConnection } from 'werift'
@@ -27,7 +28,7 @@ async function exchange(mode: Mode, whole: boolean) {
   let paired = true
   const server = new DirectPeers({
     paired: (token) => paired && token === device,
-    now_ms: Date.now,
+    time: time_real,
     log: () => {},
     stun: [],
     rtc: () => rust_rtc(binary, mode, whole),

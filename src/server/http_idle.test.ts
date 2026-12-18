@@ -7,7 +7,7 @@ import { idle_verdict_route } from './http_idle'
 import { disk_open, session_storage } from './storage'
 import { machine_key } from './whiteboard_keys'
 import { idle_verdict_valid, type IdleVerdict } from '../shared/agent_idle'
-import type { TimerHandle } from '../shared/time'
+import { time_real } from '../shared/time'
 
 let root = ''
 let registry: BoardRegistry | null = null
@@ -25,11 +25,7 @@ function open_registry(clock: { now: number }) {
   const storage = session_storage(root)
   let seq = 1
   registry = BoardRegistry.open({
-    time: {
-      now_ms: () => clock.now,
-      timeout_set: (fn, ms) => setTimeout(fn, ms) as unknown as TimerHandle,
-      timeout_clear: (id) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>),
-    },
+    time: { ...time_real, now_ms: () => clock.now },
     disk,
     ...storage,
     id_create: () => String(seq++).padStart(16, '1'),

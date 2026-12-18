@@ -1,0 +1,205 @@
+------------------------------ MODULE Clock ------------------------------
+EXTENDS Naturals
+\* Clock and counter rules: elapsed (monotonic) time for how long, wall time for
+\* dates only, and a strictly increasing counter for order. The wall clock may
+\* step forward or backward at any moment without moving elapsed time or timers.
+CONSTANTS OrderByWall, LeaseByWall, SkipInboundCheck, DeadlineByWall,
+          SkipOutboundCheck, CodeByWall
+VARIABLES subject, elapsed, wall, counter,
+          pre, admit, post,
+          lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+          dirty, saveDeadline, deadlineBroken,
+          code, codeStart, codeEnd, codeSeen, codeBad
+vars == <<subject, elapsed, wall, counter,
+          pre, admit, post,
+          lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+          dirty, saveDeadline, deadlineBroken,
+          code, codeStart, codeEnd, codeSeen, codeBad>>
+
+ElapsedMax == 3
+WallMax == 4
+Span == 2
+
+Init ==
+  /\ subject \in {"order", "lease", "save", "code"}
+  /\ elapsed = 0 /\ wall = 2 /\ counter = 0
+  /\ pre = 0 /\ admit = 0 /\ post = 0
+  /\ lease = "none" /\ leaseStart = 0 /\ leaseEnd = 0 /\ timerAt = 0
+  /\ socket = "none" /\ inboundBad = FALSE /\ outboundBad = FALSE
+  /\ dirty = FALSE /\ saveDeadline = 0 /\ deadlineBroken = FALSE
+  /\ code = "none" /\ codeStart = 0 /\ codeEnd = 0 /\ codeSeen = FALSE /\ codeBad = FALSE
+
+\* Real time advances elapsed and wall together. OS clock corrections move only wall.
+Tick ==
+  /\ elapsed < ElapsedMax
+  /\ elapsed' = elapsed + 1
+  /\ wall' = IF wall < WallMax THEN wall + 1 ELSE WallMax
+  /\ UNCHANGED <<subject, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+WallStep ==
+  /\ \E w \in 0..WallMax : w # wall /\ wall' = w
+  /\ UNCHANGED <<subject, elapsed, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+\* Order: messages before and after admission share one strictly increasing counter.
+PostPre ==
+  /\ subject = "order" /\ pre = 0 /\ admit = 0
+  /\ counter' = counter + 1
+  /\ pre' = IF OrderByWall THEN wall + 1 ELSE counter'
+  /\ UNCHANGED <<subject, elapsed, wall, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+AdmitOrder ==
+  /\ subject = "order" /\ admit = 0
+  /\ counter' = counter + 1
+  /\ admit' = IF OrderByWall THEN wall + 1 ELSE counter'
+  /\ UNCHANGED <<subject, elapsed, wall, pre, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+PostPost ==
+  /\ subject = "order" /\ admit # 0 /\ post = 0
+  /\ counter' = counter + 1
+  /\ post' = IF OrderByWall THEN wall + 1 ELSE counter'
+  /\ UNCHANGED <<subject, elapsed, wall, pre, admit,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+\* Leases: duration and timer share monotonic elapsed time; inbound and outbound
+\* socket edges check the same clock in case the timer has not yet run.
+LeaseNow == IF LeaseByWall THEN wall ELSE elapsed
+LeaseHolds == lease = "live" /\ LeaseNow < leaseEnd
+TrueLive == lease # "none" /\ elapsed < leaseStart + Span
+
+LeaseAdmit ==
+  /\ subject = "lease" /\ lease = "none"
+  /\ lease' = "live" /\ leaseStart' = elapsed
+  /\ leaseEnd' = LeaseNow + Span /\ timerAt' = elapsed + Span
+  /\ socket' = "open"
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+TimerFire ==
+  /\ subject = "lease" /\ lease = "live" /\ elapsed >= timerAt
+  /\ IF LeaseHolds THEN UNCHANGED <<lease, socket>>
+     ELSE /\ lease' = "ended" /\ socket' = "closed"
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 leaseStart, leaseEnd, timerAt, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+Inbound ==
+  /\ subject = "lease" /\ socket = "open"
+  /\ IF SkipInboundCheck \/ LeaseHolds THEN
+       /\ inboundBad' = (inboundBad \/ ~TrueLive)
+       /\ UNCHANGED <<lease, socket>>
+     ELSE
+       /\ lease' = "ended" /\ socket' = "closed" /\ UNCHANGED inboundBad
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 leaseStart, leaseEnd, timerAt, outboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+Outbound ==
+  /\ subject = "lease" /\ socket = "open"
+  /\ IF SkipOutboundCheck \/ LeaseHolds THEN
+       /\ outboundBad' = (outboundBad \/ ~TrueLive)
+       /\ UNCHANGED <<lease, socket>>
+     ELSE
+       /\ lease' = "ended" /\ socket' = "closed" /\ UNCHANGED outboundBad
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 leaseStart, leaseEnd, timerAt, inboundBad,
+                 dirty, saveDeadline, deadlineBroken,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+\* Dirty-save deadline: bounded delay measured on elapsed time never moves past now + Span.
+SaveNow == IF DeadlineByWall THEN wall ELSE elapsed
+
+Edit ==
+  /\ subject = "save"
+  /\ IF ~dirty THEN
+       /\ dirty' = TRUE /\ saveDeadline' = SaveNow + Span /\ UNCHANGED deadlineBroken
+     ELSE
+       /\ deadlineBroken' = (deadlineBroken \/ saveDeadline > SaveNow + Span)
+       /\ UNCHANGED <<dirty, saveDeadline>>
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 code, codeStart, codeEnd, codeSeen, codeBad>>
+
+Save ==
+  /\ subject = "save" /\ dirty
+  /\ dirty' = FALSE /\ saveDeadline' = 0
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 deadlineBroken, code, codeStart, codeEnd, codeSeen, codeBad>>
+
+\* Pairing codes: elapsed lifetime and permanent expiry across wall-clock steps.
+CodeNow == IF CodeByWall THEN wall ELSE elapsed
+
+MintCode ==
+  /\ subject = "code" /\ code = "none"
+  /\ code' = "live" /\ codeStart' = elapsed /\ codeEnd' = CodeNow + Span
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken, codeSeen, codeBad>>
+
+CheckCode ==
+  /\ subject = "code" /\ code = "live" /\ CodeNow >= codeEnd
+  /\ codeSeen' = TRUE
+  /\ codeBad' = (codeBad \/ elapsed < codeStart + Span)
+  /\ code' = IF CodeByWall THEN code ELSE "expired"
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken, codeStart, codeEnd>>
+
+RedeemCode ==
+  /\ subject = "code" /\ code = "live"
+  /\ IF CodeNow < codeEnd THEN
+       /\ codeBad' = (codeBad \/ codeSeen \/ elapsed >= codeStart + Span)
+       /\ code' = "none"
+     ELSE
+       /\ codeBad' = (codeBad \/ elapsed < codeStart + Span)
+       /\ code' = "expired"
+  /\ UNCHANGED <<subject, elapsed, wall, counter, pre, admit, post,
+                 lease, leaseStart, leaseEnd, timerAt, socket, inboundBad, outboundBad,
+                 dirty, saveDeadline, deadlineBroken, codeStart, codeEnd, codeSeen>>
+
+Next ==
+  \/ Tick \/ WallStep
+  \/ PostPre \/ AdmitOrder \/ PostPost
+  \/ LeaseAdmit \/ TimerFire \/ Inbound \/ Outbound
+  \/ Edit \/ Save
+  \/ MintCode \/ CheckCode \/ RedeemCode
+
+Spec == Init /\ [][Next]_vars
+
+Visible(s) == IF OrderByWall THEN s >= admit ELSE s > admit
+
+OrderScoped ==
+  (subject = "order" /\ admit # 0) =>
+    /\ (pre # 0 => ~Visible(pre))
+    /\ (post # 0 => Visible(post))
+
+FullLease ==
+  (subject = "lease" /\ (lease = "ended" \/ socket = "closed")) =>
+    elapsed >= leaseStart + Span
+
+NoExpiredWrite == ~inboundBad
+NoExpiredRead == ~outboundBad
+SaveDeadlineOk == ~deadlineBroken
+CodeExpiry == ~codeBad /\ (code = "expired" => elapsed >= codeStart + Span)
+
+ElapsedMonotonic == [][elapsed' >= elapsed]_vars
+CodeTerminal == [][code = "expired" => code' = "expired"]_vars
+=============================================================================

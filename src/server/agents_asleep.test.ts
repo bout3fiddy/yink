@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
+import { time_real } from '../shared/time'
 import { VirtualTime } from '../simulation/virtual_time'
 import {
   binding_file_of,
@@ -106,7 +107,7 @@ function board() {
     registry,
     key,
     (_, agent, file) => woken.push(`${agent} ${path.basename(file)}`),
-    () => now_ms,
+    { ...time_real, now_ms: () => now_ms, elapsed_ms: () => now_ms },
   )
   const send = async (text: string) => {
     // Its id carries when it was sent, by the board's own clock.

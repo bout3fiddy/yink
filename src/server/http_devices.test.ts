@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import { beforeEach, expect, test } from 'bun:test'
 import { time_real } from '../shared/time'
+import { VirtualTime } from '../simulation/virtual_time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
 import { BoardRegistry } from './board_registry'
@@ -72,7 +73,7 @@ async function listener(relay_origin?: string) {
 }
 
 function paired(name?: string): string {
-  const token = devices.pair(devices.code(Date.now()), Date.now(), name)
+  const token = devices.pair(devices.code(), name)
   if (token === null) throw new Error('Could not pair.')
   return token
 }
@@ -93,11 +94,14 @@ async function refused(response: Response, code = 'unpaired') {
 }
 
 test('a device not paired gets nothing: no list, no name, no removal, no code', async () => {
+  // Compare advertised expiry dates at the same instant, without wall/elapsed sampling skew.
+  devices = Devices.open(new SimulatedDisk(), new VirtualTime())
+  agents_serve(devices)
   const board = await listener()
   const token = paired('iPad')
   const id = devices.id_of(token)!
   const elsewhere = { host: lan, origin: `http://${lan}` }
-  const codes = devices.admitted(Date.now()).codes
+  const codes = devices.admitted().codes
 
   try {
     // From the home network: no token, a made-up one, an id shown as a token, a token's digest,
@@ -108,7 +112,7 @@ test('a device not paired gets nothing: no list, no name, no removal, no code', 
       { 'x-board-device': id },
       { 'x-board-device': id.repeat(4) },
       { cookie: `tldraw-sync-device=${id.repeat(4)}` },
-      { 'x-board-device': devices.admitted(Date.now()).devices[0]! },
+      { 'x-board-device': devices.admitted().devices[0]! },
       mac,
     ] as Record<string, string>[]) {
       const headers = { ...elsewhere, ...shown }
@@ -137,7 +141,7 @@ test('a device not paired gets nothing: no list, no name, no removal, no code', 
 
     expect(devices.paired(token)).toBe(true)
     expect(devices.list(token)).toMatchObject([{ id, name: 'iPad', this: true }])
-    expect(devices.admitted(Date.now()).codes).toEqual(codes)
+    expect(devices.admitted().codes).toEqual(codes)
   } finally {
     board.close()
   }
@@ -162,7 +166,7 @@ test('a paired device and the Mac see the list; a device names itself and no oth
     expect(seen.headers.get('cache-control')).toBe('no-store')
     const text = await seen.text()
     expect(text.includes(first) || text.includes(second)).toBe(false)
-    for (const digest of devices.admitted(Date.now()).devices) expect(text).not.toContain(digest)
+    for (const digest of devices.admitted().devices) expect(text).not.toContain(digest)
 
     // The Mac, with its key, sees the same list, and none of it is the Mac.
     expect((await board.list(mac)).map((device) => device.this)).toEqual([false, false])
@@ -246,7 +250,7 @@ test('one device removed is let in nowhere at once; only its own pages are close
     expect(lives[3]!.socket.readyState).toBe(WebSocket.OPEN)
     expect((await board.get(chat, home(kept))).status).toBe(200)
     expect((await board.list(home(third))).map((device) => device.name)).toEqual(['Mac', 'iPad'])
-    expect(devices.admitted(Date.now()).devices).toHaveLength(2)
+    expect(devices.admitted().devices).toHaveLength(2)
 
     // The Mac removes one by its key; a device removes itself, and is out with its pages.
     const by_mac = { id: devices.id_of(third)! }
@@ -256,7 +260,7 @@ test('one device removed is let in nowhere at once; only its own pages are close
     expect((await board.post('/api/devices/forget-one', home(kept), own)).status).toBe(200)
     expect(await lives[0]!.closed).toBe('4001 This device was unpaired.')
     await refused(await board.get(chat, home(kept)))
-    expect(devices.admitted(Date.now()).devices).toEqual([])
+    expect(devices.admitted().devices).toEqual([])
   } finally {
     for (const one of lives) one.socket.close()
     board.close()
@@ -296,9 +300,9 @@ test('a paired device mints a code, and a second device pairs with it', async ()
     const own = (await (await board.post('/api/devices/code', mac)).json()) as { code: string }
     expect(own.code).toMatch(/^[0-9a-f]{32}$/)
     for (let more = 0; more < 4; more += 1) await board.post('/api/devices/code', home(given))
-    expect(devices.admitted(Date.now()).codes).toHaveLength(4)
-    expect(devices.pair(own.code, Date.now())).toBeNull()
-    expect(devices.pair(code, Date.now())).toBeNull()
+    expect(devices.admitted().codes).toHaveLength(4)
+    expect(devices.pair(own.code)).toBeNull()
+    expect(devices.pair(code)).toBeNull()
     const last = (await (await board.post('/api/devices/code', home(token))).json()) as {
       code: string
     }

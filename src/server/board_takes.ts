@@ -288,13 +288,13 @@ export class BoardTakes {
   }
 
   // On disk first, then in hand, then told: a failed write changes nothing here.
-  private commit(next: readonly TakeKept[], pieced?: { id: string; now_ms: number }): void {
+  private commit(next: readonly TakeKept[], pieced?: { id: string; elapsed_ms: number }): void {
     assert(next.length <= takes_kept_max, 'a board keeps a few takes')
     const payload = new TextEncoder().encode(JSON.stringify({ takes: next }))
     assert(payload.length <= takes_file_bytes_max - 1024, 'the takes fit their file')
     this.disk.write_atomic(file, envelope_encode({ kind: 'takes', label: '-', payload }))
     this.takes = next
-    if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.now_ms)
+    if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
     const waiting = new Set(
       next.flatMap((take) =>
         take.phrases.flatMap((p) => (p.audio.length > 0 ? [key(take.id, p.n)] : [])),
@@ -313,7 +313,7 @@ export class BoardTakes {
   }
 
   private hearing(): boolean {
-    const since_ms = this.time.now_ms() - this.hearer_seen_ms
+    const since_ms = this.time.elapsed_ms() - this.hearer_seen_ms
     assert(hearer_fresh_ms > 0, 'a listener is fresh for a while')
     assert(!Number.isNaN(since_ms), 'the clock reads a time')
     return since_ms <= hearer_fresh_ms
@@ -345,7 +345,7 @@ export class BoardTakes {
     const others = at < 0 ? takes.slice(-(takes_kept_max - 1)) : takes
     const next = at < 0 ? [...others, placed] : takes.map((take, i) => (i === at ? placed : take))
     assert(next.filter((take) => take.id === value.take).length === 1, 'the take is kept once')
-    this.commit(backlog_trimmed(next), { id: value.take, now_ms: this.time.now_ms() })
+    this.commit(backlog_trimmed(next), { id: value.take, elapsed_ms: this.time.elapsed_ms() })
     return 'kept'
   }
 
@@ -424,9 +424,10 @@ export class BoardTakes {
   // The take a page is recording, as it stands: the newest not stopped whose page has sent a
   // piece lately (`take_live_quiet_ms`).
   now(): TakeNow {
-    const now_ms = this.time.now_ms()
+    const now_ms = this.time.elapsed_ms()
     const recording = this.load().filter((take) => {
       const since_ms = now_ms - (this.pieced_ms.get(take.id) ?? Number.NEGATIVE_INFINITY)
+      assert(since_ms >= 0, 'a piece already received is in the past')
       const phase = take.stopped ? 'stopped' : since_ms <= take_live_quiet_ms ? 'live' : 'quiet'
       return phase === 'live'
     })
@@ -459,7 +460,7 @@ export class BoardTakes {
   // The oldest phrase with something new to hear: one said and waiting whole, or the one
   // being said, as far as it has got since it was last heard. Asking is being here to hear.
   hear_next(): Hearing | null {
-    this.hearer_seen_ms = this.time.now_ms()
+    this.hearer_seen_ms = this.time.elapsed_ms()
 
     for (const take of this.load()) {
       for (const phrase of take.phrases) {

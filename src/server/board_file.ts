@@ -1,13 +1,12 @@
 // BoardFile.tla. One release owns a board at a time. A read never creates or repairs
 // it. If 1.13.0 wrote anything, or a previous write stopped after replacing an old
 // file, the next write imports all three together with the new contents.
-import fs from 'node:fs'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
 import {
   journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
-  journal_open, journal_tables_write, type JournalState,
+  journal_file_present, journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
 import { board_file_limits, header_size_bytes_max, StorageError } from './storage'
 
@@ -54,9 +53,7 @@ class BoardFile {
     if (file === ':memory:') return
     assert(path.basename(file) === board_file_name, 'each board has one database')
     try {
-      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-      if (!stat) return
-      if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid board file.')
+      if (!journal_file_present(file)) return
       const db = journal_open(file)
       this.db = db
       const version = db.prepare('PRAGMA user_version').get()?.user_version

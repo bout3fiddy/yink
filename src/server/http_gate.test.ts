@@ -70,7 +70,7 @@ async function listener(relay_origin?: string, env = registry_environment_simula
 
 // A token for a device paired the way a page pairs: the Mac mints a code, the device trades it.
 function paired(): string {
-  const token = devices.pair(devices.code(Date.now()), Date.now())
+  const token = devices.pair(devices.code())
   if (token === null) throw new Error('Could not pair.')
   return token
 }
@@ -297,7 +297,7 @@ test('a page opened with a good code pairs once per code, and keeps a secure coo
   const route = `/s/${board.id}/draw`
 
   try {
-    const code = devices.code(Date.now())
+    const code = devices.code()
     const opened = await board.call(`${route}?device=${code}`)
     expect(opened.status).toBe(200)
     const set = opened.headers.get('set-cookie') ?? ''
@@ -313,9 +313,9 @@ test('a page opened with a good code pairs once per code, and keeps a secure coo
     }
 
     // A code opens pages only: an API read with it, or a live connection, is still refused.
-    const next = devices.code(Date.now())
+    const next = devices.code()
     await refused(await board.call(`/api/whiteboard/chat?session=${board.id}&device=${next}`))
-    expect(devices.pair(next, Date.now())).not.toBeNull()
+    expect(devices.pair(next)).not.toBeNull()
   } finally {
     board.close()
   }

@@ -43,7 +43,7 @@ export async function devices_settings_route(
   }
 
   if (request.method === 'GET' && pathname === '/api/devices') {
-    const devices = serving.devices.list(token)
+    const devices = serving.list(token)
     assert(devices.length <= devices_max, 'the devices listed are few')
     return json_no_store({ devices })
   }
@@ -71,12 +71,12 @@ function device_name(request: Request, token: string | null, body: unknown): Res
 
   const name = (body as { name?: unknown } | null)?.name
 
-  if (!serving.devices.name(token, name)) {
+  if (!serving.name(token, name)) {
     const words = `A name is 1 to ${device_name_length_max} characters on one line.`
     return json_error(400, 'invalid_name', words)
   }
 
-  const own = serving.devices.list(token).find((device) => device.this)
+  const own = serving.list(token).find((device) => device.this)
   assert(own !== undefined, 'a device that named itself is listed')
   console.error(`pairing: ${device_named(request)} named itself`)
   return json_no_store({ status: 'success', code: 'named', name: own.name })
@@ -87,11 +87,11 @@ function device_forget_one(request: Request, mac: boolean, body: unknown): Respo
   assert(serving !== null, 'a device is forgotten on a board that serves devices')
   const id = (body as { id?: unknown } | null)?.id
 
-  if (typeof id !== 'string' || !serving.devices.forget_one(id)) {
+  if (typeof id !== 'string' || !serving.forget_one(id)) {
     return json_error(404, 'unknown_device', 'No such device is paired.')
   }
 
-  assert(!serving.devices.list(null).some((device) => device.id === id), 'a forgotten device left')
+  assert(!serving.list(null).some((device) => device.id === id), 'a forgotten device left')
   devices_end(id)
   if (admission_revoked(request)) body_released(request)
   console.error(`pairing: one device forgotten by ${mac ? 'this computer' : device_named(request)}`)

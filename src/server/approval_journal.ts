@@ -82,11 +82,18 @@ export function journal_sqlite(file: string): boolean {
   }
 }
 
+// A database and each of its companions must be regular files with no other links.
+export function journal_file_present(file: string): boolean {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return false
+  if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid SQLite file.')
+  return true
+}
+
 export function journal_open(file: string, create = false): Sqlite {
   // A crash can leave a rollback journal. SQLite recovers it on first read.
   for (const suffix of ['-journal', '-wal', '-shm']) {
-    const part = fs.lstatSync(file + suffix, { throwIfNoEntry: false })
-    if (part && (!part.isFile() || part.nlink !== 1)) throw Error('Invalid journal companion.')
+    journal_file_present(file + suffix)
   }
   assert(path.isAbsolute(file), 'the database belongs to an absolute board directory')
   assert(!create || path.basename(file) !== 'events.state', 'first approval goes to staging')
