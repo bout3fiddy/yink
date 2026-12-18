@@ -451,3 +451,60 @@ both('Bun and Node take turns writing a board through its board file', async () 
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('a crash after the old write leaves the new receipt readable before reimport', () => {
+  const directory = directory_temporary('mirror')
+  try {
+    const { old } = old_files()
+    const file = board_file_open(directory, old)
+    file.write('events.state', kept('events.state', JSON.stringify(counted)))
+    const changed = kept('events.state', JSON.stringify({ ...counted, changes_count: 2 }))
+    const write = old.write
+    old.write = (...args) => {
+      write(...args)
+      throw Error('after rename')
+    }
+    expect(() => file.write('events.state', changed)).toThrow('after rename')
+    expect(file.read('events.state')).toEqual(changed)
+    file.close()
+
+    old.write = write
+    const recovering = board_file_open(directory, old)
+    expect(recovering.read('events.state')).toEqual(changed)
+    recovering.write('asks.state', kept('asks.state', '{"asks":[]}'))
+    recovering.close()
+
+    old.read = () => { throw Error('expected the reimported receipt') }
+    const saved = board_file_open(directory, old)
+    expect(saved.read('events.state')).toEqual(changed)
+    saved.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('a duplicate receipt rolls back every row before any old file is replaced', () => {
+  const directory = directory_temporary('unique')
+  try {
+    const { old, log } = old_files()
+    const file = board_file_open(directory, old)
+    const before = kept('events.state', JSON.stringify(counted))
+    file.write('events.state', before)
+    const duplicate = { ...answered(2), request_id: answered(1).request_id }
+    const payload = JSON.stringify({ ...counted, events: [answered(1), duplicate] })
+    expect(() => file.transaction(() => {
+      file.write('asks.state', kept('asks.state', '[1]'))
+      file.write('events.state', kept('events.state', payload))
+    })).toThrow()
+    expect(log.writes).toEqual(['events.state'])
+    file.close()
+
+    old.read = () => { throw Error('a refused transaction changed a stamp') }
+    const saved = board_file_open(directory, old)
+    expect(saved.read('events.state')).toEqual(before)
+    expect(saved.read('asks.state')).toBeNull()
+    saved.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})

@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module'
 import { runtime } from './runtime'
 
-type Value = string | number | Uint8Array
+type Value = string | number | Uint8Array | null
 type Row = Record<string, Value>
 export type Sqlite = {
   exec(sql: string): void

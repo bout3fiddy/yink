@@ -8,7 +8,7 @@ import { assert } from '../shared/assert'
 import { events_count_max } from '../shared/whiteboard'
 
 const magic = Buffer.from('SQLite format 3\0')
-const schema = `
+export const journal_schema = `
   CREATE TABLE journal (id INTEGER PRIMARY KEY CHECK(id = 1), header BLOB, metadata TEXT);
   CREATE TABLE events (id TEXT PRIMARY KEY, position INTEGER NOT NULL, entry TEXT NOT NULL);
   CREATE UNIQUE INDEX receipt ON events(json_extract(entry, '$.request_id'));
@@ -32,11 +32,11 @@ export function journal_sqlite(file: string): boolean {
   }
 }
 
-function open(file: string): Sqlite {
+export function journal_open(file: string): Sqlite {
   // A crash can leave a rollback journal. SQLite recovers it on first read.
   for (const suffix of ['-journal', '-wal', '-shm']) {
     const part = fs.lstatSync(file + suffix, { throwIfNoEntry: false })
-    if (part && !part.isFile()) throw Error('Invalid journal companion.')
+    if (part && (!part.isFile() || part.nlink !== 1)) throw Error('Invalid journal companion.')
   }
   assert(path.isAbsolute(file), 'the database belongs to an absolute board directory')
   const db = sqlite_open(file)
@@ -52,61 +52,76 @@ function open(file: string): Sqlite {
 export function journal_read(file: string, limit: number): Uint8Array {
   assert(limit > 0, 'a journal has a positive byte budget')
   assert(path.basename(file) === 'events.state', 'a staging file is never read as committed')
-  const db = open(file)
+  const db = journal_open(file)
   try {
-    const row = db.prepare('SELECT header, metadata FROM journal WHERE id=1').get()
-    if (!(row?.header instanceof Uint8Array) || typeof row.metadata !== 'string') {
-      throw Error('Missing journal envelope.')
-    }
-
-    const entries = db.prepare('SELECT entry FROM events ORDER BY position LIMIT ?')
-      .all(events_count_max + 1)
-    if (entries.length > events_count_max) throw Error('Too many requests.')
-
-    const events = entries.map(({ entry }) => {
-      if (typeof entry !== 'string') throw Error('Invalid request row.')
-      return JSON.parse(entry)
-    })
-    const meta = JSON.parse(row.metadata)
-    if (Object.hasOwn(meta, 'events')) throw Error('Duplicate event sequence.')
-    const payload = JSON.stringify({ events, ...meta })
-    const bytes = Buffer.concat([row.header, Buffer.from(payload)])
-    if (bytes.length > limit) throw Error('Oversized journal.')
-    return bytes
+    return journal_rows_read(db, limit)
   } finally {
     db.close()
   }
 }
 
-function replace(db: Sqlite, bytes: Uint8Array, first: boolean) {
-  const start = bytes.indexOf(10) + 1
-  assert(start > 0, 'an envelope has a header')
-  const { events, ...rest } = JSON.parse(new TextDecoder().decode(bytes.subarray(start)))
-  assert(Array.isArray(events) && events.length <= events_count_max, 'bounded event rows')
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    if (first) db.exec(schema)
-    db.prepare('INSERT OR REPLACE INTO journal VALUES(1, ?, ?)')
-      .run(bytes.subarray(0, start), JSON.stringify(rest))
-    // Rotation can remove an answered request from the middle. Key by
-    // identity, so moving a surviving request never collides with itself.
-    const ids = events.map((event) => event.id)
-    assert(new Set(ids).size === events.length, 'every row has its own identity')
-    db.prepare('DELETE FROM events WHERE id NOT IN (SELECT value FROM json_each(?))')
-      .run(JSON.stringify(ids))
-    const put = db.prepare(`
-      INSERT INTO events VALUES(?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET entry=excluded.entry, position=excluded.position
-      WHERE entry <> excluded.entry OR position <> excluded.position
-    `)
-    for (const [position, event] of events.entries()) {
-      put.run(event.id, position, JSON.stringify(event))
-    }
-    db.exec('COMMIT')
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
+export function journal_rows_read(db: Sqlite, limit: number): Uint8Array {
+  assert(limit > 0, 'a journal has a positive byte budget')
+  const row = db.prepare('SELECT header, metadata FROM journal WHERE id=1').get()
+  if (!(row?.header instanceof Uint8Array) || typeof row.metadata !== 'string') {
+    throw Error('Missing journal envelope.')
   }
+
+  const entries = db.prepare('SELECT entry FROM events ORDER BY position LIMIT ?')
+    .all(events_count_max + 1)
+  if (entries.length > events_count_max) throw Error('Too many requests.')
+
+  const events = entries.map(({ entry }) => {
+    if (typeof entry !== 'string') throw Error('Invalid request row.')
+    return JSON.parse(entry)
+  })
+  const meta = JSON.parse(row.metadata)
+  if (Object.hasOwn(meta, 'events')) throw Error('Duplicate event sequence.')
+  const payload = JSON.stringify({ events, ...meta })
+  const bytes = Buffer.concat([row.header, Buffer.from(payload)])
+  if (bytes.length > limit) throw Error('Oversized journal.')
+  assert(bytes.length > row.header.length, 'the payload includes the event sequence')
+  return bytes
+}
+
+// Share the format and both unique indexes with the board file. A legacy envelope may
+// have no row identities yet, or a different JSON spelling covered by its checksum.
+// In that case the board file keeps its exact bytes until BoardEvents next replaces it.
+export function journal_rows_write(db: Sqlite, bytes: Uint8Array): boolean {
+  const start = bytes.indexOf(10) + 1
+  if (!start) return false
+  const payload = new TextDecoder().decode(bytes.subarray(start))
+  if (!payload.startsWith('{"events":[')) return false
+  let saved
+  try {
+    saved = JSON.parse(payload)
+  } catch {
+    return false
+  }
+  const { events, ...rest } = saved
+  if (!Array.isArray(events) || !events.every((e) => typeof e?.id === 'string')) return false
+  if (JSON.stringify({ events, ...rest }) !== payload) return false
+
+  if (events.length > events_count_max) return false
+  const ids = events.map((event) => event.id)
+  if (new Set(ids).size !== events.length) return false
+  assert(start > 0 && start < bytes.length, 'the envelope has both header and payload')
+  db.prepare('INSERT OR REPLACE INTO journal VALUES(1, ?, ?)')
+    .run(bytes.subarray(0, start), JSON.stringify(rest))
+  // Rotation can remove an answered request from the middle. Key by
+  // identity, so moving a surviving request never collides with itself.
+  assert(ids.length <= events_count_max, 'the set of retained request ids fits')
+  db.prepare('DELETE FROM events WHERE id NOT IN (SELECT value FROM json_each(?))')
+    .run(JSON.stringify(ids))
+  const put = db.prepare(`
+    INSERT INTO events VALUES(?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET entry=excluded.entry, position=excluded.position
+    WHERE entry <> excluded.entry OR position <> excluded.position
+  `)
+  for (const [position, event] of events.entries()) {
+    put.run(event.id, position, JSON.stringify(event))
+  }
+  return true
 }
 
 export function journal_save(file: string, bytes: Uint8Array, first: boolean): void {
@@ -119,9 +134,17 @@ export function journal_save(file: string, bytes: Uint8Array, first: boolean): v
     fs.closeSync(fs.openSync(file, 'wx', 0o600))
   }
 
-  const db = open(file)
+  const db = journal_open(file)
   try {
-    replace(db, bytes, first)
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (first) db.exec(journal_schema)
+      assert(journal_rows_write(db, bytes), 'only the current journal goes to SQLite')
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
     assert(fs.statSync(file).size > magic.length, 'a committed database has a header and pages')
   } finally {
     db.close()
