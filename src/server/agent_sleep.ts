@@ -49,6 +49,12 @@ export const binding_file_of = (sleep: string) => {
   return `${sleep.slice(0, -'.sleep'.length)}.binding`
 }
 
+export const work_kept_file = (binding: string) => {
+  assert(path.isAbsolute(binding), 'a binding is named whole')
+  assert(binding.endsWith('.binding'), 'work stays beside a binding')
+  return binding.replace(/\.binding$/u, '.work')
+}
+
 export function sleep_record_valid(value: unknown): value is SleepRecord {
   if (typeof value !== 'object' || value === null) return false
 
