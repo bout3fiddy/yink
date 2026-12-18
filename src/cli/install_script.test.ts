@@ -307,3 +307,57 @@ test('the service is told where its settings are kept, under systemd and launchd
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('systemd and launchd preserve quotes, backslashes and entities in a settings path', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-escape-'))
+  try {
+    const kept = path.join(root, 'private "quoted" \\" \\ & <kept> %n/settings.json')
+    const commands = `
+      unit=tldraw-sync.service
+      label=app.yink.board
+      domain=gui/0
+      runtime=/usr/bin/node
+      entry=$HOME/current/lib/yink.mjs
+      home=$HOME/installed
+      port=8989
+      board_path=/usr/bin
+      systemctl() { return 0; }
+      loginctl() { :; }
+      launchctl() { return 0; }
+      plutil() { return 0; }
+      agent=$HOME/tldraw-sync.service
+      board_systemd
+      agent=$HOME/app.yink.board.plist
+      board_launchd
+    `
+    const res = run_fixture(root, commands, { settings_file: kept })
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+
+    const unit = fs.readFileSync(path.join(root, 'tldraw-sync.service'), 'utf8')
+    const unit_escaped = kept
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', '\\"')
+      .replaceAll('%', '%%')
+    expect(unit).toContain(`Environment="YINK_SETTINGS=${unit_escaped}"`)
+
+    const plist_path = path.join(root, 'app.yink.board.plist')
+    const plist = fs.readFileSync(plist_path, 'utf8')
+    const xml_escaped = kept
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+    expect(plist).toContain(`<key>YINK_SETTINGS</key><string>${xml_escaped}</string>`)
+    const plutil = Bun.which('plutil')
+    if (plutil) {
+      const lint = Bun.spawnSync([plutil, '-lint', '-s', plist_path])
+      expect(lint.exitCode, lint.stderr.toString()).toBe(0)
+      const parsed = Bun.spawnSync([
+        plutil, '-extract', 'EnvironmentVariables.YINK_SETTINGS', 'raw', '-o', '-', plist_path,
+      ])
+      expect(parsed.exitCode, parsed.stderr.toString()).toBe(0)
+      expect(parsed.stdout.toString().replace(/\n$/, '')).toBe(kept)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -756,7 +756,8 @@ EOF
 }
 
 # A systemd user service. Lingering, where the system allows it, keeps the board running after
-# logging out and starts it at boot. A % in a path is doubled, as systemd reads % specially.
+# logging out and starts it at boot. A % in a path is doubled, as systemd reads % specially;
+# inside a double-quoted word, \ and " are escaped too.
 board_systemd() {
   systemctl --user show-environment >/dev/null 2>&1 ||
     fail "systemd does not run services for $(id -un) here. Start the board by hand: $runtime $entry start --port $port"
@@ -784,7 +785,9 @@ EOF
 }
 
 unit_escaped() { printf '%s' "$1" | sed 's/%/%%/g'; }
-unit_word() { printf '"%s"' "$(unit_escaped "$1")"; }
+unit_word() {
+  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"
+}
 
 # The speech models, fetched beside everything else so voice works from the first message: a
 # row that says how much has come. Run as `speech_fetch <command to run hear.py>…`.
