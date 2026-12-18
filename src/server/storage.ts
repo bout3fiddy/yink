@@ -393,6 +393,7 @@ export const home_mirrors = [
   'devices.registry', 'ways_open.json', 'agents.state', 'profile.json',
 ] as const
 export type HomeMirror = typeof home_mirrors[number]
+export const profile_bytes_max = 512
 
 export function mirror_read(directory: string, name: HomeMirror): Uint8Array | null {
   assert(home_mirrors.includes(name), 'only a home file may be read')
@@ -400,6 +401,16 @@ export function mirror_read(directory: string, name: HomeMirror): Uint8Array | n
   const file = path.join(directory, name)
   const stat = fs.lstatSync(file, { throwIfNoEntry: false })
   if (!stat) return null
+  if (name === 'profile.json') {
+    // The owner name is optional, so an oversized or non-regular file never stops startup.
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > profile_bytes_max) return null
+    try {
+      const bytes = fs.readFileSync(file)
+      return bytes.length > profile_bytes_max ? null : bytes
+    } catch {
+      return null
+    }
+  }
   const limit = name === 'devices.registry'
     ? file_size_limits[name]! : 512 * 1024 + header_size_bytes_max
   if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) {
