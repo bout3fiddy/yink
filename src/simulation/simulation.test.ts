@@ -6,11 +6,12 @@ import { simulate, type Stats } from './simulator'
 import { VirtualTime } from './virtual_time'
 
 const seed_fixed = process.env.SEED === undefined ? null : Number(process.env.SEED)
-// Keep the rare refusals (10, 14, 35) and heard phrases (18, 23, 25) from the original
-// forty. Spend the rest of the time replaying every write on both sides of a crash.
+// Every seed runs at random, as before. The crash at each write is replayed on eight of them:
+// those with the rare refusals (10, 14, 35) and heard phrases (18, 23, 25).
+const seeds_all = seed_fixed !== null ? [seed_fixed]
+  : Array.from({ length: Number(process.env.SEEDS ?? 40) }, (_, seed) => seed)
 const seeds = seed_fixed !== null ? [seed_fixed]
-  : process.env.SEEDS === undefined ? [0, 1, 10, 14, 18, 23, 25, 35]
-  : Array.from({ length: Number(process.env.SEEDS) }, (_, seed) => seed)
+  : process.env.SEEDS === undefined ? [0, 1, 10, 14, 18, 23, 25, 35] : seeds_all
 const steps_count = Number(process.env.STEPS ?? 300)
 
 async function simulate_seed(seed: number) {
@@ -37,7 +38,7 @@ test('different seeds explore different runs', async () => {
 
 test('every seed keeps fidelity, durability, convergence and liveness', async () => {
   const total: Record<string, number> = {}
-  for (const seed of seeds) {
+  for (const seed of seeds_all) {
     const { stats } = await simulate_seed(seed)
     for (const [name, count] of Object.entries(stats)) total[name] = (total[name] ?? 0) + count
   }
