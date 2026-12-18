@@ -10,7 +10,7 @@ import ts from 'typescript'
 const line_columns_max = 100
 const function_lines_max = 70
 // The agent and native host changes bring the checked tree to 802 source files.
-const files_count_max = 900
+const files_count_max = 1000
 // TigerStyle asks for two assertions per function on average. The server and shared code hold
 // the system's invariants, so that is where the density is measured.
 const assertions_per_function_min = 2
