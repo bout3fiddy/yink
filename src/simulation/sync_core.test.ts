@@ -370,3 +370,49 @@ test('ink and receipt reach the same NORMAL commit and roll back together', () =
     room.destroy()
   }
 })
+
+test('reconnect cannot accumulate full windows by claiming firstPendingClock zero', () => {
+  with_room(room => {
+    const pen = open(room, stream)
+    pen.put(0)
+    pen.close()
+    const meta: Record<string, unknown> = { changed: ['put', 1] }
+    for (let i = 1; i < 32768; i++) meta['f' + i] = ['delete']
+    for (let clock = 1; clock <= 3; clock++) {
+      const tab = open(room, stream)
+      meta.changed = ['put', clock]
+      tab.send({
+        type: 'push', clientClock: clock, firstPendingClock: 0,
+        diff: { 'shape:a': ['patch', { meta: ['patch', meta] }] },
+      })
+      tab.close()
+      const next = open(room, stream)
+      expect(Object.keys(next.reply.pushOutcomes)).toEqual([String(clock)])
+      expect(next.reply.diff['shape:a'][1].meta).toEqual({ changed: clock })
+      next.close()
+    }
+  })
+})
+
+test('resuming a socket without a stream handshake cannot bypass the receipt clock', () => {
+  with_room(room => {
+    const pen = open(room, stream)
+    pen.put(0)
+    const core = room['room']
+    const snapshot = core.getSessionSnapshot('a')!
+    expect(snapshot).toBeDefined()
+    pen.close()
+    const socket = { readyState: 1, send() {}, close() { this.readyState = 3 } }
+    core.handleSocketResume({
+      sessionId: 'a', socket, snapshot, meta: { guest: null, holder: 'local:owner' },
+    })
+    if (socket.readyState === 1) {
+      core.handleSocketMessage('a', JSON.stringify({
+        type: 'push', clientClock: 2, diff: { 'shape:a': ['patch', { x: ['put', 9] }] },
+      }))
+    }
+    expect(room.shapes()).toEqual([sketch_square('shape:a', 0)])
+    expect(socket.readyState).toBe(3)
+    expect(open(room, stream).reply.lastCommittedClientClock).toBe(0)
+  })
+})

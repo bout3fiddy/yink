@@ -12,7 +12,7 @@ CONSTANTS MaxRestarts,
           MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline,
           CountPartial, CountRebase, CoverDiscard, ForgetCut, SkipAhead, Rewind,
           TrustPushId, TakeLive, ShareGrant, UseExpired, OverwriteLater,
-          AssumeHeard, Overflow
+          AssumeHeard, Overflow, SkipFirstConflict, ForgetStamp, ResumeWithoutClock
 Ids == {1, 2}
 Pages == {1, 2}
 Unsent == [i \in Ids |-> 0]
@@ -161,8 +161,8 @@ vars == <<base, trial>>
 First == {"x", "y"}
 Second == {"z"}
 Offered == <<First, Second>>
-Outcomes == {"full", "partial", "rebase", "discard"}
-Taken(kind) == CASE kind = "full" -> First
+Outcomes == {"full", "partial", "rebase", "discard", "stamped"}
+Taken(kind) == CASE kind \in {"full", "stamped"} -> First
                  [] kind = "partial" -> {"x"}
                  [] kind = "rebase" -> {"y"}
                  [] OTHER -> {}
@@ -207,6 +207,13 @@ Receive(n, kind, heard, full) ==
              !.kind = IF n = 1 THEN kind ELSE @,
              !.stream = IF TrustPushId THEN <<"device", 2>> ELSE Owner]
 
+\* A resumed socket has no stream clock. A fresh handshake is required
+\* before a second document push, even if the socket itself survived.
+Resume ==
+  /\ trial.stage = "live" /\ trial.clocks = <<1>> /\ ~trial.full
+  /\ trial' = [trial EXCEPT !.stage = "resumed",
+                !.writes = IF ResumeWithoutClock THEN Append(@, Second) ELSE @]
+
 \* Drop any suffix of pushes and any suffix of their replies. Connect may
 \* itself be lost repeatedly (stuttering). Restart preserves the same proof.
 \* SQLite keeps the last 256 writing identities per board. At 256 newer
@@ -224,21 +231,27 @@ Recover ==
           proven == IF (~retained /\ ~UseExpired) \/ (ForgetCut /\ trial.kind # "full")
                     THEN {} ELSE UNION {trial.proof[i] : i \in answered}
           net == changes \ cancel
-          protect == IF ~retained \/ OverwriteLater THEN {} ELSE later
+          fresh == trial.clocks = <<>>
+          protect == IF ~retained \/ OverwriteLater \/ (fresh /\ SkipFirstConflict)
+                     THEN {} ELSE later
+          \* A stamped create of x is still our own write. Comparing the sent
+          \* record to the stamped one would falsely classify it as a peer edit.
+          mismatch == IF ForgetStamp /\ trial.kind = "stamped" THEN {"x"} ELSE {}
       IN trial' = [trial EXCEPT !.stage = "replayed",
                    !.actual = written, !.retained = retained,
                    !.net = net, !.later = later,
-                   !.redo = (net \ proven) \ protect, !.undo = (cancel \cap proven) \ protect]
+                   !.redo = (net \ proven) \ protect, !.undo = (cancel \cap proven) \ (protect \cup mismatch)]
 TrialNext ==
   /\ UNCHANGED base
   /\ \/ Bind
      \/ \E n \in 1..2, k \in Outcomes, h \in 0..1, f \in BOOLEAN : Receive(n, k, h, f)
-     \/ Recover
-     \/ trial.stage = "replayed" /\ UNCHANGED trial
+     \/ Recover \/ Resume
+     \/ trial.stage \in {"replayed", "resumed"} /\ UNCHANGED trial
 
 Next == (trial = Idle /\ BaseNext /\ UNCHANGED trial) \/ TrialNext
 
 Bounded == [][trial.full => UNCHANGED trial.writes]_vars
+Clocked == Len(trial.writes) = Len(trial.clocks)
 Ordered == trial.clocks \in {<<>>, <<1>>, <<1, 2>>}
 Owned == trial.holders = {1} /\ trial.stream = Owner /\ trial.readers = {Owner}
 Replay ==

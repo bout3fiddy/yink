@@ -8,6 +8,7 @@ import { assert } from '../shared/assert'
 import { restart_clock_jump, save_delay_ms_max } from '../shared/constants'
 import { document_hash } from '../shared/document_hash'
 import { segments_free } from '../shared/ink_points'
+import { shape_as_guest, type GuestStamp } from '../shared/multiplayer'
 import { Prng } from './prng'
 import { push_committed, SimulatedClient, type Connection } from './simulated_client'
 import { SimulatedDisk } from './simulated_disk'
@@ -276,7 +277,7 @@ class PendingWorld {
     return client
   }
 
-  connect(client: SimulatedClient): void {
+  connect(client: SimulatedClient, guest?: GuestStamp): void {
     assert(client.connection === null, `${client.name} connects while offline`)
     const connection: Connection = {
       open: true,
@@ -290,7 +291,7 @@ class PendingWorld {
     }
     client.connection = connection
     const accepted = this.board.session_open(
-      client.session_id, client.role, connection.server_socket,
+      client.session_id, client.role, connection.server_socket, guest,
     )
     assert(accepted, 'session accepted')
     client.socket.status_set('online')
@@ -1469,6 +1470,70 @@ test('an offline undo cannot erase another writer after a lost reply', async () 
     await world.advance(200)
     expect(shape_from_board(world.board, x.id)).toEqual({ ...x, x: 2 })
     expect(shape_from_board(world.board, y.id)).toEqual({ ...y, x: 3 })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('before the first push a reconnect keeps later peer fields and independent ink', async () => {
+  const world = new PendingWorld(715)
+  try {
+    const peer = world.add_client('peer')
+    const pen = world.add_client('pen')
+    world.connect(peer)
+    await world.advance(100)
+    const shape = geo_record('shape:shared', 10)
+    peer.store.put([shape])
+    await world.advance(100)
+    world.connect(pen)
+    await world.advance(100)
+    expect(pen.store.get(shape.id)).toEqual(shape)
+    world.disconnect(pen)
+    pen.store.put([{ ...shape, x: 20, y: 1 }])
+    peer.store.put([{ ...shape, x: 30 }])
+    await world.advance(100)
+    expect(world.sent_pushes.every(push => push.client === peer.name)).toBe(true)
+    world.connect(pen)
+    await world.advance(200)
+    expect(shape_from_board(world.board, shape.id)).toEqual({ ...shape, x: 30, y: 1 })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('undo of a rewritten guest create follows the stamp but leaves later edits', async () => {
+  const world = new PendingWorld(716)
+  try {
+    const guest = { id: '0000000000000003', name: 'visitor' }
+    const pen = world.add_client('pen')
+    const peer = world.add_client('peer')
+    world.connect(pen, guest)
+    world.connect(peer)
+    await world.advance(100)
+    const undo = geo_record('shape:undo', 1)
+    const keep = geo_record('shape:keep', 2)
+    const move = geo_record('shape:move', 3)
+    const replies: unknown[] = []
+    pen.connection!.server_socket.send = text => replies.push(...JSON.parse(text).data)
+    pen.store.put([undo, keep, move])
+    await world.advance(100)
+    expect(replies[0]).toHaveProperty('action.rebaseWithDiff')
+    expect(shape_from_board(world.board, undo.id)).toEqual(shape_as_guest(undo, guest))
+    world.disconnect(pen)
+    pen.store.remove([undo.id, keep.id])
+    pen.store.put([{ ...move, x: 4 }])
+    const later = shape_as_guest({ ...keep, x: 5 }, guest)
+    peer.store.put([later])
+    await world.advance(100)
+    await world.restart(false)
+    world.connect(pen, guest)
+    world.connect(peer)
+    await world.advance(200)
+    expect(shape_from_board(world.board, undo.id)).toBeUndefined()
+    expect(shape_from_board(world.board, keep.id)).toEqual(later)
+    expect(shape_from_board(world.board, move.id)).toEqual(shape_as_guest({ ...move, x: 4 }, guest))
     world.assert_converged()
   } finally {
     world.close()

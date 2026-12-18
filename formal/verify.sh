@@ -519,6 +519,9 @@ mutate Pending Rewind Ordered
 mutate Pending TrustPushId Owned
 mutate Pending TakeLive Owned
 mutate Pending ShareGrant Owned
+mutate Pending SkipFirstConflict Replay
+mutate Pending ForgetStamp Replay
+mutate Pending ResumeWithoutClock Clocked
 
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit
