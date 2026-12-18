@@ -1,0 +1,453 @@
+// The code against formal/BoardFile.tla: a board's events, takes and asks live in one SQLite
+// file, board.sqlite, and until the new build is accepted every change is also written to the
+// old files exactly as release 1.13.0 writes them. The old file is written first; the change
+// commits to the board file with a stamp of each old file (its first line, which carries its
+// size and checksum); only then is the write answered. An opening reads the board file while
+// every stamp names its old file, and the old files themselves otherwise, writing nothing: the
+// next write makes the board file from them, all at once. Reading never writes.
+//
+// The interface (src/server/board_file.ts):
+//   board_file_name = 'board.sqlite'; board_file_held = ['events.state', 'takes.state',
+//   'asks.state']; HeldName = one of those.
+//   OldFiles = { header(name): string | null    the old file's first line, without its newline
+//                                               (the SQLite form of events.state: its stored
+//                                               header the same way), null when there is none
+//                read(name): Uint8Array | null   the old file whole, as today's reader gives it
+//                write(name, bytes, approval) }  today's writer, approval as today's write_atomic
+//   board_file_open(directory, old: OldFiles): BoardFile, which throws StorageError for a
+//   damaged board file. BoardFile = { read(name), write(name, bytes, approval = false),
+//   transaction(work) returning what work returns, close() }.
+//   disk_open(directory) keeps its Disk: the held names go through the board file.
+
+import { expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { sqlite_open } from '../runtime/sqlite'
+import { SimulatedDisk } from '../simulation/simulated_disk'
+import { VirtualTime } from '../simulation/virtual_time'
+import { journal_read, journal_save } from './approval_journal'
+import { BoardEvents } from './board_events'
+import {
+  board_file_held,
+  board_file_name,
+  board_file_open,
+  type HeldName,
+  type OldFiles,
+} from './board_file'
+import { BoardRegistry } from './board_registry'
+import {
+  disk_open,
+  envelope_encode,
+  event_journal_bytes_max,
+  session_storage,
+  StorageError,
+} from './storage'
+
+const text = new TextEncoder()
+const kinds = { 'events.state': 'events', 'takes.state': 'takes', 'asks.state': 'asks' } as const
+const kept = (name: HeldName, words: string) =>
+  envelope_encode({ kind: kinds[name], label: '-', payload: text.encode(words) })
+const first_line = (bytes: Uint8Array) => {
+  const end = bytes.indexOf(10)
+  return new TextDecoder().decode(end < 0 ? bytes : bytes.subarray(0, end))
+}
+
+// The old files as release 1.13.0 keeps them, in memory: each write and whole read is logged.
+function old_files(start: Partial<Record<HeldName, Uint8Array>> = {}) {
+  const files = new Map(Object.entries(start) as [HeldName, Uint8Array][])
+  const log = { reads: [] as string[], writes: [] as string[] }
+  const refused = new Set<HeldName>()
+  const old: OldFiles = {
+    header: (name) => {
+      const bytes = files.get(name)
+      return bytes === undefined ? null : first_line(bytes)
+    },
+    read: (name) => {
+      log.reads.push(name)
+      return files.get(name)?.slice() ?? null
+    },
+    write: (name, bytes, approval) => {
+      if (refused.has(name)) throw new StorageError(`${name} refused`)
+      log.writes.push(approval ? `${name} approval` : name)
+      files.set(name, bytes.slice())
+    },
+  }
+  return { old, files, log, refused }
+}
+
+function directory_temporary(name: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), `board-file-${name}-`))
+}
+
+const sha = (file: string) =>
+  new Bun.CryptoHasher('sha256').update(fs.readFileSync(file)).digest('hex')
+
+test('the board file holds a board’s events, takes and asks, and nothing else yet', () => {
+  expect(board_file_name).toBe('board.sqlite')
+  expect([...board_file_held]).toEqual(['events.state', 'takes.state', 'asks.state'])
+})
+
+test('with no board file, the old files are read as they are and nothing is written', () => {
+  const directory = directory_temporary('read')
+  try {
+    const events = kept('events.state', '{"events":[]}')
+    const { old, log } = old_files({ 'events.state': events })
+    const file = board_file_open(directory, old)
+    expect(file.read('events.state')).toEqual(events)
+    expect(file.read('takes.state')).toBeNull()
+    file.close()
+    expect(fs.readdirSync(directory)).toEqual([])
+    expect(log.writes).toEqual([])
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('the first write makes the board file from every old file; then only it is read', () => {
+  const directory = directory_temporary('first')
+  try {
+    const events = kept('events.state', '{"events":[1]}')
+    const asks = kept('asks.state', '[1]')
+    const takes = kept('takes.state', '[2]')
+    const { old, files, log } = old_files({ 'events.state': events, 'asks.state': asks })
+    const file = board_file_open(directory, old)
+    file.write('takes.state', takes)
+    expect(file.read('takes.state')).toEqual(takes)
+    file.close()
+
+    // The old file is written as today; making the board file writes no other.
+    expect(log.writes).toEqual(['takes.state'])
+    expect(files.get('takes.state')).toEqual(takes)
+    const board = path.join(directory, board_file_name)
+    expect(fs.statSync(board).mode & 0o777).toBe(0o600)
+
+    // Every stamp names its old file: no old file is read past its first line.
+    old.read = () => {
+      throw new Error('an old file was read past its first line')
+    }
+    const again = board_file_open(directory, old)
+    expect(again.read('events.state')).toEqual(events)
+    expect(again.read('asks.state')).toEqual(asks)
+    expect(again.read('takes.state')).toEqual(takes)
+    again.write('events.state', kept('events.state', '{"events":[3]}'), true)
+    again.close()
+    expect(log.writes).toEqual(['takes.state', 'events.state approval'])
+
+    const sql = sqlite_open(board)
+    try {
+      expect(sql.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' })
+    } finally {
+      sql.close()
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('writes in one transaction commit together or not at all, old files only after', () => {
+  const directory = directory_temporary('together')
+  try {
+    const { old, files, log } = old_files()
+    const file = board_file_open(directory, old)
+    const [takes, asks] = [kept('takes.state', '[1]'), kept('asks.state', '[1]')]
+    const stop = () =>
+      file.transaction(() => {
+        file.write('takes.state', takes)
+        file.write('asks.state', asks)
+        expect(file.read('takes.state')).toEqual(takes)
+        throw new Error('stopped')
+      })
+    expect(stop).toThrow('stopped')
+    expect(file.read('takes.state')).toBeNull()
+    expect(file.read('asks.state')).toBeNull()
+    expect(log.writes).toEqual([])
+
+    const done = file.transaction(() => {
+      file.transaction(() => file.write('asks.state', asks))
+      file.write('takes.state', takes)
+      expect(log.writes).toEqual([])
+      return 'done'
+    })
+    expect(done).toBe('done')
+    expect(log.writes).toEqual(['asks.state', 'takes.state'])
+    expect([files.get('asks.state'), files.get('takes.state')]).toEqual([asks, takes])
+    expect([file.read('asks.state'), file.read('takes.state')]).toEqual([asks, takes])
+    file.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('a write the old file refuses is in neither place, and the caller is told', () => {
+  const directory = directory_temporary('refused')
+  try {
+    const { old, files, refused } = old_files()
+    const before = kept('events.state', '{"events":[1]}')
+    const file = board_file_open(directory, old)
+    file.write('events.state', before)
+    refused.add('events.state')
+    expect(() => file.write('events.state', kept('events.state', '{"events":[2]}'))).toThrow(
+      'events.state refused',
+    )
+    expect(file.read('events.state')).toEqual(before)
+    expect(files.get('events.state')).toEqual(before)
+    file.close()
+
+    old.read = () => {
+      throw new Error('a refused write left a stamp that names no old file')
+    }
+    const again = board_file_open(directory, old)
+    expect(again.read('events.state')).toEqual(before)
+    again.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('old files another release wrote are read as they are, made whole by the next write', () => {
+  const directory = directory_temporary('other')
+  try {
+    const { old, files, log } = old_files()
+    const file = board_file_open(directory, old)
+    const takes = kept('takes.state', '[1]')
+    file.write('events.state', kept('events.state', '{"events":[1]}'))
+    file.write('takes.state', takes)
+    file.close()
+    const board = path.join(directory, board_file_name)
+    const made = sha(board)
+
+    // Release 1.13.0 ran, and replaced its events.
+    const theirs = kept('events.state', '{"events":[1,2]}')
+    files.set('events.state', theirs)
+    const opened = board_file_open(directory, old)
+    expect(opened.read('events.state')).toEqual(theirs)
+    expect(opened.read('takes.state')).toEqual(takes)
+    opened.close()
+    expect(sha(board)).toBe(made)
+
+    const asks = kept('asks.state', '[3]')
+    const writing = board_file_open(directory, old)
+    writing.write('asks.state', asks)
+    writing.close()
+    expect(log.writes).toEqual(['events.state', 'takes.state', 'asks.state'])
+
+    old.read = () => {
+      throw new Error('the board file was not made whole from the old files')
+    }
+    const again = board_file_open(directory, old)
+    expect(again.read('events.state')).toEqual(theirs)
+    expect(again.read('takes.state')).toEqual(takes)
+    expect(again.read('asks.state')).toEqual(asks)
+    again.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('a damaged board file, or one beside a linked companion, is damaged storage', () => {
+  const directory = directory_temporary('damaged')
+  try {
+    const { old } = old_files()
+    const board = path.join(directory, board_file_name)
+    fs.writeFileSync(board, Buffer.alloc(8192, 'not a database '))
+    expect(() => board_file_open(directory, old)).toThrow(StorageError)
+
+    fs.rmSync(board)
+    const file = board_file_open(directory, old)
+    file.write('asks.state', kept('asks.state', '[1]'))
+    file.close()
+    const elsewhere = path.join(directory, 'elsewhere')
+    fs.writeFileSync(elsewhere, '')
+    fs.rmSync(`${board}-wal`, { force: true })
+    fs.symlinkSync(elsewhere, `${board}-wal`)
+    expect(() => board_file_open(directory, old)).toThrow(StorageError)
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+// Requests, as boards before this build saved them.
+const hash = 'a'.repeat(16)
+const answered = (n: number) => ({
+  id: n.toString(16).padStart(36, '0'),
+  kind: 'sketch_notify',
+  state: 'updated',
+  created_at_ms: n,
+  sketch_hash: hash,
+  text: 'Paint',
+  message: 'Painted',
+  request_id: `00000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`,
+})
+const working = { ...answered(2), state: 'working', message: 'On it' }
+const legacy = { id: answered(3).id, kind: 'sketch_notify', state: 'queued', sketch_hash: hash,
+  created_at_ms: 10 }
+const counted = { events: [answered(1)], retired_through_ms: 0, answers_count: 0, changes_count: 1 }
+const forms = {
+  counted: { sqlite: false, journal: counted },
+  protocol_3: {
+    sqlite: false,
+    journal: { events: [answered(1), working], retired_through_ms: -1 },
+  },
+  before_request_ids: { sqlite: false, journal: [legacy] },
+  approved: { sqlite: true, journal: counted },
+}
+const now_ms = 1_800_000_000_000
+const key = (n: number) => `01900000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`
+const said = (directory: string) =>
+  BoardEvents.open(disk_open(directory)).chat().messages.map((message) => message.text)
+
+// An old events.state, written as 1.13.0 writes it.
+function events_seed(directory: string, form: keyof typeof forms): void {
+  const { sqlite, journal } = forms[form]
+  const bytes = envelope_encode({ kind: 'events', label: '-', payload: text.encode(
+    JSON.stringify(journal)) })
+  const file = path.join(directory, 'events.state')
+  if (!sqlite) return fs.writeFileSync(file, bytes, { mode: 0o600 })
+  journal_save(`${file}.tmp`, bytes, true)
+  fs.renameSync(`${file}.tmp`, file)
+}
+
+// What release 1.13.0 reads from the old file alone, with no board file beside it.
+function read_alone(directory: string) {
+  const alone = directory_temporary('alone')
+  try {
+    fs.copyFileSync(path.join(directory, 'events.state'), path.join(alone, 'events.state'))
+    return BoardEvents.open(disk_open(alone)).chat()
+  } finally {
+    fs.rmSync(alone, { recursive: true })
+  }
+}
+
+test('every old form of a board’s requests opens the same with or without its board file', () => {
+  for (const form of Object.keys(forms) as (keyof typeof forms)[]) {
+    const directory = directory_temporary(form)
+    try {
+      events_seed(directory, form)
+      const before = structuredClone(BoardEvents.open(disk_open(directory)).chat())
+      const message = BoardEvents.open(disk_open(directory)).say(key(1), 'After', now_ms)
+      expect(typeof message, form).toBe('object')
+      expect(fs.existsSync(path.join(directory, board_file_name)), form).toBe(true)
+
+      const after = BoardEvents.open(disk_open(directory)).chat()
+      expect(after.events, form).toEqual(before.events)
+      expect(after.messages.map((one) => one.text), form).toEqual(['After'])
+      expect(read_alone(directory), form).toEqual(after)
+    } finally {
+      fs.rmSync(directory, { recursive: true })
+    }
+  }
+})
+
+test('what 1.13.0 writes after an upgrade is read on the next opening, and kept', () => {
+  for (const form of ['counted', 'approved'] as const) {
+    const directory = directory_temporary(`back-${form}`)
+    try {
+      events_seed(directory, form)
+      BoardEvents.open(disk_open(directory)).say(key(1), 'Upgraded', now_ms)
+      expect(fs.existsSync(path.join(directory, board_file_name)), form).toBe(true)
+
+      // Back on 1.13.0: it reads its own file and replaces it.
+      const file = path.join(directory, 'events.state')
+      const sqlite = forms[form].sqlite
+      const theirs = new SimulatedDisk()
+      const bytes = sqlite ? journal_read(file, event_journal_bytes_max) : fs.readFileSync(file)
+      theirs.write_atomic('events.state', new Uint8Array(bytes))
+      BoardEvents.open(theirs).say(key(2), 'Back', now_ms)
+      const written = theirs.read('events.state')!
+      if (sqlite) journal_save(file, written, false)
+      else fs.writeFileSync(file, written)
+
+      expect(said(directory), form).toEqual(['Upgraded', 'Back'])
+      BoardEvents.open(disk_open(directory)).say(key(3), 'Again', now_ms)
+      expect(said(directory), form).toEqual(['Upgraded', 'Back', 'Again'])
+      expect(read_alone(directory).messages.map((one) => one.text), form).toEqual(
+        ['Upgraded', 'Back', 'Again'],
+      )
+    } finally {
+      fs.rmSync(directory, { recursive: true })
+    }
+  }
+})
+
+test('a board whose board file is damaged opens as damaged, and its neighbours open', () => {
+  const root = directory_temporary('registry')
+  try {
+    const storage = session_storage(root)
+    const time = new VirtualTime()
+    const env = { time, disk: disk_open(root), ...storage, id_create: () => '1234567890abcdef' }
+    const registry = BoardRegistry.open(env)
+    const created = registry.create('Next')
+    if (created.kind !== 'created') throw new Error('the board was not made')
+    const id = created.session.id
+    for (const one of ['default', id]) {
+      const lookup = registry.board(one)
+      if (lookup.kind !== 'board') throw new Error(`${one} did not open`)
+      expect(typeof lookup.board.say('00000000-0000-7000-8000-000000000001', 'Kept')).toBe(
+        'object',
+      )
+    }
+    registry.close()
+
+    const file = path.join(root, 'sessions', id, board_file_name)
+    expect(fs.existsSync(file)).toBe(true)
+    for (const suffix of ['-wal', '-shm']) fs.rmSync(file + suffix, { force: true })
+    fs.writeFileSync(file, Buffer.alloc(8192, 'not a database '))
+    const reopened = BoardRegistry.open(env)
+    expect(reopened.board(id).kind).toBe('damaged')
+    const home = reopened.board('default')
+    if (home.kind !== 'board') throw new Error('the neighbour did not open')
+    expect(home.board.events.chat().messages.map((one) => one.text)).toEqual(['Kept'])
+    reopened.close()
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+// The old files on a real disk, read only as far as their first line.
+function headers_only(directory: string): OldFiles {
+  const refuse = () => {
+    throw new Error('only the first line of an old file may be read')
+  }
+  return {
+    header: (name) => {
+      const file = path.join(directory, name)
+      return fs.existsSync(file) ? first_line(fs.readFileSync(file)) : null
+    },
+    read: refuse,
+    write: refuse,
+  }
+}
+
+// Node before 22.5 has no SQLite of its own; there the turn is not taken.
+const node = Bun.which('node')
+const node_sqlite = node !== null && Bun.spawnSync([node, '-e', "require('node:sqlite')"]).success
+
+const both = test.skipIf(!node_sqlite)
+
+both('Bun and Node take turns writing a board through its board file', async () => {
+  const root = directory_temporary('node')
+  try {
+    BoardEvents.open(disk_open(root)).say(key(1), 'From Bun', now_ms)
+    const source = path.join(root, 'write.ts')
+    fs.writeFileSync(source, `
+      import { BoardEvents } from '${import.meta.dir}/board_events'
+      import { disk_open } from '${import.meta.dir}/storage'
+      BoardEvents.open(disk_open(process.argv[2])).say('${key(2)}', 'From Node', ${now_ms})
+    `)
+    const built = await Bun.build({ entrypoints: [source], target: 'node' })
+    expect(built.success).toBe(true)
+    const script = path.join(root, 'write.mjs')
+    await Bun.write(script, built.outputs[0]!)
+    const run = Bun.spawnSync([node!, script, root])
+    expect(run.exitCode, run.stderr.toString()).toBe(0)
+    expect(said(root)).toEqual(['From Bun', 'From Node'])
+
+    const file = board_file_open(root, headers_only(root))
+    const events = file.read('events.state')
+    file.close()
+    expect(Buffer.from(events!).includes(Buffer.from('From Node'))).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
