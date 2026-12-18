@@ -477,6 +477,7 @@ export class Board {
     // The push runs synchronously. TLSocketRoom will reject the session with 4099
     // on the next microtask. Remove it now so the page reconnects with its pending ink.
     this.sessions.get(session_id)!.release()
+    assert(!this.sessions.has(session_id), 'the failed writer has a place to reconnect')
     try {
       socket.close(1013, 'The board could not save the change.')
     } finally {
@@ -569,7 +570,9 @@ export class Board {
     const clock = this.room.getCurrentDocumentClock()
     if (this.records_cached?.clock === clock) return this.records_cached.records
 
-    const records = this.room.getCurrentSnapshot().documents.map((document) => document.state)
+    const snapshot = this.room.getCurrentSnapshot()
+    assert(snapshot.documentClock === clock, 'the records belong to the clock used to cache them')
+    const records = snapshot.documents.map((document) => document.state)
     // All operations in a push share one clock. Its authorizer may see a partial
     // batch, and rollback can return that clock to the next writer.
     if (view === 'committed') this.records_cached = { clock, records }

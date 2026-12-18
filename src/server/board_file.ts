@@ -198,6 +198,11 @@ class BoardFile {
   ): T {
     assert(!this.canvas && !this.pending, 'a board opens one room outside any other write')
     assert(!!this.old.snapshot_header, 'the board can inspect the 1.13.0 copy')
+    const clock = snapshot.documentClock
+    assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
+    assert(snapshot.clock === clock, 'the old and new clocks start on the same timeline')
+    assert(snapshot.tombstoneHistoryStartsAtClock === clock, 'older pages must fully resync')
+    assert(!Object.keys(snapshot.tombstones ?? {}).length, 'no pre-restart deletion is replayed')
     const current = this.canvas_current()
     const header = current ? null : this.old.snapshot_header()
     return this.transaction(() => {
@@ -217,12 +222,11 @@ class BoardFile {
         const remove = db.prepare('DELETE FROM canvas_documents WHERE id=?')
         for (const id of discarded) remove.run(id)
       }
-      const clock = snapshot.documentClock
-      assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
       assert(!current || clock > storage.getClock(), 'a restart advances the stored clock')
       db.prepare(`UPDATE canvas_metadata
         SET documentClock=?, tombstoneHistoryStartsAtClock=?`).run(clock, clock)
       db.exec('DELETE FROM canvas_tombstones')
+      assert(storage.getClock() === clock, 'migration starts at the persisted restart clock')
       this.canvas = { storage, ...notify }
       return connect(storage)
     }, true)
@@ -287,6 +291,8 @@ class BoardFile {
       })
       this.state = complete ? 'current' : 'stale'
       this.pending = undefined
+      assert(!changed || !!this.canvas, 'a canvas commit has a room to read back')
+      assert(opening || room === this.canvas, 'a transaction cannot replace its own room')
       if (changed) this.old.canvas_committed?.()
     } catch (error) {
       // A refused record still gets tldraw's usual response. A failed write or
