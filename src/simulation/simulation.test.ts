@@ -2,8 +2,18 @@
 // with `SEED=<seed> bun test simulation`.
 
 import { expect, test } from 'bun:test'
+import type { TLDrawShape, TLShape } from 'tldraw'
+import { Board } from '../server/board'
+import { assert } from '../shared/assert'
+import { restart_clock_jump, save_delay_ms_max } from '../shared/constants'
+import { document_hash } from '../shared/document_hash'
+import { segments_free } from '../shared/ink_points'
+import { Prng } from './prng'
+import { push_committed, SimulatedClient, type Connection } from './simulated_client'
+import { SimulatedDisk } from './simulated_disk'
 import { simulate, type Stats } from './simulator'
-import { VirtualTime } from './virtual_time'
+import { sketch_square, sketch_stroke } from './test_sketch'
+import { globals_install, microtasks_drain, VirtualTime } from './virtual_time'
 
 const seed_fixed = process.env.SEED === undefined ? null : Number(process.env.SEED)
 // Every seed runs at random, as before. The crash at each write is replayed on eight of them:
@@ -125,4 +135,775 @@ test('the clock set back or jumped keeps every check', async () => {
     expect(run.stats.agent_replayed).toBe(1)
     expect(run.replies).toContain('push')
   }
+})
+
+// Pending page edits across drops, lost commit acknowledgements and Mac restarts.
+// Drives the real TLSyncClient and Board on VirtualTime and SimulatedDisk, verifying
+// Pending.tla's NoLostInk, Once and CurrentEpoch properties across every sync op kind.
+
+type WireMsg = {
+  type?: string
+  action?: unknown
+  diff?: Record<string, unknown[]>
+  data?: WireMsg[]
+  hydrationType?: string
+  serverClock?: number
+}
+
+type OpKind =
+  | 'put_geo'
+  | 'put_draw'
+  | 'patch_put'
+  | 'patch_delete'
+  | 'patch_append_path'
+  | 'patch_append_segment'
+  | 'remove'
+
+type Expected = Map<string, TLShape | null>
+
+const op_kinds: readonly OpKind[] = [
+  'put_geo',
+  'put_draw',
+  'patch_put',
+  'patch_delete',
+  'patch_append_path',
+  'patch_append_segment',
+  'remove',
+]
+
+const pending_seeds = seed_fixed !== null
+  ? [seed_fixed]
+  : Array.from({ length: Number(process.env.PENDING_SEEDS ?? 25) }, (_, seed) => seed)
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function draw_points(points: ReadonlyArray<readonly [number, number]>) {
+  return segments_free(points.map(([x, y]) => ({ x, y, z: 0.5 })))
+}
+
+function draw_record(
+  id: string,
+  x: number,
+  points: ReadonlyArray<readonly [number, number]>,
+  extra_segments: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [],
+): TLDrawShape {
+  const base = sketch_stroke(id, x, 10, points) as unknown as TLDrawShape
+  if (extra_segments.length === 0) return base
+  const more = extra_segments.flatMap((pts) => draw_points(pts))
+  return { ...base, props: { ...base.props, segments: [...base.props.segments, ...more] } }
+}
+
+function geo_record(id: string, x: number, meta: Record<string, unknown> = {}): TLShape {
+  return { ...(sketch_square(id, x) as unknown as TLShape), meta } as TLShape
+}
+
+function shape_from_board(board: Board, id: string): TLShape | undefined {
+  return board.shapes().find((shape) => shape.id === id) as unknown as TLShape | undefined
+}
+
+function board_shapes_map(board: Board): Map<string, TLShape> {
+  const map = new Map<string, TLShape>()
+  for (const shape of board.shapes()) {
+    assert(!map.has(shape.id), `shape ${shape.id} appears once on the board`)
+    map.set(shape.id, shape as unknown as TLShape)
+  }
+  return map
+}
+
+function has_value_op(node: unknown, kind: string): boolean {
+  if (Array.isArray(node)) {
+    if (node[0] === kind) return true
+    return node.some((item) => has_value_op(item, kind))
+  }
+  if (node !== null && typeof node === 'object') {
+    return Object.values(node).some((value) => has_value_op(value, kind))
+  }
+  return false
+}
+
+class PendingWorld {
+  readonly disk = new SimulatedDisk()
+  readonly time = new VirtualTime()
+  readonly prng: Prng
+  board: Board
+  readonly clients: SimulatedClient[] = []
+  readonly sent_pushes: Array<{ client: string; diff: Record<string, unknown[]> }> = []
+  readonly connects: Array<{ client: string; hydration: string; clock: number }> = []
+  drop_push_for = new Set<string>()
+  drop_ack_for = new Set<string>()
+  pushes_dropped = 0
+  acks_lost = 0
+  restarts = 0
+  private readonly restore: () => void
+  private readonly auto_reconnect: boolean
+
+  constructor(seed: number, auto_reconnect = false) {
+    this.prng = new Prng(seed)
+    this.auto_reconnect = auto_reconnect
+    this.restore = globals_install(this.time, new Prng(seed + 0x4000_0000))
+    Board.initialize_native(this.disk, '0000000000000001', '0000000000000002')
+    this.board = Board.open({ time: this.time, disk: this.disk })
+  }
+
+  add_client(name: string, role: 'draw' | 'stage' = 'draw'): SimulatedClient {
+    const client = new SimulatedClient(
+      name,
+      role,
+      (sender, message) => this.to_server(sender, message as WireMsg),
+      (requester) => this.client_restart(requester),
+    )
+    this.clients.push(client)
+    return client
+  }
+
+  connect(client: SimulatedClient): void {
+    assert(client.connection === null, `${client.name} connects while offline`)
+    const connection: Connection = {
+      open: true,
+      to_client_at_ms: 0,
+      to_server_at_ms: 0,
+      server_socket: {
+        readyState: 1,
+        send: (data) => this.to_client(client, connection, data),
+        close: () => this.connection_drop(client, connection),
+      },
+    }
+    client.connection = connection
+    const accepted = this.board.session_open(
+      client.session_id, client.role, connection.server_socket,
+    )
+    assert(accepted, 'session accepted')
+    client.socket.status_set('online')
+  }
+
+  disconnect(client: SimulatedClient): void {
+    const connection = client.connection
+    if (connection === null) return
+    this.connection_drop(client, connection)
+    this.board.session_close(client.session_id, connection.server_socket)
+  }
+
+  private connection_drop(client: SimulatedClient, connection: Connection): void {
+    if (!connection.open) return
+    connection.open = false
+    connection.server_socket.readyState = 3
+    this.drop_push_for.delete(client.name)
+    this.drop_ack_for.delete(client.name)
+    if (client.connection === connection) {
+      client.connection = null
+      client.socket.status_set('offline')
+    }
+  }
+
+  private client_restart(client: SimulatedClient): void {
+    if (client.connection !== null) this.disconnect(client)
+    if (!this.auto_reconnect) return
+    this.time.timeout_set(() => {
+      if (client.connection === null) this.connect(client)
+    }, this.prng.between(1, 20))
+  }
+
+  private to_server(client: SimulatedClient, message: WireMsg): void {
+    const connection = client.connection
+    if (connection === null) return
+    if (message.type === 'push' && message.diff) {
+      this.sent_pushes.push({ client: client.name, diff: clone(message.diff) })
+      if (this.drop_push_for.delete(client.name)) {
+        this.pushes_dropped += 1
+        // Drop asynchronously on the wire so sendMessage returns before offline fires,
+        // matching a real WebSocket whose send() never fires onclose re-entrantly.
+        this.time.timeout_set(() => {
+          if (client.connection === connection) this.disconnect(client)
+        }, 1)
+        return
+      }
+    }
+    const text = JSON.stringify(message)
+    const lag = this.time.elapsed_ms() + this.prng.between(1, 12)
+    const at = Math.max(lag, connection.to_server_at_ms)
+    connection.to_server_at_ms = at
+    this.time.timeout_set(() => {
+      if (!connection.open) return
+      this.board.session_message(client.session_id, connection.server_socket, text)
+    }, at - this.time.elapsed_ms())
+  }
+
+  private to_client(client: SimulatedClient, connection: Connection, text: string): void {
+    if (!connection.open) return
+    const lag = this.time.elapsed_ms() + this.prng.between(1, 12)
+    const at = Math.max(lag, connection.to_client_at_ms)
+    connection.to_client_at_ms = at
+    this.time.timeout_set(() => {
+      if (!connection.open) return
+      const message = JSON.parse(text) as WireMsg
+      if (push_committed(message) && this.drop_ack_for.delete(client.name)) {
+        this.acks_lost += 1
+        this.disconnect(client)
+        return
+      }
+      if (message.type === 'connect') {
+        this.connects.push({
+          client: client.name,
+          hydration: String(message.hydrationType ?? ''),
+          clock: Number(message.serverClock ?? -1),
+        })
+      }
+      client.socket.message_deliver(message)
+    }, at - this.time.elapsed_ms())
+  }
+
+  async advance(duration_ms: number): Promise<void> {
+    const until_ms = this.time.elapsed_ms() + duration_ms
+    await microtasks_drain()
+    while (this.time.run_next_elapsed(until_ms)) {
+      await microtasks_drain()
+    }
+    await microtasks_drain()
+  }
+
+  // Wait for any debounced snapshot flush while sockets are offline, then reopen the board.
+  // Once durable per-push commits land, the flush is already on disk and this wait is a no-op.
+  async restart(flush_snapshot = true): Promise<number> {
+    for (const client of this.clients) {
+      if (client.connection !== null) this.disconnect(client)
+    }
+    if (flush_snapshot) await this.advance(save_delay_ms_max + 20)
+    const before_clock = this.board.document_state().clock
+    this.board.destroy()
+    this.board = Board.open({ time: this.time, disk: this.disk })
+    this.restarts += 1
+    const after_clock = this.board.document_state().clock
+    expect(after_clock).toBeGreaterThanOrEqual(before_clock + restart_clock_jump)
+    return after_clock
+  }
+
+  assert_converged(): void {
+    const state = this.board.document_state()
+    for (const client of this.clients) {
+      expect(client.loaded).toBe(true)
+      expect(document_hash(client.records())).toBe(state.hash)
+      const count = client.records().filter((r) => r.typeName === 'shape').length
+      expect(count).toBe(state.shapes_count)
+    }
+  }
+
+  close(): void {
+    for (const client of this.clients) client.close()
+    this.board.destroy()
+    this.restore()
+  }
+}
+
+type OpScenario = {
+  readonly id: string
+  readonly wire_op: string
+  readonly seed_base?: TLShape
+  readonly apply: (client: SimulatedClient) => TLShape | null
+}
+
+function scenario_for(kind: OpKind): OpScenario {
+  const id = `shape:${kind}`
+  if (kind === 'put_geo') {
+    const record = geo_record(id, 40)
+    return { id, wire_op: 'put', apply: (c) => (c.store.put([record]), record) }
+  }
+  if (kind === 'put_draw') {
+    const record = draw_record(id, 20, [[0, 0], [10, 10]])
+    return { id, wire_op: 'put', apply: (c) => (c.store.put([record]), record) }
+  }
+  if (kind === 'patch_put') {
+    const base = geo_record(id, 10)
+    const next = geo_record(id, 320)
+    return { id, wire_op: 'put', seed_base: base, apply: (c) => (c.store.put([next]), next) }
+  }
+  if (kind === 'patch_delete') {
+    const base = geo_record(id, 10, { tag: 'old', keep: true })
+    const next = geo_record(id, 10, { keep: true })
+    return { id, wire_op: 'delete', seed_base: base, apply: (c) => (c.store.put([next]), next) }
+  }
+  if (kind === 'patch_append_path') {
+    const base = draw_record(id, 15, [[0, 0]])
+    const next = draw_record(id, 15, [[0, 0], [20, 30]])
+    return { id, wire_op: 'append', seed_base: base, apply: (c) => (c.store.put([next]), next) }
+  }
+  if (kind === 'patch_append_segment') {
+    const base = draw_record(id, 15, [[0, 0], [10, 0]])
+    const next = draw_record(id, 15, [[0, 0], [10, 0]], [[[30, 0], [40, 10]]])
+    return { id, wire_op: 'append', seed_base: base, apply: (c) => (c.store.put([next]), next) }
+  }
+  const base = geo_record(id, 50)
+  return {
+    id, wire_op: 'remove', seed_base: base,
+    apply: (c) => (c.store.remove([id as TLShape['id']]), null),
+  }
+}
+
+for (const kind of op_kinds) {
+  for (const mode of ['reconnect', 'restart'] as const) {
+    test(`lost ack + ${mode} applies ${kind} once`, async () => {
+      const world = new PendingWorld(100)
+      try {
+        const pen = world.add_client('pen', 'draw')
+        const stage = world.add_client('stage', 'stage')
+        world.connect(pen)
+        world.connect(stage)
+        await world.advance(200)
+
+        const scenario = scenario_for(kind)
+        if (scenario.seed_base) {
+          pen.store.put([scenario.seed_base])
+          await world.advance(300)
+          expect(shape_from_board(world.board, scenario.id)).toEqual(scenario.seed_base)
+        }
+
+        const pushes_before = world.sent_pushes.length
+        world.drop_ack_for.add(pen.name)
+        const expected = scenario.apply(pen)
+        await world.advance(300)
+
+        expect(world.acks_lost).toBe(1)
+        expect(pen.connection).toBeNull()
+        const push = world.sent_pushes.slice(pushes_before).find((p) => scenario.id in p.diff)
+        expect(push).toBeDefined()
+        expect(has_value_op(push!.diff[scenario.id], scenario.wire_op)).toBe(true)
+        // The edit already committed on the Mac before its ack was dropped.
+        expect(shape_from_board(world.board, scenario.id) ?? null).toEqual(expected)
+
+        const pushes_after_commit = world.sent_pushes.length
+        if (mode === 'restart') await world.restart(true)
+        world.connect(pen)
+        if (stage.connection === null) world.connect(stage)
+        await world.advance(300)
+
+        const last_connect = world.connects.filter((c) => c.client === pen.name).at(-1)!
+        expect(last_connect.hydration).toBe(mode === 'restart' ? 'wipe_all' : 'wipe_presence')
+        // Idempotent rebase sends no duplicate push for an already-committed record.
+        const extra = world.sent_pushes
+          .slice(pushes_after_commit)
+          .filter((p) => scenario.id in p.diff)
+        expect(extra).toHaveLength(0)
+        expect(shape_from_board(world.board, scenario.id) ?? null).toEqual(expected)
+        expect(pen.store.get(scenario.id as TLShape['id']) ?? null).toEqual(expected)
+        world.assert_converged()
+      } finally {
+        world.close()
+      }
+    })
+  }
+}
+
+for (const kind of op_kinds) {
+  for (const mode of ['reconnect', 'restart'] as const) {
+    test(`dropped push before commit + ${mode} delivers ${kind} once`, async () => {
+      const world = new PendingWorld(200)
+      try {
+        const pen = world.add_client('pen', 'draw')
+        world.connect(pen)
+        await world.advance(200)
+
+        const scenario = scenario_for(kind)
+        if (scenario.seed_base) {
+          pen.store.put([scenario.seed_base])
+          await world.advance(300)
+        }
+
+        world.drop_push_for.add(pen.name)
+        const expected = scenario.apply(pen)
+        await world.advance(300)
+
+        expect(world.pushes_dropped).toBe(1)
+        expect(pen.connection).toBeNull()
+        // Never committed yet on the Mac, still held under its record id on the page.
+        const before = shape_from_board(world.board, scenario.id) ?? null
+        expect(before).toEqual(scenario.seed_base ?? null)
+        expect(pen.store.get(scenario.id as TLShape['id']) ?? null).toEqual(expected)
+
+        if (mode === 'restart') await world.restart(true)
+        world.connect(pen)
+        await world.advance(300)
+
+        const last_connect = world.connects.filter((c) => c.client === pen.name).at(-1)!
+        expect(last_connect.hydration).toBe(mode === 'restart' ? 'wipe_all' : 'wipe_presence')
+        expect(shape_from_board(world.board, scenario.id) ?? null).toEqual(expected)
+        expect(pen.store.get(scenario.id as TLShape['id']) ?? null).toEqual(expected)
+        world.assert_converged()
+      } finally {
+        world.close()
+      }
+    })
+  }
+}
+
+test('offline edits including multi-append strokes survive a Mac restart', async () => {
+  const world = new PendingWorld(300)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(200)
+
+    const existing_draw = draw_record('shape:grow', 10, [[0, 0]])
+    const existing_move = geo_record('shape:move', 10)
+    const existing_del = geo_record('shape:del', 90)
+    pen.store.put([existing_draw, existing_move, existing_del])
+    await world.advance(300)
+
+    world.disconnect(pen)
+    const grown_once = draw_record('shape:grow', 10, [[0, 0], [10, 10]])
+    const grown_twice = draw_record('shape:grow', 10, [[0, 0], [10, 10], [25, 40]])
+    const created = draw_record('shape:fresh', 50, [[0, 0], [5, 15]])
+    const moved = geo_record('shape:move', 450)
+    pen.store.put([grown_once])
+    await world.advance(50)
+    pen.store.put([grown_twice, created, moved])
+    pen.store.remove(['shape:del' as TLShape['id']])
+    await world.advance(100)
+
+    await world.restart(true)
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(400)
+
+    expect(shape_from_board(world.board, 'shape:grow')).toEqual(grown_twice)
+    expect(shape_from_board(world.board, 'shape:fresh')).toEqual(created)
+    expect(shape_from_board(world.board, 'shape:move')).toEqual(moved)
+    expect(shape_from_board(world.board, 'shape:del')).toBeUndefined()
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('mixed lost-ack and offline edits rebase together across a Mac restart', async () => {
+  const world = new PendingWorld(400)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(200)
+
+    const stroke_a = draw_record('shape:a', 10, [[0, 0]])
+    const box_c = geo_record('shape:c', 10)
+    pen.store.put([stroke_a, box_c])
+    await world.advance(300)
+
+    // Record A commits on the Mac, but its ack is lost and the socket cuts.
+    world.drop_ack_for.add(pen.name)
+    const stroke_a_ext = draw_record('shape:a', 10, [[0, 0], [30, 20]])
+    pen.store.put([stroke_a_ext])
+    await world.advance(300)
+    expect(world.acks_lost).toBe(1)
+    expect(pen.connection).toBeNull()
+
+    // While offline, record B is created and record C is moved.
+    const stroke_b = draw_record('shape:b', 80, [[0, 0], [15, 25]])
+    const box_c_moved = geo_record('shape:c', 600)
+    pen.store.put([stroke_b, box_c_moved])
+    await world.advance(100)
+
+    await world.restart(true)
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(400)
+
+    expect(shape_from_board(world.board, 'shape:a')).toEqual(stroke_a_ext)
+    expect(shape_from_board(world.board, 'shape:b')).toEqual(stroke_b)
+    expect(shape_from_board(world.board, 'shape:c')).toEqual(box_c_moved)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('two pens on distinct records converge across lost ack and Mac restart', async () => {
+  const world = new PendingWorld(500)
+  try {
+    const pen1 = world.add_client('pen1', 'draw')
+    const pen2 = world.add_client('pen2', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen1)
+    world.connect(pen2)
+    world.connect(stage)
+    await world.advance(200)
+
+    const a0 = draw_record('shape:a', 10, [[0, 0]])
+    pen1.store.put([a0])
+    await world.advance(300)
+
+    world.drop_ack_for.add(pen1.name)
+    const a1 = draw_record('shape:a', 10, [[0, 0], [12, 18]])
+    pen1.store.put([a1])
+    await world.advance(250)
+    expect(world.acks_lost).toBe(1)
+
+    const b0 = draw_record('shape:b', 100, [[0, 0], [40, 50]])
+    pen2.store.put([b0])
+    await world.advance(250)
+
+    await world.restart(true)
+    world.connect(pen1)
+    world.connect(pen2)
+    world.connect(stage)
+    await world.advance(400)
+
+    expect(shape_from_board(world.board, 'shape:a')).toEqual(a1)
+    expect(shape_from_board(world.board, 'shape:b')).toEqual(b0)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('consecutive Mac restarts while edits wait offline preserve every edit once', async () => {
+  const world = new PendingWorld(600)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    world.connect(pen)
+    await world.advance(200)
+    const clock0 = world.board.document_state().clock
+
+    world.disconnect(pen)
+    const a = draw_record('shape:a', 10, [[0, 0], [10, 20]])
+    pen.store.put([a])
+    await world.advance(80)
+
+    await world.restart(true)
+    const b = geo_record('shape:b', 220)
+    pen.store.put([b])
+    await world.advance(80)
+
+    const clock2 = await world.restart(true)
+    expect(clock2).toBeGreaterThanOrEqual(clock0 + 2 * restart_clock_jump)
+
+    world.connect(pen)
+    await world.advance(400)
+
+    const last = world.connects.at(-1)!
+    expect(last.hydration).toBe('wipe_all')
+    expect(last.clock).toBeGreaterThanOrEqual(clock2)
+    expect(shape_from_board(world.board, 'shape:a')).toEqual(a)
+    expect(shape_from_board(world.board, 'shape:b')).toEqual(b)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+type SeedStats = {
+  puts: number
+  patches: number
+  appends: number
+  removes: number
+  acks_lost: number
+  pushes_dropped: number
+  restarts: number
+  wipe_all: number
+  wipe_presence: number
+}
+
+type SeedState = {
+  readonly world: PendingWorld
+  readonly pen: SimulatedClient
+  readonly expected: Expected
+  readonly in_flight: Set<string>
+  readonly point_counts: Map<string, number>
+  readonly stats: SeedStats
+  next_id: number
+  epoch_clock: number
+  needs_wipe: boolean
+}
+
+function check_pending_invariants(state: SeedState): void {
+  const mac = board_shapes_map(state.world.board)
+  for (const [id, want] of state.expected) {
+    const on_mac = mac.get(id) ?? null
+    const on_page = state.pen.store.get(id as TLShape['id']) ?? null
+    const same = (a: TLShape | null, b: TLShape | null) =>
+      JSON.stringify(a) === JSON.stringify(b)
+    assert(same(on_mac, want) || same(on_page, want), `NoLostInk violated for ${id}`)
+    if (on_mac && want && on_mac.type === 'draw' && want.type === 'draw') {
+      const m = (on_mac as TLDrawShape).props.segments
+      const w = (want as TLDrawShape).props.segments
+      assert(m.length <= w.length, `Once violated (segments doubled) for ${id}`)
+      assert(m[0]!.path.length <= w[0]!.path.length, `Once violated (path doubled) for ${id}`)
+    }
+  }
+  if (state.pen.connection !== null && !state.needs_wipe) {
+    const last = state.world.connects.filter((c) => c.client === state.pen.name).at(-1)
+    assert(last !== undefined && last.clock >= state.epoch_clock, 'CurrentEpoch violated')
+  }
+}
+
+function arm_wire_fault(state: SeedState, ack_chance: number): void {
+  if (state.pen.connection === null) return
+  if (state.world.prng.chance(ack_chance)) state.world.drop_ack_for.add(state.pen.name)
+  else if (state.world.prng.chance(0.2)) state.world.drop_push_for.add(state.pen.name)
+}
+
+function seed_create_shape(state: SeedState): void {
+  const id = `shape:p${++state.next_id}`
+  const is_draw = state.world.prng.chance(0.55)
+  const rec = is_draw
+    ? draw_record(id, state.world.prng.below(500), [[0, 0]])
+    : geo_record(id, state.world.prng.below(500), { tag: 'v0', keep: true })
+  if (is_draw) state.point_counts.set(id, 1)
+  arm_wire_fault(state, 0.35)
+  state.pen.store.put([rec])
+  state.expected.set(id, rec)
+  state.in_flight.add(id)
+  state.stats.puts += 1
+}
+
+function seed_mutate_shape(state: SeedState, id: string): void {
+  const prev = state.expected.get(id)!
+  arm_wire_fault(state, 0.4)
+  if (prev.typeName === 'shape' && prev.type === 'draw') {
+    const prev_draw = prev as TLDrawShape
+    const grow_path = state.world.prng.chance(0.75)
+    let segments = prev_draw.props.segments
+    if (grow_path) {
+      const count = (state.point_counts.get(id) ?? 1) + 1
+      state.point_counts.set(id, count)
+      const pts = Array.from({ length: count }, (_, i) => [i * 10, i * 5] as const)
+      segments = [draw_points(pts)[0]!, ...prev_draw.props.segments.slice(1)]
+    } else {
+      const seg_idx = prev_draw.props.segments.length
+      segments = [...segments, ...draw_points([[seg_idx * 12, 0], [seg_idx * 12 + 8, 8]])]
+    }
+    const next: TLDrawShape = { ...prev_draw, props: { ...prev_draw.props, segments } }
+    state.pen.store.put([next])
+    state.expected.set(id, next)
+    state.stats.appends += 1
+  } else if (state.world.prng.chance(0.3)) {
+    state.pen.store.remove([id as TLShape['id']])
+    state.expected.set(id, null)
+    state.stats.removes += 1
+  } else {
+    const next = geo_record(id, state.world.prng.below(2000), { keep: true })
+    state.pen.store.put([next])
+    state.expected.set(id, next)
+    state.stats.patches += 1
+  }
+  state.in_flight.add(id)
+}
+
+async function seed_connect_pen(state: SeedState): Promise<void> {
+  const before = state.world.connects.length
+  state.world.connect(state.pen)
+  await state.world.advance(180)
+  const joined = state.world.connects.slice(before).find((c) => c.client === state.pen.name)
+  if (joined && state.needs_wipe) {
+    expect(joined.hydration).toBe('wipe_all')
+    state.needs_wipe = false
+  }
+}
+
+async function seed_step(state: SeedState): Promise<void> {
+  const roll = state.world.prng.below(100)
+  const settled = [...state.expected.entries()]
+    .filter(([id, rec]) => rec !== null && !state.in_flight.has(id))
+    .map(([id]) => id)
+
+  if (roll < 22) {
+    seed_create_shape(state)
+  } else if (roll < 56) {
+    if (settled.length > 0) {
+      seed_mutate_shape(state, settled[state.world.prng.below(settled.length)]!)
+    } else {
+      seed_create_shape(state)
+    }
+  } else if (roll < 74) {
+    if (state.pen.connection !== null) state.world.disconnect(state.pen)
+    else await seed_connect_pen(state)
+  } else if (roll < 86) {
+    state.epoch_clock = await state.world.restart(true)
+    state.needs_wipe = true
+  } else if (state.pen.connection === null) {
+    await seed_connect_pen(state)
+  }
+
+  await state.world.advance(200)
+  if (state.pen.connection !== null && !state.world.drop_ack_for.has(state.pen.name)
+    && !state.world.drop_push_for.has(state.pen.name)) {
+    const mac = board_shapes_map(state.world.board)
+    for (const id of [...state.in_flight]) {
+      const want = state.expected.get(id) ?? null
+      if (JSON.stringify(mac.get(id) ?? null) === JSON.stringify(want)) state.in_flight.delete(id)
+    }
+  }
+  check_pending_invariants(state)
+}
+
+async function run_pending_seed(seed: number, steps: number): Promise<SeedStats> {
+  const world = new PendingWorld(seed)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(150)
+
+    const state: SeedState = {
+      world, pen, expected: new Map(), in_flight: new Set(), point_counts: new Map(),
+      stats: {
+        puts: 0, patches: 0, appends: 0, removes: 0,
+        acks_lost: 0, pushes_dropped: 0, restarts: 0, wipe_all: 0, wipe_presence: 0,
+      },
+      next_id: 0, epoch_clock: world.board.document_state().clock, needs_wipe: false,
+    }
+    for (let step = 0; step < steps; step += 1) await seed_step(state)
+
+    if (pen.connection === null) world.connect(pen)
+    if (stage.connection === null) world.connect(stage)
+    await world.advance(600)
+
+    const mac = board_shapes_map(world.board)
+    for (const [id, want] of state.expected) expect(mac.get(id) ?? null).toEqual(want)
+    world.assert_converged()
+    const pen_connects = world.connects.filter((c) => c.client === pen.name)
+    state.stats.acks_lost = world.acks_lost
+    state.stats.pushes_dropped = world.pushes_dropped
+    state.stats.restarts = world.restarts
+    state.stats.wipe_all = pen_connects.filter((c) => c.hydration === 'wipe_all').length
+    state.stats.wipe_presence = pen_connects.filter((c) => c.hydration === 'wipe_presence').length
+    return state.stats
+  } finally {
+    world.close()
+  }
+}
+
+test('seeded simulations with lost acks and restarts hold Pending invariants', async () => {
+  const total: SeedStats = {
+    puts: 0, patches: 0, appends: 0, removes: 0,
+    acks_lost: 0, pushes_dropped: 0, restarts: 0, wipe_all: 0, wipe_presence: 0,
+  }
+  for (const seed of pending_seeds) {
+    try {
+      const stats = await run_pending_seed(seed, 60)
+      for (const key of Object.keys(total) as Array<keyof SeedStats>) total[key] += stats[key]
+    } catch (error) {
+      throw new Error(`pending seed ${seed}: ${(error as Error).message}`, { cause: error })
+    }
+  }
+  console.log('pending simulation totals', total)
+  if (seed_fixed === null) {
+    for (const key of Object.keys(total) as Array<keyof SeedStats>) {
+      expect(total[key], `${key} happened at least once`).toBeGreaterThan(0)
+    }
+  }
+}, 60_000)
+
+test('full simulator converges when a push ack is lost before a Mac restart', async () => {
+  const steps = ['draw', 'send', 'edit', 'restart', 'resend', 'retry', 'undo'] as const
+  const baseline = await simulate({ seed: 7, steps })
+  const lose_reply = baseline.replies.indexOf('push')
+  expect(lose_reply).toBeGreaterThanOrEqual(0)
+  const run = await simulate({ seed: 7, steps, lose_reply })
+  expect(run.lost).toBe('push')
+  expect(run.stats.restarts).toBeGreaterThanOrEqual(1)
+  expect(run.stats.edits).toBeGreaterThanOrEqual(1)
 })
