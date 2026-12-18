@@ -42,12 +42,7 @@ import {
 } from '../shared/whiteboard'
 import { takes_named } from '../shared/take'
 import { picture_asset, pictures_page_max, type Picture } from '../shared/board_picture'
-import {
-  canvas_video_asset,
-  canvas_video_playable,
-  mp4_picture_size,
-  type CanvasVideo,
-} from '../shared/canvas_video'
+import { canvas_video_asset, canvas_video_playable, type CanvasVideo } from '../shared/canvas_video'
 import type { VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
 import type { BoardFile } from './board_file'
@@ -329,33 +324,6 @@ export class Board {
   picture_kept(hash: string): boolean {
     assert(!this.closed, 'only an open board is asked what it keeps')
     return canvas_rules.picture_kept(hash, this.canvas)
-  }
-
-  // Show a video the board keeps on the canvas: its record goes there, sized as its file
-  // says. A video shape may then name it. Its bytes are not read, only its movie's header.
-  async video_show(
-    video: VideoKept, grant?: Grant,
-  ): Promise<CanvasVideo | 'not_kept' | 'not_playable'> {
-    assert(!this.closed, 'videos are shown only by an open board')
-    assert(video.bytes > 0, 'a video has bytes')
-
-    if (!this.videos.kept(video)) return 'not_kept'
-
-    if (!canvas_video_playable(video.type)) return 'not_playable'
-
-    const blob = await this.videos.blob(video)
-
-    if (blob === null) return 'not_kept'
-
-    const read = async (from: number, length: number) =>
-      new Uint8Array(await blob.slice(from, from + length).arrayBuffer())
-    const size = await mp4_picture_size(read, video.bytes)
-
-    if (size === null || this.closed || grant?.live === false) {
-      return size === null ? 'not_playable' : 'not_kept'
-    }
-
-    return this.video_record_put({ ...video, ...size })
   }
 
   // The file may have been swept while its header was being read.

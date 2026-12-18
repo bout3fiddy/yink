@@ -815,8 +815,8 @@ async function socket_rules_fixture() {
     throw new Error('picture_put failed')
   }
   const vid_1 = await video_keep_raw(board, mp4_sample(640, 360, 1), 'video/mp4')
-  const vid_shown = await board.video_show(vid_1)
-  if (typeof vid_shown === 'string') throw new Error(`video_show: ${vid_shown}`)
+  const vid_shown = board.video_record_put({ ...vid_1, width: 640, height: 360 })
+  if (typeof vid_shown === 'string') throw new Error(`video_record_put: ${vid_shown}`)
   const vid_2 = await video_keep_raw(board, mp4_sample(320, 240, 2), 'video/mp4')
   const webm_bytes = Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(64, 5)])
   const vid_webm = await video_keep_raw(board, webm_bytes, 'video/webm')
