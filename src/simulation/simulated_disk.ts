@@ -235,8 +235,8 @@ export class SimulatedDisk implements Disk {
     }
     assert(this.tx_depth === 0, 'only held board files join a transaction')
     this.replace(name, bytes)
-    // The logical write was the commit. This second copy can still fail independently.
-    if (name === 'board.snapshot' && this.board?.canvas_stamp(bytes)) return
+    // The 1.13.0 copy is another crash point, even when it follows the commit at once.
+    if (name === 'board.snapshot') this.board?.canvas_stamp(bytes)
     this.on_write(name, bytes)
   }
 }

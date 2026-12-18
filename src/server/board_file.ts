@@ -224,14 +224,13 @@ class BoardFile {
     }, true)
   }
 
-  canvas_stamp(bytes: Uint8Array): boolean {
-    if (!this.canvas) return false
+  canvas_stamp(bytes: Uint8Array): void {
+    if (!this.canvas) return
     assert(!!this.db && !this.pending, 'the copy follows a committed canvas')
     const header = board_file_header(bytes)
     assert(header.length > 0, 'a copy has a complete header')
     this.db.prepare("UPDATE stamp SET header=?, bytes=? WHERE name='board.snapshot'")
       .run(header, bytes.length)
-    return true
   }
 
   canvas_close(): void {
