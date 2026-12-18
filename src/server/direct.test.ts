@@ -1085,6 +1085,33 @@ test('a page names few places it can be found at, in its offer and after', async
   expect((await more(0)).status).toBe(200)
 })
 
+// A page whose answer was lost asks again, saying the same places first: those count once.
+test('places said again after a lost answer are counted once', async () => {
+  const board = await computer()
+  const token = paired()
+  const place = (n: number) =>
+    `candidate:${n} 1 udp 2122260223 192.0.2.${n % 250} ${40_000 + n} typ host`
+  const { offer } = await offering()
+  const met = (await (await meeting(board, asking(token), { offer })).json()) as { id: string }
+  const more = (from_place: number, count: number) =>
+    board.handshake('/api/direct/more', {
+      method: 'POST',
+      headers: asking(token),
+      body: JSON.stringify({
+        id: met.id,
+        from: 0,
+        candidates: Array.from({ length: count }, (_, n) => ({
+          candidate: place(from_place + n), sdpMid: '0',
+        })),
+      }),
+    })
+  expect((await more(0, 17)).status).toBe(200)
+  // The same seventeen and one found since: one more is counted, not eighteen.
+  expect((await more(0, 18)).status).toBe(200)
+  expect((await more(18, candidates_max - 18)).status).toBe(200)
+  expect((await more(candidates_max, 1)).status).not.toBe(200)
+})
+
 test('a line passes on nothing that only the relay says to its own listener', () => {
   const device = 'ab'.repeat(32)
   const head = line_head(

@@ -186,6 +186,53 @@ test('recordings that do not fit a full day read the kept notes once', async () 
   }
 })
 
+// Notes that could not be read are not taken for whole: the next line is not written onto a
+// part of one.
+test('notes that could not be read are mended at the next recording', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  fs.mkdirSync(day, { recursive: true })
+  const notes = path.join(day, 'notes.jsonl')
+  fs.writeFileSync(notes, '{"t":9')
+  const errors: string[] = []
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: (line) => errors.push(line) })
+  const readFile = fs.promises.readFile.bind(fs.promises)
+  let reads = 0
+  const read = spyOn(fs.promises, 'readFile').mockImplementation(((file: string, ...rest: []) => {
+    if (String(file).endsWith('notes.jsonl') && ++reads === 2) {
+      return Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+    }
+    return readFile(file, ...rest)
+  }) as typeof fs.promises.readFile)
+  try {
+    expect(keep.keep(note('a'.repeat(64)))).toBe(true)
+    await keep.settled()
+    expect(errors).toHaveLength(1)
+    expect(keep.keep(note('b'.repeat(64)))).toBe(true)
+    await keep.settled()
+  } finally {
+    read.mockRestore()
+  }
+  const lines = fs.readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  expect(lines.map((line) => line.sha256)).toEqual(['b'.repeat(64)])
+})
+
+// The day counts a recording's line too: one whose audio fits and line does not is not kept.
+test('a recording fits the day with its line, or is not kept', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  fs.mkdirSync(day, { recursive: true })
+  const filler = path.join(day, 'filler.webm')
+  fs.writeFileSync(filler, '')
+  fs.truncateSync(filler, voice_day_bytes_max - 1000)
+
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  expect(keep.keep(note('a'.repeat(64), 900))).toBe(true)
+  await keep.settled()
+  expect(fs.existsSync(path.join(day, 'notes.jsonl'))).toBe(false)
+  expect(fs.readdirSync(day)).toEqual(['filler.webm'])
+})
+
 // Each recording costs the same, however many are kept already: the notes are read once.
 test('many recordings read the kept notes once', async () => {
   const directory = folder()
