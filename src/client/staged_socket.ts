@@ -104,6 +104,11 @@ export class StagedSocket implements Socket {
     assert(typeof unheard === 'function', 'the connection can be let go')
   }
 
+  // A paired opening can send the connect before TLSyncClient exists.
+  get pushStoreId() {
+    return this.join?.pushStoreId
+  }
+
   get connectionStatus() {
     return this.inner.connectionStatus
   }

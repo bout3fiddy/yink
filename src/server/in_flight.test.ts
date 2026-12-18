@@ -60,18 +60,26 @@ function files_read(folder: string): string[] {
     .map((file) => `${file} ${Bun.hash(fs.readFileSync(file))}`)
 }
 
-type End = { after: number; asked: number; gone: boolean; told: boolean; on_gone: () => void }
+type End = {
+  after: number
+  asked: number
+  gone: boolean
+  told: boolean
+  on_gone: () => void
+  on_asked?: () => void
+  on_part?: () => void
+}
 type Opened = (socket: unknown) => void
 type Heard = (socket: unknown, message: string) => void
 
 // A paired device and a guest on the board, whose access ends when `end` says.
 function people_let_in(guests: Guests, devices: Devices, board: string, end: End) {
-  const token = devices.pair(devices.code(Date.now()), Date.now())!
-  const invite = guests.invite_create(board, Date.now())
-  const knock = guests.knock(invite.code, 'Sam', [], null, Date.now())
+  const token = devices.pair(devices.code())!
+  const invite = guests.invite_create(board)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
   if (typeof knock === 'string') throw new Error(knock)
-  guests.admit(board, knock.id, Date.now())
-  const polled = guests.knock_poll(knock.id, knock.secret, Date.now())
+  guests.admit(board, knock.id)
+  const polled = guests.knock_poll(knock.id, knock.secret)
   if (polled?.state !== 'admitted') throw new Error('the guest was not let in')
 
   // Both are asked for through here: counted, and no one's once access has ended.
@@ -87,11 +95,32 @@ function people_let_in(guests: Guests, devices: Devices, board: string, end: End
     return true
   }
   const seen = devices.seen.bind(devices)
-  devices.seen = (shown, now_ms) => (shown === token ? stands() : seen(shown, now_ms))
+  devices.seen = (shown) => (shown === token ? stands() : seen(shown))
   const known = guests.authenticate.bind(guests)
-  guests.authenticate = (shown, now_ms) =>
-    shown === polled.token && !stands() ? null : known(shown, now_ms)
+  guests.authenticate = (shown) => shown === polled.token && !stands() ? null : known(shown)
   return { token, guest_token: polled.token }
+}
+
+// Reports once the server reads the first chunk of a request body, without disturbing it first.
+function body_watch(request: Request, on_part: () => void) {
+  const stream = request.body
+  if (stream === null) return
+  let reported = false
+  const reader_open = stream.getReader.bind(stream)
+  stream.getReader = ((...args: unknown[]) => {
+    const open = reader_open as (...a: unknown[]) => ReadableStreamDefaultReader<Uint8Array>
+    const reader = open(...args)
+    const read = reader.read.bind(reader)
+    reader.read = (async () => {
+      const part = await read()
+      if (!part.done && !reported) {
+        reported = true
+        on_part()
+      }
+      return part
+    }) as typeof reader.read
+    return reader
+  }) as typeof stream.getReader
 }
 
 async function server_watched(registry: BoardRegistry, end: End) {
@@ -107,8 +136,12 @@ async function server_watched(registry: BoardRegistry, end: End) {
     heard = options.websocket.message
     const answer = options.fetch
     const fetch = async (request: Request, server: unknown) => {
-      const response = await answer(request, server)
-      if (request.headers.has('x-in-flight')) end.told = end.gone
+      const watched = request.headers.has('x-in-flight')
+      if (watched) body_watch(request, () => end.on_part?.())
+      const pending = answer(request, server)
+      if (watched) end.on_asked?.()
+      const response = await pending
+      if (watched) end.told = end.gone
       return response
     }
     return serve({ ...options, fetch } as never)
@@ -129,29 +162,64 @@ async function server_watched(registry: BoardRegistry, end: End) {
   return { server, opened, heard }
 }
 
-// The body comes in two parts, the second a few turns on: access can end between them.
-function ask_in_parts(port: number, route: string, body: unknown, asker: Record<string, string>) {
+const header_end = Buffer.from('\r\n\r\n')
+
+// Wait until the full header block has arrived before reading status, length and body.
+function response_read(raw: Buffer): { status: number; text: string } | null {
+  const split = raw.indexOf(header_end)
+  if (split === -1) return null
+  const head = raw.subarray(0, split).toString('latin1')
+  const whole = Number(/^content-length:\s*(\d+)[ \t]*\r?$/im.exec(head)?.[1] ?? 'NaN')
+  if (Number.isNaN(whole)) return null
+  const body = raw.subarray(split + header_end.byteLength)
+  if (body.byteLength < whole) return null
+  const status = Number(/^HTTP\/\d\.\d (\d{3})\b/.exec(head)?.[1] ?? 'NaN')
+  return { status, text: body.subarray(0, whole).toString('utf8') }
+}
+
+// The body comes in two parts, the second only once the server has read the first:
+// access can end between them without depending on a wall-clock delay.
+function ask_in_parts(
+  port: number,
+  route: string,
+  body: unknown,
+  asker: Record<string, string>,
+  end: End,
+) {
   const { promise, resolve, reject } = Promise.withResolvers<{ status: number; text: string }>()
-  const bytes = body === undefined ? '' : JSON.stringify(body)
-  const length = bytes === '' ? {} : { 'content-length': String(bytes.length) }
+  const payload = body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body), 'utf8')
+  const length = payload.byteLength === 0 ? {} : { 'content-length': String(payload.byteLength) }
   const headers = Object.entries({ ...asker, ...length })
   const lines = headers.map(([name, value]) => `${name}: ${value}`).join('\r\n')
+  const method = payload.byteLength === 0 ? 'GET' : 'POST'
+  const head = `${method} ${route} HTTP/1.1\r\n${lines}\r\n\r\n`
   const line = net.connect(port, '127.0.0.1')
-  let got = ''
-  line.on('error', reject)
-  line.on('data', (part) => {
-    got += part
-    const text = got.slice(got.indexOf('\r\n\r\n') + 4)
-    const whole = Number(/content-length: (\d+)/i.exec(got)?.[1] ?? 'NaN')
-    if (Buffer.byteLength(text) < whole || Number.isNaN(whole)) return
+  const chunks: Buffer[] = []
+  let settled = false
+  const finish = (run: () => void) => {
+    if (settled) return
+    settled = true
+    end.on_part = undefined
     line.destroy()
-    resolve({ status: Number(got.slice(9, 12)), text })
-  })
-  line.write(`${bytes === '' ? 'GET' : 'POST'} ${route} HTTP/1.1\r\n${lines}\r\n\r\n`)
-  if (bytes !== '') {
-    line.write(bytes.slice(0, 1))
-    setTimeout(() => line.write(bytes.slice(1)), 10)
+    run()
   }
+  line.on('error', (error) => finish(() => reject(error)))
+  line.on('close', () => finish(() => reject(new Error('response ended before its whole body'))))
+  line.on('data', (part) => {
+    chunks.push(typeof part === 'string' ? Buffer.from(part) : part)
+    const answer = response_read(Buffer.concat(chunks))
+    if (answer !== null) finish(() => resolve(answer))
+  })
+  const rest = payload.subarray(1)
+  if (rest.byteLength > 0) {
+    end.on_part = () => {
+      end.on_part = undefined
+      setImmediate(() => {
+        if (!line.destroyed && line.writable) line.write(rest)
+      })
+    }
+  }
+  line.write(Buffer.concat([Buffer.from(head, 'utf8'), payload.subarray(0, 1)]))
   return promise
 }
 
@@ -176,7 +244,7 @@ async function world() {
   const made = registry.create('Posters')
   if (made.kind !== 'created') throw new Error('the board was not made')
 
-  const end = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
+  const end: End = { after: 0, asked: 0, gone: false, told: false, on_gone: () => {} }
   const { token, guest_token } = people_let_in(guests, devices, made.session.id, end)
   const { server, opened, heard } = await server_watched(registry, end)
   const origin = `http://127.0.0.1:${server.port}`
@@ -206,7 +274,7 @@ async function world() {
     },
     as_mac: (route: string, body?: unknown) => send(route, body, mac),
     ask: (route: string, body?: unknown, guest = false) =>
-      ask_in_parts(server.port!, route, body, guest ? visitor : device),
+      ask_in_parts(server.port!, route, body, guest ? visitor : device, end),
     // All that a request could leave behind: files, the boards there are and what is on them.
     left: () => [
       ...files_read(home),
@@ -324,15 +392,19 @@ async function forgotten(kind: Kind, after: number) {
     let stood: string[] = []
     let woken = false
     const wake = () => {
-      if (!woken) void kind.wake?.(at)
+      if (woken) return
       woken = true
+      const done = kind.wake?.(at)
+      if (done instanceof Promise) at.aside.push(done)
     }
     at.end.on_gone = () => {
       wake()
       stood = at.left()
     }
-    // Woken too where its access never ends.
-    setTimeout(wake, 100)
+    // Woken too where its access never ends, once the server has taken up the request.
+    at.end.on_asked = () => {
+      if (kind.wake) setImmediate(wake)
+    }
     at.end.after = after
     const { status, text } = await at.ask(`${kind.path}?${query}`, body, kind.guest)
     // What another person woke it with is not its own change.
@@ -377,11 +449,11 @@ for (const how of ['removed', 'out of time'] as const) {
       jest.useFakeTimers()
       try {
         jest.setSystemTime(0)
-        const guests = guests_reset(new Guests())
-        const invite = guests.invite_create(board_default_id, 0)
-        const knock = guests.knock(invite.code, 'Sam', [], null, 0)
+        const guests = guests_reset(new Guests({ ...time_real, elapsed_ms: () => Date.now() }))
+        const invite = guests.invite_create(board_default_id)
+        const knock = guests.knock(invite.code, 'Sam', [], null)
         if (typeof knock === 'string') throw new Error(knock)
-        const guest = guests.admit(board_default_id, knock.id, 0)
+        const guest = guests.admit(board_default_id, knock.id)
         if (typeof guest === 'string') throw new Error(guest)
         const closed: (number | undefined)[] = []
         const open = () => guest_socket_track(guest.id, { close: (code) => closed.push(code) })
@@ -424,17 +496,17 @@ test('a device removed before its page opens has no live connection', async () =
   }
 })
 
-// A clock set forward ends a guest's lease before its timer runs: the next message from its
+// Elapsed time reaches the end of a guest's lease before its timer runs: the next message from its
 // live connection is not read, and the connection closes.
 test('a guest out of time by the clock, before its timer, has no live connection', async () => {
   const at = await world()
-  const now = spyOn(Date, 'now')
+  const now = spyOn(guests_store().time, 'elapsed_ms')
   try {
     const guests = guests_store()
-    const invite = guests.invite_create(at.id, Date.now())
-    const knock = guests.knock(invite.code, 'Ada', [], null, Date.now())
+    const invite = guests.invite_create(at.id)
+    const knock = guests.knock(invite.code, 'Ada', [], null)
     if (typeof knock === 'string') throw new Error(knock)
-    const guest = guests.admit(at.id, knock.id, Date.now())
+    const guest = guests.admit(at.id, knock.id)
     if (typeof guest === 'string') throw new Error(guest)
     const closed: (number | undefined)[] = []
     const data = {
@@ -447,7 +519,7 @@ test('a guest out of time by the clock, before its timer, has no live connection
     expect(closed).toEqual([])
 
     const read = spyOn(at.board(), 'session_message')
-    now.mockReturnValue(guest.expires_ms)
+    now.mockReturnValue(guests.expiry_elapsed_ms(guest.id)!)
     at.paired.heard(page, JSON.stringify({ type: 'ping' }))
     expect(read).not.toHaveBeenCalled()
     expect(closed).toEqual([4002])
@@ -461,13 +533,13 @@ test('a guest out of time by the clock, before its timer, has no live connection
 // Nor is a guest that only listens sent the board's changes once its lease ends by the clock.
 test('a guest out of time by the clock, before its timer, is sent nothing more', async () => {
   const at = await world()
-  const now = spyOn(Date, 'now')
+  const now = spyOn(guests_store().time, 'elapsed_ms')
   try {
     const guests = guests_store()
-    const invite = guests.invite_create(at.id, Date.now())
-    const knock = guests.knock(invite.code, 'Ada', [], null, Date.now())
+    const invite = guests.invite_create(at.id)
+    const knock = guests.knock(invite.code, 'Ada', [], null)
     if (typeof knock === 'string') throw new Error(knock)
-    const guest = guests.admit(at.id, knock.id, Date.now())
+    const guest = guests.admit(at.id, knock.id)
     if (typeof guest === 'string') throw new Error(guest)
     const [closed, sent]: [(number | undefined)[], unknown[]] = [[], []]
     const data = {
@@ -482,7 +554,7 @@ test('a guest out of time by the clock, before its timer, is sent nothing more',
     const heard = sent.length
     expect(heard).toBeGreaterThan(0)
 
-    now.mockReturnValue(guest.expires_ms)
+    now.mockReturnValue(guests.expiry_elapsed_ms(guest.id)!)
     room.send('{"type":"ping"}')
     expect(sent).toHaveLength(heard)
     expect(closed).toEqual([4002])

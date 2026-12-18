@@ -4,9 +4,10 @@
 
 import { execFile } from 'node:child_process'
 import dgram from 'node:dgram'
-import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import type { PortStore } from './home_file'
+import { time_real, type Time, type TimerHandle } from '../shared/time'
 import type { PortMapDeps, Route } from './port_map'
 
 const route_wait_ms = 2000
@@ -80,6 +81,7 @@ export function route_gateway(out: string): string | null {
 }
 
 function udp<T>(
+  time: Time,
   host: string,
   port: number,
   bytes: Uint8Array,
@@ -91,18 +93,18 @@ function udp<T>(
   return new Promise<T | null>((done) => {
     const socket = dgram.createSocket('udp4')
     let phase: 'waiting' | 'retried' | 'closed' = 'waiting'
-    let again: ReturnType<typeof setTimeout> | undefined
+    let again: TimerHandle | undefined
     const end = (answer: T | null) => {
       if (phase === 'closed') return
       phase = 'closed'
-      clearTimeout(timer)
-      clearTimeout(again)
+      time.timeout_clear(timer)
+      if (again !== undefined) time.timeout_clear(again)
       socket.removeAllListeners()
       socket.on('error', () => undefined)
       socket.close()
       done(answer)
     }
-    const timer = setTimeout(() => end(null), wait_ms)
+    const timer = time.timeout_set(() => end(null), wait_ms)
     socket.on('error', () => end(null))
     // Only the router asked is heard, and of what comes as from it only what reads: anything
     // else on the network may send here too, under its name, for as long as the wait.
@@ -115,7 +117,7 @@ function udp<T>(
       if (error) end(null)
     })
     // Said once more, should the first have been lost on the way: the two are one asking.
-    again = setTimeout(() => {
+    again = time.timeout_set(() => {
       if (phase !== 'waiting') return
       phase = 'retried'
       socket.send(bytes, port, host, () => undefined)
@@ -124,7 +126,9 @@ function udp<T>(
 }
 
 // One search sent to `to`, and what `gateway` answered it in `wait_ms`.
-function search_at(to: string, gateway: string, text: string, wait_ms: number): Promise<string[]> {
+function search_at(
+  time: Time, to: string, gateway: string, text: string, wait_ms: number,
+): Promise<string[]> {
   assert(ipv4.test(gateway) && ipv4.test(to), 'a search goes to an address, for a router')
   assert(wait_ms > 0 && wait_ms <= 5000, 'a search is short')
   return new Promise<string[]>((done) => {
@@ -134,13 +138,13 @@ function search_at(to: string, gateway: string, text: string, wait_ms: number): 
     const end = () => {
       if (phase === 'closed') return
       phase = 'closed'
-      clearTimeout(timer)
+      time.timeout_clear(timer)
       socket.removeAllListeners()
       socket.on('error', () => undefined)
       socket.close()
       done(answers)
     }
-    const timer = setTimeout(end, wait_ms)
+    const timer = time.timeout_set(end, wait_ms)
     socket.on('error', end)
     socket.on('message', (message, from) => {
       if (phase !== 'collecting' || from.address !== gateway) return
@@ -158,14 +162,16 @@ function search_at(to: string, gateway: string, text: string, wait_ms: number): 
 // person has allowed it to, so that asking may fail, and is let fail. Only what the router
 // itself answers is heard. The two go from two ports: the one the router is asked from is
 // told to no one else at home, who could otherwise answer there in the router's name.
-async function search(gateway: string, bytes: Uint8Array, wait_ms: number): Promise<string[]> {
+async function search(
+  time: Time, gateway: string, bytes: Uint8Array, wait_ms: number,
+): Promise<string[]> {
   assert(ipv4.test(gateway), 'a router has an IPv4 address')
   assert(bytes.length > 0 && bytes.length <= answer_bytes_max, 'a search is one small datagram')
   const all = `${search_to.address}:${search_to.port}`
   const text = new TextDecoder().decode(bytes)
   const to_router = text.replace(all, `${gateway}:${search_to.port}`)
-  const direct = search_at(gateway, gateway, to_router, wait_ms)
-  const wide = search_at(search_to.address, gateway, text, wait_ms)
+  const direct = search_at(time, gateway, gateway, to_router, wait_ms)
+  const wide = search_at(time, search_to.address, gateway, text, wait_ms)
   const [first, second] = await Promise.all([direct, wide])
   return [...first, ...second]
 }
@@ -183,26 +189,20 @@ function fetch_home(url: string, init: RequestInit): Promise<Response> {
 
 export const ways_file = 'ways_open.json'
 
-// `directory`: the data directory, where the ways open are written down.
-export function port_map_deps(log: (line: string) => void, directory: string): PortMapDeps {
+// A mapping is durable in the same home as the devices being met.
+export function port_map_deps(
+  log: (line: string) => void, directory: string, ports: PortStore, time: Time = time_real,
+): PortMapDeps {
   assert(typeof log === 'function', 'what is found is said')
   assert(path.isAbsolute(directory), 'the ways open are kept in the data directory')
-  const file = path.join(directory, ways_file)
-  assert(typeof crypto === 'object', 'the platform is here')
   return {
     route: () => route_read(),
-    udp,
-    search,
+    udp: (...args) => udp(time, ...args),
+    search: (...args) => search(time, ...args),
     fetch: fetch_home,
     nonce: () => crypto.getRandomValues(new Uint8Array(12)),
-    now_ms: () => Date.now(),
+    time,
     log,
-    kept: {
-      read: () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').slice(0, 256 * 1024) : null),
-      write: (text) => {
-        fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 })
-        fs.renameSync(`${file}.tmp`, file)
-      },
-    },
+    ports,
   }
 }

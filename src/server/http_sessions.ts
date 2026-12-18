@@ -240,8 +240,6 @@ export async function session_delete_route(request: Request, registry: BoardRegi
 
   if (result === 'not_found') return lookup_error({ kind: 'not_found' })
 
-  if (result === 'busy') return json_error(409, 'board_busy', 'An edit is in progress. Retry.')
-
   assert(result === 'removed', 'cleanup completed before the acknowledgement')
   assert(registry.board_open(id) === null, 'the deleted room is closed')
   return json_no_store({ deleted: id })

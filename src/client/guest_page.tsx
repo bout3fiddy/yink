@@ -6,9 +6,10 @@
 
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { DefaultColorStyle, DefaultSizeStyle, useEditor, type Editor } from 'tldraw'
+import { guest_owns_shape } from '../shared/canvas_rules'
 import {
+  guest_shape_meta,
   person_name_length_max,
-  shape_guest_stamp,
   type GuestDraftView,
   type PeopleMessage,
 } from '../shared/multiplayer'
@@ -286,7 +287,7 @@ function GuestRoom({ guest, board_name, owner_name, onEnd }: GuestRoomProps) {
     editor
       ? editor
           .getCurrentPageShapes()
-          .filter((s) => shape_guest_stamp(s)?.id === guest.id)
+          .filter((s) => guest_owns_shape(s, guest))
           .slice(-16)
           .map((s) => s.id)
       : []
@@ -377,7 +378,7 @@ function guest_pen(editor: Editor, guest: { readonly id: string; readonly name: 
   editor.updateInstanceState({ isGridMode: true })
   editor.setStyleForNextShapes(DefaultSizeStyle, 's')
   editor.setStyleForNextShapes(DefaultColorStyle, 'blue')
-  editor.getInitialMetaForShape = () => ({ guest: { id: guest.id, name: guest.name } })
+  editor.getInitialMetaForShape = () => guest_shape_meta(guest)
 }
 
 type ChatProps = {

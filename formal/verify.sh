@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
+      Queued|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -81,7 +81,12 @@ mutate Gate ForgetNotice StillFailed
 mutate Gate IgnoreFailure Complete
 
 check Requests Requests pass
-bun "$source_dir/compare.ts" Requests.dot
+# The adapter queues one request before it starts comparing successors.
+sed 's/Full = TRUE/Full = FALSE/' Requests.cfg > Queued.cfg
+check Requests Queued pass
+bun "$source_dir/compare.ts" Queued.dot
+mutate Requests KeepSplit AskOnce
+mutate Requests ExposeEarly Exposed
 mutate Requests KeepDraft DraftSafe
 mutate Requests KeepQuestion QuestionSafe
 
@@ -96,11 +101,20 @@ check Claims Members pass
 mutate Claims DropReplay Ownership
 mutate Claims CutAll OnlyTarget
 mutate Claims AllowStale Confirmed
+mutate Claims DropOnEnd KeptUntilHeard
+mutate Claims DropOnRefusal KeptUntilHeard
+mutate Claims DropOnRestart KeptUntilHeard
+mutate Claims AnswerFirst Delivers
+mutate Claims NeedAnchor Delivers
+mutate Claims RerunUnknown OneRun
+mutate Claims AskFirst PersonLast
+mutate Claims TakeOld Stable
 
 check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
+mutate Revisions SplitCommit Durable
 
 check WorkspaceStore WorkspaceStore pass
 mutate WorkspaceStore PublishFirst Durable
@@ -139,8 +153,31 @@ mutate InFlight OpenUnasked Closed
 mutate InFlight LeaveOpen Closed
 mutate InFlight LapseEarly Kept
 
+check Clock Clock pass
+mutate Clock OrderByWall OrderScoped
+mutate Clock LeaseByWall FullLease
+mutate Clock SkipInboundCheck NoExpiredWrite
+mutate Clock DeadlineByWall SaveDeadlineOk
+mutate Clock SkipOutboundCheck NoExpiredRead
+mutate Clock CodeByWall CodeExpiry
+
 check Slots Slots pass
 mutate Slots GuestsFill OwnerRoom
+
+check Grant Grant pass
+mutate Grant KeepHeldRead NoActAfterEnd
+mutate Grant DropLeaseTimer ExpiryClosed
+mutate Grant KeepInstall NoActAfterEnd
+mutate Grant CrossGrantReplace SessionOwned
+mutate Grant DeferRevokedOpen NoLiveAfterEnd
+mutate Grant KeepQueued NoActAfterEnd
+mutate Grant KeepRefresh NoActAfterEnd
+mutate Grant SkipOpenExpiry NoLateOpen
+mutate Grant TrustExistingTimer NoLateOpen
+mutate Grant SkipDeviceOpenCheck NoLiveAfterEnd
+mutate Grant GuestsFillBoard OwnerRoom
+mutate Grant KeepUploadSpace SpaceReleased
+mutate Grant KeepDirectReport NoActAfterEnd
 
 check Chat Chat pass
 mutate Chat Remount SameRow
@@ -153,6 +190,26 @@ check Speech Speech pass
 mutate Speech PartialFinal Words
 mutate Speech KeepInterim Clears
 mutate Speech LeakAudio Privacy
+
+check VoiceKeep VoiceKeep pass
+mutate VoiceKeep ByRequest Sealed
+mutate VoiceKeep AddToday Retained
+mutate VoiceKeep TrustBlob Admitted
+mutate VoiceKeep TrustFragment Admitted
+mutate VoiceKeep ScanRows Indexed
+mutate VoiceKeep ChargeAgain Atomic
+mutate VoiceKeep ChargeFragment Atomic
+mutate VoiceKeep CheckFirst Admitted
+mutate VoiceKeep IgnoreBare Admitted
+mutate VoiceKeep IgnoreReadError ReadSafe
+mutate VoiceKeep Estimate Atomic
+mutate VoiceKeep PublishEarly Sealed
+mutate VoiceKeep BillReplay Exact
+mutate VoiceKeep SweepOne Sealed
+mutate VoiceKeep AdoptLoose Unlinked
+mutate VoiceKeep IgnoreAdded RoundTrip
+mutate VoiceKeep KeepRemoved RoundTrip
+mutate VoiceKeep BillAdoptionTwice Exact
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped
@@ -170,6 +227,20 @@ check Pairing Pairing pass
 mutate Pairing LeaveCode Revoke
 mutate Pairing Volatile Persist
 mutate Pairing ExtraUse Spent
+
+check HomeFile HomeFile pass
+mutate HomeFile CrashOnDamaged NoStartupCrash
+mutate HomeFile ResetOnDamaged DamagedRefused
+mutate HomeFile HalfImportOnError AtomicImport
+mutate HomeFile AskBeforeWrite WriteAhead
+mutate HomeFile DropOnWriteFail RouterTracked
+mutate HomeFile DropOnRouteChange RouterTracked
+mutate HomeFile DropOnRefusal RouterTracked
+mutate HomeFile DropOnSilentClose RouterTracked
+mutate HomeFile ReimportOnOpen ImportOnce
+mutate HomeFile SkipMirror ConfirmedKept
+mutate HomeFile MirrorBeforeCommit NoGhost
+mutate HomeFile IgnoreStamp ConfirmedKept
 
 for mode in voice selection; do
   sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"
@@ -198,12 +269,18 @@ mutate LiveViews LeakPage Clean
 mutate LiveViews DoubleInput OneTarget
 mutate LiveViews LoseField Stable
 mutate LiveViews PublishEvent Private
+mutate LiveViews SaveLive NoRows
+mutate LiveViews PassOlder Latest
+mutate LiveViews ShareSlot Latest
 
 check Canvas Canvas pass
 mutate Canvas IgnoreHash UnchangedTarget
 mutate Canvas SkipHead Latest
 mutate Canvas ReuseRoot NoOldWrites
 mutate Canvas PartialEdit Whole
+mutate Canvas AckEarly AckedKept
+mutate Canvas AckFailed AckedKept
+mutate Canvas FailAsError AckedKept
 
 check Media Media pass
 mutate Media SweepNamed Available
@@ -222,6 +299,10 @@ mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked
 mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
+mutate Roads StopPolling Retry
+mutate Roads Recount Once
+mutate Roads AckNew Snapshot
+mutate Roads ReserveLate Once
 
 bun "$source_dir/roads.ts"
 
@@ -241,6 +322,10 @@ mutate Ear KeepSpeech OwnSpeech
 mutate Ear SharedWake Wakeable
 mutate Ear SharedLoud Audible
 mutate Ear TopTaps Audible
+mutate Ear KeepTimer Together
+mutate Ear LateOpen Allowed
+mutate Ear LateGrant Together
+mutate Ear LateAnswer Retired
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
 mutate Wake SendFirst Fenced
@@ -259,6 +344,11 @@ check Resume Resume pass
 mutate Resume CountDial Listened
 mutate Resume CountHearing Listened
 mutate Resume KeepQuiet Listened
+mutate Resume OmitHelperStep Visible
+mutate Resume CountRestart StillQuiet
+mutate Resume KeepWorker Owned
+mutate Resume RestartAfterStop Owned
+mutate Resume OldProgress Current
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
@@ -328,6 +418,13 @@ mutate JournalSwitch PublishEarly Published
 mutate JournalSwitch ReadTemp Published
 mutate JournalSwitch DropOld Preserved
 
+check BoardFile BoardFile pass
+mutate BoardFile IgnoreStamp NothingLost
+mutate BoardFile AckUnmirrored NothingLost
+mutate BoardFile RefuseAfterMirror NoGhost
+mutate BoardFile SplitImport NothingLost
+mutate BoardFile RemoveOld NothingLost
+
 check TurnReview TurnReview pass
 mutate TurnReview GuessTime FollowsAnswer
 mutate TurnReview ForgetGroup FollowsAnswer
@@ -344,11 +441,14 @@ mutate Turns JoinOnSend EchoOnly
 mutate Turns StopWaiting Targets
 mutate Turns ForgetStop Targets
 mutate Turns ForgetAnswered OneAnswer
+mutate Turns GuestSteers Isolated
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly
 mutate Gestures LateHold CanHold
 mutate Gestures StickyZoom Recovered
+mutate Gestures IgnoreRest Rested
+mutate Gestures CarrySpeed Timed
 
 check TabSession TabSession pass
 mutate TabSession ForgetProbe Watched
@@ -370,6 +470,11 @@ check Release Release pass
 mutate Release StaleTag ExactCommit
 mutate Release EarlyPublish Built
 mutate Release IgnoreFailure Installed
+mutate Release InlineValues Private
+mutate Release DefaultFolder SameFolder
+mutate Release ResetState Preserved
+mutate Release SkipCheck Checked
+mutate Release SplitSwitch Whole
 
 check Transfers Transfers pass
 mutate Transfers ClearOnError Kept
@@ -380,11 +485,52 @@ check KeptPage KeptPage pass
 mutate KeptPage KeepBeforeFiles Whole
 mutate KeptPage KeepRefusal Forgotten
 mutate KeptPage ReloadTouched Untaken
+mutate KeptPage StripHeaders HeadersKept
+mutate KeptPage HardcodeHeaders HeadersKept
+mutate KeptPage SkipHeaderUpdate HeadersKept
+mutate KeptPage IgnoreHandshakeRefusal Forgotten
+mutate KeptPage StaleAfterRefusal Forgotten
 
 check Composers Composers pass
 mutate Composers CrossChat Separate
 mutate Composers RemoteOverwrites Protected
 mutate Composers LoseLater Restored
+
+check Pending Pending pass
+mutate Pending DropOnReconnect NoLostInk
+mutate Pending DropOnWipe NoLostInk
+mutate Pending ForgetOnSend NoLostInk
+mutate Pending ReapplyAcked Once
+mutate Pending SkipClockJump CurrentEpoch
+mutate Pending MarkOnSend NoLostInk
+mutate Pending ForgetOnRestart Once
+mutate Pending ShareClock NoLostInk
+mutate Pending SquashOffline NoLostInk
+mutate Pending CountPartial Replay
+mutate Pending CountRebase Replay
+mutate Pending CoverDiscard Replay
+mutate Pending ForgetCut Replay
+mutate Pending UseExpired Replay
+mutate Pending AssumeHeard Replay
+mutate Pending Overflow Bounded
+mutate Pending FilterOffline Replay
+mutate Pending SkipAhead Ordered
+mutate Pending Rewind Ordered
+mutate Pending TrustPushId Owned
+mutate Pending KeepBoth Owned
+mutate Pending ShareGrant Owned
+mutate Pending FilterUndo Replay
+mutate Pending RefuseOwner Owned
+mutate Pending ResumeWithoutClock Clocked
+mutate Pending RefuseLegacy Clocked
+
+check Room Room pass
+mutate Room CheckBeforeWait PageLimit
+mutate Room SweepBeforeWait ShownKept
+mutate Room GuestBeforeWait GuestCap
+mutate Room StaleBatchCap GuestCap
+mutate Room WriteAfterClose NoWriteAfterClose
+mutate Room TrustStaleVideo VideoKept
 
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"

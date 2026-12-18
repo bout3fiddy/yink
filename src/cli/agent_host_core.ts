@@ -20,8 +20,18 @@ import {
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
 
+// Written before handing work over, then replaced with the answer before sending it.
+export type WorkKept = { readonly id: string; readonly answer?: Ack }
+export type WorkStore = {
+  read(): readonly WorkKept[]
+  write(kept: readonly WorkKept[]): void
+}
+export const work_kept_max = 256
+
 export type HostAction =
   | { kind: 'write'; line: string }
+  | { kind: 'recall'; id: string }
+  | { kind: 'unsure'; id: string; key: string }
   | {
       kind: 'ack'
       id: string
@@ -187,30 +197,27 @@ const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']
 
 type RunningTurn =
-  | { phase: 'idle'; ids: [] }
-  | { phase: 'running' | 'interrupting'; ids: string[] }
-
-// The answers kept until the board takes them.
-const unheard_max = 256
+  | { phase: 'idle'; requests: [] }
+  | { phase: 'running' | 'interrupting'; requests: HostRequest[] }
 
 export class HostCore {
   // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
-  private readonly sent = new Map<string, string>()
+  private readonly sent = new Map<string, HostRequest>()
 
   // Taken into the turn now running, in the order they were taken.
-  private turn: RunningTurn = { phase: 'idle', ids: [] }
+  private turn: RunningTurn = { phase: 'idle', requests: [] }
 
-  // Who sent each request in hand. One from someone else waits in held, in order, until the
-  // turn ends: it is not the sender's next message, and its answer is not theirs.
-  private readonly from = new Map<string, string>()
-
-  // The name of the agent that asked each request in hand that another agent asked.
-  private readonly asked_by = new Map<string, string>()
+  // Only the person can have several requests in hand. A guest or another agent has one
+  // turn to itself, including while its first message still awaits an echo.
+  private sender: 'person' | 'guest' | { agent: string } | null = null
   private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
+  // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
+  private readonly finished = new Set<string>()
   private readonly said = new Map<string, string>()
-  // Answers the board has not yet heard: a request sent again is answered again, not run again.
-  private readonly unheard = new Map<string, Ack>()
+  private kept: readonly WorkKept[]
+  // Waiting for the vendor's run, then for the person's choice under its question key.
+  private readonly recovering = new Map<string, { request: HostRequest; key?: string }>()
 
   private naming = false
   private naming_echoed = false
@@ -226,7 +233,33 @@ export class HostCore {
     private readonly uuid: () => string,
     private readonly context: (request: HostRequest) => string | null = () => null,
     private readonly person: () => string | null = () => null,
-  ) {}
+    private readonly store?: WorkStore,
+  ) {
+    this.kept = store?.read().slice(-work_kept_max) ?? []
+  }
+
+  // Replace all the records of a turn together. Without a store they live for this host alone.
+  private keep(remove: readonly string[], add: readonly WorkKept[] = []): void {
+    const rest = this.kept.filter(({ id }) => !remove.includes(id))
+    if (rest.length === this.kept.length && add.length === 0) return
+
+    const next = [...rest, ...add].slice(-work_kept_max)
+    this.store?.write(next)
+    this.kept = next
+  }
+
+  private finish(id: string): void {
+    this.keep([id])
+    this.remember_finished(id)
+  }
+
+  private remember_finished(id: string): void {
+    this.finished.delete(id)
+    this.finished.add(id)
+    if (this.finished.size > work_kept_max) {
+      this.finished.delete(this.finished.keys().next().value!)
+    }
+  }
 
   // Before it joins, the agent chooses what it is called on the board, apart from the names
   // there and, as far as it can, from those on the person's other boards.
@@ -287,58 +320,67 @@ export class HostCore {
 
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
-    const known = this.held_all().includes(request.id)
-    const answer = this.unheard.get(request.id)
+    const { id, state } = request
+    if (this.stopped.has(id) || this.finished.has(id)) return []
 
-    // Queued still, the board lost the receipt as well: it goes first, as the board takes no
-    // answer to a queued request.
-    if (answer !== undefined && request.state === 'queued') {
-      return [{ kind: 'ack', id: request.id, state: 'received' }, answer]
+    // Neither an answer nor a question can go on a queued request. Repeat a lost receipt
+    // even when we already have the work in hand.
+    const receipt: Ack[] = state === 'queued' ? [{ kind: 'ack', id, state: 'received' }] : []
+    if (this.held_all().includes(id)) return receipt
+
+    const kept = this.kept.find(one => one.id === id)
+    if (kept?.answer) return [...receipt, kept.answer]
+    if (kept || state === 'working') {
+      this.recovering.set(id, { request })
+      return [...receipt, { kind: 'recall', id }]
     }
-    if (answer !== undefined) return [answer]
-    if (this.stopped.has(request.id)) return []
 
-    // A request sent again while queued lost its receipt: nothing else can move it on the board,
-    // so the receipt goes again. The work is already in hand.
-    if (known && request.state !== 'queued') return []
-    if (known) return [{ kind: 'ack', id: request.id, state: 'received' }]
+    return this.dispatch(request, receipt)
+  }
 
-    const actions: Ack[] = []
+  recalled(id: string, words: string | null): HostAction[] {
+    const pending = this.recovering.get(id)
+    if (!pending || pending.key !== undefined) return []
 
-    if (request.state === 'queued') actions.push({ kind: 'ack', id: request.id, state: 'received' })
+    if (words !== null) {
+      const message = answer_text(words, false)
+      return this.recovered({ kind: 'ack', id, state: 'updated', message })
+    }
 
-    const [first] = this.hand()
+    pending.key = this.uuid()
+    return [{ kind: 'unsure', id, key: pending.key }]
+  }
 
-    // Only the person's message carries on the person's turn. Any other request waits for the
-    // turn to end, an agent's even when its own question is in hand: once written, a request
-    // cannot be called back, and one Claude had not taken by the turn's end would run a turn of
-    // its own while the person's next message waited through it.
-    const steers = sender_of(request) === '' && this.from.get(first ?? '') === ''
+  private recovered(answer: Ack): HostAction[] {
+    this.keep([answer.id], [{ id: answer.id, answer }])
+    this.recovering.delete(answer.id)
+    return [answer]
+  }
 
-    if (first !== undefined && !steers) {
+  private dispatch(request: HostRequest, actions: Ack[]): HostAction[] {
+    const sender = this.sender
+    if (sender !== null && (sender !== 'person' || !personal(request))) {
       this.held.push(request)
-      const agent = this.asked_by.get(first)
 
-      // The person's message held while the agent answers another agent says so, so a chat
-      // that seems still has its reason.
-      if (agent === undefined || request.asked_by !== undefined) return actions
+      // The person's message held while the agent answers another agent says whose.
+      if (typeof sender !== 'object' || request.asked_by !== undefined) return actions
 
-      return actions.map((action) => ({ ...action, message: `Answering ${agent} first.` }))
+      return actions.map(action => ({ ...action, message: `Answering ${sender.agent} first.` }))
     }
 
     return this.outward([...actions, this.handed(request)])
   }
 
   private handed(request: HostRequest): HostAction {
-    const sender = sender_of(request)
     assert(
-      this.hand().every((id) => this.from.get(id) === sender),
-      'the requests in hand are from one sender',
+      this.sender === null || (this.sender === 'person' && personal(request)),
+      'only the person steers their own turn',
     )
+    if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
     const uuid = this.uuid()
-    this.sent.set(uuid, request.id)
-    this.from.set(request.id, sender)
-    if (request.asked_by !== undefined) this.asked_by.set(request.id, request.asked_by)
+    this.sent.set(uuid, request)
+    this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
+      : request.guest_name !== undefined ? 'guest' : 'person'
 
     if (this.owned.has(request.id)) return { kind: 'write', line: user_line(uuid, request.text!) }
 
@@ -373,14 +415,19 @@ export class HostCore {
   stop(id: string): HostAction[] {
     const held = this.held.findIndex((request) => request.id === id)
 
-    if (held >= 0) {
-      this.held.splice(held, 1)
+    if (this.recovering.delete(id) || held >= 0) {
+      if (held >= 0) this.held.splice(held, 1)
+      this.finish(id)
       return []
     }
 
-    const waiting = [...this.sent.values()].includes(id)
+    const waiting = [...this.sent.values()].some(request => request.id === id)
 
-    if (this.owned.has(id) || (!waiting && !this.turn.ids.some(one => one === id))) return []
+    const running = this.turn.requests.some(one => one.id === id)
+    if (this.owned.has(id) || (!waiting && !running)) {
+      if (!this.owned.has(id) && this.kept.some((one) => one.id === id)) this.finish(id)
+      return []
+    }
 
     this.stopped.add(id)
 
@@ -390,8 +437,19 @@ export class HostCore {
     return [interrupt(this.uuid())]
   }
 
-  // The person answered a question Claude asked before acting.
+  // Only an explicit yes to this request's question hands it over again, as its original
+  // sender. The ordinary rules for steering and waiting still apply.
   answer(key: string, allow: boolean): HostAction[] {
+    for (const [id, pending] of this.recovering) {
+      if (pending.key !== key) continue
+      if (!allow) {
+        return this.recovered({ kind: 'ack', id, state: 'failed', message: 'Not run again.' })
+      }
+
+      this.recovering.delete(id)
+      return this.dispatch(pending.request, [])
+    }
+
     const ask = this.asks.get(key)
 
     if (ask === undefined) return []
@@ -419,11 +477,11 @@ export class HostCore {
   }
 
   private held_all(): readonly string[] {
-    return [...this.hand(), ...this.held.map((request) => request.id)]
+    return [...this.hand(), ...this.held.map(request => request.id), ...this.recovering.keys()]
   }
 
   private hand(): readonly string[] {
-    return [...this.sent.values(), ...this.turn.ids]
+    return [...this.sent.values(), ...this.turn.requests].map(request => request.id)
   }
 
   // What the board is told of the host's own messages: nothing but an answer, which is said.
@@ -442,17 +500,70 @@ export class HostCore {
 
   // Whether Claude has work in hand, so a new message would wait for a step to end.
   busy(): boolean {
-    return this.sent.size > 0 || this.turn.phase !== 'idle'
+    return this.sender !== null
+  }
+
+  // Recovery or an unacknowledged answer holds the host open: it cannot sleep or retire while
+  // it still owes the board work or an answer.
+  idle(): boolean {
+    return (
+      !this.busy() &&
+      this.recovering.size === 0 &&
+      !this.kept.some((one) => one.answer !== undefined)
+    )
+  }
+
+  // The supervisor replaced a silent engine. The listener stays up, so there may be no
+  // redelivery. Recover even an unechoed message, but hand waiting senders over as usual.
+  restarted(): HostAction[] {
+    const actions: HostAction[] = []
+    for (const id of this.stopped) {
+      if (!this.owned.has(id)) this.remember_finished(id)
+    }
+    this.keep([...this.stopped])
+    for (const request of [...this.turn.requests, ...this.sent.values()]) {
+      const { id } = request
+      if (this.owned.delete(id) || this.stopped.has(id)) continue
+      this.recovering.set(id, { request })
+      actions.push({ kind: 'recall', id })
+    }
+    this.hand_clear()
+    return [...actions, ...this.released()]
+  }
+
+  private hand_clear() {
+    this.sent.clear()
+    this.turn = { phase: 'idle', requests: [] }
+    this.sender = null
+    this.stopped.clear()
+    this.said.clear()
+    this.asks.clear()
+  }
+
+  // The program exited. This host is leaving, but a crash before it tells the board must
+  // leave a successor the same failures, including for requests still waiting their turn.
+  gone(message: string): Ack[] {
+    const held = this.holding()
+    const failed = held.filter(id => !this.stopped.has(id)).map((id): Ack =>
+      ({ kind: 'ack', id, state: 'failed', message }),
+    )
+    this.keep(held, failed.map(answer => ({ id: answer.id, answer })))
+    this.recovering.clear()
+    this.held.length = 0
+    this.hand_clear()
+    this.owned.clear()
+    return failed
   }
 
   private taken(uuid: string): HostAction[] {
-    const id = this.sent.get(uuid)
+    const request = this.sent.get(uuid)
 
-    if (id === undefined) return []
+    if (request === undefined) return []
 
+    const { id } = request
     this.sent.delete(uuid)
-    if (this.turn.phase === 'idle') this.turn = { phase: 'running', ids: [] }
-    this.turn.ids.push(id)
+    if (this.turn.phase === 'idle') this.turn = { phase: 'running', requests: [] }
+    this.turn.requests.push(request)
 
     if (this.stopped.has(id)) {
       if (this.turn.phase === 'interrupting') return []
@@ -461,14 +572,14 @@ export class HostCore {
       return [interrupt(this.uuid())]
     }
 
-    const first = this.turn.ids.find(one => !this.owned.has(one))
+    const first = this.turn.requests.find(one => !this.owned.has(one.id))?.id
     if (first === undefined) return []
     return [{ kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } }]
   }
 
   // A progress update belongs to the newest request in this turn.
   private spoke(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.ids.filter((held) => !this.stopped.has(held)).at(-1)
+    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
     const text = typeof message.text === 'string' ? message.text.trim() : ''
 
     if (id === undefined || this.naming || text === '') return []
@@ -477,7 +588,7 @@ export class HostCore {
   }
 
   private stepped(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.ids.filter((held) => !this.stopped.has(held)).at(-1)
+    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
 
     if (id === undefined || this.naming) return []
 
@@ -513,32 +624,37 @@ export class HostCore {
       return this.naming_echoed ? [named] : [{ kind: 'unechoed' }, named]
     }
 
-    const turn = this.turn.ids
+    const turn = this.turn.requests.map(request => request.id)
     const interrupted = this.turn.phase === 'interrupting'
     const first = turn.find(one => !this.owned.has(one))
-    this.turn = { phase: 'idle', ids: [] }
+    this.turn = { phase: 'idle', requests: [] }
+    if (this.sent.size === 0) this.sender = null
     const open = turn.filter((id) => !this.stopped.has(id))
 
     for (const id of turn) {
       this.said.delete(id)
-      this.stopped.delete(id)
-      this.from.delete(id)
-      this.asked_by.delete(id)
+      if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
     }
 
     const answered = this.answered(open, interrupted, message, words, first)
-    for (const action of answered) {
-      if (action.kind === 'ack' && !this.owned.has(action.id)) this.unheard.set(action.id, action)
-    }
-    // Those the board will never send again are few: the oldest go past a bound.
-    for (const id of [...this.unheard.keys()].slice(0, -unheard_max)) this.unheard.delete(id)
+    this.keep(turn, answered.flatMap(answer =>
+      this.owned.has(answer.id) ? [] : [{ id: answer.id, answer }],
+    ))
     return [...answered, ...this.released()]
   }
 
-  // The board took an answer: a request sent again after it is the board's to refuse. One it
-  // did not take, a failure or a refusal, is given again.
+  // The board took an answer: remember it as finished so a stale delivery is never run again,
+  // and drop its kept copy. One it did not take, a failure or a refusal, stays owed.
   heard(action: Ack, status: number): void {
-    if (status === 200 && this.unheard.get(action.id) === action) this.unheard.delete(action.id)
+    if (status === 200 && this.kept.some(one => one.answer === action)) this.finish(action.id)
+  }
+
+  // The board's chat already holds a final outcome for a request we kept an obligation for: drop
+  // the kept record so a lost 200 followed by a 409 retry does not hold the host open forever.
+  settled(id: string): void {
+    if (this.held_all().includes(id) || !this.kept.some((one) => one.id === id)) return
+
+    this.finish(id)
   }
 
   private answered(
@@ -547,7 +663,7 @@ export class HostCore {
     message: Record<string, unknown>,
     words: string,
     first: string | undefined,
-  ): HostAction[] {
+  ): Ack[] {
     if (open.length === 0) return []
 
     if (interrupted) {
@@ -569,7 +685,7 @@ export class HostCore {
     return [
       ...open
         .filter((id) => id !== last)
-        .map((id): HostAction => ({
+        .map((id): Ack => ({
           kind: 'ack', id, state: 'updated', message: carried_message,
           ...(first && { turn: { id: first, part: 'carried' } }),
         })),
@@ -586,12 +702,11 @@ export class HostCore {
   private released(): HostAction[] {
     if (this.busy() || this.held.length === 0) return []
 
-    const person = this.held.filter((request) => sender_of(request) === '')
+    const person = this.held.filter(personal)
     const handing = person.length > 0 ? person : [this.held[0]!]
     const rest = this.held.filter((request) => !handing.includes(request))
     this.held.splice(0, this.held.length, ...rest)
     assert(handing.length > 0, 'a held request is released')
-    assert(new Set(handing.map(sender_of)).size === 1, 'what is handed over is from one sender')
     return handing.map((request) => this.handed(request))
   }
 
@@ -608,11 +723,8 @@ export class HostCore {
   }
 }
 
-// Who a request is from: the person, or an agent of a board, named as the board names it.
-function sender_of(request: HostRequest): string {
-  if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
-  return request.asked_by === undefined ? '' : `${request.asked_by} ${request.asked_from ?? ''}`
-}
+const personal = (request: HostRequest) =>
+  request.guest_name === undefined && request.asked_by === undefined
 
 export const interrupt = (request_id: string): { kind: 'write'; line: string } => ({
   kind: 'write',

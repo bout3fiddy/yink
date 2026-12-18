@@ -5,7 +5,7 @@
 // terminal. Each message goes to the selected agent, even while another step runs.
 // Stop on the board interrupts the agent; End, which revokes the member, ends it and the host.
 
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -19,13 +19,18 @@ import {
   type IdleVerdict,
 } from '../shared/agent_idle'
 import { assert } from '../shared/assert'
+import { agent_quiet_ms } from '../shared/board_agents_now'
 import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
+import { time_real } from '../shared/time'
+import { grant_open, grant_timer, type Grant } from '../server/grant'
+import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import type { ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
 import {
   type Binding,
   event_state_terminal,
+  recovery_question,
   request_id_pattern,
   whiteboard_path,
   whiteboard_protocol,
@@ -47,6 +52,9 @@ import {
   type AgentConfig,
 } from '../server/agents_config'
 import { profile_name_read } from '../server/profile'
+import { file_remove } from '../server/storage'
+import { engine_line_chars_max, lines } from '../server/agent_lines'
+import { codex_ask } from '../server/agent_models'
 import { server_state_read, type ServerState } from '../server/server_state'
 import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
@@ -85,7 +93,10 @@ import {
   helpers_report,
   type Helper,
 } from '../shared/agent_helpers'
-import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
+import {
+  CodexBridge, codex_answers, commands_begun, interrupting, type CodexThread,
+} from './codex_bridge'
+import { work_kept_file, work_store } from './work_kept'
 import {
   HostCore,
   earlier_lines,
@@ -109,8 +120,9 @@ import {
 } from './drawer_port'
 import { request_takes, selection_bundle_format, take_bundle_fetch } from './request_bundle'
 import { api_request, board_find } from './board_client'
-import { data_directory, repo_root } from './board_process'
+import { data_directory, home_root } from './board_process'
 import {
+  binding_drop,
   binding_file_of,
   idle_policy_from_env,
   idle_tick_from_env,
@@ -130,17 +142,13 @@ const naming_wait_ms = 45_000
 
 const ack_tries = 3
 
-// The longest line a thinker or drawer may print that the host reads. A picture the
-// agent looks at comes back to it whole, base64 in one line of 2 MB and more: kept whole, such
-// lines left the host holding 150 MB more after days (2026-12-11), and the host reads no
-// picture. A longer line is passed over to its end, unread.
-const engine_line_chars_max = 256 * 1024
+export { lines } from '../server/agent_lines'
 
 // A resumed session's id, as each engine names it, handed to a host taking over.
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
-type Ask = Extract<HostAction, { kind: 'ask' }>
+type Ask = Extract<HostAction, { kind: 'ask' | 'unsure' }>
 
 // The board's own folder and shared parts.
 export type BoardPlace = {
@@ -502,7 +510,8 @@ async function host_port(place: Place): Promise<number | null> {
 // The name the person gave in Settings, read each time so a new one is used from their next
 // message on. None until they give one.
 function person_name(): string | null {
-  return profile_name_read(context_home(data_directory(), path.join(repo_root, 'data')))
+  const directory = data_directory()
+  return profile_name_read(context_home(directory, path.join(home_root, 'data')), directory)
 }
 
 type Admission =
@@ -514,7 +523,13 @@ type Admission =
 // A sleeping program can be woken only with that session.
 type Thinker =
   | { phase: 'cold'; resume: null }
-  | { phase: 'awake' | 'rest_pending'; engine: Engine; resume: string | null }
+  | {
+      phase: 'awake' | 'rest_pending'
+      worker: Worker
+      run: WorkerRun
+      engine: Engine
+      resume: string | null
+    }
   | { phase: 'hibernated'; resume: string }
 
 type Listening =
@@ -526,7 +541,7 @@ type Drawing =
   | { phase: 'detached'; since_ms: number }
 
 type BriefWrite = { phase: 'writing' | 'dirty'; done: Promise<void> }
-type Question = { phase: 'posting' | 'waiting'; event: string }
+type Question = { phase: 'posting' | 'waiting' | 'retry'; event: string; yes: string }
 type Hydration = { phase: 'hydrating' | 'cancelled' }
 
 type AckStep =
@@ -541,6 +556,7 @@ export function ack_after(attempt: number, status: number | null): AckStep {
 }
 
 class AgentHost {
+  private readonly grant: Grant
   private readonly log_fd: number
   private readonly binding_file: string
   private get folder(): string {
@@ -548,11 +564,8 @@ class AgentHost {
     return this.board.folder
   }
 
-  private readonly core = new HostCore(
-    () => crypto.randomUUID(),
-    (request) => this.context_for(request, this.told_agent),
-    person_name,
-  )
+  private readonly core: HostCore
+  private reading: ReturnType<typeof saved_run> | null = null
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, Question>()
   private readonly hydrating = new Map<string, Hydration>()
@@ -567,7 +580,7 @@ class AgentHost {
   private helpers: Helper[] = []
   private own_ms: number | null = null
   private helpers_told = JSON.stringify(helpers_none)
-  private helpers_retry: ReturnType<typeof setTimeout> | null = null
+  private helpers_retry: (() => void) | null = null
   private get claude() {
     return 'engine' in this.thinker ? this.thinker.engine : null
   }
@@ -610,9 +623,9 @@ class AgentHost {
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
 
-  // Started for a workflow's run: whether it took it, and then whether it has been given it.
-  private run_phase: 'none' | 'taken' | 'working' = 'none'
-  private note: { phase: 'tidying' | 'writing' | 'cancelled'; run: NoteRun | TidyRun } | null = null
+  // The host keeps its workflow's place until the board has its ending.
+  private run_phase: 'none' | 'taken' | 'settled' = 'none'
+  private note: NoteRun | TidyRun | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
 
@@ -623,13 +636,19 @@ class AgentHost {
   private last_activity_ms = Date.now()
   private drawer_used_ms = 0
   private idle_phase: 'ready' | 'checking' | 'rechecking' = 'ready'
-  private idle_timer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly place: Place) {
     const { directory, session } = place
+    this.grant = grant_open({ kind: 'worker', id: 'host', board: session, time: time_real })
     this.log_fd = fs.openSync(path.join(directory, `${session}-${process.pid}.log`), 'a', 0o600)
     this.binding_file =
       place.adopt?.binding_file ?? path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+    this.core = new HostCore(
+      () => crypto.randomUUID(),
+      (request) => this.context_for(request, this.told_agent),
+      person_name,
+      work_store(work_kept_file(this.binding_file)),
+    )
   }
 
   private log(line: string) {
@@ -709,10 +728,13 @@ class AgentHost {
     return status === 200
   }
 
-  // Whether the run it was started for has ended: it was given it and holds nothing now.
-  private run_done(): boolean {
-    assert(this.place.take !== undefined || this.run_phase === 'none', 'only a run agent has one')
-    return this.run_phase === 'working' && this.core.holding().length === 0 && !this.core.busy()
+  // Only an acknowledged ending or the board's own record of it ends a workflow host.
+  // An exhausted HTTP attempt alone would discard its binding and the answer still owed.
+  private run_end() {
+    if (this.run_phase !== 'settled' || !this.core.idle() || this.acks.size > 0) return
+    assert(this.place.take !== undefined, 'only a run agent ends with its run')
+    this.run_phase = 'none'
+    void this.leave_and_end(0, 'its run is done')
   }
 
   // A missing workspace must never send a task into an unrelated directory.
@@ -720,7 +742,7 @@ class AgentHost {
     const { session } = this.place
 
     try {
-      const home = context_home(data_directory(), path.join(repo_root, 'data'))
+      const home = context_home(data_directory(), path.join(home_root, 'data'))
       const opened = folder_ensure(home, session, title)
       this.log(`board folder ${opened.folder}${opened.created ? ', new' : ''}`)
       return { ...opened, parts: parts_ensure(home), title: title ?? session }
@@ -744,7 +766,32 @@ class AgentHost {
     return this.place.agent.drawer !== undefined
   }
 
-  private claude_start(resume?: string) {
+  private thinker_resume(): string | undefined {
+    if (!('engine' in this.thinker)) return this.thinker.resume ?? undefined
+    return this.thinker.engine.resume_id() ?? this.thinker.resume ?? undefined
+  }
+
+  private thinker_working(): boolean {
+    return (
+      this.admission.phase === 'naming' ||
+      ((this.core.busy() || this.helpers_busy()) && this.questions.size === 0)
+    )
+  }
+
+  private thinker_pace(step = false) {
+    if (!('run' in this.thinker)) return
+
+    if (this.thinker_working()) {
+      if (step || this.thinker.worker.step_ms === null) this.thinker.run.step()
+    } else {
+      this.thinker.run.rest()
+    }
+  }
+
+  private engine_launch(
+    resume: string | undefined,
+    read: (message: Record<string, unknown>) => void,
+  ): Engine {
     const { agent, session } = this.place
     const system = host_system(
       this.binding_file,
@@ -761,7 +808,7 @@ class AgentHost {
     this.log(`${verb} ${agent.name} in ${this.folder}`)
     const agy_bridge =
       speaks === 'agy' ? new AgyBridge(resume === undefined ? system : null, resume ?? null) : null
-    const claude = engine_start({
+    return engine_start({
       argv: codex
         ? codex_argv(agent)
         : speaks === 'agy'
@@ -773,17 +820,59 @@ class AgentHost {
       log: (line) => this.log(line),
       log_fd: this.log_fd,
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
-      read: (message) => this.claude_read(message),
+      read,
     })
-    this.thinker = { phase: 'awake', engine: claude, resume: resume ?? null }
+  }
+
+  private claude_start(resume?: string) {
+    let started_once = false
+    let current: { engine: Engine; run: WorkerRun } | null = null
+    let worker_ref: Worker | null = null
+    worker_ref = worker_open(this.grant, 'agent', agent_quiet_ms, (run) => {
+      const use = started_once ? (this.thinker_resume() ?? resume) : resume
+      started_once = true
+      const claude = this.engine_launch(use, (message) => {
+        if (!run.grant.live) return
+        this.claude_read(message)
+      })
+      current = { engine: claude, run }
+      if ('worker' in this.thinker && this.thinker.worker === worker_ref) {
+        this.thinker.engine = claude
+        this.thinker.run = run
+        this.thinker.resume = use ?? null
+        this.act(this.core.restarted())
+        this.thinker_pace()
+      }
+      claude.exits((code) => {
+        const live = run.grant.live
+        run.exited()
+        // The exit itself can cross the quiet deadline and start a replacement.
+        if (live && this.claude === claude) void this.claude_gone(code)
+      })
+      return () => {
+        if (worker_ref?.quiet) {
+          this.log(`${this.place.agent.name} quiet past ${agent_quiet_ms} ms; restarting`)
+          this.helpers_gone()
+        }
+        kill_group(claude.process.pid)
+      }
+    })
+    const opened = current as { engine: Engine; run: WorkerRun } | null
+    if (worker_ref === null || opened === null) return
+
+    this.thinker = {
+      phase: 'awake',
+      worker: worker_ref,
+      run: opened.run,
+      engine: opened.engine,
+      resume: resume ?? null,
+    }
     this.listener?.sleeping(false)
-    claude.exits((code) => {
-      if (this.claude === claude) void this.claude_gone(code)
-    })
   }
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
+    if (this.ending) return
     const id = this.claude?.resume_id() ?? null
     if (id !== null && 'engine' in this.thinker) this.thinker.resume = id
 
@@ -799,15 +888,15 @@ class AgentHost {
       if (this.thinker.phase === 'rest_pending') this.engine_rest()
     }
 
+    const stepped = message.type !== 'system' || message.subtype === 'background_tasks_changed'
+    this.thinker_pace(stepped)
+
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
     if (this.thinker.phase === 'rest_pending') this.engine_rest()
 
     // An agent started for a run ends with it, once its answer is on the board.
-    if (this.run_done()) {
-      void Promise.all(this.acks.values()).then(() => this.leave_and_end(0, 'its run is done'))
-      return
-    }
+    if (this.run_phase !== 'none') return this.run_end()
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
@@ -817,13 +906,11 @@ class AgentHost {
   }
 
   private async claude_gone(code: number | null) {
-    if (this.ending) return
-
     this.log(`${this.place.agent.name} exited ${code}`)
     const message = `${this.place.agent.name} stopped working.`
 
-    for (const id of this.core.holding())
-      this.ack_queue({ kind: 'ack', id, state: 'failed', message })
+    this.run_phase = 'none'
+    this.act(this.core.gone(message))
 
     await Promise.all(this.acks.values())
     await this.leave_and_end(1, 'claude exited')
@@ -844,6 +931,7 @@ class AgentHost {
     clearTimeout(timer)
     this.admission = { phase: 'joining' }
     this.core.naming_done()
+    this.thinker_pace()
     const usable = chosen !== '' && !taken.includes(chosen)
     return usable ? chosen : HostCore.name_fallback(taken)
   }
@@ -920,11 +1008,20 @@ class AgentHost {
 
     this.drawer = null
     this.log('drawer shed (idle)')
-    kill_group(stale.engine.process.pid)
+    stale.worker.stop()
   }
 
-  // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
-  private lane_start(spare: boolean): Lane {
+  private lane_pace(lane: Lane, step = false) {
+    if (lane.spare) return
+
+    if (lane.core.idle() || this.questions.size > 0) lane.run.rest()
+    else if (step || lane.worker.step_ms === null) lane.run.step()
+  }
+
+  private drawer_engine_launch(
+    spare: boolean,
+    read: (message: Record<string, unknown>) => void,
+  ): Engine {
     const { agent, session } = this.place
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
@@ -934,7 +1031,6 @@ class AgentHost {
     const binding = this.binding_file
     const person = person_name()
     const system = drawer_system(this.name, binding, this.board, primer(binding), person)
-    const core = new DrawerCore(() => crypto.randomUUID())
     const said = spare ? 'spare drawer' : 'drawer'
     const engine = engine_start({
       argv: codex
@@ -948,35 +1044,64 @@ class AgentHost {
       log: (line) => this.log(`${said}: ${line}`),
       log_fd: this.log_fd,
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
-      read: (message) => {
-        const failed = step_failed(message)
-
-        if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
-
-        this.drawer_act(core.claude(message), lane)
-      },
+      read,
     })
-    const lane: Lane = { engine, core, spare, timer: null }
     this.log(`${said} started in ${cwd}`)
-    engine.exits((code) => {
-      if (this.drawer !== lane && !this.spares.includes(lane)) return
+    return engine
+  }
 
-      this.log(`${said} exited ${code}`)
-      this.lane_forget(lane)
-      this.drawer_act(core.gone(), lane)
+  // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
+  private lane_start(spare: boolean): Lane | null {
+    const core = new DrawerCore(() => crypto.randomUUID())
+    const said = spare ? 'spare drawer' : 'drawer'
+    const quiet = spare ? spare_ms_max : agent_quiet_ms
+    let lane: Lane | null = null
+    let worker_ref: Worker | null = null
+    worker_ref = worker_open(this.grant, spare ? 'spare-drawer' : 'drawer', quiet, (run) => {
+      const engine = this.drawer_engine_launch(spare, (message) => {
+        if (!run.grant.live || lane === null) return
+        const failed = step_failed(message)
+        if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
+        this.drawer_act(core.claude(message), lane)
+        this.lane_pace(lane, message.type !== 'system')
+      })
+      if (lane !== null) {
+        lane.engine = engine
+        lane.run = run
+      } else {
+        lane = { worker: undefined as unknown as Worker, run, engine, core, spare }
+      }
+      if (!spare && core.idle()) run.rest()
+      engine.exits((code) => {
+        const live = run.grant.live
+        const active = lane
+        if (active === null || (!live && !worker_ref?.quiet)) return run.exited()
+        this.log(`${said} exited ${code}`)
+        if (live || spare) {
+          if (!live) worker_ref?.stop()
+          run.exited()
+          this.lane_forget(active)
+          this.drawer_act(core.gone(), active)
+          return
+        }
+        this.drawer_act(core.gone(), active)
+        run.exited()
+      })
+      return () => {
+        if (worker_ref?.quiet) {
+          this.log(spare ? 'spare drawer ended: out of time' : `${said} quiet; restarting`)
+        }
+        kill_group(engine.process.pid)
+      }
     })
+    const created = lane as Lane | null
+    if (worker_ref === null || created === null) return null
 
-    // A spare that outlives its time is ended, and what it held goes to the agent.
-    if (spare) lane.timer = setTimeout(() => this.lane_end(lane, 'out of time'), spare_ms_max)
-
-    return lane
+    created.worker = worker_ref
+    return created
   }
 
   private lane_forget(lane: Lane) {
-    if (lane.timer !== null) clearTimeout(lane.timer)
-
-    lane.timer = null
-
     if (this.drawer === lane) this.drawer = null
 
     const at = this.spares.indexOf(lane)
@@ -989,12 +1114,7 @@ class AgentHost {
     assert(lane.spare, 'only a spare is ended while its agent stays')
     this.log(`spare drawer ended: ${why}`)
     this.lane_forget(lane)
-
-    try {
-      if (lane.engine.process.pid !== undefined) process.kill(-lane.engine.process.pid, 'SIGTERM')
-    } catch {
-      // Gone already.
-    }
+    lane.worker.stop()
   }
 
   // Every drawer now running, the kept one first.
@@ -1011,7 +1131,7 @@ class AgentHost {
     if (pick !== 'spare') return kept
 
     const spare = this.lane_start(true)
-    this.spares.push(spare)
+    if (spare !== null) this.spares.push(spare)
     return spare
   }
 
@@ -1124,6 +1244,7 @@ class AgentHost {
     }
 
     this.drawer_act(drawer.core.draw({ id, text: words }), drawer)
+    this.lane_pace(drawer, true)
   }
 
   // The listener runs in this process, so an agent costs one runtime, not two.
@@ -1139,6 +1260,7 @@ class AgentHost {
       this.place.agent.transcriber ?? null,
       this.thinker.phase === 'hibernated',
       (line) => this.request(JSON.parse(line) as HostRequest),
+      this.grant,
     )
     this.listening = { phase: 'listening', host: listener, waited_ms: this.listening.waited_ms }
     const failed = (error: Error) => {
@@ -1163,21 +1285,20 @@ class AgentHost {
     this.log(`${why}: listening again in ${after_ms} ms`)
     const delayed: Listening = { phase: 'delayed', waited_ms: after_ms }
     this.listening = delayed
-    setTimeout(() => {
-      if (this.listening === delayed && !this.ending) this.listen()
+    grant_timer(this.grant, () => {
+      if (this.listening === delayed) this.listen()
     }, after_ms)
   }
 
   // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
+    if (this.ending) return
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
-    this.note_cancel()
+    this.note?.stop()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
-
-    if (this.run_phase === 'taken') this.run_phase = 'working'
 
     this.thinking_take(request.thinking)
 
@@ -1192,7 +1313,7 @@ class AgentHost {
 
     const hydrated =
       request.selection !== undefined ? selection_bundle_format(request.selected_shapes) : null
-    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    this.dispatch(request, hydrated)
   }
 
   private async hydrate_and_dispatch(request: HostRequest, pending: Hydration) {
@@ -1205,9 +1326,20 @@ class AgentHost {
 
       if (this.ending || pending.phase === 'cancelled') return
 
-      this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+      this.dispatch(request, hydrated)
     } finally {
       this.hydrating.delete(request.id)
+    }
+  }
+
+  private dispatch(request: HostRequest, hydrated: string | null) {
+    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    // A lost POST may have reached the board. Keep listening for the choice and reuse the
+    // same key on redelivery so that even a choice made in the meantime survives.
+    for (const [key, question] of this.questions) {
+      if (question.event === request.id && question.phase === 'retry') {
+        void this.question_ask({ kind: 'unsure', id: request.id, key })
+      }
     }
   }
 
@@ -1217,10 +1349,21 @@ class AgentHost {
       else if (action.kind === 'named') {
         if (this.admission.phase === 'naming') this.admission.choose(action.name)
       } else if (action.kind === 'ack') this.ack_queue(action)
+      else if (action.kind === 'recall') void this.recall(action.id)
       else if (action.kind === 'say') void this.said_own(action.text)
       else if (action.kind === 'unechoed') this.unechoed = true
       else void this.question_ask(action)
     }
+  }
+
+  // The requests of a turn sent together share one read of the vendor's history.
+  private async recall(id: string) {
+    const agent = { ...this.place.agent, folder: this.folder }
+    this.reading ??= saved_run(agent, this.thinker.resume, this.grant)
+    const reading = this.reading
+    const words = (await reading)?.get(id) ?? null
+    if (this.reading === reading) this.reading = null
+    if (!this.ending) this.act(this.core.recalled(id, words))
   }
 
   private write(line: string) {
@@ -1230,11 +1373,12 @@ class AgentHost {
       this.claude_start(id)
     }
 
-    this.claude?.write(line)
+    if ('run' in this.thinker && this.thinker.run.grant.live) this.thinker.engine.write(line)
+    this.thinker_pace(true)
   }
 
-  // Each request's acknowledgements go in order, one at a time. A refused one is let be: the
-  // person stopped the request, or it ended otherwise.
+  // Each request's acknowledgements go in order, one at a time. A refusal ends this attempt.
+  // The answer itself stays in the core for the next delivery.
   private ack_queue(action: Ack) {
     const prior = this.acks.get(action.id) ?? Promise.resolve()
     const sent = prior.then(() => this.ack_send(action))
@@ -1243,6 +1387,7 @@ class AgentHost {
     // Kept only until sent: one for each request ever answered grew for the host's life.
     const settled = () => {
       if (this.acks.get(action.id) === sent) this.acks.delete(action.id)
+      this.run_end()
     }
     sent.then(settled, settled)
 
@@ -1269,27 +1414,40 @@ class AgentHost {
       else if (next.status !== 200) {
         this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
       }
-      if (next.status !== null) this.core.heard(action, next.status)
+      if (!this.ending && next.status !== null) this.core.heard(action, next.status)
+      if (this.run_phase === 'taken' && next.status === 200 && event_state_terminal(action.state)) {
+        this.run_phase = 'settled'
+      }
       return
     }
   }
 
   // A question before acting is put on the request in hand, for the person to answer there.
   private async question_ask(action: Ask) {
-    const event = this.core.in_hand().at(-1)
+    const event = action.kind === 'unsure' ? action.id : this.core.in_hand().at(-1)
     if (event === undefined) return this.question_answered(action.key, false)
 
-    this.questions_drop(event, 'a newer question took its place')
-    const question: Question = { phase: 'posting', event }
+    if (!this.questions.has(action.key)) {
+      this.questions_drop(event, 'a newer question took its place')
+    }
+    const asked = question_of(action, this.folder)
+    const question: Question = { phase: 'posting', event, yes: asked.choices[1]! }
     this.questions.set(action.key, question)
-    const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
+    this.thinker_pace()
+    for (const lane of this.lanes()) this.lane_pace(lane)
+    if (action.kind === 'unsure') {
+      await this.acks.get(event)
+      if (this.ending || this.questions.get(action.key) !== question) return
+    }
+    const status = await this.host_post('question', { event, ...asked })
 
     // A replacement or choice may arrive before the POST response.
-    if (this.questions.get(action.key) !== question) return
+    if (this.ending || this.questions.get(action.key) !== question) return
 
     assert(question.phase === 'posting', 'only an outstanding question receives a status')
 
     if (status === 200) question.phase = 'waiting'
+    else if (action.kind === 'unsure') question.phase = 'retry'
     else {
       this.log(`question refused ${status}`)
       this.questions.delete(action.key)
@@ -1313,8 +1471,12 @@ class AgentHost {
   // An answer goes to whichever asked: a key is the agent's or the drawer's, never both.
   private question_answered(key: string, allow: boolean) {
     this.act(this.core.answer(key, allow))
+    this.thinker_pace()
 
-    for (const lane of this.lanes()) this.drawer_act(lane.core.answer(key, allow), lane)
+    for (const lane of this.lanes()) {
+      this.drawer_act(lane.core.answer(key, allow), lane)
+      this.lane_pace(lane)
+    }
   }
 
   // Words said on the board in the agent's name, under no request: the board takes them at
@@ -1364,7 +1526,7 @@ class AgentHost {
 
     assert(!this.core.busy(), 'only a program between turns is rested')
     this.thinker = { phase: 'hibernated', resume: id }
-    kill_group(engine.process.pid)
+    thinker.worker.stop()
     this.helpers_gone()
     this.log(`resting ${this.place.agent.name} (${id}) to take up its new level`)
     void this.thinking_report()
@@ -1432,9 +1594,9 @@ class AgentHost {
 
     if (this.helpers_told === said) this.helpers_told = ''
     if (status !== null) this.log(`helpers unsaid: ${status}`)
-    if (this.helpers_retry !== null || this.ending) return
+    if (this.helpers_retry !== null) return
 
-    this.helpers_retry = setTimeout(() => {
+    this.helpers_retry = grant_timer(this.grant, () => {
       this.helpers_retry = null
       void this.helpers_tell()
     }, 5000)
@@ -1446,21 +1608,42 @@ class AgentHost {
     const [program, ...rest] = words
     if (program === undefined || program === '') return
 
-    execFile(program, [...rest, 'usage', '--json'], { timeout: 20_000 }, (error, out) => {
-      if (error !== null || this.ending) return
+    let worker_ref: Worker | null = null
+    worker_ref = worker_open(this.grant, 'helper', 20_000, (run) => {
+      const child = spawn(program, [...rest, 'usage', '--json'], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      let out = ''
+      child.stdout!.setEncoding('utf8')
+      child.stdout!.on('data', (chunk: string) => {
+        if (out.length < 64 * 1024) out += chunk
+      })
+      child.once('error', () => {
+        worker_ref?.stop()
+        run.exited()
+      })
+      child.once('close', (code) => {
+        const live = run.grant.live
+        if (!live) worker_ref?.stop()
+        run.exited()
+        if (!live || code !== 0) return
 
-      let said: unknown = null
-      try {
-        said = JSON.parse(out)
-      } catch {
-        return
+        let said: unknown = null
+        try {
+          said = JSON.parse(out)
+        } catch {
+          return
+        }
+
+        const line = agy_quota(said, this.gauges.model)
+        if (line === null) return
+
+        gauges_line(this.gauges, line)
+        void this.gauges_report()
+      })
+      return () => {
+        child.kill('SIGTERM')
       }
-
-      const line = agy_quota(said, this.gauges.model)
-      if (line === null) return
-
-      gauges_line(this.gauges, line)
-      void this.gauges_report()
     })
   }
 
@@ -1507,9 +1690,17 @@ class AgentHost {
 
   // The board's chat says when the person stops a request or answers a question.
   private chat_seen(items: readonly ChatSeen[]) {
+    if (this.ending) return
     for (const item of items) {
+      if (item.state === 'updated' || item.state === 'failed') {
+        if (this.run_phase === 'taken' && item.request_id === this.place.take) {
+          this.run_phase = 'settled'
+        }
+        this.core.settled(item.id)
+      }
+
       if (item.stopped === true) {
-        if (this.core.holding().includes(item.id)) this.act(this.core.stop(item.id))
+        this.act(this.core.stop(item.id))
         const pending = this.hydrating.get(item.id)
         if (pending !== undefined) pending.phase = 'cancelled'
         this.questions_drop(item.id, 'its request was stopped')
@@ -1518,11 +1709,13 @@ class AgentHost {
       const question = item.question
 
       if (question?.chosen === undefined) continue
-      if (this.questions.get(question.key)?.event !== item.id) continue
+      const pending = this.questions.get(question.key)
+      if (pending?.event !== item.id) continue
 
       this.questions.delete(question.key)
-      this.question_answered(question.key, question.choices[question.chosen] === 'Allow')
+      this.question_answered(question.key, question.choices[question.chosen] === pending.yes)
     }
+    this.run_end()
   }
 
   // What the agent is told of the board after a request's words: the brief with the first, and
@@ -1604,15 +1797,9 @@ class AgentHost {
     const { agent } = this.place
     if (agent.notes === undefined || this.board === null || agent_speaks(agent) === 'agy') return
 
-    setInterval(() => this.back_office(), 10_000).unref()
-  }
-
-  // A cancelled helper still occupies the slot until its process exits.
-  private note_cancel() {
-    if (this.note === null || this.note.phase === 'cancelled') return
-
-    this.note.phase = 'cancelled'
-    this.note.run.stop()
+    const timer = setInterval(() => this.back_office(), 10_000)
+    timer.unref()
+    this.grant.own(() => clearInterval(timer))
   }
 
   private back_office() {
@@ -1622,10 +1809,9 @@ class AgentHost {
 
     if (
       board === null ||
-      this.ending ||
       this.thinker.phase === 'hibernated' ||
       this.note !== null ||
-      this.core.busy() ||
+      !this.core.idle() ||
       !drawers_idle
     ) {
       return
@@ -1644,8 +1830,8 @@ class AgentHost {
     const before = tidy_wanted(board.folder)
     if (before !== null && before !== this.tidy_failed) {
       this.notes_hour.count++
-      const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title)
-      this.note = { phase: 'tidying', run: tidy }
+      const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title, this.grant)
+      this.note = tidy
       void tidy.done.then((written) => {
         this.note = null
         this.tidy_failed = written || tidy.interrupted() ? null : before
@@ -1662,8 +1848,8 @@ class AgentHost {
     if (page === null) return
 
     this.notes_hour.count++
-    const run = note_run(note_argv(this.place.agent), board.folder, board.title, page)
-    this.note = { phase: 'writing', run }
+    const run = note_run(note_argv(this.place.agent), board.folder, board.title, page, this.grant)
+    this.note = run
     void run.done.then((written) => {
       this.note = null
       this.quiet_since_ms = Date.now()
@@ -1673,8 +1859,9 @@ class AgentHost {
 
   // Periodic invisible lifecycle check: shed idle helpers, hibernate thinker, or retire safely.
   private idle_start() {
-    this.idle_timer = setInterval(() => void this.idle_tick(), this.idle_tick_ms)
-    this.idle_timer.unref()
+    const timer = setInterval(() => void this.idle_tick(), this.idle_tick_ms)
+    timer.unref()
+    this.grant.own(() => clearInterval(timer))
   }
 
   private local_busy(): boolean {
@@ -1683,7 +1870,7 @@ class AgentHost {
       this.drawings.size > 0 ||
       this.spares.length > 0
     return (
-      this.core.busy() ||
+      !this.core.idle() ||
       this.helpers_busy() ||
       this.hydrating.size > 0 ||
       this.questions.size > 0 ||
@@ -1802,29 +1989,13 @@ class AgentHost {
     if (this.ending) return
 
     this.exit = binding === 'kept' ? 'retaining' : 'leaving'
-    if (this.idle_timer !== null) clearInterval(this.idle_timer)
-    this.idle_timer = null
     this.log(`ending: ${why}`)
-    this.listener?.stop()
-    this.note_cancel()
+    this.grant.end()
 
     this.port_server?.close()
-    fs.rmSync(port_file(this.binding_file), { force: true })
-
-    for (const lane of this.spares) if (lane.timer !== null) clearTimeout(lane.timer)
-
-    const engines = [this.claude, ...this.lanes().map((lane) => lane.engine)]
-
-    for (const child of engines.map((engine) => engine?.process)) {
-      try {
-        if (child?.pid !== undefined) process.kill(-child.pid, 'SIGTERM')
-      } catch {
-        // Gone already.
-      }
-    }
-
-    if (this.exit === 'leaving') fs.rmSync(this.binding_file, { force: true })
-    setTimeout(() => process.exit(code), 300).unref()
+    file_remove(port_file(this.binding_file))
+    if (this.exit === 'leaving') binding_drop(this.binding_file)
+    this.grant.time.timeout_set(() => process.exit(code), 300, true)
   }
 }
 
@@ -1859,10 +2030,11 @@ function step_failed(message: Record<string, unknown>): string | null {
 
 // A drawer running: the kept one, or a spare started for one drawing and ended with it.
 type Lane = {
+  worker: Worker
+  run: WorkerRun
   engine: Engine
   core: DrawerCore
   spare: boolean
-  timer: ReturnType<typeof setTimeout> | null
 }
 
 // A spare draws one simple drawing: past this it is ended, and the agent takes the drawing.
@@ -1873,6 +2045,8 @@ type Told = { phase: 'first' | 'briefed'; pages: Set<string> }
 
 type ChatSeen = {
   id: string
+  request_id?: string | null
+  state: string
   stopped?: true
   question?: { key: string; choices: string[]; chosen?: number }
 }
@@ -2038,8 +2212,23 @@ async function chat_read(place: Place) {
   }
 }
 
+// Only Codex can read back a finished turn without sending a new message. Claude echoes
+// stdin and agy reports the current conversation id. Neither establishes an old result.
+export async function saved_run(agent: AgentConfig, resume: string | null, owner?: Grant) {
+  if (resume === null || agent_speaks(agent) !== 'codex') return null
+
+  const params = { threadId: resume, includeTurns: true }
+  const calls = [{ id: 2, method: 'thread/read', params }]
+  return codex_ask(agent, calls, message => {
+    if (message.id !== 2) return null
+    const result = message.result as { thread?: unknown } | undefined
+    return codex_answers(resume, result?.thread)
+  }, owner)
+}
+
 // What the person is asked before the agent acts: what it wants to do, in its own terms.
 export function question_of(action: Ask, folder: string) {
+  if (action.kind === 'unsure') return { key: action.key, ...recovery_question }
   const { tool, input } = action
   const command = typeof input.command === 'string' ? input.command : null
   const file = typeof input.file_path === 'string' ? input.file_path : null
@@ -2050,7 +2239,7 @@ export function question_of(action: Ask, folder: string) {
     key: action.key,
     text,
     detail: detail.slice(0, 2000),
-    ...(command !== null && { shell: true }),
+    ...(command !== null && { shell: true as const }),
     folder: path.basename(folder),
     choices: ['Deny', 'Allow'],
   }
@@ -2160,49 +2349,6 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
       }
     }
   }
-}
-
-// Each JSON line a child prints, parsed; a line that is not JSON is skipped, and so is one
-// longer than chars_max, unread, to its end.
-export function lines(
-  stream: NodeJS.ReadableStream,
-  each: (message: Record<string, unknown>) => void,
-  chars_max = Number.POSITIVE_INFINITY,
-) {
-  let buffered = ''
-  let passing = false
-  stream.setEncoding('utf8')
-  stream.on('data', (chunk: string) => {
-    let fresh = chunk
-
-    if (passing) {
-      const end = fresh.indexOf('\n')
-      if (end < 0) return
-
-      fresh = fresh.slice(end + 1)
-      passing = false
-    }
-
-    buffered += fresh
-
-    for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
-      const line = buffered.slice(0, end).trim()
-      buffered = buffered.slice(end + 1)
-
-      try {
-        if (line !== '' && line.length <= chars_max) each(JSON.parse(line))
-      } catch {
-        // Not a message.
-      }
-    }
-
-    if (buffered.length > chars_max) {
-      buffered = ''
-      passing = true
-    }
-
-    assert(buffered.length <= chars_max, 'an unfinished line is held only up to its bound')
-  })
 }
 
 // agy has no message to stop a turn: it stops on the interrupt a terminal sends, and then it

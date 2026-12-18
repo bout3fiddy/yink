@@ -1,13 +1,10 @@
 // One native sync room and its durable edit journal, chat and latest rendered PNG.
 import type { BoardMember } from '../shared/board_member'
 import {
-  InMemorySyncStorage,
   TLSocketRoom,
   type RoomSnapshot,
+  type TLRecordAuthorizer,
   type TLRecordAuthorizers,
-  type TLSyncStorageTransactionCallback,
-  type TLSyncStorageTransactionOptions,
-  type TLSyncStorageTransactionResult,
   type WebSocketMinimal,
 } from '@tldraw/sync-core'
 import {
@@ -21,6 +18,7 @@ import {
 import { assert } from '../shared/assert'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { selection_read } from '../shared/chat_selection'
+import * as canvas_rules from '../shared/canvas_rules'
 import type { SketchBounds } from '../shared/canvas_types'
 import {
   document_hash_pattern,
@@ -37,48 +35,29 @@ import {
   type Role,
 } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
+import { grant_open, grant_place_take, grant_places_open, grant_timer, type Grant } from './grant'
 import type { Time, TimerHandle } from '../shared/time'
 import {
   text_code_points_max, type BoardEvent, type EventRequest, type EventState,
 } from '../shared/whiteboard'
 import { takes_named } from '../shared/take'
-import {
-  picture_asset,
-  picture_asset_proper,
-  picture_hash_of,
-  picture_shape_problem,
-  pictures_page_max,
-  type Picture,
-} from '../shared/board_picture'
-import {
-  canvas_video_asset,
-  canvas_video_asset_id,
-  canvas_video_asset_proper,
-  canvas_video_playable,
-  mp4_picture_size,
-  type CanvasVideo,
-} from '../shared/canvas_video'
-import { video_hash_pattern, type VideoKept } from '../shared/chat_video'
+import { picture_asset, pictures_page_max, type Picture } from '../shared/board_picture'
+import { canvas_video_asset, canvas_video_playable, type CanvasVideo } from '../shared/canvas_video'
+import type { VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
+import type { BoardFile } from './board_file'
 import { BoardMultiplayer } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
-import {
-  guest_shapes_max,
-  shape_as_guest,
-  shape_guest_stamp,
-  shape_is_guest,
-  type GuestStamp,
-} from '../shared/multiplayer'
+import { shape_is_guest, type GuestStamp } from '../shared/multiplayer'
 import { VoiceEarly } from './voice_early'
 import {
-  asset_stays,
   BoardPictures,
   pictures_named,
   pictures_on_page,
   sha256,
   type PicturePut,
 } from './board_pictures'
-import { BoardVideos, video_asset_stays, videos_shown_named } from './board_videos'
+import { BoardVideos, videos_shown_named } from './board_videos'
 import { BoardRenders, type RenderResult } from './board_renders'
 import { PageShots } from './page_shots'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
@@ -99,18 +78,25 @@ export type ImageResult =
   | { kind: 'image'; bytes: Uint8Array; document_hash: string }
   | { kind: 'empty' }
   | { kind: 'stale'; reason: 'stage_absent' | 'stage_slow' | 'busy' }
-type Session = { role: Role; socket: WebSocketMinimal; guest: GuestStamp | null }
-type SyncMeta = { readonly guest: GuestStamp | null }
+type Session = { role: Role; socket: WebSocketMinimal }
+type SyncMeta = { readonly guest: GuestStamp | null; readonly holder: string }
+type Opening = {
+  file: BoardFile
+  discarded: string[]
+  room?: TLSocketRoom<TLRecord, SyncMeta>
+}
+type SyncWrite<T extends TLRecord> = Parameters<TLRecordAuthorizer<T, SyncMeta>>[0]
 type Image = { document_hash: string; bytes: Uint8Array }
 type DocumentState = { clock: number; hash: string; shapes_count: number }
-type Waiter = { resolve: (result: ImageResult) => void; timer: TimerHandle }
-// The first edit sets a deadline. Rescheduling may move the timer, never the deadline.
-// A failed flush leaves an unsaved clock, and an open board tries it again as a new edit.
-type Persistence =
-  | { phase: 'clean' | 'saving' | 'unsaved' | 'closed' }
-  | { phase: 'dirty'; timer: TimerHandle; deadline_ms: number }
 
 const schema = createTLSchema()
+
+function canvas_media(pictures: BoardPictures, videos: BoardVideos): canvas_rules.CanvasMedia {
+  return {
+    picture: (hash) => pictures.info(hash),
+    video: (hash) => videos.kept_named(hash),
+  }
+}
 
 // How long a page's connection may send nothing before the board lets it go: the sync library's
 // own limit, four of a page's pings. A journey may shorten it, to no less than one and a little.
@@ -118,19 +104,24 @@ const page_idle_ms = 20_000
 const page_idle_ms_min = 6_000
 
 export class Board {
-  private readonly sessions = new Map<string, Session>()
-  private readonly waiters: Waiter[] = []
+  private readonly places = grant_places_open<Session>(sessions_count_max, sessions_guests_max)
+  private readonly sessions = this.places.sessions
+  private readonly local: Grant
+  private readonly waiters = new Set<(result: ImageResult) => void>()
   private document_state_cached: DocumentState | null = null
-  private persistence: Persistence = { phase: 'clean' }
+  private records_cached?: { clock: number; records: DocumentRecord[] }
+  private guest_count_in_push?: number
+  private records_count_in_push?: number
+  private commit_failed = false
+  private closed = false
+  private copy_due?: { timer: TimerHandle; deadline_ms: number }
   private readonly clock_opened: number
-  private clock_saved: number
-  private get closed() {
-    return this.persistence.phase === 'closed'
-  }
+  private readonly file: BoardFile
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
+  private readonly canvas: canvas_rules.RecordAuthContext
   readonly session: string
   readonly native: NativeScene
-  readonly multiplayer = new BoardMultiplayer()
+  readonly multiplayer: BoardMultiplayer
 
   // The pictures of the pages, for the list of pages on every screen (`page_shots.ts`).
   readonly page_shots = new PageShots({
@@ -153,69 +144,64 @@ export class Board {
 
   private constructor(
     private readonly environment: BoardEnvironment,
+    opening: Opening,
     snapshot: RoomSnapshot,
     private image: Image | null,
     readonly events: BoardEvents,
     journal: NonNullable<ReturnType<typeof journal_read>>,
     private readonly pictures: BoardPictures,
   ) {
-    // A room saved by an earlier version of the canvas library is brought up to this one as
-    // it opens: its records change then, once, and are saved below before anyone connects.
-    let opened = false
-    const storage = new SavedStorage(snapshot, () => opened && this.save_schedule())
-    const clock_read = storage.getClock()
-
-    // A drawing holds what was drawn. A page that would add a record of who is drawing, as
-    // the canvas library does where people are named, has that record left out.
-    //
-    // A page may put a picture on the canvas only as the board's own record of a file the
-    // board keeps, and may put nothing that shows bytes or pages from anywhere else. What it
-    // offers otherwise is left out, and the page takes the board's word for it.
-    const kept = (hash: string) => this.picture_kept(hash)
-    const shown = (hash: string) => this.video_shown(hash) !== null
-    const guest_count = () => this.shapes().filter(shape_is_guest).length
-    const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
-      user: () => null,
-      document: ({ session, next, prev }) => (session.meta.guest !== null ? null : next ?? prev),
-      page: ({ session, next, prev }) => (session.meta.guest !== null ? null : next ?? prev),
-      asset: ({ session, next, prev }) => {
-        if (session.meta.guest !== null) return null
-        return next === null ? prev : this.asset_own(next) ? next : null
-      },
-      binding: ({ session, next, prev }) => {
-        if (session.meta.guest === null) return next ?? prev
-        const target = next ?? prev
-        const from = this.room.getRecord(target.fromId)
-        return shape_guest_stamp(from)?.id === session.meta.guest.id ? target : null
-      },
-      shape: (args) => shape_authorize(args, kept, shown, guest_count),
-    }
-    const clientTimeout = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
-    const options = { schema, storage, authorizeRecord, clientTimeout }
-    this.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
-    opened = true
-    this.clock_saved = this.room.getCurrentDocumentClock()
-    this.clock_opened = this.clock_saved
     this.session = environment.session ?? board_default_id
-    this.takes = new BoardTakes(environment.disk, environment.time)
-    this.early = new VoiceEarly(() => environment.time.now_ms())
+    this.file = opening.file
     const named = () => new Set([...events.videos_open(), ...this.videos_on_canvas()])
     this.videos = new BoardVideos(environment.disk, environment.time, named)
+    this.canvas = {
+      ...canvas_media(pictures, this.videos),
+      session: this.session,
+      record_get: (id) => this.room.getRecord(id),
+      guest_shapes_count: () => this.guest_count_in_push ??= this.document_records('push')
+        .filter((record) => record.typeName === 'shape' && shape_is_guest(record)).length,
+      canvas_records_count: () => this.records_count_in_push ??= this.file.canvas_records_count(),
+    }
+
+    const authorize = this.authorize
+    const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
+      user: authorize, document: authorize, page: authorize,
+      asset: authorize, binding: authorize, shape: authorize,
+    }
+    const clientTimeout = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
+    const clock_read = snapshot.documentClock!
+    const notify = {
+      changed: () => this.copy_schedule(),
+      failed: () => { this.commit_failed = true },
+    }
+    const opened = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
+      const options = { schema, storage, authorizeRecord, clientTimeout }
+      opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
+      const native = NativeScene.open(opening.file, opening.room, () => this.copy_now(), journal)
+      return { room: opening.room, native }
+    })
+    this.room = opened.room
+    this.native = opened.native
+    this.clock_opened = this.room.getCurrentDocumentClock()
+    this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
+    this.takes = new BoardTakes(environment.disk, environment.time)
+    this.multiplayer = new BoardMultiplayer(environment.time)
+    this.early = new VoiceEarly(() => environment.time.elapsed_ms())
     events.videos_shown_by(() => this.videos_on_canvas())
     this.renders = new BoardRenders(environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
-    const upgraded = this.clock_saved !== clock_read
-    assert(this.clock_saved >= clock_read, 'opening never rewinds the room')
+    const upgraded = this.clock_opened !== clock_read
+    assert(this.clock_opened >= clock_read, 'opening never rewinds the room')
     assert(
       upgraded || this.document_state().hash === document_hash(records),
       'room matches the disk',
     )
 
-    // Persist the restart clock before admitting a socket, even after consecutive crashes.
-    this.save()
-    this.native = NativeScene.open(environment.disk, this.room, () => this.save(), journal)
-    assert(this.clock_saved === this.room.getCurrentDocumentClock(), 'recovery saved the room')
+    // The restart clock is committed. Bring the copy for 1.13.0 up to it too.
+    this.copy_now()
+    assert(this.copy_due === undefined, 'the room opens with a current copy')
   }
 
   static verify_native(disk: Disk, activating: boolean): void {
@@ -243,51 +229,65 @@ export class Board {
       documents: records.map((state) => ({ state, lastChangedClock: 0 })),
     }
     assert(shapes_count(records) === 0, 'new rooms contain no ink')
-    snapshot_save(disk, snapshot)
+    const payload = new TextEncoder().encode(JSON.stringify(snapshot))
+    snapshot_save(disk, envelope_encode({ kind: 'board', label: '-', payload }))
     NativeScene.create_file(disk, { room_epoch, id_namespace })
   }
 
   static open(environment: BoardEnvironment, cut?: HandoffCut): Board {
-    const { journal, snapshot: saved } = room_read(environment.disk)
-    const image = image_read(environment.disk)
-    const events = BoardEvents.open(environment.disk, cut)
-    const session = environment.session ?? board_default_id
+    const file = environment.disk.board_active(true)
+    assert(file !== undefined, 'an open board holds its database connection')
+    const opening: Opening = { file, discarded: [] }
+    try {
+      const { journal, snapshot: saved } = room_read(environment.disk)
+      const image = image_read(environment.disk)
+      const events = BoardEvents.open(environment.disk, cut)
+      const session = environment.session ?? board_default_id
 
-    // A picture stays while a shape shows it, or a retained revision could put one back.
-    // The rest go as the board opens: first their records, saved, and only then their files.
-    // So does a video's record, while a shape shows the video; its file goes with the sweep.
-    const pictures = BoardPictures.open(environment.disk)
-    const states = saved.documents.map((document) => document.state)
-    const named = pictures_named([...states, ...journal_records(journal)])
-    const shown = videos_shown_named([...states, ...journal_records(journal)])
-    const videos = new BoardVideos(environment.disk, environment.time, () => shown)
-    const documents = saved.documents.filter(({ state }) => {
-      return record_stays(state, session, { pictures, named, videos, shown })
-    })
-    const snapshot = { ...saved, documents }
+      // A picture stays while a shape shows it, or a retained revision could put one back.
+      // The rest go as the board opens: first their records, saved, and only then their files.
+      // So does a video's record, while a shape shows the video; its file goes with the sweep.
+      const pictures = BoardPictures.open(environment.disk)
+      const states = saved.documents.map((document) => document.state)
+      const named = pictures_named([...states, ...journal_records(journal)])
+      const shown = videos_shown_named([...states, ...journal_records(journal)])
+      const videos = new BoardVideos(environment.disk, environment.time, () => shown)
+      const kept = { ...canvas_media(pictures, videos), pictures_named: named, videos_shown: shown }
+      const documents = saved.documents.filter(({ state }) => {
+        if (canvas_rules.record_stays(state, session, kept)) return true
+        opening.discarded.push(state.id)
+        return false
+      })
+      const snapshot = { ...saved, documents }
 
-    for (const event of events.chat().events) {
-      const carried = [event.selection, event.crop, event.voice, event.video]
-      carried.push(...(event.crops ?? []))
+      for (const event of events.chat().events) {
+        const carried = [event.selection, event.crop, event.voice, event.video]
+        carried.push(...(event.crops ?? []))
 
-      if (carried.some((attachment) => attachment && attachment.session !== session)) {
-        throw new StorageError('Selected chat attachments belong to a different board.')
+        if (carried.some((attachment) => attachment && attachment.session !== session)) {
+          throw new StorageError('Selected chat attachments belong to a different board.')
+        }
       }
+
+      const board = new Board(environment, opening, snapshot, image, events, journal, pictures)
+      pictures.keep(named)
+
+      // A video sent ahead of a message that never went, or left half arrived, goes as it would
+      // have had the board stayed open.
+      board.videos.sweep()
+      return board
+    } catch (error) {
+      // A failed migration, commit or copy must leave no prune timer or open handle.
+      opening.room?.close()
+      environment.disk.board_active(false)
+      throw error
     }
-
-    const board = new Board(environment, snapshot, image, events, journal, pictures)
-    pictures.keep(named)
-
-    // A video sent ahead of a message that never went, or left half arrived, goes as it would
-    // have had the board stayed open.
-    board.videos.sweep()
-    return board
   }
 
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
   // A full board first lets go of the pictures nothing shows any more. A picture for a page
   // that already shows as many as a page holds is refused, unless that page shows it already.
-  async picture_put(bytes: Uint8Array, page: string | null = null): Promise<PicturePut> {
+  picture_put(bytes: Uint8Array, page: string | null = null): PicturePut {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
 
@@ -299,15 +299,13 @@ export class Board {
 
     let kept = this.pictures.put(bytes)
 
-    if (kept === 'full' && (await this.pictures_sweep()) > 0) kept = this.pictures.put(bytes)
+    if (kept === 'full' && this.pictures_sweep() > 0) {
+      kept = this.pictures.put(bytes)
+    }
 
     if (typeof kept === 'string') return kept
 
-    if (!this.picture_kept(kept.hash)) {
-      const asset = picture_asset(this.session, kept) as unknown as TLRecord
-      await this.room.updateStore((store) => store.put(asset))
-      this.save()
-    }
+    if (!this.picture_kept(kept.hash)) this.asset_put(picture_asset(this.session, kept))
 
     assert(this.picture_kept(kept.hash), 'a kept picture has its record on the canvas')
     return kept
@@ -329,59 +327,40 @@ export class Board {
 
   // Whether an image shape may name this picture: its file and its record are both here.
   picture_kept(hash: string): boolean {
-    const picture = this.pictures.info(hash)
     assert(!this.closed, 'only an open board is asked what it keeps')
-    assert(picture === null || picture.hash === hash, 'a picture answers to its own name')
-
-    if (picture === null) return false
-
-    const record = this.room.getRecord(picture_asset(this.session, picture).id)
-    return picture_asset_proper(record, this.session, picture)
+    return canvas_rules.picture_kept(hash, this.canvas)
   }
 
-  // Show a video the board keeps on the canvas: its record goes there, sized as its file
-  // says. A video shape may then name it. Its bytes are not read, only its movie's header.
-  async video_show(video: VideoKept): Promise<CanvasVideo | 'not_kept' | 'not_playable'> {
+  // The file may have been swept while its header was being read.
+  video_record_put(video: CanvasVideo): CanvasVideo | 'not_kept' | 'not_playable' {
     assert(!this.closed, 'videos are shown only by an open board')
-    assert(video.bytes > 0, 'a video has bytes')
-
     if (!this.videos.kept(video)) return 'not_kept'
-
     if (!canvas_video_playable(video.type)) return 'not_playable'
 
-    const blob = await this.videos.blob(video)
-
-    if (blob === null) return 'not_kept'
-
-    const read = async (from: number, length: number) =>
-      new Uint8Array(await blob.slice(from, from + length).arrayBuffer())
-    const size = await mp4_picture_size(read, video.bytes)
-
-    if (size === null || this.closed) return size === null ? 'not_playable' : 'not_kept'
-
-    const shown: CanvasVideo = { ...video, ...size }
-
     if (this.video_shown(video.sha256) === null) {
-      const asset = canvas_video_asset(this.session, shown) as unknown as TLRecord
-      await this.room.updateStore((store) => store.put(asset))
-      this.save()
+      this.asset_put(canvas_video_asset(this.session, video))
     }
 
     assert(this.video_shown(video.sha256) !== null, 'a shown video has its record on the canvas')
-    return shown
+    return video
+  }
+
+  // Storage broadcasts committed changes but leaves schema validation to the writer.
+  private asset_put(asset: ReturnType<typeof picture_asset | typeof canvas_video_asset>): void {
+    const record = schema.types.asset.validate(asset)
+    this.room.storage.transaction((tx) => {
+      const before = tx.getClock()
+      tx.set(record.id, record)
+      assert(tx.getClock() === before + 1, 'a new asset advances the room clock once')
+    })
+    this.copy_now()
   }
 
   // The video a video shape may name: one the board keeps whole, with the board's own record
   // of it on the canvas. Null for any other.
   video_shown(hash: string): VideoKept | null {
     assert(!this.closed, 'only an open board is asked what it shows')
-    const kept = video_hash_pattern.test(hash) ? this.videos.kept_named(hash) : null
-
-    if (kept === null) return null
-
-    assert(kept.sha256 === hash, 'a video answers to its own name')
-    const record = this.room.getRecord(canvas_video_asset_id(hash) as TLRecord['id'])
-    return canvas_video_asset_proper(record, this.session, kept) ? kept : null
+    return canvas_rules.video_shown(hash, this.canvas)
   }
 
   // The videos video shapes show, or a retained revision could put back.
@@ -393,35 +372,48 @@ export class Board {
     return shown
   }
 
-  private asset_own(record: TLRecord): boolean {
-    assert(record.typeName === 'asset', 'only an asset is asked about')
-    assert(typeof record.id === 'string', 'a record is named')
-
-    if (record.type === 'video') {
-      const hash = picture_hash_of(record.id)
-      const kept = hash === null ? null : this.videos.kept_named(hash)
-      return kept !== null && canvas_video_asset_proper(record, this.session, kept)
-    }
-
-    const picture = this.pictures.info(picture_hash_of(record.id) ?? '')
-    return picture !== null && picture_asset_proper(record, this.session, picture)
-  }
-
-  private async pictures_sweep(): Promise<number> {
+  private pictures_sweep(): number {
     assert(!this.closed, 'only an open board lets pictures go')
-    const retained = this.native.records_retained()
-    const named = pictures_named([...this.document_records(), ...retained])
-    const shown = this.videos_on_canvas()
-    const kept = { pictures: this.pictures, named, videos: this.videos, shown }
-    await this.room.updateStore((store) => {
-      for (const record of store.getAll()) {
-        if (!record_stays(record, this.session, kept)) store.delete(record.id)
+    const documents = this.document_records()
+    const records = [...documents, ...this.native.records_retained()]
+    const named = pictures_named(records)
+    const shown = videos_shown_named(records)
+    const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
+    this.room.storage.transaction((tx) => {
+      for (const record of documents) {
+        if (canvas_rules.record_stays(record, this.session, kept)) continue
+        assert(record.typeName === 'asset', 'a media sweep can only remove assets')
+        tx.delete(record.id)
       }
     })
-    this.save()
+    // Both releases must stop naming the old assets before their files can go.
+    this.copy_now()
     const dropped = this.pictures.keep(named)
     assert(dropped >= 0, 'a sweep never adds a picture')
     return dropped
+  }
+
+  // The room calls only the authorizers registered here. A refusal skips that record
+  // and lets the page take the board's word for it.
+  private readonly authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
+    const write = { ...args, guest: args.session.meta.guest }
+    const decision = canvas_rules.record_authorize<T>(write, this.canvas)
+    if (decision.kind === 'refused') return null
+    if (decision.kind === 'stamped') {
+      assert(args.type === 'create', 'the room can rewrite only a new record')
+      assert(write.guest !== null && args.next.typeName === 'shape', 'only guest ink is stamped')
+      assert(this.guest_count_in_push !== undefined, 'a new mark passed the guest limit')
+      this.guest_count_in_push++
+    }
+    if (args.type === 'create' && this.records_count_in_push !== undefined) {
+      this.records_count_in_push++
+    } else if (args.type === 'delete') {
+      if (this.records_count_in_push !== undefined) this.records_count_in_push--
+      if (args.prev.typeName === 'shape' && this.guest_count_in_push !== undefined) {
+        this.guest_count_in_push--
+      }
+    }
+    return decision.record
   }
 
   session_open(
@@ -429,24 +421,29 @@ export class Board {
     role: Role,
     socket: WebSocketMinimal,
     guest: GuestStamp | null = null,
+    holder?: Grant,
   ): boolean {
     assert(!this.closed, 'board is open')
     assert(session_id.length > 0, 'session id is not empty')
-    const previous = this.sessions.get(session_id)
+    // Network connections carry their admission. In-process pages use the board's clock.
+    const prior = this.sessions.get(session_id)?.grant
+    const { time } = this.environment
+    const grant = holder ?? (!guest ? this.local
+      : prior?.kind === 'guest' && prior.id === guest.id ? prior
+      : grant_open({ kind: 'guest', id: guest.id, board: this.session, time }))
+    assert(grant.board === null || grant.board === this.session, 'a page stays on its board')
+    assert((guest !== null) === (grant.kind === 'guest'), 'only guest sockets carry guest ink')
+    assert(!guest || guest.id === grant.id, 'a page has its own stamp')
+    if (!grant.live) return false
+    const close = () =>
+      grant.signal.aborted ? this.room.handleSocketClose(session_id) : socket.close()
+    if (!grant_place_take(this.places, grant, session_id, close, { role, socket }).ok) return false
 
-    // A page reconnecting takes its own place, never another person's.
-    if (previous && previous.guest?.id !== guest?.id) return false
-
-    if (previous) previous.socket.close()
-    else if (this.sessions.size === sessions_count_max) return false
-    else if (guest !== null && this.guest_sessions_count() === sessions_guests_max) return false
-
-    this.sessions.set(session_id, { role, socket, guest })
     this.room.handleSocketConnect({
       sessionId: session_id,
       socket,
       isReadonly: role === 'stage',
-      meta: { guest },
+      meta: { guest, holder: grant.kind + ':' + grant.id },
     })
     assert(this.sessions.size <= sessions_count_max, 'sessions are bounded')
     return true
@@ -455,7 +452,7 @@ export class Board {
   private connection(session_id: string, socket: WebSocketMinimal) {
     const current = this.sessions.get(session_id)
     if (current === undefined) return 'absent'
-    return current.socket === socket ? 'current' : 'replaced'
+    return current.data.socket === socket ? 'current' : 'replaced'
   }
 
   session_message(session_id: string, socket: WebSocketMinimal, message: string): void {
@@ -466,8 +463,26 @@ export class Board {
     // A message can finish decoding after a kick or unpair, before the close callback.
     if (socket.readyState !== WebSocket.OPEN) return
 
-    if (this.connection(session_id, socket) === 'current') {
+    if (this.connection(session_id, socket) !== 'current') return
+    this.commit_failed = false
+    this.guest_count_in_push = undefined
+    this.records_count_in_push = undefined
+    try {
       this.room.handleSocketMessage(session_id, message)
+    } finally {
+      this.guest_count_in_push = undefined
+      this.records_count_in_push = undefined
+    }
+    if (!this.commit_failed || this.connection(session_id, socket) !== 'current') return
+
+    // The push runs synchronously. TLSocketRoom will reject the session with 4099
+    // on the next microtask. Remove it now so the page reconnects with its pending ink.
+    this.sessions.get(session_id)!.release()
+    assert(!this.sessions.has(session_id), 'the failed writer has a place to reconnect')
+    try {
+      socket.close(1013, 'The board could not save the change.')
+    } finally {
+      this.room.closeSession(session_id)
     }
   }
 
@@ -475,35 +490,26 @@ export class Board {
     assert(session_id.length > 0, 'a close identifies its connection')
 
     if (!this.closed && this.connection(session_id, socket) === 'current') {
-      this.sessions.delete(session_id)
+      this.sessions.get(session_id)!.release()
       this.room.handleSocketClose(session_id)
     }
   }
 
   // Whether nothing here holds the board open: no page or stage connected, no picture or render
-  // waited for, no edit being written. The registry closes a board idle for long enough.
+  // waited for. The registry closes a board idle for long enough.
   idle(): boolean {
     assert(!this.closed, 'only open rooms can be considered for eviction')
-    assert(this.waiters.length <= fetch_waiters_count_max, 'waiting image readers are bounded')
-    const waiting = this.waiters.length > 0 || !this.renders.idle()
-    return this.sessions.size === 0 && !waiting && this.native.idle()
+    assert(this.waiters.size <= fetch_waiters_count_max, 'waiting image readers are bounded')
+    const waiting = this.waiters.size > 0 || !this.renders.idle()
+    return this.sessions.size === 0 && !waiting
   }
 
   sessions_count(role: Role): number {
     let count = 0
 
-    for (const session of this.sessions.values()) if (session.role === role) count += 1
+    for (const { data } of this.sessions.values()) if (data.role === role) count += 1
 
     assert(count <= this.sessions.size, 'a role is a subset of sessions')
-    return count
-  }
-
-  private guest_sessions_count(): number {
-    let count = 0
-
-    for (const session of this.sessions.values()) if (session.guest !== null) count += 1
-
-    assert(count <= sessions_guests_max, 'guests leave the owner places')
     return count
   }
 
@@ -561,8 +567,17 @@ export class Board {
     return (document as { meta?: unknown }).meta
   }
 
-  private document_records(): DocumentRecord[] {
-    return this.room.getCurrentSnapshot().documents.map((document) => document.state)
+  private document_records(view: 'committed' | 'push' = 'committed'): DocumentRecord[] {
+    const clock = this.room.getCurrentDocumentClock()
+    if (this.records_cached?.clock === clock) return this.records_cached.records
+
+    const snapshot = this.room.getCurrentSnapshot()
+    assert(snapshot.documentClock === clock, 'the records belong to the clock used to cache them')
+    const records = snapshot.documents.map((document) => document.state)
+    // All operations in a push share one clock. Its authorizer may see a partial
+    // batch, and rollback can return that clock to the next writer.
+    if (view === 'committed') this.records_cached = { clock, records }
+    return records
   }
 
   image_put(hash: string, bytes: Uint8Array, bounds: SketchBounds | null = null): boolean {
@@ -585,16 +600,13 @@ export class Board {
 
     if (result.kind === 'stale') return true
 
-    for (const waiter of this.waiters.splice(0)) {
-      this.environment.time.timeout_clear(waiter.timer)
-      waiter.resolve(result)
-    }
+    for (const settle of this.waiters) settle(result)
 
-    assert(this.waiters.length === 0, 'every image waiter was settled')
+    assert(this.waiters.size === 0, 'every image waiter was settled')
     return true
   }
 
-  image_get(): Promise<ImageResult> {
+  image_get(grant = this.local): Promise<ImageResult> {
     assert(!this.closed, 'board is open')
     const result = this.image_current()
 
@@ -604,27 +616,27 @@ export class Board {
       return Promise.resolve({ kind: 'stale', reason: 'stage_absent' })
     }
 
-    if (this.waiters.length === fetch_waiters_count_max) {
+    if (this.waiters.size === fetch_waiters_count_max) {
       return Promise.resolve({ kind: 'stale', reason: 'busy' })
     }
 
     return new Promise((resolve) => {
-      const waiter: Waiter = {
-        resolve,
-        timer: this.environment.time.timeout_set(() => {
-          const index = this.waiters.indexOf(waiter)
-          assert(index >= 0, 'a waiter that times out is still waiting')
-          this.waiters.splice(index, 1)
-          resolve(this.image_current())
-        }, fetch_wait_ms_max),
+      let cancel: (() => void) | null = null, detach: (() => void) | null = null
+      const settle = (outcome: ImageResult) => {
+        if (!this.waiters.delete(settle)) return
+        cancel?.()
+        detach?.()
+        resolve(outcome)
       }
-      this.waiters.push(waiter)
-      assert(this.waiters.length <= fetch_waiters_count_max, 'waiters are bounded')
+      this.waiters.add(settle)
+      cancel = grant_timer(grant, () => settle(this.image_current()), fetch_wait_ms_max)
+      detach = grant.own(() => settle({ kind: 'stale', reason: 'busy' }))
+      assert(this.waiters.size <= fetch_waiters_count_max, 'waiters are bounded')
     })
   }
 
   // Asks every open stage to render what a host named, and waits for the first answer.
-  render(ask: RenderAsk): Promise<RenderResult> {
+  render(ask: RenderAsk, grant?: Grant): Promise<RenderResult> {
     assert(!this.closed, 'only an open board renders')
     const request = {
       ...ask,
@@ -636,7 +648,7 @@ export class Board {
       let reached = 0
 
       for (const [session_id, session] of this.sessions) {
-        if (session.role !== 'stage') continue
+        if (session.data.role !== 'stage') continue
 
         this.room.sendCustomMessage(session_id, message)
         reached += 1
@@ -644,7 +656,7 @@ export class Board {
 
       assert(reached <= this.sessions.size, 'a request reaches only open stages')
       return reached
-    })
+    }, grant)
   }
 
   render_answer(id: string, answer: RenderAnswer): boolean {
@@ -713,9 +725,6 @@ export class Board {
 
     if (current && current.hash !== named) return 'syncing'
 
-    if (current && this.clock_saved !== current.clock) this.save()
-
-    assert(!current || this.clock_saved === current.clock, 'the referenced sketch is durable')
     assert(!current || !selected_shapes, 'a selection is independent of unrelated room changes')
     const context = {
       shared,
@@ -880,84 +889,69 @@ export class Board {
     return result
   }
 
-  private save_schedule(): void {
-    if (this.closed || this.room.getCurrentDocumentClock() === this.clock_saved) return
-
+  // Every push is already durable. Only the copy for 1.13.0 waits for quiet.
+  // The first change sets a deadline that later changes cannot move out.
+  private copy_schedule(): void {
+    assert(!this.closed, 'only a live room can owe a copy')
     const { time } = this.environment
-    const now_ms = time.now_ms()
-    const due = this.persistence
-    assert(due.phase !== 'saving', 'snapshot writes are synchronous')
-    const deadline_ms = due.phase === 'dirty' ? due.deadline_ms : now_ms + save_delay_ms_max
-    assert(deadline_ms <= now_ms + save_delay_ms_max, 'the deadline never moves out')
-    if (due.phase === 'dirty') time.timeout_clear(due.timer)
-
+    const now_ms = time.elapsed_ms()
+    const deadline_ms = this.copy_due?.deadline_ms ?? now_ms + save_delay_ms_max
+    if (this.copy_due) time.timeout_clear(this.copy_due.timer)
     const delay_ms = Math.max(0, Math.min(save_delay_ms, deadline_ms - now_ms))
-    assert(delay_ms <= save_delay_ms, 'a save is never postponed past its delay')
-    const timer = time.timeout_set(() => this.save(), delay_ms)
-    this.persistence = { phase: 'dirty', deadline_ms, timer }
+    assert(delay_ms <= save_delay_ms, 'a copy is never postponed past its delay')
+    const timer = time.timeout_set(() => this.copy_now(), delay_ms)
+    this.copy_due = { deadline_ms, timer }
   }
 
-  private save(): void {
-    assert(!this.closed, 'board is open')
+  // Native receipts and media removal still need the old snapshot to
+  // match the other files an earlier release would open after an interruption.
+  private copy_now(): void {
+    assert(!this.closed, 'only an open room is copied')
     const { disk, time } = this.environment
-
-    const due = this.persistence
-    assert(due.phase !== 'saving', 'only one snapshot write at a time')
-    if (due.phase === 'dirty') time.timeout_clear(due.timer)
-
-    this.persistence = { phase: 'saving' }
+    const due = this.copy_due
+    if (due) time.timeout_clear(due.timer)
+    this.copy_due = undefined
     try {
-      snapshot_save(disk, this.room.getCurrentSnapshot())
-      this.clock_saved = this.room.getCurrentDocumentClock()
-      this.persistence = { phase: 'clean' }
+      const current = disk.read('board.snapshot')
+      assert(current !== null, 'the open room has a committed canvas')
+      snapshot_save(disk, current)
+      this.native.copy_to(disk)
     } catch (error) {
-      this.persistence = { phase: 'unsaved' }
-      // A board still opening is not kept, so it never writes again.
-      if (due.phase !== 'clean') this.save_schedule()
+      // Retry a failed copy even if the pen never moves again.
+      if (due) this.copy_schedule()
       throw error
     }
   }
 
   close(): void {
     assert(!this.closed, 'an open board is closed once')
-
-    if (this.room.getCurrentDocumentClock() !== this.clock_saved) this.save()
-
-    assert(this.room.getCurrentDocumentClock() === this.clock_saved, 'nothing is unsaved')
-    this.page_shots.save(this.clock_saved !== this.clock_opened)
+    if (this.copy_due) this.copy_now()
+    assert(!this.copy_due, 'an orderly close leaves the old snapshot current')
+    this.page_shots.save(this.room.getCurrentDocumentClock() !== this.clock_opened)
     this.destroy()
   }
 
   destroy(): void {
     assert(!this.closed, 'board is destroyed once')
-    const due = this.persistence
-    this.persistence = { phase: 'closed' }
-    const { time } = this.environment
+    this.closed = true
+    if (this.copy_due) this.environment.time.timeout_clear(this.copy_due.timer)
+    this.copy_due = undefined
 
-    if (due.phase === 'dirty') time.timeout_clear(due.timer)
-
-    for (const waiter of this.waiters.splice(0)) {
-      time.timeout_clear(waiter.timer)
-      waiter.resolve({ kind: 'stale', reason: 'busy' })
-    }
+    for (const settle of this.waiters) settle({ kind: 'stale', reason: 'busy' })
 
     this.renders.close()
-    this.sessions.clear()
+    for (const place of this.sessions.values()) place.release()
     this.room.close()
-    assert(this.waiters.length === 0, 'no image fetch is left waiting')
+    this.environment.disk.board_active(false)
+    assert(this.waiters.size === 0, 'no image fetch is left waiting')
     assert(this.room.isClosed(), 'the room is closed')
   }
 }
 
-function snapshot_save(disk: Disk, snapshot: RoomSnapshot): void {
-  const payload = new TextEncoder().encode(JSON.stringify(snapshot))
-  disk.write_atomic('board.snapshot', envelope_encode({ kind: 'board', label: '-', payload }))
-  const written = disk.read('board.snapshot')
-  assert(written !== null, 'saved board exists')
-  const decoded = envelope_decode(written, 'board')
-  assert(decoded.ok, 'saved board decodes')
-  assert(decoded.envelope.payload.byteLength === payload.byteLength, 'saved board is whole')
-  assert(Buffer.compare(decoded.envelope.payload, payload) === 0, 'saved board matches this room')
+function snapshot_save(disk: Disk, bytes: Uint8Array): void {
+  assert(envelope_decode(bytes, 'board').ok, 'the snapshot copy decodes')
+  // The disk checks the actual file here. A logical read would return the live canvas.
+  disk.write_atomic('board.snapshot', bytes)
 }
 
 function room_read(disk: Disk) {
@@ -1028,33 +1022,6 @@ function room_read(disk: Disk) {
   }
 }
 
-// The room's records, in memory. The library tells of a change a moment after it lands; the
-// board hears of it as it lands, so a save is owed from that instant and nothing between a
-// change and its notice can lose it.
-class SavedStorage extends InMemorySyncStorage<TLRecord> {
-  constructor(
-    snapshot: RoomSnapshot,
-    private readonly changed: () => void,
-  ) {
-    super({ snapshot })
-    assert(Array.isArray(snapshot.documents), 'a saved room lists its records')
-    assert(typeof changed === 'function', 'the board hears of each change')
-  }
-
-  override transaction<T>(
-    callback: TLSyncStorageTransactionCallback<TLRecord, T>,
-    options?: TLSyncStorageTransactionOptions,
-  ): TLSyncStorageTransactionResult<T, TLRecord> {
-    const before = this.getClock()
-    const result = super.transaction(callback, options)
-    assert(result.documentClock >= before, 'the document clock never rewinds')
-
-    if (result.documentClock !== before) this.changed()
-
-    return result
-  }
-}
-
 function image_read(disk: Disk): Image | null {
   const bytes = disk.read('drawing.image')
 
@@ -1081,82 +1048,4 @@ export function bounds_valid(value: unknown): value is SketchBounds {
     )
   })
   return finite && (bounds.w as number) >= 0 && (bounds.h as number) >= 0
-}
-
-type Stays = Parameters<typeof asset_stays>[0]
-type Kept = {
-  pictures: BoardPictures
-  named: ReadonlySet<string>
-  videos: BoardVideos
-  shown: ReadonlySet<string>
-}
-
-// Whether a record stays on the canvas: an asset only as the board's own record of a picture
-// or video it keeps and a shape shows.
-function record_stays(record: Stays, session: string, kept: Kept): boolean {
-  assert(session.length > 0, 'a canvas belongs to a board')
-
-  if (record.typeName === 'asset' && record.type === 'video') {
-    return video_asset_stays(record, session, kept.videos, kept.shown)
-  }
-
-  return asset_stays(record, session, kept.pictures, kept.named)
-}
-
-type ShapeAuth = Parameters<NonNullable<TLRecordAuthorizers<TLRecord, SyncMeta>['shape']>>[0]
-
-// Server-side shape authorization: owner writes check media ownership; guest writes are locked
-// out of owner/other-guest shapes, stripped of scripts, bounded in count, and stamped as guest.
-function shape_authorize(
-  args: ShapeAuth,
-  kept: (hash: string) => boolean,
-  shown: (hash: string) => boolean,
-  guest_count: () => number,
-): ShapeAuth['next'] | ShapeAuth['prev'] {
-  assert(typeof kept === 'function' && typeof shown === 'function', 'media checks are provided')
-  const guest = args.session.meta.guest
-
-  if (guest === null) {
-    return args.next === null
-      ? args.prev
-      : picture_shape_problem(args.next, kept, false, shown)
-        ? null
-        : args.next
-  }
-
-  // A guest may change or remove their own mark. Updating its stamp cannot
-  // turn a mark already on the board into a new one belonging to this guest.
-  if (args.type === 'delete' || args.type === 'update') {
-    const owner = shape_guest_stamp(args.prev)?.id === guest.id ? 'own' : 'other'
-    if (owner === 'other') return null
-    if (args.type === 'delete') return args.prev
-  }
-
-  if (shape_has_script(args.next)) return null
-
-  if (args.type === 'update') {
-    const next_stamp = shape_guest_stamp(args.next)
-    if (next_stamp === null || next_stamp.id !== guest.id || next_stamp.name !== guest.name) {
-      return null
-    }
-    if (picture_shape_problem(args.next, kept, false, shown)) return null
-    return args.next
-  }
-
-  if (guest_count() >= guest_shapes_max) return null
-  if (picture_shape_problem(args.next, kept, false, shown)) return null
-
-  const stamped = shape_as_guest(args.next, guest)
-  assert(shape_guest_stamp(stamped)?.id === guest.id, 'guest shape carries server stamp')
-  return stamped
-}
-
-function shape_has_script(record: { readonly meta?: Record<string, unknown> }): boolean {
-  assert(record !== null && typeof record === 'object', 'shape record is an object')
-  const meta = record.meta
-  const found =
-    meta !== undefined && meta !== null && typeof meta === 'object' &&
-    ('script' in meta || 'live' in meta)
-  assert(typeof found === 'boolean', 'script check returns a boolean')
-  return found
 }

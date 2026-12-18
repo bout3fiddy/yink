@@ -8,6 +8,8 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert, AssertionError } from '../shared/assert'
+import type { DeviceStore } from './home_file'
+import { time_real, type Time } from '../shared/time'
 import { board_name_clean } from '../shared/board_session'
 import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
 
@@ -26,8 +28,9 @@ const name_unknown = 'Device'
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 
 // A device as it is kept: the digest of its token, a name for the person to tell it by, when it
-// paired and when it last came in. `kept_ms` is the last seen time the disk holds, never written.
-type Device = { digest: string; name: string; paired_ms: number; seen_ms: number; kept_ms: number }
+// paired and when it last came in. Elapsed readings belong to this process alone.
+type KeptDevice = { digest: string; name: string; paired_ms: number; seen_ms: number }
+type Device = KeptDevice & { seen_elapsed_ms: number; kept_elapsed_ms: number }
 
 // A device as the person is shown it. `id` is a digest of the token's digest, cut short: it
 // names an entry, and is no part of any token nor of what the handshake server admits by.
@@ -50,10 +53,10 @@ const time_valid = (ms: unknown): ms is number => Number.isSafeInteger(ms) && (m
 
 // One device read from the disk. A registry written before devices had names is a list of
 // digests alone: each opens as a device with no name of its own and no times.
-function device_read(item: unknown): Device | null {
+export function device_read(item: unknown): KeptDevice | null {
   if (typeof item === 'string') {
     if (!token_pattern.test(item)) return null
-    return { digest: item, name: name_unknown, paired_ms: 0, seen_ms: 0, kept_ms: 0 }
+    return { digest: item, name: name_unknown, paired_ms: 0, seen_ms: 0 }
   }
 
   if (typeof item !== 'object' || item === null) return null
@@ -67,7 +70,7 @@ function device_read(item: unknown): Device | null {
   if (!time_valid(paired_ms) || !time_valid(seen_ms)) return null
 
   assert(typeof name === 'string' && name.length <= device_name_length_max, 'a name is short')
-  return { digest: kept, name, paired_ms, seen_ms, kept_ms: seen_ms }
+  return { digest: kept, name, paired_ms, seen_ms }
 }
 
 // What the registry holds, or undefined when it is no JSON at all.
@@ -80,54 +83,75 @@ function json_read(payload: Uint8Array): unknown {
   }
 }
 
+export function registry_read(bytes: Uint8Array): KeptDevice[] {
+  const decoded = envelope_decode(bytes, 'devices')
+
+  if (!decoded.ok) throw new StorageError('Invalid device registry. Restore it before serving.')
+
+  const items = json_read(decoded.envelope.payload)
+
+  if (!Array.isArray(items) || items.length > devices_max) {
+    throw new StorageError('Invalid device registry. Restore it before serving.')
+  }
+
+  const devices = items.map(device_read).filter((device) => device !== null)
+
+  const digests = new Set(devices.map((d) => d.digest))
+  if (devices.length !== items.length || digests.size !== devices.length) {
+    throw new StorageError('Invalid device registry. Restore it before serving.')
+  }
+
+  assert(digests.size === devices.length, 'each device once')
+  assert(devices.length <= devices_max, 'the devices kept are few')
+  return devices
+}
+
+export function registry_bytes(devices: readonly KeptDevice[]): Uint8Array {
+  assert(devices.length <= devices_max, 'the devices kept are few')
+  const kept = devices.map(({ digest, name, paired_ms, seen_ms }) => {
+    assert(time_valid(paired_ms) && time_valid(seen_ms), 'stored device dates can be reopened')
+    return { digest, name, paired_ms, seen_ms }
+  })
+  const payload = new TextEncoder().encode(JSON.stringify(kept))
+  assert(payload.length > 0, 'a registry with no device is still a list')
+  return envelope_encode({ kind: 'devices', label: '-', payload })
+}
+
 export class Devices {
-  private readonly codes = new Map<string, { until: number; pairs: number }>()
+  private readonly codes = new Map<string, { until_elapsed_ms: number; pairs: number }>()
   private listener: (() => void) | null = null
 
   private constructor(
-    private readonly disk: Disk,
+    private readonly store: Disk | DeviceStore,
+    readonly time: Time,
     private devices: readonly Device[],
   ) {}
 
-  static open(disk: Disk): Devices {
-    const bytes = disk.read('devices.registry')
-
-    if (bytes === null) return new Devices(disk, [])
-
-    const decoded = envelope_decode(bytes, 'devices')
-
-    if (!decoded.ok) throw new StorageError('Invalid device registry. Restore it before serving.')
-
-    const items = json_read(decoded.envelope.payload)
-
-    if (!Array.isArray(items) || items.length > devices_max) {
-      throw new StorageError('Invalid device registry. Restore it before serving.')
+  static open(store: Disk | DeviceStore, time: Time = time_real): Devices {
+    let devices: readonly KeptDevice[]
+    if ('devices_list' in store) devices = store.devices_list()
+    else {
+      const bytes = store.read('devices.registry')
+      devices = bytes === null ? [] : registry_read(bytes)
     }
-
-    const devices = items.map(device_read).filter((device) => device !== null)
-
-    const digests = new Set(devices.map((d) => d.digest))
-    if (devices.length !== items.length || digests.size !== devices.length) {
-      throw new StorageError('Invalid device registry. Restore it before serving.')
-    }
-
-    assert(digests.size === devices.length, 'each device once')
-    assert(devices.length <= devices_max, 'the devices kept are few')
-    return new Devices(disk, devices)
+    assert(devices.length <= devices_max, 'the store supplies at most one registry')
+    // A restart loses the elapsed origin. Recover the remaining throttle once from the date.
+    const wall = time.now_ms()
+    const elapsed = time.elapsed_ms()
+    return new Devices(store, time, devices.map((device) => {
+      const age = Math.min(seen_keep_ms, Math.max(0, wall - device.seen_ms))
+      const kept_elapsed_ms = elapsed - age
+      return { ...device, seen_elapsed_ms: kept_elapsed_ms, kept_elapsed_ms }
+    }))
   }
 
-  private write(devices: readonly Device[]): void {
-    assert(devices.length <= devices_max, 'the devices kept are few')
-    const kept = devices.map(({ digest, name, paired_ms, seen_ms }) => {
-      return { digest, name, paired_ms, seen_ms }
-    })
-    const payload = new TextEncoder().encode(JSON.stringify(kept))
-    assert(payload.length > 0, 'a registry with no device is still a list')
-    this.disk.write_atomic(
-      'devices.registry',
-      envelope_encode({ kind: 'devices', label: '-', payload }),
-    )
-    for (const device of devices) device.kept_ms = device.seen_ms
+  private write(devices: readonly Device[], change: (store: DeviceStore) => void): void {
+    assert(devices.length <= devices_max, 'a write never needs to evict a device')
+    assert(devices.every((d) => d.kept_elapsed_ms <= d.seen_elapsed_ms),
+      'each pending sighting follows the last saved one')
+    if ('devices_list' in this.store) change(this.store)
+    else this.store.write_atomic('devices.registry', registry_bytes(devices))
+    for (const device of devices) device.kept_elapsed_ms = device.seen_elapsed_ms
   }
 
   // The device a token is kept for, or none. Every digest kept is compared, each in the same
@@ -146,61 +170,60 @@ export class Devices {
     return found
   }
 
+  // The same instant decides whether to advertise a code, spend it or free its place.
+  private codes_sweep(): number {
+    const elapsed = this.time.elapsed_ms()
+    assert(time_valid(elapsed), 'codes are swept at a whole elapsed millisecond')
+    for (const [code, { until_elapsed_ms }] of this.codes) {
+      assert(until_elapsed_ms <= elapsed + device_code_ms, 'a code cannot gain lifetime')
+      if (until_elapsed_ms <= elapsed) this.codes.delete(code)
+    }
+    return elapsed
+  }
+
   // A code for one device to pair with, until it is used or its minutes run out.
-  code(now_ms: number): string {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'a code is minted at a time')
-
-    for (const [code, { until }] of this.codes) if (until <= now_ms) this.codes.delete(code)
-
+  code(): string {
+    const elapsed = this.codes_sweep()
     if (this.codes.size >= codes_max) this.codes.delete(this.codes.keys().next().value!)
 
     const code = randomBytes(16).toString('hex')
-    this.codes.set(code, { until: now_ms + device_code_ms, pairs: 0 })
+    assert(!this.codes.has(code), 'a fresh code cannot restore a previous pairing budget')
+    this.codes.set(code, { until_elapsed_ms: elapsed + device_code_ms, pairs: 0 })
     assert(this.codes.size <= codes_max, 'few codes wait at a time')
     this.listener?.()
     return code
   }
 
-  // Spend before enrolment. A failed disk write cannot restore a use.
-  private redeem(code: string, now_ms: number): 'missing' | 'expired' | 'valid' | 'last' {
-    const minted = this.codes.get(code)
-    if (minted === undefined) return 'missing'
-
-    if (minted.until <= now_ms) {
-      this.codes.delete(code)
-      return 'expired'
-    }
-
-    const pairs = minted.pairs + 1
-    assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
-    if (pairs === code_pairs_max) this.codes.delete(code)
-    else this.codes.set(code, { until: minted.until, pairs })
-
-    assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
-    return pairs === code_pairs_max ? 'last' : 'valid'
-  }
-
   // The token a device keeps, for a code still good; after its last pairing the code is spent.
   // It is named by a guess of what it is, until it names itself (`name`).
-  pair(code: unknown, now_ms: number, guess: string = name_unknown): string | null {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'a pairing happens at a time')
-
+  pair(code: unknown, guess: string = name_unknown): string | null {
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
 
     // A full list takes no one more: a device once put out the oldest to make room, and a
     // device let in could so put out all the others. One is forgotten first, by the person.
     if (this.devices.length >= devices_max) return null
 
-    const redemption = this.redeem(code, now_ms)
-    if (redemption === 'missing' || redemption === 'expired') return null
+    // Spend before enrolment. A failed disk write cannot restore a use.
+    const at = this.codes_sweep()
+    const minted = this.codes.get(code)
+    if (!minted) return null
+    assert(minted.until_elapsed_ms > at, 'only a live code can enrol a device')
+    const pairs = ++minted.pairs
+    assert(pairs > 0 && pairs <= code_pairs_max, 'a code pairs only a few times')
+    if (pairs === code_pairs_max) this.codes.delete(code)
+    assert(this.codes.has(code) === (pairs < code_pairs_max), 'only uses left keep a code')
 
     const token = randomBytes(32).toString('hex')
     const name = board_name_clean(guess, device_name_length_max) ?? name_unknown
-    const at_ms = Math.floor(now_ms)
-    const device = { digest: digest(token), name, paired_ms: at_ms, seen_ms: at_ms, kept_ms: 0 }
+    const at_ms = Math.floor(this.time.now_ms())
+    const elapsed = this.time.elapsed_ms()
+    const device = {
+      digest: digest(token), name, paired_ms: at_ms, seen_ms: at_ms,
+      seen_elapsed_ms: elapsed, kept_elapsed_ms: elapsed,
+    }
     const devices = [...this.devices, device]
     assert(devices.length <= devices_max, 'the devices kept are few')
-    this.write(devices)
+    this.write(devices, (store) => store.device_add(device, devices))
     this.devices = devices
     assert(this.paired(token), 'a paired device is known at once')
     this.listener?.()
@@ -208,9 +231,15 @@ export class Devices {
   }
 
   // Withdraw the token and all pending codes together before notifying live connections.
-  private withdraw(remaining: readonly Device[]) {
+  private withdraw(remaining: readonly Device[], removed?: Device) {
     assert(remaining.length <= this.devices.length, 'withdrawal adds no devices')
-    this.write(remaining)
+    assert(removed ? !remaining.includes(removed) : !remaining.length,
+      'the new list omits every withdrawn device')
+    this.write(remaining, (store) => {
+      if (!removed) return store.devices_clear()
+      const forgotten = store.device_remove(removed.digest, remaining)
+      assert(forgotten, 'only a kept device can be forgotten')
+    })
     this.devices = remaining
     this.codes.clear()
     assert(this.codes.size === 0, 'a forgotten device cannot use an old code')
@@ -231,12 +260,12 @@ export class Devices {
 
     if (typeof id !== 'string' || !id_pattern.test(id)) return false
 
-    const devices = this.devices.filter((device) => device_id(device.digest) !== id)
-
-    if (devices.length === this.devices.length) return false
+    const removed = this.devices.find((device) => device_id(device.digest) === id)
+    if (!removed) return false
+    const devices = this.devices.filter((device) => device !== removed)
 
     assert(devices.length === this.devices.length - 1, 'an id names one device')
-    this.withdraw(devices)
+    this.withdraw(devices, removed)
     return true
   }
 
@@ -248,17 +277,13 @@ export class Devices {
     if (device === null || cleaned === null) return false
 
     assert(cleaned.length > 0 && cleaned.length <= device_name_length_max, 'a name is short')
-    const was = device.name
-    device.name = cleaned
-
-    try {
-      this.write(this.devices)
-    } catch (error) {
-      device.name = was
-      throw error
-    }
-
-    assert(this.devices.includes(device), 'a device named is one kept')
+    const next = this.devices.map((d) => d === device ? { ...d, name: cleaned } : d)
+    this.write(next, (store) => {
+      const renamed = store.device_rename(device.digest, cleaned, next)
+      assert(renamed, 'a named device was already paired')
+    })
+    this.devices = next
+    assert(this.find(token)?.name === cleaned, 'a committed name is visible')
     return true
   }
 
@@ -300,12 +325,14 @@ export class Devices {
 
   // The digests of the devices' tokens, and of the codes still good: whom the handshake server may
   // let in. Neither a token nor a code leaves this Mac; only their digests do.
-  admitted(now_ms: number): { devices: string[]; codes: [string, number][] } {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'admission is judged at a time')
+  admitted(): { devices: string[]; codes: [string, number][] } {
+    const elapsed = this.codes_sweep()
+    const wall = Math.floor(this.time.now_ms())
     const codes: [string, number][] = []
-    for (const [code, { until }] of this.codes) {
-      if (until > now_ms) codes.push([digest(code), until])
-      else this.codes.delete(code)
+    for (const [code, { until_elapsed_ms }] of this.codes) {
+      const left = until_elapsed_ms - elapsed
+      assert(left > 0 && left <= device_code_ms, 'only a live code is advertised')
+      codes.push([digest(code), wall + left])
     }
     assert(codes.length <= codes_max, 'few codes wait at a time')
     return { devices: this.devices.map((device) => device.digest), codes }
@@ -329,26 +356,31 @@ export class Devices {
   // Whether a token is paired, noting that its device came in now. The time is kept in memory
   // and written at most once an hour for each device: a crash may lose the last hour of it. A
   // disk that will not take it refuses no one.
-  seen(token: string | null, now_ms: number): boolean {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'a device is seen at a time')
+  seen(token: string | null): boolean {
     const device = this.find(token)
 
     if (device === null) return false
 
-    device.seen_ms = Math.max(device.seen_ms, Math.floor(now_ms))
+    device.seen_ms = Math.max(device.seen_ms, Math.floor(this.time.now_ms()))
+    const elapsed = this.time.elapsed_ms()
+    assert(elapsed >= device.seen_elapsed_ms, 'a sighting follows the previous sighting')
+    device.seen_elapsed_ms = elapsed
 
-    if (device.seen_ms - device.kept_ms < seen_keep_ms) return true
+    if (device.seen_elapsed_ms - device.kept_elapsed_ms < seen_keep_ms) return true
 
     try {
-      this.write(this.devices)
+      this.write(this.devices, (store) => {
+        const seen = store.device_seen(device.digest, device.seen_ms, this.devices)
+        assert(seen, 'only a paired device can be seen')
+      })
     } catch (error) {
       if (error instanceof AssertionError) throw error
 
       // Tried again in an hour, not at this device's every request.
-      device.kept_ms = device.seen_ms
+      device.kept_elapsed_ms = device.seen_elapsed_ms
     }
 
-    assert(device.seen_ms - device.kept_ms < seen_keep_ms, 'a time just kept is fresh')
+    assert(device.kept_elapsed_ms === device.seen_elapsed_ms, 'a time just kept is fresh')
     return true
   }
 }

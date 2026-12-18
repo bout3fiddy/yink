@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { addressed_to } from '../shared/addressed'
 import { idle_decide } from '../shared/agent_idle'
+import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import { member_id_valid, type BoardMember } from '../shared/board_member'
 import { board_sessions_count_max } from '../shared/constants'
@@ -28,13 +29,14 @@ export type Wake = (session: string, agent: string, file: string) => void
 type Asleep = {
   file: string
   record: SleepRecord
+  last_active_elapsed_ms: number
   wake: { phase: 'sleeping' } | { phase: 'scheduled'; at_ms: number }
 }
 
 export class AgentsAsleep {
   // By `${session}:${member}`, with when each was last woken.
   private readonly asleep = new Map<string, Asleep>()
-  private timer: ReturnType<typeof setInterval> | null = null
+  private timer: TimerHandle | null = null
   private readonly asleep_max = board_sessions_count_max
 
   constructor(
@@ -42,7 +44,7 @@ export class AgentsAsleep {
     private readonly registry: BoardRegistry,
     private readonly key: string,
     private readonly wake: Wake,
-    private readonly now_ms: () => number = Date.now,
+    private readonly time: Time = registry.clock(),
   ) {
     assert(path.isAbsolute(directory), 'the agents’ folder is named whole')
     assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
@@ -63,8 +65,12 @@ export class AgentsAsleep {
 
     assert(this.asleep.size <= this.asleep_max, 'the sleeping fit the service budget')
     assert(this.timer === null, 'opened once')
-    this.timer = setInterval(() => this.retire(), idle_tick_from_env())
-    this.timer.unref()
+    const delay = idle_tick_from_env()
+    const tick = () => {
+      this.timer = this.time.timeout_set(tick, delay, true)
+      this.retire()
+    }
+    this.timer = this.time.timeout_set(tick, delay, true)
   }
 
   private member(session: string, member: string): BoardMember | null {
@@ -76,7 +82,9 @@ export class AgentsAsleep {
   private keep(file: string, record: SleepRecord): void {
     assert(path.dirname(file) === this.directory, 'a record is in the agents’ folder')
     assert(this.member(record.session, record.member) !== null, 'one asleep is on its board')
+    const age_ms = Math.max(0, this.time.now_ms() - record.last_active_ms)
     this.asleep.set(`${record.session}:${record.member}`, {
+      last_active_elapsed_ms: this.time.elapsed_ms() - age_ms,
       file, record, wake: { phase: 'sleeping' },
     })
     this.registry.asleep_set(record.session, record.member, true)
@@ -146,7 +154,7 @@ export class AgentsAsleep {
   private wake_one(asleep: Asleep): void {
     const { file, record, wake } = asleep
     const id = `${record.session}:${record.member}`
-    const now = this.now_ms()
+    const now = this.time.elapsed_ms()
     const at = wake.phase === 'scheduled' ? wake.at_ms : undefined
     assert(this.asleep.get(id) === asleep, 'only a current sleep record is woken')
     assert(at === undefined || at <= now, 'a wake is in the past')
@@ -169,9 +177,10 @@ export class AgentsAsleep {
 
   // As a host awake retires itself when long idle and not among the kept: so for one asleep.
   retire(): void {
-    const now = this.now_ms()
+    const now = this.time.now_ms()
+    const elapsed = this.time.elapsed_ms()
 
-    for (const { file, record } of [...this.asleep.values()]) {
+    for (const { file, record, last_active_elapsed_ms } of [...this.asleep.values()]) {
       const { session, member } = record
 
       if (this.registry.listening(session, member)) continue
@@ -181,7 +190,7 @@ export class AgentsAsleep {
       const decision = idle_decide(
         {
           now_ms: now,
-          idle_ms: Math.max(0, now - record.last_active_ms),
+          idle_ms: elapsed - last_active_elapsed_ms,
           local_busy: false,
           live_jobs: false,
           has_thinker: false,

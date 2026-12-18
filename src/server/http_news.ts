@@ -9,7 +9,8 @@ import { chat_wait_ms } from '../shared/constants'
 import { news_encode, news_unchanged, news_version_valid } from '../shared/news'
 import { sha256 } from './board_pictures'
 import type { ChangeBell } from './change_bell'
-import { json_error } from './http_body'
+import { time_real } from '../shared/time'
+import { body_grant, json_error } from './http_body'
 import { wait_for_change } from './http_wait'
 
 type Waits = {
@@ -42,30 +43,36 @@ export async function news_get(
     const list = await list_read(read)
     return list.version === since ? null : list.answer()
   }
-  return (await held_look(request.signal, bell, look, waits)) ?? json_text(news_unchanged(since))
+  return (await held_look(request, bell, look, waits)) ?? json_text(news_unchanged(since))
 }
 
 // Looks until there is something to answer, and gives up with null: at the bound every held
 // read has, when the reader goes, or when no more may wait. Each turn waits, so it ends.
 export async function held_look(
-  signal: AbortSignal,
+  reader: Request | AbortSignal,
   bell: ChangeBell,
   look: () => Promise<Response | null>,
   waits = news_waits,
 ): Promise<Response | null> {
   assert(waits.settle_ms > 0 && waits.recheck_ms > waits.settle_ms, 'a held read yields')
   assert(Number.isFinite(waits.held_ms) && waits.held_ms > 0, 'a held read ends')
-  const ends_ms = performance.now() + waits.held_ms
+  const grant = reader instanceof Request ? body_grant(reader) : undefined
+  const signal = reader instanceof Request ? reader.signal : reader
+  const live = () => !signal.aborted && grant?.live !== false
+  const time = grant?.time ?? time_real
+  const ends_ms = time.elapsed_ms() + waits.held_ms
 
   for (;;) {
     const answer = await look()
-    const left_ms = ends_ms - performance.now()
-    if (answer !== null || left_ms <= 0 || signal.aborted) return answer
+    const left_ms = ends_ms - time.elapsed_ms()
+    if (answer !== null || left_ms <= 0 || !live()) return answer
 
-    const woken = await wait_for_change(signal, bell, Math.min(left_ms, waits.recheck_ms))
+    const woken = await wait_for_change(reader, bell, Math.min(left_ms, waits.recheck_ms))
     if (woken === 'refused') return null
-    if (woken === 'changed') await pause(signal, waits.settle_ms)
-    if (signal.aborted) return null
+    if (woken === 'changed') {
+      await wait_for_change(reader, { watch: () => () => {} }, waits.settle_ms)
+    }
+    if (!live()) return null
   }
 }
 
@@ -85,19 +92,4 @@ function json_text(text: string): Response {
   assert(text.startsWith('{"version":"'), 'a list goes out under its version')
   const headers = { 'content-type': 'application/json;charset=utf-8', 'cache-control': 'no-store' }
   return new Response(text, { headers })
-}
-
-function pause(signal: AbortSignal, ms: number): Promise<void> {
-  assert(ms > 0 && ms < 1000, 'a change waits hardly at all for the next')
-  if (signal.aborted) return Promise.resolve()
-
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener('abort', done, { once: true })
-  })
 }

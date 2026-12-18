@@ -9,7 +9,7 @@ import { png_blank } from '../shared/png'
 import { Prng } from '../simulation/prng'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
-import { sketch_disk, sketch_square } from '../simulation/test_sketch'
+import { sketch_disk, sketch_square, sketch_write } from '../simulation/test_sketch'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { shots_read } from './page_shot_file'
@@ -482,7 +482,7 @@ test('a stroke whose save fails is saved by the next try, with no other edit', a
   Board.initialize_native(disk, '0000000000000001', '0000000000000002')
   const board = Board.open({ time, disk })
   later(time, save_delay_ms)
-  await board['room'].updateStore((store) => store.put(sketch_square('shape:kept', 0)))
+  sketch_write(board['room'], (store) => store.put(sketch_square('shape:kept', 0)))
   await microtasks_drain()
 
   disk.write_fault_armed = true
@@ -552,10 +552,11 @@ test('a registry whose bytes are not UTF-8 is damaged, not read with a changed n
   expect(() => BoardRegistry.open(env)).toThrow(StorageError)
 })
 
-test('seeded: registry faults preserve names, board identities and isolated ink', () => {
-  const first = Number(process.env.SEED ?? 0)
-
-  for (let seed = first; seed < first + (process.env.SEED ? 1 : 24); seed++) {
+// Each seed owns a separate registry and its own sequence of SQLite restarts.
+const first = Number(process.env.SEED ?? 0)
+const faults = 'seeded: registry faults preserve names, board identities and isolated ink'
+for (let seed = first; seed < first + (process.env.SEED ? 1 : 24); seed++) {
+  test(`${faults}, seed ${seed}`, () => {
     const rng = new Prng(seed)
     const fixture_state = fixture()
     const { env } = fixture_state
@@ -597,8 +598,8 @@ test('seeded: registry faults preserve names, board identities and isolated ink'
     }
 
     registry.close()
-  }
-})
+  })
+}
 
 test('an idle board can show its current pages after both eviction and restart', async () => {
   const { env, registry } = fixture()
@@ -627,7 +628,7 @@ test('an idle board can show its current pages after both eviction and restart',
   const edited = BoardRegistry.open(env)
   const board = room(edited, id)
   expect(shots_read({ disk, session: id }).size).toBe(1)
-  await board['room'].updateStore((store) => store.delete('shape:preview'))
+  sketch_write(board['room'], (store) => store.delete('shape:preview'))
   later(env.time as VirtualTime, board_idle_close_ms)
   edited.close()
   expect(shots_read({ disk, session: id }).size).toBe(0)

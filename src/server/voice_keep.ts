@@ -1,15 +1,22 @@
 // The voice messages boards receive, kept on this Mac for a while so that when to send by
-// itself (`client/auto_send.ts`) can be tuned on the person's own voice. Kept as telemetry is
-// (telemetry_store.ts): in the data directory, telemetry/voice/YYYY-MM-DD/, each recording a
-// file named by its request and its hash, and one line for it in that day's notes.jsonl.
-// Nothing leaves the computer. Days past those kept go, then the oldest days until what is kept
-// fits its bytes; today is never removed. Writes are chained off the request, and one that fails
-// is told to the log and passed by: a recording kept is never worth stopping a board for.
+// itself (`client/auto_send.ts`) can be tuned on the person's own voice: in the shared host
+// blob store (`blobs/<sha256>` and `blobs.sqlite`, or standalone `notes.sqlite` when no
+// `blob_root` is given), with each day's folder showing its sounds and notes.jsonl as before.
+// Nothing leaves the computer. Days past those kept go, then the oldest days until what is
+// kept fits its bytes; today is never removed. Writes are chained off the request, and one
+// that fails is told to the log and passed by: a recording kept is never worth stopping a
+// board for.
 
-import fs from 'node:fs'
 import path from 'node:path'
+import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import type { VoiceRef } from '../shared/chat_voice'
+import {
+  blob_directory, blob_hardlink_async, blob_hold, blob_index_file, blob_index_open,
+  blob_index_version, blob_link_once_async, blob_publish_async, blob_release, blob_sha_pattern,
+  blob_sweep_all, blob_sweep_one,
+} from './blob_store'
+import { blob_files, directory_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
 
 export const voice_days_kept = telemetry_days_kept
@@ -20,6 +27,15 @@ export const voice_queued_bytes_max = 32 * 1024 * 1024
 const day_pattern = /^\d{4}-\d{2}-\d{2}$/
 const name_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const extensions = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg' } as const
+// A row keeps its line as notes.jsonl shows it, and its other columns are read from that line.
+const columns = 't session request_id page file type seconds bytes sha256 transcript'.split(' ')
+const schema = `
+  CREATE TABLE notes (day TEXT NOT NULL, line TEXT NOT NULL, charged INTEGER NOT NULL,
+    ${columns.map((c) => `${c} AS (json_extract(line, '$.${c}'))`).join(', ')});
+  CREATE UNIQUE INDEX notes_sound ON notes (sha256); CREATE INDEX notes_day ON notes (day, charged);
+  PRAGMA user_version = ${blob_index_version};
+`
+const has_notes = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes'"
 
 // One recording as a board received it.
 export type VoiceNote = {
@@ -34,51 +50,63 @@ export type VoiceNote = {
 
 type Deps = {
   readonly directory: string
+  readonly blob_root?: string
   readonly now_ms: () => number
   readonly log: (line: string) => void
+}
+
+function store_paths(directory: string, blob_root?: string) {
+  assert(path.isAbsolute(directory), 'voice directory is an absolute path')
+  assert(blob_root === undefined || path.isAbsolute(blob_root), 'blob root is an absolute path')
+  const root = blob_root ?? directory
+  return {
+    blobs_dir: path.join(root, blob_directory),
+    db_file: path.join(root, blob_root === undefined ? 'notes.sqlite' : blob_index_file),
+  }
 }
 
 export class VoiceKeep {
   private readonly deps: Deps
   private queued_bytes = 0
-  private day: string | null = null
-  private day_bytes = 0
+  // Keys of recordings in flight; the index takes over once a write settles.
   private readonly seen = new Set<string>()
-  // The files the kept days' notes name, read once a day: each recording then costs the same.
-  private kept: Set<string> | null = null
-  // The notes known to end whole, from this process's own appends: only others are mended.
-  private whole: string | null = null
+  private index: Sqlite | null = null
+  // The day whose notes match the index. On failure check them again before appending.
+  private day: string | null = null
+  // Files in today's folder that no indexed row names: counted until replaced.
+  private bare = new Map<string, number>()
   private chain: Promise<void> = Promise.resolve()
 
   constructor(deps: Deps) {
     assert(path.isAbsolute(deps.directory), 'voice is kept in a definite place')
+    assert(
+      deps.blob_root === undefined || path.isAbsolute(deps.blob_root),
+      'shared voice blobs live in a definite place',
+    )
     this.deps = deps
   }
 
   // Takes a recording if the queue has room; a replay of one taken already is passed by.
   keep(note: VoiceNote): boolean {
-    assert(note.audio.length === note.ref.bytes, 'the recording kept is the one received')
+    assert(
+      note.audio.length > 0 && note.audio.length === note.ref.bytes,
+      'the recording kept is the one received',
+    )
     const key = note.ref.sha256
-
-    if (this.seen.has(key)) return false
-
     const bytes = note.audio.length
-
-    if (this.queued_bytes + bytes > voice_queued_bytes_max) return false
+    if (this.seen.has(key) || this.queued_bytes + bytes > voice_queued_bytes_max) return false
 
     this.seen.add(key)
-    if (this.seen.size > 4096) this.seen.clear()
     this.queued_bytes += bytes
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
-        // A recording whose write failed is not kept: its replay is taken again, not passed by.
-        this.seen.delete(key)
-        // A write that failed partway leaves bytes the day has not counted: it is measured again.
+        // Recheck the day before the next write. The index knows what committed.
         this.day = null
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
       })
       .finally(() => {
+        this.seen.delete(key)
         this.queued_bytes -= bytes
       })
     assert(this.queued_bytes <= voice_queued_bytes_max, 'the queue is bounded')
@@ -88,58 +116,89 @@ export class VoiceKeep {
   // Resolves once everything taken so far is written or passed by.
   readonly settled = (): Promise<void> => this.chain
 
+  private async open_day(day: string, folder: string, notes: string): Promise<void> {
+    assert(day_pattern.test(day), 'an opened day is named by its date')
+    const { directory, blob_root, log } = this.deps
+    const { blobs_dir } = store_paths(directory, blob_root)
+    await blob_files.mkdir_async(directory, true)
+    // Leave unreadable notes alone. Repair a lost or cut line from the index before appending.
+    const mirror = await notes_read(notes)
+    // Measure complete inventory before pruning or rewriting notes.jsonl.
+    const before_files = await folder_files(folder, undefined, true)
+    if (blob_root !== undefined) await blob_files.mkdir_async(blob_root, true)
+    const opened = this.index === null
+    const index = this.index ?? await index_open(directory, blob_root)
+    try {
+      await voice_prune(directory, day, log, blob_root, index)
+      await reconcile_voice_days(index, directory, blobs_dir, day, mirror)
+      await blob_files.mkdir_async(folder, true)
+
+      const rows = index.prepare(
+        'SELECT line, file, sha256 FROM notes WHERE day = ? ORDER BY rowid',
+      ).all(day)
+      const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
+      const bare = new Map([...before_files].filter(([name]) => !named.has(name)))
+      for (const row of rows) {
+        const blob = path.join(blobs_dir, String(row.sha256))
+        if (blob_files.lstat_sync(blob)?.is_file) {
+          await blob_hardlink_async(blob, path.join(folder, String(row.file)))
+        }
+      }
+      const text = rows.map((row) => `${row.line}\n`).join('')
+      if (!text) await blob_files.rm_async(notes)
+      else if (text !== mirror) await blob_files.write_text_async(notes, text)
+      this.index = index
+      this.bare = bare
+      this.day = day
+    } catch (error) {
+      if (opened) index.close()
+      throw error
+    }
+    assert(this.day === day, 'opened day matches requested date')
+  }
+
   private async write(note: VoiceNote): Promise<void> {
-    const day = telemetry_day(this.deps.now_ms())
-    const folder = path.join(this.deps.directory, day)
+    const { directory, blob_root, now_ms } = this.deps
+    const { blobs_dir } = store_paths(directory, blob_root)
+    const day = telemetry_day(now_ms())
+    const folder = path.join(directory, day)
+    const notes = path.join(folder, 'notes.jsonl')
     assert(day_pattern.test(day), 'a day is named by its date')
 
-    if (day !== this.day) {
-      await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
-      this.day = day
-      this.day_bytes = await folder_size(folder)
-      await voice_prune(this.deps.directory, day, this.deps.log)
-      this.kept = null
+    if (day !== this.day) await this.open_day(day, folder, notes)
+    const index = this.index
+    assert(index !== null, 'the index is open')
+
+    // A replay, also after a restart or on another day, finds the one row of its sound.
+    const { session, request_id, page, transcript, ref: { type, seconds, bytes, sha256 } } = note
+    if (index.prepare('SELECT 1 FROM notes WHERE sha256 = ?').get(sha256)) return
+
+    const name = name_pattern.test(request_id) ? request_id : sha256.slice(0, 16)
+    const file = `${name}-${sha256}.${extensions[type]}`
+    assert(blob_sha_pattern.test(sha256) && !file.includes('/'), 'a sound is named by its hash')
+    // A field not given is left out of the line, as it always was.
+    const line = JSON.stringify(
+      { t: note.at_ms, session, request_id, page, file, type, seconds, bytes, sha256, transcript })
+    assert(!line.includes('\n'), 'a note is one line')
+    const charged = bytes + Buffer.byteLength(line) + 1
+    const spent = index.prepare('SELECT TOTAL(charged) AS n FROM notes WHERE day = ?').get(day)
+    if (Number(spent?.n) + bytes_of(this.bare, file) + charged > voice_day_bytes_max) return
+
+    // Sealed whole before anything names it. Sound whose row never commits is swept.
+    const blob = await blob_publish_async(blobs_dir, sha256, note.audio)
+    let committed = false
+    try {
+      index.prepare('INSERT INTO notes (day, line, charged) VALUES (?, ?, ?)').run(
+        day, line, charged,
+      )
+      committed = true
+    } finally {
+      blob_release(blob)
+      if (!committed) blob_sweep_one(index, blobs_dir, sha256)
     }
-
-    const name = name_pattern.test(note.request_id) ? note.request_id : note.ref.sha256.slice(0, 16)
-    const file = `${name}-${note.ref.sha256}.${extensions[note.ref.type]}`
-    assert(!file.includes('/') && !file.startsWith('.'), 'a recording stays in its day')
-
-    // A replay after a restart is no longer in `seen`, but its line, naming its file, is kept.
-    this.kept ??= await kept_files(this.deps.directory)
-    if (this.kept.has(file)) return
-
-    // A file written before its line was lost is counted in the day already: it is replaced.
-    const audio = path.join(folder, file)
-    const replaced = await fs.promises.stat(audio).then(({ size }) => size, () => 0)
-    const notes = path.join(folder, 'notes.jsonl')
-    // Mended once: notes that end whole stay so, also when this recording does not fit.
-    if (this.whole !== notes) {
-      this.day_bytes += await notes_end_mend(notes)
-      this.whole = notes
-    }
-    const line = {
-      t: note.at_ms,
-      session: note.session,
-      request_id: note.request_id,
-      ...(note.page !== undefined && { page: note.page }),
-      file,
-      type: note.ref.type,
-      seconds: note.ref.seconds,
-      bytes: note.ref.bytes,
-      sha256: note.ref.sha256,
-      ...(note.transcript !== undefined && { transcript: note.transcript }),
-    }
-    const text = `${JSON.stringify(line)}\n`
-    const added = note.audio.length + Buffer.byteLength(text)
-    if (this.day_bytes - replaced + added > voice_day_bytes_max) return
-
-    await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
-    this.whole = null
-    await fs.promises.appendFile(notes, text, { mode: 0o600 })
-    this.whole = notes
-    this.kept.add(file)
-    this.day_bytes += added - replaced
+    await blob_hardlink_async(blob, path.join(folder, file))
+    this.bare.delete(file)
+    await blob_files.append_text_async(notes, `${line}\n`)
   }
 }
 
@@ -155,97 +214,270 @@ export const voice_keep_current = (): VoiceKeep | null => current
 
 // Notes not there yet are none; notes that could not be read are not taken for none, or whole.
 const notes_read = (notes: string): Promise<string> =>
-  fs.promises.readFile(notes, 'utf8').catch((error: NodeJS.ErrnoException) => {
+  blob_files.read_text_async(notes).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return ''
     throw error
   })
 
-// The files the kept days' notes name: a file written without its line is not kept yet.
-async function kept_files(directory: string): Promise<Set<string>> {
-  assert(path.isAbsolute(directory), 'voice is looked for in a definite place')
-  // Read once today's folder is made: a failed read is not taken for no days.
-  const names = await fs.promises.readdir(directory)
-  const days = names.filter((name) => day_pattern.test(name))
-  const notes = await Promise.all(
-    days.map((day) => notes_read(path.join(directory, day, 'notes.jsonl'))),
-  )
-  const files = notes.flatMap((text) => text.split('\n').map((line) => line_whole(line)?.file))
-  return new Set(files.filter((file): file is string => typeof file === 'string'))
-}
-
-// One line as written whole, or null for part of one, which an append cut short leaves.
-function line_whole(line: string): { file?: unknown } | null {
-  assert(!line.includes('\n'), 'one line is read at a time')
+// Opens the index and migrates a prior standalone notes.sqlite when joining the host store.
+// Whole additions from 1.13.0 and pruned days are reconciled on every day opening.
+async function index_open(directory: string, blob_root?: string): Promise<Sqlite> {
+  assert(path.isAbsolute(directory), 'voice is indexed in a definite place')
+  const { blobs_dir, db_file } = store_paths(directory, blob_root)
+  const index = blob_index_open(db_file, true)
   try {
-    return JSON.parse(line) as { file?: unknown }
-  } catch {
-    return null
+    if (!index.prepare(has_notes).get() && blob_root !== undefined) {
+      await migrate_standalone(index, directory, blobs_dir)
+    }
+    assert(index !== null, 'opened voice index is live')
+    return index
+  } catch (error) {
+    index.close()
+    throw error
   }
 }
 
-// An append cut short leaves part of a line at the end. The part goes, and the replay of its
-// recording writes the line again; a whole line that lacks only its end is ended. Says by how
-// many bytes the notes changed, which the day counted as they were.
-async function notes_end_mend(notes: string): Promise<number> {
-  assert(path.isAbsolute(notes), 'notes are mended in a definite place')
-  const text = await notes_read(notes)
-
-  if (text === '' || text.endsWith('\n')) return 0
-
-  const end = text.lastIndexOf('\n') + 1
-  if (line_whole(text.slice(end)) !== null) {
-    await fs.promises.appendFile(notes, '\n')
-    return 1
+async function migrate_standalone(
+  index: Sqlite, directory: string, blobs_dir: string,
+): Promise<boolean> {
+  assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'migration paths are absolute')
+  const old_file = path.join(directory, 'notes.sqlite')
+  if (!blob_files.lstat_sync(old_file)?.is_file) return false
+  const old = blob_index_open(old_file, false)
+  let rows: Record<string, unknown>[]
+  try {
+    if (!old.prepare(has_notes).get()) return false
+    rows = old.prepare('SELECT day, line, charged, file, sha256 FROM notes ORDER BY rowid').all()
+  } finally {
+    old.close()
   }
-  const [kept, whole] = [Buffer.byteLength(text.slice(0, end)), Buffer.byteLength(text)]
-  assert(kept < whole, 'the part of a line goes, and nothing before it')
-  await fs.promises.truncate(notes, kept)
-  assert(end === 0 || text[end - 1] === '\n', 'only part of a line goes')
-  return kept - whole
+  await blob_files.mkdir_async(blobs_dir, true)
+  const imported: { day: string; line: string; charged: number; target: string; shown: string }[] =
+    []
+  const held: string[] = []
+  try {
+    for (const row of rows) {
+      const day = String(row.day)
+      const file = String(row.file)
+      const sha256 = String(row.sha256)
+      if (!blob_sha_pattern.test(sha256)) continue
+      const target = path.join(blobs_dir, sha256)
+      const shown = path.join(directory, day, file)
+      const old_blob = path.join(directory, blob_directory, sha256)
+      const source = blob_files.lstat_sync(old_blob)?.is_file ? old_blob : shown
+      if (!blob_files.lstat_sync(source)?.is_file) continue
+      blob_hold(target)
+      held.push(target)
+      await blob_link_once_async(source, target)
+      imported.push({ day, line: String(row.line), charged: Number(row.charged), target, shown })
+    }
+    if (imported.length > 0) directory_sync(blobs_dir)
+    sqlite_write(index, () => {
+      index.exec(schema)
+      const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?, ?, ?)')
+      for (const item of imported) add.run(item.day, item.line, item.charged)
+    })
+  } finally {
+    for (const target of held) blob_release(target)
+  }
+  for (const item of imported) {
+    if (blob_files.lstat_sync(item.shown)?.is_file) {
+      await blob_hardlink_async(item.target, item.shown)
+    }
+  }
+  if (path.resolve(directory, blob_directory) !== path.resolve(blobs_dir)) {
+    await blob_files.rm_async(path.join(directory, blob_directory), true)
+  }
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    await blob_files.rm_async(old_file + suffix)
+  }
+  assert(Boolean(index.prepare(has_notes).get()), 'migrated notes table is committed')
+  return true
 }
 
-async function folder_size(folder: string): Promise<number> {
+type VoiceAddition = {
+  day: string
+  line: string
+  charged: number
+  sha256: string
+  shown: string
+  created: boolean
+}
+
+// Reconcile kept day folders against the index: drop rows whose entire day folder was pruned,
+// keep committed rows whose notes.jsonl alone disappeared, and import whole 1.13.0 additions.
+async function reconcile_voice_days(
+  index: Sqlite, directory: string, blobs_dir: string, today: string, mirror: string,
+): Promise<void> {
+  assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'reconcile paths are absolute')
+  assert(day_pattern.test(today), 'reconciled day is named by its date')
+  const disk_days = (await blob_files.readdir_async(directory))
+    .filter((n) => day_pattern.test(n) && blob_files.lstat_sync(path.join(directory, n))?.is_dir)
+    .sort()
+  const disk_set = new Set(disk_days)
+  const cutoff = days_before(today, voice_days_kept - 1)
+  const kept_days = disk_days.filter((d) => d >= cutoff)
+  const texts = await Promise.all(kept_days.map((d) =>
+    d === today ? mirror : notes_read(path.join(directory, d, 'notes.jsonl')),
+  ))
+  const has_table = Boolean(index.prepare(has_notes).get())
+  const seen = new Set<string>()
+  const pruned = new Set<string>()
+  for (const row of has_table ? index.prepare('SELECT day, sha256 FROM notes').all() : []) {
+    const d = String(row.day)
+    if (!disk_set.has(d)) pruned.add(d)
+    else if (d >= cutoff) seen.add(String(row.sha256))
+  }
+  const additions: VoiceAddition[] = []
+  for (const [i, d] of kept_days.entries()) {
+    for (const line of texts[i]!.split('\n')) {
+      if (!line) continue
+      let entry: Record<string, unknown>
+      try { entry = JSON.parse(line) ?? {} } catch { continue }
+      const { file, sha256, bytes } = entry
+      if (typeof file !== 'string' || !file || path.basename(file) !== file) continue
+      if (typeof sha256 !== 'string' || !blob_sha_pattern.test(sha256) || seen.has(sha256)) continue
+      if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0) continue
+      const shown = path.join(directory, d, file)
+      const stat = blob_files.lstat_sync(shown)
+      if (!stat?.is_file || stat.size !== bytes) continue
+      seen.add(sha256)
+      const charged = bytes + Buffer.byteLength(line) + 1
+      additions.push({ day: d, line, charged, sha256, shown, created: false })
+    }
+  }
+  await voice_additions_commit(index, blobs_dir, has_table, cutoff, pruned, additions)
+  if (pruned.size > 0) blob_sweep_all(index, blobs_dir)
+  assert(Boolean(index.prepare(has_notes).get()), 'reconciled notes table exists')
+}
+
+async function voice_additions_commit(
+  index: Sqlite,
+  blobs_dir: string,
+  has_table: boolean,
+  cutoff: string,
+  pruned: Set<string>,
+  additions: VoiceAddition[],
+): Promise<void> {
+  assert(path.isAbsolute(blobs_dir), 'committed additions target an absolute blobs dir')
+  assert(additions.every((item) => blob_sha_pattern.test(item.sha256)), 'additions name sha256s')
+  const held: string[] = []
+  let committed = false
+  try {
+    if (additions.length > 0) {
+      await blob_files.mkdir_async(blobs_dir, true)
+      for (const item of additions) {
+        const target = path.join(blobs_dir, item.sha256)
+        blob_hold(target)
+        held.push(target)
+        item.created = await blob_link_once_async(item.shown, target)
+      }
+      directory_sync(blobs_dir)
+    }
+    if (!has_table || pruned.size > 0 || additions.length > 0) {
+      sqlite_write(index, () => {
+        if (!has_table) index.exec(schema)
+        const drop = index.prepare('DELETE FROM notes WHERE day = ?')
+        for (const d of pruned) drop.run(d)
+        const drop_expired = index.prepare('DELETE FROM notes WHERE sha256 = ? AND day < ?')
+        const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?,?,?)')
+        for (const item of additions) {
+          drop_expired.run(item.sha256, cutoff)
+          add.run(item.day, item.line, item.charged)
+        }
+      })
+    }
+    committed = true
+  } finally {
+    for (const target of held) blob_release(target)
+    if (!committed) {
+      for (const item of additions) blob_sweep_one(index, blobs_dir, item.sha256)
+    }
+  }
+  for (const item of additions) {
+    if (!item.created) await blob_hardlink_async(path.join(blobs_dir, item.sha256), item.shown)
+  }
+}
+
+async function folder_files(
+  folder: string, skip?: Set<string>, missing_ok = true,
+): Promise<Map<string, number>> {
   assert(path.isAbsolute(folder), 'a folder is measured in a definite place')
-  const names = await fs.promises.readdir(folder).catch(() => [] as string[])
-  const sizes = await Promise.all(
-    names.map((name) =>
-      fs.promises.stat(path.join(folder, name)).then((stat) => stat.size, () => 0),
-    ),
-  )
-  return sizes.reduce((sum, size) => sum + size, 0)
+  let names: string[]
+  try {
+    names = await blob_files.readdir_async(folder)
+  } catch (error) {
+    if (missing_ok && (error as NodeJS.ErrnoException).code === 'ENOENT') return new Map()
+    throw error
+  }
+  const kept = names.filter((name) => !skip?.has(name))
+  const measured = await Promise.all(kept.map(async (name): Promise<[string, number]> => [
+    name, await blob_files.stat_size_async(path.join(folder, name)),
+  ]))
+  assert(measured.length === kept.length, 'every file in the folder was measured')
+  return new Map(measured)
 }
+
+const bytes_of = (files: Map<string, number>, ignore = '') =>
+  [...files].reduce((sum, [name, size]) => sum + (name === ignore ? 0 : size), 0)
 
 // Days past those kept go, and then the oldest days until what is kept is within its bytes.
+// Their rows go with them, and then sound no row names, as when a row never committed.
 export async function voice_prune(
   directory: string,
   today: string,
   log: (line: string) => void,
+  blob_root?: string,
+  open_index?: Sqlite,
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
   assert(day_pattern.test(today), 'today is named by its date')
-  const names = await fs.promises.readdir(directory).catch(() => [] as string[])
+  const names = await blob_files.readdir_async(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [] as string[]
+    throw error
+  })
   const days = names.filter((name) => day_pattern.test(name) && name < today).sort()
-  const sizes = await Promise.all(days.map((day) => folder_size(path.join(directory, day))))
+  const sizes = await Promise.all(
+    [...days, today].map(async (day) => bytes_of(await folder_files(path.join(directory, day)))),
+  )
   const cutoff = days_before(today, voice_days_kept - 1)
   // Today is counted as full, as it may yet be: what it holds already is part of that.
-  const today_bytes = await folder_size(path.join(directory, today))
-  let kept_bytes = sizes.reduce((sum, size) => sum + size, 0)
-  kept_bytes += Math.max(today_bytes, voice_day_bytes_max)
-
-  for (const [index, day] of days.entries()) {
-    const over = kept_bytes > voice_kept_bytes_max
-
-    if (day >= cutoff && !over) break
-
+  const today_bytes = sizes.pop()!
+  let kept_bytes = sizes.reduce((a, b) => a + b, Math.max(today_bytes, voice_day_bytes_max))
+  const kept = new Set(days)
+  let gone = 0
+  for (; gone < days.length; gone += 1) {
+    const day = days[gone]!
+    if (day >= cutoff && kept_bytes <= voice_kept_bytes_max) break
     try {
-      await fs.promises.rm(path.join(directory, day), { recursive: true, force: true })
-      kept_bytes -= sizes[index]!
+      await blob_files.rm_async(path.join(directory, day), true)
+      kept.delete(day)
+      kept_bytes -= sizes[gone]!
     } catch (error) {
       log(`voice keep: ${day} was left: ${String(error).slice(0, 120)}`)
     }
   }
-
+  const first = days[gone] ?? today
   assert(days.every((day) => day < today), 'today is never pruned')
+  assert(first <= today, "today's rows stay")
+  const { blobs_dir, db_file } = store_paths(directory, blob_root)
+  if (!open_index && !blob_files.lstat_sync(db_file)) return
+  const index = open_index ?? blob_index_open(db_file, false)
+  try {
+    if (index.prepare(has_notes).get()) {
+      sqlite_write(index, () => {
+        const drop = index.prepare('DELETE FROM notes WHERE day = ?')
+        const older = index.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
+        for (const row of older) {
+          const d = String(row.day)
+          if (!kept.has(d)) drop.run(d)
+        }
+      })
+    }
+    blob_sweep_all(index, blobs_dir)
+  } finally {
+    if (!open_index) index.close()
+  }
 }
 
 // The day so many days before another, by the calendar.

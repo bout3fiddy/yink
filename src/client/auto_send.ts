@@ -12,7 +12,7 @@ import { Box, type Editor, type TLRecord, type TLShapeId } from 'tldraw'
 import type { CropDraft } from '../shared/chat_crop'
 import { selection_count_max, type Selection } from '../shared/chat_selection'
 import { takes_text } from '../shared/take'
-import { ear } from './auto_ear'
+import type { ScopeEar } from './auto_ear'
 import { selection_of, SendError } from './chat_delivery'
 import { lane_addressed } from './chat_lanes'
 import type { AsideOutcome } from './chat_state'
@@ -80,13 +80,25 @@ export type ChatMicrophone = {
 const is_ink = (record: TLRecord) =>
   record.typeName === 'shape' && (record.type === 'draw' || record.type === 'highlight')
 
+export type AutoSendHost = {
+  readonly ear: ScopeEar
+  readonly signal: () => AbortSignal
+  elapsed_ms(): number
+  every(ms: number, run: () => void): () => void
+  on_dispose?: () => void
+}
+
+const noop = () => undefined
+
 export class AutoSend {
   chat: ChatLine | null = null
   microphone: ChatMicrophone | null = null
+  readonly ear: ScopeEar
+  private readonly host: AutoSendHost
   private readonly ink = new Map<TLShapeId, number>()
-  private gaps: number[] = []
+  private gaps: { after: TLShapeId; seconds: number }[] = []
   private drew_ms = 0
-  private spoke_ms = performance.now()
+  private spoke_ms: number
   private sending = false
 
   // After a message went: how long the microphone waits for more before it closes.
@@ -94,42 +106,70 @@ export class AutoSend {
   private sent_ms = 0
   private voice_ms = 0
   private talking_ms = 0
+  private stop_timer: () => void = noop
+  private active = false
+  private disposed = false
   private readonly close: () => void
 
   // A chat with no canvas beside it, as on Home, has only its microphone to wait for.
   constructor(
     readonly session: string,
     readonly board: { readonly editor: Editor; readonly take: TalkTake } | null,
+    host: AutoSendHost,
   ) {
+    this.host = host
+    this.ear = host.ear
+    this.spoke_ms = host.elapsed_ms()
     const unlisten = board?.editor.store.listen(({ changes }) => {
       const drawn = Object.values(changes.added).filter(is_ink)
       const changed = Object.values(changes.updated).filter(([, to]) =>
         this.ink.has(to.id as TLShapeId),
       )
-      const now = performance.now()
-      if (drawn.length && this.ink.size) this.gaps.push((now - this.drew_ms) / 1000)
+      const now = host.elapsed_ms()
+      const last = [...this.ink.keys()].at(-1)
+      if (drawn.length && last !== undefined) {
+        this.gaps.push({ after: last, seconds: (now - this.drew_ms) / 1000 })
+      }
       if (drawn.length || changed.length) this.drew_ms = now
       for (const { id } of drawn) this.ink.set(id as TLShapeId, now)
-      for (const id of Object.keys(changes.removed)) this.ink.delete(id as TLShapeId)
+      const removed = Object.keys(changes.removed)
+      for (const id of removed) this.ink.delete(id as TLShapeId)
+      if (removed.length) this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
     }, { source: 'user', scope: 'document' })
-    const timer = window.setInterval(() => void this.judge(), tick_ms)
-    const ear_shut = ear.open(session)
     if (board) board.take.sends_itself = true
+    this.resume()
     this.close = () => {
+      if (this.disposed) return
+      this.disposed = true
+      this.pause()
       unlisten?.()
-      window.clearInterval(timer)
-      ear_shut()
       if (board) board.take.sends_itself = false
+      host.on_dispose?.()
     }
+  }
+
+  pause(): void {
+    this.active = false
+    this.stop_timer()
+    this.stop_timer = noop
+  }
+
+  resume(): void {
+    if (this.disposed || this.active || this.host.signal().aborted) return
+
+    this.active = true
+    this.stop_timer = this.host.every(tick_ms, () => void this.judge())
   }
 
   dispose = (): void => this.close()
 
-  private forget(): void {
-    ear.forget()
-    this.ink.clear()
-    this.gaps = []
-    this.spoke_ms = performance.now()
+  // Only what went, and nothing drawn while its message was on its way: that is the next
+  // message's, not this one's.
+  private forget(ink: readonly TLShapeId[]): void {
+    this.ear.forget()
+    for (const id of ink) this.ink.delete(id)
+    this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
+    this.spoke_ms = this.host.elapsed_ms()
   }
 
   // What the strokes are about: the shapes they cross or go round.
@@ -143,8 +183,9 @@ export class AutoSend {
   private hand_rested(editor: Editor, said: boolean, on_something: boolean): boolean {
     if (editor.inputs.getIsDragging() || editor.isIn('draw.drawing')) return false
 
-    const needed = said ? hand.least : hand_rest(this.gaps, on_something)
-    return (performance.now() - this.drew_ms) / 1000 >= needed
+    const gaps = this.gaps.map((gap) => gap.seconds)
+    const needed = said ? hand.least : hand_rest(gaps, on_something)
+    return (this.host.elapsed_ms() - this.drew_ms) / 1000 >= needed
   }
 
   private async judge(): Promise<void> {
@@ -153,8 +194,8 @@ export class AutoSend {
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting') return
 
-    const now = performance.now()
-    const heard = talking ? ear.heard() : null
+    const now = this.host.elapsed_ms()
+    const heard = talking ? this.ear.heard() : null
     if (heard?.speaking) this.voice_ms = now
 
     // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
@@ -191,19 +232,24 @@ export class AutoSend {
     const marked = inked ? this.marked(inked.editor) : []
     if (inked && !this.hand_rested(inked.editor, said, marked.length > 0)) return
 
+    const sig = this.host.signal()
+    const sent = [...this.ink.keys()]
     this.sending = true
     const lingers = said ? mic_linger(heard) : linger.done
     try {
       const on = lingers > 0
       if (board && phase === 'running') await this.take_go(chat, board, on)
       else if (microphone !== null && said) {
-        microphone.send(inked ? await this.picture(inked.editor, marked) : undefined, on)
-      } else if (inked && !(await this.ink_go(chat, inked.editor, marked))) {
-        return void (this.drew_ms = performance.now())
+        microphone.send(inked ? await this.picture(inked.editor, sent, marked) : undefined, on)
+      } else if (inked && !(await this.ink_go(chat, inked.editor, sent, marked))) {
+        if (!sig.aborted && this.active) this.drew_ms = this.host.elapsed_ms()
+        return
       }
-      this.forget()
+      if (sig.aborted || !this.active) return
+
+      this.forget(sent)
       this.lingers = talking && on ? lingers : null
-      this.sent_ms = performance.now()
+      this.sent_ms = this.host.elapsed_ms()
     } finally {
       this.sending = false
     }
@@ -245,10 +291,11 @@ export class AutoSend {
   private async ink_go(
     chat: ChatLine,
     editor: Editor,
+    ink: readonly TLShapeId[],
     marked: readonly TLShapeId[],
   ): Promise<boolean> {
-    const ids = [...this.ink.keys(), ...marked].slice(0, selection_count_max)
-    const picture = await this.picture(editor, marked)
+    const ids = [...ink, ...marked].slice(0, selection_count_max)
+    const picture = await this.picture(editor, ink, marked)
     let selection: Selection | undefined
     try {
       selection = selection_of(editor, this.session, ids)
@@ -264,11 +311,12 @@ export class AutoSend {
   // The strokes and what they are about, as the person sees them; none where none can be made.
   private async picture(
     editor: Editor,
+    ink: readonly TLShapeId[],
     marked: readonly TLShapeId[],
   ): Promise<CropDraft | undefined> {
-    const ids = [...this.ink.keys(), ...marked]
+    const ids = [...ink, ...marked]
     const boxes = ids.flatMap((id) => editor.getShapePageBounds(id) ?? [])
-    if (this.ink.size === 0 || boxes.length === 0) return undefined
+    if (ink.length === 0 || boxes.length === 0) return undefined
 
     const seen = editor.getViewportScreenBounds()
     const around = Box.Common(boxes).expandBy(32)

@@ -393,7 +393,7 @@ test('a paired device changes settings, but a key is taken only where no one lis
   const devices = Devices.open(new SimulatedDisk())
   // No agent is offered from here: what is served outlives this test, into the next file's.
   agents_serve(devices, undefined, () => [])
-  const token = devices.pair(devices.code(Date.now()), Date.now())!
+  const token = devices.pair(devices.code())!
   const lan = '192.168.1.20:50041'
   const device = { host: lan, origin: `http://${lan}`, 'x-board-device': token }
 

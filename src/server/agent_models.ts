@@ -6,12 +6,16 @@
 // program would use. Each program is asked again an hour on, and at once when its agent or the
 // program's own settings change.
 
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createInterface } from 'node:readline'
+import { engine_line_chars_max, lines as read_lines } from './agent_lines'
+import { events_count_max } from '../shared/whiteboard'
 import { assert } from '../shared/assert'
+import { time_real } from '../shared/time'
+import { grant_open, type Grant } from './grant'
+import { worker_open } from './supervisor'
 import {
   efforts as effort_order,
   effort_valid,
@@ -234,16 +238,13 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
 
   if (agent_speaks(agent) === 'agy') return agy_models(agent)
 
-  const client = { name: 'yink', title: 'Yink', version: '1' }
   const calls = [
-    { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
-    { method: 'initialized' },
     { id: 2, method: 'model/list', params: {} },
     { id: 3, method: 'config/read', params: { cwd: agent_folder(agent) } },
-  ].map((call) => JSON.stringify(call))
+  ]
   let list: unknown = null
   let config: unknown = undefined
-  const answer = await program_ask(agent, codex_argv(agent), calls, (message) => {
+  const answer = await codex_ask(agent, calls, (message) => {
     if (message.id === 2) list = message.result ?? {}
 
     if (message.id === 3) config = is_entry(message.result) ? message.result.config : {}
@@ -254,6 +255,22 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
   return answer === null ? null : codex_listed(answer.list, configured)
 }
 
+// Short, read-only queries. No thread is started or resumed.
+export function codex_ask<Answer>(
+  agent: AgentConfig,
+  calls: readonly Entry[],
+  answered: (message: Entry) => Answer | null,
+  owner?: Grant,
+): Promise<Answer | null> {
+  const client = { name: 'yink', title: 'Yink', version: '1' }
+  const lines = [
+    { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
+    { method: 'initialized' },
+    ...calls,
+  ].map(call => JSON.stringify(call))
+  return program_ask(agent, codex_argv(agent), lines, answered, owner)
+}
+
 // Runs the program in the agent's folder, writes it the lines, and reads the lines it prints
 // as JSON until `answered` makes an answer of them; then it is stopped. Null when it ends, or
 // fails to start, or the time runs out, before that.
@@ -262,50 +279,53 @@ function program_ask<Answer>(
   argv: readonly string[],
   lines: readonly string[],
   answered: (message: Entry) => Answer | null,
+  parent?: Grant,
 ): Promise<Answer | null> {
   assert(argv.length > 0 && argv[0] !== '', 'a program is asked')
   assert(lines.length > 0, 'the program is asked something')
+  const owner = grant_open({ kind: 'worker', id: 'models', time: parent?.time ?? time_real })
   return new Promise((resolve) => {
-    let child: ReturnType<typeof spawn>
-
-    try {
-      child = spawn(argv[0]!, argv.slice(1), {
-        cwd: agent_folder(agent),
-        stdio: ['pipe', 'pipe', 'ignore'],
-        env: process.env,
-      })
-    } catch {
-      return resolve(null)
-    }
-
-    let settled = false
     const settle = (answer: Answer | null) => {
-      if (settled) return
+      if (!owner.live) return
 
-      settled = true
-      clearTimeout(timer)
-      child.kill()
+      owner.end()
       resolve(answer)
     }
-    const timer = setTimeout(() => settle(null), ask_ms)
-    child.on('error', () => settle(null))
-    child.on('exit', () => settle(null))
-    child.stdin!.on('error', () => {})
-    createInterface({ input: child.stdout! }).on('line', (line) => {
-      let message: unknown
+    // Completing a query stops only its helper. Leaving the host stops any unfinished read.
+    const release = parent?.own(() => settle(null))
+    if (release) owner.own(release)
+    const opened = worker_open(owner, 'helper', ask_ms, (run) => {
+      let child: ReturnType<typeof spawn>
 
       try {
-        message = JSON.parse(line)
+        child = spawn(argv[0]!, argv.slice(1), {
+          cwd: agent_folder(agent),
+          stdio: ['pipe', 'pipe', 'ignore'],
+          env: process.env,
+        })
       } catch {
-        return
+        run.exited()
+        settle(null)
+        return () => {}
       }
 
-      const answer = is_entry(message) ? answered(message) : null
+      child.once('error', () => { run.exited(); settle(null) })
+      child.once('exit', () => { run.exited(); settle(null) })
+      child.stdin!.on('error', () => {})
+      // A saved thread can include the entire history, with pictures, in one line.
+      read_lines(child.stdout!, message => {
+        if (!run.grant.live) return
+        const answer = answered(message)
+        if (answer !== null) settle(answer)
+      }, events_count_max * engine_line_chars_max)
 
-      if (answer !== null) settle(answer)
+      for (const line of lines) child.stdin!.write(`${line}\n`)
+      return () => {
+        child.kill()
+        settle(null)
+      }
     })
-
-    for (const line of lines) child.stdin!.write(`${line}\n`)
+    if (opened === null) settle(null)
   })
 }
 
@@ -426,11 +446,43 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
   const words = agent.start.split(/\s+/u)
   assert(words[0] !== '', 'a command has a program')
   assert(agent_speaks(agent) === 'agy', 'only agy is asked this way')
+  const owner = grant_open({ kind: 'worker', id: 'agy-models', time: time_real })
   return new Promise((resolve) => {
-    const options = { cwd: agent_folder(agent), timeout: ask_ms }
-    execFile(words[0]!, [...words.slice(1), 'models'], options, (error, out) => {
-      resolve(error === null ? agy_listed(out) : null)
+    const settle = (listed: Listed | null) => {
+      if (!owner.live) return
+      owner.end()
+      resolve(listed)
+    }
+    const opened = worker_open(owner, 'helper', ask_ms, (run) => {
+      let child: ReturnType<typeof spawn>
+      try {
+        child = spawn(words[0]!, [...words.slice(1), 'models'], {
+          cwd: agent_folder(agent),
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+      } catch {
+        run.exited()
+        settle(null)
+        return () => {}
+      }
+
+      let out = ''
+      child.stdout!.setEncoding('utf8')
+      child.stdout!.on('data', (chunk: string) => {
+        if (out.length < 256 * 1024) out += chunk
+      })
+      child.once('error', () => { run.exited(); settle(null) })
+      child.once('close', (code) => {
+        const live = run.grant.live
+        run.exited()
+        settle(live && code === 0 ? agy_listed(out) : null)
+      })
+      return () => {
+        child.kill()
+        settle(null)
+      }
     })
+    if (opened === null) settle(null)
   })
 }
 

@@ -141,7 +141,7 @@ test('only a page of the board, or a device paired with it, keeps a held connect
 
   // A paired device opens one; each question is judged again as it comes. Forgotten, the
   // device is refused what it asks, as its requests would be.
-  const token = devices.pair(devices.code(Date.now()), Date.now())!
+  const token = devices.pair(devices.code())!
   const cookie = `tldraw-sync-device=${token}`
   const device = await connect(origin, { ...elsewhere, cookie })
   expect(device.opened).toBe(true)
@@ -225,7 +225,7 @@ test('a closed connection, or a question given up, ends what the board held for 
   expect(closes).toEqual([1008])
 })
 
-const paired = (devices: Devices) => devices.pair(devices.code(Date.now()), Date.now())!
+const paired = (devices: Devices) => devices.pair(devices.code())!
 const elsewhere = (origin: string, token: string) => ({
   'x-forwarded-for': '192.168.1.30',
   origin,

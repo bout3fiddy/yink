@@ -8,6 +8,7 @@ import { pictures_count_max } from '../shared/chat_crop'
 import { video_same, type VideoRef } from '../shared/chat_video'
 import {
   event_kind_retired,
+  turn_fits,
   turn_valid,
   type Turn,
   event_kinds_stored,
@@ -35,6 +36,7 @@ import {
   stopped_message,
   workflow_mark_valid,
   question_valid,
+  recovery_question,
   type Question,
   type EventRequest,
   type EventKind,
@@ -44,6 +46,7 @@ import { agent_message_valid, agent_messages_max, type AgentMessage } from '../s
 import { answer_titled, title_valid } from '../shared/agent_marks'
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
+import { journal_assemble, type JournalState } from './approval_journal'
 import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
 import { asks_kept_max, type AskKept } from '../shared/board_asks'
 
@@ -369,19 +372,6 @@ export class BoardEvents {
     assert(this.kept === null || this.kept.length <= asks_kept_max, 'the history is bounded')
     assert(this.events.length <= events_count_max, 'the requests are bounded')
     return this.kept ?? []
-  }
-
-  // A request of the person's is let go of: its ask is kept first, so a write that fails
-  // after leaves it in both places, never in neither.
-  private asks_keep(retired: BoardEvent): void {
-    assert(terminal(retired.state), 'only an ended request is let go of')
-
-    if (this.kept === null || retired.asked !== undefined) return
-
-    const next = asks_kept_add(this.kept, retired)
-    asks_kept_write(this.disk, next)
-    this.kept = next
-    assert(this.kept.some((one) => one.id === retired.id), 'the ask is kept')
   }
 
   private asks_load(): void {
@@ -933,16 +923,14 @@ export class BoardEvents {
 
     const events = this.events.slice()
     let watermark = this.counts.retired_through_ms
+    let kept: readonly AskKept[] | undefined
 
     if (events.length === events_count_max) {
-      const index = events.findIndex((event) => terminal(event.state))
-
+      const index = events.findIndex((item) => terminal(item.state))
       if (index < 0) return 'full'
-
       const [retired] = events.splice(index, 1)
       assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
-      this.asks_keep(retired)
-
+      if (this.kept !== null && !retired.asked) kept = asks_kept_add(this.kept, retired)
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
     }
 
@@ -974,7 +962,7 @@ export class BoardEvents {
       more.forEach((png, index) => images.set(picture_key(event, index + 2), png))
     }
 
-    this.commit([...events, event], watermark, this.counts.answers_count, this.log, images)
+    this.commit([...events, event], watermark, this.counts.answers_count, this.log, images, kept)
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     assert(lane(event) === null && !event.claim, 'Send persists an unclaimed question')
@@ -1038,24 +1026,23 @@ export class BoardEvents {
     return event
   }
 
-  // Two acknowledgements from a host can arrive in either order. The
-  // anchor has to be in the same lane, even if its own echo is in flight.
+  // Echoes can arrive in either order. A kept ending can even outlive its turn's first
+  // request. The claim on this request still has to match, as does any anchor still here.
   private turn_allowed(prior: BoardEvent, state: EventState, turn: Turn): boolean {
     assert(this.events.includes(prior), 'a turn is scoped to the current journal')
     assert(lane(prior) !== null, 'the request has been exposed')
-    if (!turn_valid(turn) || state === 'received' || state === 'queued') return false
-    if ((turn.part === 'active') !== (state === 'working')) return false
-    if (turn.part === 'carried' && state !== 'updated') return false
-    if (turn.part === 'stopped' && state !== 'failed') return false
+    if (!turn_fits(turn, state)) return false
     if (prior.turn && prior.turn.id !== turn.id) return false
     if (prior.turn && terminal(prior.state)) return prior.turn.part === turn.part
     if (turn.part === 'answer' && this.events.some(event =>
       event !== prior && event.turn?.id === turn.id && event.turn.part === 'answer',
     )) return false
     if (turn.id === prior.id || prior.turn) return true
+    if (prior.asked || prior.guest_name !== undefined) return false
     const anchor = this.events.find(event => event.id === turn.id)
-    return !!anchor && !prior.asked && !anchor.asked && lane(anchor) === lane(prior) &&
-      (!anchor.turn || anchor.turn.id === turn.id)
+    if (!anchor) return terminal(state)
+    return !anchor.asked && anchor.guest_name === undefined &&
+      lane(anchor) === lane(prior) && (!anchor.turn || anchor.turn.id === turn.id)
   }
 
   // An end numbers the answer, so a reader can tell which answers it has not yet seen, and
@@ -1270,6 +1257,11 @@ export class BoardEvents {
     }
 
     const updated: BoardEvent = { ...prior, question: { ...prior.question, chosen: choice } }
+    // Consent to repeat a request ends its place in the interrupted turn. Its next echo
+    // may start a new one, even if it originally steered another request.
+    const { text, choices } = prior.question
+    if (text === recovery_question.text && choice === 1 &&
+      choices[choice] === recovery_question.choices[choice]) delete updated.turn
     assert(event_valid(updated), 'an answered question is replayable')
     assert(updated.state === prior.state, 'an answer to a question does not end the request')
     this.commit(this.events.map((item) => (item === prior ? updated : item)))
@@ -1285,6 +1277,7 @@ export class BoardEvents {
     answers_count = this.counts.answers_count,
     log = this.log,
     images = this.images,
+    kept?: readonly AskKept[],
   ): void {
     assert(next.length > 0 || log.messages.length > 0, 'a commit retains a request or a message')
     assert(next.length <= events_count_max, 'event history fits')
@@ -1302,52 +1295,49 @@ export class BoardEvents {
       if (terminal(event.state)) for (const key of image_keys(event.id)) crops.delete(key)
     }
 
-    const payload = new TextEncoder().encode(
-      JSON.stringify({
-        events: next,
-        ...(crops.size && { crops: Object.fromEntries(crops) }),
-        ...(log.messages.length > 0 && { agent_chat: log }),
-        retired_through_ms: watermark,
-        answers_count,
-        changes_count,
-      }),
-    )
+    const state: JournalState = {
+      events: next,
+      crops,
+      messages: log.messages,
+      chat_retired_through_ms: log.messages.length > 0 ? log.retired_through_ms : null,
+      meta: { retired_through_ms: watermark, answers_count, changes_count },
+    }
+    const payload = new TextEncoder().encode(JSON.stringify(journal_assemble(state)))
     assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
-    let write: 'uncertain' | 'confirmed' = 'uncertain'
+    const approval = next.some((event) => !!event.approval)
 
     try {
-      this.disk.write_atomic(file, encoded, next.some((event) => !!event.approval))
-      write = 'confirmed'
-    } finally {
-
-      // A fault after rename must not leave the old in-memory exposure available to inspect.
+      this.disk.transaction(() => {
+        if (kept !== undefined) asks_kept_write(this.disk, kept)
+        this.disk.journal_write(state, encoded, approval)
+      })
+    } catch (error) {
+      // A fault after commit must not leave the old in-memory exposure available to inspect.
       let written: Uint8Array | null = null
-
       try {
         written = this.disk.read(file)
       } catch {
         assert(false, 'cannot determine the durable event journal; restart required')
       }
-
       const replaced = written !== null && Buffer.from(encoded).equals(written)
-      assert(replaced === (write === 'confirmed'), 'ambiguous event commit; restart required')
+      assert(!replaced, 'ambiguous event commit; restart required')
+      throw error
     }
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
     const released = this.videos_open()
-    const kept = this.videos_open(next)
+    const kept_videos = this.videos_open(next)
     this.events = next
     this.images = crops
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
+    if (kept !== undefined) this.kept = kept
     this.changed()
     this.observer?.(next)
-
     for (const hash of this.videos_released) released.add(hash)
-
     this.videos_released = new Set()
-    this.videos_remove([...released].filter((hash) => !kept.has(hash)))
+    this.videos_remove([...released].filter((hash) => !kept_videos.has(hash)))
   }
 
   // Told the requests after each commit, once they are durable: the board event stream.

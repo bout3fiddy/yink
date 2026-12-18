@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { settings_file_name } from '../runtime/yink_env'
 
 const script = path.resolve(import.meta.dir, '../../site/install')
 
@@ -125,8 +126,11 @@ test('only a missing default archive while 1.0.0 is latest can use the original 
 function archive_make(root: string, name: string) {
   const folder = path.join(root, name)
   const file = path.join(root, name + '.tar.gz')
+  const version = name === 'yink' ? '1.0.1' : '1.0.0'
   fs.mkdirSync(path.join(folder, 'lib'), { recursive: true })
-  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name }, null, 2))
+  fs.mkdirSync(path.join(folder, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name, version }, null, 2))
+  fs.writeFileSync(path.join(folder, 'dist', 'index.html'), `<!doctype html><title>${name}</title>`)
   fs.writeFileSync(path.join(folder, 'lib', name + '.mjs'), name)
   if (name === 'yink') fs.symlinkSync('yink.mjs', path.join(folder, 'lib', 'tldraw-sync.mjs'))
   expect(Bun.spawnSync(['tar', '-czf', file, '-C', root, name]).exitCode).toBe(0)
@@ -243,6 +247,166 @@ test('the installer distinguishes a required failure from a speech warning', () 
     expect(optional.exitCode).toBe(0)
     expect(optional.stdout.toString()).toContain('voice fetches them')
     expect(optional.stdout.toString()).toContain('kept')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('port_choose migrates --port from an older service file before settings.json exists', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-port-migrate-'))
+  try {
+    const unit = path.join(root, 'tldraw-sync.service')
+    const exec = 'ExecStart="/usr/bin/node" "/x/lib/yink.mjs" serve --port 8412'
+    fs.writeFileSync(unit, `[Service]\n${exec}\n`)
+    const commands = `
+      os=linux
+      install_target=native
+      agent=$HOME/tldraw-sync.service
+      settings_file=$HOME/settings.json
+      port_used() { return 1; }
+      port_choose
+      echo "$port"
+    `
+    const res = run_fixture(root, commands)
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    expect(res.stdout.toString().trim()).toBe('8412')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// The service reads the port and the boards' folder from settings.json, so it is told where
+// that file is: one kept outside the install folder would be missed at login.
+test('the service is told where its settings are kept, under systemd and launchd', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-service-settings-'))
+  try {
+    const commands = `
+      agent=$HOME/service
+      unit=tldraw-sync.service
+      label=app.yink.board
+      domain=gui/0
+      runtime=/usr/bin/node
+      entry=$HOME/current/lib/yink.mjs
+      home=$HOME/installed
+      port=8989
+      board_path=/usr/bin
+      settings_file="$HOME/private & kept/settings.json"
+      systemctl() { return 0; }
+      loginctl() { :; }
+      launchctl() { return 0; }
+      plutil() { return 0; }
+      board_systemd && cat "$agent" && board_launchd && cat "$agent"
+    `
+    const res = run_fixture(root, commands)
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    const text = res.stdout.toString()
+    const kept = path.join(root, 'private & kept/settings.json')
+    expect(text).toContain(`Environment="YINK_SETTINGS=${kept}"`)
+    const escaped = kept.replace('&', '&amp;')
+    expect(text).toContain(`<key>YINK_SETTINGS</key><string>${escaped}</string>`)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('systemd and launchd preserve quotes, backslashes and entities in a settings path', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-settings-escape-'))
+  try {
+    const kept = path.join(root, 'private "quoted" \\" \\ & <kept> %n/settings.json')
+    const commands = `
+      unit=tldraw-sync.service
+      label=app.yink.board
+      domain=gui/0
+      runtime=/usr/bin/node
+      entry=$HOME/current/lib/yink.mjs
+      home=$HOME/installed
+      port=8989
+      board_path=/usr/bin
+      systemctl() { return 0; }
+      loginctl() { :; }
+      launchctl() { return 0; }
+      plutil() { return 0; }
+      agent=$HOME/tldraw-sync.service
+      board_systemd
+      agent=$HOME/app.yink.board.plist
+      board_launchd
+    `
+    const res = run_fixture(root, commands, { settings_file: kept })
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+
+    const unit = fs.readFileSync(path.join(root, 'tldraw-sync.service'), 'utf8')
+    const unit_escaped = kept
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', '\\"')
+      .replaceAll('%', '%%')
+    expect(unit).toContain(`Environment="YINK_SETTINGS=${unit_escaped}"`)
+
+    const plist_path = path.join(root, 'app.yink.board.plist')
+    const plist = fs.readFileSync(plist_path, 'utf8')
+    const xml_escaped = kept
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+    expect(plist).toContain(`<key>YINK_SETTINGS</key><string>${xml_escaped}</string>`)
+    const plutil = Bun.which('plutil')
+    if (plutil) {
+      const lint = Bun.spawnSync([plutil, '-lint', '-s', plist_path])
+      expect(lint.exitCode, lint.stderr.toString()).toBe(0)
+      const parsed = Bun.spawnSync([
+        plutil, '-extract', 'EnvironmentVariables.YINK_SETTINGS', 'raw', '-o', '-', plist_path,
+      ])
+      expect(parsed.exitCode, parsed.stderr.toString()).toBe(0)
+      expect(parsed.stdout.toString().replace(/\n$/, '')).toBe(kept)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a relative settings path is passed as absolute to systemd, launchd and Docker', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-relative-settings-'))
+  try {
+    fs.mkdirSync(path.join(root, 'kept'))
+    const kept = path.join(root, 'kept', settings_file_name)
+    const commands = `
+      unit=tldraw-sync.service
+      label=app.yink.board
+      domain=gui/0
+      runtime=/usr/bin/node
+      entry=$HOME/current/lib/yink.mjs
+      home=$HOME/installed
+      data=$HOME/installed/data
+      container=yink-board
+      image=yink-board:latest
+      row=1
+      board_path=/usr/bin
+      systemctl() { return 0; }
+      loginctl() { :; }
+      launchctl() { return 0; }
+      plutil() { return 0; }
+      board_up() { return 0; }
+      row_put() { :; }
+      docker() { [ "$1" = run ] && printf '%s\n' "$*" >"$HOME/docker.args"; return 0; }
+      settings_file=kept/${settings_file_name}
+      agent=$HOME/tldraw-sync.service
+      board_systemd
+      settings_file=kept/${settings_file_name}
+      agent=$HOME/app.yink.board.plist
+      board_launchd
+      settings_file=kept/${settings_file_name}
+      container_run
+    `
+    const res = run_fixture(root, commands)
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    expect(fs.readFileSync(path.join(root, 'tldraw-sync.service'), 'utf8')).toContain(
+      `Environment="YINK_SETTINGS=${kept}"`,
+    )
+    expect(fs.readFileSync(path.join(root, 'app.yink.board.plist'), 'utf8')).toContain(
+      `<key>YINK_SETTINGS</key><string>${kept}</string>`,
+    )
+    expect(fs.readFileSync(path.join(root, 'docker.args'), 'utf8')).toContain(
+      `YINK_SETTINGS=${kept}`,
+    )
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

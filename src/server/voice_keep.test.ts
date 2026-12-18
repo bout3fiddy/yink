@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,6 +10,7 @@ import {
   voice_days_kept,
   voice_kept_bytes_max,
   voice_prune,
+  type VoiceNote,
 } from './voice_keep'
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'voice-keep-'))
@@ -252,7 +254,7 @@ test('notes that could not be read are mended at the next recording', async () =
   const readFile = fs.promises.readFile.bind(fs.promises)
   let reads = 0
   const read = spyOn(fs.promises, 'readFile').mockImplementation(((file: string, ...rest: []) => {
-    if (String(file).endsWith('notes.jsonl') && ++reads === 2) {
+    if (String(file).endsWith('notes.jsonl') && ++reads === 1) {
       return Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
     }
     return readFile(file, ...rest)
@@ -365,4 +367,129 @@ test('over its bytes, the oldest days go first', async () => {
   expect(voice_day_bytes_max).toBeLessThan(200 * 1024 * 1024)
   await voice_prune(directory, today, () => undefined)
   expect(fs.readdirSync(directory).sort()).toEqual([days[2]!, today])
+})
+
+test('a recording sent again while many others wait is still passed by', async () => {
+  const keep = new VoiceKeep({
+    directory: '/dev/null/voice',
+    now_ms: () => now,
+    log: () => undefined,
+  })
+  const queued = (n: number) => note(n.toString(16).padStart(64, '0'), 1)
+
+  const first = queued(1)
+  expect(keep.keep(first)).toBe(true)
+  let last = first
+  for (let n = 2; n <= 4097; n += 1) {
+    last = queued(n)
+    expect(keep.keep(last)).toBe(true)
+  }
+
+  expect(keep.keep(first)).toBe(false)
+  expect(keep.keep(last)).toBe(false)
+  await keep.settled()
+})
+
+test(
+  'a recording sent again is not kept twice when an expired day could not be removed',
+  async () => {
+  const directory = folder()
+  const first_day = new Date(2026, 11, 1, 12).getTime()
+  const later = first_day + voice_days_kept * day_ms
+  const errors: string[] = []
+  const recording = (marker: number, at_ms: number): VoiceNote => {
+    const audio = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, marker])
+    const sha256 = createHash('sha256').update(audio).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id: `request-${marker}`, at_ms, audio,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+        bytes: audio.length, sha256,
+      },
+    }
+  }
+  const original = recording(1, first_day)
+  const keeper = (at: number) => new VoiceKeep({
+    directory, now_ms: () => at, log: (line) => errors.push(line),
+  })
+  const old_day = path.join(directory, telemetry_day(first_day))
+  const today_notes = path.join(directory, telemetry_day(later), 'notes.jsonl')
+  const remove = fs.promises.rm.bind(fs.promises)
+  const failed = spyOn(fs.promises, 'rm').mockImplementation(((
+    target: fs.PathLike,
+    options: fs.RmOptions,
+  ) =>
+    path.resolve(String(target)) === old_day
+      ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+      : remove(target, options)) as typeof fs.promises.rm)
+  try {
+    const first_keeper = keeper(first_day)
+    expect(first_keeper.keep(original)).toBe(true)
+    await first_keeper.settled()
+
+    const later_keeper = keeper(later)
+    expect(later_keeper.keep(recording(2, later))).toBe(true)
+    await later_keeper.settled()
+    expect(fs.existsSync(path.join(old_day, 'notes.jsonl'))).toBe(true)
+    expect(errors.some((line) => line.includes('was left'))).toBe(true)
+
+    const replay_keeper = keeper(later)
+    expect(replay_keeper.keep(original)).toBe(true)
+    await replay_keeper.settled()
+    const lines = fs.readFileSync(today_notes, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines.filter((line) => line.sha256 === original.ref.sha256)).toHaveLength(0)
+  } finally {
+    failed.mockRestore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('reopening keeps today’s replayed note when pruning its older copy', async () => {
+  const root = folder()
+  const directory = path.join(root, 'voice')
+  const today_ms = Date.UTC(2026, 11, 18, 12)
+  const old_ms = today_ms - voice_days_kept * day_ms
+  const audio = Buffer.from('a complete recording shared by both deliveries')
+  const sha256 = createHash('sha256').update(audio).digest('hex')
+  const make = (at_ms: number, request_id: string, sound = audio): VoiceNote => {
+    const digest = createHash('sha256').update(sound).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id, at_ms, audio: sound,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+        bytes: sound.length, sha256: digest,
+      },
+    }
+  }
+  const old = make(old_ms, 'old-delivery')
+  const replay = make(today_ms, 'new-delivery')
+  const other = make(today_ms + 1, 'another-recording', Buffer.from('a different recording'))
+  const keeper = (at_ms: number) => new VoiceKeep({
+    directory, blob_root: root, now_ms: () => at_ms,
+    log: (line) => { throw new Error(line) },
+  })
+  const line = (item: VoiceNote) => JSON.stringify({
+    t: item.at_ms, session: item.session, request_id: item.request_id,
+    file: `${item.request_id}-${item.ref.sha256}.webm`, type: item.ref.type,
+    seconds: item.ref.seconds, bytes: item.ref.bytes, sha256: item.ref.sha256,
+  }) + '\n'
+  try {
+    const initial = keeper(old_ms)
+    expect(initial.keep(old)).toBe(true)
+    await initial.settled()
+
+    // While stopped, 1.13.0 writes a complete replay into today's folder.
+    const today = path.join(directory, telemetry_day(today_ms))
+    fs.mkdirSync(today, { recursive: true })
+    fs.writeFileSync(path.join(today, `new-delivery-${sha256}.webm`), audio)
+    fs.writeFileSync(path.join(today, 'notes.jsonl'), line(replay))
+
+    const reopened = keeper(today_ms)
+    expect(reopened.keep(other)).toBe(true)
+    await reopened.settled()
+    expect(fs.readFileSync(path.join(today, 'notes.jsonl'), 'utf8'))
+      .toBe(line(replay) + line(other))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -61,7 +61,13 @@ import {
   request_id_pattern,
 } from '../shared/whiteboard'
 import type { BoardEvent } from '../shared/whiteboard'
-import { helpers_valid, type HelpersReport } from '../shared/agent_helpers'
+import {
+  helpers_at_work,
+  helpers_same,
+  helpers_valid,
+  type HelpersReport,
+} from '../shared/agent_helpers'
+import { grant_open, type Grant } from './grant'
 import type { Time } from '../shared/time'
 import { Board } from './board'
 import { board_summary, type BoardSummary } from './board_summary'
@@ -73,7 +79,9 @@ import { ChangeBell } from './change_bell'
 import { workflows_board_remove, type Workflows } from './workflow_store'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
-import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
+import {
+  BoardFileError, envelope_decode, envelope_encode, StorageError, type Disk,
+} from './storage'
 
 export type RegistryEnvironment = {
   readonly time: Time
@@ -204,8 +212,10 @@ export class BoardRegistry {
     phase: 'awake' | 'sleeping'
 
     // The agent's helpers at work, as its host last said: kept with its listener, so they go
-    // with the host that told of them.
+    // with the host that told of them. `helpers_step_ms` begins at the report's start and
+    // advances only on actual report changes, never on retries or reads.
     helpers?: HelpersReport
+    helpers_step_ms?: number
   }>()
 
   // Agents asleep with no process (agent_sleep.ts): still on the board, and woken by a request.
@@ -239,6 +249,21 @@ export class BoardRegistry {
     return asleep || this.listening(session, member)
   }
 
+  private readonly agent_grants = new Map<string, Grant>()
+
+  // A membership lasts across listener reconnects, up to removal or a binding handoff.
+  agent_grant(board: string, member: string): Grant {
+    const lane = `${board}:${member}`
+    let grant = this.agent_grants.get(lane)
+    if (!grant) {
+      assert(this.member_owner(board, member) !== null, 'a grant belongs to a member')
+      grant = grant_open({ kind: 'agent', id: member, board, time: this.clock() })
+      this.agent_grants.set(lane, grant)
+      assert(this.find(board) !== null, 'an agent works on a listed board')
+    }
+    return grant
+  }
+
   subscribe(session: string, notify: (detached: boolean) => void, member = 'initial') {
     assert(
       this.members(session).some((m) => m.id === member),
@@ -251,6 +276,7 @@ export class BoardRegistry {
     if (this.listeners.has(id)) return null
 
     const listener = { notify, since_ms: this.now_ms(), phase: 'awake' as const }
+    const release = this.agent_grant(session, member).own(() => notify(true))
     this.listeners.set(id, listener)
     this.asleep.delete(id)
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
@@ -259,6 +285,7 @@ export class BoardRegistry {
     return () => {
       if (this.listeners.get(id) !== listener) return
 
+      release?.()
       this.listeners.delete(id)
       assert(!this.listening(session, member), 'one that left is not listening')
       this.listeners_told(session)
@@ -299,12 +326,13 @@ export class BoardRegistry {
 
   private detach(session: string, member = 'initial'): void {
     const id = `${session}:${member}`
-    const notify = this.listeners.get(id)?.notify
-    this.listeners.delete(id)
-    notify?.(true)
+    const had = this.listeners.delete(id)
+    const grant = this.agent_grants.get(id)
+    this.agent_grants.delete(id)
+    grant?.end()
     assert(!this.listeners.has(id), 'a displaced writer cannot subscribe during revocation')
 
-    if (notify) this.listeners_told(session)
+    if (had) this.listeners_told(session)
   }
 
   listener_seen(id: string): void {
@@ -518,7 +546,15 @@ export class BoardRegistry {
         }
 
         const disk = id === board_default_id ? env.disk : env.disk_board(id)
-        Board.verify_native(disk, activating)
+        try {
+          Board.verify_native(disk, activating)
+        } catch (error) {
+          // A damaged SQLite file belongs to this board. On a normal restart its
+          // lookup reports the damage. Activation still requires every board.
+          if (activating || id === board_default_id || !(error instanceof BoardFileError)) {
+            throw error
+          }
+        }
       }
     }
 
@@ -553,6 +589,14 @@ export class BoardRegistry {
     const listener = this.listeners.get(`${session}:${member}`)
     if (listener === undefined) return false
 
+    const prior = listener.helpers ?? null
+    if (!helpers_at_work(report)) {
+      listener.helpers_step_ms = 0
+    } else if (!helpers_at_work(prior)) {
+      listener.helpers_step_ms = report.since_ms
+    } else if (!helpers_same(prior, report)) {
+      listener.helpers_step_ms = Math.max(report.since_ms, this.now_ms())
+    }
     listener.helpers = report
     this.news.ring()
     assert(this.listeners.size <= board_sessions_count_max, 'subscriptions fit the service budget')
@@ -564,6 +608,13 @@ export class BoardRegistry {
     const report = this.listeners.get(`${session}:${member}`)?.helpers ?? null
     assert(report === null || helpers_valid(report), 'a report kept whole')
     return report
+  }
+
+  helpers_step_ms(session: string, member: string): number | undefined {
+    assert(session.length > 0 && member.length > 0, 'a member of a board is asked')
+    const step_ms = this.listeners.get(`${session}:${member}`)?.helpers_step_ms
+    assert(step_ms === undefined || (Number.isSafeInteger(step_ms) && step_ms >= 0), 'step is ms')
+    return step_ms
   }
 
   listening(session: string, member: string) {
@@ -664,7 +715,6 @@ export class BoardRegistry {
 
     const room = this.board(id)
     if (room.kind !== 'board') return 'unavailable'
-    if (remove && room.board.native.writing(remove)) return 'member_writing'
 
     const roster = this.rosters.get(id)
     const version = (roster?.version ?? 0) + 1
@@ -854,8 +904,6 @@ export class BoardRegistry {
       const room = this.board(id)
 
       if (room.kind !== 'board') return room.kind
-
-      if (!room.board.native.idle()) return 'busy'
 
       const cut = handoff.kind === 'interrupt' ? handoff.cuts.get(id) : undefined
 
@@ -1198,14 +1246,12 @@ export class BoardRegistry {
     )
   }
 
-  remove(id: string): 'removed' | 'not_found' | 'busy' {
+  remove(id: string): 'removed' | 'not_found' {
 
     // Retry the previous cleanup before recording another. One durable slot bounds recovery.
     const retry = this.pending === id
 
     if (!retry && this.find(id) === null) return 'not_found'
-
-    if (this.boards.get(id)?.native.idle() === false) return 'busy'
 
     this.cleanup()
 
@@ -1231,7 +1277,6 @@ export class BoardRegistry {
     this.boards.delete(id)
     this.used_ms.delete(id)
     this.summary_forget(id)
-    assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()
     assert(this.find(id) === null, 'a deleted board cannot reopen')
@@ -1265,7 +1310,7 @@ export class BoardRegistry {
     if (open !== undefined) {
       this.boards.delete(id)
       this.boards.set(id, open)
-      this.used_ms.set(id, this.now_ms())
+      this.used_ms.set(id, this.clock().elapsed_ms())
       assert(open.session === id, 'a cached lookup cannot cross a board boundary')
       this.reconcile(open)
       return { kind: 'board', board: open }
@@ -1289,7 +1334,7 @@ export class BoardRegistry {
     }
 
     this.boards.set(id, board)
-    this.used_ms.set(id, this.now_ms())
+    this.used_ms.set(id, this.clock().elapsed_ms())
     this.summary_forget(id)
     this.board_observed(id, board)
 
@@ -1339,7 +1384,7 @@ export class BoardRegistry {
   // it as it works. The first board stays open: it is read from the data directory itself.
   // Returns why any board that should have closed could not, which stays open to be tried again.
   boards_close_idle(): string[] {
-    const now_ms = this.now_ms()
+    const now_ms = this.clock().elapsed_ms()
     const failures: string[] = []
 
     for (const [id, board] of [...this.boards]) {
@@ -1471,6 +1516,7 @@ export class BoardRegistry {
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
     this.workflows_held?.close()
+    for (const grant of this.agent_grants.values()) this.detach(grant.board!, grant.id)
     this.summaries_load()
     const closing = [...this.boards].filter(([id]) => id !== board_default_id)
     const told = closing.map(([id, board]) => {
@@ -1497,6 +1543,7 @@ export class BoardRegistry {
 
   destroy(): void {
     this.workflows_held?.close()
+    for (const grant of this.agent_grants.values()) this.detach(grant.board!, grant.id)
 
     for (const board of this.boards.values()) board.destroy()
 

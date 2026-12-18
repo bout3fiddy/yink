@@ -7,7 +7,6 @@
 
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
-import { canvas_video_asset_proper } from '../shared/canvas_video'
 import {
   video_container,
   video_hash_pattern,
@@ -113,9 +112,10 @@ export class BoardVideos {
 
   // A whole video is kept under its hash, dated now, and the board then lets go of anything
   // that has waited past its day.
-  async keep(upload: VideoUpload, sha256: string): Promise<void> {
-    assert(/^[a-f0-9]{64}$/.test(sha256), 'a video is kept under its sha256')
-    await upload.keep(sha256, this.time.now_ms())
+  async keep(upload: VideoUpload, sha256: string, signal?: AbortSignal): Promise<void> {
+    assert(video_hash_pattern.test(sha256), 'a video is kept under its sha256')
+    await upload.keep(sha256, this.time.now_ms(), signal)
+    if (signal?.aborted) return
     this.sweep()
     assert(this.disk.video_info(sha256) !== null, 'a kept video stays at least until swept')
   }
@@ -146,25 +146,6 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
 
   assert([...named].every((hash) => video_hash_pattern.test(hash)), 'names are hashes')
   return named
-}
-
-// Whether a video's record stays on the canvas: as the board's own record of a video it keeps
-// whole, in a container the canvas plays, that a shape still shows.
-export function video_asset_stays(
-  record: Named & { readonly id?: unknown },
-  session: string,
-  videos: BoardVideos,
-  shown: ReadonlySet<string>,
-): boolean {
-  assert(record.typeName === 'asset' && record.type === 'video', 'a video record is judged')
-  assert(session.length > 0, 'a canvas belongs to a board')
-  const id = typeof record.id === 'string' ? record.id : ''
-  const hash = id.startsWith('asset:') ? id.slice('asset:'.length) : ''
-
-  if (!video_hash_pattern.test(hash) || !shown.has(hash)) return false
-
-  const kept = videos.kept_named(hash)
-  return kept !== null && canvas_video_asset_proper(record, session, kept)
 }
 
 // The videos arriving now, across every board, with the room each board has promised them.

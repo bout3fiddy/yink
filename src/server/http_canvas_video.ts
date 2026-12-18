@@ -4,25 +4,33 @@
 // name is the hash of the bytes, so a part fetched never changes and may be kept.
 
 import { path_pdf, pdf_hash } from '../shared/artifact'
-import { assert } from '../shared/assert'
+import { assert, AssertionError } from '../shared/assert'
 import { board_id_pattern } from '../shared/board_session'
-import { canvas_video_asset_id } from '../shared/canvas_video'
+import {
+  canvas_video_asset_id, canvas_video_playable, mp4_picture_size,
+} from '../shared/canvas_video'
 import { video_hash_pattern, video_kept_valid } from '../shared/chat_video'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_read, json_error, lookup_error } from './http_body'
+import { body_read, body_revoked, body_wait, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const body_bytes_max = 1024
+
+const missing = () =>
+  json_error(404, 'unknown_video', 'This board keeps no such video. Send it again.')
+
+const unplayable = () => {
+  const message = 'The canvas plays an MP4 or MOV video whose picture size it can read.'
+  return json_error(415, 'not_playable', message)
+}
 
 export async function video_show_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
 ): Promise<Response> {
   assert(board_id_pattern.test(session), 'a video is shown by one board')
-  assert(typeof current === 'function', 'the sender is checked again after the body')
   const body = await body_read(request, body_bytes_max)
 
   if (!body.ok) return body.response
@@ -34,22 +42,35 @@ export async function video_show_route(
     return json_error(400, 'invalid_video', message)
   }
 
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
-
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const shown = await lookup.board.video_show(video)
+  const { board } = lookup
+  if (!board.videos.kept(video)) return missing()
+  if (!canvas_video_playable(video.type)) return unplayable()
 
-  if (shown === 'not_kept') {
-    return json_error(404, 'unknown_video', 'This board keeps no such video. Send it again.')
-  }
+  // Only the read can outlive the request. A late result cannot publish an asset.
+  const header = board.videos.blob(video).then((blob) => {
+    if (blob === null) return undefined
+    const read = async (from: number, length: number) =>
+      new Uint8Array(await blob.slice(from, from + length).arrayBuffer())
+    return mp4_picture_size(read, video.bytes)
+  })
+  const size = await body_wait(request, header).catch((error) => {
+    // A file-backed slice can fail if a sweep or board deletion unlinked the file.
+    if (error instanceof AssertionError) throw error
+    if (registry.board_open(session) === board && board.videos.kept(video)) throw error
+    return undefined
+  })
+  const denied = body_revoked(request)
+  if (denied) return denied
+  if (size === null) return unplayable()
+  if (size === undefined || registry.board_open(session) !== board) return missing()
 
-  if (shown === 'not_playable') {
-    const message = 'The canvas plays an MP4 or MOV video whose picture size it can read.'
-    return json_error(415, 'not_playable', message)
-  }
+  const shown = board.video_record_put({ ...video, ...size })
+  if (shown === 'not_kept') return missing()
+  if (shown === 'not_playable') return unplayable()
 
   assert(shown.sha256 === video.sha256, 'the video shown is the one asked for')
   return json_no_store({ session, ...shown, asset_id: canvas_video_asset_id(shown.sha256) })
