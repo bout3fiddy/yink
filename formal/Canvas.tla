@@ -7,8 +7,10 @@ EXTENDS Naturals
 \* A commit can fail, leaving room and disk as they were, and the board can stop
 \* at any moment, losing what was on the wire. The page holds a stroke until it is
 \* answered, connects again after a drop and pushes what it still holds; a stroke
-\* is a record put by its id, so pushing it again lands it once. Assumes an atomic,
-\* durable commit and a page that keeps what it holds while it stays open.
+\* is a record put by its id, so pushing it again lands it once. Assumes the page
+\* keeps what it holds while open. Crash means the board process dies. AckedKept
+\* relies on the atomic WAL commit surviving that death. A power cut can lose the
+\* last moments of ink and is outside this model.
 CONSTANTS Max, IgnoreHash, SkipHead, ReuseRoot, PartialEdit,
           Strokes, Faults, AckEarly, AckFailed, FailAsError
 VARIABLES generation, head, body, binding, captured, undo, author, deleted,

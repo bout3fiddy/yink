@@ -5,11 +5,91 @@ import os from 'node:os'
 import path from 'node:path'
 import { restart_clock_jump, save_delay_ms, save_delay_ms_max } from '../shared/constants'
 import { guest_shapes_max, shape_as_guest } from '../shared/multiplayer'
+import { Prng } from '../simulation/prng'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { sketch_disk, sketch_save, sketch_square, sketch_write } from '../simulation/test_sketch'
-import { VirtualTime } from '../simulation/virtual_time'
+import { globals_install, VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
+import { board_file_name, type BoardFile } from './board_file'
 import { disk_open, envelope_encode } from './storage'
+
+test('closing a board after a deletion leaves no prune timer or late error', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-close-'))
+  const disk = disk_open(directory)
+  const time = new VirtualTime()
+  const restore = globals_install(time, new Prng(1))
+  const error = console.error
+  const errors: unknown[][] = []
+  try {
+    Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+    const board = Board.open({ disk, time })
+    const shape = sketch_square('shape:gone', 1)
+    sketch_write(board['room'], store => store.put(shape))
+    sketch_write(board['room'], store => store.delete(shape.id))
+    expect(board['room'].getCurrentSnapshot().tombstones?.[shape.id]).toBeDefined()
+    board.close()
+    console.error = (...args) => { errors.push(args) }
+    // sync-core throttles pruning for one second after deleting a record.
+    const fired = time.run_next_elapsed(2_000)
+    expect(errors).toEqual([])
+    expect(fired).toBe(false)
+  } finally {
+    console.error = error
+    restore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('only the page push commits at NORMAL, with FULL restored before its answer', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-sync-'))
+  const disk = disk_open(directory)
+  const time = new VirtualTime()
+  const active = disk.board_active
+  let file: BoardFile | undefined
+  disk.board_active = open => (file = active(open))
+  let board: Board | undefined
+  try {
+    Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+    board = Board.open({ disk, time })
+    const db = file!['db']!
+    const mode = () => db.prepare('PRAGMA synchronous').get()?.synchronous
+    expect(db.prepare('PRAGMA wal_autocheckpoint').get()?.wal_autocheckpoint).toBe(0)
+    const commits: unknown[] = []
+    const exec = db.exec.bind(db)
+    db.exec = sql => {
+      if (sql === 'COMMIT') commits.push(mode())
+      exec(sql)
+    }
+    const replies: unknown[] = []
+    const socket = { readyState: 1, send() { replies.push(mode()) }, close() {} }
+    expect(board.session_open('pen', 'draw', socket)).toBe(true)
+    board.session_message('pen', socket, JSON.stringify({
+      type: 'connect', connectRequestId: 'pen', lastServerClock: 0,
+      protocolVersion: 8, schema: createTLSchema().serialize(),
+    }))
+    // Cross the checkpoint threshold before the pen arrives. The copy must restart
+    // the WAL and write its first frame, so the next push need not sync the header.
+    const wal_bytes = () => fs.statSync(path.join(directory, board_file_name + '-wal')).size
+    const fill = 4 * 1024 * 1024
+    db.exec(`CREATE TABLE filler AS SELECT zeroblob(${fill}) AS bytes`)
+    const shape = sketch_square('shape:page', 1)
+    board.session_message('pen', socket, JSON.stringify({
+      type: 'push', clientClock: 1, diff: { [shape.id]: ['put', shape] },
+    }))
+    expect(replies).toEqual([2, 2])
+    expect(wal_bytes()).toBeGreaterThan(fill)
+    time.advance(save_delay_ms)
+    expect(wal_bytes()).toBeGreaterThan(0)
+    expect(wal_bytes()).toBeLessThan(fill)
+    sketch_write(board['room'], store => store.put(sketch_square('shape:server', 2)))
+    const id = 'a'.repeat(36)
+    expect(board.events.queue('sketch_notify', 'f'.repeat(16), 1, id)).toMatchObject({ id })
+    expect(commits).toEqual([2, 1, 2, 2])
+  } finally {
+    board?.destroy()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 test('one guest push counts its own creates and deletes and caches only the final room', () => {
   const guest = { id: 'aaaaaaaaaaaaaaaa', name: 'Sam' }
@@ -169,6 +249,7 @@ test('SQLite refusing COMMIT drops only the writer and leaves the next push usab
     const before = disk.read('board.snapshot')
     writer.push('shape:refused')
     expect(writer.closes[0]).toBe(1013)
+    expect(db.prepare('PRAGMA synchronous').get()?.synchronous).toBe(2)
     await Promise.resolve()
     expect(writer.closes).not.toContain(4099)
     expect(writer.replies).toEqual([])
