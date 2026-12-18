@@ -284,6 +284,7 @@ export class Board {
     // A video sent ahead of a message that never went, or left half arrived, goes as it would
     // have had the board stayed open.
     board.videos.sweep()
+    environment.disk.board_active?.(true)
     return board
   }
 
@@ -945,6 +946,7 @@ export class Board {
     this.renders.close()
     for (const place of this.sessions.values()) place.release()
     this.room.close()
+    this.environment.disk.board_active?.(false)
     assert(this.waiters.size === 0, 'no image fetch is left waiting')
     assert(this.room.isClosed(), 'the room is closed')
   }
