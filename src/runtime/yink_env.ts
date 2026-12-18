@@ -12,7 +12,13 @@ const settings_bytes_max = 64 * 1024
 const settings_entries_max = 256
 const setting_key_pattern =
   /^(BOARD_DATA_DIR|YINK_[A-Z0-9_]+|TLDRAW_SYNC_[A-Z0-9_]+|TLDRAW_LICENSE[A-Z0-9_]*)$/
-const setting_excluded = new Set(['YINK_HOME', 'TLDRAW_SYNC_HOME', 'YINK_SETTINGS'])
+const setting_excluded = new Set([
+  'YINK_HOME',
+  'TLDRAW_SYNC_HOME',
+  'YINK_SETTINGS',
+  'YINK_BOARD',
+  'TLDRAW_SYNC_BOARD',
+])
 
 export function setting_key_valid(key: string): boolean {
   return setting_key_pattern.test(key) && !setting_excluded.has(key)

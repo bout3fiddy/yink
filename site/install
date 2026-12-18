@@ -58,10 +58,14 @@ cursor_show() { [ "$tty" = no ] || printf '\033[?25h'; }
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 megabytes() { printf '%s MB' "$(($1 / 1000000))"; }
 
-# Read one top-level string field from a JSON object, or nothing when absent.
-json_get() {
-  [ -f "$1" ] || return 0
-  awk -v want="$2" '
+# Parse top-level string fields of a JSON object: mode=get prints `want`, mode=write merges
+# saved settings with matching environment variables and prints sorted JSON.
+json_awk() {
+  awk -v mode="$1" -v want="$2" '
+    function key_ok(k) {
+      if (k == "YINK_HOME" || k == "TLDRAW_SYNC_HOME" || k == "YINK_SETTINGS" || k == "YINK_BOARD" || k == "TLDRAW_SYNC_BOARD") return 0
+      return k ~ /^(BOARD_DATA_DIR|YINK_[A-Z0-9_]+|TLDRAW_SYNC_[A-Z0-9_]+|TLDRAW_LICENSE[A-Z0-9_]*)$/
+    }
     function hexval(ch,   p) {
       p = index("0123456789abcdef", tolower(ch))
       return p > 0 ? p - 1 : -1
@@ -111,6 +115,22 @@ json_get() {
       }
       return pos
     }
+    function jesc(s,   i, n, c, out) {
+      n = length(s)
+      out = ""
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") out = out "\\\\"
+        else if (c == "\"") out = out "\\\""
+        else if (c == "\n") out = out "\\n"
+        else if (c == "\r") out = out "\\r"
+        else if (c == "\t") out = out "\\t"
+        else if (c == "\b") out = out "\\b"
+        else if (c == "\f") out = out "\\f"
+        else out = out c
+      }
+      return out
+    }
     { text = text (NR > 1 ? "\n" : "") $0 }
     END {
       n = length(text)
@@ -130,7 +150,11 @@ json_get() {
             if (i <= n && substr(text, i, 1) == "\"") {
               nxt = read_str(text, i)
               if (nxt == 0) break
-              if (key == want) { printf "%s", str_val; exit 0 }
+              if (mode == "get") {
+                if (key == want) { printf "%s", str_val; exit 0 }
+              } else if (key_ok(key)) {
+                vals[key] = str_val
+              }
               i = nxt
               continue
             }
@@ -139,8 +163,35 @@ json_get() {
         }
         i++
       }
+      if (mode == "get") exit 0
+      for (k in ENVIRON) {
+        if (key_ok(k)) vals[k] = ENVIRON[k]
+      }
+      if (ENVIRON["_yink_data"] != "") vals["BOARD_DATA_DIR"] = ENVIRON["_yink_data"]
+      if (ENVIRON["_yink_port"] != "") vals["YINK_PORT"] = ENVIRON["_yink_port"]
+      if (ENVIRON["_yink_voice_key"] != "") vals["YINK_VOICE_KEY"] = ENVIRON["_yink_voice_key"]
+      count = 0
+      for (k in vals) { count++; keys[count] = k }
+      for (a = 2; a <= count; a++) {
+        cur = keys[a]
+        b = a - 1
+        while (b >= 1 && keys[b] > cur) { keys[b + 1] = keys[b]; b-- }
+        keys[b + 1] = cur
+      }
+      print "{"
+      for (a = 1; a <= count; a++) {
+        k = keys[a]
+        sep = (a < count) ? "," : ""
+        printf "  \"%s\": \"%s\"%s\n", jesc(k), jesc(vals[k]), sep
+      }
+      print "}"
     }
-  ' "$1"
+  ' "$3"
+}
+
+json_get() {
+  [ -f "$1" ] || return 0
+  json_awk get "$2" "$1"
 }
 
 # First non-empty setting from the private settings file among the given names.
@@ -167,133 +218,8 @@ settings_write() {
   fi
   (
     umask 077
-    _yink_data=$data _yink_port=$port _yink_voice_key=${voice_key:-} awk '
-      function key_ok(k) {
-        if (k == "YINK_HOME" || k == "TLDRAW_SYNC_HOME" || k == "YINK_SETTINGS") return 0
-        return k ~ /^(BOARD_DATA_DIR|YINK_[A-Z0-9_]+|TLDRAW_SYNC_[A-Z0-9_]+|TLDRAW_LICENSE[A-Z0-9_]*)$/
-      }
-      function hexval(ch,   p) {
-        p = index("0123456789abcdef", tolower(ch))
-        return p > 0 ? p - 1 : -1
-      }
-      function read_str(s, pos,   i, n, c, out, h1, h2, h3, h4, code) {
-        n = length(s)
-        i = pos + 1
-        out = ""
-        while (i <= n) {
-          c = substr(s, i, 1)
-          if (c == "\"") { str_val = out; return i + 1 }
-          if (c == "\\") {
-            i++
-            if (i > n) return 0
-            c = substr(s, i, 1)
-            if (c == "\"" || c == "\\" || c == "/") out = out c
-            else if (c == "n") out = out "\n"
-            else if (c == "r") out = out "\r"
-            else if (c == "t") out = out "\t"
-            else if (c == "b") out = out "\b"
-            else if (c == "f") out = out "\f"
-            else if (c == "u" && i + 4 <= n) {
-              h1 = hexval(substr(s, i + 1, 1))
-              h2 = hexval(substr(s, i + 2, 1))
-              h3 = hexval(substr(s, i + 3, 1))
-              h4 = hexval(substr(s, i + 4, 1))
-              if (h1 == 0 && h2 == 0 && h3 >= 0 && h4 >= 0) {
-                code = h3 * 16 + h4
-                if (code > 0) out = out sprintf("%c", code)
-              }
-              i += 4
-            }
-            i++
-            continue
-          }
-          out = out c
-          i++
-        }
-        return 0
-      }
-      function skip_ws(s, pos,   n, c) {
-        n = length(s)
-        while (pos <= n) {
-          c = substr(s, pos, 1)
-          if (c != " " && c != "\t" && c != "\r" && c != "\n") break
-          pos++
-        }
-        return pos
-      }
-      function jesc(s,   i, n, c, out) {
-        n = length(s)
-        out = ""
-        for (i = 1; i <= n; i++) {
-          c = substr(s, i, 1)
-          if (c == "\\") out = out "\\\\"
-          else if (c == "\"") out = out "\\\""
-          else if (c == "\n") out = out "\\n"
-          else if (c == "\r") out = out "\\r"
-          else if (c == "\t") out = out "\\t"
-          else if (c == "\b") out = out "\\b"
-          else if (c == "\f") out = out "\\f"
-          else out = out c
-        }
-        return out
-      }
-      { text = text (NR > 1 ? "\n" : "") $0 }
-      END {
-        n = length(text)
-        i = 1
-        depth = 0
-        while (i <= n) {
-          c = substr(text, i, 1)
-          if (c == "{") { depth++; i++; continue }
-          if (c == "}") { depth--; i++; continue }
-          if (c == "\"") {
-            nxt = read_str(text, i)
-            if (nxt == 0) break
-            key = str_val
-            i = skip_ws(text, nxt)
-            if (depth == 1 && i <= n && substr(text, i, 1) == ":") {
-              i = skip_ws(text, i + 1)
-              if (i <= n && substr(text, i, 1) == "\"") {
-                nxt = read_str(text, i)
-                if (nxt == 0) break
-                if (key_ok(key)) vals[key] = str_val
-                i = nxt
-                continue
-              }
-            }
-            continue
-          }
-          i++
-        }
-        for (k in ENVIRON) {
-          if (key_ok(k)) vals[k] = ENVIRON[k]
-        }
-        if (ENVIRON["_yink_data"] != "") vals["BOARD_DATA_DIR"] = ENVIRON["_yink_data"]
-        if (ENVIRON["_yink_port"] != "") vals["YINK_PORT"] = ENVIRON["_yink_port"]
-        if (ENVIRON["_yink_voice_key"] != "") vals["YINK_VOICE_KEY"] = ENVIRON["_yink_voice_key"]
-        count = 0
-        for (k in vals) {
-          count++
-          keys[count] = k
-        }
-        for (a = 2; a <= count; a++) {
-          cur = keys[a]
-          b = a - 1
-          while (b >= 1 && keys[b] > cur) {
-            keys[b + 1] = keys[b]
-            b--
-          }
-          keys[b + 1] = cur
-        }
-        print "{"
-        for (a = 1; a <= count; a++) {
-          k = keys[a]
-          sep = (a < count) ? "," : ""
-          printf "  \"%s\": \"%s\"%s\n", jesc(k), jesc(vals[k]), sep
-        }
-        print "}"
-      }
-    ' "$src" >"$partial"
+    _yink_data=$data _yink_port=$port _yink_voice_key=${voice_key:-} \
+      json_awk write '' "$src" >"$partial"
   )
   chmod 600 "$partial"
   mv -f "$partial" "$settings_file"
@@ -513,8 +439,8 @@ voice_key_ask() {
 
 # ---- Steps --------------------------------------------------------------------------------
 
-# A native install has its package and entry point. Docker can leave just data/ on the host.
-# A package name alone is not enough permission for rsync --delete.
+# A native install holds a linked or flat Yink package; Docker leaves data/ (and settings.json).
+# Refuse a git checkout or a directory holding unrelated files before changing anything.
 folder_check() {
   if [ -e "$home" ] && [ -n "$(ls -A "$home" 2>/dev/null || echo file)" ]; then
     [ ! -e "$home/.git" ] ||
@@ -702,10 +628,6 @@ code_place() {
   stage=$(mktemp -d "$home/releases/${staged_version}.XXXXXX")
   chmod 755 "$stage"
   cp -RP "$tmp/code/." "$stage/"
-  if [ ! -f "$stage/dist/index.html" ] || { [ ! -f "$stage/lib/yink.mjs" ] && [ ! -f "$stage/lib/tldraw-sync.mjs" ]; }; then
-    rm -rf "$stage"
-    fail "The staged release was incomplete."
-  fi
   previous_release=$(readlink "$home/current" 2>/dev/null || true)
   rel_name=${stage#"$home/"}
   pending="$home/.current.pending.$$"
@@ -720,6 +642,9 @@ code_place() {
     rm -rf "$home/lib"
     ln -s current/lib "$home/lib"
   fi
+  for stale in dist tools package.json BUILD Dockerfile .dockerignore README.md; do
+    [ ! -e "$home/$stale" ] || rm -rf "$home/$stale"
+  done
   keep_now=$(basename "$stage")
   keep_prev=''
   if [ -n "$previous_release" ]; then keep_prev=$(basename "$previous_release"); fi
@@ -1146,15 +1071,14 @@ main() {
   if [ -z "$archive" ]; then
     archive=$(setting_get YINK_ARCHIVE TLDRAW_SYNC_ARCHIVE)
   fi
-  if [ -f "$home/current/lib/yink.mjs" ]; then
-    entry=$home/current/lib/yink.mjs
-  elif [ -f "$home/current/lib/tldraw-sync.mjs" ]; then
-    entry=$home/current/lib/tldraw-sync.mjs
-  elif [ -f "$home/lib/yink.mjs" ]; then
-    entry=$home/lib/yink.mjs
-  else
-    entry=$home/lib/tldraw-sync.mjs
-  fi
+  entry=$home/lib/tldraw-sync.mjs
+  for candidate in \
+    "$home/current/lib/yink.mjs" \
+    "$home/current/lib/tldraw-sync.mjs" \
+    "$home/lib/yink.mjs"
+  do
+    if [ -f "$candidate" ]; then entry=$candidate && break; fi
+  done
   bin_choose
   config=${XDG_CONFIG_HOME:-$HOME/.config}/tldraw-sync
   if [ "$os" = mac ]; then
@@ -1195,9 +1119,6 @@ main() {
   install_flags=''
   if [ -n "$permissions" ]; then install_flags="--permissions $permissions"; fi
   if [ -n "$voice" ]; then install_flags="$install_flags --voice $voice"; fi
-  if [ -n "$voice_key" ]; then
-    export YINK_VOICE_KEY="$voice_key" TLDRAW_SYNC_VOICE_KEY="$voice_key"
-  fi
 
   case $install_target in
     native) install_native ;;

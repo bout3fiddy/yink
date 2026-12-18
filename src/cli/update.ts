@@ -255,14 +255,13 @@ function launch_env(settings_file: string): NodeJS.ProcessEnv {
 }
 
 function install_env(home: string, settings_file: string, quiet: boolean): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = quiet
-    ? launch_env(settings_file)
-    : { YINK_SETTINGS: settings_file }
+  const env: NodeJS.ProcessEnv = quiet ? launch_env(settings_file) : {}
   if (!quiet) {
     for (const [key, value] of Object.entries(process.env)) {
       if (value !== undefined && !setting_key_valid(key)) env[key] = value
     }
   }
+  env.YINK_SETTINGS = settings_file
   env.YINK_HOME = home
   env.TLDRAW_SYNC_HOME = home
   return env
