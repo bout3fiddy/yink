@@ -5,17 +5,35 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { assert } from '../shared/assert'
+import { time_real } from '../shared/time'
 import { repo_root } from '../cli/board_process'
+import { grant_open, type Grant } from './grant'
 import { body_read, body_revoked, body_timeout, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
+import { worker_open, type Run as WorkerRun, type Worker } from './supervisor'
 
 export const auto_send_path = '/api/autosend'
 const body_bytes_max = 256 * 1024
 const worker_timeout_ms = 4000
 const start_again_ms = 60_000
-let started_ms = -Infinity
+
+let owner: Grant | null = null
+let worker: Worker | null = null
+let current_run: WorkerRun | null = null
 
 const worker_port = () => Number(process.env.AUTO_SEND_PORT ?? 7791)
+
+function voice_kill(pid: number | undefined): void {
+  assert(pid === undefined || (Number.isInteger(pid) && pid > 0), 'a child pid is positive')
+  assert(start_again_ms > worker_timeout_ms, 'one start is given time before another')
+  if (pid === undefined) return
+
+  try {
+    process.kill(-pid, 'SIGTERM')
+  } catch {
+    // Gone already.
+  }
+}
 
 // They run on Apple silicon only. Elsewhere, and while they load, the page goes by the quiet alone.
 function worker_start(): void {
@@ -24,14 +42,36 @@ function worker_start(): void {
 
   if (!able || process.env.AUTO_SEND_PORT === '0') return
 
-  if (performance.now() - started_ms < start_again_ms) return
+  if (worker !== null) {
+    // A worker that rested after an earlier answer is re-armed now that a request missed it.
+    if (worker.step_ms === null) current_run?.step()
+    return
+  }
 
-  started_ms = performance.now()
   const program = path.join(repo_root, 'tools', 'auto_send.py')
   assert(path.isAbsolute(program), 'the models are started by their whole path')
-  const child = spawn('uv', ['run', '--script', program], { detached: true, stdio: 'ignore' })
-  child.on('error', () => undefined)
-  child.unref()
+  if (owner === null || !owner.live) {
+    owner = grant_open({ kind: 'worker', id: 'auto_send', time: time_real })
+  }
+  let opened: Worker | null = null
+  opened = worker_open(owner, 'voice', start_again_ms, (run) => {
+    current_run = run
+    const child = spawn('uv', ['run', '--script', program], { detached: true, stdio: 'ignore' })
+    child.unref()
+    let done = false
+    const gone = () => {
+      if (done) return
+      done = true
+      const live = run.grant.live
+      if (current_run === run) current_run = null
+      if (live && worker === opened) worker = null
+      run.exited()
+    }
+    child.once('error', gone)
+    child.once('exit', gone)
+    return () => voice_kill(child.pid)
+  })
+  worker = opened
 }
 
 export async function auto_send_route(request: Request): Promise<Response> {
@@ -52,6 +92,8 @@ export async function auto_send_route(request: Request): Promise<Response> {
       headers: { 'content-type': 'application/json' },
       signal,
     })
+    current_run?.step()
+    current_run?.rest()
     return json_no_store(await answer.json())
   } catch {
     return body_revoked(request) ?? (

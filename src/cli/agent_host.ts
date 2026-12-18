@@ -5,7 +5,7 @@
 // terminal. Each message goes to the selected agent, even while another step runs.
 // Stop on the board interrupts the agent; End, which revokes the member, ends it and the host.
 
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -19,7 +19,11 @@ import {
   type IdleVerdict,
 } from '../shared/agent_idle'
 import { assert } from '../shared/assert'
+import { agent_quiet_ms } from '../shared/board_agents_now'
 import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
+import { time_real } from '../shared/time'
+import { grant_open, type Grant } from '../server/grant'
+import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import type { ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
 import { generation_headers } from '../shared/generation'
@@ -514,7 +518,13 @@ type Admission =
 // A sleeping program can be woken only with that session.
 type Thinker =
   | { phase: 'cold'; resume: null }
-  | { phase: 'awake' | 'rest_pending'; engine: Engine; resume: string | null }
+  | {
+      phase: 'awake' | 'rest_pending'
+      worker: Worker
+      run: WorkerRun
+      engine: Engine
+      resume: string | null
+    }
   | { phase: 'hibernated'; resume: string }
 
 type Listening =
@@ -541,6 +551,7 @@ export function ack_after(attempt: number, status: number | null): AckStep {
 }
 
 class AgentHost {
+  private readonly grant: Grant
   private readonly log_fd: number
   private readonly binding_file: string
   private get folder(): string {
@@ -627,6 +638,7 @@ class AgentHost {
 
   constructor(private readonly place: Place) {
     const { directory, session } = place
+    this.grant = grant_open({ kind: 'worker', id: 'host', board: session, time: time_real })
     this.log_fd = fs.openSync(path.join(directory, `${session}-${process.pid}.log`), 'a', 0o600)
     this.binding_file =
       place.adopt?.binding_file ?? path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
@@ -744,7 +756,32 @@ class AgentHost {
     return this.place.agent.drawer !== undefined
   }
 
-  private claude_start(resume?: string) {
+  private thinker_resume(): string | undefined {
+    if (!('engine' in this.thinker)) return this.thinker.resume ?? undefined
+    return this.thinker.engine.resume_id() ?? this.thinker.resume ?? undefined
+  }
+
+  private thinker_working(): boolean {
+    return (
+      this.admission.phase === 'naming' ||
+      ((this.core.busy() || this.helpers_busy()) && this.questions.size === 0)
+    )
+  }
+
+  private thinker_pace(step = false) {
+    if (!('run' in this.thinker)) return
+
+    if (this.thinker_working()) {
+      if (step || this.thinker.worker.step_ms === null) this.thinker.run.step()
+    } else {
+      this.thinker.run.rest()
+    }
+  }
+
+  private engine_launch(
+    resume: string | undefined,
+    read: (message: Record<string, unknown>) => void,
+  ): Engine {
     const { agent, session } = this.place
     const system = host_system(
       this.binding_file,
@@ -761,7 +798,7 @@ class AgentHost {
     this.log(`${verb} ${agent.name} in ${this.folder}`)
     const agy_bridge =
       speaks === 'agy' ? new AgyBridge(resume === undefined ? system : null, resume ?? null) : null
-    const claude = engine_start({
+    return engine_start({
       argv: codex
         ? codex_argv(agent)
         : speaks === 'agy'
@@ -773,13 +810,56 @@ class AgentHost {
       log: (line) => this.log(line),
       log_fd: this.log_fd,
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
-      read: (message) => this.claude_read(message),
+      read,
     })
-    this.thinker = { phase: 'awake', engine: claude, resume: resume ?? null }
+  }
+
+  private claude_start(resume?: string) {
+    let started_once = false
+    let current: { engine: Engine; run: WorkerRun } | null = null
+    let worker_ref: Worker | null = null
+    worker_ref = worker_open(this.grant, 'agent', agent_quiet_ms, (run) => {
+      const use = started_once ? (this.thinker_resume() ?? resume) : resume
+      started_once = true
+      const claude = this.engine_launch(use, (message) => {
+        if (!run.grant.live) return
+        this.claude_read(message)
+      })
+      current = { engine: claude, run }
+      if ('worker' in this.thinker && this.thinker.worker === worker_ref) {
+        this.thinker.engine = claude
+        this.thinker.run = run
+      }
+      claude.exits((code) => {
+        const live = run.grant.live
+        if (live && this.claude === claude) {
+          run.exited()
+          void this.claude_gone(code)
+          return
+        }
+        run.exited()
+      })
+      return () => {
+        const silent =
+          this.grant.live && 'worker' in this.thinker && this.thinker.worker === worker_ref
+        if (silent) {
+          this.log(`${this.place.agent.name} quiet past ${agent_quiet_ms} ms; restarting`)
+          this.helpers_gone()
+        }
+        kill_group(claude.process.pid)
+      }
+    })
+    const opened = current as { engine: Engine; run: WorkerRun } | null
+    if (worker_ref === null || opened === null) return
+
+    this.thinker = {
+      phase: 'awake',
+      worker: worker_ref,
+      run: opened.run,
+      engine: opened.engine,
+      resume: resume ?? null,
+    }
     this.listener?.sleeping(false)
-    claude.exits((code) => {
-      if (this.claude === claude) void this.claude_gone(code)
-    })
   }
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
@@ -798,6 +878,9 @@ class AgentHost {
     if (this.helpers_line(message) && !this.helpers_busy() && !this.core.busy()) {
       if (this.thinker.phase === 'rest_pending') this.engine_rest()
     }
+
+    const stepped = message.type !== 'system' || message.subtype === 'background_tasks_changed'
+    this.thinker_pace(stepped)
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
 
@@ -844,6 +927,7 @@ class AgentHost {
     clearTimeout(timer)
     this.admission = { phase: 'joining' }
     this.core.naming_done()
+    this.thinker_pace()
     const usable = chosen !== '' && !taken.includes(chosen)
     return usable ? chosen : HostCore.name_fallback(taken)
   }
@@ -920,11 +1004,20 @@ class AgentHost {
 
     this.drawer = null
     this.log('drawer shed (idle)')
-    kill_group(stale.engine.process.pid)
+    stale.worker.stop()
   }
 
-  // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
-  private lane_start(spare: boolean): Lane {
+  private lane_pace(lane: Lane, step = false) {
+    if (lane.spare) return
+
+    if (lane.core.idle() || this.questions.size > 0) lane.run.rest()
+    else if (step || lane.worker.step_ms === null) lane.run.step()
+  }
+
+  private drawer_engine_launch(
+    spare: boolean,
+    read: (message: Record<string, unknown>) => void,
+  ): Engine {
     const { agent, session } = this.place
     const speaks = agent_speaks(agent)
     const codex = speaks === 'codex'
@@ -934,7 +1027,6 @@ class AgentHost {
     const binding = this.binding_file
     const person = person_name()
     const system = drawer_system(this.name, binding, this.board, primer(binding), person)
-    const core = new DrawerCore(() => crypto.randomUUID())
     const said = spare ? 'spare drawer' : 'drawer'
     const engine = engine_start({
       argv: codex
@@ -948,35 +1040,66 @@ class AgentHost {
       log: (line) => this.log(`${said}: ${line}`),
       log_fd: this.log_fd,
       env: { ...process.env, YINK_BOARD: session, TLDRAW_SYNC_BOARD: session },
-      read: (message) => {
-        const failed = step_failed(message)
-
-        if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
-
-        this.drawer_act(core.claude(message), lane)
-      },
+      read,
     })
-    const lane: Lane = { engine, core, spare, timer: null }
     this.log(`${said} started in ${cwd}`)
-    engine.exits((code) => {
-      if (this.drawer !== lane && !this.spares.includes(lane)) return
+    return engine
+  }
 
-      this.log(`${said} exited ${code}`)
-      this.lane_forget(lane)
-      this.drawer_act(core.gone(), lane)
+  // A drawer's program, started in the board's folder: the kept one, or a spare for one drawing.
+  private lane_start(spare: boolean): Lane | null {
+    const core = new DrawerCore(() => crypto.randomUUID())
+    const said = spare ? 'spare drawer' : 'drawer'
+    const quiet = spare ? spare_ms_max : agent_quiet_ms
+    let lane: Lane | null = null
+    const worker = worker_open(this.grant, spare ? 'spare-drawer' : 'drawer', quiet, (run) => {
+      const engine = this.drawer_engine_launch(spare, (message) => {
+        if (!run.grant.live || lane === null) return
+        const failed = step_failed(message)
+        if (failed !== null) this.log(`${said}: a step failed: ${failed}`)
+        this.drawer_act(core.claude(message), lane)
+        this.lane_pace(lane, message.type !== 'system')
+      })
+      if (lane !== null) {
+        lane.engine = engine
+        lane.run = run
+      } else {
+        lane = { worker: undefined as unknown as Worker, run, engine, core, spare }
+      }
+      if (!spare && core.idle()) run.rest()
+      engine.exits((code) => {
+        const live = run.grant.live
+        const active = lane
+        if (active === null || (this.drawer !== active && !this.spares.includes(active))) {
+          return run.exited()
+        }
+        this.log(`${said} exited ${code}`)
+        if (live || spare) {
+          if (!live) active.worker.stop()
+          run.exited()
+          this.lane_forget(active)
+          this.drawer_act(core.gone(), active)
+          return
+        }
+        this.drawer_act(core.gone(), active)
+        run.exited()
+      })
+      return () => {
+        const owned = lane !== null && (this.drawer === lane || this.spares.includes(lane))
+        if (this.grant.live && owned) {
+          this.log(spare ? 'spare drawer ended: out of time' : `${said} quiet; restarting`)
+        }
+        kill_group(engine.process.pid)
+      }
     })
+    const created = lane as Lane | null
+    if (worker === null || created === null) return null
 
-    // A spare that outlives its time is ended, and what it held goes to the agent.
-    if (spare) lane.timer = setTimeout(() => this.lane_end(lane, 'out of time'), spare_ms_max)
-
-    return lane
+    created.worker = worker
+    return created
   }
 
   private lane_forget(lane: Lane) {
-    if (lane.timer !== null) clearTimeout(lane.timer)
-
-    lane.timer = null
-
     if (this.drawer === lane) this.drawer = null
 
     const at = this.spares.indexOf(lane)
@@ -989,12 +1112,7 @@ class AgentHost {
     assert(lane.spare, 'only a spare is ended while its agent stays')
     this.log(`spare drawer ended: ${why}`)
     this.lane_forget(lane)
-
-    try {
-      if (lane.engine.process.pid !== undefined) process.kill(-lane.engine.process.pid, 'SIGTERM')
-    } catch {
-      // Gone already.
-    }
+    lane.worker.stop()
   }
 
   // Every drawer now running, the kept one first.
@@ -1011,7 +1129,7 @@ class AgentHost {
     if (pick !== 'spare') return kept
 
     const spare = this.lane_start(true)
-    this.spares.push(spare)
+    if (spare !== null) this.spares.push(spare)
     return spare
   }
 
@@ -1124,6 +1242,7 @@ class AgentHost {
     }
 
     this.drawer_act(drawer.core.draw({ id, text: words }), drawer)
+    this.lane_pace(drawer, true)
   }
 
   // The listener runs in this process, so an agent costs one runtime, not two.
@@ -1139,6 +1258,7 @@ class AgentHost {
       this.place.agent.transcriber ?? null,
       this.thinker.phase === 'hibernated',
       (line) => this.request(JSON.parse(line) as HostRequest),
+      this.grant,
     )
     this.listening = { phase: 'listening', host: listener, waited_ms: this.listening.waited_ms }
     const failed = (error: Error) => {
@@ -1231,6 +1351,7 @@ class AgentHost {
     }
 
     this.claude?.write(line)
+    this.thinker_pace(true)
   }
 
   // Each request's acknowledgements go in order, one at a time. A refused one is let be: the
@@ -1282,6 +1403,8 @@ class AgentHost {
     this.questions_drop(event, 'a newer question took its place')
     const question: Question = { phase: 'posting', event }
     this.questions.set(action.key, question)
+    this.thinker_pace()
+    for (const lane of this.lanes()) this.lane_pace(lane)
     const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
 
     // A replacement or choice may arrive before the POST response.
@@ -1313,8 +1436,12 @@ class AgentHost {
   // An answer goes to whichever asked: a key is the agent's or the drawer's, never both.
   private question_answered(key: string, allow: boolean) {
     this.act(this.core.answer(key, allow))
+    this.thinker_pace()
 
-    for (const lane of this.lanes()) this.drawer_act(lane.core.answer(key, allow), lane)
+    for (const lane of this.lanes()) {
+      this.drawer_act(lane.core.answer(key, allow), lane)
+      this.lane_pace(lane)
+    }
   }
 
   // Words said on the board in the agent's name, under no request: the board takes them at
@@ -1364,7 +1491,7 @@ class AgentHost {
 
     assert(!this.core.busy(), 'only a program between turns is rested')
     this.thinker = { phase: 'hibernated', resume: id }
-    kill_group(engine.process.pid)
+    thinker.worker.stop()
     this.helpers_gone()
     this.log(`resting ${this.place.agent.name} (${id}) to take up its new level`)
     void this.thinking_report()
@@ -1446,21 +1573,42 @@ class AgentHost {
     const [program, ...rest] = words
     if (program === undefined || program === '') return
 
-    execFile(program, [...rest, 'usage', '--json'], { timeout: 20_000 }, (error, out) => {
-      if (error !== null || this.ending) return
+    let worker_ref: Worker | null = null
+    worker_ref = worker_open(this.grant, 'helper', 20_000, (run) => {
+      const child = spawn(program, [...rest, 'usage', '--json'], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      let out = ''
+      child.stdout!.setEncoding('utf8')
+      child.stdout!.on('data', (chunk: string) => {
+        if (out.length < 64 * 1024) out += chunk
+      })
+      child.once('error', () => {
+        worker_ref?.stop()
+        run.exited()
+      })
+      child.once('close', (code) => {
+        const live = run.grant.live
+        if (!live) worker_ref?.stop()
+        run.exited()
+        if (!live || code !== 0 || this.ending) return
 
-      let said: unknown = null
-      try {
-        said = JSON.parse(out)
-      } catch {
-        return
+        let said: unknown = null
+        try {
+          said = JSON.parse(out)
+        } catch {
+          return
+        }
+
+        const line = agy_quota(said, this.gauges.model)
+        if (line === null) return
+
+        gauges_line(this.gauges, line)
+        void this.gauges_report()
+      })
+      return () => {
+        child.kill('SIGTERM')
       }
-
-      const line = agy_quota(said, this.gauges.model)
-      if (line === null) return
-
-      gauges_line(this.gauges, line)
-      void this.gauges_report()
     })
   }
 
@@ -1644,7 +1792,7 @@ class AgentHost {
     const before = tidy_wanted(board.folder)
     if (before !== null && before !== this.tidy_failed) {
       this.notes_hour.count++
-      const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title)
+      const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title, this.grant)
       this.note = { phase: 'tidying', run: tidy }
       void tidy.done.then((written) => {
         this.note = null
@@ -1662,7 +1810,7 @@ class AgentHost {
     if (page === null) return
 
     this.notes_hour.count++
-    const run = note_run(note_argv(this.place.agent), board.folder, board.title, page)
+    const run = note_run(note_argv(this.place.agent), board.folder, board.title, page, this.grant)
     this.note = { phase: 'writing', run }
     void run.done.then((written) => {
       this.note = null
@@ -1805,13 +1953,12 @@ class AgentHost {
     if (this.idle_timer !== null) clearInterval(this.idle_timer)
     this.idle_timer = null
     this.log(`ending: ${why}`)
+    this.grant.end()
     this.listener?.stop()
     this.note_cancel()
 
     this.port_server?.close()
     fs.rmSync(port_file(this.binding_file), { force: true })
-
-    for (const lane of this.spares) if (lane.timer !== null) clearTimeout(lane.timer)
 
     const engines = [this.claude, ...this.lanes().map((lane) => lane.engine)]
 
@@ -1859,10 +2006,11 @@ function step_failed(message: Record<string, unknown>): string | null {
 
 // A drawer running: the kept one, or a spare started for one drawing and ended with it.
 type Lane = {
+  worker: Worker
+  run: WorkerRun
   engine: Engine
   core: DrawerCore
   spare: boolean
-  timer: ReturnType<typeof setTimeout> | null
 }
 
 // A spare draws one simple drawing: past this it is ended, and the agent takes the drawing.

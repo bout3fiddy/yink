@@ -36,6 +36,7 @@ import {
 } from '../shared/workflows'
 import { cli_entry, home_root } from '../cli/board_process'
 import { grant_open, type Grant } from './grant'
+import { worker_open } from './supervisor'
 import { time_real, type Time } from '../shared/time'
 import { body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
@@ -688,25 +689,37 @@ function host_launch(
   if (take !== undefined) woken.push('--take', take)
   const purpose = about === undefined ? [] : ['--workflow', about.workflow]
   if (about?.run !== undefined) purpose.push('--run', about.run)
-  const child = spawn(
-    process.execPath,
-    [
-      ...[cli_entry, 'agent-host', '--session', session, '--agent', agent],
-      ...[...carried, ...thinking, ...woken, ...purpose],
-    ],
-    {
+  const argv = [
+    ...[cli_entry, 'agent-host', '--session', session, '--agent', agent],
+    ...[...carried, ...thinking, ...woken, ...purpose],
+  ]
+  const owner = grant_open({
+    kind: 'worker',
+    id: `launch:${agent}`,
+    board: session,
+    time: time_real,
+  })
+  const done = Promise.withResolvers<void>()
+  worker_open(owner, 'agent', starting_ms_max, (run) => {
+    const child = spawn(process.execPath, argv, {
       cwd: home_root,
       detached: true,
       stdio: 'ignore',
       env: process.env,
-    },
-  )
-  child.unref()
-  const ended = new Promise<void>((resolve) => {
-    child.on('exit', () => resolve())
-    child.on('error', () => resolve())
+    })
+    child.unref()
+    // Detached hosts supervise themselves and outlive a board restart.
+    run.rest()
+    const finish = () => {
+      run.exited()
+      owner.end()
+      done.resolve()
+    }
+    child.once('exit', finish)
+    child.once('error', finish)
+    return () => {}
   })
-  return { ended }
+  return { ended: done.promise }
 }
 
 // The agents file is read again only when it has changed.
