@@ -162,6 +162,30 @@ test('a recording that fits once the part of a line goes is kept', async () => {
   expect(lines.map((line) => line.sha256)).toEqual(['b'.repeat(64)])
 })
 
+// Nor when the day is full after a restart: a recording that does not fit reads nothing more.
+test('recordings that do not fit a full day read the kept notes once', async () => {
+  const directory = folder()
+  const day = path.join(directory, telemetry_day(now))
+  fs.mkdirSync(day, { recursive: true })
+  const filler = path.join(day, 'filler.webm')
+  fs.writeFileSync(filler, '')
+  fs.truncateSync(filler, voice_day_bytes_max)
+  fs.writeFileSync(path.join(day, 'notes.jsonl'), '{"file":"filler.webm"}\n')
+
+  const keep = new VoiceKeep({ directory, now_ms: () => now, log: () => undefined })
+  const read = spyOn(fs.promises, 'readFile')
+  try {
+    for (let n = 0; n < 50; n += 1) {
+      expect(keep.keep(note(n.toString(16).padStart(64, '0')))).toBe(true)
+    }
+    await keep.settled()
+    const notes = read.mock.calls.filter(([file]) => String(file).endsWith('notes.jsonl'))
+    expect(notes.length).toBeLessThanOrEqual(2)
+  } finally {
+    read.mockRestore()
+  }
+})
+
 // Each recording costs the same, however many are kept already: the notes are read once.
 test('many recordings read the kept notes once', async () => {
   const directory = folder()
