@@ -109,7 +109,9 @@ export function folders_tree(
 export function folder_of(tree: FolderTree, page: string): string | null {
   const found = tree.folders.filter((folder) => folder.pages.includes(page))
   assert(found.length <= 1, 'a page is in one folder at most')
-  return found[0]?.id ?? null
+  const folder = found[0]?.id ?? null
+  assert(folder !== null || tree.loose.includes(page) || !tree_has(tree, page), 'filed or loose')
+  return folder
 }
 
 // A new folder, last of the folders.
@@ -122,6 +124,7 @@ export function folder_added(folders: readonly PageFolder[], folder: PageFolder)
 
 export function folder_renamed(folders: readonly PageFolder[], id: string, name: string) {
   assert(page_name_clean(name) === name, 'a folder is named as a page is')
+  assert(folder_id_pattern.test(id), 'a folder is renamed by its id')
   const renamed = folders.map((one) => (one.id === id ? { id, name } : one))
   assert(renamed.length === folders.length, 'renaming adds or removes no folder')
   return renamed
@@ -134,6 +137,15 @@ export function folder_removed(folders: readonly PageFolder[], id: string) {
   assert(kept.length >= folders.length - 1, 'one folder goes at most')
   assert(!kept.some((one) => one.id === id), 'the folder removed is gone')
   return kept
+}
+
+// Whether the tree shows the page anywhere.
+function tree_has(tree: FolderTree, page: string): boolean {
+  assert(page.length > 0, 'a page has an id')
+  const loose = tree.loose.includes(page)
+  const filed = tree.folders.some((one) => one.pages.includes(page))
+  assert(!(loose && filed), 'a page is at the top or in a folder, not both')
+  return loose || filed
 }
 
 // Where each page of the tree is filed, top first in each list.
