@@ -4,7 +4,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { candidates_max, DirectPeers, type Candidate, type Rtc } from '../server/direct'
 import { PartsJoiner } from '../shared/line_parts'
 import { frame, frame_decode, type Frame } from '../shared/relay_frames'
-import { time_real } from '../shared/time'
+import { VirtualTime } from '../simulation/virtual_time'
 import { tick } from './direct_line_fixture'
 import { line_meet, more_asks_max, open_timeout_ms, type MeetDeps, type Met } from './direct_meet'
 
@@ -45,7 +45,7 @@ class Channel {
 }
 
 class Meeting {
-  private now_ms = 0
+  private readonly time = new VirtualTime()
   private readonly waits: { at: number; done: () => void }[] = []
   readonly board = new Channel('board')
   readonly live = new Channel('live')
@@ -94,7 +94,7 @@ class Meeting {
   }
 
   readonly peers = new DirectPeers({
-    time: { ...time_real, now_ms: () => this.now_ms, elapsed_ms: () => this.now_ms },
+    time: this.time,
     paired: () => true, log: () => {}, stun: [],
     rtc: async () => this.rtc(),
   })
@@ -108,8 +108,8 @@ class Meeting {
   deliver = this.more
 
   private readonly deps: MeetDeps = {
-    now_ms: () => this.now_ms,
-    wait: (ms) => new Promise((done) => this.waits.push({ at: this.now_ms + ms, done })),
+    now_ms: () => this.time.elapsed_ms(),
+    wait: (ms) => new Promise((done) => this.waits.push({ at: this.time.elapsed_ms() + ms, done })),
     timeout: () => new AbortController().signal,
     connect: () => this.peer as unknown as RTCPeerConnection,
     fetch: async (path, init) => {
@@ -122,7 +122,7 @@ class Meeting {
       }
       if (path !== '/api/direct/more' || init?.method !== 'POST') throw new Error('bad poll')
       this.polls.push(body)
-      this.times.push(this.now_ms)
+      this.times.push(this.time.elapsed_ms())
       return this.deliver(body)
     },
   }
@@ -135,14 +135,15 @@ class Meeting {
   // Move to the next requested wake, so a change of retry delay cannot mask a lost frame.
   async next() {
     await tick()
-    this.now_ms = Math.min(...this.waits.map((one) => one.at))
-    expect(Number.isFinite(this.now_ms)).toBe(true)
+    const next_ms = Math.min(...this.waits.map((one) => one.at))
+    expect(Number.isFinite(next_ms)).toBe(true)
+    this.time.advance(next_ms - this.time.elapsed_ms())
     for (const wait of this.waits.splice(0)) {
-      if (wait.at === this.now_ms) wait.done()
+      if (wait.at === this.time.elapsed_ms()) wait.done()
       else this.waits.push(wait)
     }
     await tick()
-    return this.now_ms
+    return this.time.elapsed_ms()
   }
 
   async stop() {

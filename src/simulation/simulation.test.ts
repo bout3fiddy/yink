@@ -115,8 +115,8 @@ test('the clock set back or jumped keeps every check', async () => {
     time.timeout_set(() => { fired = time.now_ms() }, 50)
     time.wall_step(jump_ms)
     expect(time.now_ms()).toBe(start + jump_ms)
-    expect(time.run_next(time.elapsed_ms() + 49)).toBe(false)
-    expect(time.run_next(time.elapsed_ms() + 1)).toBe(true)
+    expect(time.run_next_elapsed(time.elapsed_ms() + 49)).toBe(false)
+    expect(time.run_next_elapsed(time.elapsed_ms() + 1)).toBe(true)
     expect(fired).toBe(start + jump_ms + 50)
 
     const steps = ['send', 'draw', { jump_ms }, 'edit', 'restart', 'resend', 'retry'] as const

@@ -68,12 +68,18 @@ export class VirtualTime implements Time {
     if (typeof id === 'number') this.timers.delete(id)
   }
 
-  // Runs the earliest timer due at or before `until_ms`. Returns false, with the clock moved
-  // to `until_ms`, when none is due. Ties run in the order the timers were created.
-  run_next(until_ms: number): boolean {
-    return this.run_due(until_ms - this.wall_offset_ms)
+  // A wall date is relative to the current offset. A deadline set in elapsed time
+  // stays put even if a callback changes the wall clock while we drain timers.
+  run_next(until_wall_ms: number): boolean {
+    return this.run_due(until_wall_ms - this.wall_offset_ms)
   }
 
+  run_next_elapsed(until_elapsed_ms: number): boolean {
+    return this.run_due(epoch_ms + until_elapsed_ms)
+  }
+
+  // Run the earliest timer, breaking ties in creation order. If none is due, move to
+  // the requested tick and return false.
   private run_due(until_ms: number): boolean {
     assert(until_ms >= this.tick_ms, 'time does not run backwards')
     let next: Timer | null = null

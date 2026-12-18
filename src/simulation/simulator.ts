@@ -376,7 +376,7 @@ class Simulator {
       assert(events < events_per_step_count_max, 'a step runs a bounded number of events')
       let ran = false
       try {
-        ran = this.time.run_next(until_ms)
+        ran = this.time.run_next_elapsed(until_ms)
       } catch (error) {
         if (!(error instanceof SimulatedCrash)) throw error
         this.crash(true)
