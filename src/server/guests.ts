@@ -90,9 +90,12 @@ export class Guests {
   }
 
   private describe(guest: ActiveGuest): GuestSession {
-    const { id, board, name, admitted_ms, admitted_order, until_elapsed_ms } = guest
+    const { id, board, name, admitted_ms, admitted_order } = guest
     assert(admitted_order > 0 && Number.isSafeInteger(admitted_order), 'zero is for the owner')
-    const expires_ms = this.wall_deadline(until_elapsed_ms)
+    // Admission and poll describe the same date even when the two clocks tick apart.
+    // Only until_elapsed_ms determines whether the lease still holds.
+    const expires_ms = admitted_ms + guest_ttl_ms
+    assert(Number.isSafeInteger(expires_ms), 'an expiry is a whole wall date')
     return { id, board, name, admitted_ms, expires_ms, admitted_order }
   }
 
@@ -121,8 +124,8 @@ export class Guests {
   }
 
   expiry(guest_id: string): number | null {
-    const deadline = this.expiry_elapsed_ms(guest_id)
-    return deadline === null ? null : this.wall_deadline(deadline)
+    assert(id_pattern.test(guest_id), 'expiry names one guest')
+    return this.session(guest_id)?.expires_ms ?? null
   }
 
   expiry_elapsed_ms(guest_id: string): number | null {

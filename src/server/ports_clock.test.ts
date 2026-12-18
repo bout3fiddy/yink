@@ -357,6 +357,22 @@ test('people chat visibility uses order_next across same-ms events and wall step
   }
 })
 
+test('admit and poll return the same expiry when only the wall millisecond has ticked', () => {
+  const time = new VirtualTime()
+  const guests = new Guests(time)
+  const invite = guests.invite_create(board_default_id)
+  const knock = guests.knock(invite.code, 'Sam', [], null)
+  if (typeof knock === 'string') throw Error(knock)
+  const admitted = guests.admit(board_default_id, knock.id)
+  if (typeof admitted === 'string') throw Error(admitted)
+  time.wall_step(1)
+  const poll = guests.knock_poll(knock.id, knock.secret)
+  if (poll?.state !== 'admitted') throw Error('expected admission')
+  expect(poll.guest).toEqual(admitted)
+  expect(guests.expiry(admitted.id)).toBe(admitted.admitted_ms + guest_ttl_ms)
+  expect(guests.expiry_elapsed_ms(admitted.id)).toBe(guest_ttl_ms)
+})
+
 test('guest lease runs on elapsed time and ignores backward and forward wall-clock steps', () => {
   const time = virtual_port_time()
   const guests = port_guests_open(time)
