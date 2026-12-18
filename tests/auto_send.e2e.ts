@@ -1,20 +1,26 @@
 // What is said or drawn goes by itself, with nothing pressed and nothing new on the screen. The
 // models are away in these boards, so every rest is a patient one. Switched off, Send is pressed.
 
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { hand } from '../src/client/auto_send'
 import { hold_ms } from '../src/client/press_hold'
-import { finger_hold } from './finger'
+import { canvas_editor } from './canvas_editor'
+import { finger_hold, pencil_owned } from './finger'
 import { expect, test } from './journey'
 import { microphone_fake, microphone_wake, say } from './microphone_fake'
 import {
+  action_ms,
+  board_host,
   board_linked,
   board_pad,
   chat_open,
   chat_send,
+  ipad_portrait,
   navigation_ms,
   pen_take,
+  soon,
   stroke,
 } from './whiteboard_board'
 
@@ -162,6 +168,143 @@ test('it goes by itself from the sheet on Home too, and the microphone closes wi
       expect(given.sounded).toBeGreaterThan(0)
     } finally {
       await leave()
+    }
+  })
+})
+
+async function draw_line(
+  ipad: Page,
+  browser_name: string,
+  from: { x: number; y: number },
+  by: { x: number; y: number },
+) {
+  if (browser_name === 'chromium') return stroke(ipad, from, by)
+
+  await ipad.mouse.move(from.x, from.y)
+  await ipad.mouse.down()
+  for (const step of [1, 2, 3]) {
+    await ipad.mouse.move(from.x + step * by.x, from.y + step * by.y, { steps: 2 })
+  }
+  await ipad.mouse.up()
+}
+
+async function draw_ids(ipad: Page): Promise<string[]> {
+  const editor = await canvas_editor(ipad)
+  try {
+    return await editor.evaluate((editor) =>
+      editor
+        .getCurrentPageShapes()
+        .filter((shape) => shape.type === 'draw')
+        .map((shape) => shape.id),
+    )
+  } finally {
+    await editor.dispose()
+  }
+}
+
+test('a stroke drawn while an automatic send is in flight goes out next, once', async ({
+  browser,
+  browserName,
+}) => {
+  await board_host(async ({ root, file, cli, bound, draw_url }) => {
+    expect(cli('feature-on', '--name', 'auto_send')).toMatchObject({ code: 'feature_on' })
+    const leave = agent_listening(root, file)
+    const profile = await browser.newContext({ viewport: ipad_portrait, hasTouch: true })
+    try {
+      await profile.addInitScript(pencil_owned)
+      profile.setDefaultTimeout(action_ms)
+      profile.setDefaultNavigationTimeout(navigation_ms)
+      const ipad = await profile.newPage()
+      ipad.setDefaultTimeout(action_ms)
+      ipad.setDefaultNavigationTimeout(navigation_ms)
+
+      const sends: { request_id: string; ids: string[] }[] = []
+      let hold_first!: (route: Route) => void
+      const held = new Promise<Route>((resolve) => {
+        hold_first = resolve
+      })
+      const event_path = /\/api\/whiteboard\/event\/(crop|v2)\?/
+      let confirmed = 0
+      ipad.on('response', (response) => {
+        if (
+          response.request().method() === 'POST' &&
+          event_path.test(response.url()) &&
+          response.ok()
+        ) {
+          confirmed += 1
+        }
+      })
+      await ipad.route(event_path, (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+
+        const body = route.request().postDataJSON() as {
+          kind?: string
+          request_id?: string
+          selection?: { ids?: string[] }
+        }
+        if (body.kind !== 'sketch_notify') return route.continue()
+
+        sends.push({
+          request_id: String(body.request_id ?? ''),
+          ids: [...(body.selection?.ids ?? [])],
+        })
+        return sends.length === 1 ? void hold_first(route) : route.continue()
+      })
+
+      await ipad.goto(draw_url)
+      await pen_take(ipad)
+      await expect(ipad.getByTestId('chat-presence')).toHaveAttribute('data-present', 'true')
+      await expect
+        .poll(() =>
+          ipad.evaluate(() => {
+            const raw = localStorage.getItem('yink.kept.features')
+            return raw ? JSON.parse(raw).features?.auto_send === true : false
+          }),
+        )
+        .toBe(true)
+      await ipad.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      )
+
+      await draw_line(ipad, browserName, { x: 240, y: 360 }, { x: 30, y: 15 })
+      await expect.poll(() => draw_ids(ipad)).toHaveLength(1)
+      const [first_id] = await draw_ids(ipad)
+
+      // Hold the first send open while a second stroke is drawn; release it and confirm the next.
+      const first = await soon(held, navigation_ms)
+      expect(sends).toHaveLength(1)
+      expect(sends[0]!.ids).toEqual([first_id])
+
+      await draw_line(ipad, browserName, { x: 480, y: 520 }, { x: 30, y: 15 })
+      await expect.poll(() => draw_ids(ipad)).toHaveLength(2)
+      const second_id = (await draw_ids(ipad)).find((id) => id !== first_id)!
+      expect(sends).toHaveLength(1)
+
+      await first.continue()
+      await expect.poll(() => confirmed).toBe(2)
+      expect(sends.map((one) => one.ids)).toEqual([[first_id], [second_id]])
+      expect(sends[1]!.request_id).not.toBe(sends[0]!.request_id)
+
+      // Nothing more drawn, nothing more goes.
+      await ipad.waitForTimeout(hand.paper_least * 1000 + 300)
+      expect(sends).toHaveLength(2)
+      expect(confirmed).toBe(2)
+      const polled = bound('poll').events as {
+        request_id: string
+        selection?: { ids?: string[] }
+      }[]
+      expect(
+        polled.map((event) => ({ request_id: event.request_id, ids: event.selection?.ids })),
+      ).toEqual(sends)
+    } finally {
+      try {
+        await profile.close()
+      } finally {
+        await leave()
+      }
     }
   })
 })

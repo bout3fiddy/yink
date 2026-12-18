@@ -15,10 +15,13 @@ import {
   chat_choose,
   chat_open,
   field,
+  panel_arrived,
+  protocol,
   read_event,
 } from './whiteboard_board'
-import { microphone_fake, microphone_wake, say } from './microphone_fake'
+import { microphone_fake, microphone_state, microphone_wake, say } from './microphone_fake'
 import { shot_checked } from './layout_faults'
+import { strip_open } from './top_strip'
 
 test.use({ trace: 'off' })
 
@@ -130,5 +133,84 @@ test('each agent’s chat keeps its own recording', async ({ browser }) => {
     await waits(ipad)
     await chat_choose(ipad, 'Second')
     await waits(ipad)
+  })
+})
+
+const rail = (page: Page) => page.getByRole('complementary', { name: 'Boards' })
+
+async function board_switch(
+  page: Page,
+  name: string,
+  target: string,
+  before_click?: () => Promise<void>,
+) {
+  await strip_open(page)
+  await page.getByRole('button', { name: 'Boards', exact: true }).click()
+  await expect(rail(page)).toBeVisible()
+  await panel_arrived(rail(page))
+  await before_click?.()
+  await rail(page).getByRole('link', { name: new RegExp(`^${name}`) }).click()
+  await expect(page).toHaveURL(new RegExp(`/s/${target}/draw$`))
+  await expect(rail(page)).toHaveCount(0)
+}
+
+async function draft_voices(page: Page, id: string): Promise<(string | undefined)[]> {
+  return page.evaluate((session) => {
+    const prefix = `tldraw-sync.chat.${session}`
+    const voices: (string | undefined)[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)!
+      if (key !== prefix && !key.startsWith(`${prefix}.`)) continue
+      const parsed = JSON.parse(localStorage.getItem(key)!) as { voice?: { session?: string } }
+      if (parsed.voice) voices.push(parsed.voice.session)
+    }
+    return voices
+  }, id)
+}
+
+test('a recording begun on one board stays on it after switching boards', async ({ browser }) => {
+  await board_pad(browser, async ({ ipad, cli, root, file, session }) => {
+    const other_file = path.join(root, 'other.json')
+    const other_link = cli(
+      'whiteboard-link', '--protocol', protocol, '--owner', 'other', '--out', other_file,
+    )
+    expect(other_link.status).toBe('success')
+    const other = String(other_link.session)
+    expect(other).not.toBe(session)
+    expect(cli('session-rename', '--session', session, '--name', 'First board').code).toBe(
+      'session_renamed',
+    )
+    expect(cli('session-rename', '--session', other, '--name', 'Second board').code).toBe(
+      'session_renamed',
+    )
+
+    await chat_open(ipad)
+    await speaker(ipad)
+    await press(ipad, 'Record a voice message')
+    await microphone_wake(ipad)
+    await expect.poll(() => loud(ipad).count()).toBeGreaterThan(10)
+
+    // Switch boards while the recording is still live: stopping saves it to where it began.
+    await board_switch(ipad, 'Second board', other, async () => {
+      await expect(row(ipad)).toHaveAccessibleName('Recording')
+    })
+    await expect(ipad.getByRole('button', { name: 'Record a voice message' })).toBeEnabled()
+    await expect.poll(() => draft_voices(ipad, session)).toEqual([session])
+    expect(await draft_voices(ipad, other)).toEqual([])
+    await expect(row(ipad)).toHaveCount(0)
+    await expect.poll(async () => (await microphone_state(ipad)).live).toBe(0)
+
+    // Back on the board where it began, the recording waits and sends there alone.
+    await board_switch(ipad, 'First board', session)
+    await panel_arrived(ipad.getByRole('complementary', { name: 'Chat' }))
+    await waits(ipad)
+    expect(await loud(ipad).count()).toBeGreaterThan(8)
+    await press(ipad, 'Send recording')
+    const event = await read_event(root, file)
+    expect(event.voice.seconds).toBeGreaterThan(0)
+    await expect(row(ipad)).toHaveCount(0)
+    expect(cli('whiteboard-poll', '--binding', other_file, '--protocol', protocol).events).toEqual(
+      [],
+    )
   })
 })
