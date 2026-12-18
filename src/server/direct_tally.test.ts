@@ -125,6 +125,11 @@ test('what a page saw of a meeting is kept when it is counts, and only then', ()
     peers.saw(device, other)
   }
   expect(told).toEqual([{ device, what: 'saw', why: counts }])
+
+  // Said after the lines have stopped: nothing is kept.
+  void peers.stop()
+  peers.saw(device, counts)
+  expect(told).toHaveLength(1)
 })
 
 test('each side is said by kind and family alone', () => {

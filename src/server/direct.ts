@@ -654,6 +654,8 @@ export class DirectPeers {
     // Counts, not an address.
     if (/\d+\.\d+\.\d+/.test(said)) return
     assert(said.length <= saw_chars_max, 'what a page saw is a few words')
+    // Told after the lines stopped, of a meeting no longer here: as `meet`, it is not taken.
+    if (this.stopped) return
     this.deps.told?.({ device, what: 'saw', why: said })
   }
 
