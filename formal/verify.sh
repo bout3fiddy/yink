@@ -370,6 +370,11 @@ check Release Release pass
 mutate Release StaleTag ExactCommit
 mutate Release EarlyPublish Built
 mutate Release IgnoreFailure Installed
+mutate Release InlineValues Private
+mutate Release DefaultFolder SameFolder
+mutate Release ResetState Preserved
+mutate Release SkipCheck Checked
+mutate Release SplitSwitch Whole
 
 check Transfers Transfers pass
 mutate Transfers ClearOnError Kept
