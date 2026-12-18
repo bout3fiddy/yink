@@ -81,6 +81,7 @@ class BoardFile {
 
   read(name: HeldName): Uint8Array | null {
     assert(!this.closed, 'reads end when the board file closes')
+    assert(board_file_holds(name), 'only a held name can reach the old reader')
     const change = this.pending?.get(name)
     if (change) return new Uint8Array(change.bytes)
     if (this.state !== 'current') return this.old.read(name)
@@ -111,10 +112,12 @@ class BoardFile {
   }
 
   write(name: HeldName, bytes: Uint8Array, approval = false): void {
-    assert(board_file_held.includes(name), 'only board data enters the board file')
-    assert(!approval || name === 'events.state', 'only the event journal changes format')
     if (!this.pending) return this.transaction(() => this.write(name, bytes, approval))
 
+    assert(board_file_holds(name), 'only board data enters the board file')
+    assert(!approval || name === 'events.state', 'only the event journal changes format')
+    assert(bytes.length > 0, 'a replacement cannot erase an envelope')
+    assert(bytes.length <= board_file_limits[name], 'the next opening can read the whole write')
     approval ||= !!this.pending.get(name)?.approval
     this.pending.set(name, { bytes: new Uint8Array(bytes), approval })
   }
@@ -123,7 +126,11 @@ class BoardFile {
   // is written at most once, in the order the caller first wrote it.
   transaction<T>(work: () => T): T {
     assert(!this.closed, 'transactions end when the board file closes')
-    if (this.pending) return work()
+    if (this.pending) {
+      const result = work()
+      assert(!(result instanceof Promise), 'nested work finishes before the outer commit')
+      return result
+    }
     const pending = new Map<HeldName, Change>()
     this.pending = pending
     try {

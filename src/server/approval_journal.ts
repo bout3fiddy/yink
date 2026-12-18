@@ -39,6 +39,7 @@ export function journal_open(file: string, create = false): Sqlite {
     if (part && (!part.isFile() || part.nlink !== 1)) throw Error('Invalid journal companion.')
   }
   assert(path.isAbsolute(file), 'the database belongs to an absolute board directory')
+  assert(!create || path.basename(file) !== 'events.state', 'first approval goes to staging')
   if (create) fs.closeSync(fs.openSync(file, 'wx', 0o600))
   const db = sqlite_open(file)
   try {

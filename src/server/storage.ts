@@ -7,7 +7,7 @@ import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import { journal_read, journal_save, journal_sqlite } from './approval_journal'
 import {
-  board_file_header, board_file_holds, board_file_name, board_file_open,
+  board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
   type BoardFile, type OldFiles,
 } from './board_file'
 import { file_blob, wyhash } from '../runtime/runtime'
@@ -295,6 +295,7 @@ export function disk_open(directory: string): Disk {
 
 function file_read(directory: string, name: FileName, header = false): Uint8Array | null {
   assert(file_names.includes(name), 'file name is known')
+  assert(!header || board_file_holds(name), 'only mirrored envelopes are read for a stamp')
   const file = path.join(directory, name)
   assert(path.dirname(file) === directory, 'files live directly in the data directory')
 
@@ -576,6 +577,8 @@ function video_upload_open(
 
 // The same set of board files rules out an unused root and goes with a deleted board.
 function board_files_on_disk() {
+  assert(board_file_held.every((name) => board_file_names.includes(name)),
+    'every old file leaves with its board database')
   return [
     ...board_file_names,
     ...board_file_names.map((name) => `${name}.tmp`),
