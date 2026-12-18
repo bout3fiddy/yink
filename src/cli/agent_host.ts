@@ -22,7 +22,7 @@ import { assert } from '../shared/assert'
 import { agent_quiet_ms } from '../shared/board_agents_now'
 import { member_label_valid, member_valid, type BoardMember } from '../shared/board_member'
 import { time_real } from '../shared/time'
-import { grant_open, type Grant } from '../server/grant'
+import { grant_open, grant_timer, type Grant } from '../server/grant'
 import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import type { ChatResponse } from '../shared/board_chat'
 import { board_query } from '../shared/board_session'
@@ -578,7 +578,7 @@ class AgentHost {
   private helpers: Helper[] = []
   private own_ms: number | null = null
   private helpers_told = JSON.stringify(helpers_none)
-  private helpers_retry: ReturnType<typeof setTimeout> | null = null
+  private helpers_retry: (() => void) | null = null
   private get claude() {
     return 'engine' in this.thinker ? this.thinker.engine : null
   }
@@ -623,7 +623,7 @@ class AgentHost {
 
   // Started for a workflow's run: whether it took it, and then whether it has been given it.
   private run_phase: 'none' | 'taken' | 'working' = 'none'
-  private note: { phase: 'tidying' | 'writing' | 'cancelled'; run: NoteRun | TidyRun } | null = null
+  private note: NoteRun | TidyRun | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
 
@@ -634,7 +634,6 @@ class AgentHost {
   private last_activity_ms = Date.now()
   private drawer_used_ms = 0
   private idle_phase: 'ready' | 'checking' | 'rechecking' = 'ready'
-  private idle_timer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly place: Place) {
     const { directory, session } = place
@@ -832,17 +831,11 @@ class AgentHost {
       }
       claude.exits((code) => {
         const live = run.grant.live
-        if (live && this.claude === claude) {
-          run.exited()
-          void this.claude_gone(code)
-          return
-        }
         run.exited()
+        if (live) void this.claude_gone(code)
       })
       return () => {
-        const silent =
-          this.grant.live && 'worker' in this.thinker && this.thinker.worker === worker_ref
-        if (silent) {
+        if (worker_ref?.quiet) {
           this.log(`${this.place.agent.name} quiet past ${agent_quiet_ms} ms; restarting`)
           this.helpers_gone()
         }
@@ -900,8 +893,6 @@ class AgentHost {
   }
 
   private async claude_gone(code: number | null) {
-    if (this.ending) return
-
     this.log(`${this.place.agent.name} exited ${code}`)
     const message = `${this.place.agent.name} stopped working.`
 
@@ -1052,7 +1043,8 @@ class AgentHost {
     const said = spare ? 'spare drawer' : 'drawer'
     const quiet = spare ? spare_ms_max : agent_quiet_ms
     let lane: Lane | null = null
-    const worker = worker_open(this.grant, spare ? 'spare-drawer' : 'drawer', quiet, (run) => {
+    let worker_ref: Worker | null = null
+    worker_ref = worker_open(this.grant, spare ? 'spare-drawer' : 'drawer', quiet, (run) => {
       const engine = this.drawer_engine_launch(spare, (message) => {
         if (!run.grant.live || lane === null) return
         const failed = step_failed(message)
@@ -1070,12 +1062,10 @@ class AgentHost {
       engine.exits((code) => {
         const live = run.grant.live
         const active = lane
-        if (active === null || (this.drawer !== active && !this.spares.includes(active))) {
-          return run.exited()
-        }
+        if (active === null || (!live && !worker_ref?.quiet)) return run.exited()
         this.log(`${said} exited ${code}`)
         if (live || spare) {
-          if (!live) active.worker.stop()
+          if (!live) worker_ref?.stop()
           run.exited()
           this.lane_forget(active)
           this.drawer_act(core.gone(), active)
@@ -1085,17 +1075,16 @@ class AgentHost {
         run.exited()
       })
       return () => {
-        const owned = lane !== null && (this.drawer === lane || this.spares.includes(lane))
-        if (this.grant.live && owned) {
+        if (worker_ref?.quiet) {
           this.log(spare ? 'spare drawer ended: out of time' : `${said} quiet; restarting`)
         }
         kill_group(engine.process.pid)
       }
     })
     const created = lane as Lane | null
-    if (worker === null || created === null) return null
+    if (worker_ref === null || created === null) return null
 
-    created.worker = worker
+    created.worker = worker_ref
     return created
   }
 
@@ -1283,8 +1272,8 @@ class AgentHost {
     this.log(`${why}: listening again in ${after_ms} ms`)
     const delayed: Listening = { phase: 'delayed', waited_ms: after_ms }
     this.listening = delayed
-    setTimeout(() => {
-      if (this.listening === delayed && !this.ending) this.listen()
+    grant_timer(this.grant, () => {
+      if (this.listening === delayed) this.listen()
     }, after_ms)
   }
 
@@ -1293,7 +1282,7 @@ class AgentHost {
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
-    this.note_cancel()
+    this.note?.stop()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
 
@@ -1559,9 +1548,9 @@ class AgentHost {
 
     if (this.helpers_told === said) this.helpers_told = ''
     if (status !== null) this.log(`helpers unsaid: ${status}`)
-    if (this.helpers_retry !== null || this.ending) return
+    if (this.helpers_retry !== null) return
 
-    this.helpers_retry = setTimeout(() => {
+    this.helpers_retry = grant_timer(this.grant, () => {
       this.helpers_retry = null
       void this.helpers_tell()
     }, 5000)
@@ -1591,7 +1580,7 @@ class AgentHost {
         const live = run.grant.live
         if (!live) worker_ref?.stop()
         run.exited()
-        if (!live || code !== 0 || this.ending) return
+        if (!live || code !== 0) return
 
         let said: unknown = null
         try {
@@ -1752,15 +1741,9 @@ class AgentHost {
     const { agent } = this.place
     if (agent.notes === undefined || this.board === null || agent_speaks(agent) === 'agy') return
 
-    setInterval(() => this.back_office(), 10_000).unref()
-  }
-
-  // A cancelled helper still occupies the slot until its process exits.
-  private note_cancel() {
-    if (this.note === null || this.note.phase === 'cancelled') return
-
-    this.note.phase = 'cancelled'
-    this.note.run.stop()
+    const timer = setInterval(() => this.back_office(), 10_000)
+    timer.unref()
+    this.grant.own(() => clearInterval(timer))
   }
 
   private back_office() {
@@ -1770,7 +1753,6 @@ class AgentHost {
 
     if (
       board === null ||
-      this.ending ||
       this.thinker.phase === 'hibernated' ||
       this.note !== null ||
       this.core.busy() ||
@@ -1793,7 +1775,7 @@ class AgentHost {
     if (before !== null && before !== this.tidy_failed) {
       this.notes_hour.count++
       const tidy = tidy_run(tidy_argv(this.place.agent), board.folder, board.title, this.grant)
-      this.note = { phase: 'tidying', run: tidy }
+      this.note = tidy
       void tidy.done.then((written) => {
         this.note = null
         this.tidy_failed = written || tidy.interrupted() ? null : before
@@ -1811,7 +1793,7 @@ class AgentHost {
 
     this.notes_hour.count++
     const run = note_run(note_argv(this.place.agent), board.folder, board.title, page, this.grant)
-    this.note = { phase: 'writing', run }
+    this.note = run
     void run.done.then((written) => {
       this.note = null
       this.quiet_since_ms = Date.now()
@@ -1821,8 +1803,9 @@ class AgentHost {
 
   // Periodic invisible lifecycle check: shed idle helpers, hibernate thinker, or retire safely.
   private idle_start() {
-    this.idle_timer = setInterval(() => void this.idle_tick(), this.idle_tick_ms)
-    this.idle_timer.unref()
+    const timer = setInterval(() => void this.idle_tick(), this.idle_tick_ms)
+    timer.unref()
+    this.grant.own(() => clearInterval(timer))
   }
 
   private local_busy(): boolean {
@@ -1950,25 +1933,11 @@ class AgentHost {
     if (this.ending) return
 
     this.exit = binding === 'kept' ? 'retaining' : 'leaving'
-    if (this.idle_timer !== null) clearInterval(this.idle_timer)
-    this.idle_timer = null
     this.log(`ending: ${why}`)
     this.grant.end()
-    this.listener?.stop()
-    this.note_cancel()
 
     this.port_server?.close()
     fs.rmSync(port_file(this.binding_file), { force: true })
-
-    const engines = [this.claude, ...this.lanes().map((lane) => lane.engine)]
-
-    for (const child of engines.map((engine) => engine?.process)) {
-      try {
-        if (child?.pid !== undefined) process.kill(-child.pid, 'SIGTERM')
-      } catch {
-        // Gone already.
-      }
-    }
 
     if (this.exit === 'leaving') fs.rmSync(this.binding_file, { force: true })
     setTimeout(() => process.exit(code), 300).unref()

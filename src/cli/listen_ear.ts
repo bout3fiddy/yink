@@ -88,8 +88,8 @@ export function hearer_each(program: string, owner: EarOwner): Hearer {
 
 function staying_spawn(
   program: string,
-  on_line: (born: ChildProcess, words: string | null) => void,
-  on_close: (born: ChildProcess) => void,
+  on_line: (words: string | null) => void,
+  on_close: () => void,
 ): ChildProcess {
   const born = spawn(program, [], { stdio: ['pipe', 'pipe', 'ignore'] })
   let printed = ''
@@ -97,7 +97,7 @@ function staying_spawn(
   const finish = () => {
     if (closed) return
     closed = true
-    on_close(born)
+    on_close()
   }
   born.stdout!.setEncoding('utf8')
   born.stdout!.on('data', (text: string) => {
@@ -108,7 +108,7 @@ function staying_spawn(
 
     const line = end < 0 ? '' : printed.slice(0, end)
     printed = end < 0 ? '' : printed.slice(end + 1)
-    on_line(born, words_of(line))
+    on_line(words_of(line))
   })
   born.stdin!.on('error', () => {})
   born.on('error', finish)
@@ -128,8 +128,6 @@ type Warm = {
 type StayingFirst = { file: string; done: (words: string | null) => void }
 
 function staying_stop(slot: Warm, grant: Grant): void {
-  slot.idle_clear?.()
-  slot.idle_clear = null
   if (slot.shedding || !grant.live) {
     slot.child.kill('SIGTERM')
     const done = slot.pending
@@ -171,20 +169,17 @@ function staying_open(
     }
     const born = staying_spawn(
       program,
-      (child, words) => {
-        if (slot.child !== child || !run.grant.live || slot.pending === null) return
+      (words) => {
+        if (!run.grant.live || slot.pending === null) return
         const done = slot.pending
         slot.pending = null
         done(words)
         if (run.rest()) idle_arm(slot)
       },
-      (child) => {
-        if (slot.child !== child) return
+      () => {
         const live = run.grant.live
         const done = slot.pending
         slot.pending = null
-        slot.idle_clear?.()
-        slot.idle_clear = null
         if (live) on_warm(null, slot)
         run.exited()
         done?.(null)
@@ -217,7 +212,6 @@ export function hearer_staying(
   }
   const hear = (file: string) =>
     new Promise<string | null>((done) => {
-      if (!grant.live) return done(null)
       if (warm !== null && warm.run.grant.live) {
         warm.idle_clear?.()
         warm.idle_clear = null

@@ -58,10 +58,7 @@ function worker_start(): void {
     current_run = run
     const child = spawn('uv', ['run', '--script', program], { detached: true, stdio: 'ignore' })
     child.unref()
-    let done = false
     const gone = () => {
-      if (done) return
-      done = true
       const live = run.grant.live
       if (current_run === run) current_run = null
       if (live && worker === opened) worker = null

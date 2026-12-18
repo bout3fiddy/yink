@@ -151,7 +151,6 @@ export function tidy_run(
   const own =
     owner === undefined ? grant_open({ kind: 'worker', id: 'tidy', time: time_real }) : null
   const finished = Promise.withResolvers<boolean>()
-  let stopped = false
   let interrupted = false
   let worker_ref: Worker | null = null
   const finish = (ok: boolean) => {
@@ -166,10 +165,7 @@ export function tidy_run(
       return () => {}
     }
     let out = ''
-    const abort = () => {
-      stopped = true
-      worker_ref?.stop()
-    }
+    const abort = () => worker_ref?.stop()
     tidy_feed(child, board, before, abort, (chunk) => {
       if (out.length + chunk.length > 32_000) return abort()
       out += chunk
@@ -183,17 +179,13 @@ export function tidy_run(
       const live = run.grant.live
       if (!live) worker_ref?.stop()
       run.exited()
-      finish(!stopped && live && code === 0 && tidy_write(folder, before, out))
+      finish(live && code === 0 && tidy_write(folder, before, out))
     })
-    return () => {
-      stopped = true
-      kill_group(child.pid)
-    }
+    return () => kill_group(child.pid)
   })
   if (worker_ref === null) return (finish(false), idle)
   const stop = () => {
     interrupted = true
-    stopped = true
     worker_ref.stop()
   }
   return { stop, interrupted: () => interrupted, done: finished.promise }

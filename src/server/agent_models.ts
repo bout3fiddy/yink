@@ -270,11 +270,9 @@ function program_ask<Answer>(
   assert(lines.length > 0, 'the program is asked something')
   const owner = grant_open({ kind: 'worker', id: 'models', time: time_real })
   return new Promise((resolve) => {
-    let settled = false
     const settle = (answer: Answer | null) => {
-      if (settled) return
+      if (!owner.live) return
 
-      settled = true
       owner.end()
       resolve(answer)
     }

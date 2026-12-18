@@ -105,7 +105,6 @@ export function note_run(
   const own =
     owner === undefined ? grant_open({ kind: 'worker', id: 'note', time: time_real }) : null
   const finished = Promise.withResolvers<boolean>()
-  let stopped = false
   let worker_ref: Worker | null = null
   const finish = (ok: boolean) => {
     own?.end()
@@ -131,22 +130,13 @@ export function note_run(
       const live = run.grant.live
       if (!live) worker_ref?.stop()
       run.exited()
-      finish(!stopped && live && code === 0 && note_save(folder, page, out))
+      finish(live && code === 0 && note_save(folder, page, out))
     })
-    return () => {
-      stopped = true
-      kill_group(child.pid)
-    }
+    return () => kill_group(child.pid)
   })
   if (worker_ref === null) {
     finish(false)
     return { stop: () => {}, done: finished.promise }
   }
-  return {
-    stop: () => {
-      stopped = true
-      worker_ref.stop()
-    },
-    done: finished.promise,
-  }
+  return { stop: () => worker_ref.stop(), done: finished.promise }
 }
