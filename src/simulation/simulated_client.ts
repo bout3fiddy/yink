@@ -69,7 +69,11 @@ export type Connection = {
   // Earliest instants the next message may arrive, which keeps each direction in order.
   to_client_at_ms: number
   to_server_at_ms: number
-  readonly server_socket: { readyState: number; send(data: string): void; close(): void }
+  readonly server_socket: {
+    readyState: number
+    send(data: string): void
+    close(code?: number, reason?: string): void
+  }
 }
 
 export class SimulatedClient {

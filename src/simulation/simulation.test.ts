@@ -105,6 +105,24 @@ test('a reply lost after its commit is retried and lands once', async () => {
   }
 })
 
+// Canvas.tla Fail. Every answer is checked against the disk (AckedKept), and the draw step
+// checks the pen and the board agree on its stroke; a page shown an error fails the run.
+test('a push whose commit fails is not acked; the page reconnects and the stroke lands once',
+  async () => {
+    const seed = seed_fixed ?? 7
+    const steps = ['draw', 'restart', 'send'] as const
+    const run = await simulate({ seed, steps })
+    // The stroke is committed while it is drawn, not once the pen has rested.
+    const commit = run.step_writes[0]!
+    expect(commit).toBeLessThan(run.step_writes[1]!)
+    expect(run.writes[commit]).toBe('board.snapshot')
+    expect(run.drops).toBe(0)
+    const failed = await simulate({ seed, steps, fail: commit })
+    expect(failed.drops).toBe(1)
+    expect(failed.writes.slice(0, commit + 1)).toEqual(run.writes.slice(0, commit + 1))
+    expect(failed.receipts).toBe(1)
+  })
+
 test('the clock set back or jumped keeps every check', async () => {
   const seed = seed_fixed ?? 7
   const day_ms = 24 * 60 * 60 * 1000
