@@ -1206,3 +1206,64 @@ test('a long running meeting owes its port from recovery, only once', async () =
     file.close()
   }
 })
+
+test('an oversized owner-name file does not stop Yink from starting', async () => {
+  const { HomeFile } = await load_home_file()
+  const page = path.resolve(import.meta.dir, '../../index.html')
+  fs.copyFileSync(page, path.join(static_dir, 'index.html'))
+  for (const [label, size] of [['just over', 513], ['huge', 513 * 1024]] as const) {
+    const dir = path.join(root, `profile-${label.replace(' ', '-')}`)
+    const home = path.join(dir, 'home')
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(path.join(home, 'profile.json'), 'x'.repeat(size))
+
+    const store = HomeFile.open(dir, { home })
+    try {
+      expect(store.setting_get('profile_name'), label).toBeNull()
+      expect(profile_read(home, dir), label).toBeNull()
+    } finally {
+      store.close()
+    }
+
+    const result = await run_expecting_damage(dir)
+    expect(result.kind, label).toBe('port_busy')
+  }
+
+  // Replacing a valid owner name with an oversized file clears the name on reopen.
+  const replaced = path.join(root, 'profile-replaced')
+  const replaced_home = path.join(replaced, 'home')
+  fs.mkdirSync(replaced_home, { recursive: true })
+  const first = HomeFile.open(replaced, { home: replaced_home })
+  try {
+    expect(profile_write(replaced_home, 'Maya', first)).toBe('Maya')
+  } finally {
+    first.close()
+  }
+  fs.writeFileSync(path.join(replaced_home, 'profile.json'), 'x'.repeat(513 * 1024))
+  const reopened = HomeFile.open(replaced, { home: replaced_home })
+  try {
+    expect(reopened.setting_get('profile_name')).toBeNull()
+    expect(profile_write(replaced_home, 'Lin', reopened)).toBe('Lin')
+    expect(profile_read(replaced_home, reopened)).toBe('Lin')
+  } finally {
+    reopened.close()
+  }
+})
+
+test('a home file from a newer layout is refused without touching it', async () => {
+  const { HomeFile } = await load_home_file()
+  const dir = path.join(root, 'home-newer')
+  const home = path.join(dir, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'profile.json'), JSON.stringify({ name: 'Maya' }) + '\n')
+
+  const file = path.join(dir, 'home.sqlite')
+  const future = sqlite_open(file)
+  future.exec('CREATE TABLE future (id INTEGER PRIMARY KEY); PRAGMA user_version = 2;')
+  future.close()
+  const before = fs.readFileSync(file)
+
+  expect(() => HomeFile.open(dir, { home })).toThrow(StorageError)
+  expect(fs.readFileSync(file)).toEqual(before)
+  expect(profile_read(home, dir)).toBe('Maya')
+})

@@ -34,7 +34,12 @@ export const journal_board_schema = `
   CREATE UNIQUE INDEX decision ON events(json_extract(entry, '$.approval.draft'));
   CREATE TABLE event_crops (name TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
   CREATE TABLE event_messages (seq INTEGER PRIMARY KEY, entry TEXT NOT NULL);
-  PRAGMA user_version=1;
+`
+
+const journal_board_v1_upgrade = `
+  ALTER TABLE journal ADD COLUMN chat_retired INTEGER;
+  CREATE TABLE event_crops (name TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
+  CREATE TABLE event_messages (seq INTEGER PRIMARY KEY, entry TEXT NOT NULL);
 `
 
 export type JournalEvent = { readonly id: string; [key: string]: unknown }
@@ -117,6 +122,9 @@ export function journal_read(file: string, limit: number, header = false): Uint8
   assert(path.basename(file) === 'events.state', 'a staging file is never read as committed')
   const db = journal_open(file)
   try {
+    if (db.prepare('PRAGMA user_version').get()?.user_version !== 1) {
+      throw Error('Unknown journal version.')
+    }
     if (!header) return journal_rows_read(db, limit)
     const row = db.prepare('SELECT header FROM journal WHERE id=1').get()
     if (!(row?.header instanceof Uint8Array)) throw Error('Missing journal envelope.')
@@ -408,6 +416,20 @@ export function journal_board_clear(db: Sqlite): void {
     'DELETE FROM events; DELETE FROM event_crops; DELETE FROM event_messages; DELETE FROM journal',
   )
   assert(!db.prepare('SELECT 1 FROM journal LIMIT 1').get(), 'journal tables are empty')
+}
+
+// Upgrade an early rebuild board.sqlite whose journal table held crops and chat in metadata.
+export function journal_board_migrate_v1(db: Sqlite, limit: number): void {
+  assert(limit > 0, 'migration stays within the journal byte budget')
+  const has_row = Boolean(db.prepare('SELECT 1 FROM journal WHERE id=1').get())
+  const bytes = has_row ? journal_rows_read(db, limit) : null
+  db.exec(journal_board_v1_upgrade)
+  if (bytes !== null && !journal_board_write(db, bytes)) {
+    db.prepare("INSERT OR REPLACE INTO files VALUES('events.state', ?)").run(bytes)
+    journal_board_clear(db)
+  }
+  const cols = db.prepare('PRAGMA table_info(journal)').all()
+  assert(cols.some((col) => col.name === 'chat_retired'), 'migrated journal has chat_retired')
 }
 
 // Write the 1.13.0 SQLite mirror (events.state) after guest approval.

@@ -10,6 +10,7 @@ import {
   type CanvasVideo,
 } from '../../src/shared/canvas_video'
 import type { VideoKept } from '../../src/shared/chat_video'
+import { canvas_records_count_max } from '../../src/shared/constants'
 import { guest_shapes_max, shape_as_guest, type GuestStamp } from '../../src/shared/multiplayer'
 
 export type CanvasRecord = {
@@ -40,7 +41,7 @@ export type CanvasRuleRow = {
   readonly guest: GuestStamp | null
   readonly prev: CanvasRecord | null
   readonly next: CanvasRecord | null
-  readonly counts: { readonly guest_shapes: number }
+  readonly counts: { readonly guest_shapes: number; readonly canvas_records?: number }
   readonly expected: 'kept' | 'refused' | 'stamped'
   readonly stamped_record?: CanvasRecord
 }
@@ -331,12 +332,15 @@ function row(
   next: CanvasRecord | null,
   expected: 'kept' | 'refused' | 'stamped',
   guest_shapes: number,
+  canvas_records?: number,
 ): CanvasRuleRow {
   const stamped_record =
     expected === 'stamped' && next !== null && guest !== null
       ? shape_as_guest(next, guest)
       : undefined
-  return { name, guest, prev, next, counts: { guest_shapes }, expected, stamped_record }
+  const counts =
+    canvas_records === undefined ? { guest_shapes } : { guest_shapes, canvas_records }
+  return { name, guest, prev, next, counts, expected, stamped_record }
 }
 
 function structural_rows(seed: CanvasRulesSeed): CanvasRuleRow[] {
@@ -583,6 +587,42 @@ function guest_cap_rows(seed: CanvasRulesSeed): CanvasRuleRow[] {
   ]
 }
 
+function canvas_cap_rows(seed: CanvasRulesSeed): CanvasRuleRow[] {
+  const n = seed.guest_shapes_seeded
+  const below = canvas_records_count_max - 1
+  const at_cap = canvas_records_count_max
+  const to = seed.shape_owner_target.id
+  const b_ok = binding_record('binding:cap_ok', seed.shape_sam.id, to)
+  const b_full = binding_record('binding:cap_full', seed.shape_sam.id, to)
+  const b_sam_end = binding_record(seed.binding_sam.id, seed.shape_sam.id, to, 'end')
+  const b_owner = binding_record('binding:owner_cap', seed.shape_owner.id, to)
+  const s_full = geo_record('shape:records_cap_full', 'No')
+  return [
+    row('guest creates binding at record cap minus one', guest_sam, null, b_ok, 'kept', n, below),
+    row('guest creates binding at record cap', guest_sam, null, b_full, 'refused', n, at_cap),
+    row('guest creates shape at record cap', guest_sam, null, s_full, 'refused', n, at_cap),
+    row(
+      'guest updates binding at record cap',
+      guest_sam,
+      seed.binding_sam,
+      b_sam_end,
+      'kept',
+      n,
+      at_cap,
+    ),
+    row(
+      'guest deletes binding at record cap',
+      guest_sam,
+      seed.binding_sam,
+      null,
+      'kept',
+      n,
+      at_cap,
+    ),
+    row('owner creates binding at record cap', null, null, b_owner, 'kept', n, at_cap),
+  ]
+}
+
 export function canvas_rules_rows(env: CanvasRulesFixtureEnv): {
   readonly seed: CanvasRulesSeed
   readonly rows: readonly CanvasRuleRow[]
@@ -596,6 +636,7 @@ export function canvas_rules_rows(env: CanvasRulesFixtureEnv): {
     ...guest_shape_create_rows(env, seed),
     ...guest_shape_edit_rows(env, seed),
     ...guest_cap_rows(seed),
+    ...canvas_cap_rows(seed),
   ]
   return { seed, rows }
 }

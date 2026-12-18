@@ -7,10 +7,11 @@ import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
 import type { RevisionJournal } from './native_edit_revision'
-import { revision_rows_read, revision_rows_write } from './revision_rows'
+import { revision_rows_read, revision_rows_write, revision_schema } from './revision_rows'
 import {
-  journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
-  journal_file_present, journal_file_size, journal_open, journal_tables_write, type JournalState,
+  journal_board_clear, journal_board_migrate_v1, journal_board_read, journal_board_schema,
+  journal_board_write, journal_file_present, journal_file_size, journal_open, journal_tables_write,
+  type JournalState,
 } from './approval_journal'
 import {
   board_file_limits, BoardFileError, envelope_decode, envelope_encode, header_size_bytes_max,
@@ -18,6 +19,7 @@ import {
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
+export const board_file_version = 3
 // After 256 newer writing streams, reconnect uses sync-core's original squashed
 // replay. An offline undo of an unanswered create can then leave the create behind.
 export const push_receipts_max = 256
@@ -41,12 +43,82 @@ export type OldFiles = {
   write(name: HeldName, bytes: Uint8Array, approval: boolean): void
 }
 
+const receipt_schema = `
+  CREATE TABLE canvas_receipts (store TEXT PRIMARY KEY, clock INTEGER NOT NULL, outcomes TEXT);
+`
 const schema = `
   CREATE TABLE stamp (name TEXT PRIMARY KEY, header TEXT, bytes INTEGER NOT NULL);
   CREATE TABLE files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL,
     CHECK(name IN ('takes.state', 'asks.state', 'events.state')));
   ${journal_board_schema}
+  ${revision_schema}
+  ${receipt_schema}
+  PRAGMA user_version=${board_file_version};
 `
+
+const base_tables = ['stamp', 'files', 'journal', 'events'] as const
+const journal_v2_tables = ['event_crops', 'event_messages'] as const
+const revision_tables = ['revisions', 'revision_meta'] as const
+const canvas_tables = ['canvas_documents', 'canvas_tombstones', 'canvas_metadata'] as const
+const stamp_names = new Set<string>([...board_file_held, 'board.snapshot', 'native.journal'])
+
+type BoardLayout = {
+  readonly receipts: 'absent' | 'unscoped' | 'current'
+  readonly has_chat_retired: boolean
+  readonly stamps: Map<string, string | null>
+}
+
+function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
+  assert(version === 1 || version === 2 || version === 3, 'only known versions are checked')
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
+  const tables = new Set(rows.map((row) => String(row.name)))
+  const has = (required: readonly string[]) => required.every((name) => tables.has(name))
+  if (!has(base_tables)) throw Error('Incomplete board file.')
+  const cols = db.prepare('PRAGMA table_info(journal)').all().map((col) => String(col.name))
+  const has_chat_retired = cols.includes('chat_retired')
+  if (version >= 2) {
+    if (!has_chat_retired || !has(journal_v2_tables) || !has(revision_tables)) {
+      throw Error('Incomplete board file.')
+    }
+  } else if (has_chat_retired) {
+    if (!has(journal_v2_tables)) throw Error('Incomplete board file.')
+  } else if (tables.has('event_crops') || tables.has('event_messages')) {
+    throw Error('Incomplete board file.')
+  }
+  // Two private builds wrote receipts under version 1. Version 2 never did.
+  let receipts: BoardLayout['receipts'] = 'absent'
+  if (tables.has('canvas_receipts')) {
+    const columns = db.prepare('PRAGMA table_xinfo(canvas_receipts)').all()
+    const [store, clock, outcomes] = columns
+    if (store?.name !== 'store' || store.type !== 'TEXT' || store.notnull ||
+        clock?.name !== 'clock' || clock.type !== 'INTEGER' || clock.notnull !== 1 ||
+        columns.some(c => c.hidden || c.pk !== (c === store ? 1 : 0))) {
+      throw Error('Invalid canvas receipts.')
+    }
+    if (version === 1 && columns.length === 2) receipts = 'unscoped'
+    else if (version !== 2 && columns.length === 3 && outcomes?.name === 'outcomes' &&
+             outcomes.type === 'TEXT' && !outcomes.notnull) receipts = 'current'
+    else throw Error('Unknown canvas receipts.')
+  } else if (version === 3) throw Error('Missing canvas receipts.')
+  const stamp_rows = db.prepare('SELECT name, header FROM stamp LIMIT ?').all(stamp_names.size + 1)
+  if (stamp_rows.length > stamp_names.size) throw Error('Incomplete board file.')
+  const stamps = new Map<string, string | null>()
+  for (const row of stamp_rows) {
+    const name = typeof row.name === 'string' ? row.name : ''
+    const header = row.header === null || typeof row.header === 'string' ? row.header : undefined
+    if (!stamp_names.has(name) || header === undefined) throw Error('Invalid board file stamp.')
+    stamps.set(name, header)
+  }
+  for (const name of board_file_held) {
+    if (!stamps.has(name)) throw Error('Missing board file stamp.')
+  }
+  if (stamps.has('board.snapshot') && !has(canvas_tables)) throw Error('Incomplete canvas tables.')
+  if (stamps.has('native.journal') && !has(revision_tables)) {
+    throw Error('Incomplete revision tables.')
+  }
+  assert(stamps.size >= board_file_held.length, 'every held file has a stamp')
+  return { receipts, has_chat_retired, stamps }
+}
 
 // A null header stamps absence. An incomplete header never matches a stamp.
 export function board_file_header(bytes: Uint8Array): string {
@@ -66,12 +138,6 @@ export function board_file_open(directory: string, old: OldFiles): BoardFile {
 // The room reads on connect and writes inside the same transaction as the ink.
 // A fresh socket replays its outstanding edits before starting the next batch.
 function push_receipts(db: Sqlite) {
-  db.exec(`CREATE TABLE IF NOT EXISTS canvas_receipts (
-    store TEXT PRIMARY KEY, clock INTEGER NOT NULL, outcomes TEXT)`)
-  const columns = db.prepare('PRAGMA table_info(canvas_receipts)').all()
-  if (!columns.some(column => column.name === 'outcomes')) {
-    db.exec('ALTER TABLE canvas_receipts ADD COLUMN outcomes TEXT')
-  }
   const read = db.prepare('SELECT clock, outcomes FROM canvas_receipts WHERE store=?')
   // REPLACE moves this stream to the newest row.
   const save = db.prepare('INSERT OR REPLACE INTO canvas_receipts VALUES(?, ?, ?)')
@@ -129,18 +195,27 @@ class BoardFile {
       const version = db.prepare('PRAGMA user_version').get()?.user_version
       // An interrupted first transaction can leave an empty database.
       if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) return
-      if (version !== 1) throw Error('Unknown board file version.')
-      const stamps = db.prepare(
-        `SELECT name, header FROM stamp
-          WHERE name NOT IN ('board.snapshot', 'native.journal') LIMIT ?`,
-      ).all(board_file_held.length + 1)
-      if (stamps.length !== board_file_held.length) throw Error('Incomplete board file.')
-
+      if (version !== 1 && version !== 2 && version !== board_file_version) {
+        throw Error('Unknown board file version.')
+      }
+      const layout = board_layout_check(db, version)
+      if (version < board_file_version) {
+        sqlite_write(db, () => {
+          if (!layout.has_chat_retired) {
+            journal_board_migrate_v1(db, board_file_limits['events.state'])
+          }
+          if (version === 1) db.exec(revision_schema)
+          if (layout.receipts === 'absent') db.exec(receipt_schema)
+          if (layout.receipts === 'unscoped') {
+            db.exec('ALTER TABLE canvas_receipts ADD COLUMN outcomes TEXT')
+          }
+          db.exec(`PRAGMA user_version=${board_file_version}`)
+        })
+      }
       this.state = 'current'
       for (const name of board_file_held) {
-        const stamp = stamps.find((one) => one.name === name)
-        if (!stamp) throw Error('Missing board file stamp.')
-        if (stamp.header === '' || stamp.header !== old.header(name)) this.state = 'stale'
+        const header = layout.stamps.get(name)
+        if (header === '' || header !== old.header(name)) this.state = 'stale'
       }
     } catch (cause) {
       this.close()
@@ -256,6 +331,13 @@ class BoardFile {
 
   // Inspections must not open a room. Even constructing SQLiteSyncStorage writes
   // its migration version, so read the same snapshot directly on a cold board.
+  canvas_records_count(): number {
+    assert(!this.closed && !!this.db && !!this.canvas, 'counts belong to an open canvas')
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM canvas_documents').get()
+    assert(typeof row?.count === 'number' && row.count >= 0, 'the canvas counts its rows')
+    return row.count
+  }
+
   canvas_read(): Uint8Array | null {
     assert(!this.closed, 'canvas reads end with the board file')
     try {

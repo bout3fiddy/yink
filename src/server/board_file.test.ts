@@ -25,13 +25,16 @@ import os from 'node:os'
 import path from 'node:path'
 import { sqlite_open } from '../runtime/sqlite'
 import { SimulatedDisk } from '../simulation/simulated_disk'
+import { sketch_square } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { journal_read, journal_save } from './approval_journal'
+import { Board } from './board'
 import { BoardEvents } from './board_events'
 import {
   board_file_held,
   board_file_name,
   board_file_open,
+  board_file_version,
   type HeldName,
   type OldFiles,
 } from './board_file'
@@ -560,5 +563,223 @@ test('writing a take imports an old request without rewriting its envelope', () 
     expect(BoardEvents.open(disk_open(root)).chat()).toEqual(before)
   } finally {
     fs.rmSync(root, { recursive: true })
+  }
+})
+
+// Layout from commit 2750445fe3: no chat_retired column, no event_crops or event_messages.
+const rebuild_v1_early_schema = `
+  CREATE TABLE stamp (name TEXT PRIMARY KEY, header TEXT, bytes INTEGER NOT NULL);
+  CREATE TABLE files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL,
+    CHECK(name IN ('takes.state', 'asks.state', 'events.state')));
+  CREATE TABLE journal (id INTEGER PRIMARY KEY CHECK(id = 1), header BLOB, metadata TEXT);
+  CREATE TABLE events (id TEXT PRIMARY KEY, position INTEGER NOT NULL, entry TEXT NOT NULL);
+  CREATE UNIQUE INDEX receipt ON events(json_extract(entry, '$.request_id'));
+  CREATE UNIQUE INDEX decision ON events(json_extract(entry, '$.approval.draft'));
+  PRAGMA user_version=1;
+`
+
+function user_version_of(file: string): unknown {
+  const db = sqlite_open(file)
+  try {
+    return db.prepare('PRAGMA user_version').get()?.user_version
+  } finally {
+    db.close()
+  }
+}
+
+function seed_early_rebuild_board(directory: string, with_chat: boolean) {
+  const sim = new SimulatedDisk()
+  const seed = BoardEvents.open(sim)
+  const queued = seed.queue(
+    'sketch_notify', hash, 1, answered(1).id,
+    { request_id: answered(1).request_id, text: 'Paint' },
+    with_chat ? { revision_sent: 0, png: 'iVBORw0KGgo=' } : undefined,
+  )
+  expect(typeof queued).toBe('object')
+  if (with_chat) expect(typeof seed.say(key(9), 'Hello', now_ms)).toBe('object')
+  const expected = seed.chat()
+  const bytes = sim.read('events.state')!
+  const end = bytes.indexOf(10) + 1
+  const header = bytes.subarray(0, end)
+  const { events, ...rest } = JSON.parse(new TextDecoder().decode(bytes.subarray(end))) as {
+    events: { id: string }[]
+    [key: string]: unknown
+  }
+  fs.writeFileSync(path.join(directory, 'events.state'), bytes)
+
+  const db = sqlite_open(path.join(directory, board_file_name))
+  try {
+    db.exec(rebuild_v1_early_schema)
+    const stamp = db.prepare('INSERT INTO stamp VALUES(?, ?, ?)')
+    stamp.run('events.state', first_line(bytes), bytes.length)
+    stamp.run('takes.state', null, 0)
+    stamp.run('asks.state', null, 0)
+    db.prepare('INSERT INTO journal VALUES(1, ?, ?)').run(header, JSON.stringify(rest))
+    const add = db.prepare('INSERT INTO events VALUES(?, ?, ?)')
+    events.forEach((event, index) => add.run(event.id, index, JSON.stringify(event)))
+  } finally {
+    db.close()
+  }
+  return expected
+}
+
+test('a board written by the early rebuild layout opens with all requests and chat', () => {
+  for (const with_chat of [false, true]) {
+    const root = directory_temporary(with_chat ? 'v1-early-chat' : 'v1-early')
+    try {
+      const expected = seed_early_rebuild_board(root, with_chat)
+      const opened = BoardEvents.open(disk_open(root))
+      expect(opened.chat()).toEqual(expected)
+      expect(user_version_of(path.join(root, board_file_name))).toBe(board_file_version)
+
+      expect(typeof opened.say(key(5), 'After upgrade', now_ms)).toBe('object')
+      const again = BoardEvents.open(disk_open(root)).chat()
+      expect(again.events).toEqual(expected.events)
+      expect(again.messages.map((one) => one.text)).toEqual(
+        with_chat ? ['Hello', 'After upgrade'] : ['After upgrade'],
+      )
+    } finally {
+      fs.rmSync(root, { recursive: true })
+    }
+  }
+})
+
+test('boards from split-journal, canvas and revision v1 rebuild layouts all open', () => {
+  const root = directory_temporary('v1-layouts')
+  const file = path.join(root, board_file_name)
+  const rewind = (sql: string) => {
+    const db = sqlite_open(file)
+    try {
+      db.exec(`PRAGMA wal_checkpoint(TRUNCATE); ${sql} PRAGMA user_version=1;`)
+    } finally {
+      db.close()
+    }
+  }
+  try {
+    // 1. Split-journal v1 (commit 0801f95f): no canvas_* or revisions tables.
+    BoardEvents.open(disk_open(root)).say(key(1), 'First', now_ms)
+    rewind('DROP TABLE revisions; DROP TABLE revision_meta;')
+    expect(said(root)).toEqual(['First'])
+    expect(user_version_of(file)).toBe(board_file_version)
+
+    // 2. Canvas v1 (commit a10e8368): has canvas_* and its stamp, no revisions tables.
+    const time = new VirtualTime()
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const board = Board.open({ disk: disk_open(root), time })
+    const edit = {
+      base_sequence: 1,
+      request_id: 'add-square',
+      request: { adds: [sketch_square('shape:keep', 10) as never], updates: [], deletes: [] },
+    }
+    expect(board.native.edit(edit, () => true).kind).toBe('written')
+    board.close()
+    rewind(
+      "DELETE FROM stamp WHERE name='native.journal';" +
+      ' DROP TABLE revisions; DROP TABLE revision_meta;',
+    )
+    const from_canvas = Board.open({ disk: disk_open(root), time })
+    expect(from_canvas.events.chat().messages.map((one) => one.text)).toEqual(['First'])
+    expect(from_canvas.shapes()).toHaveLength(1)
+    expect(from_canvas.native.revision).toBe(1)
+    from_canvas.close()
+    expect(user_version_of(file)).toBe(board_file_version)
+
+    // 3. Revision v1 (commit 6c502f79): all tables present, user_version still 1.
+    rewind('')
+    const from_revisions = Board.open({ disk: disk_open(root), time })
+    expect(from_revisions.events.chat().messages.map((one) => one.text)).toEqual(['First'])
+    expect(from_revisions.shapes()).toHaveLength(1)
+    expect(from_revisions.native.revision).toBe(1)
+    from_revisions.close()
+    expect(user_version_of(file)).toBe(board_file_version)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('a board file from a newer or unknown layout is refused without touching it', () => {
+  const next_ver = board_file_version + 1
+  const crops_ddl =
+    'CREATE TABLE event_crops (name TEXT PRIMARY KEY,' +
+    ' position INTEGER NOT NULL, body TEXT NOT NULL);'
+  const stamp_ddl =
+    'CREATE TABLE stamp (name TEXT PRIMARY KEY, header TEXT, bytes INTEGER NOT NULL);'
+  const cases = [
+    ['newer', `CREATE TABLE future (id INTEGER PRIMARY KEY); PRAGMA user_version=${next_ver};`],
+    ['unversioned', 'CREATE TABLE stray (id INTEGER PRIMARY KEY); PRAGMA user_version=0;'],
+    ['half-v1', `${rebuild_v1_early_schema} ${crops_ddl}`],
+    ['incomplete-v2', `${stamp_ddl} PRAGMA user_version=${board_file_version};`],
+  ] as const
+  for (const [label, ddl] of cases) {
+    const root = directory_temporary(`refuse-${label}`)
+    try {
+      const board = path.join(root, board_file_name)
+      const db = sqlite_open(board)
+      db.exec(ddl)
+      db.close()
+      const before = sha(board)
+      expect(() => BoardEvents.open(disk_open(root)), label).toThrow(StorageError)
+      expect(sha(board), label).toBe(before)
+    } finally {
+      fs.rmSync(root, { recursive: true })
+    }
+  }
+})
+
+test('version 2 gains an empty receipt table without losing chat, ink or revisions', () => {
+  const root = directory_temporary('v2-receipts')
+  const file = path.join(root, board_file_name)
+  try {
+    const time = new VirtualTime()
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const board = Board.open({ disk: disk_open(root), time })
+    expect(typeof board.events.say(key(1), 'First', now_ms)).toBe('object')
+    expect(board.native.edit({
+      base_sequence: 1,
+      request_id: 'add-square',
+      request: { adds: [sketch_square('shape:keep', 10) as never], updates: [], deletes: [] },
+    }, () => true).kind).toBe('written')
+    const shapes = board.shapes()
+    board.close()
+    const db = sqlite_open(file)
+    db.exec('DROP TABLE canvas_receipts; PRAGMA user_version=2')
+    db.close()
+
+    board_file_open(root, headers_only(root)).close()
+    expect(user_version_of(file)).toBe(3)
+    const migrated = sqlite_open(file)
+    expect(migrated.prepare('SELECT store, clock, outcomes FROM canvas_receipts').all()).toEqual([])
+    migrated.close()
+    const again = Board.open({ disk: disk_open(root), time })
+    expect(again.events.chat().messages.map(m => m.text)).toEqual(['First'])
+    expect(again.shapes()).toEqual(shapes)
+    expect(again.native.revision).toBe(1)
+    again.close()
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('an inconsistent receipt layout is refused before migration or repair', () => {
+  for (const sql of [
+    'DROP TABLE canvas_receipts',
+    'ALTER TABLE canvas_receipts DROP COLUMN outcomes',
+    'ALTER TABLE canvas_receipts RENAME COLUMN clock TO other',
+    'PRAGMA user_version=2',
+    'PRAGMA user_version=1; ALTER TABLE canvas_receipts ADD COLUMN future TEXT',
+  ]) {
+    const root = directory_temporary('inconsistent-receipts')
+    try {
+      BoardEvents.open(disk_open(root)).say(key(1), 'First', now_ms)
+      const file = path.join(root, board_file_name)
+      const db = sqlite_open(file)
+      db.exec(sql)
+      db.close()
+      const before = sha(file)
+      expect(() => board_file_open(root, headers_only(root)), sql).toThrow(StorageError)
+      expect(sha(file), sql).toBe(before)
+    } finally {
+      fs.rmSync(root, { recursive: true })
+    }
   }
 })

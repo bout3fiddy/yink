@@ -39,7 +39,7 @@ export function entry_json(entry: RevisionEntry): EntryJson {
   return { sequence, author, request_id, request_hash, reverts, reverted_by, write_clock, changes }
 }
 
-const revision_schema = `
+export const revision_schema = `
   CREATE TABLE IF NOT EXISTS revisions (
     sequence INTEGER PRIMARY KEY,
     author TEXT NOT NULL,

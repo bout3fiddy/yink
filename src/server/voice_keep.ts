@@ -12,8 +12,8 @@ import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import type { VoiceRef } from '../shared/chat_voice'
 import {
-  blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_link_once_async,
-  blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
+  blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_index_version,
+  blob_link_once_async, blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
 } from './blob_store'
 import { blob_files, directory_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
@@ -32,6 +32,7 @@ const schema = `
   CREATE TABLE notes (day TEXT NOT NULL, line TEXT NOT NULL, charged INTEGER NOT NULL,
     ${columns.map((c) => `${c} AS (json_extract(line, '$.${c}'))`).join(', ')});
   CREATE UNIQUE INDEX notes_sound ON notes (sha256); CREATE INDEX notes_day ON notes (day, charged);
+  PRAGMA user_version = ${blob_index_version};
 `
 const has_notes = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes'"
 
@@ -66,6 +67,7 @@ function store_paths(directory: string, blob_root?: string) {
 export class VoiceKeep {
   private readonly deps: Deps
   private queued_bytes = 0
+  // Keys of recordings in flight; the index takes over once a write settles.
   private readonly seen = new Set<string>()
   private index: Sqlite | null = null
   // The day whose notes match the index. On failure check them again before appending.
@@ -85,23 +87,27 @@ export class VoiceKeep {
 
   // Takes a recording if the queue has room; a replay of one taken already is passed by.
   keep(note: VoiceNote): boolean {
-    assert(note.audio.length === note.ref.bytes, 'the recording kept is the one received')
+    assert(
+      note.audio.length > 0 && note.audio.length === note.ref.bytes,
+      'the recording kept is the one received',
+    )
     const key = note.ref.sha256
     const bytes = note.audio.length
     if (this.seen.has(key) || this.queued_bytes + bytes > voice_queued_bytes_max) return false
 
     this.seen.add(key)
-    if (this.seen.size > 4096) this.seen.clear()
     this.queued_bytes += bytes
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
-        // Take the replay even if only the append failed. The index knows what committed.
-        this.seen.delete(key)
+        // Recheck the day before the next write. The index knows what committed.
         this.day = null
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
       })
-      .finally(() => { this.queued_bytes -= bytes })
+      .finally(() => {
+        this.seen.delete(key)
+        this.queued_bytes -= bytes
+      })
     assert(this.queued_bytes <= voice_queued_bytes_max, 'the queue is bounded')
     return true
   }

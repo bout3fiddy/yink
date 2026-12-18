@@ -130,6 +130,10 @@ test('every test belongs to one process, including tests in new directories', ()
   expect(groups[0]).toEqual(['./src/cli/cli.test.ts'])
   expect(groups[1]).toEqual(['./tests/guards.test.ts'])
   expect(groups[2]).toEqual(['./src/server/direct_simulation.test.ts'])
+  const timed = unit_groups([...all, 'src/server/canvas_push.test.ts'])
+  expect(timed.at(-1)).toEqual(['./src/server/canvas_push.test.ts'])
+  expect(timed.slice(0, -1)).toEqual(groups.slice(0, -1))
+  expect(groups.at(-1)).toEqual([])
 })
 
 test('the first result moves tests forward exactly once, including new files in the rest', () => {

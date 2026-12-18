@@ -623,3 +623,45 @@ test('a rolled-back reconcile leaves 1.13.0 files intact for retry', async () =>
   same_file(png, file)
   expect(fs.existsSync(blob(webm))).toBe(false)
 })
+
+test('earlier unversioned blob indexes migrate and newer layouts are refused untouched', () => {
+  const disk = disk_open(root)
+  expect(BoardPictures.open(disk).put(png)).toEqual(details)
+  const file = path.join(root, 'blobs.sqlite')
+
+  // Simulate commit b26c080a: user_version = 0 with legacy media_imported table.
+  const db = sqlite_open(file)
+  try {
+    db.exec(`
+      PRAGMA wal_checkpoint(TRUNCATE);
+      CREATE TABLE media_imported (session TEXT PRIMARY KEY);
+      INSERT INTO media_imported VALUES ('default');
+      PRAGMA user_version = 0;
+    `)
+  } finally {
+    db.close()
+  }
+
+  const reopened = disk_open(root)
+  expect(BoardPictures.open(reopened).info(picture.sha256)).toEqual(details)
+  const check = sqlite_open(file)
+  try {
+    expect(check.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
+    expect(
+      check.prepare("SELECT 1 FROM sqlite_master WHERE name = 'media_imported'").get(),
+    ).toBeNull()
+  } finally {
+    check.close()
+  }
+
+  // A newer blob index version is refused without modifying the database file.
+  const newer_dir = path.join(root, 'newer-blobs')
+  fs.mkdirSync(newer_dir)
+  const newer_file = path.join(newer_dir, 'blobs.sqlite')
+  const future = sqlite_open(newer_file)
+  future.exec('CREATE TABLE future (id INTEGER PRIMARY KEY); PRAGMA user_version = 2;')
+  future.close()
+  const before = fs.readFileSync(newer_file)
+  expect(() => disk_open(newer_dir)).toThrow()
+  expect(fs.readFileSync(newer_file)).toEqual(before)
+})

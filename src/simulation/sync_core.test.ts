@@ -61,7 +61,7 @@ test('page receipts expire by last write and follow only the current SQLite canv
     // A board from before the patch has no receipt table.
     Board.open({ disk, time }).destroy()
     const db = sqlite_open(path.join(directory, board_file_name))
-    db.exec('DROP TABLE canvas_receipts')
+    db.exec('DROP TABLE canvas_receipts; PRAGMA user_version=2')
     db.close()
     room = Board.open({ disk, time })
     // Each writing stream connects separately. Count presence-only pushes
@@ -320,7 +320,7 @@ test('unscoped clocks cannot certify a device after a receipt table upgrade', ()
     open(room).put(0)
     room.destroy()
     const db = sqlite_open(path.join(directory, board_file_name))
-    db.exec(`DROP TABLE canvas_receipts;
+    db.exec(`PRAGMA user_version=1; DROP TABLE canvas_receipts;
       CREATE TABLE canvas_receipts (store TEXT PRIMARY KEY, clock INTEGER NOT NULL)`)
     db.prepare('INSERT INTO canvas_receipts VALUES (?, 999)').run(stream)
     db.close()
@@ -334,5 +334,39 @@ test('unscoped clocks cannot certify a device after a receipt table upgrade', ()
   } finally {
     room?.destroy()
     fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('ink and receipt reach the same NORMAL commit and roll back together', () => {
+  const disk = new SimulatedDisk()
+  Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+  const room = Board.open({ disk, time: new VirtualTime() })
+  try {
+    const pen = open(room, stream)
+    const db = disk['board']!['db']!
+    const ink = db.prepare("SELECT id FROM canvas_documents WHERE id='shape:a'")
+    const receipt = db.prepare('SELECT clock FROM canvas_receipts')
+    const exec = db.exec.bind(db)
+    const writes: unknown[] = []
+    db.exec = sql => {
+      if (sql === 'COMMIT') {
+        writes.push([db.prepare('PRAGMA synchronous').get()?.synchronous,
+          ink.get()?.id, receipt.get()?.clock])
+      }
+      exec(sql)
+    }
+    db.exec(`PRAGMA foreign_keys=ON;
+      CREATE TABLE required (id INTEGER PRIMARY KEY);
+      CREATE TABLE missing (id INTEGER REFERENCES required(id) DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER refuse AFTER INSERT ON canvas_receipts
+        BEGIN INSERT INTO missing VALUES(1); END`)
+    pen.put(0)
+    expect(writes).toEqual([[1, 'shape:a', 0]])
+    expect(pen.replies).toEqual([])
+    expect(ink.all()).toEqual([])
+    expect(receipt.all()).toEqual([])
+    expect(db.prepare('PRAGMA synchronous').get()?.synchronous).toBe(2)
+  } finally {
+    room.destroy()
   }
 })

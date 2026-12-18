@@ -23,6 +23,7 @@ export function profile_name_read(
     if (!journal_file_present(file)) return profile_decode(bytes)
     const db = journal_open(file)
     try {
+      if (db.prepare('PRAGMA user_version').get()?.user_version !== 1) return profile_decode(bytes)
       const row = db.prepare(`
         SELECT stamp, value FROM stamps LEFT JOIN settings ON key='profile_name'
         WHERE name='profile.json'

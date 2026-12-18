@@ -4,6 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import {
+  binding_record,
   canvas_rules_rows,
   geo_record,
   guest_sam,
@@ -14,6 +15,7 @@ import { picture_asset, picture_hash_pattern, type Picture } from './board_pictu
 import { script_key } from './board_script'
 import { canvas_video_asset, canvas_video_src, type CanvasVideo } from './canvas_video'
 import { video_hash_pattern, type VideoKept } from './chat_video'
+import { canvas_records_count_max } from './constants'
 import { guest_shapes_max, shape_guest_stamp, type GuestStamp } from './multiplayer'
 
 // Exact interface the CODE role implements in src/shared/canvas_rules.ts.
@@ -40,6 +42,7 @@ export type RecordAuthContext = CanvasMedia & {
   readonly session: string
   readonly record_get: (id: string) => CanvasRuleRecord | undefined
   readonly guest_shapes_count: () => number
+  readonly canvas_records_count: () => number
 }
 
 export type RecordWrite<T extends CanvasRuleRecord = CanvasRuleRecord> = {
@@ -157,6 +160,7 @@ test('record_authorize matches every row of the shared canvas rules table', asyn
       ...media,
       record_get: (id) => by_id.get(id),
       guest_shapes_count: () => row.counts.guest_shapes,
+      canvas_records_count: () => row.counts.canvas_records ?? seed.records.length,
     }
     const decision = record_authorize(write_of(row.guest, row.prev, row.next), context)
     expect({ row: row.name, kind: decision.kind }).toEqual({ row: row.name, kind: row.expected })
@@ -183,6 +187,7 @@ test('record_authorize fails closed on unknown types, bad bindings, and over-cap
       return undefined
     },
     guest_shapes_count: () => guest_shapes_max + 1,
+    canvas_records_count: () => 0,
   }
   const unknown: CanvasRuleRecord = { id: 'custom:1', typeName: 'custom', meta: {} }
   expect(record_authorize({ guest: null, prev: null, next: unknown }, context)).toEqual({
@@ -209,6 +214,38 @@ test('record_authorize fails closed on unknown types, bad bindings, and over-cap
   })
 })
 
+test('record_authorize counts canvas records only on new guest shapes and bindings', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  let record_calls = 0
+  let total = seed.records.length
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id) => by_id.get(id),
+    guest_shapes_count: () => 0,
+    canvas_records_count: () => {
+      record_calls += 1
+      return total
+    },
+  }
+  const to = seed.shape_owner_target.id
+  const from_owner = binding_record('b:o', seed.shape_owner.id, to)
+  const from_sam = binding_record('b:cap', seed.shape_sam.id, to)
+  record_authorize({ guest: null, prev: null, next: from_owner }, context)
+  record_authorize({ guest: guest_sam, prev: seed.binding_sam, next: null }, context)
+  record_authorize({ guest: guest_sam, prev: seed.binding_sam, next: seed.binding_sam }, context)
+  record_authorize({ guest: guest_sam, prev: null, next: from_owner }, context)
+  expect(record_calls).toBe(0)
+
+  total = canvas_records_count_max
+  expect(record_authorize({ guest: guest_sam, prev: null, next: from_sam }, context)).toEqual({
+    kind: 'refused',
+  })
+  expect(record_calls).toBe(1)
+})
+
 test('record_authorize calls guest_shapes_count only on guest creates past scripts', async () => {
   const { record_authorize } = await load_canvas_rules()
   const { seed } = canvas_rules_rows(fixture_env)
@@ -222,6 +259,7 @@ test('record_authorize calls guest_shapes_count only on guest creates past scrip
       count_calls += 1
       return 0
     },
+    canvas_records_count: () => seed.records.length,
   }
 
   record_authorize({ guest: null, prev: null, next: geo_record('shape:o1') }, context)

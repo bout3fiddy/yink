@@ -111,10 +111,12 @@ export class Board {
   private document_state_cached: DocumentState | null = null
   private records_cached?: { clock: number; records: DocumentRecord[] }
   private guest_count_in_push?: number
+  private records_count_in_push?: number
   private commit_failed = false
   private closed = false
   private copy_due?: { timer: TimerHandle; deadline_ms: number }
   private readonly clock_opened: number
+  private readonly file: BoardFile
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
   private readonly canvas: canvas_rules.RecordAuthContext
   readonly session: string
@@ -150,6 +152,7 @@ export class Board {
     private readonly pictures: BoardPictures,
   ) {
     this.session = environment.session ?? board_default_id
+    this.file = opening.file
     const named = () => new Set([...events.videos_open(), ...this.videos_on_canvas()])
     this.videos = new BoardVideos(environment.disk, environment.time, named)
     this.canvas = {
@@ -158,6 +161,7 @@ export class Board {
       record_get: (id) => this.room.getRecord(id),
       guest_shapes_count: () => this.guest_count_in_push ??= this.document_records('push')
         .filter((record) => record.typeName === 'shape' && shape_is_guest(record)).length,
+      canvas_records_count: () => this.records_count_in_push ??= this.file.canvas_records_count(),
     }
 
     const authorize = this.authorize
@@ -394,16 +398,22 @@ export class Board {
   private readonly authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
     const write = { ...args, guest: args.session.meta.guest }
     const decision = canvas_rules.record_authorize<T>(write, this.canvas)
+    if (decision.kind === 'refused') return null
     if (decision.kind === 'stamped') {
       assert(args.type === 'create', 'the room can rewrite only a new record')
       assert(write.guest !== null && args.next.typeName === 'shape', 'only guest ink is stamped')
       assert(this.guest_count_in_push !== undefined, 'a new mark passed the guest limit')
       this.guest_count_in_push++
-    } else if (decision.kind === 'kept' && args.type === 'delete' &&
-      args.prev.typeName === 'shape' && this.guest_count_in_push !== undefined) {
-      this.guest_count_in_push--
     }
-    return decision.kind === 'refused' ? null : decision.record
+    if (args.type === 'create' && this.records_count_in_push !== undefined) {
+      this.records_count_in_push++
+    } else if (args.type === 'delete') {
+      if (this.records_count_in_push !== undefined) this.records_count_in_push--
+      if (args.prev.typeName === 'shape' && this.guest_count_in_push !== undefined) {
+        this.guest_count_in_push--
+      }
+    }
+    return decision.record
   }
 
   session_open(
@@ -456,7 +466,13 @@ export class Board {
     if (this.connection(session_id, socket) !== 'current') return
     this.commit_failed = false
     this.guest_count_in_push = undefined
-    this.room.handleSocketMessage(session_id, message)
+    this.records_count_in_push = undefined
+    try {
+      this.room.handleSocketMessage(session_id, message)
+    } finally {
+      this.guest_count_in_push = undefined
+      this.records_count_in_push = undefined
+    }
     if (!this.commit_failed || this.connection(session_id, socket) !== 'current') return
 
     // The push runs synchronously. TLSocketRoom will reject the session with 4099

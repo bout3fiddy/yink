@@ -18,11 +18,14 @@ import {
 
 export const blob_directory = 'blobs'
 export const blob_index_file = 'blobs.sqlite'
+export const blob_index_version = 1
 export const blob_sha_pattern = /^[a-f0-9]{64}$/
 export const blob_link_prefix = '.link-'
 
 const temp_prefix = '.part-'
 const active_temps = new Set<string>()
+const media_columns = ['session', 'kind', 'sha256', 'bytes', 'modified_ms'] as const
+const notes_columns = ['day', 'line', 'charged', 'sha256'] as const
 
 const media_schema = `
   CREATE TABLE IF NOT EXISTS media (
@@ -34,6 +37,7 @@ const media_schema = `
     PRIMARY KEY (session, kind, sha256)
   );
   CREATE INDEX IF NOT EXISTS media_sha256 ON media (sha256);
+  PRAGMA user_version = ${blob_index_version};
 `
 
 export type BoardMedia = Pick<
@@ -78,6 +82,43 @@ async function dir_ensure_async(directory: string, message: string): Promise<voi
   assert(dir_check_sync(directory, message), 'ensured directory exists as a real directory')
 }
 
+function table_has_columns(db: Sqlite, table: 'media' | 'notes', required: readonly string[]) {
+  assert(table === 'media' || table === 'notes', 'only known blob tables are inspected')
+  // table_xinfo includes the generated columns used by the voice notes table.
+  const rows = db.prepare(`PRAGMA table_xinfo(${table})`).all()
+  const cols = new Set(rows.map((row) => String(row.name)))
+  assert(cols.size === rows.length, 'table columns are distinct')
+  return required.every((name) => cols.has(name))
+}
+
+function blob_index_layout(db: Sqlite): 'empty' | 'migrate' | 'current' {
+  const version = db.prepare('PRAGMA user_version').get()?.user_version
+  const rows = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+  ).all()
+  const tables = new Set(rows.map((row) => String(row.name)))
+  assert(tables.size === rows.length, 'index table names are distinct')
+  if (version === 0 && tables.size === 0) return 'empty'
+  if (version !== 0 && version !== blob_index_version) {
+    throw new StorageError('Unknown blob index version.')
+  }
+  const allowed = version === 0
+    ? new Set(['media', 'notes', 'media_imported'])
+    : new Set(['media', 'notes'])
+  if ((!tables.has('media') && !tables.has('notes')) ||
+      [...tables].some((name) => !allowed.has(name))) {
+    throw new StorageError('Invalid blob index.')
+  }
+  if (tables.has('media') && !table_has_columns(db, 'media', media_columns)) {
+    throw new StorageError('Invalid blob index.')
+  }
+  if (tables.has('notes') && !table_has_columns(db, 'notes', notes_columns)) {
+    throw new StorageError('Invalid blob index.')
+  }
+  assert(version === 0 || version === blob_index_version, 'index version is checked')
+  return version === 0 ? 'migrate' : 'current'
+}
+
 export function blob_index_open(file: string, create = false): Sqlite {
   assert(path.isAbsolute(file), 'blob index lives at an absolute path')
   for (const suffix of ['', '-journal', '-wal', '-shm']) {
@@ -89,10 +130,16 @@ export function blob_index_open(file: string, create = false): Sqlite {
   if (create && !blob_files.lstat_sync(file)) blob_files.create_sync(file)
   const db = sqlite_open(file)
   try {
-    db.exec(
-      'PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000;' +
-      ' PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
-    )
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000;')
+    const layout = blob_index_layout(db)
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;')
+    if (layout === 'migrate') {
+      sqlite_write(db, () => {
+        db.exec(
+          `DROP TABLE IF EXISTS media_imported; PRAGMA user_version = ${blob_index_version};`,
+        )
+      })
+    }
     assert(blob_files.lstat_sync(file)?.is_file === true, 'opened blob index is a regular file')
     return db
   } catch (error) {

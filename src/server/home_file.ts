@@ -11,7 +11,7 @@ import { device_read, devices_max, registry_bytes, registry_read } from './devic
 import { way_ok, ways_kept_max, ways_read, type Way } from './port_map'
 import {
   envelope_decode, envelope_encode, home_database_open, home_mirrors, mirror_read, mirror_write,
-  StorageError, type HomeMirror,
+  profile_bytes_max, StorageError, type HomeMirror,
 } from './storage'
 
 export const home_file_name = 'home.sqlite'
@@ -50,8 +50,6 @@ export const stamp_of = (bytes: Uint8Array | null) =>
   bytes === null ? null : createHash('sha256').update(bytes).digest('hex')
 const date_valid = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
-
-const profile_bytes_max = 512
 
 export function profile_decode(bytes: Uint8Array | null): string | null {
   if (!bytes || bytes.length > profile_bytes_max) return null
