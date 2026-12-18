@@ -134,7 +134,9 @@ export class Door {
     const core = new HandshakeCore(origin)
     const macs = this.open_sockets('mac')
     const said = app_said(macs.map((ws) => ws.deserializeAttachment()))
-    const live = this.open_sockets()
+    // A visitor's socket that closed while the handshake server slept is restored too: its close,
+    // still to come, tells the Mac the stream ended.
+    const live = this.ctx.getWebSockets()
       .filter((ws) => !this.ctx.getTags(ws).includes('mac'))
       .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
       .filter((id): id is number => typeof id === 'number')
