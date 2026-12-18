@@ -15,6 +15,9 @@ import {
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
+// Keep the most recent writing pages, including those offline during a restart.
+export const push_receipts_max = 256
+const push_store_id = /^[a-zA-Z0-9_-]{21}$/
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
 export type HeldName = (typeof board_file_held)[number]
 export const board_file_holds = (name: string): name is HeldName =>
@@ -225,7 +228,28 @@ class BoardFile {
       const storage = new SQLiteSyncStorage<TLRecord>({
         sql, snapshot: current ? undefined : snapshot,
       })
+      // The sync-core patch calls these inside the connect and push transactions.
+      // REPLACE moves a page to the newest row. A miss uses the old replay rule.
+      db.exec(`CREATE TABLE IF NOT EXISTS canvas_receipts (
+        store TEXT PRIMARY KEY, clock INTEGER NOT NULL)`)
+      const read = db.prepare('SELECT clock FROM canvas_receipts WHERE store=?')
+      const write = db.prepare('INSERT OR REPLACE INTO canvas_receipts VALUES(?, ?)')
+      const prune = db.prepare(`DELETE FROM canvas_receipts WHERE rowid <= (
+        SELECT rowid FROM canvas_receipts ORDER BY rowid DESC LIMIT 1 OFFSET ?)`)
+      Object.assign(storage, {
+        readPushClock(store: unknown) {
+          if (typeof store !== 'string' || !push_store_id.test(store)) return
+          return read.get(store)?.clock
+        },
+        writePushClock(store: unknown, clock: number) {
+          if (typeof store !== 'string' || !push_store_id.test(store)) return
+          if (!Number.isSafeInteger(clock) || clock < 0) return
+          write.run(store, clock)
+          prune.run(push_receipts_max)
+        },
+      })
       if (!current) {
+        db.exec('DELETE FROM canvas_receipts')
         assert(!!header, 'a first import has a validated envelope')
         const size = new TextEncoder().encode(header).length + 1 + Number(header.split(' ')[4])
         db.prepare("INSERT OR REPLACE INTO stamp VALUES('board.snapshot', ?, ?)").run(header, size)

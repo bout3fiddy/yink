@@ -929,7 +929,7 @@ test('full simulator converges when a push ack is lost before a Mac restart', as
 // Reported gaps in pending-edit survival across a lost commit acknowledgement.
 
 // Gap (a): append then append across a lost ack loses the offline continuation.
-test.failing('lost ack + offline append keeps the second half of a draw stroke', async () => {
+test('lost ack + offline append keeps the second half of a draw stroke', async () => {
   const world = new PendingWorld(701)
   try {
     const pen = world.add_client('pen', 'draw')
@@ -980,7 +980,7 @@ test.failing('lost ack + offline append keeps the second half of a draw stroke',
 })
 
 // Gap (b), create then delete: cancelling a create across a lost ack leaves it on the board.
-test.failing('lost ack on create + offline delete removes the shape from the board', async () => {
+test('lost ack on create + offline delete removes the shape from the board', async () => {
   const world = new PendingWorld(702)
   try {
     const pen = world.add_client('pen', 'draw')
@@ -1015,7 +1015,7 @@ test.failing('lost ack on create + offline delete removes the shape from the boa
 })
 
 // Gap (b), delete then recreate/Undo: restoring a deleted shape across a lost ack loses it.
-test.failing('lost ack on delete + offline recreate restores the shape on the board', async () => {
+test('lost ack on delete + offline recreate restores the shape on the board', async () => {
   const world = new PendingWorld(703)
   try {
     const pen = world.add_client('pen', 'draw')
@@ -1055,7 +1055,7 @@ test.failing('lost ack on delete + offline recreate restores the shape on the bo
 })
 
 // Gap (b), update A to B then B to A/Undo: reverting an update across a lost ack ends at B.
-test.failing('lost ack on update A to B + offline revert B to A ends at A', async () => {
+test('lost ack on update A to B + offline revert B to A ends at A', async () => {
   const world = new PendingWorld(704)
   try {
     const pen = world.add_client('pen', 'draw')
@@ -1096,7 +1096,7 @@ test.failing('lost ack on update A to B + offline revert B to A ends at A', asyn
 })
 
 // Gap (c): reconnecting after a lost ack overwrites a newer edit and restores a newer delete.
-test.failing('lost ack does not overwrite a newer edit or restore a newer delete', async () => {
+test('lost ack does not overwrite a newer edit or restore a newer delete', async () => {
   const world = new PendingWorld(705)
   try {
     const pen1 = world.add_client('pen1', 'draw')
