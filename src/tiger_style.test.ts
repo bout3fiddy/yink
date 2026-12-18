@@ -97,7 +97,7 @@ test('the server and shared code average two assertions per function', () => {
 })
 
 type RawPortKind = 'clock' | 'timer' | 'file'
-type PortCounts = Partial<Record<RawPortKind, number>>
+type PortCounts = Partial<Record<RawPortKind | 'file_use', number>>
 
 // The declared ports: only each port's own capability is allowed raw inside it.
 const port_files: Record<string, readonly RawPortKind[]> = {
@@ -113,45 +113,39 @@ const port_files: Record<string, readonly RawPortKind[]> = {
 // the passed-in Time port.
 const port_exceptions: Record<string, PortCounts> = {
   'relay/app_forget.ts': { clock: 1 },
-  'relay/app_publish.ts': { file: 1 },
+  'relay/app_publish.ts': { file: 1, file_use: 2 },
   'relay/worker.ts': { clock: 3, timer: 2 },
-  'server/agent_models.ts': { timer: 2, file: 1 },
-  'server/agent_sleep.ts': { file: 1 },
-  'server/agents_asleep.ts': { clock: 1, timer: 1, file: 1 },
-  'server/agents_config.ts': { file: 1 },
-  'server/canvas_license.ts': { file: 1 },
-  'server/direct.ts': { timer: 2 },
-  'server/direct_log.ts': { file: 1 },
-  'server/direct_tally.ts': { file: 1 },
+  'server/agent_models.ts': { timer: 2, file: 1, file_use: 1 },
+  'server/agent_sleep.ts': { file: 1, file_use: 10 },
+  'server/agents_asleep.ts': { clock: 1, timer: 1, file: 1, file_use: 2 },
+  'server/agents_config.ts': { file: 1, file_use: 6 },
+  'server/canvas_license.ts': { file: 1, file_use: 2 },
+  'server/direct_log.ts': { file: 1, file_use: 4 },
+  'server/direct_tally.ts': { file: 1, file_use: 3 },
   'server/handshake_keep.ts': { timer: 1 },
-  'server/http.ts': { file: 1 },
-  'server/http_agents.ts': { timer: 2, file: 1 },
+  'server/http.ts': { file: 1, file_use: 2 },
+  'server/http_agents.ts': { file: 1, file_use: 1 },
   'server/http_auto_send.ts': { clock: 2 },
-  'server/http_direct.ts': { clock: 1 },
   'server/http_latest.ts': { clock: 1 },
-  'server/http_news.ts': { clock: 2, timer: 2 },
-  'server/http_settings.ts': { file: 1 },
-  'server/http_update.ts': { clock: 1 },
-  'server/http_wait.ts': { timer: 3 },
+  'server/http_settings.ts': { file: 1, file_use: 10 },
   'server/http_whiteboard.ts': { clock: 1 },
   'server/local_wake.ts': { timer: 2 },
   'server/native_edit_fill.ts': { clock: 1 },
-  'server/own_https_fixture.ts': { file: 1 },
-  'server/own_name.ts': { file: 1 },
-  'server/port_ask.ts': { clock: 1, timer: 6, file: 1 },
+  'server/own_https_fixture.ts': { file: 1, file_use: 4 },
+  'server/own_name.ts': { file: 1, file_use: 6 },
+  'server/port_ask.ts': { clock: 1, timer: 6, file: 1, file_use: 4 },
   'server/port_map.ts': { timer: 4 },
-  'server/profile.ts': { file: 1 },
-  'server/receiver_endpoint.ts': { file: 1 },
+  'server/profile.ts': { file: 1, file_use: 6 },
+  'server/receiver_endpoint.ts': { file: 1, file_use: 5 },
   'server/relay_client.ts': { timer: 4 },
   'server/rtc.ts': { timer: 2 },
-  'server/server_run.ts': { timer: 2, file: 1 },
-  'server/server_state.ts': { file: 1 },
-  'server/site_license.ts': { file: 1 },
+  'server/server_run.ts': { timer: 2, file: 1, file_use: 2 },
+  'server/server_state.ts': { file: 1, file_use: 5 },
+  'server/site_license.ts': { file: 1, file_use: 3 },
   'server/socket_wire.ts': { timer: 2 },
-  'server/tailnet.ts': { clock: 2, file: 1 },
-  'server/telemetry_store.ts': { file: 1 },
-  'server/voice_early.ts': { timer: 2 },
-  'server/voice_keep.ts': { file: 1 },
+  'server/tailnet.ts': { clock: 2, file: 1, file_use: 1 },
+  'server/telemetry_store.ts': { file: 1, file_use: 5 },
+  'server/voice_keep.ts': { file: 1, file_use: 20 },
   'shared/todos.ts': { clock: 1 },
 }
 
@@ -248,7 +242,28 @@ function raw_port_kind(node: ts.Node): RawPortKind | null {
   return null
 }
 
+// Also count calls through an existing import. A new read in an exception file must fail
+// even when it needs no new import.
+function file_bindings(source: ts.SourceFile) {
+  const names = new Set<string>()
+  for (const node of source.statements) {
+    if (!ts.isImportDeclaration(node) || !node.importClause || node.importClause.isTypeOnly) {
+      continue
+    }
+    if (!ts.isStringLiteral(node.moduleSpecifier) || !fs_modules.has(node.moduleSpecifier.text)) {
+      continue
+    }
+    const { name, namedBindings } = node.importClause
+    if (name) names.add(name.text)
+    if (!namedBindings) continue
+    if (ts.isNamespaceImport(namedBindings)) names.add(namedBindings.name.text)
+    else for (const item of namedBindings.elements) names.add(item.name.text)
+  }
+  return names
+}
+
 function raw_port_calls(source: ts.SourceFile): PortCounts {
+  const imports = file_bindings(source)
   const counts: PortCounts = {}
   const pending: ts.Node[] = [source]
   while (pending.length > 0) {
@@ -259,6 +274,15 @@ function raw_port_calls(source: ts.SourceFile): PortCounts {
       ts.isInterfaceDeclaration(node)
     ) {
       continue
+    }
+    if (imports.size && ts.isCallExpression(node)) {
+      let target = node.expression
+      while (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) {
+        target = target.expression
+      }
+      if (ts.isIdentifier(target) && imports.has(target.text)) {
+        counts.file_use = (counts.file_use ?? 0) + 1
+      }
     }
     const kind = raw_port_kind(node)
     if (kind !== null) counts[kind] = (counts[kind] ?? 0) + 1
@@ -283,6 +307,7 @@ function port_findings_collect(
       const count = counts[kind] ?? 0
       if (count > 0 && !allowed.has(kind)) kept[kind] = count
     }
+    if (counts.file_use && !allowed.has('file')) kept.file_use = counts.file_use
     if (Object.keys(kept).length > 0) found[file] = kept
   }
   return found
@@ -319,6 +344,11 @@ test('raw port gate catches new calls, rejects stale exceptions, and allows port
     'server/raw_file.ts': { file: 2 },
     'server/raw_timer.ts': { timer: 3 },
   })
+  const calls = parse('io.ts', [
+    'import disk, { statSync as stat } from "node:fs"',
+    'disk.promises.readFile("one"); disk.writeFileSync("two", ""); stat("three")',
+  ].join('\n'))
+  expect(raw_port_calls(calls)).toEqual({ file: 1, file_use: 3 })
   // A port file may only use its own capability: raw file I/O in shared/time.ts is rejected.
   const leaked_port = port_findings_collect(
     ['shared/time.ts'],

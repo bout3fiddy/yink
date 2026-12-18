@@ -20,8 +20,11 @@ function manual_clock(start_ms = 0) {
   let now = start_ms
   let next_id = 0
   const timers = new Map<number, { run: () => void; delay_ms: number }>()
+  let order = 0
   const time: Time = {
     now_ms: () => now,
+    elapsed_ms: () => now,
+    order_next: () => ++order,
     timeout_set(run, delay_ms) {
       const id = ++next_id
       timers.set(id, { run, delay_ms })
