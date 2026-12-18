@@ -171,6 +171,10 @@ export function tidy_run(
       if (out.length + chunk.length > 32_000) return abort()
       out += chunk
     })
+    // Reaped, the child's group number may be another's: closing its output ends the run (#132).
+    child.once('exit', () => {
+      exited = true
+    })
     child.on('error', () => {
       exited = true
       worker_ref?.stop()
@@ -187,6 +191,7 @@ export function tidy_run(
     })
     return () => {
       if (!exited) kill_group(child.pid)
+      else child.stdout!.destroy()
     }
   })
   if (worker_ref === null) return (finish(false), idle)

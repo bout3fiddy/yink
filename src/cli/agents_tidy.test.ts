@@ -108,6 +108,48 @@ test('a tidy that returns at its silence limit writes nothing', async () => {
   owner.end()
 })
 
+// A child gone while a process it left in a group of its own holds its output: the old group is
+// not signalled, and the run still ends at the silence limit (#132).
+test('a tidy whose child is gone but whose output is held ends without a signal', async () => {
+  const folder = board(long(''))
+  const time = new VirtualTime()
+  const owner = grant_open({ kind: 'worker', id: 'host', time })
+  const [pid, left] = [path.join(folder, 'pid'), path.join(folder, 'left')]
+  const ready = path.join(folder, 'ready')
+  const leave = `node -e 'const c = require("child_process").spawn("sleep", ["30"], ` +
+    `{ detached: true, stdio: ["ignore", 1, "ignore"] }); ` +
+    `require("fs").writeFileSync("${left}", String(c.pid)); c.unref()'`
+  const script = `echo $$ > '${pid}'; cat >/dev/null; ${leave}; touch '${ready}'`
+  const run = tidy_run(['sh', '-c', script], folder, 'Mechanics', owner)
+  while (!fs.existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 10))
+  const child = Number(fs.readFileSync(pid, 'utf8'))
+  for (let tries = 0; process_alive(child); tries += 1) {
+    expect(tries).toBeLessThan(1000)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  const [kill, signalled] = [process.kill, [] as number[]]
+  process.kill = ((to: number, signal?: string | number) =>
+    to === -child ? signalled.push(to) > 0 : kill(to, signal)) as typeof process.kill
+  try {
+    expect(time.run_next(time.now_ms() + 180_000)).toBe(true)
+    expect(await run.done).toBe(false)
+  } finally {
+    process.kill = kill
+    kill(Number(fs.readFileSync(left, 'utf8')), 'SIGTERM')
+    owner.end()
+  }
+  expect(signalled).toEqual([])
+  expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
+})
+
+function process_alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+
 test('a Codex notes model reads the board text on stdin and returns the new file', async () => {
   const folder = board(long(''))
   const start = path.join(path.dirname(folder), 'codex')
