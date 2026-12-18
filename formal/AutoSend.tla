@@ -4,7 +4,8 @@ EXTENDS Naturals
 \* speaking again. Words begun during a send belong to the next message, and a
 \* refused message waits for the Send that is there. A take stopped by hand is
 \* held, its voice at rest, and goes by itself before what is said after it.
-CONSTANTS Words, ForgetBegun, SendSpeaking, DropRefused, SkipStopped, CloseSpoken, ForgetLinger
+CONSTANTS Words, ForgetBegun, SendSpeaking, DropRefused, SkipStopped, CloseSpoken, ForgetLinger,
+          OneStopped
 VARIABLES said, here, flying, waiting, got, resting, refused, held, linger
 vars == <<said,here,flying,waiting,got,resting,refused,held,linger>>
 Init == /\ said = 0 /\ here = 0 /\ flying = 0 /\ waiting = 0 /\ got = 0
@@ -13,7 +14,9 @@ Speak == /\ said < Words /\ said' = said+1 /\ here' = here+1 /\ resting' = FALSE
          /\ UNCHANGED <<flying,waiting,got,refused,held,linger>>
 Rest == /\ ~resting /\ here > 0 /\ resting' = TRUE
         /\ UNCHANGED <<said,here,flying,waiting,got,refused,held,linger>>
-Stop == /\ here > 0 /\ held = 0 /\ held' = here /\ here' = 0 /\ resting' = TRUE
+\* Stopped beside a take held already, both are held, and go in turn.
+Stop == /\ here > 0 /\ held' = IF OneStopped /\ held > 0 THEN held ELSE held+here
+        /\ here' = 0 /\ resting' = TRUE
         /\ UNCHANGED <<said,flying,waiting,got,refused,linger>>
 Go == /\ here > 0 /\ flying = 0 /\ (resting \/ SendSpeaking) /\ (held = 0 \/ SkipStopped)
       /\ flying' = here /\ here' = 0 /\ linger' = "owed"

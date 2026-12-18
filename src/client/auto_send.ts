@@ -105,9 +105,10 @@ export class AutoSend {
   // After a message went: how long the microphone waits for more before it closes.
   private lingers: number | null = null
   private sent_ms = 0
-  // The takes held while one ran. A take stopped by hand is held after them and goes by itself.
-  private held_n: number | null = null
-  private stopped: string | null = null
+  // The takes held while one ran. Takes stopped by hand are held besides them and go by
+  // themselves, in turn.
+  private held_ids: ReadonlySet<string> | null = null
+  private readonly stopped: string[] = []
   private voice_ms = 0
   private talking_ms = 0
   // The recording a message went from while asking for another, and when.
@@ -218,7 +219,7 @@ export class AutoSend {
     }
 
     if (!chat.free) return
-    if (board && this.stopped !== null) return this.stopped_go(chat, board.take, this.stopped)
+    if (board && this.stopped.length > 0) return this.stopped_go(chat, board.take)
 
     const said = heard !== null && heard.words !== ''
     if (said) this.spoke_ms = now
@@ -278,14 +279,17 @@ export class AutoSend {
     return !talking && !awaited && now - this.talking_ms > mic_gone_ms
   }
 
-  // A take that ended with none of ours held one more than ran with it: the person stopped it.
+  // A take that ended with none of ours is held beside those held while it ran: the person
+  // stopped it.
   private stop_seen(take: TalkTake): void {
     const phase = take.phase.get()
-    if (phase === 'running') this.held_n = take.held.get().length
-    else if (phase === 'idle' && this.held_n !== null) {
-      const held = take.held.get()
-      this.stopped = held.length > this.held_n ? held.at(-1)!.id : null
-      this.held_n = null
+    const before = this.held_ids
+    if (phase === 'running') this.held_ids = new Set(take.held.get().map(({ id }) => id))
+    else if (phase === 'idle' && before !== null) {
+      const held = take.held.get().map(({ id }) => id)
+      const fresh = held.filter((id) => !before.has(id) && !this.stopped.includes(id))
+      this.stopped.push(...fresh)
+      this.held_ids = null
     }
   }
 
@@ -309,7 +313,7 @@ export class AutoSend {
     on: boolean,
   ) {
     take.stop()
-    this.held_n = null
+    this.held_ids = null
     const held = take.held.get().at(-1)
     if (on) take.start(editor)
 
@@ -324,8 +328,9 @@ export class AutoSend {
   }
 
   // A take the person stopped goes once, with what was drawn while it ran, unless sent already.
-  private async stopped_go(chat: ChatLine, take: TalkTake, id: string): Promise<void> {
-    this.stopped = null
+  private async stopped_go(chat: ChatLine, take: TalkTake): Promise<void> {
+    const id = this.stopped.shift()
+    assert(id !== undefined, 'a take was stopped')
     if (!take.held.get().some((held) => held.id === id)) return
 
     const sig = this.host.signal()

@@ -206,3 +206,71 @@ test('a recording begun again late after a message still closes when nothing fol
 test('a microphone opened long after a message that never began again is theirs', () => {
   expect(restarted(12_000, [5000, 11_500, 13_000, 20_000])).toEqual([])
 })
+
+// Takes stopped by hand while others wait or go are each seen, and go in turn (#126, #127).
+function stopping() {
+  let phase = 'running'
+  const held: { id: string }[] = []
+  const take = {
+    phase: { get: () => phase }, held: { get: () => held }, sends_itself: false,
+    sent: (ids: readonly string[]) => {
+      for (const id of ids) held.splice(held.findIndex((one) => one.id === id), 1)
+    },
+  }
+  let judge: (() => void) | undefined
+  const editor = { store: { listen: () => () => {} } }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => 0,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const asides: string[] = []
+  const chat = {
+    free: false, agents: [] as string[], lane: null,
+    aside: async (text: string) => { asides.push(text); return { kind: 'sent' as const } },
+  }
+  auto.chat = chat
+  const tick = async () => { judge!(); await microtasks_drain() }
+  const begin = () => { phase = 'running'; return tick() }
+  const end = async () => {
+    const id = crypto.randomUUID()
+    phase = 'idle'
+    held.push({ id })
+    await tick()
+    return id
+  }
+  return { auto, asides, chat, tick, begin, end }
+}
+
+test('takes stopped by hand while the chat is busy each go by themselves, in turn', async () => {
+  const { auto, asides, chat, tick, begin, end } = stopping()
+  try {
+    await begin()
+    const first = await end()
+    await begin()
+    const second = await end()
+    chat.free = true
+    await tick()
+    await tick()
+    expect(asides).toEqual([takes_text([first]), takes_text([second])])
+  } finally {
+    auto.dispose()
+  }
+})
+
+test('a take stopped by hand goes by itself when an earlier one went as it ran', async () => {
+  const { auto, asides, chat, tick, begin, end } = stopping()
+  try {
+    await begin()
+    const first = await end()
+    await begin()
+    chat.free = true
+    await tick()
+    const second = await end()
+    await tick()
+    expect(asides).toEqual([takes_text([first]), takes_text([second])])
+  } finally {
+    auto.dispose()
+  }
+})
