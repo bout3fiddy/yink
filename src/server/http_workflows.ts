@@ -220,11 +220,26 @@ async function thinking_read(
   return offered
 }
 
+// One fallback model and level, or null to switch fallback off. Left out, a change keeps it.
+async function fallback_read(
+  request: Request,
+  value: unknown,
+): Promise<WorkflowThinking | null | undefined | Response> {
+  assert(request.method === 'POST', 'only a write sets a fallback')
+
+  if (value === undefined || value === null) return value
+
+  const read = await thinking_read(request, value)
+  assert(read !== undefined, 'a fallback given is read or refused')
+  return read
+}
+
 function post_add(
   input: Record<string, unknown>,
   asker: Asker,
   registry: BoardRegistry,
   thinking: WorkflowThinking | null,
+  fallback: WorkflowThinking | null,
 ) {
   assert(asker.board === null || board_id_pattern.test(asker.board), 'an agent is of a board')
   const fields = fields_read(input, true)
@@ -238,7 +253,7 @@ function post_add(
 
   const { name, recipe, schedule } = fields
   assert(name !== undefined && recipe !== undefined, 'the words are asked')
-  const added = { name, board, recipe, schedule: schedule ?? null, thinking }
+  const added = { name, board, recipe, schedule: schedule ?? null, thinking, fallback }
   return change_response(registry.workflows().add(added))
 }
 
@@ -287,6 +302,7 @@ function post_named(
   asker: Asker,
   registry: BoardRegistry,
   thinking: WorkflowThinking | null | undefined,
+  fallback: WorkflowThinking | null | undefined,
 ) {
   assert(named_actions.includes(input.action as string), 'a named action')
   const id = input.id
@@ -310,7 +326,7 @@ function post_named(
   if (input.action === 'change') {
     const fields = fields_read(input, false)
     if (fields instanceof Response) return fields
-    return change_response(workflows.change(id, { ...fields, thinking }))
+    return change_response(workflows.change(id, { ...fields, thinking, fallback }))
   }
 
   const key = input.key
@@ -347,20 +363,26 @@ async function workflows_post(request: Request, context: WorkflowsContext) {
 
   const writes = input.action === 'add' || input.action === 'change'
   const thinking = writes ? await thinking_read(request, input.thinking) : undefined
+  const fallback =
+    writes && !(thinking instanceof Response)
+      ? await fallback_read(request, input.fallback)
+      : undefined
 
   const denied = body_revoked(request)
   if (denied) return denied
   if (thinking instanceof Response) return thinking
+  if (fallback instanceof Response) return fallback
 
   if (input.action === 'add') {
     const model = thinking ?? (await workflow_thinking_default(body_grant(request)))
-    return body_revoked(request) ?? post_add(input, asker, context.registry, model)
+    const added = post_add(input, asker, context.registry, model, fallback ?? null)
+    return body_revoked(request) ?? added
   }
 
   if (input.action === 'stop') return post_run(input, asker, context.registry)
 
   if (named_actions.includes(input.action as string)) {
-    return post_named(input, asker, context.registry, thinking)
+    return post_named(input, asker, context.registry, thinking, fallback)
   }
 
   return json_error(400, 'invalid_action', 'An action is add, change, remove, play, stop or chat.')

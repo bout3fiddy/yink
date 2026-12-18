@@ -267,6 +267,24 @@
   white-space: nowrap;
 }
 
+.chat__start-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.chat__start-chosen {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--green);
+}
+
 .chat__start-name {
   color: var(--ink);
   font: var(--text-body);
@@ -347,6 +365,10 @@
   gap: 14px;
   width: calc(100% + 24px);
   margin-inline: -12px;
+}
+
+.chat__model:disabled {
+  opacity: 0.42;
 }
 
 .chat__model-tick {

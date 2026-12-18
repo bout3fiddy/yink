@@ -805,3 +805,30 @@
   color: var(--rose);
   font-weight: 600;
 }
+
+.workflow-fallback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--stroke-hair) solid var(--rule);
+}
+
+.workflow-fallback__switch {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+}
+
+.workflow-fallback__label {
+  flex: 1 0 auto;
+  color: var(--ink);
+  font: var(--text-body);
+  font-weight: 600;
+}
+
+.workflow-fallback__hint {
+  margin: -4px 0 4px;
+  padding-inline: 2px;
+  color: var(--lead);
+  font: var(--text-small);
+}

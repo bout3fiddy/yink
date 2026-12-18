@@ -16,7 +16,7 @@ import type { AgentActions, AgentOutcome } from './chat_state'
 import { BottomSheet } from './bottom_sheet'
 import { sheet_query } from './chat_sheet'
 import { ConfirmDelete } from './confirm_delete'
-import { icon_agent, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
+import { icon_agent, icon_check_small, icon_fold, icon_go, icon_plus, icon_tick } from './icons'
 import { Fold, Grow, open_into_view, use_turn } from './motion'
 import { use_second } from './press_hold'
 import { use_media } from './use_media'
@@ -362,6 +362,12 @@ function StartOffer({ open, startable, told, models, cancel, start }: OfferProps
   )
 }
 
+export type ExcludedModel = {
+  readonly agent: string
+  readonly model: string
+  readonly why: string
+}
+
 type RowsProps = {
   names: readonly string[]
 
@@ -371,6 +377,9 @@ type RowsProps = {
 
   // The model and level chosen before, ticked as the rows open: a workflow's own.
   kept?: Kept
+
+  // One model that cannot be chosen here (e.g. already chosen as the workflow's primary model).
+  exclude?: ExcludedModel
 
   // What a press does beyond its name, for a reader to hear.
   description?: string
@@ -405,7 +414,7 @@ export function use_thinkers(models: Models): Record<string, Thinkers> | null {
 // program's few models open under the row, each with what its program says it is for, and the
 // one tapped is ticked and taken by the press. Before the board has said, the row says where
 // the agent runs. One row's models are open at a time.
-export function AgentRows({ names, verb, kept, description, models, press }: RowsProps) {
+export function AgentRows({ names, verb, kept, exclude, description, models, press }: RowsProps) {
   const thinkers = use_thinkers(models)
   const [open, open_set] = useState<string | null>(null)
   return (
@@ -416,6 +425,7 @@ export function AgentRows({ names, verb, kept, description, models, press }: Row
           name={name}
           verb={verb}
           kept={kept?.agent === name ? kept : undefined}
+          exclude={exclude?.agent === name ? exclude : undefined}
           description={description}
           offered={thinkers?.[name]}
           open={open === name}
@@ -515,8 +525,14 @@ function resolve_pick(
   offered: Thinkers | undefined,
   ticked: Thinker | null,
   picked: Effort | 'default' | null,
+  excluded_model?: string,
 ) {
-  const chosen = offered?.models.find((one) => one.id === (ticked?.id ?? offered.chosen))
+  const wanted = ticked?.id ?? offered?.chosen
+  const fallback_model =
+    excluded_model !== undefined && wanted === excluded_model
+      ? offered?.models.find((one) => one.id !== excluded_model)
+      : undefined
+  const chosen = fallback_model ?? offered?.models.find((one) => one.id === wanted)
   const levels = chosen?.efforts
   const fallback = chosen?.level_required && levels?.[0] ? levels[0] : 'default'
   const level = picked ?? (levels?.includes('medium') ? 'medium' : fallback)
@@ -551,42 +567,56 @@ function choice_next(
 const kept_tick = (kept: Kept | undefined): Thinker | null =>
   kept ? { id: kept.model, name: kept.model, about: '' } : null
 
-function AgentRow({ name, verb, kept, description, offered, open, toggle, press }: RowProps) {
-  const [ticked, ticked_set] = useState<Thinker | null>(() => kept_tick(kept))
-  const [picked, picked_set] = useState<Effort | 'default' | null>(
-    kept ? (kept.effort ?? 'default') : null,
+function AgentRowHead({ name, chosen }: { name: string; chosen: boolean }) {
+  return (
+    <span className="chat__start-head">
+      <span className="chat__start-name">{name}</span>
+      {chosen && (
+        <span className="chat__start-chosen" aria-label="Chosen">
+          {icon_check_small}
+        </span>
+      )}
+    </span>
   )
+}
+
+function AgentRow(props: RowProps) {
+  const { name, verb, kept, exclude, description, offered, open, toggle, press } = props
+  const [ticked, ticked_set] = useState<Thinker | null>(() => kept_tick(kept))
+  const initial_picked: Effort | 'default' | null = kept ? (kept.effort ?? 'default') : null
+  const [picked, picked_set] = useState(initial_picked)
   const [thinking, thinking_set] = useState(false)
-  const pick = resolve_pick(offered, ticked, picked)
+  const pick = resolve_pick(offered, ticked, picked, exclude?.model)
   const { chosen, levels, level, effort, unavailable, model } = pick
   const showing = open && offered !== undefined
   const show_levels = thinking && levels !== undefined
   const saves = verb === 'Use'
-  // A choice kept ticks only the agent in use: another's own model is no choice made.
   const ticks = !saves || kept !== undefined
   const change = (next: boolean) => {
     toggle(!showing || next !== show_levels)
     thinking_set(next)
   }
   const choose = (id: string) => {
+    if (!show_levels && exclude?.model === id) return
     const next = choice_next(offered, pick, show_levels, picked, id)
     picked_set(next.picked)
     ticked_set(next.ticked)
     toggle(false)
-    const kept_now = resolve_pick(offered, next.ticked, next.picked)
-
+    const kept_now = resolve_pick(offered, next.ticked, next.picked, exclude?.model)
     if (saves && !kept_now.unavailable) {
       press(name, kept_now.chosen && kept_now.model, kept_now.chosen && kept_now.effort)
     }
   }
   const place = use_reveal(showing, show_levels)
   const options = show_levels ? level_choices(levels, chosen?.level_required) : offered?.models
+  const disabled_id = show_levels ? undefined : exclude?.model
+  const disabled_why = show_levels ? undefined : exclude?.why
   return (
     <li className="chat__start-place" ref={place}>
       <div className="chat__start-row">
         <span className="chat__start-mark">{icon_agent}</span>
         <span className="chat__start-what">
-          <span className="chat__start-name">{name}</span>
+          <AgentRowHead name={name} chosen={saves && kept !== undefined} />
           {offered ? (
             <ModelPicks
               chosen={chosen}
@@ -609,11 +639,9 @@ function AgentRow({ name, verb, kept, description, offered, open, toggle, press 
         <Grow>
           {options && (
             <ModelChoices
-              name={name}
+              {...{ name, options, disabled_id, disabled_why, choose }}
               thinking={show_levels}
-              options={options}
               chosen={ticks ? (show_levels ? level : chosen?.id) : undefined}
-              choose={choose}
             />
           )}
         </Grow>
@@ -664,34 +692,49 @@ type ChoicesProps = {
   options: readonly Thinker[]
   thinking: boolean
   chosen: string | undefined
+  disabled_id?: string
+  disabled_why?: string
   choose: (id: string) => void
 }
 
 // The models an agent may work with, the chosen one ticked. Turned from the models to the
 // levels, the levels rise in where the models were.
-export function ModelChoices({ name, options, thinking, chosen, choose }: ChoicesProps) {
+export function ModelChoices({
+  name,
+  options,
+  thinking,
+  chosen,
+  disabled_id,
+  disabled_why,
+  choose,
+}: ChoicesProps) {
   const label = name + (thinking ? "'s thinking" : "'s model")
   const turned = use_turn(thinking)
   return (
     <div ref={turned} className="chat__models" role="radiogroup" aria-label={label}>
-      {options.map((one) => (
-        <Button
-          kind="row"
-          key={one.id}
-          role="radio"
-          aria-checked={one.id === chosen}
-          className="chat__model"
-          onClick={() => choose(one.id)}
-        >
-          <span className="chat__model-tick">
-            <span className="chat__model-disc">{icon_tick}</span>
-          </span>
-          <span className="chat__model-what">
-            <span className="chat__model-name">{one.name}</span>
-            {one.about !== '' && <span className="chat__model-about">{one.about}</span>}
-          </span>
-        </Button>
-      ))}
+      {options.map((one) => {
+        const disabled = disabled_id !== undefined && one.id === disabled_id
+        const about = disabled && disabled_why ? disabled_why : one.about
+        return (
+          <Button
+            kind="row"
+            key={one.id}
+            role="radio"
+            aria-checked={!disabled && one.id === chosen}
+            disabled={disabled}
+            className="chat__model"
+            onClick={() => choose(one.id)}
+          >
+            <span className="chat__model-tick">
+              <span className="chat__model-disc">{icon_tick}</span>
+            </span>
+            <span className="chat__model-what">
+              <span className="chat__model-name">{one.name}</span>
+              {about !== '' && <span className="chat__model-about">{about}</span>}
+            </span>
+          </Button>
+        )
+      })}
     </div>
   )
 }

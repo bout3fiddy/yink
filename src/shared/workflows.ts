@@ -59,6 +59,10 @@ export type Workflow = {
   // and run until then by the default agent at its own model. Never the board's agents.
   readonly thinking?: WorkflowThinking | null
 
+  // One fallback model and level tried when the primary model cannot start or take the run.
+  // Never the same agent and model as `thinking`.
+  readonly fallback?: WorkflowThinking | null
+
   // The chats begun from its Edit and Investigate panel, oldest first, each by the id of the
   // agent that began it. The panel shows these of the board's chats, and no others.
   readonly chats?: readonly string[]
@@ -173,6 +177,14 @@ export type WorkflowAddInput = {
   readonly recipe: string
   readonly schedule: Schedule | null
   readonly thinking?: WorkflowThinking | null
+  readonly fallback?: WorkflowThinking | null
+}
+
+export function workflow_same_model(
+  a: WorkflowThinking | null | undefined,
+  b: WorkflowThinking | null | undefined,
+): boolean {
+  return !!a && !!b && a.agent === b.agent && a.model === b.model
 }
 
 export function workflow_add(
@@ -184,6 +196,11 @@ export function workflow_add(
   assert(board_id_pattern.test(input.board), 'a workflow is on a board')
   assert(input.schedule === null || schedule_valid(input.schedule), 'a schedule added is whole')
   assert(!input.thinking || workflow_thinking_valid(input.thinking), 'a model added is whole')
+  assert(!input.fallback || workflow_thinking_valid(input.fallback), 'a fallback added is whole')
+
+  if (workflow_same_model(input.thinking, input.fallback)) {
+    return refused('invalid', 'Fallback must be a different model than the primary model.')
+  }
 
   if (state.workflows.some((w) => w.id === input.id)) return refused('invalid', 'Id in use.')
 
@@ -207,6 +224,9 @@ export type WorkflowEdit = {
 
   // Another model and level. Null is never asked: a workflow always has a model.
   readonly thinking?: WorkflowThinking | null
+
+  // One fallback model and level, or null to turn fallback off.
+  readonly fallback?: WorkflowThinking | null
 }
 
 // A workflow changed: its words, or its schedule set, switched on or switched off.
@@ -218,10 +238,23 @@ export function workflow_change(state: WorkflowState, id: string, edit: Workflow
   const schedule = edit.schedule
   assert(!schedule || schedule_valid(schedule), 'a schedule changed to is whole')
   assert(!edit.thinking || workflow_thinking_valid(edit.thinking), 'a model changed to is whole')
+  assert(!edit.fallback || workflow_thinking_valid(edit.fallback), 'a fallback changed to is whole')
+
+  const next_thinking = edit.thinking !== undefined ? edit.thinking : prior.thinking
+  const next_fallback = edit.fallback !== undefined ? edit.fallback : prior.fallback
+
+  if (edit.fallback !== undefined && workflow_same_model(next_thinking, next_fallback)) {
+    return refused('invalid', 'Fallback must be a different model than the primary model.')
+  }
 
   // What is left out, or given as undefined, stays as it was.
+  // If changing primary matches the kept fallback, clear fallback so they stay distinct.
   const given = Object.entries(edit).filter(([, value]) => value !== undefined)
-  const workflow: Workflow = { ...prior, ...Object.fromEntries(given) }
+  const merged: Workflow = { ...prior, ...Object.fromEntries(given) }
+  const workflow: Workflow =
+    edit.fallback === undefined && workflow_same_model(merged.thinking, merged.fallback)
+      ? { ...merged, fallback: null }
+      : merged
   const workflows = state.workflows.map((w) => (w.id === id ? workflow : w))
   const next = { ...state, version: state.version + 1, workflows }
   assert(workflows_state_valid(next), 'a changed workflow keeps the state valid')
@@ -333,6 +366,8 @@ function workflow_valid(value: unknown): value is Workflow {
     workflow_recipe_clean(w.recipe) === w.recipe &&
     (w.schedule === null || schedule_valid(w.schedule)) &&
     (w.thinking === undefined || w.thinking === null || workflow_thinking_valid(w.thinking)) &&
+    (w.fallback === undefined || w.fallback === null || workflow_thinking_valid(w.fallback)) &&
+    !workflow_same_model(w.thinking, w.fallback) &&
     (w.chats === undefined ||
       (Array.isArray(w.chats) &&
         w.chats.length <= workflow_chats_max &&

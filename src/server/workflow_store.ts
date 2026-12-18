@@ -80,6 +80,7 @@ export type WorkflowAsked = {
   readonly recipe: string
   readonly schedule: ScheduleAsked | null
   readonly thinking?: WorkflowThinking | null
+  readonly fallback?: WorkflowThinking | null
 }
 
 export type WorkflowEditAsked = {
@@ -88,6 +89,7 @@ export type WorkflowEditAsked = {
   readonly schedule?: ScheduleAsked
   readonly scheduled?: boolean
   readonly thinking?: WorkflowThinking | null
+  readonly fallback?: WorkflowThinking | null
 }
 
 export const model_always = 'A workflow always has a model.'
@@ -148,9 +150,13 @@ export class Workflows {
   private pumping = false
   private again = false
 
-  // When an agent was started for each run of its own model still waiting to be taken. Kept in
-  // memory: after a restart one is started again.
-  private readonly launched = new Map<string, number>()
+  // When an agent was started for each run of its own model still waiting to be taken, and
+  // whether it is on the primary model (0) or the fallback model (1). Kept in memory: after a
+  // restart one is started again.
+  private readonly launched = new Map<
+    string,
+    { readonly at_ms: number; readonly attempt: 0 | 1; readonly primary_why?: string }
+  >()
 
   constructor(
     private readonly disk: Disk,
@@ -251,7 +257,12 @@ export class Workflows {
       return { ok: false as const, code: 'invalid' as const, message: model_always }
     }
 
-    const words = { name: edit.name, recipe: edit.recipe, thinking: edit.thinking }
+    const words = {
+      name: edit.name,
+      recipe: edit.recipe,
+      thinking: edit.thinking,
+      fallback: edit.fallback,
+    }
     const change = this.commit(workflow_change(this.read(), id, { ...words, schedule }))
     assert(!change.ok || change.workflow?.id === id, 'the workflow changed is the one asked')
     return change
@@ -341,14 +352,51 @@ export class Workflows {
       return
     }
 
-    this.start_own(run, workflow.thinking ?? null)
+    this.start_own(run, workflow.thinking ?? null, workflow.fallback ?? null)
     assert(this.read().runs.length > 0, 'a run started is kept')
+  }
+
+  private launch_fallback(
+    run: Run,
+    fallback: WorkflowThinking | null,
+    primary_why: string,
+    now_ms: number,
+  ): void {
+    assert(primary_why.length > 0, 'a fallback follows a primary refusal')
+    assert(Number.isSafeInteger(now_ms) && now_ms >= 0, 'a fallback is placed in time')
+    const now = this.read().runs.find((r) => r.id === run.id)
+
+    if (now?.phase !== 'starting') return
+
+    if (fallback === null) {
+      this.save(run_refused(this.read(), run.id, primary_why, now_ms))
+      return
+    }
+
+    assert(workflow_thinking_valid(fallback), 'a fallback launched is a whole model')
+    // Marked first: the fallback agent may take it before its start is told.
+    this.launched.set(run.id, { at_ms: now_ms, attempt: 1, primary_why })
+    const launched = this.ports.launch(run, fallback)
+
+    if (launched === 'launched') return
+
+    this.launched.delete(run.id)
+    const after = this.read().runs.find((r) => r.id === run.id)
+
+    if (after?.phase !== 'starting') return
+
+    const why = `${primary_why} Fallback failed: ${launched}`
+    this.save(run_refused(this.read(), run.id, why, now_ms))
   }
 
   // A run: queued already (by an agent started before a restart), it has started; else an
   // agent is started for it, once while this host runs; not taken in time, or no agent can be
-  // started, it fails.
-  private start_own(run: Run, thinking: WorkflowThinking | null): void {
+  // started, it tries the fallback if set, or fails.
+  private start_own(
+    run: Run,
+    thinking: WorkflowThinking | null,
+    fallback: WorkflowThinking | null,
+  ): void {
     assert(run.phase === 'starting', 'only a decided run gets an agent')
     const now_ms = this.ports.now_ms()
 
@@ -357,34 +405,40 @@ export class Workflows {
       return this.save(run_started(this.read(), run.id))
     }
 
-    const at_ms = this.launched.get(run.id)
+    const active = this.launched.get(run.id)
 
-    if (at_ms === undefined) {
+    if (active === undefined) {
       // Marked first: the agent may take it before its start is told.
-      this.launched.set(run.id, now_ms)
+      this.launched.set(run.id, { at_ms: now_ms, attempt: 0 })
       const launched = this.ports.launch(run, thinking)
 
       if (launched === 'launched') return
 
       this.launched.delete(run.id)
-      const now = this.read().runs.find((r) => r.id === run.id)
-
-      if (now?.phase !== 'starting') return
-
-      return this.save(run_refused(this.read(), run.id, launched, now_ms))
+      return this.launch_fallback(run, fallback, launched, now_ms)
     }
 
-    assert(at_ms <= now_ms, 'an agent was started in the past')
+    assert(active.at_ms <= now_ms, 'an agent was started in the past')
 
-    if (now_ms - at_ms < workflow_take_ms) return
+    if (now_ms - active.at_ms < workflow_take_ms) return
 
     this.launched.delete(run.id)
-    this.save(run_refused(this.read(), run.id, 'No agent took the run in time.', now_ms))
+
+    if (active.attempt === 0 && fallback !== null) {
+      return this.launch_fallback(run, fallback, 'No primary agent took the run in time.', now_ms)
+    }
+
+    const why =
+      active.attempt === 1 && active.primary_why
+        ? `${active.primary_why} Fallback agent did not take the run in time.`
+        : 'No agent took the run in time.'
+    this.save(run_refused(this.read(), run.id, why, now_ms))
   }
 
   // An agent started for a run asks to take it, by its request id. The first ask of a run still
   // starting queues it, held for that agent; any other is refused. Its agent must be the one
-  // the workflow names, or the default agent for an older workflow that names none.
+  // the workflow names for the current attempt (primary, or fallback if primary failed), or the
+  // default agent for an older workflow that names none.
   take(request_id: string, member: BoardMember, agent: string): 'taken' | 'refused' {
     assert(request_id_pattern.test(request_id), 'a run is taken by its request id')
     assert(member.id.length > 0 && agent.length > 0, 'a run is taken by a member, of an agent')
@@ -396,7 +450,13 @@ export class Workflows {
 
     if (run?.phase !== 'starting' || workflow === undefined) return 'refused'
 
-    if ((workflow.thinking?.agent ?? this.ports.agent_default()) !== agent) return 'refused'
+    const active = this.launched.get(run.id)
+    const expected =
+      active?.attempt === 1 && workflow.fallback
+        ? workflow.fallback.agent
+        : (workflow.thinking?.agent ?? this.ports.agent_default())
+
+    if (expected !== agent) return 'refused'
 
     const text = workflow_request_text(workflow)
     const queued = this.ports.start(run, workflow, text, member)

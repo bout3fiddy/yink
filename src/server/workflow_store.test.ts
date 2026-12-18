@@ -695,3 +695,65 @@ test('a workflow always has a model: none is refused, and older ones are given t
   expect(host.workflows.thinking_fill(usual)).toBe(0)
   expect(host.workflows.read().version).toBe(version + 1)
 })
+
+test('a run falls back to its fallback model when the primary fails to launch or times out', () => {
+  const astra: WorkflowThinking = { agent: 'ChatGPT', model: 'gpt-6.3-astra', effort: 'xhigh' }
+  const claude: WorkflowThinking = { agent: 'Claude', model: 'opus-5.5', effort: 'medium' }
+
+  // Immediate launch failure on primary falls back to Claude right away.
+  const time = new VirtualTime()
+  const host = bench(
+    new SimulatedDisk(),
+    time,
+    () => true,
+    (_, thinking) => (thinking?.agent === 'ChatGPT' ? 'ChatGPT is out of credits.' : 'launched'),
+    false,
+  )
+  const added = host.workflows.add({
+    name: 'Repair',
+    board,
+    recipe: 'repair it',
+    schedule: null,
+    thinking: astra,
+    fallback: claude,
+  })
+  assert(added.ok && added.workflow !== undefined, 'added')
+  const played = host.workflows.play(added.workflow.id, 'k1', you)
+  assert(played.ok && played.run !== undefined, 'played')
+  expect(host.launched.map((l) => l.thinking)).toEqual([astra, claude])
+  expect(host.workflows.take(played.run.request_id, fresh, 'ChatGPT')).toBe('refused')
+  expect(host.workflows.take(played.run.request_id, fresh, 'Claude')).toBe('taken')
+  expect(host.workflows.read().runs[0]).toMatchObject({ phase: 'started', agent: fresh.label })
+
+  // Timeout on primary falls back to Claude; if fallback also fails to launch, reports both.
+  const time2 = new VirtualTime()
+  const host2 = bench(
+    new SimulatedDisk(),
+    time2,
+    () => true,
+    (_, thinking) => (thinking?.agent === 'Claude' ? 'Claude is unavailable.' : 'launched'),
+    false,
+  )
+  const added2 = host2.workflows.add({
+    name: 'Repair2',
+    board,
+    recipe: 'repair it',
+    schedule: null,
+    thinking: astra,
+    fallback: claude,
+  })
+  assert(added2.ok && added2.workflow !== undefined, 'added2')
+  const played2 = host2.workflows.play(added2.workflow.id, 'k2', you)
+  assert(played2.ok && played2.run !== undefined, 'played2')
+  expect(host2.launched.map((l) => l.thinking)).toEqual([astra])
+  time2.advance(workflow_take_ms)
+  host2.workflows.pump()
+  expect(host2.launched.map((l) => l.thinking)).toEqual([astra, claude])
+  expect(host2.workflows.read().runs[0]).toMatchObject({
+    phase: 'ended',
+    outcome: {
+      outcome: 'failed',
+      output: 'No primary agent took the run in time. Fallback failed: Claude is unavailable.',
+    },
+  })
+})

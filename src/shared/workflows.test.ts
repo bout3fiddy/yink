@@ -187,3 +187,33 @@ test('a model of its own is whole or none, is kept by a change, and cleared by n
   const broken = { ...before, workflows: [{ ...before.workflows[0], thinking: { model: 'x' } }] }
   expect(workflows_state_valid(broken)).toBe(false)
 })
+
+test('a workflow fallback must be a different model than its primary', () => {
+  const astra = { agent: 'ChatGPT', model: 'gpt-6.3-astra', effort: 'xhigh' as const }
+  const mini = { agent: 'ChatGPT', model: 'gpt-6.3-mini', effort: 'medium' as const }
+  const opus = { agent: 'Claude', model: 'opus-5.5', effort: 'medium' as const }
+  const base = workflow_change(added(workflows_empty(), 1), wid(1), { thinking: astra })
+  expect(base.ok).toBe(true)
+  if (!base.ok) return
+
+  // Same agent + same model is refused, even with a different thinking level.
+  const same = workflow_change(base.state, wid(1), {
+    fallback: { ...astra, effort: 'low' },
+  })
+  expect(same.ok).toBe(false)
+
+  // Different model on the same provider is accepted.
+  const same_provider = workflow_change(base.state, wid(1), { fallback: mini })
+  expect(same_provider.ok && same_provider.workflow?.fallback).toEqual(mini)
+  if (!same_provider.ok) return
+
+  // Different provider is accepted.
+  const other_provider = workflow_change(same_provider.state, wid(1), { fallback: opus })
+  expect(other_provider.ok && other_provider.workflow?.fallback).toEqual(opus)
+  if (!other_provider.ok) return
+
+  // Changing primary to match the kept fallback clears fallback so they stay distinct.
+  const collided = workflow_change(other_provider.state, wid(1), { thinking: opus })
+  expect(collided.ok && collided.workflow?.thinking).toEqual(opus)
+  expect(collided.ok && collided.workflow?.fallback).toBeNull()
+})

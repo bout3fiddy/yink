@@ -213,6 +213,10 @@ export const workflow_scheduled = (id: string, on: boolean) =>
 export const workflow_thinking = (id: string, thinking: WorkflowThinking | null) =>
   workflow_post({ action: 'change', id, thinking })
 
+// One fallback model and level tried when the primary cannot start, or null to switch it off.
+export const workflow_fallback = (id: string, fallback: WorkflowThinking | null) =>
+  workflow_post({ action: 'change', id, fallback })
+
 export const workflow_remove = (id: string) => workflow_post({ action: 'remove', id })
 
 // One write at a time, as a to-do's sheet writes (one_write.ts): a refusal goes once what it
