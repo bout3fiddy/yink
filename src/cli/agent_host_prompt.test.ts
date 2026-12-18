@@ -95,6 +95,13 @@ test('the thinker and the drawer are each told they are one agent, speaking as I
   expect(drawer.startsWith(entity_said('Moss'))).toBe(true)
 })
 
+// agy holds a message sent mid-turn for its next turn: the wait promises what every engine keeps.
+test('words said during the wait for the rest are not promised to join the turn', () => {
+  const told = host_system('/binding', null, directory, null)
+  expect(told).toContain('Words said meanwhile reach you as the next message;')
+  expect(told).not.toContain('join this turn')
+})
+
 test('the agent keeps board memory even when working in code', () => {
   const board = { folder: directory, parts: '/parts', title: 'Board' }
   const thinker = host_system('/binding', board, directory, null)

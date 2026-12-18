@@ -182,7 +182,7 @@ export const host_system = (
       'Spoken messages go when the voice pauses, so one may be a thought not yet finished: a',
       'fragment, a "hmm", or words that trail off on "so" or "and". Before acting on one that',
       'reads unfinished, wait for the rest once: run `sleep 8`. Words said meanwhile reach you',
-      'as the next message and join this turn; if none come, answer what you have.',
+      'as the next message; if none come, answer what you have.',
       'Give brief progress updates. Run long waits in the background so you can hear them.',
       `Your board binding is ${binding_file}. For words alone you need nothing more.`,
       ...(board === null ? [] : folder_said(board)),
