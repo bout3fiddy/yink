@@ -138,10 +138,14 @@ export const summaries_bytes_max = 8 * 1024 * 1024
 // At most 128 MiB of disposable page pictures across all 64 boards.
 export const previews_bytes_max = 2 * 1024 * 1024
 
-const file_size_limits: Partial<Record<FileName, number>> = {
+export const board_file_limits = {
   'events.state': event_journal_bytes_max,
   'takes.state': 32 * 1024 * 1024,
   'asks.state': asks_kept_bytes_max,
+}
+
+const file_size_limits: Partial<Record<FileName, number>> = {
+  ...board_file_limits,
   'native.generation': 36,
   'browser.pairings': 8192,
   'devices.registry': 8192,

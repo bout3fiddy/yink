@@ -3,12 +3,12 @@
 // file, the next write imports all three together with the new contents.
 import fs from 'node:fs'
 import path from 'node:path'
-import { sqlite_open, type Sqlite } from '../runtime/sqlite'
+import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
 import {
   journal_open, journal_rows_read, journal_rows_write, journal_schema,
 } from './approval_journal'
-import { event_journal_bytes_max, header_size_bytes_max, StorageError } from './storage'
+import { board_file_limits, header_size_bytes_max, StorageError } from './storage'
 
 export const board_file_name = 'board.sqlite'
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
@@ -88,14 +88,17 @@ class BoardFile {
     const db = this.db
     assert(db !== undefined, 'a current board has a committed database')
     try {
+      const limit = board_file_limits[name]
       const row = db.prepare(`
         SELECT stamp.header, stamp.bytes AS size, files.bytes AS body FROM stamp
         LEFT JOIN files USING(name) WHERE name = ?
-      `).get(name)
+          AND stamp.bytes BETWEEN 0 AND ?
+          AND (files.bytes IS NULL OR length(files.bytes) = stamp.bytes)
+      `).get(name, limit)
       if (!row) throw Error('Missing board file stamp.')
       if (row.header === null && row.size === 0 && row.body === null) return null
       const bytes = name === 'events.state' && row.body === null
-        ? journal_rows_read(db, event_journal_bytes_max) : row.body
+        ? journal_rows_read(db, limit) : row.body
       if (!(bytes instanceof Uint8Array) || bytes.length !== row.size ||
           board_file_header(bytes) !== row.header) {
         throw Error('Incomplete board file.')
@@ -130,21 +133,16 @@ class BoardFile {
       assert(pending.size <= board_file_held.length, 'writes are bounded by the names held')
       if (!this.db) {
         assert(this.state === 'empty', 'only the first write can create a database')
-        if (this.file === ':memory:') this.db = sqlite_open(this.file)
-        else {
-          fs.closeSync(fs.openSync(this.file, 'wx', 0o600))
-          this.db = journal_open(this.file)
-        }
+        this.db = this.file === ':memory:' ? sqlite_open(this.file) : journal_open(this.file, true)
       }
       const db = this.db
       if (this.state === 'empty' && this.file !== ':memory:') {
         db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
       }
 
-      db.exec('BEGIN IMMEDIATE')
-      try {
+      let complete = true
+      sqlite_write(db, () => {
         if (this.state === 'empty') db.exec(schema)
-        let complete = true
         if (this.state !== 'current') {
           for (const name of board_file_held) {
             if (pending.has(name)) continue
@@ -155,7 +153,7 @@ class BoardFile {
               // Home can still use chat with an unreadable asks file. Leave that file
               // alone and the board stale, so its reader sees the original error.
               if (name === 'events.state' || !(error instanceof StorageError)) throw error
-              bytes = new Uint8Array()
+              bytes = null
               complete = false
             }
             this.store(db, name, bytes)
@@ -169,12 +167,8 @@ class BoardFile {
         for (const [name, change] of pending) {
           this.old.write(name, change.bytes, change.approval)
         }
-        db.exec('COMMIT')
-        this.state = complete ? 'current' : 'stale'
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
+      })
+      this.state = complete ? 'current' : 'stale'
       return result
     } finally {
       this.pending = undefined
@@ -183,6 +177,7 @@ class BoardFile {
 
   private store(db: Sqlite, name: HeldName, bytes: Uint8Array | null): void {
     assert(db === this.db, 'the stamp and contents belong to the same board')
+    assert(this.state !== 'current' || this.pending?.has(name), 'only changed files are replaced')
     const header = bytes && board_file_header(bytes)
     db.prepare('INSERT OR REPLACE INTO stamp VALUES(?, ?, ?)')
       .run(name, header, bytes?.length ?? 0)
@@ -199,6 +194,7 @@ class BoardFile {
   }
 
   close(): void {
+    assert(!this.closed, 'a board file is closed once')
     assert(!this.pending, 'close outside a transaction')
     this.db?.close()
     this.db = undefined

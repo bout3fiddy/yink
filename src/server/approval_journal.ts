@@ -3,7 +3,7 @@
 // its draft and retry keys uniquely indexed inside the same transaction.
 import fs from 'node:fs'
 import path from 'node:path'
-import { sqlite_open, type Sqlite } from '../runtime/sqlite'
+import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import { events_count_max } from '../shared/whiteboard'
 
@@ -32,13 +32,14 @@ export function journal_sqlite(file: string): boolean {
   }
 }
 
-export function journal_open(file: string): Sqlite {
+export function journal_open(file: string, create = false): Sqlite {
   // A crash can leave a rollback journal. SQLite recovers it on first read.
   for (const suffix of ['-journal', '-wal', '-shm']) {
     const part = fs.lstatSync(file + suffix, { throwIfNoEntry: false })
     if (part && (!part.isFile() || part.nlink !== 1)) throw Error('Invalid journal companion.')
   }
   assert(path.isAbsolute(file), 'the database belongs to an absolute board directory')
+  if (create) fs.closeSync(fs.openSync(file, 'wx', 0o600))
   const db = sqlite_open(file)
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;')
@@ -136,20 +137,15 @@ export function journal_save(file: string, bytes: Uint8Array, first: boolean): v
   if (first) {
     fs.rmSync(file, { force: true })
     fs.rmSync(file + '-journal', { force: true })
-    fs.closeSync(fs.openSync(file, 'wx', 0o600))
   }
 
-  const db = journal_open(file)
+  const db = journal_open(file, first)
   try {
-    db.exec('BEGIN IMMEDIATE')
-    try {
+    sqlite_write(db, () => {
       if (first) db.exec(journal_schema)
-      assert(journal_rows_write(db, bytes), 'only the current journal goes to SQLite')
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+      const saved = journal_rows_write(db, bytes)
+      assert(saved, 'only the current journal goes to SQLite')
+    })
     assert(fs.statSync(file).size > magic.length, 'a committed database has a header and pages')
   } finally {
     db.close()

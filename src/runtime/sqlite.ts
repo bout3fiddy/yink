@@ -23,3 +23,14 @@ export function sqlite_open(file: string): Sqlite {
   const Database = runtime === 'bun' ? driver.Database : driver.DatabaseSync
   return new Database(file)
 }
+
+export function sqlite_write(db: Sqlite, change: () => void): void {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    change()
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
