@@ -28,7 +28,6 @@ export class RequestListener {
     private owner: string,
     private member: BoardMember,
     private grant: Grant,
-    private current: () => boolean,
     private pictures: PicturesLevel,
   ) {}
 
@@ -51,16 +50,12 @@ export class RequestListener {
 
     if (!authorized(request, term)) return null
 
-    const current = () =>
-      registry.member_for_owner(session, owner)?.id === member.id &&
-      registry.credential(key, session, owner) === term
     return new RequestListener(
       registry,
       session,
       owner,
       member,
       registry.agent_grant(session, member.id),
-      current,
       pictures_level(request.headers),
     )
   }
@@ -68,7 +63,7 @@ export class RequestListener {
   open(peer: Peer): void {
     assert(this.subscription.phase === 'admitted', 'one subscription per upgraded peer')
 
-    if (!this.grant.live || !this.current()) return this.stop(peer, stream_detached)
+    if (!this.grant.live) return this.stop(peer, stream_detached)
 
     assert(this.seen.size === 0, 'catch-up starts with no prior deliveries')
     const unsubscribe = this.registry.subscribe(this.session, (detached) => {
@@ -99,8 +94,6 @@ export class RequestListener {
   }
 
   private pump(peer: Peer): void {
-    if (!this.current()) return this.stop(peer, stream_detached)
-
     const subscription = this.subscription
     assert('unsubscribe' in subscription, 'registration precedes catch-up')
 

@@ -367,14 +367,12 @@ const posted_routes = new Map<string, typeof picture_put_route>([
 async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
   const { request, registry, session, owner, key, action, url } = scoped
   const member = registry.member_for_owner(session, owner)
-  const current = () =>
-    owner !== null &&
-    member !== null &&
-    registry.member_for_owner(session, owner)?.id === member.id &&
-    owner === request.headers.get('x-board-owner') &&
-    authorized(request, registry.credential(key, session, owner))
-  if (owner === null || !member || !current()) return denied(request)
-  if (!body_grant(request)) body_admit(request, current, registry.agent_grant(session, member.id))
+  if (!owner || !member || !authorized(request, registry.credential(key, session, owner))) {
+    return denied(request)
+  }
+  const grant = registry.agent_grant(session, member.id)
+  const current = () => grant.live
+  if (!body_grant(request)) body_admit(request, current, grant)
 
   const carried = carried_routes.get(action)
 

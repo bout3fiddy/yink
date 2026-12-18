@@ -5,7 +5,7 @@ import { VirtualTime } from '../simulation/virtual_time'
 import { BoardRegistry } from './board_registry'
 import { video_admit } from './board_videos'
 import { grant_end, grant_open } from './grant'
-import { body_admit, preview_put } from './http_body'
+import { body_admit, body_reserve, preview_put } from './http_body'
 import { video_put_route } from './http_video'
 import { wait_for_change } from './http_wait'
 
@@ -102,4 +102,19 @@ test('two devices cannot share a session id until the first returns its place', 
   grant_end(second)
   expect(board.sessions_count('draw')).toBe(0)
   registry.destroy()
+})
+
+test('closing a socket can finish a read before revocation reaches its reservation', () => {
+  const grant = grant_open({ kind: 'device', id: 'one', time: new VirtualTime() })
+  const request = new Request('http://localhost/')
+  body_admit(request, () => true, grant)
+  let returned = 0
+  grant.own(() => {
+    finish()
+    expect(returned).toBe(1)
+  })
+  const finish = body_reserve(request, () => { returned++ })
+  grant_end(grant)
+  finish()
+  expect(returned).toBe(1)
 })

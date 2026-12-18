@@ -21,7 +21,7 @@ import {
   type TodoRefusalCode,
 } from '../shared/todos'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error } from './http_body'
+import { body_discard, body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { wait_for_change } from './http_wait'
 import { authorized } from './whiteboard_keys'
@@ -93,8 +93,10 @@ export function bound_agent(
   if (!session || !owner || !machine_key || !board_id_pattern.test(session)) return null
   const member = registry.member_for_owner(session, owner)
   if (!member) return null
-  const term = registry.credential(machine_key, session, owner)
-  if (!authorized(request, term)) return null
+  const grant = body_grant(request)
+  if (grant?.kind === 'agent') {
+    if (!grant.live || grant.board !== session || grant.id !== member.id) return null
+  } else if (!authorized(request, registry.credential(machine_key, session, owner))) return null
   const project = project_of(registry.projects(), session)?.id ?? null
   return { board: session, who: member.label, project }
 }

@@ -61,7 +61,10 @@ export function guest_socket_track(guest_id: string, socket: Closable, time = ti
 export function guest_grant(guest_id: string, time: Time): Grant {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
   const existing = guest_leases.get(guest_id)
-  if (existing) return existing
+  if (existing) {
+    assert(id_pattern.test(guest_id), 'a held lease names a valid guest id')
+    return existing
+  }
   const guest = active_guests.session(guest_id)
   const grant = grant_open({
     kind: 'guest', id: guest_id, time, board: guest?.board, until_ms: guest?.expires_ms ?? 0,
@@ -75,11 +78,6 @@ export function guest_grant(guest_id: string, time: Time): Grant {
     assert(active_guests.expiry(guest_id) === null, 'an ended lease is gone')
   })
   return grant
-}
-
-export function guest_lease_holds(guest_id: string): boolean {
-  assert(id_pattern.test(guest_id), 'a held lease names a valid guest id')
-  return guest_leases.get(guest_id)?.live ?? false
 }
 
 export function guest_socket_untrack(guest_id: string, socket: Closable): void {

@@ -53,6 +53,7 @@ import { png_size } from '../shared/png'
 import { bounds_valid, type Board, type ImageResult } from './board'
 import type { BoardRegistry } from './board_registry'
 import {
+  admission_revoked,
   body_admit,
   body_discard,
   body_grant,
@@ -77,7 +78,6 @@ import {
   device_kept,
   device_grant,
   devices_end,
-  devices_serving,
   device_paired,
 } from './http_agents'
 import {
@@ -123,7 +123,6 @@ import {
   guest_credential_present,
   guest_from_request,
   guest_grant,
-  guest_lease_holds,
   guest_socket_track,
   guest_socket_untrack,
   guests_store,
@@ -278,9 +277,9 @@ const session_id_pattern = /^[A-Za-z0-9_-]{1,64}$/
 const device_sockets = new Set<Socket>()
 
 export function device_sockets_close(): void {
-  direct_revoke()
   const open = [...device_sockets]
   devices_end()
+  direct_revoke()
   assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
   const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
   assert(open.every(devices_only), 'only pages of devices are closed')
@@ -288,11 +287,11 @@ export function device_sockets_close(): void {
 
 // One device was forgotten: its own live connections are closed, and no one else's.
 export function device_sockets_close_one(id: string): void {
-  direct_revoke()
   assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
   const own = (socket: Socket) =>
     !(socket.data instanceof RequestListener) && socket.data.device === id
   devices_end(id)
+  direct_revoke()
   assert(![...device_sockets].some(own), 'a forgotten device keeps no live connection')
 }
 
@@ -452,7 +451,7 @@ function socket_heard(
 ): void {
   assert(board_id_pattern.test(data.board), 'a heard socket names a valid board')
   assert(data.session_id.length > 0, 'a heard socket names its session')
-  if (data.guest !== null && !guest_lease_holds(data.guest.id)) return
+  if (data.grant?.live === false) return
 
   const text = typeof message === 'string' ? message : message.toString('utf8')
   registry.board_open(data.board)?.session_message(data.session_id, socket_minimal(socket), text)
@@ -477,7 +476,7 @@ type SocketSends = {
 // What a page asked of its connection: an opening in parts, and large messages gzipped. A
 // guest's is sent nothing once its lease has ended, which the clock can do before its timer.
 type SocketAsks = Readonly<
-  Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume'> & { guest?: GuestStamp | null }
+  Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume' | 'grant'>
 >
 const asks_none: SocketAsks = { parts: false, gzip: false }
 
@@ -492,7 +491,7 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
   if (minimal === undefined) {
     const send = (data: string) => {
       assert(data.length > 0, 'the room sends no empty message')
-      if (asks.guest && !guest_lease_holds(asks.guest.id)) return
+      if (asks.grant?.live === false) return
       const large = data.length >= compress_from_chars
       const packed = gzip && large ? sync_gzip(data) : null
       if (packed === null) socket.send(data, large)
@@ -704,9 +703,11 @@ function settings_asker(
   const local = loopback_request(url, server, request, options)
   const key = options.machine_key
   const mac = local && !relay && key !== undefined && authorized(request, key)
-  const token = device_token(request, relay, device_paired)
-  const paired = token !== null
-  if (local && !mac && token) device_admit(request, token, options.registry)
+  if (local && !mac) {
+    const token = device_token(request, relay, device_paired)
+    if (token) device_admit(request, token, options.registry)
+  }
+  const paired = body_grant(request)?.kind === 'device'
   assert(!mac || local, 'only loopback is the Mac')
   assert(!relay || !mac, 'nothing over the handshake server is the Mac')
   const who = mac ? 'this computer' : device_named(request)
@@ -912,8 +913,8 @@ function board_route(
 
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
-  const owner = () => body_grant(request)?.live !== false &&
-    caller_is_owner(request, options.relay_origin ?? null, local)
+  const owner = () => local ||
+    (body_grant(request)?.kind === 'device' && !admission_revoked(request))
   if (pathname === path_drawing_png) return drawing_route(request, url, registry, id, owner)
   if (pathname === path_page_shots) {
     return page_shots_route(request, url, (run) => board_with(registry, id, run), owner)
@@ -1048,7 +1049,7 @@ function devices_route(
 }
 
 function device_admit(request: Request, token: string, registry: BoardRegistry) {
-  const id = devices_serving()?.devices.id_of(token)
+  const id = device_socket_id(token)
   assert(id != null, 'a paired token names its device')
   assert(!body_grant(request), 'a request has a single device')
   body_admit(request, () => device_paired(token), device_grant(id, registry.clock()))
@@ -1086,7 +1087,8 @@ function gate(
     return null
   }
 
-  if (!feature_closed(path_multiplayer, settings_home()) && guest_knock_allowed(request, url)) {
+  if (!feature_closed(path_multiplayer, settings_home()) &&
+    guest_knock_allowed(request, url, options.registry.now_ms())) {
     return null
   }
 
@@ -1122,9 +1124,12 @@ function agent_credential(request: Request, url: URL, options: ServerOptions): b
 
   if (!board_id_pattern.test(session) || !owner_pattern.test(owner)) return false
 
-  if (options.registry.member_for_owner(session, owner) === null) return false
-
-  return authorized(request, options.registry.credential(key, session, owner))
+  const member = options.registry.member_for_owner(session, owner)
+  if (!member) return false
+  if (!authorized(request, options.registry.credential(key, session, owner))) return false
+  const grant = options.registry.agent_grant(session, member.id)
+  body_admit(request, () => grant.live, grant)
+  return true
 }
 
 const proxy_headers = [
@@ -1182,7 +1187,8 @@ function held_upgrade(
 
   // From elsewhere, the gate let it in by a paired device's token: forgotten, the device has it
   // closed with the rest of its pages.
-  const device = local ? null : device_socket_id(request, false)
+  const grant = body_grant(request)
+  const device = grant?.kind === 'device' ? grant.id : null
 
   if (!local && device === null) return text(403, 'Not authorized.')
 
@@ -1274,10 +1280,11 @@ function sync_upgrade(
 ): Response | undefined {
   assert(board_id_pattern.test(board), 'a sync connection names a valid board')
   const { registry } = options
-  const relay = options.relay_origin ?? null
-  const guest = caller_guest(request, url, options, relay, local)
+  const admission = body_grant(request)
+  const guest = admission?.kind === 'guest' ? guests_store().session(admission.id) : null
   // Outside this computer, the gate let it in by a paired device's or guest's token.
-  const device = local || guest !== null ? null : device_socket_id(request, relay !== null)
+  const device = admission?.kind === 'device' ? admission.id : null
+  if (admission?.kind === 'guest' && !guest) return text(403, 'Not authorized.')
 
   if (guest !== null && guest.board !== board) return text(403, 'Not authorized.')
   if (!local && device === null && guest === null) return text(403, 'Not authorized.')
@@ -1665,8 +1672,9 @@ function route_multiplayer(
   assert(url.pathname.startsWith(path_multiplayer), 'only multiplayer paths route here')
   const relay = options.relay_origin ?? null
   const local = loopback_request(url, server, request, options)
-  const guest = caller_guest(request, url, options, relay, local)
-  const owner = guest === null && caller_is_owner(request, relay, local)
+  const grant = body_grant(request)
+  const guest = grant?.kind === 'guest' ? guests_store().session(grant.id) : null
+  const owner = grant?.kind !== 'guest' && caller_is_owner(request, relay, local)
   assert(!(owner && guest !== null), 'a request is never both owner and guest')
   return multiplayer_route(request, url, {
     registry: options.registry,
@@ -1714,7 +1722,7 @@ const knock_open_paths = new Set([
 ])
 
 // Unauthenticated invite & knock paths permitted only while the multiplayer flag is on.
-function guest_knock_allowed(request: Request, url: URL): boolean {
+function guest_knock_allowed(request: Request, url: URL, now_ms: number): boolean {
   assert(url.pathname.startsWith('/'), 'knock check inspects an absolute path')
   if (url.pathname === features_path && request.method === 'GET') return true
   if (knock_open_paths.has(url.pathname)) return true
@@ -1722,7 +1730,7 @@ function guest_knock_allowed(request: Request, url: URL): boolean {
   const parsed = board_page_parse(url.pathname)
   const code = url.searchParams.get('guest')
   if (parsed === null || parsed.role !== 'draw' || code === null) return false
-  const invited = guests_store().invite_board(code, Date.now())
+  const invited = guests_store().invite_board(code, now_ms)
   assert(invited === null || invited.length > 0, 'invited board id is non-empty')
   return invited === parsed.id
 }

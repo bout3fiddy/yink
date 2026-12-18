@@ -285,7 +285,7 @@ export class DirectPeers {
     assert(origin.startsWith('https://'), 'a device is met from a page of the handshake server')
     assert(!grant || grant.kind === 'device', 'only a device asks to meet')
     const sdp = offer_read(offer)
-    const ended = () => this.stopped || grant?.live === false || !this.deps.paired(device)
+    const ended = () => this.stopped || !(grant?.live ?? this.deps.paired(device))
 
     if (sdp === null || ended()) return null
 
@@ -414,7 +414,8 @@ export class DirectPeers {
   private current(peer: Peer): boolean {
     if (this.peers.get(peer.id) !== peer) return false
     assert(peer.answer.phase !== 'closed', 'only live meetings remain in the map')
-    if (this.deps.paired(peer.device)) return true
+    // A grant removes the peer synchronously. An independent caller supplies only paired.
+    if (peer.release || this.deps.paired(peer.device)) return true
     this.close(peer, 'unpaired')
     return false
   }
@@ -678,8 +679,9 @@ export class DirectPeers {
     assert(Number.isFinite(now_ms), 'the sweep happens at a time')
 
     for (const peer of [...this.peers.values()]) {
-      if (!this.deps.paired(peer.device)) this.close(peer, 'its device is no longer paired')
-      else if (peer.channels.phase === 'attached') {
+      if (!peer.release && !this.deps.paired(peer.device)) {
+        this.close(peer, 'its device is no longer paired')
+      } else if (peer.channels.phase === 'attached') {
         if (peer.channels.line.silent()) this.close(peer, 'silent')
       } else if (now_ms - peer.made_ms > unopened_ms_max) this.close(peer, null)
     }

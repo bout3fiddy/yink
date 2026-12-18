@@ -17,7 +17,8 @@ import {
 import type { BoardRegistry } from './board_registry'
 import { video_admit } from './board_videos'
 import {
-  body_discard, body_grant, body_reader, body_revoked, json_error, lookup_error,
+  body_discard, body_grant, body_reader, body_reserve, body_revoked, json_error,
+  lookup_error,
 } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { VideoUpload } from './storage'
@@ -58,15 +59,14 @@ export async function video_put_route(
     return release === 'busy' ? video_busy() : video_full()
   }
 
-  const grant = body_grant(request)
-  const detach = grant?.own(release)
+  const give_back = body_reserve(request, release)
   try {
+    if (body_grant(request)?.signal.aborted) return body_revoked(request)!
     const upload = await lookup.board.videos.upload()
     const arrival = { request, registry, session, current, upload, declared, pdf }
     return await video_arrive(arrival)
   } finally {
-    detach?.()
-    if (!grant?.signal.aborted) release()
+    give_back()
   }
 }
 

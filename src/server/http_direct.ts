@@ -6,7 +6,7 @@
 import { assert } from '../shared/assert'
 import { DirectPeers, direct_more_path, direct_path, type DirectDeps } from './direct'
 import { time_real } from '../shared/time'
-import { device_grant, device_paired, devices_serving, unpaired } from './http_agents'
+import { device_grant, device_paired, device_socket_id, unpaired } from './http_agents'
 import { body_admit, body_grant, body_read, body_wait, json_error } from './http_body'
 import { device_token } from './http_gate'
 
@@ -64,7 +64,7 @@ export async function direct_route(
   if (device === null) return unpaired()
 
   const admitted = peers ?? direct_peers({ time: body_grant(request)?.time })
-  const id = devices_serving()?.devices.id_of(device)
+  const id = device_socket_id(device)
   if (!id) return unpaired()
   const grant = device_grant(id, admitted.worker.time)
   if (!body_grant(request)) body_admit(request, () => device_paired(device), grant)

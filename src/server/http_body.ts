@@ -29,10 +29,9 @@ export function json_error(
   )
 }
 
-// Bind a write, delayed picture read or held read to the device or guest that began it. Reading
-// the body, copying a file or waiting for change can outlive it. Weak keys retire with the
-// request, including refused, aborted and expired waits. Local commands have no pairing to
-// recheck.
+// One grant follows the request from admission through its last wait. A credential source
+// can also withdraw independently of the connection callbacks, so the body and answer
+// boundaries still accept its predicate. Local commands have no pairing to check.
 const admitted = new WeakMap<Request, { current: () => boolean; grant?: Grant }>()
 
 export const body_grant = (request: Request) => admitted.get(request)?.grant
@@ -52,6 +51,22 @@ export const body_timeout = (request: Request, ms: number) => {
   const signal = AbortSignal.any([controller.signal, grant.signal])
   assert(cancel !== null || signal.aborted, 'a refused timer leaves no fetch running')
   return { signal, cancel }
+}
+
+// Closing a socket can complete its requests inside grant teardown, before the grant
+// reaches their reservations. Whichever arrives first returns the space exactly once.
+export const body_reserve = (request: Request | undefined, give_back: () => void) => {
+  let held = true
+  const release = () => {
+    if (!held) return
+    held = false
+    give_back()
+  }
+  const detach = request && body_grant(request)?.own(release)
+  return () => {
+    detach?.()
+    release()
+  }
 }
 
 // Cancel a stalled reader immediately. Normal completion detaches it from the grant.
@@ -240,9 +255,9 @@ export async function preview_put(
   if (declared > budget.available) {
     return json_error(503, 'busy', 'Too many pictures are arriving. Try again shortly.')
   }
-  const give_back = () => { budget.available += declared }
-  const { reader, release } = body_reader(request, give_back)
+  const { reader, release } = body_reader(request)
   budget.available -= declared
+  const give_back = body_reserve(request, () => { budget.available += declared })
   try {
     const bytes = new Uint8Array(declared)
     let used = 0
@@ -267,6 +282,6 @@ export async function preview_put(
     return await commit(bytes)
   } finally {
     release()
-    if (!body_grant(request)?.signal.aborted) give_back()
+    give_back()
   }
 }

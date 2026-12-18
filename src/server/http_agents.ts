@@ -113,7 +113,7 @@ const grants = new Map<string, Grant>()
 export function device_grant(id: string, time: Time): Grant {
   assert(/^[0-9a-f]{16}$/.test(id), 'only an admitted device has a grant')
   const prior = grants.get(id)
-  if (prior) return prior
+  if (prior?.live) return prior
   if (grants.size === devices_max) {
     for (const known of grants.keys()) if (!device_kept(known)) devices_end(known)
   }
@@ -217,6 +217,8 @@ export function agent_started(registry: BoardRegistry, session: string): { start
 
 export function agents_power(request: Request, local: boolean): boolean {
   assert(typeof local === 'boolean', 'a request is from the Mac or not')
+  const grant = body_grant(request)
+  if (grant?.kind === 'device') return grant.live
   const token = device_token(request, false, device_paired)
   const paired = token !== null
   assert(!paired || device_paired(token), 'only a device that shows a known token is paired')
@@ -253,8 +255,7 @@ export function device_kind(request: Request): string {
 
 // The id of the device whose token a live connection came in with: by it the connection is
 // closed when that device is forgotten. The gate has let the request in, so a token is known.
-export function device_socket_id(request: Request, relay: boolean): string | null {
-  const token = device_token(request, relay, device_paired)
+export function device_socket_id(token: string | null): string | null {
   const id = state?.devices.id_of(token) ?? null
   assert(id === null || token !== null, 'only a token shown has an id')
   assert(id === null || /^[0-9a-f]{16}$/.test(id), 'an id is 64 bits of hex')

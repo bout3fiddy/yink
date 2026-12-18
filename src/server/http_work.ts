@@ -1,5 +1,5 @@
 import { assert } from '../shared/assert'
-import { body_grant } from './http_body'
+import { body_reserve } from './http_body'
 
 type Route = Response | Promise<Response> | undefined
 
@@ -44,16 +44,13 @@ export class HttpWork {
     else this.pending++
     assert(this.pending <= requests_max && this.held <= held_waiting_max, 'one slot each')
     this.joining++
-    const release = () => {
+    const release = body_reserve(request, () => {
       assert((held ? this.held : this.pending) > 0, 'a completed operation held a slot')
       if (held) this.held--
       else this.pending--
-    }
-    const grant = request && body_grant(request)
-    const detach = grant?.own(release)
+    })
     return result.finally(() => {
-      detach?.()
-      if (!grant?.signal.aborted) release()
+      release()
       this.joining--
       assert(this.joining >= this.pending + this.held, 'shutdown joins every reserved slot')
       if (this.joining === 0) this.settle?.()

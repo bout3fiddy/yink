@@ -14,6 +14,7 @@ import { device_named, device_paired, devices_serving, unpaired } from './http_a
 import {
   admission_revoked,
   body_discard,
+  body_grant,
   body_read,
   body_released,
   json_error,
@@ -56,8 +57,10 @@ export async function devices_settings_route(
 
   if (!body.ok) return body.response
 
-  // The devices may have changed while the body was read: the token is judged again.
-  const shown = device_token(request, relay, device_paired)
+  // A Mac request can also carry a token. Only that token needs separate authentication.
+  const grant = body_grant(request)
+  const shown = grant?.kind === 'device' ? (grant.live ? token : null)
+    : device_token(request, relay, device_paired)
 
   if (shown === null && !mac) return unpaired()
 
