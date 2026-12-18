@@ -260,6 +260,9 @@ mutate LiveViews LeakPage Clean
 mutate LiveViews DoubleInput OneTarget
 mutate LiveViews LoseField Stable
 mutate LiveViews PublishEvent Private
+mutate LiveViews SaveLive NoRows
+mutate LiveViews PassOlder Latest
+mutate LiveViews ShareSlot Latest
 
 check Canvas Canvas pass
 mutate Canvas IgnoreHash UnchangedTarget
@@ -307,6 +310,10 @@ mutate Ear KeepSpeech OwnSpeech
 mutate Ear SharedWake Wakeable
 mutate Ear SharedLoud Audible
 mutate Ear TopTaps Audible
+mutate Ear KeepTimer Together
+mutate Ear LateOpen Allowed
+mutate Ear LateGrant Together
+mutate Ear LateAnswer Retired
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
 mutate Wake SendFirst Fenced
@@ -428,6 +435,8 @@ check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly
 mutate Gestures LateHold CanHold
 mutate Gestures StickyZoom Recovered
+mutate Gestures IgnoreRest Rested
+mutate Gestures CarrySpeed Timed
 
 check TabSession TabSession pass
 mutate TabSession ForgetProbe Watched
