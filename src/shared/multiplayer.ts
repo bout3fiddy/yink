@@ -143,7 +143,7 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
   return { ...record, meta: prior }
 }
 
-// Every human-readable string inside a shape record (props.text, props.richText, frame name):
+// Every human-readable string inside a shape record (props.text, props.richText, frame name, meta):
 // surfaced verbatim in the owner's Draft & Approve preview so hidden text cannot ride along.
 // Null when the rich text is too large to read whole: the draft is refused, never cut short.
 export function shape_texts_extract(record: unknown): string[] | null {
@@ -159,6 +159,10 @@ export function shape_texts_extract(record: unknown): string[] | null {
   const rich = rich_text_collect(props.richText)
   if (rich === null) return null
   if (rich !== '') found.push(rich)
+
+  const meta = meta_texts_collect((record as { meta?: unknown }).meta)
+  if (meta === null) return null
+  found.push(...meta)
 
   assert(found.every((line) => line.length > 0), 'extracted text lines are non-empty')
   return found
@@ -185,6 +189,28 @@ function rich_text_collect(value: unknown): string | null {
   const joined = parts.join('').replace(/\s+/gu, ' ').trim()
   assert(typeof joined === 'string', 'rich text flattens to plain text')
   return joined
+}
+
+// Meta goes to the agent with the shape: each key and string in it, all but the guest's stamp.
+function meta_texts_collect(value: unknown): string[] | null {
+  assert(rich_text_nodes_max > 0, 'meta is read in bounded steps')
+  const found: string[] = []
+  const stack: unknown[] = [value]
+
+  for (let steps = 0; stack.length > 0; steps += 1) {
+    if (steps === rich_text_nodes_max) return null
+    const node = stack.pop()
+    if (typeof node === 'string' && node.trim() !== '') found.push(node.trim())
+    if (node === null || typeof node !== 'object') continue
+    const entries = Object.entries(node).filter(([key]) => node !== value || key !== guest_meta_key)
+    for (const [key, child] of entries.reverse()) {
+      stack.push(child)
+      if (!Array.isArray(node)) stack.push(key)
+    }
+  }
+
+  assert(found.every((line) => line.length > 0), 'meta text lines are non-empty')
+  return found
 }
 
 const guest_take_actions = new Set(['take/piece', 'take/stop', 'take/view', 'take/now'])
