@@ -174,9 +174,11 @@ export function shape_texts_extract(record: unknown): string[] | null {
       found.push(value.trim())
     }
 
-    const rich = rich_text_collect(props.richText)
+    const aside: string[] = []
+    const rich = rich_text_collect(props.richText, aside)
     if (rich === null) return null
     if (rich !== '') found.push(rich)
+    for (const line of aside) found.push(line)
   }
 
   const meta = meta_texts_collect((record as { meta?: unknown }).meta)
@@ -190,17 +192,33 @@ export function shape_texts_extract(record: unknown): string[] | null {
 // More nodes than a 16 MiB sync message can carry, at two bytes a node.
 const rich_text_nodes_max = 1 << 24
 
-function rich_text_collect(value: unknown): string | null {
+// Kinds of rich text node and mark, and the way a paragraph runs: names tldraw writes, not words.
+const rich_names = new Set([
+  'type', 'attrs', 'marks', 'dir', 'auto', 'ltr', 'rtl', 'doc', 'paragraph', 'text', 'hardBreak',
+  'bulletList', 'orderedList', 'listItem', 'heading', 'blockquote', 'codeBlock', 'bold', 'italic',
+  'code', 'strike', 'underline', 'highlight', 'link',
+])
+
+// The words, read in order. Anything else a node carries, such as a link's address, goes to the
+// agent too: `aside` gets it, a line for each string.
+function rich_text_collect(value: unknown, aside: string[]): string | null {
   assert(guest_message_length_max > 0, 'message size is bounded')
   const parts: string[] = []
   const stack: unknown[] = [value]
 
   for (let steps = 0; stack.length > 0; steps += 1) {
     if (steps === rich_text_nodes_max) return null
-    const node = stack.pop() as { type?: unknown; text?: unknown; content?: unknown } | null
+    const item = stack.pop()
+    if (typeof item === 'string' && item.trim() !== '') aside.push(item.trim())
+    const node = item as { type?: unknown; text?: unknown; content?: unknown } | null
     if (node === null || typeof node !== 'object') continue
-    if (node.type === 'text' && typeof node.text === 'string') parts.push(node.text)
+    const words = node.type === 'text' && typeof node.text === 'string'
+    if (words) parts.push(node.text as string)
     if (node.type === 'paragraph' && parts.length > 0) parts.push(' ')
+    const { content, text, ...rest } = node as Record<string, unknown>
+    const more = meta_texts_collect([rest, Array.isArray(content) ? null : content, words || text])
+    if (more === null) return null
+    for (const line of more) if (!rich_names.has(line)) aside.push(line)
     if (!Array.isArray(node.content)) continue
     for (let at = node.content.length - 1; at >= 0; at -= 1) stack.push(node.content[at])
   }
