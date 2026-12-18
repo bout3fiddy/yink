@@ -34,7 +34,6 @@ const media_schema = `
     PRIMARY KEY (session, kind, sha256)
   );
   CREATE INDEX IF NOT EXISTS media_sha256 ON media (sha256);
-  CREATE TABLE IF NOT EXISTS media_imported (session TEXT PRIMARY KEY);
 `
 
 export type BoardMedia = Pick<
@@ -288,106 +287,165 @@ export async function blob_hardlink_async(target: string, dest: string): Promise
   }
 }
 
-type LegacyRow = {
-  kind: 'picture' | 'video'
+type MediaKind = 'picture' | 'video'
+
+type ExistingRow = {
+  kind: MediaKind
+  sha256: string
+  bytes: number
+  modified_ms: number
+}
+
+type AdoptedEntry = {
+  kind: MediaKind
   sha256: string
   bytes: number
   modified_ms: number
   file: string
 }
 
-function legacy_scan(board_dir: string): LegacyRow[] {
-  assert(path.isAbsolute(board_dir), 'legacy media scan uses an absolute board directory')
-  const entries: LegacyRow[] = []
-  const pic_dir = path.join(board_dir, pictures_directory)
-  if (dir_check_sync(pic_dir, 'Unsafe pictures directory.')) {
-    for (const name of fs.readdirSync(pic_dir).filter((n) => picture_hash_pattern.test(n)).sort()) {
-      const file = path.join(pic_dir, name)
-      const stat = fs.lstatSync(file)
-      if (!stat.isFile() || stat.size === 0 || stat.size > picture_bytes_max) {
-        throw new StorageError('Invalid picture file.')
-      }
-      const digest = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
-      if (digest !== name) throw new StorageError(`Picture ${name} is damaged.`)
-      entries.push({ kind: 'picture', sha256: name, bytes: stat.size, modified_ms: 0, file })
-    }
-  }
-  const vid_dir = path.join(board_dir, videos_directory)
-  if (dir_check_sync(vid_dir, 'Unsafe videos directory.')) {
-    for (const name of fs.readdirSync(vid_dir).filter((n) => video_hash_pattern.test(n)).sort()) {
-      const file = path.join(vid_dir, name)
-      const stat = fs.lstatSync(file)
-      if (!stat.isFile() || stat.size === 0 || stat.size > video_bytes_max) continue
-      const modified_ms = Math.round(stat.mtimeMs)
-      entries.push({ kind: 'video', sha256: name, bytes: stat.size, modified_ms, file })
-    }
-  }
-  assert(entries.every((entry) => entry.bytes > 0), 'imported legacy entries have bytes')
-  return entries
+type ReconcilePlan = {
+  upsert: AdoptedEntry[]
+  remove: ExistingRow[]
+  unlink: string[]
 }
 
-function board_import_legacy(
-  db: Sqlite, blobs_dir: string, board_dir: string, session: string,
-): void {
-  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'import paths are absolute')
-  assert(board_id_pattern.test(session), 'imported media belongs to one board')
-  const entries = legacy_scan(board_dir)
-  if (entries.length > 0) {
-    dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
-    for (const entry of entries) {
-      const target = path.join(blobs_dir, entry.sha256)
-      if (!blob_link_once_sync(entry.file, target)) blob_hardlink_sync(target, entry.file)
+function file_sha256_sync(file: string, max_bytes: number): { sha256: string; bytes: number } {
+  assert(path.isAbsolute(file), 'hashed file uses an absolute path')
+  assert(max_bytes > 0, 'hashed file size is bounded')
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    const hash = createHash('sha256')
+    const chunk = new Uint8Array(64 * 1024)
+    let bytes = 0
+    for (;;) {
+      const read = fs.readSync(fd, chunk, 0, chunk.byteLength, null)
+      if (read === 0) break
+      bytes += read
+      if (bytes > max_bytes) break
+      hash.update(chunk.subarray(0, read))
     }
-    directory_sync(blobs_dir)
+    return { sha256: hash.digest('hex'), bytes }
+  } finally {
+    fs.closeSync(fd)
   }
-  sqlite_write(db, () => {
-    const add = db.prepare(`
-      INSERT OR IGNORE INTO media (session, kind, sha256, bytes, modified_ms)
-      VALUES (?, ?, ?, ?, ?)
-    `)
-    for (const e of entries) add.run(session, e.kind, e.sha256, e.bytes, e.modified_ms)
-    db.prepare('INSERT OR IGNORE INTO media_imported (session) VALUES (?)').run(session)
-  })
 }
 
-function board_sweep_legacy(db: Sqlite, board_dir: string, session: string): void {
-  assert(path.isAbsolute(board_dir), 'legacy sweep uses an absolute board directory')
-  assert(board_id_pattern.test(session), 'legacy sweep belongs to one board')
-  const has_row = db.prepare(
-    'SELECT 1 FROM media WHERE session = ? AND kind = ? AND sha256 = ?',
-  )
+function media_rows_of(db: Sqlite, session: string): Map<string, ExistingRow> {
+  assert(board_id_pattern.test(session), 'queried media rows belong to one board')
+  const existing = new Map<string, ExistingRow>()
+  if (!has_table(db, 'media')) return existing
+  const rows = db.prepare(
+    'SELECT kind, sha256, bytes, modified_ms FROM media WHERE session = ?',
+  ).all(session)
+  for (const row of rows) {
+    const kind: MediaKind = row.kind === 'picture' ? 'picture' : 'video'
+    const sha256 = String(row.sha256)
+    existing.set(`${kind}:${sha256}`, {
+      kind, sha256, bytes: Number(row.bytes), modified_ms: Number(row.modified_ms),
+    })
+  }
+  assert(existing.size === rows.length, 'each media row has a unique key per board')
+  return existing
+}
+
+function board_reconcile_plan(
+  existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string,
+): ReconcilePlan {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
+  const upsert: AdoptedEntry[] = []
+  const unlink: string[] = []
+  const present = new Set<string>()
   const folders = [
-    [pictures_directory, 'picture', picture_hash_pattern],
-    [videos_directory, 'video', video_hash_pattern],
+    [pictures_directory, 'picture', picture_hash_pattern, picture_bytes_max],
+    [videos_directory, 'video', video_hash_pattern, video_bytes_max],
   ] as const
-  for (const [subdir, kind, pattern] of folders) {
+
+  for (const [subdir, kind, pattern, max_bytes] of folders) {
     const dir = path.join(board_dir, subdir)
     if (!dir_check_sync(dir, `Unsafe ${subdir} directory.`)) continue
-    for (const name of fs.readdirSync(dir)) {
+    for (const name of fs.readdirSync(dir).sort()) {
       const file = path.join(dir, name)
       if (name.startsWith(blob_link_prefix)) {
-        if (!active_temps.has(file)) fs.rmSync(file, { force: true })
+        if (!active_temps.has(file)) unlink.push(file)
         continue
       }
       if (!pattern.test(name)) continue
-      const entry = fs.lstatSync(file, { throwIfNoEntry: false })
-      if (!entry?.isFile()) continue
-      if (!has_row.get(session, kind, name)) fs.rmSync(file, { force: true })
+      const key = `${kind}:${name}`
+      const row = existing.get(key)
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+      if (!stat) continue
+      const blob = fs.lstatSync(path.join(blobs_dir, name), { throwIfNoEntry: false })
+      const linked = Boolean(
+        stat.isFile() && blob?.isFile() && stat.dev === blob.dev && stat.ino === blob.ino,
+      )
+      if (linked) {
+        if (row) present.add(key)
+        else unlink.push(file)
+        continue
+      }
+      if (!stat.isFile() || stat.size === 0 || stat.size > max_bytes) {
+        if (kind === 'picture') throw new StorageError('Invalid picture file.')
+        continue
+      }
+      const checked = file_sha256_sync(file, max_bytes)
+      if (checked.bytes !== stat.size || checked.sha256 !== name) {
+        if (kind === 'picture') throw new StorageError(`Picture ${name} is damaged.`)
+        continue
+      }
+      present.add(key)
+      upsert.push({
+        kind,
+        sha256: name,
+        bytes: checked.bytes,
+        modified_ms: kind === 'video' ? Math.round(stat.mtimeMs) : 0,
+        file,
+      })
     }
   }
+
+  const remove = [...existing.entries()]
+    .filter(([key]) => !present.has(key))
+    .map(([, row]) => row)
+  assert(upsert.every((entry) => entry.bytes > 0), 'adopted entries have positive bytes')
+  return { upsert, remove, unlink }
 }
 
-function board_ensure_imported(
+function board_reconcile(
   db: Sqlite, blobs_dir: string, board_dir: string, session: string,
-): boolean {
-  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'board paths are absolute')
-  assert(board_id_pattern.test(session), 'board media belongs to a valid session')
-  if (!has_table(db, 'media')) sqlite_write(db, () => db.exec(media_schema))
-  const imported = Boolean(
-    db.prepare('SELECT 1 FROM media_imported WHERE session = ?').get(session),
-  )
-  if (!imported) board_import_legacy(db, blobs_dir, board_dir, session)
-  return imported
+): ReconcilePlan {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
+  assert(board_id_pattern.test(session), 'reconciled media belongs to one board')
+  const has_media = has_table(db, 'media')
+  const plan = board_reconcile_plan(media_rows_of(db, session), blobs_dir, board_dir)
+  if (plan.upsert.length > 0) {
+    dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
+    for (const entry of plan.upsert) {
+      blob_link_once_sync(entry.file, path.join(blobs_dir, entry.sha256))
+    }
+    directory_sync(blobs_dir)
+  }
+  if (!has_media || plan.upsert.length > 0 || plan.remove.length > 0) {
+    sqlite_write(db, () => {
+      if (!has_media) db.exec(media_schema)
+      if (plan.upsert.length > 0) {
+        const put = db.prepare(`
+          INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(session, kind, sha256) DO UPDATE
+            SET bytes = excluded.bytes, modified_ms = excluded.modified_ms
+        `)
+        for (const e of plan.upsert) put.run(session, e.kind, e.sha256, e.bytes, e.modified_ms)
+      }
+      if (plan.remove.length > 0) {
+        const drop = db.prepare(
+          'DELETE FROM media WHERE session = ? AND kind = ? AND sha256 = ?',
+        )
+        for (const r of plan.remove) drop.run(session, r.kind, r.sha256)
+      }
+    })
+  }
+  return plan
 }
 
 function video_partials(vid_dir: string): VideoFile[] {
@@ -509,7 +567,7 @@ function board_db_handle(
     const db = blob_index_open(db_file, create)
     if (!ready) {
       try {
-        board_ensure_imported(db, blobs_dir, board_dir, session)
+        board_reconcile(db, blobs_dir, board_dir, session)
         ready = true
       } catch (error) {
         db.close()
@@ -568,9 +626,7 @@ export function blob_board_open(
   )) {
     const db = blob_index_open(db_file, true)
     try {
-      if (board_ensure_imported(db, blobs_dir, board_dir, session)) {
-        board_sweep_legacy(db, board_dir, session)
-      }
+      board_reconcile(db, blobs_dir, board_dir, session)
       blob_sweep_all(db, blobs_dir)
       handle.mark_ready()
     } finally {
@@ -762,7 +818,6 @@ export function blob_board_remove(blob_root: string, session: string): void {
     if (has_table(db, 'media')) {
       sqlite_write(db, () => {
         db.prepare('DELETE FROM media WHERE session = ?').run(session)
-        db.prepare('DELETE FROM media_imported WHERE session = ?').run(session)
       })
     }
     blob_sweep_all(db, path.join(blob_root, blob_directory))
