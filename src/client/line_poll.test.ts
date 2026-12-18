@@ -4,6 +4,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { candidates_max, DirectPeers, type Candidate, type Rtc } from '../server/direct'
 import { PartsJoiner } from '../shared/line_parts'
 import { frame, frame_decode, type Frame } from '../shared/relay_frames'
+import { time_real } from '../shared/time'
 import { tick } from './direct_line_fixture'
 import { line_meet, more_asks_max, open_timeout_ms, type MeetDeps, type Met } from './direct_meet'
 
@@ -93,7 +94,8 @@ class Meeting {
   }
 
   readonly peers = new DirectPeers({
-    now_ms: () => this.now_ms, paired: () => true, log: () => {}, stun: [],
+    time: { ...time_real, now_ms: () => this.now_ms, elapsed_ms: () => this.now_ms },
+    paired: () => true, log: () => {}, stun: [],
     rtc: async () => this.rtc(),
   })
 
