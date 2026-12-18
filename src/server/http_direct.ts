@@ -5,8 +5,9 @@
 
 import { assert } from '../shared/assert'
 import { DirectPeers, direct_more_path, direct_path, type DirectDeps } from './direct'
-import { device_paired, unpaired } from './http_agents'
-import { body_read, json_error } from './http_body'
+import { time_real } from '../shared/time'
+import { device_grant, device_paired, device_socket_id, unpaired } from './http_agents'
+import { body_admit, body_grant, body_read, body_wait, json_error } from './http_body'
 import { device_token } from './http_gate'
 
 const body_bytes_max = 64 * 1024
@@ -17,17 +18,13 @@ let peers: DirectPeers | null = null
 export function direct_peers(deps: Partial<DirectDeps> = {}): DirectPeers {
   assert(peers === null || Object.keys(deps).length === 0, 'the lines are made once')
   peers ??= new DirectPeers({
-    now_ms: () => Date.now(),
+    now_ms: () => (deps.time ?? time_real).now_ms(),
     log: (line) => console.error(line),
     paired: (token) => device_paired(token),
     ...deps,
   })
   assert(peers.size >= 0, 'the lines are counted')
   return peers
-}
-
-export function direct_revoke(): void {
-  peers?.revoke()
 }
 
 export function direct_peers_forget(): Promise<void> {
@@ -60,10 +57,16 @@ export async function direct_route(
   }
 
   const device = device_token(request, true, device_paired)
-  if (device === null) return unpaired()
+  const id = device_socket_id(device)
+  if (!device || !id) return unpaired()
 
-  const admitted = direct_peers()
-  const body = await body_read(request, body_bytes_max)
+  const admitted = peers ?? direct_peers({ time: body_grant(request)?.time })
+  const grant = body_grant(request) ?? device_grant(id, admitted.worker.time)
+  if (!body_grant(request)) body_admit(request, () => device_paired(device), grant)
+  const body = await body_read(request, body_bytes_max, admitted.worker)
+  if (!admitted.worker.live || !grant.live) {
+    return url.pathname === direct_path ? not_met() : over()
+  }
   if (!body.ok) return body.response
 
   const said = (body.value ?? {}) as Record<string, unknown>
@@ -72,18 +75,24 @@ export async function direct_route(
 
   if (url.pathname === direct_path) {
     if (said.saw !== undefined) admitted.saw(device, said.saw)
-    const met = await admitted.meet(device, local, relay_origin, said.offer)
-    if (met === null) {
-      return json_error(503, 'not_met', 'This computer could not take the meeting now.')
-    }
+    const met = await body_wait(
+      request, admitted.meet(device, local, relay_origin, said.offer, grant), admitted.worker,
+    )
+    if (!met) return not_met()
     if ('full' in met) {
       return json_error(429, 'pages_full', 'This device has a line for every page it may have.')
     }
     return answered({ ...met, join: 1 })
   }
 
-  const id = typeof said.id === 'string' ? said.id : ''
-  const found = await admitted.more(device, id, said.candidates, said.from)
-  if (found !== null) return answered({ candidates: found })
-  return json_error(404, 'meeting_over', 'That meeting is over, or was never this device own.')
+  const meeting = typeof said.id === 'string' ? said.id : ''
+  const found = await body_wait(
+    request, admitted.more(device, meeting, said.candidates, said.from), admitted.worker,
+  )
+  return found ? answered({ candidates: found }) : over()
 }
+
+const over = () =>
+  json_error(404, 'meeting_over', 'That meeting is over, or was never this device own.')
+const not_met = () =>
+  json_error(503, 'not_met', 'This computer could not take the meeting now.')

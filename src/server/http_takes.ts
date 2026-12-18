@@ -49,7 +49,7 @@ async function view_route(board: Board, url: URL, request: Request): Promise<Res
   assert(rev === null || typeof rev === 'string', 'a reader may say what it last saw')
 
   if (view !== null && url.searchParams.get('wait') === '1' && rev === String(view.rev)) {
-    await wait_for_change(request.signal, board.takes, chat_wait_ms)
+    await wait_for_change(request, board.takes, chat_wait_ms)
     if (admission_revoked(request)) return guest_ended()
     view = board.takes.view(id)
   }
@@ -65,7 +65,7 @@ async function now_route(board: Board, url: URL, request: Request): Promise<Resp
   const rev = url.searchParams.get('rev')
 
   if (url.searchParams.get('wait') === '1' && rev === String(now.rev)) {
-    await wait_for_change(request.signal, board.takes, chat_wait_ms)
+    await wait_for_change(request, board.takes, chat_wait_ms)
     if (admission_revoked(request)) return guest_ended()
     now = board.takes.now()
   }
@@ -118,7 +118,7 @@ async function hear_route(board: Board, url: URL, request: Request): Promise<Res
   let next = board.takes.hear_next()
 
   if (next === null && url.searchParams.get('wait') === '1') {
-    await wait_for_change(request.signal, board.takes, chat_wait_ms)
+    await wait_for_change(request, board.takes, chat_wait_ms)
     next = board.takes.hear_next()
   }
 
