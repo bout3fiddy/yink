@@ -95,3 +95,245 @@ test('the server and shared code average two assertions per function', () => {
   console.log(`assertions ${assertions_count}, functions ${functions_count}: ${density.toFixed(2)}`)
   expect(density).toBeGreaterThanOrEqual(assertions_per_function_min)
 })
+
+type RawPortKind = 'clock' | 'timer' | 'file'
+type PortCounts = Partial<Record<RawPortKind, number>>
+
+// The declared ports: only each port's own capability is allowed raw inside it.
+const port_files: Record<string, readonly RawPortKind[]> = {
+  'shared/time.ts': ['clock', 'timer'],
+  'server/storage.ts': ['file'],
+  'server/approval_journal.ts': ['file'],
+}
+
+// Existing raw clock, timer and file calls outside the ports. This list may only shrink:
+// adding a new raw call or leaving a removed exception listed both fail the gate.
+// The clock-sensitive lease, expiry and ordering paths (http_guest_gate.ts, and clock calls
+// in http.ts, http_agents.ts and server_run.ts) are intentionally omitted so they move onto
+// the passed-in Time port.
+const port_exceptions: Record<string, PortCounts> = {
+  'relay/app_forget.ts': { clock: 1 },
+  'relay/app_publish.ts': { file: 1 },
+  'relay/worker.ts': { clock: 3, timer: 2 },
+  'server/agent_models.ts': { timer: 2, file: 1 },
+  'server/agent_sleep.ts': { file: 1 },
+  'server/agents_asleep.ts': { clock: 1, timer: 1, file: 1 },
+  'server/agents_config.ts': { file: 1 },
+  'server/canvas_license.ts': { file: 1 },
+  'server/direct.ts': { timer: 2 },
+  'server/direct_log.ts': { file: 1 },
+  'server/direct_tally.ts': { file: 1 },
+  'server/handshake_keep.ts': { timer: 1 },
+  'server/http.ts': { file: 1 },
+  'server/http_agents.ts': { timer: 2, file: 1 },
+  'server/http_auto_send.ts': { clock: 2 },
+  'server/http_direct.ts': { clock: 1 },
+  'server/http_latest.ts': { clock: 1 },
+  'server/http_news.ts': { clock: 2, timer: 2 },
+  'server/http_settings.ts': { file: 1 },
+  'server/http_update.ts': { clock: 1 },
+  'server/http_wait.ts': { timer: 3 },
+  'server/http_whiteboard.ts': { clock: 1 },
+  'server/local_wake.ts': { timer: 2 },
+  'server/native_edit_fill.ts': { clock: 1 },
+  'server/own_https_fixture.ts': { file: 1 },
+  'server/own_name.ts': { file: 1 },
+  'server/port_ask.ts': { clock: 1, timer: 6, file: 1 },
+  'server/port_map.ts': { timer: 4 },
+  'server/profile.ts': { file: 1 },
+  'server/receiver_endpoint.ts': { file: 1 },
+  'server/relay_client.ts': { timer: 4 },
+  'server/rtc.ts': { timer: 2 },
+  'server/server_run.ts': { timer: 2, file: 1 },
+  'server/server_state.ts': { file: 1 },
+  'server/site_license.ts': { file: 1 },
+  'server/socket_wire.ts': { timer: 2 },
+  'server/tailnet.ts': { clock: 2, file: 1 },
+  'server/telemetry_store.ts': { file: 1 },
+  'server/voice_early.ts': { timer: 2 },
+  'server/voice_keep.ts': { file: 1 },
+  'shared/todos.ts': { clock: 1 },
+}
+
+const global_roots = new Set(['globalThis', 'window', 'global'])
+const timer_names = new Set([
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+])
+const fs_modules = new Set(['node:fs', 'node:fs/promises', 'fs', 'fs/promises'])
+
+function global_ref(expr: ts.Expression, name: string): boolean {
+  if (ts.isIdentifier(expr)) return expr.text === name
+  return (
+    ts.isPropertyAccessExpression(expr) &&
+    ts.isIdentifier(expr.expression) &&
+    global_roots.has(expr.expression.text) &&
+    expr.name.text === name
+  )
+}
+
+function member_of(node: ts.PropertyAccessExpression, owner: string, prop: string): boolean {
+  return node.name.text === prop && global_ref(node.expression, owner)
+}
+
+function is_bare_value_identifier(node: ts.Identifier): boolean {
+  const parent = node.parent
+  if (parent === undefined) return true
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false
+  if (ts.isPropertyAssignment(parent) && parent.name === node) return false
+  if (ts.isBindingElement(parent) && parent.propertyName === node) return false
+  if (
+    (ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isImportSpecifier(parent) ||
+      ts.isExportSpecifier(parent)) &&
+    parent.name === node
+  ) {
+    return false
+  }
+  return true
+}
+
+function raw_port_kind(node: ts.Node): RawPortKind | null {
+  if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
+    if (ts.isStringLiteral(node.moduleSpecifier) && fs_modules.has(node.moduleSpecifier.text)) {
+      return 'file'
+    }
+  }
+  if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+    if (ts.isStringLiteral(node.moduleSpecifier) && fs_modules.has(node.moduleSpecifier.text)) {
+      return 'file'
+    }
+  }
+  if (ts.isCallExpression(node)) {
+    if (global_ref(node.expression, 'Date')) return 'clock'
+    const loader =
+      node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === 'require')
+    const first = node.arguments[0]
+    if (loader && first && ts.isStringLiteral(first) && fs_modules.has(first.text)) return 'file'
+  }
+  if (ts.isNewExpression(node)) {
+    if (global_ref(node.expression, 'Date') && (node.arguments?.length ?? 0) === 0) return 'clock'
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    if (
+      member_of(node, 'Date', 'now') ||
+      member_of(node, 'performance', 'now') ||
+      member_of(node, 'process', 'hrtime') ||
+      member_of(node, 'Bun', 'nanoseconds')
+    ) {
+      return 'clock'
+    }
+    if (member_of(node, 'Bun', 'file') || member_of(node, 'Bun', 'write')) return 'file'
+    if (
+      ts.isIdentifier(node.expression) &&
+      global_roots.has(node.expression.text) &&
+      timer_names.has(node.name.text)
+    ) {
+      return 'timer'
+    }
+  }
+  if (ts.isIdentifier(node) && timer_names.has(node.text) && is_bare_value_identifier(node)) {
+    return 'timer'
+  }
+  return null
+}
+
+function raw_port_calls(source: ts.SourceFile): PortCounts {
+  const counts: PortCounts = {}
+  const pending: ts.Node[] = [source]
+  while (pending.length > 0) {
+    const node = pending.pop() as ts.Node
+    if (
+      ts.isTypeNode(node) ||
+      ts.isTypeAliasDeclaration(node) ||
+      ts.isInterfaceDeclaration(node)
+    ) {
+      continue
+    }
+    const kind = raw_port_kind(node)
+    if (kind !== null) counts[kind] = (counts[kind] ?? 0) + 1
+    node.forEachChild((child) => {
+      pending.push(child)
+    })
+  }
+  return counts
+}
+
+function port_findings_collect(
+  names: readonly string[],
+  read: (file: string) => ts.SourceFile,
+  ports: Record<string, readonly RawPortKind[]>,
+): Record<string, PortCounts> {
+  const found: Record<string, PortCounts> = {}
+  for (const file of names) {
+    const counts = raw_port_calls(read(file))
+    const allowed = new Set(ports[file] ?? [])
+    const kept: PortCounts = {}
+    for (const kind of ['clock', 'timer', 'file'] as const) {
+      const count = counts[kind] ?? 0
+      if (count > 0 && !allowed.has(kind)) kept[kind] = count
+    }
+    if (Object.keys(kept).length > 0) found[file] = kept
+  }
+  return found
+}
+
+test('raw port gate catches new calls, rejects stale exceptions, and allows ports', () => {
+  const parse = (name: string, text: string) =>
+    ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true)
+  const samples: Record<string, string> = {
+    'shared/time.ts':
+      'export const c = () => Date.now(); export const t = (f: () => void) => setTimeout(f, 1)',
+    'server/storage.ts': 'import fs from "node:fs"; export const r = fs.readFileSync',
+    'server/pure.ts': [
+      '// Date.now() and setTimeout in comments are ignored',
+      'export type T = ReturnType<typeof setTimeout>',
+      'export const s = "Date.now() setTimeout node:fs"',
+      'export const d = (ms: number) => new Date(ms).toISOString()',
+      'export const u = () => new Date(Date.UTC(2026, 0, 1))',
+      'export const m = (clock: { setTimeout(): void }) => clock.setTimeout()',
+    ].join('\n'),
+    'server/raw_clock.ts':
+      'const a = Date.now(); const b = Date.now; const c = new Date(); const d = performance.now()',
+    'server/raw_timer.ts':
+      'const t = globalThis.setTimeout(() => {}, 1); clearTimeout(t); setInterval(() => {}, 1)',
+    'server/raw_file.ts': 'import "node:fs/promises"; const f = Bun.file("x")',
+  }
+  const found = port_findings_collect(
+    Object.keys(samples).sort(),
+    (name) => parse(name, samples[name]!),
+    port_files,
+  )
+  expect(found).toEqual({
+    'server/raw_clock.ts': { clock: 4 },
+    'server/raw_file.ts': { file: 2 },
+    'server/raw_timer.ts': { timer: 3 },
+  })
+  // A port file may only use its own capability: raw file I/O in shared/time.ts is rejected.
+  const leaked_port = port_findings_collect(
+    ['shared/time.ts'],
+    (name) => parse(name, 'import fs from "node:fs"; export const x = fs'),
+    port_files,
+  )
+  expect(leaked_port).toEqual({ 'shared/time.ts': { file: 1 } })
+  // Shrinking rule: a listed exception that no longer exists fails equality with found.
+  expect(found).not.toEqual({ ...found, 'server/stale.ts': { clock: 1 } })
+})
+
+test('no raw clock, timer or file call appears outside the ports and shrinking exceptions', () => {
+  const audited = files.filter(
+    (file) => /^(server|shared|relay)\/.*\.tsx?$/.test(file) && !file.includes('.test.'),
+  )
+  const found = port_findings_collect(audited, source_parse, port_files)
+  expect(found).toEqual(port_exceptions)
+})
