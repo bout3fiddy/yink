@@ -45,17 +45,9 @@ import {
   text_code_points_max, type BoardEvent, type EventRequest, type EventState,
 } from '../shared/whiteboard'
 import { takes_named } from '../shared/take'
-import {
-  picture_asset,
-  picture_asset_proper,
-  picture_hash_of,
-  picture_shape_problem,
-  pictures_page_max,
-  type Picture,
-} from '../shared/board_picture'
+import { picture_asset, pictures_page_max, type Picture } from '../shared/board_picture'
 import {
   canvas_video_asset,
-  canvas_video_asset_proper,
   canvas_video_playable,
   mp4_picture_size,
   type CanvasVideo,
@@ -64,23 +56,16 @@ import type { VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
 import { BoardMultiplayer } from './board_multiplayer'
 import { BoardTakes } from './board_takes'
-import {
-  guest_shapes_max,
-  shape_as_guest,
-  shape_guest_stamp,
-  shape_is_guest,
-  type GuestStamp,
-} from '../shared/multiplayer'
+import { shape_is_guest, type GuestStamp } from '../shared/multiplayer'
 import { VoiceEarly } from './voice_early'
 import {
-  asset_stays,
   BoardPictures,
   pictures_named,
   pictures_on_page,
   sha256,
   type PicturePut,
 } from './board_pictures'
-import { BoardVideos, video_asset_stays, videos_shown_named } from './board_videos'
+import { BoardVideos, videos_shown_named } from './board_videos'
 import { BoardRenders, type RenderResult } from './board_renders'
 import { PageShots } from './page_shots'
 import type { RenderAnswer, RenderAsk } from '../shared/board_render'
@@ -398,20 +383,6 @@ export class Board {
     const shown = videos_shown_named([...this.document_records(), ...retained])
     assert(shown.size <= retained.length + this.document_records().length, 'a shape shows one')
     return shown
-  }
-
-  private asset_own(record: TLRecord): boolean {
-    assert(record.typeName === 'asset', 'only an asset is asked about')
-    assert(typeof record.id === 'string', 'a record is named')
-
-    if (record.type === 'video') {
-      const hash = picture_hash_of(record.id)
-      const kept = hash === null ? null : this.videos.kept_named(hash)
-      return kept !== null && canvas_video_asset_proper(record, this.session, kept)
-    }
-
-    const picture = this.pictures.info(picture_hash_of(record.id) ?? '')
-    return picture !== null && picture_asset_proper(record, this.session, picture)
   }
 
   private async pictures_sweep(): Promise<number> {
@@ -1078,82 +1049,4 @@ export function bounds_valid(value: unknown): value is SketchBounds {
     )
   })
   return finite && (bounds.w as number) >= 0 && (bounds.h as number) >= 0
-}
-
-type Stays = Parameters<typeof asset_stays>[0]
-type Kept = {
-  pictures: BoardPictures
-  named: ReadonlySet<string>
-  videos: BoardVideos
-  shown: ReadonlySet<string>
-}
-
-// Whether a record stays on the canvas: an asset only as the board's own record of a picture
-// or video it keeps and a shape shows.
-function record_stays(record: Stays, session: string, kept: Kept): boolean {
-  assert(session.length > 0, 'a canvas belongs to a board')
-
-  if (record.typeName === 'asset' && record.type === 'video') {
-    return video_asset_stays(record, session, kept.videos, kept.shown)
-  }
-
-  return asset_stays(record, session, kept.pictures, kept.named)
-}
-
-type ShapeAuth = Parameters<NonNullable<TLRecordAuthorizers<TLRecord, SyncMeta>['shape']>>[0]
-
-// Server-side shape authorization: owner writes check media ownership; guest writes are locked
-// out of owner/other-guest shapes, stripped of scripts, bounded in count, and stamped as guest.
-function shape_authorize(
-  args: ShapeAuth,
-  kept: (hash: string) => boolean,
-  shown: (hash: string) => boolean,
-  guest_count: () => number,
-): ShapeAuth['next'] | ShapeAuth['prev'] {
-  assert(typeof kept === 'function' && typeof shown === 'function', 'media checks are provided')
-  const guest = args.session.meta.guest
-
-  if (guest === null) {
-    return args.next === null
-      ? args.prev
-      : picture_shape_problem(args.next, kept, false, shown)
-        ? null
-        : args.next
-  }
-
-  // A guest may change or remove their own mark. Updating its stamp cannot
-  // turn a mark already on the board into a new one belonging to this guest.
-  if (args.type === 'delete' || args.type === 'update') {
-    const owner = shape_guest_stamp(args.prev)?.id === guest.id ? 'own' : 'other'
-    if (owner === 'other') return null
-    if (args.type === 'delete') return args.prev
-  }
-
-  if (shape_has_script(args.next)) return null
-
-  if (args.type === 'update') {
-    const next_stamp = shape_guest_stamp(args.next)
-    if (next_stamp === null || next_stamp.id !== guest.id || next_stamp.name !== guest.name) {
-      return null
-    }
-    if (picture_shape_problem(args.next, kept, false, shown)) return null
-    return args.next
-  }
-
-  if (guest_count() >= guest_shapes_max) return null
-  if (picture_shape_problem(args.next, kept, false, shown)) return null
-
-  const stamped = shape_as_guest(args.next, guest)
-  assert(shape_guest_stamp(stamped)?.id === guest.id, 'guest shape carries server stamp')
-  return stamped
-}
-
-function shape_has_script(record: { readonly meta?: Record<string, unknown> }): boolean {
-  assert(record !== null && typeof record === 'object', 'shape record is an object')
-  const meta = record.meta
-  const found =
-    meta !== undefined && meta !== null && typeof meta === 'object' &&
-    ('script' in meta || 'live' in meta)
-  assert(typeof found === 'boolean', 'script check returns a boolean')
-  return found
 }
