@@ -56,6 +56,8 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
   expect(whole).toMatchObject({ pieces: 2, whole: true })
   expect(Buffer.from(whole.bytes).equals(Buffer.concat([sound(), Buffer.from('more')]))).toBe(true)
   expect(takes.view(id(1))!.phrases[0]).toMatchObject({ state: 'closed', interim: 'so the' })
+  // A read says so too: the host waits for its words before it hands the take on (#166).
+  expect(takes.read(id(1))!.phrases[0]!.state).toBe('closed')
   expect(takes.heard(id(1), 1, 2, ' so the request\ncomes in ', true)).toBe('kept')
   const heard = takes.view(id(1))!.phrases[0]!
   expect(heard).toEqual({
@@ -72,7 +74,14 @@ test('a phrase is heard as it grows, then whole, and its sound is let go', () =>
     page: 'page:page',
     seconds: 2,
     phrases: [
-      { n: 1, start_ms: 0, end_ms: 2000, ids: ['shape:s1'], text: 'so the request comes in' },
+      {
+        n: 1,
+        start_ms: 0,
+        end_ms: 2000,
+        ids: ['shape:s1'],
+        state: 'heard',
+        text: 'so the request comes in',
+      },
     ],
   })
 })

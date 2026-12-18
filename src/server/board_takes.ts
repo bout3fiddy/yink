@@ -82,7 +82,7 @@ export type TakeRead = {
   readonly id: string
   readonly page: string
   readonly seconds: number
-  readonly phrases: readonly Omit<Phrase, 'state' | 'interim'>[]
+  readonly phrases: readonly Omit<Phrase, 'interim'>[]
 }
 
 const key = (take: string, phrase: number) => `${take}/${phrase}`
@@ -443,15 +443,18 @@ export class BoardTakes {
 
     if (take === undefined) return null
 
-    const phrases = take.phrases.map(({ n, start_ms, end_ms, ids, drawn_ms, lasso, text }) => ({
+    // With its state: the host waits for words still being heard (request_bundle, #166).
+    const read = ({ n, start_ms, end_ms, ids, state, drawn_ms, lasso, text }: Kept) => ({
       n,
       start_ms,
       end_ms,
       ids,
+      state,
       ...(drawn_ms && { drawn_ms }),
       ...(lasso && { lasso }),
       ...(text !== undefined && { text }),
-    }))
+    })
+    const phrases = take.phrases.map(read)
     assert(phrases.every((phrase, index) => phrase.n === index + 1), 'phrases are in order')
     assert(take.length_ms >= 0, 'a take has a length')
     return { id, page: take.page, seconds: Math.round(take.length_ms / 100) / 10, phrases }
