@@ -320,6 +320,7 @@ mutate AutoSend ForgetBegun NothingLost
 mutate AutoSend SendSpeaking Rested
 mutate AutoSend DropRefused NothingLost
 mutate AutoSend SkipStopped First
+mutate AutoSend CloseSpoken NothingLost
 check Ear Ear pass
 mutate Ear KeepSpeech OwnSpeech
 mutate Ear SharedWake Wakeable

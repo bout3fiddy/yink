@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { createShapeId } from 'tldraw'
 import { takes_text } from '../shared/take'
 import { microtasks_drain } from '../simulation/virtual_time'
-import { heard_levels } from './auto_ear'
+import { heard_levels, type Heard } from './auto_ear'
 import { AutoSend, hand, hand_rest, rest, voice_rest } from './auto_send'
 
 test('the surer the turn is finished, the sooner it goes', () => {
@@ -125,6 +125,41 @@ test('a take stopped by hand goes by itself, once', async () => {
     await microtasks_drain()
     expect(asides).toEqual([takes_text([id])])
     expect(sent).toEqual([[id]])
+  } finally {
+    auto.dispose()
+  }
+})
+
+// Said in the linger while the chat is busy, a follow-up is kept for the next message (#120).
+test('a follow-up said in the linger is not thrown away while the chat is busy', () => {
+  let now = 0
+  let judge: (() => void) | undefined
+  let heard: Heard | null = null
+  const sent: boolean[] = []
+  let closes = 0
+  const auto = new AutoSend('default', null, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  auto.microphone = {
+    send: (_picture, on) => sent.push(on), restart: () => {}, close: () => closes++,
+  }
+  auto.chat = { free: true, agents: [], lane: null, aside: async () => ({ kind: 'sent' }) }
+  try {
+    now = 1000
+    heard = { quiet: 2, speaking: false, done: 0.9, words: 'first' }
+    judge!()
+    expect(sent).toEqual([true])
+    auto.chat = { ...auto.chat, free: false }
+    for (const [at, quiet, speaking] of [[1500, 0, true], [2000, 0.5, false], [3600, 2.1, false]]) {
+      now = at as number
+      heard = { quiet: quiet as number, speaking: speaking as boolean, done: null, words: 'more' }
+      judge!()
+    }
+    expect(sent).toEqual([true])
+    expect(closes).toBe(0)
   } finally {
     auto.dispose()
   }

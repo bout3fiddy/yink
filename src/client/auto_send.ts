@@ -205,9 +205,9 @@ export class AutoSend {
     else if (now - this.talking_ms > mic_gone_ms) this.lingers = null
 
     // Nothing has followed the last message for as long as it was given: the microphone closes.
-    // Only a voice or a hand at work keeps it, whatever the chat is doing meanwhile.
+    // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
     const idle = (now - Math.max(this.voice_ms, this.drew_ms, this.sent_ms)) / 1000
-    const still = talking && this.ink.size === 0 && !heard?.speaking
+    const still = talking && this.ink.size === 0 && !heard?.speaking && !heard?.words
     if (this.lingers !== null && still && idle >= this.lingers) {
       this.lingers = null
       return this.mic_close(board, microphone)
