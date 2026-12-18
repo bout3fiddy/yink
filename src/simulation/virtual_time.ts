@@ -16,9 +16,21 @@ export class VirtualTime implements Time {
   private readonly timers = new Map<number, Timer>()
   private sequence = 0
   private now = epoch_ms
+  private offset_ms = 0
 
   now_ms(): number {
+    return this.now + this.offset_ms
+  }
+
+  // Timers and time in flight use the unadjusted clock, even across a wall clock change.
+  elapsed_ms(): number {
     return this.now
+  }
+
+  jump(delta_ms: number): void {
+    assert(Number.isSafeInteger(delta_ms), 'the clock moves by whole milliseconds')
+    assert(Number.isSafeInteger(this.now_ms() + delta_ms), 'the adjusted time is exact')
+    this.offset_ms += delta_ms
   }
 
   timeout_set(callback: () => void, delay_ms: number): TimerHandle {
