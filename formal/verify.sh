@@ -154,6 +154,16 @@ mutate Speech PartialFinal Words
 mutate Speech KeepInterim Clears
 mutate Speech LeakAudio Privacy
 
+check VoiceKeep VoiceKeep pass
+mutate VoiceKeep ByRequest Sealed
+mutate VoiceKeep AddToday Retained
+mutate VoiceKeep TrustBlob Admitted
+mutate VoiceKeep TrustFragment Admitted
+mutate VoiceKeep ScanRows Indexed
+mutate VoiceKeep ChargeAgain Atomic
+mutate VoiceKeep ChargeFragment Atomic
+mutate VoiceKeep CheckFirst Admitted
+
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped
 mutate Workspace OldPaint NoRegression
