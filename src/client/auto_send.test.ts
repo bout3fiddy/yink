@@ -233,9 +233,9 @@ function stopping() {
   auto.chat = chat
   const tick = async () => { judge!(); await microtasks_drain() }
   const begin = () => { phase = 'running'; return tick() }
-  const end = async () => {
+  const end = async (next = 'idle') => {
     const id = crypto.randomUUID()
-    phase = 'idle'
+    phase = next
     held.push({ id })
     await tick()
     return id
@@ -249,6 +249,22 @@ test('takes stopped by hand while the chat is busy each go by themselves, in tur
     await begin()
     const first = await end()
     await begin()
+    const second = await end()
+    chat.free = true
+    await tick()
+    await tick()
+    expect(asides).toEqual([takes_text([first]), takes_text([second])])
+  } finally {
+    auto.dispose()
+  }
+})
+
+// The lasso stops a take and starts the next in one turn: no idle phase is seen between (#134).
+test('a take stopped as the next begins goes by itself', async () => {
+  const { auto, asides, chat, tick, begin, end } = stopping()
+  try {
+    await begin()
+    const first = await end('running')
     const second = await end()
     chat.free = true
     await tick()

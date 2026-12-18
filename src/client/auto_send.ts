@@ -281,17 +281,15 @@ export class AutoSend {
   }
 
   // A take that ended with none of ours is held beside those held while it ran: the person
-  // stopped it.
+  // stopped it. The lasso stops one and starts another at once, so no idle may be seen (#134).
   private stop_seen(take: TalkTake): void {
     const phase = take.phase.get()
     const before = this.held_ids
-    if (phase === 'running') this.held_ids = new Set(take.held.get().map(({ id }) => id))
-    else if (phase === 'idle' && before !== null) {
-      const held = take.held.get().map(({ id }) => id)
-      const fresh = held.filter((id) => !before.has(id) && !this.stopped.includes(id))
-      this.stopped.push(...fresh)
-      this.held_ids = null
-    }
+    if (phase !== 'running' && (phase !== 'idle' || before === null)) return
+    const held = take.held.get().map(({ id }) => id)
+    const fresh = held.filter((id) => before?.has(id) === false && !this.stopped.includes(id))
+    this.stopped.push(...fresh)
+    this.held_ids = phase === 'running' ? new Set(held) : null
   }
 
   // Ends the listening the person began, keeping nothing: nothing was said since the last message.
