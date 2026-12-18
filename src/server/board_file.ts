@@ -20,10 +20,10 @@ import {
 
 export const board_file_name = 'board.sqlite'
 export const board_file_version = 3
-// After 256 newer writing streams, reconnect uses sync-core's original squashed
-// replay. An offline undo of an unanswered create can then leave the create behind.
+// After 256 newer writing streams only the squashed edits remain for conflict
+// checks. An offline undo of an unanswered create can then leave the create behind.
 export const push_receipts_max = 256
-// Only unanswered non-exact pushes need masks. After this much plus at most one
+// Only unanswered non-exact pushes need outcomes. After this much plus at most one
 // bounded push, reconnect before accepting more, keeping the whole receipt.
 const outcome_chars_max = 64 * 1024
 const push_store_id = /^[a-zA-Z0-9_-]{21}$/
@@ -69,7 +69,7 @@ type BoardLayout = {
 }
 
 function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
-  assert(version === 1 || version === 2 || version === 3, 'only known versions are checked')
+  assert(version === 1 || version === 2 || version === board_file_version, 'known board version')
   const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
   const tables = new Set(rows.map((row) => String(row.name)))
   const has = (required: readonly string[]) => required.every((name) => tables.has(name))
@@ -99,7 +99,7 @@ function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
     else if (version !== 2 && columns.length === 3 && outcomes?.name === 'outcomes' &&
              outcomes.type === 'TEXT' && !outcomes.notnull) receipts = 'current'
     else throw Error('Unknown canvas receipts.')
-  } else if (version === 3) throw Error('Missing canvas receipts.')
+  } else if (version === board_file_version) throw Error('Missing canvas receipts.')
   const stamp_rows = db.prepare('SELECT name, header FROM stamp LIMIT ?').all(stamp_names.size + 1)
   if (stamp_rows.length > stamp_names.size) throw Error('Incomplete board file.')
   const stamps = new Map<string, string | null>()
@@ -148,6 +148,7 @@ function push_receipts(db: Sqlite) {
       if (typeof store !== 'string' || !push_store_id.test(store)) return
       const id = meta.holder + ':' + store
       const outcomes: Record<number, unknown[]> = {}
+      const rewrites: Record<number, object> = {}
       return {
         id,
         full: false,
@@ -158,16 +159,25 @@ function push_receipts(db: Sqlite) {
           assert(typeof clock === 'number' && Number.isSafeInteger(clock), 'exact push clock')
           assert(clock >= 0 && clock < Number.MAX_SAFE_INTEGER, 'the next clock fits')
           const nextClientClock = clock + 1
-          return typeof outcomes === 'string'
-            ? { nextClientClock, pushOutcomes: JSON.parse(outcomes) }
-            : { nextClientClock, lastCommittedClientClock: clock }
+          if (typeof outcomes !== 'string') {
+            return { nextClientClock, lastCommittedClientClock: clock }
+          }
+          const { pushRewrites, ...pushOutcomes } = JSON.parse(outcomes)
+          return { nextClientClock, pushOutcomes, pushRewrites }
         },
-        write(clock: number, first = 0, outcome?: unknown[]) {
+        write(clock: number, first: number, outcome: unknown[] | undefined, changes: object) {
           assert(Number.isSafeInteger(clock) && clock >= 0, 'the room accepted the next clock')
           if (!Number.isSafeInteger(first) || first < 0 || first > clock) first = 0
-          for (const n of Object.keys(outcomes)) if (Number(n) < first) delete outcomes[Number(n)]
+          for (const n of Object.keys(outcomes).map(Number)) {
+            if (n >= first) continue
+            delete outcomes[n]
+            delete rewrites[n]
+          }
           if (outcome) outcomes[clock] = outcome
-          const text = Object.keys(outcomes).length ? JSON.stringify(outcomes) : null
+          if (Object.keys(changes).length) rewrites[clock] = changes
+          const pushRewrites = Object.keys(rewrites).length ? rewrites : undefined
+          const text = Object.keys(outcomes).length
+            ? JSON.stringify({ ...outcomes, pushRewrites }) : null
           save.run(id, clock, text)
           prune.run(push_receipts_max)
           this.full = (text?.length ?? 0) >= outcome_chars_max

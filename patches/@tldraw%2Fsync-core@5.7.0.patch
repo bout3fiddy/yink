@@ -1,5 +1,5 @@
 diff --git a/dist-esm/lib/TLSyncClient.mjs b/dist-esm/lib/TLSyncClient.mjs
-index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28bf3a9576 100644
+index 2812027fe72c07505de0b529d6caced68cae91dd..75e46ec9c4ca5f5d7fc1bc0fa9950ce42f5b2382 100644
 --- a/dist-esm/lib/TLSyncClient.mjs
 +++ b/dist-esm/lib/TLSyncClient.mjs
 @@ -12,6 +12,7 @@ import {
@@ -10,7 +10,7 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
    applyObjectDiff,
    diffRecord,
    getNetworkDiff
-@@ -66,6 +67,29 @@ function getPresenceOp(lastPushedPresenceState, nextPresence) {
+@@ -66,6 +67,27 @@ function getPresenceOp(lastPushedPresenceState, nextPresence) {
    }
    return void 0;
  }
@@ -28,19 +28,17 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
 +  return result;
 +}
 +// Leave later changes to the same fields alone, including during an offline undo.
-+function keepUnchanged(diff, before, current) {
-+  for (const [key, op] of objectMapEntries(diff)) {
-+    if (op[0] === ValueOpType.Patch) {
-+      keepUnchanged(op[1], before?.[key], current?.[key]);
-+    } else if (!isEqual(before?.[key], current?.[key])) {
-+      delete diff[key];
-+    }
++function keepChange(op, before, current) {
++  if (op[0] !== ValueOpType.Patch) return isEqual(before, current);
++  for (const [key, part] of objectMapEntries(op[1])) {
++    if (!keepChange(part, before?.[key], current?.[key])) delete op[1][key];
 +  }
++  return true;
 +}
  class TLSyncClient {
    /** The last clock time from the most recent server update */
    lastServerClock = -1;
-@@ -177,6 +201,7 @@ class TLSyncClient {
+@@ -177,6 +199,7 @@ class TLSyncClient {
        }
        const pushRequest = {
          type: "push",
@@ -48,7 +46,7 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
          clientClock: this.clientClock,
          diff,
          presence
-@@ -198,6 +223,8 @@ class TLSyncClient {
+@@ -198,6 +221,8 @@ class TLSyncClient {
      }
      this.store = config.store;
      this.socket = config.socket;
@@ -57,7 +55,7 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
      this.onAfterConnect = config.onAfterConnect;
      this.onCustomMessageReceived = config.onCustomMessageReceived;
      let didLoad = false;
-@@ -307,6 +334,7 @@ class TLSyncClient {
+@@ -307,6 +332,7 @@ class TLSyncClient {
      this.latestConnectRequestId = uniqueId();
      this.socket.sendMessage({
        type: "connect",
@@ -65,7 +63,7 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
        connectRequestId: this.latestConnectRequestId,
        schema: this.store.schema.serialize(),
        protocolVersion: getTlsyncProtocolVersion(),
-@@ -328,7 +356,6 @@ class TLSyncClient {
+@@ -328,7 +354,6 @@ class TLSyncClient {
      this.lastPushedPresenceState = null;
      this.isConnectedToRoom = false;
      this.firstUnansweredPingAt = null;
@@ -73,7 +71,7 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
      this.incomingDiffBuffer = [];
      this.unsentChanges.nextDiff = void 0;
      this.unsentChanges.nextPresence = void 0;
-@@ -352,25 +379,41 @@ class TLSyncClient {
+@@ -352,25 +377,42 @@ class TLSyncClient {
        this.resetConnection(true);
        return;
      }
@@ -93,6 +91,7 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
 +      const sent = this.pendingPushRequests;
 +      const last = event.pushOutcomes ? event.nextClientClock - 1 : event.lastCommittedClientClock;
 +      const through = sent.findIndex((p) => p.diff && p.clientClock === last);
++      const rewrites = {};
 +      this.clientClock = event.nextClientClock ?? this.clientClock;
 +      this.pendingPushRequests = [];
        this.speculativeChanges = { added: {}, updated: {}, removed: {} };
@@ -110,8 +109,8 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
 +            for (let i = 0; i <= through; i++) {
 +              const { diff, clientClock } = sent[i];
 +              if (!diff) continue;
-+              const outcome = event.pushOutcomes?.[clientClock];
-+              this.applyNetworkDiff(committedDiff(diff, outcome), false);
++              Object.assign(rewrites, event.pushRewrites?.[clientClock]);
++              this.applyNetworkDiff(committedDiff(diff, event.pushOutcomes?.[clientClock]), false);
 +            }
 +          });
 +          const undo = reverseRecordsDiff(prefix);
@@ -122,24 +121,26 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
          for (const [id, record] of objectMapEntries(this.store.serialize("all"))) {
            if (wipeAll && this.store.scopedTypes.document.has(record.typeName) || record.typeName === this.presenceType) {
              wipeDiff[id] = [RecordOpType.Remove];
-@@ -380,6 +423,16 @@ class TLSyncClient {
+@@ -380,6 +422,18 @@ class TLSyncClient {
          this.isConnectedToRoom = true;
          const networkDiff = getNetworkDiff(stashedChanges);
          if (!networkDiff) return;
-+        if (last !== void 0) {
++        if (event.nextClientClock !== void 0) {
 +          for (const [id, op] of objectMapEntries(networkDiff)) {
 +            const current = this.store.get(id);
-+            if (op[0] === RecordOpType.Patch) {
-+              keepUnchanged(op[1], stashedChanges.updated[id][0], current);
-+            } else if (!isEqual(current, stashedChanges.removed[id])) {
-+              delete networkDiff[id];
++            let before = stashedChanges.updated[id]?.[0] ?? stashedChanges.removed[id];
++            // After eviction a moved create may still match the unanswered put.
++            if (!before && current && event.nextClientClock === 0) {
++              before = sent.find((p) => p.diff?.[id]?.[0] === RecordOpType.Put)?.diff[id][1];
 +            }
++            if (before && rewrites[id]) before = applyObjectDiff(before, rewrites[id]);
++            if (!keepChange(op, before, current)) delete networkDiff[id];
 +          }
 +        }
          const speculativeChanges = this.store.filterChangesByScope(
            this.store.extractingChanges(() => {
              this.applyNetworkDiff(networkDiff, true);
-@@ -564,6 +617,8 @@ class TLSyncClient {
+@@ -564,6 +618,8 @@ class TLSyncClient {
          } catch (e) {
            console.error(e);
            this.speculativeChanges = { added: {}, updated: {}, removed: {} };
@@ -149,20 +150,23 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..c806f2379e4a2e10ba98f3adc8abda28
          }
        });
 diff --git a/dist-esm/lib/TLSyncRoom.mjs b/dist-esm/lib/TLSyncRoom.mjs
-index f5df6799c9874fbbb8f3120acde49e97fbce449f..233dfe01e6b5ad2fab9f406883916a01b2c321d7 100644
+index f5df6799c9874fbbb8f3120acde49e97fbce449f..a6923c4b5989b1a1bef4b531747a3fcc5faa07d0 100644
 --- a/dist-esm/lib/TLSyncRoom.mjs
 +++ b/dist-esm/lib/TLSyncRoom.mjs
-@@ -54,6 +54,17 @@ function truncateCloseReason(reason) {
+@@ -54,6 +54,20 @@ function truncateCloseReason(reason) {
    }
    return out + truncatedSuffix(totalBytes - outBytes);
  }
-+// Index the operations in the order sent. A rewritten put (e.g. a server stamp)
-+// is still a put. A patch can succeed for only some of its nested fields.
-+function pushOutcome(sent, applied) {
++// Index accepted operations in send order. Only rewritten creates need values.
++function pushOutcome(sent, applied, rewrites) {
 +  if (!applied) return [];
 +  return Object.entries(sent).map(([id, op]) => {
 +    const actual = getOwnProperty(applied, id);
 +    if (!actual) return 0;
++    if (rewrites && op[0] === RecordOpType.Put && actual[0] === RecordOpType.Put) {
++      const change = diffRecord(op[1], actual[1]);
++      if (change) rewrites[id] = change;
++    }
 +    if (op[0] !== ValueOpType.Patch || actual[0] !== ValueOpType.Patch) return 1;
 +    return pushOutcome(op[1], actual[1]);
 +  });
@@ -170,18 +174,24 @@ index f5df6799c9874fbbb8f3120acde49e97fbce449f..233dfe01e6b5ad2fab9f406883916a01
  class TLSyncRoom {
    // A table of connected clients
    sessions = /* @__PURE__ */ new Map();
-@@ -754,9 +765,19 @@ class TLSyncRoom {
+@@ -477,7 +491,8 @@ class TLSyncRoom {
+       requiresLegacyRejection,
+       supportsStringAppend
+     } = opts;
+-    if (this._isClosed) {
++    // A resumed socket has no receipt clock. Require a new connect.
++    if (this._isClosed || this.storage.getPushStream) {
+       socket.close();
+       return;
+     }
+@@ -754,9 +769,15 @@ class TLSyncRoom {
      }
      const sessionSchema = isEqual(message.schema, this.serializedSchema) ? this.serializedSchema : message.schema;
      const requiresDownMigrations = migrations.value.length > 0;
 +    const stream = this.storage.getPushStream?.(session.meta, message.storeId);
-+    if (stream) {
-+      for (const other of this.sessions.values()) {
-+        if (other.state === RoomSessionState.Connected && other.stream?.id === stream.id) {
-+          return this.rejectSession(session.sessionId);
-+        }
-+      }
-+    }
++    if (stream && Array.from(this.sessions.values()).some(
++      (other) => other.state === RoomSessionState.Connected && other.stream?.id === stream.id
++    )) return this.rejectSession(session.sessionId);
      const connect = (msg) => {
        this.sessions.set(session.sessionId, {
          state: RoomSessionState.Connected,
@@ -208,14 +218,16 @@ index f5df6799c9874fbbb8f3120acde49e97fbce449f..233dfe01e6b5ad2fab9f406883916a01
      if (session) {
        session.lastInteractionTime = Date.now();
      }
-@@ -1043,11 +1068,17 @@ class TLSyncRoom {
+@@ -1043,11 +1068,19 @@ class TLSyncRoom {
              }
            }
          }
 +        if (session?.stream && message.diff) {
 +          const applied = docChanges.diffs?.networkDiff;
-+          const outcome = isEqual(applied, message.diff) ? void 0 : pushOutcome(message.diff, applied);
-+          session.stream.write(message.clientClock, message.firstPendingClock, outcome);
++          const rewrites = {};
++          const outcome = isEqual(applied, message.diff) ? void 0 :
++            pushOutcome(message.diff, applied, rewrites);
++          session.stream.write(message.clientClock, message.firstPendingClock, outcome, rewrites);
 +        }
          return { docChanges, presenceChanges };
        },
