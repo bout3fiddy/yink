@@ -138,7 +138,8 @@ export class BoardMultiplayer {
 
     const frozen_shapes: DocumentRecord[] = []
     const extracted: string[] = []
-    for (const shape of input.shapes) {
+    // A shape named twice is attached once: a draft holds each record once (#161).
+    for (const shape of new Map(input.shapes.map((s) => [s.id, s])).values()) {
       const stamp = shape_guest_stamp(shape)
       if (stamp === null || stamp.id !== input.guest_id) return 'forbidden_shape'
       const clean = shape_sanitized(shape)

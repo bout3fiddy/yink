@@ -498,9 +498,10 @@ test('Draft & Approve freezes shapes, verifies hash, and queues only on accept',
   )
   expect(bad.status).toBe(403)
 
+  // Named twice, attached once, and approved without a fault (#161).
   const good = await post(
     `/api/multiplayer/draft?session=${id}`,
-    { text: 'Add a retry step here', shape_ids: ['shape:guest2'], agent: 'Birch' },
+    { text: 'Add a retry step here', shape_ids: ['shape:guest2', 'shape:guest2'], agent: 'Birch' },
     headers,
   )
   expect(good.status).toBe(200)
