@@ -165,24 +165,29 @@ export function tidy_run(
       return () => {}
     }
     let out = ''
+    let exited = false
     const abort = () => worker_ref?.stop()
     tidy_feed(child, board, before, abort, (chunk) => {
       if (out.length + chunk.length > 32_000) return abort()
       out += chunk
     })
     child.on('error', () => {
+      exited = true
       worker_ref?.stop()
       run.exited()
       finish(false)
     })
     child.on('close', (code) => {
+      exited = true
       // Check quiet first so an overdue silence deadline ends the run before it is read.
       const live = worker_ref?.quiet !== true && run.grant.live
       if (!live) worker_ref?.stop()
       run.exited()
       finish(live && code === 0 && tidy_write(folder, before, out))
     })
-    return () => kill_group(child.pid)
+    return () => {
+      if (!exited) kill_group(child.pid)
+    }
   })
   if (worker_ref === null) return (finish(false), idle)
   const stop = () => {

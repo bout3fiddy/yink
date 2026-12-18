@@ -80,18 +80,30 @@ test('a stopped tidy writes nothing', async () => {
 })
 
 // The tidy ends at the silence limit before the supervisor's timer runs at that instant (#118).
+// Its process is gone by then, and its group is not signalled: the number may be another's (#125).
 test('a tidy that returns at its silence limit writes nothing', async () => {
   const folder = board(long(''))
   const time = new VirtualTime()
   const owner = grant_open({ kind: 'worker', id: 'host', time })
   const [ready, go] = [path.join(folder, 'ready'), path.join(folder, 'go')]
+  const pid = path.join(folder, 'pid')
   const answer = 'printf "# Mechanics\\n\\nAbout: how the board works.\\n"'
-  const waits = `cat >/dev/null; touch '${ready}'; while [ ! -f '${go}' ]; do sleep 0.01; done`
+  const waits = `echo $$ > '${pid}'; cat >/dev/null; touch '${ready}'; ` +
+    `while [ ! -f '${go}' ]; do sleep 0.01; done`
   time.timeout_set(() => fs.writeFileSync(go, 'go'), 180_000)
   const run = tidy_run(['sh', '-c', `${waits}; ${answer}`], folder, 'Mechanics', owner)
   while (!fs.existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 10))
-  expect(time.run_next(time.now_ms() + 180_000)).toBe(true)
-  expect(await run.done).toBe(false)
+  const group = -Number(fs.readFileSync(pid, 'utf8'))
+  const [kill, signalled] = [process.kill, [] as number[]]
+  process.kill = ((to: number, signal?: string | number) =>
+    to === group ? signalled.push(to) > 0 : kill(to, signal)) as typeof process.kill
+  try {
+    expect(time.run_next(time.now_ms() + 180_000)).toBe(true)
+    expect(await run.done).toBe(false)
+  } finally {
+    process.kill = kill
+  }
+  expect(signalled).toEqual([])
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
   owner.end()
 })
