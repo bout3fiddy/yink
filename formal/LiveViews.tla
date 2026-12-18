@@ -3,14 +3,19 @@ EXTENDS Naturals
 \* Two local previews. A shape's source is durable. A build, focus and fields
 \* belong to this particular Play on this device. A revision toggles on edit.
 CONSTANTS LateBuild, LateStop, KeepOld, LeakPage, DoubleInput, LoseField, PublishEvent
+CONSTANTS SaveLive, PassOlder, ShareSlot
 VARIABLES revision, issued, phase, pinned, enabled, field, away, late, view
-vars == <<revision,issued,phase,pinned,enabled,field,away,late,view>>
+VARIABLES channel, latest, shown, saved
+preview == <<revision,issued,phase,pinned,enabled,field,away,late,view>>
+vars == <<preview,channel,latest,shown,saved>>
 Ids == 1..2
 Off == <<0,0>>
 Idle == <<"idle","idle">>
 Init ==
   /\ revision = Off /\ issued = Off /\ phase = Idle /\ pinned = Off
   /\ enabled = Off /\ field = Off /\ away = FALSE /\ late = FALSE /\ view = FALSE
+  /\ channel \in {"preview", "presence", "voice"}
+  /\ latest = Off /\ shown = Off /\ saved = FALSE
 
 Play(i) ==
   /\ ~away /\ phase[i] = "idle" /\ issued[i] < 2
@@ -75,10 +80,31 @@ Page ==
      ELSE /\ phase' = Idle /\ enabled' = Off /\ field' = Off /\ pinned' = Off
   /\ UNCHANGED <<revision,issued,late,view>>
 
-Next == Board \/ Geometry \/ Page \/
-        (\E i \in Ids: Play(i) \/ Edit(i) \/ Focus(i) \/ LocalEvent(i)
-                     \/ (\E g \in 1..2: Build(i,g) \/ Stop(i,g)))
+\* One slot per connection (cursor and camera together) or early draft (the
+\* whole prefix through piece n-1). A current socket is ordered. An old
+\* socket can finish late. Voice pieces can also arrive ahead of a gap.
+Show(i,n) ==
+  /\ channel = "voice" \/ n <= latest[i] + 1
+  /\ latest' = [latest EXCEPT ![i] = IF n = @ + 1 THEN n ELSE @]
+  /\ LET fresh == IF channel = "voice" THEN n = shown[i] + 1 ELSE n > shown[i]
+         pass == fresh \/ (PassOlder /\ n < shown[i])
+         slot == IF ShareSlot THEN 1 ELSE i
+     IN /\ shown' = IF pass THEN [shown EXCEPT ![slot] = n] ELSE shown
+        /\ saved' = (saved \/ (pass /\ SaveLive))
+
+\* Search the independent channels separately, preserving every preview path.
+Next ==
+  /\ UNCHANGED channel
+  /\ IF channel = "preview"
+     THEN /\ UNCHANGED <<latest,shown,saved>>
+          /\ Board \/ Geometry \/ Page \/
+             (\E i \in Ids: Play(i) \/ Edit(i) \/ Focus(i) \/ LocalEvent(i)
+                          \/ (\E g \in 1..2: Build(i,g) \/ Stop(i,g)))
+     ELSE /\ UNCHANGED preview
+          /\ \E i \in Ids, n \in 1..3: Show(i,n)
 Spec == Init /\ [][Next]_vars
+NoRows == ~saved
+Latest == shown = latest
 OneTarget == enabled[1] + enabled[2] <= 1
 Clean == /\ (away => phase = Idle)
          /\ \A i \in Ids: phase[i] # "live" => enabled[i] = 0 /\ field[i] = 0

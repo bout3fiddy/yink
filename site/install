@@ -738,6 +738,7 @@ board_launchd() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>$(xml "$board_path")</string>
+    <key>YINK_SETTINGS</key><string>$(xml "$settings_file")</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -767,6 +768,7 @@ Description=Yink board
 ExecStart=$(unit_word "$runtime") $(unit_word "$entry") serve
 WorkingDirectory=$(unit_escaped "$home")
 Environment=$(unit_word "PATH=$board_path")
+Environment=$(unit_word "YINK_SETTINGS=$settings_file")
 Restart=on-failure
 StandardOutput=append:$(unit_escaped "$home/data/server.log")
 StandardError=append:$(unit_escaped "$home/data/server.log")
