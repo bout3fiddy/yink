@@ -7,6 +7,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { work_kept_file, work_store } from './work_kept'
 import { sleep_drop, sleep_file } from '../server/agent_sleep'
+import { saved_run } from './agent_host'
+import { HostCore, request_words } from './agent_host_core'
 
 const id = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
 
@@ -70,4 +72,56 @@ test('retiring a sleeping agent drops the work kept beside its binding', () => {
     sleep_drop(sleep_file(binding))
     expect(fs.readdirSync(path.dirname(binding))).toEqual([])
   })
+})
+
+test('the run lookup reads exactly the adopted thread without starting or steering a turn',
+  async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-history-'))
+    const program = path.join(folder, 'codex')
+    const agent = { start: program, folder, permissions: 'ask' as const, name: 'ChatGPT' }
+    const text = request_words({ id: id(1), state: 'received', text: 'Write it' })
+    const items = [
+      { type: 'userMessage', content: [{ type: 'text', text }] },
+      { type: 'agentMessage', phase: 'final_answer', text: 'Written.' },
+    ]
+    const thread = { id: 'adopted', turns: [{ status: 'completed', items }] }
+    try {
+      fs.writeFileSync(program, [
+        `#!${process.execPath}`,
+        "import { createInterface } from 'node:readline'",
+        "if (process.argv[2] !== 'app-server') process.exit(1)",
+        "const calls = ['initialize', 'initialized', 'thread/read']",
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const { id, method, params } = JSON.parse(line)',
+        '  if (calls.shift() !== method) process.exit(2)',
+        '  if (calls.length > 0) continue',
+        "  if (params.threadId !== 'adopted' || params.includeTurns !== true) process.exit(3)",
+        `  console.log(JSON.stringify({ id, result: { thread: ${JSON.stringify(thread)} } }))`,
+        '}',
+      ].join('\n'), { mode: 0o700 })
+      expect((await saved_run(agent, 'adopted'))?.get(id(1))).toBe('Written.')
+      expect(await saved_run(agent, null)).toBeNull()
+      for (const start of ['claude', 'agy']) {
+        expect(await saved_run({ ...agent, start }, 'adopted')).toBeNull()
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true })
+    }
+  },
+)
+
+test('a failed store write sends nothing to the vendor and leaves the request ready', () => {
+  let failed = true
+  const core = new HostCore(() => id(9), undefined, undefined, {
+    read: () => [],
+    write() {
+      if (failed) throw new Error('disk full')
+    },
+  })
+  const request = { id: id(1), state: 'queued', text: 'Send it' }
+  expect(() => core.request(request)).toThrow('disk full')
+  expect(core.idle()).toBe(true)
+  expect(core.holding()).toEqual([])
+  failed = false
+  expect(core.request(request).map(action => action.kind)).toEqual(['ack', 'write'])
 })

@@ -10,7 +10,8 @@ import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createInterface } from 'node:readline'
+import { engine_line_chars_max, lines as read_lines } from './agent_lines'
+import { events_count_max } from '../shared/whiteboard'
 import { assert } from '../shared/assert'
 import {
   efforts as effort_order,
@@ -303,19 +304,12 @@ function program_ask<Answer>(
     child.on('error', () => settle(null))
     child.on('exit', () => settle(null))
     child.stdin!.on('error', () => {})
-    createInterface({ input: child.stdout! }).on('line', (line) => {
-      let message: unknown
-
-      try {
-        message = JSON.parse(line)
-      } catch {
-        return
-      }
-
-      const answer = is_entry(message) ? answered(message) : null
-
+    // A saved thread is returned as one line. Bound it even if the vendor sends its
+    // entire history, with pictures and tool output.
+    read_lines(child.stdout!, message => {
+      const answer = answered(message)
       if (answer !== null) settle(answer)
-    })
+    }, events_count_max * engine_line_chars_max)
 
     for (const line of lines) child.stdin!.write(`${line}\n`)
   })

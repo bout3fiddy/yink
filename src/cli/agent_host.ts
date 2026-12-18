@@ -48,6 +48,7 @@ import {
   type AgentConfig,
 } from '../server/agents_config'
 import { profile_name_read } from '../server/profile'
+import { engine_line_chars_max, lines } from '../server/agent_lines'
 import { codex_ask } from '../server/agent_models'
 import { server_state_read, type ServerState } from '../server/server_state'
 import { native_route_scene } from '../shared/native_scene'
@@ -136,11 +137,7 @@ const naming_wait_ms = 45_000
 
 const ack_tries = 3
 
-// The longest line a thinker or drawer may print that the host reads. A picture the
-// agent looks at comes back to it whole, base64 in one line of 2 MB and more: kept whole, such
-// lines left the host holding 150 MB more after days (2026-12-11), and the host reads no
-// picture. A longer line is passed over to its end, unread.
-const engine_line_chars_max = 256 * 1024
+export { lines } from '../server/agent_lines'
 
 // A resumed session's id, as each engine names it, handed to a host taking over.
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -555,7 +552,7 @@ class AgentHost {
   }
 
   private readonly core: HostCore
-  private reading: Promise<ReadonlyMap<string, string> | null> | null = null
+  private reading: ReturnType<typeof saved_run> | null = null
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, Question>()
   private readonly hydrating = new Map<string, Hydration>()
@@ -1245,25 +1242,13 @@ class AgentHost {
     }
   }
 
-  // Only Codex can read back a finished turn without sending a new message. Claude echoes
-  // stdin and agy reports the current conversation id. Neither establishes an old result.
+  // The requests of a turn sent together share one read of the vendor's history.
   private async recall(id: string) {
-    const { agent } = this.place
-    const resume = this.thinker.resume
-    let words: string | null = null
-    if (resume !== null && agent_speaks(agent) === 'codex') {
-      const params = { threadId: resume, includeTurns: true }
-      const calls = [{ id: 2, method: 'thread/read', params }]
-      this.reading ??= codex_ask({ ...agent, folder: this.folder }, calls, message => {
-        if (message.id !== 2) return null
-        const result = message.result as { thread?: unknown } | undefined
-        return codex_answers(resume, result?.thread)
-      })
-      const reading = this.reading
-      words = (await reading)?.get(id) ?? null
-      if (this.reading === reading) this.reading = null
-    }
-
+    const agent = { ...this.place.agent, folder: this.folder }
+    this.reading ??= saved_run(agent, this.thinker.resume)
+    const reading = this.reading
+    const words = (await reading)?.get(id) ?? null
+    if (this.reading === reading) this.reading = null
     if (!this.ending) this.act(this.core.recalled(id, words))
   }
 
@@ -2092,6 +2077,20 @@ async function chat_read(place: Place) {
   }
 }
 
+// Only Codex can read back a finished turn without sending a new message. Claude echoes
+// stdin and agy reports the current conversation id. Neither establishes an old result.
+export async function saved_run(agent: AgentConfig, resume: string | null) {
+  if (resume === null || agent_speaks(agent) !== 'codex') return null
+
+  const params = { threadId: resume, includeTurns: true }
+  const calls = [{ id: 2, method: 'thread/read', params }]
+  return codex_ask(agent, calls, message => {
+    if (message.id !== 2) return null
+    const result = message.result as { thread?: unknown } | undefined
+    return codex_answers(resume, result?.thread)
+  })
+}
+
 // What the person is asked before the agent acts: what it wants to do, in its own terms.
 export function question_of(action: Ask, folder: string) {
   if (action.kind === 'unsure') return { key: action.key, ...recovery_question }
@@ -2215,49 +2214,6 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
       }
     }
   }
-}
-
-// Each JSON line a child prints, parsed; a line that is not JSON is skipped, and so is one
-// longer than chars_max, unread, to its end.
-export function lines(
-  stream: NodeJS.ReadableStream,
-  each: (message: Record<string, unknown>) => void,
-  chars_max = Number.POSITIVE_INFINITY,
-) {
-  let buffered = ''
-  let passing = false
-  stream.setEncoding('utf8')
-  stream.on('data', (chunk: string) => {
-    let fresh = chunk
-
-    if (passing) {
-      const end = fresh.indexOf('\n')
-      if (end < 0) return
-
-      fresh = fresh.slice(end + 1)
-      passing = false
-    }
-
-    buffered += fresh
-
-    for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
-      const line = buffered.slice(0, end).trim()
-      buffered = buffered.slice(end + 1)
-
-      try {
-        if (line !== '' && line.length <= chars_max) each(JSON.parse(line))
-      } catch {
-        // Not a message.
-      }
-    }
-
-    if (buffered.length > chars_max) {
-      buffered = ''
-      passing = true
-    }
-
-    assert(buffered.length <= chars_max, 'an unfinished line is held only up to its bound')
-  })
 }
 
 // agy has no message to stop a turn: it stops on the interrupt a terminal sends, and then it
