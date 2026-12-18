@@ -22,7 +22,6 @@ import type { Time, TimerHandle } from '../shared/time'
 import { piece_bytes_max } from '../shared/take'
 import { board_query } from '../shared/board_session'
 import { whiteboard_path } from '../shared/whiteboard'
-import { ear } from './auto_ear'
 import { page_write, reply_unused } from './page_generation'
 import { base64_bytes, bytes_base64 } from './picture_attach'
 import {
@@ -168,18 +167,6 @@ export function lifetime_create(time: Time): Lifetime {
 
 export type TapEar = (stream: MediaStream, live: () => boolean, levels: readonly number[]) => Stop
 
-const window_timers: HealTimers = {
-  now_ms: () => browser_time.now_ms(),
-  after: (ms, run) => {
-    const id = browser_time.timeout_set(run, ms)
-    return () => browser_time.timeout_clear(id)
-  },
-  every: (ms, run) => {
-    const id = window.setInterval(run, ms)
-    return () => window.clearInterval(id)
-  },
-}
-
 // Written for the person recording: each says what to do next.
 export class VoiceError extends Error {}
 
@@ -247,17 +234,15 @@ export const dead_text = `${silent_text} Start again, or reload if it stays sile
 
 // A microphone for a recording, which mends itself while it goes (`microphone_heal.ts`).
 export function microphone_mending(
-  session: string,
   held: Held,
   live: () => boolean,
   ended: () => void,
   turns: Turns,
-  timers: HealTimers = window_timers,
-  open: (plain: boolean) => Promise<Held | null> = microphone_held,
-  tap_ear?: TapEar,
+  timers: HealTimers,
+  open: (plain: boolean) => Promise<Held | null>,
+  tap_ear: TapEar,
 ) {
   const healed = voice_healed
-  const tap = tap_ear ?? ((stream, on, levels) => ear.tap(stream, on, levels, session))
   return microphone_healing(
     held,
     {
@@ -266,7 +251,7 @@ export function microphone_mending(
       ended,
       healed,
       open,
-      listen: (stream, on, done, levels) => meter(session, stream, on, done, levels, timers, tap),
+      listen: (stream, on, done, levels) => meter(stream, on, done, levels, timers, tap_ear),
     },
     timers,
   )
@@ -351,13 +336,12 @@ function meter_sampler(
 }
 
 export function meter(
-  session: string,
   stream: MediaStream,
   live: () => boolean,
   ended: () => void,
   levels: number[],
-  timers: HealTimers = window_timers,
-  tap_ear: TapEar = (s, l, lv) => ear.tap(s, l, lv, session),
+  timers: HealTimers,
+  tap_ear: TapEar,
 ) {
   const tracks = stream.getAudioTracks()
   for (const track of tracks) track.addEventListener('ended', ended)
@@ -601,22 +585,11 @@ export async function microphone_held(
   return held
 }
 
-// A press is felt before it is a click. The microphone is asked for as the finger or the
-// Pencil comes down on a button that records, so it is open, or nearly, by the time the
-// press is a press. One is primed at a time; the recording that starts takes it over, and
-// one that no recording takes is closed: when the press is cancelled or leaves its button,
-// or after a moment with no start. Where the browser would first ask the person, nothing is
-// primed: its question would take the press away.
+// A press is felt before it is a click. Each chat scope primes its own microphone as the
+// finger or Pencil comes down, and releases it when left, cancelled, lifted without a click,
+// or after this bound.
 export const primed_ms_max = 4000
-
-// A press that has lifted is a click at once or never. A finger may lift a little off its
-// button and still click it, since the browser aims the click where the finger came down:
-// the click takes the microphone, and a press that was no click lets it go a moment later.
 export const lifted_ms = 500
-type Prime =
-  | { phase: 'cold' }
-  | { phase: 'opening' | 'warm'; opening: Promise<Held>; timer: number }
-let primed: Prime = { phase: 'cold' }
 
 // Nothing is open before a press comes down. From 2026-12-07 to 17 an open chat on a touch screen
 // held a microphone for its next press, which hid the second an iPad may take to open one; its
@@ -626,64 +599,14 @@ export const held_release = ({ stream, session_back }: Held) => {
   session_back()
 }
 
-export function microphone_prime(): void {
-  if (primed.phase !== 'cold' || voice_ability() !== 'ready' || microphone_access() !== 'granted') {
-    return
-  }
-
-  const opening = microphone_held()
-  const timer = window.setTimeout(microphone_unprime, primed_ms_max)
-  const mine: Prime = { phase: 'opening', opening, timer }
-  primed = mine
-
-  // A press may take this promise, or leave it, before the browser replies.
-  void opening.then(
-    () => {
-      if (primed === mine) mine.phase = 'warm'
-    },
-    () => {
-      if (primed === mine) prime_take()
-    },
-  )
-}
-
-function microphone_lifted(): void {
-  if (primed.phase === 'cold') return
-  window.clearTimeout(primed.timer)
-  primed.timer = window.setTimeout(microphone_unprime, lifted_ms)
-}
-
-// Taking ownership always disarms the timeout. A late reply now belongs
-// to the recording or cleanup that took it, even after another press.
-function prime_take(): Promise<Held> | null {
-  if (primed.phase === 'cold') return null
-  const taken = primed
-  primed = { phase: 'cold' }
-  window.clearTimeout(taken.timer)
-  return taken.opening
-}
-
-export function microphone_unprime(): void {
-  void prime_take()?.then(held_release, () => undefined)
-}
-
-// The microphone for a recording that is starting: the one its press primed, or a new one.
 // One primed may since have been taken from the page: ended, or muted, as an iPad mutes it
-// for Siri, dictation, a call or another tab, and may never give it back. One that never
-// opened, as when it was asked for before the page was on screen, is asked for again by the
-// press. In each a new one opens.
+// for Siri, dictation, a call or another tab, and may never give it back.
 export const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
+// Opens a microphone directly without any shared prime cache.
 export function microphone_taken(): Promise<Held> {
-  const taken = prime_take()
-  if (taken === null) return microphone_held()
-
-  return taken.then((held) => {
-    if (sounding(held)) return held
-    held_release(held)
-    return prime_take() ?? microphone_held()
-  }, () => microphone_held())
+  return microphone_held()
 }
 
 export type PrimeEvents = {
@@ -693,17 +616,8 @@ export type PrimeEvents = {
   readonly onPointerCancel: () => void
 }
 
-// On a button whose press starts a recording. By touch a browser says the pointer has left
-// as the finger lifts, before it says click: only a pointer still pressed has left its button.
-// Where it lifts is no guide to whether it clicks (`lifted_ms`).
-export const prime_events: PrimeEvents = {
-  onPointerDown: microphone_prime,
-  onPointerLeave: ({ buttons }: PointerEvent) => {
-    if (buttons !== 0) microphone_unprime()
-  },
-  onPointerUp: microphone_lifted,
-  onPointerCancel: microphone_unprime,
-} as const
+// Type-only anchor for callers referencing `typeof prime_events` on ChatScope.
+export declare const prime_events: PrimeEvents
 
 // Sound as it was recorded, in parts small enough to send.
 const blobs_split = (blobs: readonly Blob[]) =>
@@ -1032,7 +946,7 @@ function recording_build(
     paused: pausing.paused,
   }
   const input = microphone_mending(
-    session, held, clock.live, full, turns, timers, host.open_microphone, host.tap_ear,
+    held, clock.live, full, turns, timers, host.open_microphone, host.tap_ear,
   )
   taped.begin(held.stream, 0)
   let stop_limit: Stop = noop
@@ -1116,10 +1030,10 @@ export async function voice_record(
       {
         signal: life.signal,
         timers,
-        take_microphone: () => microphone_taken(),
+        take_microphone: () => microphone_open(plain_wanted(), browser_time, life.signal),
         open_microphone: (plain) => microphone_open(plain, browser_time, life.signal),
-        unprime: microphone_unprime,
-        tap_ear: (stream, live, levels) => ear.tap(stream, live, levels, session),
+        unprime: noop,
+        tap_ear: () => noop,
         on_end: life.on_end,
       },
       spent,

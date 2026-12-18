@@ -1,31 +1,48 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { ear } from './auto_ear'
+import { VirtualTime } from '../simulation/virtual_time'
+import { chat_scope } from './chat_scope'
 
-const before = Object.getOwnPropertyDescriptor(globalThis, 'window')
+let time: VirtualTime
+const saved = new Map<string, PropertyDescriptor | undefined>()
+function provide(values: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(values)) {
+    if (!saved.has(key)) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+  }
+}
+
 beforeEach(() => {
-  const window = { setInterval: () => 1, clearInterval: () => undefined }
-  Object.defineProperty(globalThis, 'window', { value: window, configurable: true })
+  time = new VirtualTime()
+  provide({
+    fetch: async () => Response.json({ ready: false }),
+  })
 })
 afterEach(() => {
-  if (before) Object.defineProperty(globalThis, 'window', before)
-  else Reflect.deleteProperty(globalThis, 'window')
+  for (const [key, descriptor] of saved) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else Reflect.deleteProperty(globalThis, key)
+  }
+  saved.clear()
 })
 
 // A sheet opened over a board and closed again: what was said in it is not the board's to send.
 test('a chat closed over another takes what was said in it along', () => {
   const [loud, quiet] = [Array<number>(20).fill(0.6), Array<number>(40).fill(0.01)]
-  const shut_board = ear.open('board')
-  const untap_board = ear.tap({} as MediaStream, () => true, [...loud], 'board')
-  const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, [...loud, ...quiet], 'sheet')
-  expect(ear.heard()).toMatchObject({ speaking: false })
+  const board = chat_scope('board', time)
+  const board_ear = board.auto_send(null).ear
+  const untap_board = board_ear.tap({} as MediaStream, () => true, [...loud])
+  const sheet = chat_scope('sheet', time)
+  const sheet_ear = sheet.auto_send(null).ear
+  const untap_sheet = sheet_ear.tap({} as MediaStream, () => true, [...loud, ...quiet])
+  expect(sheet_ear.heard()).toMatchObject({ speaking: false })
 
   untap_sheet()
-  shut_sheet()
-  expect(ear.heard()).toBeNull()
+  sheet.close()
+  expect(sheet_ear.heard()).toBeNull()
+  expect(board_ear.heard()).toMatchObject({ speaking: true })
 
   untap_board()
-  shut_board()
+  board.close()
 })
 
 // Safari may suspend the sound of a page sent to the back. Each microphone still tapped is woken.
@@ -53,95 +70,88 @@ test('a chat closed over another leaves the one underneath able to wake its soun
     readonly port = { onmessage: null }
     connect = (node: unknown) => node
   }
-  let tick = () => undefined as unknown
-  const window = {
-    setInterval: (run: () => void) => ((tick = run), 1),
-    clearInterval: () => undefined,
-  }
-  const saved = ['window', 'AudioContext', 'AudioWorkletNode'].map((key) =>
-    [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const)
-  const given = { window, AudioContext: Context, AudioWorkletNode: Node }
-  for (const [key, value] of Object.entries(given)) {
-    Object.defineProperty(globalThis, key, { value, configurable: true })
-  }
-  try {
-    const shut_board = ear.open('board')
-    const untap_board = ear.tap({} as MediaStream, () => true, [], 'board')
-    const shut_sheet = ear.open('sheet')
-    const untap_sheet = ear.tap({} as MediaStream, () => true, [], 'sheet')
-    await Bun.sleep(0)
-    const board = contexts[0]!
-    expect(board.resumes).toBe(1)
+  provide({ AudioContext: Context, AudioWorkletNode: Node })
+  const board = chat_scope('board', time)
+  const board_ear = board.auto_send(null).ear
+  const untap_board = board_ear.tap({} as MediaStream, () => true, [])
+  const sheet = chat_scope('sheet', time)
+  const sheet_ear = sheet.auto_send(null).ear
+  const untap_sheet = sheet_ear.tap({} as MediaStream, () => true, [])
+  await Bun.sleep(0)
+  const audio = contexts[0]!
+  expect(audio.resumes).toBe(1)
 
-    untap_sheet()
-    shut_sheet()
-    board.state = 'suspended'
-    tick()
-    expect(board.resumes).toBe(2)
+  untap_sheet()
+  sheet.close()
+  audio.state = 'suspended'
+  const end = time.now_ms() + 100
+  while (time.run_next(end)) {}
+  expect(audio.resumes).toBe(2)
 
-    untap_board()
-    shut_board()
-  } finally {
-    for (const [key, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
-      else Reflect.deleteProperty(globalThis, key)
-    }
-  }
+  untap_board()
+  board.close()
 })
 
 // A board's recording goes on under a sheet's. Closed, the sheet leaves the board hearing its own
 // microphone again, not the sheet's finished loudness (Ear's Audible).
 test('a chat closed over another leaves the recording underneath heard', () => {
-  const board = Array<number>(20).fill(0.6)
-  const shut_board = ear.open('board')
-  const untap_board = ear.tap({} as MediaStream, () => true, board, 'board')
-  const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'sheet')
-  expect(ear.heard()).toMatchObject({ speaking: true })
+  const levels = Array<number>(20).fill(0.6)
+  const board = chat_scope('board', time)
+  const board_ear = board.auto_send(null).ear
+  const untap_board = board_ear.tap({} as MediaStream, () => true, levels)
+  const sheet = chat_scope('sheet', time)
+  const sheet_ear = sheet.auto_send(null).ear
+  const untap_sheet = sheet_ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
+  expect(sheet_ear.heard()).toMatchObject({ speaking: true })
 
   untap_sheet()
-  shut_sheet()
-  board.push(...Array<number>(20).fill(0.6))
-  expect(ear.heard()).toMatchObject({ speaking: true })
+  sheet.close()
+  levels.push(...Array<number>(20).fill(0.6))
+  expect(board_ear.heard()).toMatchObject({ speaking: true })
 
   untap_board()
-  shut_board()
+  board.close()
 })
 
 // A microphone healed in the place of another, also under a sheet, goes on where it was: what
 // was already sent is not heard again.
 test('a healed microphone keeps what was sent', () => {
-  const board = Array<number>(20).fill(0.6)
-  const shut_board = ear.open('board')
-  const untap_lost = ear.tap({} as MediaStream, () => true, board, 'board')
-  const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'sheet')
+  const levels = Array<number>(20).fill(0.6)
+  const board = chat_scope('board', time)
+  const board_ear = board.auto_send(null).ear
+  const untap_lost = board_ear.tap({} as MediaStream, () => true, levels)
+  board_ear.forget()
+  const sheet = chat_scope('sheet', time)
+  const sheet_ear = sheet.auto_send(null).ear
+  const untap_sheet = sheet_ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
   untap_lost()
-  const untap_board = ear.tap({} as MediaStream, () => true, board, 'board')
+  const untap_board = board_ear.tap({} as MediaStream, () => true, levels)
   untap_sheet()
-  shut_sheet()
-  expect(ear.heard()).toBeNull()
+  sheet.close()
+  expect(board_ear.heard()).toBeNull()
 
   untap_board()
-  shut_board()
+  board.close()
 })
 
 // A board's take begun again under a sheet, as auto-send's turn does, is the board's own
 // recording: closing the sheet leaves it heard (#66, Ear's Audible).
 test('a recording begun again under a sheet is heard once the sheet closes', () => {
-  const shut_board = ear.open('board')
-  const untap_first = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'board')
-  const shut_sheet = ear.open('sheet')
-  const untap_sheet = ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6), 'sheet')
+  const board = chat_scope('board', time)
+  const board_ear = board.auto_send(null).ear
+  const untap_first = board_ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
+  const sheet = chat_scope('sheet', time)
+  const sheet_ear = sheet.auto_send(null).ear
+  const untap_sheet = sheet_ear.tap({} as MediaStream, () => true, Array<number>(20).fill(0.6))
   untap_first()
-  const board = Array<number>(20).fill(0.6)
-  const untap_board = ear.tap({} as MediaStream, () => true, board, 'board')
+  const levels = Array<number>(20).fill(0.6)
+  const untap_board = board_ear.tap({} as MediaStream, () => true, levels)
 
   untap_sheet()
-  shut_sheet()
-  board.push(...Array<number>(20).fill(0.6))
-  expect(ear.heard()).toMatchObject({ speaking: true })
+  sheet.close()
+  levels.push(...Array<number>(20).fill(0.6))
+  expect(board_ear.heard()).toMatchObject({ speaking: true })
 
   untap_board()
-  shut_board()
+  board.close()
 })

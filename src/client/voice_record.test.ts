@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test'
 import type { Editor } from 'tldraw'
+import { chat_scope } from './chat_scope'
 import { TalkTake } from './talk_take'
 import { microtasks_drain, VirtualTime } from '../simulation/virtual_time'
-import {
-  late_text, microphone_prime, microphone_taken, microphone_unprime,
-  opening_ms_max, voice_record,
-} from './voice_record'
+import { late_text, microphone_taken, opening_ms_max } from './voice_record'
 
 // The page owns an audio session until every requested stream is released.
 // An expired or abandoned promise can return while the next press is live.
@@ -73,12 +71,13 @@ test('late microphone grants cannot take a later press or keep its session alive
     Promise.resolve(live.stream),
   ]
   const { audioSession, restore } = page(time, grants)
+  const scope = chat_scope('default', time)
   try {
-    microphone_prime()
+    scope.primed.onPointerDown()
     expect(grants.length).toBe(4)
-    const recording = await voice_record('default', () => {})
-    recording.cancel()
-    recording.cancel()
+    const recording = await scope.record(() => {})
+    recording!.cancel()
+    recording!.cancel()
     expect(first.stops()).toBe(1)
     expect(audioSession.type).toBe('auto')
 
@@ -86,22 +85,22 @@ test('late microphone grants cannot take a later press or keep its session alive
     time.run_next(time.now_ms() + opening_ms_max)
     await expect(opening).rejects.toThrow(late_text)
 
-    microphone_prime()
+    scope.primed.onPointerDown()
     await microtasks_drain()
     stale.track.muted = true
-    const next = await voice_record('default', () => {})
+    const next = await scope.record(() => {})
     late.resolve(expired.stream)
     await microtasks_drain()
     expect(expired.stops()).toBe(1)
     expect(stale.stops()).toBe(1)
     expect(live.stops()).toBe(0)
     expect(audioSession.type).toBe('play-and-record')
-    await expect(next.finish()).rejects.toThrow('Nothing was recorded')
-    next.cancel()
+    await expect(next!.finish()).rejects.toThrow('Nothing was recorded')
+    next!.cancel()
     expect(live.stops()).toBe(1)
     expect(audioSession.type).toBe('auto')
   } finally {
-    microphone_unprime()
+    scope.close()
     // Restore the page to the unasked state for the next test.
     grants.length = 0
     await microphone_taken().catch(() => undefined)
@@ -127,7 +126,10 @@ for (const order of [[0, 1], [1, 0]]) {
     }
     const time = new VirtualTime()
     const { restore } = page(time, [Promise.resolve(source().stream)], Delayed)
-    const editor = { getCurrentPageId: () => 'page:test' } as unknown as Editor
+    const editor = {
+      getCurrentPageId: () => 'page:test',
+      isIn: () => false,
+    } as unknown as Editor
     const take = new TalkTake('default')
     const clock = Object.getOwnPropertyDescriptor(performance, 'now')
     const fetch = globalThis.fetch
@@ -143,13 +145,17 @@ for (const order of [[0, 1], [1, 0]]) {
     }) as typeof fetch
     try {
       const now = () => time.now_ms()
+      const advance = (ms: number) => {
+        const end = now() + ms
+        while (time.run_next(end)) {}
+      }
       Object.defineProperty(performance, 'now', { value: now, configurable: true })
       take.start(editor, 'lasso')
       await microtasks_drain()
-      time.run_next(now() + 3000)
+      advance(3000)
       take.pause()
       take.resume()
-      time.run_next(now() + 3000)
+      advance(3000)
       take.stop()
       expect(take.held.get()[0]?.said.length).toBe(2)
       take.sent(take.held.get().map((one) => one.id))

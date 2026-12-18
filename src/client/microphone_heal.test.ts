@@ -92,7 +92,18 @@ function device(heard: (boolean | 'refused')[]) {
       }
     }) as never,
   }
-  const input = microphone_healing(held(0), healing)
+  const timers = {
+    now_ms: () => time.now_ms(),
+    after: (ms: number, run: () => void) => {
+      const handle = time.timeout_set(run, ms)
+      return () => time.timeout_clear(handle)
+    },
+    every: (_ms: number, run: () => void) => {
+      looks.push(run)
+      return () => { looks = [] }
+    },
+  }
+  const input = microphone_healing(held(0), healing, timers)
   const turn = async () => {
     looks[0]?.()
     await microtasks_drain()

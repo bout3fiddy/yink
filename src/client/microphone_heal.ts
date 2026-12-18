@@ -18,18 +18,6 @@ export type HealTimers = {
   every(ms: number, run: () => void): Stop
 }
 
-const window_timers: HealTimers = {
-  now_ms: () => performance.now(),
-  after: (ms, run) => {
-    const id = window.setTimeout(run, ms)
-    return () => window.clearTimeout?.(id)
-  },
-  every: (ms, run) => {
-    const id = window.setInterval(run, ms)
-    return () => window.clearInterval(id)
-  },
-}
-
 type Way = {
   // How long nothing at all is heard before this way is tried.
   readonly unheard_ms: number
@@ -320,11 +308,7 @@ function mending_stop(mending: Mending): void {
   }
 }
 
-export function microphone_healing(
-  first: Held,
-  healing: Healing,
-  timers: HealTimers = window_timers,
-) {
+export function microphone_healing(first: Held, healing: Healing, timers: HealTimers) {
   const levels: number[] = []
   const mending: Mending = {
     healing,

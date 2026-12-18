@@ -284,9 +284,7 @@ export function chat_scope(session: string, time: Time = browser_time): ChatScop
     on_end: life.on_end,
     take_microphone: primer.take,
     mending: (held, live, ended, turns) =>
-      microphone_mending(
-        session, held, live, ended, turns, timers, open_for(life.signal), ears.tap_ear,
-      ),
+      microphone_mending(held, live, ended, turns, timers, open_for(life.signal), ears.tap_ear),
   })
   return scope
 }

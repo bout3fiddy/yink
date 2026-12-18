@@ -12,7 +12,7 @@ import { Box, type Editor, type TLRecord, type TLShapeId } from 'tldraw'
 import type { CropDraft } from '../shared/chat_crop'
 import { selection_count_max, type Selection } from '../shared/chat_selection'
 import { takes_text } from '../shared/take'
-import { ear, type ScopeEar } from './auto_ear'
+import type { ScopeEar } from './auto_ear'
 import { selection_of, SendError } from './chat_delivery'
 import { lane_addressed } from './chat_lanes'
 import type { AsideOutcome } from './chat_state'
@@ -94,9 +94,7 @@ export class AutoSend {
   chat: ChatLine | null = null
   microphone: ChatMicrophone | null = null
   readonly ear: ScopeEar
-  private readonly now_ms: () => number
-  private readonly every: (ms: number, run: () => void) => () => void
-  private readonly signal: () => AbortSignal | null
+  private readonly host: AutoSendHost
   private readonly ink = new Map<TLShapeId, number>()
   private gaps: number[] = []
   private drew_ms = 0
@@ -117,29 +115,17 @@ export class AutoSend {
   constructor(
     readonly session: string,
     readonly board: { readonly editor: Editor; readonly take: TalkTake } | null,
-    host?: AutoSendHost,
+    host: AutoSendHost,
   ) {
-    this.now_ms = host ? () => host.now_ms() : () => performance.now()
-    this.every = host
-      ? (ms, run) => host.every(ms, run)
-      : (ms, run) => {
-          const timer = window.setInterval(run, ms)
-          return () => window.clearInterval(timer)
-        }
-    this.signal = host ? () => host.signal() : () => null
-    const ear_shut = host ? noop : ear.open(session)
-    this.ear = host ? host.ear : {
-      tap: (stream, live, levels) => ear.tap(stream, live, levels, session),
-      heard: () => ear.heard(),
-      forget: () => ear.forget(),
-    }
-    this.spoke_ms = this.now_ms()
+    this.host = host
+    this.ear = host.ear
+    this.spoke_ms = host.now_ms()
     const unlisten = board?.editor.store.listen(({ changes }) => {
       const drawn = Object.values(changes.added).filter(is_ink)
       const changed = Object.values(changes.updated).filter(([, to]) =>
         this.ink.has(to.id as TLShapeId),
       )
-      const now = this.now_ms()
+      const now = host.now_ms()
       if (drawn.length && this.ink.size) this.gaps.push((now - this.drew_ms) / 1000)
       if (drawn.length || changed.length) this.drew_ms = now
       for (const { id } of drawn) this.ink.set(id as TLShapeId, now)
@@ -152,9 +138,8 @@ export class AutoSend {
       this.disposed = true
       this.pause()
       unlisten?.()
-      ear_shut()
       if (board) board.take.sends_itself = false
-      host?.on_dispose?.()
+      host.on_dispose?.()
     }
   }
 
@@ -165,10 +150,10 @@ export class AutoSend {
   }
 
   resume(): void {
-    if (this.disposed || this.active || this.signal()?.aborted) return
+    if (this.disposed || this.active || this.host.signal().aborted) return
 
     this.active = true
-    this.stop_timer = this.every(tick_ms, () => void this.judge())
+    this.stop_timer = this.host.every(tick_ms, () => void this.judge())
   }
 
   dispose = (): void => this.close()
@@ -177,7 +162,7 @@ export class AutoSend {
     this.ear.forget()
     this.ink.clear()
     this.gaps = []
-    this.spoke_ms = this.now_ms()
+    this.spoke_ms = this.host.now_ms()
   }
 
   // What the strokes are about: the shapes they cross or go round.
@@ -192,7 +177,7 @@ export class AutoSend {
     if (editor.inputs.getIsDragging() || editor.isIn('draw.drawing')) return false
 
     const needed = said ? hand.least : hand_rest(this.gaps, on_something)
-    return (this.now_ms() - this.drew_ms) / 1000 >= needed
+    return (this.host.now_ms() - this.drew_ms) / 1000 >= needed
   }
 
   private async judge(): Promise<void> {
@@ -201,7 +186,7 @@ export class AutoSend {
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting') return
 
-    const now = this.now_ms()
+    const now = this.host.now_ms()
     const heard = talking ? this.ear.heard() : null
     if (heard?.speaking) this.voice_ms = now
 
@@ -239,7 +224,7 @@ export class AutoSend {
     const marked = inked ? this.marked(inked.editor) : []
     if (inked && !this.hand_rested(inked.editor, said, marked.length > 0)) return
 
-    const sig = this.signal()
+    const sig = this.host.signal()
     this.sending = true
     const lingers = said ? mic_linger(heard) : linger.done
     try {
@@ -248,14 +233,14 @@ export class AutoSend {
       else if (microphone !== null && said) {
         microphone.send(inked ? await this.picture(inked.editor, marked) : undefined, on)
       } else if (inked && !(await this.ink_go(chat, inked.editor, marked))) {
-        if (!sig?.aborted && this.active) this.drew_ms = this.now_ms()
+        if (!sig.aborted && this.active) this.drew_ms = this.host.now_ms()
         return
       }
-      if (sig?.aborted || !this.active) return
+      if (sig.aborted || !this.active) return
 
       this.forget()
       this.lingers = talking && on ? lingers : null
-      this.sent_ms = this.now_ms()
+      this.sent_ms = this.host.now_ms()
     } finally {
       this.sending = false
     }

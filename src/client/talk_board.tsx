@@ -15,6 +15,7 @@ import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { useEditor, useValue, type Editor } from 'tldraw'
 import type { Phrase } from '../shared/take'
 import type { AutoSend } from './auto_send'
+import type { ChatScope } from './chat_scope'
 import { on_canvas, outline_path, outlines_of } from './talk_shapes'
 import { talk_phrases, type TakeShown, type TalkTake } from './talk_take'
 
@@ -26,6 +27,7 @@ export type TalkBoardValue = {
   readonly take: TalkTake | null
   readonly chat_open: boolean
   readonly auto?: AutoSend | null
+  readonly scope?: ChatScope | null
 }
 export const TalkBoard = createContext<TalkBoardValue | null>(null)
 
