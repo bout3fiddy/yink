@@ -1,3 +1,4 @@
+import type { Time } from '../shared/time'
 import { assert } from '../shared/assert'
 import { image_size_bytes_max } from '../shared/constants'
 import { video_bytes_max } from '../shared/chat_video'
@@ -36,10 +37,13 @@ const admitted = new WeakMap<Request, { current?: () => boolean; grant?: Grant }
 export const body_grant = (request: Request) => admitted.get(request)?.grant
 
 // A service request has its own deadline. Its timer leaves with the request or the device.
-export const body_timeout = (request: Request, ms: number) => {
+export const body_timeout = (request: Request, ms: number, time: Time) => {
   const grant = body_grant(request)
-  if (!grant) return { signal: AbortSignal.timeout(ms), cancel: null }
   const stop = new AbortController()
+  if (!grant) {
+    const timer = time.timeout_set(() => stop.abort(), ms, true)
+    return { signal: stop.signal, cancel: () => time.timeout_clear(timer) }
+  }
   const cancel = grant_timer(grant, () => stop.abort(), ms)
   return { signal: AbortSignal.any([stop.signal, grant.signal]), cancel }
 }

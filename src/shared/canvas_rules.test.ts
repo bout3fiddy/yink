@@ -1,0 +1,371 @@
+// Specification tests for src/shared/canvas_rules.ts: pure canvas locks and limits shared by
+// room, page and CLI. The record-authorization table below is shared with
+// src/server/multiplayer_security.test.ts, which drives the same rows through a real sync socket.
+
+import { expect, test } from 'bun:test'
+import {
+  canvas_rules_rows,
+  geo_record,
+  guest_sam,
+  type CanvasRecord,
+  type CanvasRulesFixtureEnv,
+} from '../../tests/fixtures/canvas_rules_table'
+import { picture_asset, picture_hash_pattern, type Picture } from './board_picture'
+import { script_key } from './board_script'
+import { canvas_video_asset, canvas_video_src, type CanvasVideo } from './canvas_video'
+import { video_hash_pattern, type VideoKept } from './chat_video'
+import { guest_shapes_max, shape_guest_stamp, type GuestStamp } from './multiplayer'
+
+// Exact interface the CODE role implements in src/shared/canvas_rules.ts.
+export type CanvasRuleRecord = {
+  readonly id?: unknown
+  readonly typeName?: unknown
+  readonly type?: unknown
+  readonly props?: unknown
+  readonly meta?: Record<string, unknown>
+  readonly fromId?: unknown
+}
+
+export type CanvasMedia = {
+  readonly picture: (hash: string) => Picture | null
+  readonly video: (hash: string) => VideoKept | null
+}
+
+export type RecordKept = CanvasMedia & {
+  readonly pictures_named: ReadonlySet<string>
+  readonly videos_shown: ReadonlySet<string>
+}
+
+export type RecordAuthContext = CanvasMedia & {
+  readonly session: string
+  readonly record_get: (id: string) => CanvasRuleRecord | undefined
+  readonly guest_shapes_count: () => number
+}
+
+export type RecordWrite<T extends CanvasRuleRecord = CanvasRuleRecord> = {
+  readonly guest: GuestStamp | null
+} & (
+  | { readonly prev: null; readonly next: T }
+  | { readonly prev: T; readonly next: T }
+  | { readonly prev: T; readonly next: null }
+)
+
+export type RecordDecision<T extends CanvasRuleRecord = CanvasRuleRecord> =
+  | { readonly kind: 'kept'; readonly record: T }
+  | { readonly kind: 'stamped'; readonly record: T }
+  | { readonly kind: 'refused' }
+
+type CanvasRulesModule = {
+  readonly shape_has_script: (record: { readonly meta?: Record<string, unknown> }) => boolean
+  readonly asset_own: (record: CanvasRuleRecord, session: string, media: CanvasMedia) => boolean
+  readonly record_stays: (record: CanvasRuleRecord, session: string, kept: RecordKept) => boolean
+  readonly record_authorize: <T extends CanvasRuleRecord>(
+    write: RecordWrite<T>,
+    context: RecordAuthContext,
+  ) => RecordDecision<T>
+}
+
+const canvas_rules_module = './canvas_rules'
+const load_canvas_rules = async (): Promise<CanvasRulesModule> =>
+  (await import(canvas_rules_module)) as CanvasRulesModule
+
+const session_a = '0123456789abcdef'
+const session_b = 'fedcba9876543210'
+const pic_kept: Picture = { hash: '1'.repeat(64), width: 3, height: 2, bytes: 72 }
+const pic_file: Picture = { hash: '2'.repeat(64), width: 4, height: 3, bytes: 80 }
+const pic_missing = '3'.repeat(64)
+const vid_shown: CanvasVideo = {
+  sha256: '4'.repeat(64),
+  type: 'video/mp4',
+  bytes: 4096,
+  width: 640,
+  height: 360,
+}
+const vid_file: CanvasVideo = {
+  sha256: '5'.repeat(64),
+  type: 'video/mp4',
+  bytes: 2048,
+  width: 320,
+  height: 240,
+}
+const vid_mov: CanvasVideo = {
+  sha256: '6'.repeat(64),
+  type: 'video/quicktime',
+  bytes: 1024,
+  width: 480,
+  height: 640,
+}
+const vid_webm: VideoKept = { sha256: '7'.repeat(64), type: 'video/webm', bytes: 1024 }
+const vid_missing = '8'.repeat(64)
+
+const fixture_env: CanvasRulesFixtureEnv = {
+  session: session_a,
+  other_session: session_b,
+  picture_kept: pic_kept,
+  picture_file_only: pic_file,
+  picture_missing_hash: pic_missing,
+  video_shown: vid_shown,
+  video_file_only: vid_file,
+  video_webm: vid_webm,
+  video_missing_hash: vid_missing,
+}
+
+function strict_media(): CanvasMedia {
+  const pics = new Map([
+    [pic_kept.hash, pic_kept],
+    [pic_file.hash, pic_file],
+  ])
+  const vids = new Map<string, VideoKept>([
+    [vid_shown.sha256, { sha256: vid_shown.sha256, type: vid_shown.type, bytes: vid_shown.bytes }],
+    [vid_file.sha256, { sha256: vid_file.sha256, type: vid_file.type, bytes: vid_file.bytes }],
+    [vid_mov.sha256, { sha256: vid_mov.sha256, type: vid_mov.type, bytes: vid_mov.bytes }],
+    [vid_webm.sha256, vid_webm],
+  ])
+  return {
+    picture(hash) {
+      expect(picture_hash_pattern.test(hash)).toBe(true)
+      return pics.get(hash) ?? null
+    },
+    video(hash) {
+      expect(video_hash_pattern.test(hash)).toBe(true)
+      return vids.get(hash) ?? null
+    },
+  }
+}
+
+function write_of(
+  guest: GuestStamp | null,
+  prev: CanvasRecord | null,
+  next: CanvasRecord | null,
+): RecordWrite<CanvasRecord> {
+  if (prev === null && next !== null) return { guest, prev: null, next }
+  if (prev !== null && next === null) return { guest, prev, next: null }
+  if (prev !== null && next !== null) return { guest, prev, next }
+  throw new Error('table row must have prev or next')
+}
+
+test('record_authorize matches every row of the shared canvas rules table', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed, rows } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  const media = strict_media()
+
+  for (const row of rows) {
+    const before_next = row.next === null ? null : structuredClone(row.next)
+    const context: RecordAuthContext = {
+      session: session_a,
+      ...media,
+      record_get: (id) => by_id.get(id),
+      guest_shapes_count: () => row.counts.guest_shapes,
+    }
+    const decision = record_authorize(write_of(row.guest, row.prev, row.next), context)
+    expect({ row: row.name, kind: decision.kind }).toEqual({ row: row.name, kind: row.expected })
+    if (decision.kind === 'kept') {
+      expect(decision.record, row.name).toEqual((row.next ?? row.prev)!)
+    } else if (decision.kind === 'stamped') {
+      expect(decision.record, row.name).toEqual(row.stamped_record!)
+      expect(shape_guest_stamp(decision.record), row.name).toEqual(row.guest)
+      expect('sketch' in (decision.record.meta ?? {}), row.name).toBe(false)
+      expect(row.next, row.name).toEqual(before_next)
+    }
+  }
+})
+
+test('record_authorize fails closed on unknown types, bad bindings, and over-cap', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const media = strict_media()
+  let looked_up = 0
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...media,
+    record_get: () => {
+      looked_up += 1
+      return undefined
+    },
+    guest_shapes_count: () => guest_shapes_max + 1,
+  }
+  const unknown: CanvasRuleRecord = { id: 'custom:1', typeName: 'custom', meta: {} }
+  expect(record_authorize({ guest: null, prev: null, next: unknown }, context)).toEqual({
+    kind: 'refused',
+  })
+  expect(record_authorize({ guest: guest_sam, prev: null, next: unknown }, context)).toEqual({
+    kind: 'refused',
+  })
+
+  const bad_binding: CanvasRuleRecord = {
+    id: 'binding:bad',
+    typeName: 'binding',
+    fromId: 42,
+    meta: {},
+  }
+  expect(record_authorize({ guest: guest_sam, prev: null, next: bad_binding }, context)).toEqual({
+    kind: 'refused',
+  })
+  expect(looked_up).toBe(0)
+
+  const over = geo_record('shape:over', 'Over cap')
+  expect(record_authorize({ guest: guest_sam, prev: null, next: over }, context)).toEqual({
+    kind: 'refused',
+  })
+})
+
+test('record_authorize calls guest_shapes_count only on guest creates past scripts', async () => {
+  const { record_authorize } = await load_canvas_rules()
+  const { seed } = canvas_rules_rows(fixture_env)
+  const by_id = new Map(seed.records.map((rec) => [rec.id, rec]))
+  let count_calls = 0
+  const context: RecordAuthContext = {
+    session: session_a,
+    ...strict_media(),
+    record_get: (id) => by_id.get(id),
+    guest_shapes_count: () => {
+      count_calls += 1
+      return 0
+    },
+  }
+
+  record_authorize({ guest: null, prev: null, next: geo_record('shape:o1') }, context)
+  record_authorize({ guest: guest_sam, prev: seed.shape_sam, next: null }, context)
+  record_authorize({ guest: guest_sam, prev: seed.shape_sam, next: seed.shape_sam }, context)
+  record_authorize(
+    { guest: guest_sam, prev: null, next: geo_record('shape:s1', 'S', { [script_key]: '1' }) },
+    context,
+  )
+  record_authorize(
+    { guest: guest_sam, prev: null, next: geo_record('shape:l1', 'L', { live: {} }) },
+    context,
+  )
+  expect(count_calls).toBe(0)
+
+  const created = record_authorize(
+    { guest: guest_sam, prev: null, next: geo_record('shape:g_ok') },
+    context,
+  )
+  expect(created.kind).toBe('stamped')
+  expect(count_calls).toBe(1)
+})
+
+test('shape_has_script detects script and live meta keys by presence', async () => {
+  const { shape_has_script } = await load_canvas_rules()
+  type ScriptCase = readonly [string, { readonly meta?: Record<string, unknown> }, boolean]
+  const cases: readonly ScriptCase[] = [
+      ['no meta', {}, false],
+      ['empty meta', { meta: {} }, false],
+      ['guest stamp only', { meta: { guest: guest_sam } }, false],
+      ['sketch only', { meta: { sketch: { source: '1' } } }, false],
+      ['script object', { meta: { [script_key]: { source: '1' } } }, true],
+      ['script null', { meta: { [script_key]: null } }, true],
+      ['script undefined', { meta: { [script_key]: undefined } }, true],
+      ['live object', { meta: { live: { name: 'A.tsx', source: 'x' } } }, true],
+      ['live false', { meta: { live: false } }, true],
+      ['live null', { meta: { live: null } }, true],
+      ['both keys', { meta: { [script_key]: '1', live: '2' } }, true],
+    ]
+  for (const [label, record, expected] of cases) {
+    expect({ label, found: shape_has_script(record) }).toEqual({ label, found: expected })
+  }
+})
+
+function asset_own_cases(): readonly (readonly [string, CanvasRuleRecord, boolean])[] {
+  const pic_ok = picture_asset(session_a, pic_kept)
+  const vid_ok = canvas_video_asset(session_a, vid_shown)
+  const mov_ok = canvas_video_asset(session_a, vid_mov)
+  const webm_rec = {
+    id: `asset:${vid_webm.sha256}`,
+    typeName: 'asset',
+    type: 'video',
+    meta: {},
+    props: {
+      name: 'video',
+      src: canvas_video_src(session_a, vid_webm.sha256),
+      w: 320,
+      h: 240,
+      mimeType: vid_webm.type,
+      isAnimated: true,
+      fileSize: vid_webm.bytes,
+    },
+  }
+  const bookmark_with_pic_hash = {
+    id: pic_ok.id,
+    typeName: 'asset',
+    type: 'bookmark',
+    meta: {},
+    props: { title: 'X', description: '', image: '', favicon: '', src: 'https://x.test' },
+  }
+  return [
+    ['proper image asset', pic_ok, true],
+    ['missing image hash', picture_asset(session_a, { ...pic_kept, hash: pic_missing }), false],
+    ['image non-hash id', { ...pic_ok, id: 'asset:external' }, false],
+    ['image wrong session', picture_asset(session_b, pic_kept), false],
+    ['image wrong width', { ...pic_ok, props: { ...pic_ok.props, w: 99 } }, false],
+    ['image wrong bytes', { ...pic_ok, props: { ...pic_ok.props, fileSize: 1 } }, false],
+    ['image extra prop', { ...pic_ok, props: { ...pic_ok.props, extra: 1 } }, false],
+    ['image non-empty meta', { ...pic_ok, meta: { a: 1 } }, false],
+    ['proper mp4 video asset', vid_ok, true],
+    ['proper quicktime video asset', mov_ok, true],
+    [
+      'video different valid dimensions',
+      { ...vid_ok, props: { ...vid_ok.props, w: 100, h: 50 } },
+      true,
+    ],
+    ['video zero width', { ...vid_ok, props: { ...vid_ok.props, w: 0 } }, false],
+    ['video oversized edge', { ...vid_ok, props: { ...vid_ok.props, w: 16385 } }, false],
+    ['video non-integer height', { ...vid_ok, props: { ...vid_ok.props, h: 1.5 } }, false],
+    ['video non-hash id', { ...vid_ok, id: 'asset:external' }, false],
+    [
+      'missing video hash',
+      canvas_video_asset(session_a, { ...vid_shown, sha256: vid_missing }),
+      false,
+    ],
+    ['unplayable webm video', webm_rec, false],
+    ['video wrong session', canvas_video_asset(session_b, vid_shown), false],
+    ['video non-empty meta', { ...vid_ok, meta: { a: 1 } }, false],
+    ['bookmark asset with kept picture hash', bookmark_with_pic_hash, false],
+  ]
+}
+
+test('asset_own accepts only the board own kept picture or playable video', async () => {
+  const { asset_own } = await load_canvas_rules()
+  const media = strict_media()
+  for (const [label, record, expected] of asset_own_cases()) {
+    expect({ label, own: asset_own(record, session_a, media) }).toEqual({ label, own: expected })
+  }
+})
+
+test('record_stays keeps non-assets and only referenced own assets', async () => {
+  const { record_stays } = await load_canvas_rules()
+  const kept: RecordKept = {
+    ...strict_media(),
+    pictures_named: new Set([pic_kept.hash, pic_missing, vid_file.sha256]),
+    videos_shown: new Set([vid_shown.sha256, vid_missing, vid_webm.sha256, pic_file.hash]),
+  }
+  const pic_ok = picture_asset(session_a, pic_kept)
+  const pic_unshown = picture_asset(session_a, pic_file)
+  const pic_gone = picture_asset(session_a, { ...pic_kept, hash: pic_missing })
+  const vid_ok = canvas_video_asset(session_a, vid_shown)
+  const vid_unshown = canvas_video_asset(session_a, vid_file)
+  const vid_gone = canvas_video_asset(session_a, { ...vid_shown, sha256: vid_missing })
+  const cases: readonly (readonly [string, CanvasRuleRecord, boolean])[] = [
+    ['document stays', { id: 'document:document', typeName: 'document' }, true],
+    ['page stays', { id: 'page:page', typeName: 'page' }, true],
+    ['shape stays', geo_record('shape:1'), true],
+    ['binding stays', { id: 'binding:1', typeName: 'binding' }, true],
+    ['named kept picture asset stays', pic_ok, true],
+    ['unreferenced kept picture asset drops', pic_unshown, false],
+    ['named missing picture file drops', pic_gone, false],
+    ['tampered named picture drops', { ...pic_ok, meta: { bad: 1 } }, false],
+    ['shown kept video asset stays', vid_ok, true],
+    ['unshown kept video asset drops', vid_unshown, false],
+    ['shown missing video file drops', vid_gone, false],
+    ['shown webm video drops', { ...vid_ok, id: `asset:${vid_webm.sha256}` }, false],
+    ['video asset with non-hash id drops', { ...vid_ok, id: 'asset:external' }, false],
+    ['image asset with non-hash id drops', { ...pic_ok, id: 'asset:external' }, false],
+    ['bookmark asset drops', { id: pic_ok.id, typeName: 'asset', type: 'bookmark' }, false],
+  ]
+  for (const [label, record, expected] of cases) {
+    expect({ label, stays: record_stays(record, session_a, kept) }).toEqual({
+      label,
+      stays: expected,
+    })
+  }
+})

@@ -128,6 +128,11 @@ export function shape_is_guest(record: unknown): boolean {
   return stamp !== null
 }
 
+// The pen and the room put the same stamp on a new mark. Only the id and name travel.
+export function guest_shape_meta({ id, name }: GuestStamp) {
+  return { [guest_meta_key]: { id, name } }
+}
+
 // Server-side stamping on a guest shape write: removes any executable script key and forces the
 // authenticated guest's own provenance stamp so a guest cannot forge owner authorship.
 export function shape_as_guest<T extends { readonly meta?: Record<string, unknown> }>(
@@ -136,11 +141,11 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
 ): T {
   assert(/^[0-9a-f]{16}$/.test(guest.id), 'guest stamp carries a valid id')
   assert(guest.name.length > 0 && guest.name.length <= person_name_length_max, 'guest has a name')
-  const prior = record.meta && typeof record.meta === 'object' ? { ...record.meta } : {}
-  delete prior[script_key]
-  delete prior.sketch
-  prior[guest_meta_key] = { id: guest.id, name: guest.name }
-  return { ...record, meta: prior }
+  const prior = record.meta && typeof record.meta === 'object' ? record.meta : {}
+  const meta: Record<string, unknown> = { ...prior, ...guest_shape_meta(guest) }
+  delete meta[script_key]
+  delete meta.sketch
+  return { ...record, meta }
 }
 
 // Every human-readable string inside a shape record (props.text, props.richText, frame name):

@@ -90,7 +90,7 @@ marks boundaries that already had an explicit owner.
 | D08 | `revoke` removes the active lease before notifying sockets. |
 | D09 | `use_multiplayer_me` resolves identity. `use_knock_state` owns one pickup poll. |
 | D10 | A `Visit` owns snapshot cancellation, the visible poll and pause on hide. |
-| D11 | `shape_authorize` uses the prior guest stamp to admit updates and deletes. |
+| D11 | `record_authorize` uses the prior guest stamp to admit shape updates and deletes. |
 | D12 | `draft_decide` prepares approval. `draft_committed` follows a journal receipt. |
 | D13 | `PeopleSend` preserves text on refusal and clears it on success. |
 

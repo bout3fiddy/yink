@@ -1,3 +1,4 @@
+import { time_real } from '../../src/shared/time'
 import { DirectPeers } from '../../src/server/direct'
 import { rust_rtc } from './rtc_trial'
 import { expect, test } from 'bun:test'
@@ -215,7 +216,7 @@ test('direct-only service requires a clean probe exit, even with a matching vers
         'exit 0; fi\nexit ' + status + '\n', { mode: 0o755 })
       expect(rtc_compatible(binary)).toBe(true)
       const peers = new DirectPeers({
-        now_ms: Date.now, paired: () => true, log: () => {},
+        time: time_real, paired: () => true, log: () => {},
         rtc: () => rust_rtc(binary, 'network', true),
       })
       try {

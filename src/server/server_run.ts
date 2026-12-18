@@ -8,7 +8,7 @@ import path from 'node:path'
 import { binding_directory, binding_install, bindings_prune } from '../cli/whiteboard_file'
 import { feature_is_on } from '../cli/features_kept'
 import { context_home, folder_remove } from '../cli/board_context'
-import { native_program, repo_root } from '../cli/board_process'
+import { home_root, native_program } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert, AssertionError } from '../shared/assert'
 import { time_real } from '../shared/time'
@@ -38,7 +38,8 @@ import { port_map_deps } from './port_ask'
 import { PortMap } from './port_map'
 import { direct_peers, direct_peers_forget } from './http_direct'
 import { machine_key, takeover_key } from './whiteboard_keys'
-import { disk_open, envelope_decode, envelope_encode, session_storage, type Disk } from './storage'
+import { disk_open, session_storage } from './storage'
+import { HomeFile } from './home_file'
 import type { Kept } from './agents_kept'
 
 export type ServerRunOptions = {
@@ -75,29 +76,24 @@ export async function server_run(options: ServerRunOptions): Promise<ServerRunRe
 }
 
 // What working agents said of themselves, in the data directory beside the boards.
-const agents_kept = (disk: Disk): Kept => ({
-  read: () => {
-    const bytes = disk.read('agents.state')
-    const decoded = bytes === null ? null : envelope_decode(bytes, 'agents')
-    return decoded?.ok ? new TextDecoder().decode(decoded.envelope.payload) : null
-  },
-  write: (text) => {
-    const payload = new TextEncoder().encode(text)
-    disk.write_atomic('agents.state', envelope_encode({ kind: 'agents', label: '-', payload }))
-  },
+const agents_kept = (file: HomeFile): Kept => ({
+  read: () => file.setting_get('agents_state'),
+  write: (text) => file.setting_set('agents_state', text),
 })
 
 // The boards, the machine's key and the paired devices, from the data directory; or why not.
 type Opened =
-  { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake } | { damaged: string }
+  | { registry: BoardRegistry; key: string; devices: Devices; wake: BoardWake; file: HomeFile }
+  | { damaged: string }
 
 function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => void): Opened {
   assert(path.isAbsolute(options.data_directory), 'storage is opened by its full path')
 
+  let file: HomeFile | undefined
   try {
     const disk = disk_open(options.data_directory)
     const storage = session_storage(options.data_directory)
-    const home = context_home(options.data_directory, path.join(repo_root, 'data'))
+    const home = context_home(options.data_directory, path.join(home_root, 'data'))
     const registry = BoardRegistry.open({
       time: time_real,
       disk,
@@ -109,16 +105,17 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
       id_create: board_id_random,
     })
     const key = machine_key(disk)
-    const devices = Devices.open(disk)
+    file = HomeFile.open(options.data_directory, { home, now_ms: registry.clock().now_ms() })
+    const devices = Devices.open(file, registry.clock())
     // Each agent's program is asked which models it offers; the one chosen is kept in agents.toml.
     const models = {
       ask: models_ask,
       save: agents_model_save,
       settings: settings_stamp,
       thinking: () => true,
-      kept: agents_kept(disk),
+      kept: agents_kept(file),
     }
-    agents_serve(devices, undefined, undefined, undefined, models)
+    agents_serve(devices, undefined, undefined, models)
     settings_serve(home)
     assert(registry.generation === null || registry.generation.length > 0, 'a generation or none')
     assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
@@ -128,8 +125,9 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
     // Agents asleep have no process: the board keeps them on and starts one when it is asked.
     new AgentsAsleep(path.join(options.data_directory, 'agents'), registry, key, agent_wake).open()
     workflows_open(registry, home)
-    return { registry, key, devices, wake }
+    return { registry, key, devices, wake, file }
   } catch (error) {
+    file?.close()
     if (!(error instanceof StorageError)) throw error
     return { damaged: error.message }
   }
@@ -175,11 +173,12 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
 
   if ('damaged' in opened) return { kind: 'storage_damaged', message: opened.damaged }
 
-  const { registry, key, devices, wake } = opened
+  const { registry, key, devices, wake, file } = opened
   const pairing = pairing_create(pairing_host(), options.port)
   const work = new HttpWork()
   const handshake: { keep: HandshakeKeep | null } = { keep: null }
   const shared = {
+    home_file: file,
     work,
     registry,
     wake,
@@ -211,6 +210,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   try {
     server = await server_start({ ...shared, port: options.port })
   } catch (error) {
+    file.close()
     if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
     void wake.close().catch(on_fatal)
     registry.close()
@@ -220,7 +220,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   sweep_install(options.data_directory, registry, work, on_fatal)
   handshake.keep = shared.canvas_license ? handshake_open(options, shared, devices) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
-  shutdown_install(options.data_directory, servers, work, wake, registry, on_fatal)
+  shutdown_install(options.data_directory, servers, work, wake, registry, file, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
   return { kind: 'serving', pairing, port: options.port }
 }
@@ -232,7 +232,7 @@ type Server = Awaited<ReturnType<typeof server_start>>
 // well.
 function handshake_open(
   options: ServerRunOptions,
-  shared: Omit<ServerOptions, 'port' | 'tls'>,
+  shared: Omit<ServerOptions, 'port' | 'tls'> & { home_file: HomeFile },
   devices: Devices,
 ): HandshakeKeep {
   assert(Boolean(shared.canvas_license), 'a handshake server opens only for a board with its key')
@@ -246,7 +246,9 @@ function handshake_open(
   // it happens by itself): a port of theirs is open to the internet only for as long as a
   // device's meeting lasts. YINK_WAY_IN=0 asks the router for nothing.
   const asked = process.env.TLDRAW_SYNC_WAY_IN !== '0'
-  const ways = new PortMap(port_map_deps(log, options.data_directory))
+  const ways = new PortMap(port_map_deps(
+    log, options.data_directory, shared.home_file, shared.registry.clock(),
+  ))
   ways_held = ways
   // What a computer that fell left open on the router is given back before anything is asked,
   // and also where no more are to be asked for.
@@ -272,7 +274,6 @@ function handshake_open(
     app: app_id(files).then((id) => ({ id, generation })),
     listen: (relay_origin) =>
       server_start({ ...shared, hostname: '127.0.0.1', port: 0, relay_origin }),
-    now_ms: () => Date.now(),
     log: (line) => console.error(line),
     direct: () => direct_peers().able(),
   })
@@ -288,6 +289,7 @@ function shutdown_install(
   work: HttpWork,
   wake: BoardWake,
   registry: BoardRegistry,
+  file: HomeFile,
   on_fatal: (error: Error) => void,
 ) {
   assert(path.isAbsolute(root), 'the board stops in its own data directory')
@@ -301,11 +303,16 @@ function shutdown_install(
     const retired = direct_peers_forget()
     // Each meeting gave its way in back as it ended: the router is given a moment to hear it.
     const given = ways_held?.close_all().catch(() => undefined)
-    await Promise.race([given, new Promise((moment) => setTimeout(moment, ways_given_wait_ms))])
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const time = registry.clock()
+    const timer = time.timeout_set(resolve, ways_given_wait_ms)
+    await Promise.race([given, promise])
+    time.timeout_clear(timer)
     for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, retired, wake.close()])
     phase = 'closing'
     registry.close()
+    file.close()
     server_state_release(root)
     process.exit(0)
   }
@@ -329,6 +336,7 @@ function sweep_install(
   assert(sweep_ms < board_idle_close_ms, 'a board closes soon after its time is up')
   const sweep = () => {
     if (work.closed) return
+    registry.clock().timeout_set(sweep, sweep_ms, true)
 
     try {
       for (const failure of registry.boards_close_idle()) console.error(failure)
@@ -341,7 +349,6 @@ function sweep_install(
     }
   }
   sweep()
-  setInterval(sweep, sweep_ms).unref()
 }
 
 // Retain private, immutable files across lost responses, while their terms are held. Never

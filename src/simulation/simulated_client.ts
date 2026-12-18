@@ -14,6 +14,14 @@ type Usable = { ensureStoreIsUsable(): void }
 type StatusEvent = { status: Status }
 type Listener<T> = (value: T) => void
 
+// The room can batch results with patches. Losing the socket loses the whole frame.
+export function push_committed(message: { type?: string; data?: unknown }): boolean {
+  const items = message.type === 'data' ? message.data : [message]
+  return Array.isArray(items) && items.some(
+    (item) => item.type === 'push_result' && item.action === 'commit',
+  )
+}
+
 export class ClientSocket implements TLPersistentClientSocket {
   connectionStatus: Status = 'offline'
   private readonly listeners_message = new Set<Listener<object>>()

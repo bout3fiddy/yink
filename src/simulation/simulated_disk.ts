@@ -5,6 +5,7 @@
 
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
+import type { JournalState } from '../server/approval_journal'
 import {
   board_file_header, board_file_holds, board_file_open, type BoardFile,
 } from '../server/board_file'
@@ -26,6 +27,8 @@ export class SimulatedCrash extends Error {}
 export class SimulatedDisk implements Disk {
   private readonly files = new Map<FileName, Uint8Array>()
   private board?: BoardFile
+  private tx_depth = 0
+  private tx_written: [FileName, Uint8Array][] = []
   private readonly pictures = new Map<string, Uint8Array>()
   private readonly videos = new Map<string, Video>()
   private uploads_count = 0
@@ -45,6 +48,7 @@ export class SimulatedDisk implements Disk {
   }
 
   remove_board_files(): void {
+    assert(this.tx_depth === 0, 'board files are removed outside a transaction')
     this.board?.close()
     this.board = undefined
     for (const name of board_file_names) this.files.delete(name)
@@ -158,6 +162,46 @@ export class SimulatedDisk implements Disk {
     this.files.set(name, bytes.slice())
   }
 
+  private board_open(): BoardFile {
+    return (this.board ??= board_file_open(':memory:', {
+      header: (held) => {
+        const bytes = this.files.get(held)
+        return bytes ? board_file_header(bytes) : null
+      },
+      read: (held) => this.files.get(held)?.slice() ?? null,
+      write: (held, contents) => {
+        this.replace(held, contents)
+        this.tx_written.push([held, contents.slice()])
+      },
+    }))
+  }
+
+  transaction<T>(work: () => T): T {
+    if (this.dead) throw new SimulatedCrash()
+    if (this.tx_depth > 0) return this.board_open().transaction(work)
+    const board = this.board_open()
+    this.tx_depth = 1
+    this.tx_written = []
+    let result: T
+    try {
+      result = board.transaction(work)
+    } catch (error) {
+      this.tx_written = []
+      throw error
+    } finally {
+      this.tx_depth = 0
+    }
+    const written = this.tx_written
+    this.tx_written = []
+    for (const [name, bytes] of written) this.on_write(name, bytes)
+    return result
+  }
+
+  journal_write(state: JournalState, bytes: Uint8Array, approval = false): void {
+    if (this.dead) throw new SimulatedCrash()
+    this.transaction(() => this.board_open().write_journal(state, bytes, approval))
+  }
+
   write_atomic(name: FileName, bytes: Uint8Array, approval = false): void {
     assert(file_names.includes(name), 'file name is known')
     if (this.dead) throw new SimulatedCrash()
@@ -165,16 +209,10 @@ export class SimulatedDisk implements Disk {
     // A fault in replace rolls back the SQLite transaction. A crash in on_write
     // comes after COMMIT and leaves both copies for the next process.
     if (board_file_holds(name)) {
-      this.board ??= board_file_open(':memory:', {
-        header: (held) => {
-          const bytes = this.files.get(held)
-          return bytes ? board_file_header(bytes) : null
-        },
-        read: (held) => this.files.get(held)?.slice() ?? null,
-        write: (held, contents) => this.replace(held, contents),
-      })
-      this.board.write(name, bytes, approval)
-    } else this.replace(name, bytes)
+      return this.transaction(() => this.board_open().write(name, bytes, approval))
+    }
+    assert(this.tx_depth === 0, 'only held board files join a transaction')
+    this.replace(name, bytes)
     this.on_write(name, bytes)
   }
 }

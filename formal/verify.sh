@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
+      Queued|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -81,7 +81,12 @@ mutate Gate ForgetNotice StillFailed
 mutate Gate IgnoreFailure Complete
 
 check Requests Requests pass
-bun "$source_dir/compare.ts" Requests.dot
+# The adapter queues one request before it starts comparing successors.
+sed 's/Full = TRUE/Full = FALSE/' Requests.cfg > Queued.cfg
+check Requests Queued pass
+bun "$source_dir/compare.ts" Queued.dot
+mutate Requests KeepSplit AskOnce
+mutate Requests ExposeEarly Exposed
 mutate Requests KeepDraft DraftSafe
 mutate Requests KeepQuestion QuestionSafe
 
@@ -138,6 +143,14 @@ mutate InFlight AnswerUnasked Quiet
 mutate InFlight OpenUnasked Closed
 mutate InFlight LeaveOpen Closed
 mutate InFlight LapseEarly Kept
+
+check Clock Clock pass
+mutate Clock OrderByWall OrderScoped
+mutate Clock LeaseByWall FullLease
+mutate Clock SkipInboundCheck NoExpiredWrite
+mutate Clock DeadlineByWall SaveDeadlineOk
+mutate Clock SkipOutboundCheck NoExpiredRead
+mutate Clock CodeByWall CodeExpiry
 
 check Slots Slots pass
 mutate Slots GuestsFill OwnerRoom
@@ -205,6 +218,20 @@ check Pairing Pairing pass
 mutate Pairing LeaveCode Revoke
 mutate Pairing Volatile Persist
 mutate Pairing ExtraUse Spent
+
+check HomeFile HomeFile pass
+mutate HomeFile CrashOnDamaged NoStartupCrash
+mutate HomeFile ResetOnDamaged DamagedRefused
+mutate HomeFile HalfImportOnError AtomicImport
+mutate HomeFile AskBeforeWrite WriteAhead
+mutate HomeFile DropOnWriteFail RouterTracked
+mutate HomeFile DropOnRouteChange RouterTracked
+mutate HomeFile DropOnRefusal RouterTracked
+mutate HomeFile DropOnSilentClose RouterTracked
+mutate HomeFile ReimportOnOpen ImportOnce
+mutate HomeFile SkipMirror ConfirmedKept
+mutate HomeFile MirrorBeforeCommit NoGhost
+mutate HomeFile IgnoreStamp ConfirmedKept
 
 for mode in voice selection; do
   sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"
@@ -298,6 +325,11 @@ check Resume Resume pass
 mutate Resume CountDial Listened
 mutate Resume CountHearing Listened
 mutate Resume KeepQuiet Listened
+mutate Resume OmitHelperStep Visible
+mutate Resume CountRestart StillQuiet
+mutate Resume KeepWorker Owned
+mutate Resume RestartAfterStop Owned
+mutate Resume OldProgress Current
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
@@ -416,6 +448,11 @@ check Release Release pass
 mutate Release StaleTag ExactCommit
 mutate Release EarlyPublish Built
 mutate Release IgnoreFailure Installed
+mutate Release InlineValues Private
+mutate Release DefaultFolder SameFolder
+mutate Release ResetState Preserved
+mutate Release SkipCheck Checked
+mutate Release SplitSwitch Whole
 
 check Transfers Transfers pass
 mutate Transfers ClearOnError Kept
@@ -426,6 +463,11 @@ check KeptPage KeptPage pass
 mutate KeptPage KeepBeforeFiles Whole
 mutate KeptPage KeepRefusal Forgotten
 mutate KeptPage ReloadTouched Untaken
+mutate KeptPage StripHeaders HeadersKept
+mutate KeptPage HardcodeHeaders HeadersKept
+mutate KeptPage SkipHeaderUpdate HeadersKept
+mutate KeptPage IgnoreHandshakeRefusal Forgotten
+mutate KeptPage StaleAfterRefusal Forgotten
 
 check Composers Composers pass
 mutate Composers CrossChat Separate

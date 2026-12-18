@@ -7,7 +7,6 @@
 
 import { pdf_hash, pdf_head, pdf_type } from '../shared/artifact'
 import { assert } from '../shared/assert'
-import { canvas_video_asset_proper } from '../shared/canvas_video'
 import {
   video_container,
   video_hash_pattern,
@@ -147,25 +146,6 @@ export function videos_shown_named(records: Iterable<Named | null>): Set<string>
 
   assert([...named].every((hash) => video_hash_pattern.test(hash)), 'names are hashes')
   return named
-}
-
-// Whether a video's record stays on the canvas: as the board's own record of a video it keeps
-// whole, in a container the canvas plays, that a shape still shows.
-export function video_asset_stays(
-  record: Named & { readonly id?: unknown },
-  session: string,
-  videos: BoardVideos,
-  shown: ReadonlySet<string>,
-): boolean {
-  assert(record.typeName === 'asset' && record.type === 'video', 'a video record is judged')
-  assert(session.length > 0, 'a canvas belongs to a board')
-  const id = typeof record.id === 'string' ? record.id : ''
-  const hash = id.startsWith('asset:') ? id.slice('asset:'.length) : ''
-
-  if (!video_hash_pattern.test(hash) || !shown.has(hash)) return false
-
-  const kept = videos.kept_named(hash)
-  return kept !== null && canvas_video_asset_proper(record, session, kept)
 }
 
 // The videos arriving now, across every board, with the room each board has promised them.

@@ -142,7 +142,7 @@ const relay = await server_start({
   },
 })
 const stand_in = handshake_stand_in(handshake_port, '127.0.0.1', test_pair('board.localhost'), relay.port)
-const ready = { handshake, session, code: devices.code(Date.now()), video_hash: kept.video.sha256 }
+const ready = { handshake, session, code: devices.code(), video_hash: kept.video.sha256 }
 console.log(JSON.stringify(ready))
 
 for await (const line of console) {
