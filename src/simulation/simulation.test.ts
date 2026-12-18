@@ -1252,3 +1252,62 @@ test('restart retires only the committed prefix and keeps the net edits after it
     world.close()
   }
 })
+
+test('a failed live rebase cannot turn a receipt into an undo', async () => {
+  const world = new PendingWorld(709)
+  try {
+    const pen = world.add_client('pen')
+    world.connect(pen)
+    await world.advance(200)
+    const serverClock = world.board.document_state().clock
+    const saved = geo_record('shape:saved', 1)
+    pen.connection!.server_socket.send = () => {}
+    pen.store.put([saved])
+    await world.advance(100)
+    expect(shape_from_board(world.board, saved.id)).toEqual(saved)
+
+    // Fail while rebuilding speculativeChanges over an earlier incoming frame.
+    const extract = pen.store.extractingChanges
+    pen.store.extractingChanges = () => {
+      pen.store.extractingChanges = extract
+      throw new Error('injected live rebase failure')
+    }
+    pen.socket.message_deliver({ type: 'patch', diff: {}, serverClock })
+    await world.advance(100)
+    expect(pen.connection).toBeNull()
+    world.connect(pen)
+    await world.advance(200)
+    expect(shape_from_board(world.board, saved.id)).toEqual(saved)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('a fresh clock stream in the same tab cannot inherit the last page receipt', async () => {
+  const world = new PendingWorld(710)
+  try {
+    const first = world.add_client('tab')
+    world.connect(first)
+    await world.advance(200)
+    const saved = geo_record('shape:old', 1)
+    first.store.put([saved])
+    await world.advance(200)
+    world.disconnect(first)
+    const next = world.add_client('tab')
+    world.connect(next)
+    await world.advance(200)
+    const fresh = geo_record('shape:fresh', 2)
+    world.drop_push_for.add(next.name)
+    next.store.put([fresh])
+    await world.advance(200)
+    expect(world.pushes_dropped).toBe(1)
+    world.connect(next)
+    await world.advance(200)
+    expect(shape_from_board(world.board, saved.id)).toEqual(saved)
+    expect(shape_from_board(world.board, fresh.id)).toEqual(fresh)
+    expect(document_hash(next.records())).toBe(world.board.document_state().hash)
+  } finally {
+    world.close()
+  }
+})
