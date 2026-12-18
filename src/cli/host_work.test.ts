@@ -29,7 +29,7 @@ const hash = 'a'.repeat(16)
 const id = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
 const request_id = (n: number) =>
   `00000000-${n.toString(16).padStart(4, '0')}-7000-8000-${n.toString(16).padStart(12, '0')}`
-const received = (n: number) => ({ kind: 'ack', id: id(n), state: 'received' })
+const received = (n: number) => ({ kind: 'ack', id: id(n), state: 'received' }) satisfies Ack
 const replay = (uuid: string) => ({ type: 'user', isReplay: true, uuid })
 const result = (words: string) => ({ type: 'result', subtype: 'success', result: words })
 const written = (actions: HostAction[]) =>
@@ -269,6 +269,7 @@ test('the answer the vendor’s run ended with is given, and kept until the boar
   next.request({ ...request, state: 'working' })
 
   const [answer] = next.recalled(id(1), 'Released 1.14.0.')
+  if (answer?.kind !== 'ack') throw new Error('the recalled answer was not acknowledged')
   expect(answer).toEqual({ kind: 'ack', id: id(1), state: 'updated', message: 'Released 1.14.0.' })
   expect(kept()).toEqual([{ id: id(1), answer }])
   expect(next.request({ ...request, state: 'working' })).toEqual([answer!])
@@ -291,6 +292,7 @@ test('a vendor’s run that cannot tell has the person asked, and only a yes run
 
   // Left as it is: the request ends without the work run again, and that end is kept.
   const [left] = next.answer(unsure.key, false)
+  if (left?.kind !== 'ack') throw new Error('the choice was not acknowledged')
   expect(left).toMatchObject({ kind: 'ack', id: id(1), state: 'failed' })
   expect(kept()).toEqual([{ id: id(1), answer: left }])
   expect(next.answer(unsure.key, true)).toEqual([])

@@ -2096,7 +2096,7 @@ export function question_of(action: Ask, folder: string) {
     key: action.key,
     text,
     detail: detail.slice(0, 2000),
-    ...(command !== null && { shell: true }),
+    ...(command !== null && { shell: true as const }),
     folder: path.basename(folder),
     choices: ['Deny', 'Allow'],
   }
