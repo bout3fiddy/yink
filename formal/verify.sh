@@ -249,6 +249,10 @@ mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked
 mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
+mutate Roads StopPolling Retry
+mutate Roads Recount Once
+mutate Roads AckNew Snapshot
+mutate Roads ReserveLate Once
 
 bun "$source_dir/roads.ts"
 
@@ -355,6 +359,13 @@ mutate JournalSwitch PublishEarly Published
 mutate JournalSwitch ReadTemp Published
 mutate JournalSwitch DropOld Preserved
 
+check BoardFile BoardFile pass
+mutate BoardFile IgnoreStamp NothingLost
+mutate BoardFile AckUnmirrored NothingLost
+mutate BoardFile RefuseAfterMirror NoGhost
+mutate BoardFile SplitImport NothingLost
+mutate BoardFile RemoveOld NothingLost
+
 check TurnReview TurnReview pass
 mutate TurnReview GuessTime FollowsAnswer
 mutate TurnReview ForgetGroup FollowsAnswer
@@ -397,6 +408,11 @@ check Release Release pass
 mutate Release StaleTag ExactCommit
 mutate Release EarlyPublish Built
 mutate Release IgnoreFailure Installed
+mutate Release InlineValues Private
+mutate Release DefaultFolder SameFolder
+mutate Release ResetState Preserved
+mutate Release SkipCheck Checked
+mutate Release SplitSwitch Whole
 
 check Transfers Transfers pass
 mutate Transfers ClearOnError Kept
@@ -407,6 +423,11 @@ check KeptPage KeptPage pass
 mutate KeptPage KeepBeforeFiles Whole
 mutate KeptPage KeepRefusal Forgotten
 mutate KeptPage ReloadTouched Untaken
+mutate KeptPage StripHeaders HeadersKept
+mutate KeptPage HardcodeHeaders HeadersKept
+mutate KeptPage SkipHeaderUpdate HeadersKept
+mutate KeptPage IgnoreHandshakeRefusal Forgotten
+mutate KeptPage StaleAfterRefusal Forgotten
 
 check Composers Composers pass
 mutate Composers CrossChat Separate

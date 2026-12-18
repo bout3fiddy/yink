@@ -8,7 +8,7 @@ import path from 'node:path'
 import { binding_directory, binding_install, bindings_prune } from '../cli/whiteboard_file'
 import { feature_is_on } from '../cli/features_kept'
 import { context_home, folder_remove } from '../cli/board_context'
-import { native_program, repo_root } from '../cli/board_process'
+import { home_root, native_program } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert, AssertionError } from '../shared/assert'
 import { time_real } from '../shared/time'
@@ -97,7 +97,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
   try {
     const disk = disk_open(options.data_directory)
     const storage = session_storage(options.data_directory)
-    const home = context_home(options.data_directory, path.join(repo_root, 'data'))
+    const home = context_home(options.data_directory, path.join(home_root, 'data'))
     const registry = BoardRegistry.open({
       time: time_real,
       disk,
