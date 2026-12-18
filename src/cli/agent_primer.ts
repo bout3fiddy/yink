@@ -6,7 +6,7 @@
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { context_home } from './board_context'
-import { data_directory, repo_root } from './board_process'
+import { data_directory, home_root } from './board_process'
 import { feature_is_on } from './features_kept'
 import { edit_essentials } from './help'
 import { directives, working_rules } from './whiteboard_directives'
@@ -54,7 +54,7 @@ const capabilities_kept = [
 
 export function primer(
   binding_file: string,
-  home: string | null = context_home(data_directory(), path.join(repo_root, 'data')),
+  home: string | null = context_home(data_directory(), path.join(home_root, 'data')),
 ): string {
   assert(binding_file !== '' && !binding_file.includes('\n'), 'a binding is one path')
   const outcome = directives(binding_word)

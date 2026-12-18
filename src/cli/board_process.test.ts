@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { run_sync } from '../runtime/runtime'
-import { sources_uncommitted, sources_warning } from './board_process'
+import { port_from_env, sources_uncommitted, sources_warning } from './board_process'
 
 function git(root: string, ...args: string[]) {
   const done = run_sync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
@@ -55,4 +55,13 @@ test('the warning is loud, names a few files, and is absent for a clean tree', (
   expect(told).toContain('    src/f9.ts')
   expect(told).not.toContain('src/f10.ts')
   expect(told).toContain('    and 3 more')
+})
+
+test('port_from_env reads a valid configured port and ignores invalid values', () => {
+  expect(port_from_env({})).toBeNull()
+  expect(port_from_env({ YINK_PORT: '8137' })).toBe(8137)
+  expect(port_from_env({ TLDRAW_SYNC_PORT: '9000', YINK_PORT: '8137' })).toBe(9000)
+  expect(port_from_env({ TLDRAW_SYNC_PORT: '0' })).toBeNull()
+  expect(port_from_env({ TLDRAW_SYNC_PORT: '70000' })).toBeNull()
+  expect(port_from_env({ TLDRAW_SYNC_PORT: 'abc' })).toBeNull()
 })
