@@ -907,3 +907,223 @@ test('full simulator converges when a push ack is lost before a Mac restart', as
   expect(run.stats.restarts).toBeGreaterThanOrEqual(1)
   expect(run.stats.edits).toBeGreaterThanOrEqual(1)
 })
+
+// Reported gaps in pending-edit survival across a lost commit acknowledgement.
+
+// Gap (a): append then append across a lost ack loses the offline continuation.
+test.failing('lost ack + offline append keeps the second half of a draw stroke', async () => {
+  const world = new PendingWorld(701)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(200)
+
+    const path_0 = draw_record('shape:gap_a_path', 15, [[0, 0]])
+    const seg_0 = draw_record('shape:gap_a_seg', 15, [[0, 0], [10, 0]])
+    pen.store.put([path_0, seg_0])
+    await world.advance(300)
+
+    const pushes_before = world.sent_pushes.length
+    world.drop_ack_for.add(pen.name)
+    const path_1 = draw_record('shape:gap_a_path', 15, [[0, 0], [10, 10]])
+    const seg_1 = draw_record('shape:gap_a_seg', 15, [[0, 0], [10, 0]], [[[30, 0], [40, 10]]])
+    pen.store.put([path_1, seg_1])
+    await world.advance(300)
+
+    expect(world.acks_lost).toBe(1)
+    expect(pen.connection).toBeNull()
+    const push = world.sent_pushes.slice(pushes_before).find((p) => 'shape:gap_a_path' in p.diff)
+    expect(push).toBeDefined()
+    expect(has_value_op(push!.diff['shape:gap_a_path'], 'append')).toBe(true)
+    expect(has_value_op(push!.diff['shape:gap_a_seg'], 'append')).toBe(true)
+    expect(shape_from_board(world.board, 'shape:gap_a_path')).toEqual(path_1)
+    expect(shape_from_board(world.board, 'shape:gap_a_seg')).toEqual(seg_1)
+
+    const path_2 = draw_record('shape:gap_a_path', 15, [[0, 0], [10, 10], [25, 40]])
+    const seg_2 = draw_record(
+      'shape:gap_a_seg', 15, [[0, 0], [10, 0]], [[[30, 0], [40, 10]], [[60, 0], [70, 10]]],
+    )
+    pen.store.put([path_2, seg_2])
+    await world.advance(100)
+
+    world.connect(pen)
+    await world.advance(300)
+
+    expect({
+      path: shape_from_board(world.board, 'shape:gap_a_path'),
+      seg: shape_from_board(world.board, 'shape:gap_a_seg'),
+    }).toEqual({ path: path_2, seg: seg_2 })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+// Gap (b), create then delete: cancelling a create across a lost ack leaves it on the board.
+test.failing('lost ack on create + offline delete removes the shape from the board', async () => {
+  const world = new PendingWorld(702)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(200)
+
+    const id = 'shape:gap_b1' as TLShape['id']
+    const created = geo_record(id, 40)
+    world.drop_ack_for.add(pen.name)
+    pen.store.put([created])
+    await world.advance(300)
+
+    expect(world.acks_lost).toBe(1)
+    expect(pen.connection).toBeNull()
+    expect(shape_from_board(world.board, id)).toEqual(created)
+
+    pen.store.remove([id])
+    await world.advance(100)
+    expect(pen.store.get(id)).toBeUndefined()
+
+    world.connect(pen)
+    await world.advance(300)
+
+    expect(shape_from_board(world.board, id)).toBeUndefined()
+    expect(pen.store.get(id)).toBeUndefined()
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+// Gap (b), delete then recreate/Undo: restoring a deleted shape across a lost ack loses it.
+test.failing('lost ack on delete + offline recreate restores the shape on the board', async () => {
+  const world = new PendingWorld(703)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(200)
+
+    const id = 'shape:gap_b2' as TLShape['id']
+    const base = geo_record(id, 50)
+    pen.store.put([base])
+    await world.advance(300)
+    expect(shape_from_board(world.board, id)).toEqual(base)
+
+    world.drop_ack_for.add(pen.name)
+    pen.store.remove([id])
+    await world.advance(300)
+
+    expect(world.acks_lost).toBe(1)
+    expect(pen.connection).toBeNull()
+    expect(shape_from_board(world.board, id)).toBeUndefined()
+
+    // Undo restores the deleted record into the store before reconnect.
+    pen.store.put([base])
+    await world.advance(100)
+    expect(pen.store.get(id)).toEqual(base)
+
+    world.connect(pen)
+    await world.advance(300)
+
+    expect(shape_from_board(world.board, id)).toEqual(base)
+    expect(pen.store.get(id)).toEqual(base)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+// Gap (b), update A to B then B to A/Undo: reverting an update across a lost ack ends at B.
+test.failing('lost ack on update A to B + offline revert B to A ends at A', async () => {
+  const world = new PendingWorld(704)
+  try {
+    const pen = world.add_client('pen', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen)
+    world.connect(stage)
+    await world.advance(200)
+
+    const id = 'shape:gap_b3' as TLShape['id']
+    const shape_a = geo_record(id, 10)
+    const shape_b = geo_record(id, 320)
+    pen.store.put([shape_a])
+    await world.advance(300)
+    expect(shape_from_board(world.board, id)).toEqual(shape_a)
+
+    world.drop_ack_for.add(pen.name)
+    pen.store.put([shape_b])
+    await world.advance(300)
+
+    expect(world.acks_lost).toBe(1)
+    expect(pen.connection).toBeNull()
+    expect(shape_from_board(world.board, id)).toEqual(shape_b)
+
+    // Undo or a move back restores A before reconnect.
+    pen.store.put([shape_a])
+    await world.advance(100)
+    expect(pen.store.get(id)).toEqual(shape_a)
+
+    world.connect(pen)
+    await world.advance(300)
+
+    expect(shape_from_board(world.board, id)).toEqual(shape_a)
+    expect(pen.store.get(id)).toEqual(shape_a)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+// Gap (c): reconnecting after a lost ack overwrites a newer edit and restores a newer delete.
+test.failing('lost ack does not overwrite a newer edit or restore a newer delete', async () => {
+  const world = new PendingWorld(705)
+  try {
+    const pen1 = world.add_client('pen1', 'draw')
+    const pen2 = world.add_client('pen2', 'draw')
+    const stage = world.add_client('stage', 'stage')
+    world.connect(pen1)
+    world.connect(pen2)
+    world.connect(stage)
+    await world.advance(200)
+
+    const edit_id = 'shape:gap_c_edit' as TLShape['id']
+    const del_id = 'shape:gap_c_del' as TLShape['id']
+    const edit_a = geo_record(edit_id, 10)
+    pen1.store.put([edit_a])
+    await world.advance(300)
+
+    const edit_b = geo_record(edit_id, 200)
+    const created = geo_record(del_id, 80)
+    world.drop_ack_for.add(pen1.name)
+    pen1.store.put([edit_b, created])
+    await world.advance(300)
+
+    expect(world.acks_lost).toBe(1)
+    expect(pen1.connection).toBeNull()
+    expect(shape_from_board(world.board, edit_id)).toEqual(edit_b)
+    expect(shape_from_board(world.board, del_id)).toEqual(created)
+    expect(pen2.store.get(edit_id)).toEqual(edit_b)
+    expect(pen2.store.get(del_id)).toEqual(created)
+
+    const edit_c = geo_record(edit_id, 500)
+    pen2.store.put([edit_c])
+    pen2.store.remove([del_id])
+    await world.advance(300)
+    expect(shape_from_board(world.board, edit_id)).toEqual(edit_c)
+    expect(shape_from_board(world.board, del_id)).toBeUndefined()
+
+    world.connect(pen1)
+    await world.advance(300)
+
+    expect({
+      edit: shape_from_board(world.board, edit_id) ?? null,
+      del: shape_from_board(world.board, del_id) ?? null,
+    }).toEqual({ edit: edit_c, del: null })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
