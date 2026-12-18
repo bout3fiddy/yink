@@ -678,6 +678,7 @@ export class PortMap {
 
   // UPnP gives the port asked for or refuses. A port it says it has no way at is given back,
   // and so is one left from before that now leads elsewhere: that way is another's (#141).
+  // One left from before is taken back only when the router says it is still this computer's.
   private async upnp(
     via: Orders & { route: Route },
     internal: number,
@@ -691,8 +692,10 @@ export class PortMap {
     if (life_s === 0 && left) {
       const held = await this.order(via, 'GetSpecificPortMappingEntry', port)
       if (held === null) return null
-      const mine = held.status !== 200 || upnp_mapping_read(held.text, via.route.local, internal)
-      if (mine === false) return { port: 0, lifetime_s: 0, address: null }
+      if (held.status !== 200 && !/<errorCode>\s*714\s*</.test(held.text)) return 'refused'
+      if (held.status !== 200 || upnp_mapping_read(held.text, via.route.local, internal) !== true) {
+        return { port: 0, lifetime_s: 0, address: null }
+      }
     }
     if (life_s === 0) {
       const gone = await this.order(via, 'DeletePortMapping', port)

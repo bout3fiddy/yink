@@ -436,21 +436,25 @@ test('a port the router has given another is left as it is', async () => {
 })
 
 // Left open by a computer that fell, a way the router has since given another is not taken
-// from it, and nothing is owed for it any more (#141).
-test('a port left open and since given another is left as it is', async () => {
-  const router = new Router(['upnp'])
-  const fallen = new PortMap(router.deps())
-  await fallen.look()
-  expect(await fallen.open(50_000, seen)).not.toBeNull()
-  router.ways.set(50_000, { internal: 9, nonce: 'another' })
-  const started = new PortMap(router.deps())
-  await started.recover()
-  await started.look()
-  await started.close_all()
-  expect(ways(router)).toEqual([[50_000, 9]])
-  expect(router.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
-  expect(router.kept).toBe('[]')
-})
+// from it, and nothing is owed for it any more (#141). Nor is it taken when the router will not
+// say whose it is now: then it stays owed (#148).
+for (const untold of [false, true]) {
+  test(`a port left open and since given another is left as it is, told: ${!untold}`, async () => {
+    const router = new Router(['upnp'])
+    const fallen = new PortMap(router.deps())
+    await fallen.look()
+    expect(await fallen.open(50_000, seen)).not.toBeNull()
+    router.ways.set(50_000, { internal: 9, nonce: 'another' })
+    router.untold = untold
+    const started = new PortMap(router.deps())
+    await started.recover()
+    await started.look()
+    await started.close_all()
+    expect(ways(router)).toEqual([[50_000, 9]])
+    expect(router.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
+    expect(JSON.parse(router.kept!).length).toBe(untold ? 1 : 0)
+  })
+}
 
 test('what is owed back does not stand in the way of new ways, nor wait for ever', async () => {
   const router = new Router(['upnp'])
