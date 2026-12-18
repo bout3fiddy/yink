@@ -79,12 +79,13 @@ self.addEventListener('message', (event) => {
 })
 
 let turned_away = false
-const app_cache = () => turned_away ? null : caches.open(app_name).catch(() => null)
+const cache_for = (name) => turned_away ? null : caches.open(name).catch(() => null)
+const cached = (cache, path) => cache?.match(path).catch(() => undefined)
 
 async function page_asked(code) {
   const started = ++answer_started
-  let cache = await app_cache()
-  if (!cache || !(await cache.match(app_page))) {
+  let cache = await cache_for(app_name)
+  if (!(await cached(cache, app_page))) {
     cache = await page_keep(await fetch('/draw', { cache: 'no-store' }), started)
   }
   // Keep the code in the very cache that has the page. Never reopen one just for the code.
@@ -94,34 +95,32 @@ async function page_asked(code) {
 
 async function page_compared(shown, page) {
   await keeping
+  const cache = await cache_for(app_name)
+  const kept = await cached(cache, app_page)
+  const mark = kept && page_mark(await kept.text())
   if (turned_away) return page.postMessage({ board_page: 'refused' })
-  const cache = await app_cache()
-  const kept = cache ? await cache.match(app_page) : undefined
-  if (kept === undefined) return
-  if (page_mark(await kept.text()) !== shown) page.postMessage({ board_page: 'newer' })
+  if (mark !== undefined && mark !== shown) page.postMessage({ board_page: 'newer' })
 }
 
 async function page_first(event, url) {
   const started = ++answer_started
-  const request = event.request
-  const cache = await app_cache()
-  const kept = cache ? await cache.match(app_page).catch(() => undefined) : undefined
-  const fresh = fetch(request)
-  if (kept === undefined || !(await code_known(cache, url.searchParams.get('device')))) {
-    event.waitUntil(
-      fresh.then((answer) => page_keep(answer.clone(), started)).catch(() => undefined),
-    )
-    return fresh
-  }
-  event.waitUntil(fresh.then((answer) => page_keep(answer, started)).catch(() => undefined))
-  return kept
+  const cache = await cache_for(app_name)
+  const kept = await cached(cache, app_page)
+  const fresh = fetch(event.request)
+  const code = url.searchParams.get('device')
+  const serve_kept = kept && (await code_known(cache, code)) && !turned_away
+  event.waitUntil(
+    fresh.then((answer) => page_keep(serve_kept ? answer : answer.clone(), started))
+      .catch(() => undefined),
+  )
+  return serve_kept ? kept : fresh
 }
 
 // A code the computer has not taken yet pairs this device as its page is opened (main_app.tsx):
 // that opening is the computer's to answer.
 async function code_known(cache, code) {
   if (code === null) return true
-  const known = await cache.match(app_code)
+  const known = await cached(cache, app_code)
   return known !== undefined && (await known.text()) === code
 }
 
@@ -132,19 +131,18 @@ let answer_started = 0
 let answer_last = 0
 
 function page_keep(answer, started) {
-  if (started < answer_last) return
-  let kept
   if (page_refused(answer.status)) {
+    if (started < answer_last) return
     answer_last = started
     turned_away = true
-    kept = Promise.allSettled([caches.delete(app_name), caches.delete(kept_name)])
-      .then(() => tell({ board_page: 'refused' }))
+    keeping = Promise.allSettled([caches.delete(app_name), caches.delete(kept_name)])
+      .then(() => tell({ board_page: 'refused' }, started))
   } else {
     if (!answer.ok || answer.redirected) return
-    kept = keeping.then(() => page_kept(answer, started))
+    keeping = keeping.then(() => page_kept(answer, started))
   }
-  keeping = kept.catch(() => undefined)
-  return kept
+  keeping = keeping.catch(() => undefined)
+  return keeping
 }
 
 async function page_kept(answer, started) {
@@ -179,7 +177,7 @@ async function page_kept(answer, started) {
   for (const request of await cache.keys()) {
     if (!wanted.has(new URL(request.url).pathname)) await cache.delete(request)
   }
-  if (old !== null && started === answer_last) await tell({ board_page: 'newer' })
+  if (old !== null) await tell({ board_page: 'newer' }, started)
   return cache
 }
 
@@ -199,25 +197,26 @@ function page_mark(html) {
   return (generation ? generation[1] : '') + '|' + (files_named(html) || []).join(' ')
 }
 
-async function tell(message) {
+async function tell(message, started) {
   const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  if (started !== answer_last) return
   for (const page of open) page.postMessage(message)
 }
 
 // A file's name holds its digest, so a kept one is never stale.
 async function file_first(event, url) {
-  const cache = await app_cache()
-  const kept = cache ? await cache.match(url.pathname).catch(() => undefined) : undefined
-  return kept || fetch(event.request)
+  const cache = await cache_for(app_name)
+  const kept = await cached(cache, url.pathname)
+  return kept && !turned_away ? kept : fetch(event.request)
 }
 
 async function kept_or_asked(event) {
   const request = event.request
   const ranged = request.headers.has('range')
-  const cache = ranged || turned_away ? null : await caches.open(kept_name).catch(() => null)
-  const kept = cache ? await cache.match(request.url).catch(() => undefined) : undefined
+  const cache = ranged ? null : await cache_for(kept_name)
+  const kept = await cached(cache, request.url)
 
-  if (kept) return kept
+  if (kept && !turned_away) return kept
 
   const answer = await by_page(event).catch(() => fetch(request))
 
