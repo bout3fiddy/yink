@@ -179,7 +179,11 @@ function line_whole(line: string): { file?: unknown } | null {
 // many bytes the notes changed, which the day counted as they were.
 async function notes_end_mend(notes: string): Promise<number> {
   assert(path.isAbsolute(notes), 'notes are mended in a definite place')
-  const text = await fs.promises.readFile(notes, 'utf8').catch(() => '')
+  // Notes not there yet are none; notes that could not be read are not taken for whole.
+  const text = await fs.promises.readFile(notes, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
 
   if (text === '' || text.endsWith('\n')) return 0
 
