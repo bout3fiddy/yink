@@ -1095,3 +1095,114 @@ test('a failed mirror restores the committed rows, port ids and stamps', async (
     store.close()
   }
 })
+
+test('the first release cannot erase a port while renewal is in flight', async () => {
+  const { HomeFile } = await load_home_file()
+  const file = HomeFile.open(data_dir)
+  const router = new Router(['pcp'])
+  const base = router.deps()
+  const asked = Promise.withResolvers<void>()
+  const answer = Promise.withResolvers<void>()
+  let renewing = false
+  const map = port_map_new({
+    ...base, kept: undefined, ports: file,
+    udp: async (...args) => {
+      if (renewing) {
+        renewing = false
+        asked.resolve()
+        await answer.promise
+      }
+      return base.udp(...args)
+    },
+  })
+  try {
+    await map.look()
+    const way = (await map.open(50_000, router.address))!
+    const id = file.ports_list()[0]!.id
+    router.now_ms = way.renew_at_ms
+    renewing = true
+    const renewal = map.renew(way)
+    await asked.promise
+    await map.close(way)
+    expect(router.ways.size).toBe(0)
+    expect(file.ports_list().map((row) => row.id)).toEqual([id])
+    expect(ways_read(legacy_ways_kept(data_dir).read()!)).toHaveLength(1)
+    answer.resolve()
+    expect(await renewal).toBe(false)
+    await map.close_all()
+    expect(router.ways.size).toBe(0)
+    expect(file.ports_list()).toEqual([])
+  } finally {
+    answer.resolve()
+    await map.close_all()
+    file.close()
+  }
+})
+
+test('a late import failure leaves every changed domain and stamp ready to retry', async () => {
+  const { HomeFile } = await load_home_file()
+  const file = HomeFile.open(data_dir, { home: home_dir })
+  const device = { digest: sha('confirmed'), name: 'Desk', paired_ms: 10, seen_ms: 10 }
+  file.device_add(device)
+  file.setting_set('profile_name', 'Maya')
+  file.close()
+
+  // 1.13.0 forgets a device and sets a name. Fail only the last import.
+  Devices.open(disk_open(data_dir)).forget_all()
+  profile_name_write(home_dir, 'Lin')
+  const db = sqlite_open(file.file)
+  try {
+    const stamps = () => db.prepare('SELECT * FROM stamps ORDER BY name').all()
+    const before = stamps()
+    db.exec(`CREATE TRIGGER stop_import BEFORE INSERT ON settings
+      BEGIN SELECT RAISE(ABORT, 'full'); END`)
+    expect(() => HomeFile.open(data_dir, { home: home_dir })).toThrow(StorageError)
+    expect(db.prepare('SELECT * FROM devices').all()).toEqual([device])
+    expect(db.prepare('SELECT value FROM settings').get()).toEqual({ value: 'Maya' })
+    expect(stamps()).toEqual(before)
+    db.exec('DROP TRIGGER stop_import')
+  } finally {
+    db.close()
+  }
+  const again = HomeFile.open(data_dir, { home: home_dir })
+  try {
+    expect(again.devices_list()).toEqual([])
+    expect(again.setting_get('profile_name')).toBe('Lin')
+  } finally {
+    again.close()
+  }
+})
+
+test('a long running meeting owes its port from recovery, only once', async () => {
+  const { HomeFile } = await load_home_file()
+  const file = HomeFile.open(data_dir)
+  const router = new Router(['pcp'])
+  const open = () => port_map_new({ ...router.deps(), kept: undefined, ports: file })
+  try {
+    const first = open()
+    await first.look()
+    const way = await first.open(50_000, router.address)
+    expect(way).not.toBeNull()
+    for (let n = 0; n < 5; n++) {
+      router.now_ms += 60_000
+      expect(await first.renew(way!)).toBe(true)
+    }
+    const stopped = router.now_ms
+    router.silent = true
+    const restart = open()
+    await restart.recover()
+    await restart.close_all()
+    expect(file.ports_list()[0]?.since_ms).toBe(stopped)
+    router.now_ms += 239_999
+    const retry = open()
+    await retry.recover()
+    await retry.close_all()
+    expect(file.ports_list()[0]?.since_ms).toBe(stopped)
+    router.silent = false
+    await open().recover()
+    expect(router.ways.size).toBe(0)
+    expect(file.ports_list()).toEqual([])
+  } finally {
+    file.close()
+  }
+})

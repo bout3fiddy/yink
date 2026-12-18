@@ -5,17 +5,17 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
-import { person_name_clean } from '../shared/multiplayer'
+import { person_name_clean, person_name_length_max } from '../shared/multiplayer'
 import { time_real } from '../shared/time'
 import { device_read, devices_max, registry_bytes, registry_read } from './devices'
-import { ipv4, way_ok, ways_read, type Way } from './port_map'
+import { way_ok, ways_kept_max, ways_read, type Way } from './port_map'
 import {
   envelope_decode, envelope_encode, home_database_open, home_mirrors, mirror_read, mirror_write,
   StorageError, type HomeMirror,
 } from './storage'
 
 export const home_file_name = 'home.sqlite'
-export const home_ports_max = 128
+export const home_ports_max = ways_kept_max
 export const home_setting_bytes_max = 512 * 1024
 
 export type HomeOpenOptions = { readonly home?: string; readonly now_ms?: number }
@@ -51,17 +51,26 @@ export const stamp_of = (bytes: Uint8Array | null) =>
 const date_valid = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
+const profile_bytes_max = 512
+
 export function profile_decode(bytes: Uint8Array | null): string | null {
-  if (!bytes || bytes.length > 512) return null
+  if (!bytes || bytes.length > profile_bytes_max) return null
   try {
-    return person_name_clean(JSON.parse(text(bytes))?.name)
+    const name = person_name_clean(JSON.parse(text(bytes))?.name)
+    assert(name === null || name.length <= person_name_length_max, 'a kept name is bounded')
+    return name
   } catch (error) {
     if (error instanceof SyntaxError) return null
     throw error
   }
 }
 
-export const profile_bytes = (name: string) => Buffer.from(JSON.stringify({ name }) + '\n')
+export const profile_bytes = (name: string) => {
+  assert(name === '' || name === person_name_clean(name), 'only plain names are mirrored')
+  const bytes = Buffer.from(JSON.stringify({ name }) + '\n')
+  assert(bytes.length <= profile_bytes_max, '1.13.0 can read the entire profile')
+  return bytes
+}
 
 function setting_valid(key: unknown, value: unknown): boolean {
   if (typeof key !== 'string' || !key || typeof value !== 'string') return false
@@ -71,11 +80,13 @@ function setting_valid(key: unknown, value: unknown): boolean {
 
 function device_insert(db: Sqlite, device: DeviceRecord): void {
   if (!device_read(device)) throw new StorageError('Invalid device.')
-  db.prepare('INSERT INTO devices VALUES(?, ?, ?, ?)')
-    .run(device.digest, device.name, device.paired_ms, device.seen_ms)
+  const saved = db.prepare('INSERT INTO devices VALUES(?, ?, ?, ?) RETURNING digest')
+    .get(device.digest, device.name, device.paired_ms, device.seen_ms)
+  assert(saved?.digest === device.digest, 'a pairing is recorded under its own digest')
 }
 
 function port_insert(db: Sqlite, way: Way, since_ms: number, id: number | null): number {
+  assert(id === null || (date_valid(id) && id > 0), 'only rollback supplies an existing id')
   const { via, nonce, renew_at_ms } = way
   if (!way_ok(way) || !date_valid(renew_at_ms) || !date_valid(since_ms)) {
     throw new StorageError('Invalid port mapping.')
@@ -97,7 +108,9 @@ function setting_store(db: Sqlite, key: string, value: string | null): void {
     return
   }
   if (!setting_valid(key, value)) throw new StorageError('Invalid home setting.')
-  db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?)').run(key, value)
+  const saved = db.prepare('INSERT OR REPLACE INTO settings VALUES(?, ?) RETURNING key')
+    .get(key, value)
+  assert(saved?.key === key, 'a setting replaces only its own row')
 }
 
 type Data =
@@ -108,10 +121,14 @@ type Data =
 function replace(db: Sqlite, data: Data, stamp: string | null): void {
   switch (data.name) {
     case 'devices.registry':
+      assert(data.devices.length <= devices_max, 'a registry fits before replacing devices')
+      assert(stamp !== null || !data.devices.length, 'an absent registry admits nobody')
       db.exec('DELETE FROM devices')
       for (const device of data.devices) device_insert(db, device)
       break
     case 'ways_open.json':
+      assert(data.ports.length <= home_ports_max, 'the entire router history fits')
+      assert(stamp !== null || !data.ports.length, 'an absent port file has no debts')
       db.exec('DELETE FROM ports')
       for (const row of data.ports) port_insert(db, row.way, row.since_ms, row.id || null)
       break
@@ -122,7 +139,9 @@ function replace(db: Sqlite, data: Data, stamp: string | null): void {
       setting_store(db, 'profile_name', data.value)
       break
   }
-  db.prepare('INSERT OR REPLACE INTO stamps VALUES(?, ?)').run(data.name, stamp)
+  const saved = db.prepare('INSERT OR REPLACE INTO stamps VALUES(?, ?) RETURNING name')
+    .get(data.name, stamp)
+  assert(saved?.name === data.name, 'the stamp and rows identify the same file')
 }
 
 export class HomeFile {
@@ -136,6 +155,7 @@ export class HomeFile {
     assert(path.isAbsolute(directory), 'the Mac has a definite data directory')
     const { home, now_ms = time_real.now_ms() } = options
     assert(home === undefined || path.isAbsolute(home), 'the profile has a definite home')
+    assert(date_valid(now_ms), 'the import date can be recovered at the next start')
     const file = path.join(directory, home_file_name)
     let db: Sqlite | undefined
     try {
@@ -143,6 +163,8 @@ export class HomeFile {
       db = home_database_open(file, (staging) => {
         const store = new HomeFile(file, staging, home)
         const changes = store.imports(new Map(), now_ms)
+        const count = home_mirrors.length - (home === undefined ? 1 : 0)
+        assert(changes.length === count, 'the initial import includes even absent files')
         sqlite_write(staging, () => {
           for (const sql of tables) staging.exec(sql)
           staging.exec('PRAGMA user_version=1')
@@ -166,7 +188,9 @@ export class HomeFile {
           for (const { data, stamp } of changes) replace(db!, data, stamp)
         })
       }
-      db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
+      if (db.prepare('PRAGMA journal_mode=WAL').get()?.journal_mode !== 'wal') {
+        throw new StorageError('Cannot enable the home file journal.')
+      }
       return store
     } catch (cause) {
       db?.close()
@@ -205,7 +229,7 @@ export class HomeFile {
       if (name === 'devices.registry') {
         data = { name, devices: bytes === null ? [] : registry_read(bytes) }
       } else if (name === 'ways_open.json') {
-        const ways = bytes === null ? [] : ways_read(text(bytes))
+        const ways = bytes === null ? [] : ways_read(text(bytes), home_ports_max)
         const ports = ways.map((way) => ({
           id: 0,
           way: { ...way, renew_at_ms: date_valid(way.renew_at_ms) ? way.renew_at_ms : 0 },
@@ -220,6 +244,9 @@ export class HomeFile {
       }
       changes.push({ data, stamp })
     }
+    assert(changes.length <= home_mirrors.length, 'each domain imports at most once')
+    assert(changes.every(({ data, stamp }) => stamps.get(data.name) !== stamp),
+      'unchanged files never replace committed rows')
     return changes
   }
 
@@ -235,12 +262,13 @@ export class HomeFile {
     assert(directory !== undefined, 'only a tracked file is mirrored')
     const db = this.db
     const before = this.snapshot(name)
-    const previous = this.stamps().get(name)
-    assert(previous !== undefined, 'every mirror has an original stamp')
+    const previous = db.prepare('SELECT stamp FROM stamps WHERE name=?').get(name)?.stamp
+    assert(previous === null || typeof previous === 'string', 'a mirror has a stamp')
     let bytes: Uint8Array | null = null
     sqlite_write(db, () => {
       change()
       const after = this.snapshot(name)
+      assert(after.name === before.name, 'a change and its rollback cover the same rows')
       switch (after.name) {
         case 'devices.registry':
           bytes = registry_bytes(after.devices)
@@ -257,7 +285,11 @@ export class HomeFile {
         case 'profile.json':
           bytes = profile_bytes(after.value ?? '')
       }
-      db.prepare('UPDATE stamps SET stamp=? WHERE name=?').run(stamp_of(bytes), name)
+      assert(bytes !== null || name === 'agents.state', 'only agent state can be absent')
+      const expected = stamp_of(bytes)
+      const saved = db.prepare('UPDATE stamps SET stamp=? WHERE name=? RETURNING stamp')
+        .get(expected, name)
+      assert(saved?.stamp === expected, 'the transaction contains the expected file stamp')
     })
     try {
       mirror_write(directory, name, bytes)
@@ -269,7 +301,16 @@ export class HomeFile {
       try {
         mirrored = stamp_of(mirror_read(directory, name)) === stamp_of(bytes)
       } finally {
-        if (!mirrored) sqlite_write(db, () => replace(db, before, previous))
+        if (!mirrored) {
+          // A second fault must not let a later write mirror the refused change.
+          // Reopening reconciles the interrupted commit against the original file.
+          try {
+            sqlite_write(db, () => replace(db, before, previous))
+          } catch (cause) {
+            db.close()
+            throw new StorageError('Cannot restore the home file. Restart Yink.', { cause })
+          }
+        }
       }
       if (mirrored) return
       throw error
@@ -280,11 +321,14 @@ export class HomeFile {
     const rows = this.db.prepare('SELECT * FROM devices ORDER BY rowid LIMIT ?')
       .all(devices_max + 1)
     if (rows.length > devices_max) throw new StorageError('Too many paired devices.')
-    return rows.map((row) => {
+    const devices = rows.map((row) => {
       const device = device_read(row)
       if (!device) throw new StorageError('Invalid paired device.')
       return device
     })
+    const digests = new Set(devices.map((device) => device.digest))
+    assert(digests.size === devices.length, 'a device has a single place in pairing order')
+    return devices
   }
 
   // The registry used to carry every pending sighting along on any device write.
@@ -294,25 +338,34 @@ export class HomeFile {
     this.commit('devices.registry', () => {
       change()
       const touch = this.db.prepare('UPDATE devices SET seen_ms=? WHERE digest=? AND seen_ms<?')
-      for (const device of seen) touch.run(device.seen_ms, device.digest, device.seen_ms)
+      for (const device of seen) {
+        assert(date_valid(device.seen_ms), 'pending sightings are dates, never elapsed times')
+        touch.run(device.seen_ms, device.digest, device.seen_ms)
+      }
     })
   }
 
   device_add(device: DeviceRecord, seen: readonly DeviceRecord[] = []): void {
+    assert(!seen.length || seen.at(-1)?.digest === device.digest, 'pairings append in order')
     this.change_devices(seen, () => device_insert(this.db, device))
   }
 
   device_rename(digest: string, name: string, seen: readonly DeviceRecord[] = []): boolean {
+    assert(!seen.length || seen.some((d) => d.digest === digest && d.name === name),
+      'a rename and the name shown agree')
     return this.update_device(seen, 'UPDATE devices SET name=? WHERE digest=?', name, digest)
   }
 
   device_seen(digest: string, seen_ms: number, seen: readonly DeviceRecord[] = []): boolean {
     if (!date_valid(seen_ms)) throw new StorageError('Invalid device date.')
+    assert(!seen.length || seen.some((d) => d.digest === digest && d.seen_ms === seen_ms),
+      'a sighting is for the same device and date')
     return this.update_device(seen, 'UPDATE devices SET seen_ms=max(seen_ms,?) WHERE digest=?',
       seen_ms, digest)
   }
 
   device_remove(digest: string, seen: readonly DeviceRecord[] = []): boolean {
+    assert(!seen.some((d) => d.digest === digest), 'a forgotten device leaves no pending date')
     return this.update_device(seen, 'DELETE FROM devices WHERE digest=?', digest)
   }
 
@@ -321,7 +374,9 @@ export class HomeFile {
   ): boolean {
     let found = false
     this.change_devices(seen, () => {
-      found = !!this.db.prepare(sql + ' RETURNING digest').get(...args)
+      const row = this.db.prepare(sql + ' RETURNING digest').get(...args)
+      found = !!row
+      assert(!row || row.digest === args.at(-1), 'the change reached the requested device')
     })
     return found
   }
@@ -333,19 +388,20 @@ export class HomeFile {
   ports_list(): OwedPort[] {
     const rows = this.db.prepare('SELECT * FROM ports ORDER BY id LIMIT ?').all(home_ports_max + 1)
     if (rows.length > home_ports_max) throw new StorageError('Too many router ports.')
-    return rows.map((row) => {
+    return rows.map((row, index) => {
       const { id, address, port, internal, gateway, local, mac, nonce, renew_at_ms, since_ms } = row
-      const route = { gateway, local, ...mac === null ? {} : { mac } }
+      const route = mac === null ? { gateway, local } : { gateway, local, mac }
       const { via_by: by, via_address, control, service } = row
       const via = by === 'upnp'
         ? { by, address: via_address, route, control, service }
         : { by, route, address: via_address }
       const way = { address, port, internal, via, nonce, renew_at_ms }
       if (!date_valid(id) || !id || !way_ok(way) || !date_valid(renew_at_ms) ||
-          !date_valid(since_ms) || (via_address !== null && !ipv4(via_address)) ||
+          !date_valid(since_ms) ||
           (by !== 'upnp' && (control !== null || service !== null))) {
         throw new StorageError('Invalid router port.')
       }
+      assert(index === 0 || Number(rows[index - 1]!.id) < id, 'port ids are in commit order')
       return { id, way, since_ms }
     })
   }
@@ -357,10 +413,18 @@ export class HomeFile {
     return id
   }
 
-  port_confirm(id: number, port: number, superseded_ids: readonly number[]): void {
+  port_confirm(
+    id: number, port: number, superseded_ids: readonly number[], renew_at_ms?: number,
+  ): void {
+    assert(superseded_ids.length < home_ports_max, 'the new mapping has its own slot')
+    assert(new Set(superseded_ids).size === superseded_ids.length, 'each old debt retires once')
     this.commit('ways_open.json', () => {
-      const update = this.db.prepare('UPDATE ports SET port=? WHERE id=? RETURNING id')
-      if (!update.get(port, id)) throw new StorageError('Missing router port.')
+      const update = this.db.prepare(`
+        UPDATE ports SET port=?, renew_at_ms=coalesce(?, renew_at_ms) WHERE id=? RETURNING id
+      `)
+      const saved = update.get(port, renew_at_ms ?? null, id)
+      if (!saved) throw new StorageError('Missing router port.')
+      assert(saved.id === id, 'confirmation preserves the original debt id')
       const remove = this.db.prepare('DELETE FROM ports WHERE id=?')
       for (const old of superseded_ids) {
         assert(id !== old, 'a new mapping never replaces itself')
@@ -374,12 +438,18 @@ export class HomeFile {
       const update = this.db.prepare(`
         UPDATE ports SET port=?, since_ms=?, renew_at_ms=0 WHERE id=? RETURNING id
       `)
-      if (!update.get(port, since_ms, id)) throw new StorageError('Missing router port.')
+      const saved = update.get(port, since_ms, id)
+      if (!saved) throw new StorageError('Missing router port.')
+      assert(saved.id === id, 'an updated debt keeps its original id')
     })
   }
 
   port_release(id: number): void {
-    this.commit('ways_open.json', () => this.db.prepare('DELETE FROM ports WHERE id=?').run(id))
+    assert(id > 0 && Number.isSafeInteger(id), 'only a recorded mapping can be released')
+    this.commit('ways_open.json', () => {
+      const row = this.db.prepare('DELETE FROM ports WHERE id=? RETURNING id').get(id)
+      assert(!row || row.id === id, 'release targets one mapping even at a shared port')
+    })
   }
 
   setting_get(key: string): string | null {
@@ -394,21 +464,24 @@ export class HomeFile {
     for (const { key, value } of rows) {
       if (!setting_valid(key, value)) throw new StorageError('Invalid home setting.')
     }
-    return Object.fromEntries(rows.map(({ key, value }) => [key, value]))
+    const settings = Object.fromEntries(rows.map(({ key, value }) => [key, value]))
+    assert(Object.keys(settings).length === rows.length, 'a setting has a single value')
+    return settings
   }
 
-  setting_set(key: string, value: string): void {
+  private setting_write(key: string, value: string | null): void {
     const change = () => setting_store(this.db, key, value)
     if (key === 'agents_state') return this.commit('agents.state', change)
     if (key === 'profile_name' && this.home) return this.commit('profile.json', change)
     sqlite_write(this.db, change)
   }
 
+  setting_set(key: string, value: string): void {
+    this.setting_write(key, value)
+  }
+
   setting_delete(key: string): void {
-    const change = () => setting_store(this.db, key, null)
-    if (key === 'agents_state') return this.commit('agents.state', change)
-    if (key === 'profile_name' && this.home) return this.commit('profile.json', change)
-    sqlite_write(this.db, change)
+    this.setting_write(key, null)
   }
 
   close(): void {

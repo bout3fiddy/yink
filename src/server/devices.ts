@@ -134,6 +134,7 @@ export class Devices {
       const bytes = store.read('devices.registry')
       devices = bytes === null ? [] : registry_read(bytes)
     }
+    assert(devices.length <= devices_max, 'the store supplies at most one registry')
     // A restart loses the elapsed origin. Recover the remaining throttle once from the date.
     const wall = time.now_ms()
     const elapsed = time.elapsed_ms()
@@ -145,6 +146,9 @@ export class Devices {
   }
 
   private write(devices: readonly Device[], change: (store: DeviceStore) => void): void {
+    assert(devices.length <= devices_max, 'a write never needs to evict a device')
+    assert(devices.every((d) => d.kept_elapsed_ms <= d.seen_elapsed_ms),
+      'each pending sighting follows the last saved one')
     if ('devices_list' in this.store) change(this.store)
     else this.store.write_atomic('devices.registry', registry_bytes(devices))
     for (const device of devices) device.kept_elapsed_ms = device.seen_elapsed_ms
@@ -229,6 +233,8 @@ export class Devices {
   // Withdraw the token and all pending codes together before notifying live connections.
   private withdraw(remaining: readonly Device[], removed?: Device) {
     assert(remaining.length <= this.devices.length, 'withdrawal adds no devices')
+    assert(removed ? !remaining.includes(removed) : !remaining.length,
+      'the new list omits every withdrawn device')
     this.write(remaining, (store) => {
       if (!removed) return store.devices_clear()
       const forgotten = store.device_remove(removed.digest, remaining)
@@ -271,20 +277,13 @@ export class Devices {
     if (device === null || cleaned === null) return false
 
     assert(cleaned.length > 0 && cleaned.length <= device_name_length_max, 'a name is short')
-    const was = device.name
-    device.name = cleaned
-
-    try {
-      this.write(this.devices, (store) => {
-        const renamed = store.device_rename(device.digest, cleaned, this.devices)
-        assert(renamed, 'a named device was already paired')
-      })
-    } catch (error) {
-      device.name = was
-      throw error
-    }
-
-    assert(this.devices.includes(device), 'a device named is one kept')
+    const next = this.devices.map((d) => d === device ? { ...d, name: cleaned } : d)
+    this.write(next, (store) => {
+      const renamed = store.device_rename(device.digest, cleaned, next)
+      assert(renamed, 'a named device was already paired')
+    })
+    this.devices = next
+    assert(this.find(token)?.name === cleaned, 'a committed name is visible')
     return true
   }
 

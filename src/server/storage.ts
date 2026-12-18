@@ -318,6 +318,7 @@ export function home_database_open(file: string, initialize: (db: Sqlite) => voi
       } finally {
         db.close()
       }
+      assert(fs.statSync(staging).size > 0, 'the imported database has a schema')
       fs.renameSync(staging, file)
       directory_sync(directory)
     } finally {
@@ -351,7 +352,10 @@ export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Ar
   assert(home_mirrors.includes(name), 'only a home file is mirrored')
   assert(path.isAbsolute(directory), 'a mirror has a definite directory')
   if (name === 'profile.json') fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  if (bytes !== null) return file_replace(directory, name, bytes)
+  if (bytes !== null) {
+    assert(bytes.length > 0, 'even an empty registry or list has a representation')
+    return file_replace(directory, name, bytes)
+  }
   assert(name === 'agents.state', 'only the agent state is removed')
   fs.rmSync(path.join(directory, name), { force: true })
   directory_sync(directory)
