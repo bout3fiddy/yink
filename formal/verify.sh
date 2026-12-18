@@ -257,6 +257,10 @@ mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked
 mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
+mutate Roads StopPolling Retry
+mutate Roads Recount Once
+mutate Roads AckNew Snapshot
+mutate Roads ReserveLate Once
 
 bun "$source_dir/roads.ts"
 

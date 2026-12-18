@@ -1068,16 +1068,17 @@ test('a page names few places it can be found at, in its offer and after', async
   await refused(await meeting(board, asking(token), { offer: crowded }), 503, 'not_met')
 
   const met = (await (await meeting(board, asking(token), { offer })).json()) as { id: string }
-  const more = (count: number) =>
-    board.handshake('/api/direct/more', {
+  let next = 0
+  const more = (count: number) => {
+    const candidates = Array.from({ length: count }, () => ({
+      candidate: place(next++), sdpMid: '0',
+    }))
+    return board.handshake('/api/direct/more', {
       method: 'POST',
       headers: asking(token),
-      body: JSON.stringify({
-        id: met.id,
-        from: 0,
-        candidates: Array.from({ length: count }, (_, n) => ({ candidate: place(n), sdpMid: '0' })),
-      }),
+      body: JSON.stringify({ id: met.id, from: 0, candidates }),
     })
+  }
   expect((await more(candidates_max - 2)).status).toBe(200)
   expect((await more(2)).status).toBe(200)
   // The room is spent, however the rest is spread over askings.
@@ -1201,11 +1202,18 @@ test('a page says few places however it says them, and offers one connection', a
   const { offer } = await offering()
   const met = await peers.meet(device, 'http://127.0.0.1:1', handshake, offer)
   if (met === null || 'full' in met) throw new Error('not met')
-  const some = Array.from({ length: candidates_max / 2 }, (_, at) => ({
-    candidate: `candidate:${at} 1 udp 2122260223 10.0.0.5 ${40_000 + at} typ host`,
-    sdpMid: '0',
-  }))
-  const said = await Promise.all([1, 2, 3, 4].map(() => peers.more(device, met.id, some, 0)))
+  const half = candidates_max / 2
+  const batch = (group: number) =>
+    Array.from({ length: half }, (_, at) => {
+      const n = group * half + at
+      return {
+        candidate: `candidate:${n} 1 udp 2122260223 10.0.0.5 ${40_000 + n} typ host`,
+        sdpMid: '0',
+      }
+    })
+  const said = await Promise.all(
+    [0, 1, 2, 3].map((group) => peers.more(device, met.id, batch(group), 0)),
+  )
   expect(said.filter((answer) => answer !== null).length).toBe(2)
 
   const section = offer.sdp.slice(offer.sdp.indexOf('m='))
