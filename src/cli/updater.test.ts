@@ -17,7 +17,8 @@ afterEach(() => {
 })
 
 const unrelated = 'test-session-value'
-const version = '2.0.0'
+// Never the number of the tree under test: an update to the number it is on has nothing to do.
+const version = '999.0.0'
 
 function fixture(custom = true) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-updater-'))
