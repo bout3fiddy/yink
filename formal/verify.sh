@@ -210,6 +210,7 @@ mutate VoiceKeep AdoptLoose Unlinked
 mutate VoiceKeep IgnoreAdded RoundTrip
 mutate VoiceKeep KeepRemoved RoundTrip
 mutate VoiceKeep BillAdoptionTwice Exact
+mutate VoiceKeep DropReplay Retried
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped

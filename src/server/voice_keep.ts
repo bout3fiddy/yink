@@ -68,8 +68,8 @@ function store_paths(directory: string, blob_root?: string) {
 export class VoiceKeep {
   private readonly deps: Deps
   private queued_bytes = 0
-  // Keys of recordings in flight; the index takes over once a write settles.
-  private readonly seen = new Set<string>()
+  // Keys of recordings in flight, true once sent again; the index takes over once a write settles.
+  private readonly seen = new Map<string, boolean>()
   private index: Sqlite | null = null
   // The day whose notes match the index. On failure check them again before appending.
   private day: string | null = null
@@ -94,20 +94,29 @@ export class VoiceKeep {
     )
     const key = note.ref.sha256
     const bytes = note.audio.length
-    if (this.seen.has(key) || this.queued_bytes + bytes > voice_queued_bytes_max) return false
+    if (this.seen.has(key)) {
+      // Sent again while in flight: taken once more should this write fail.
+      this.seen.set(key, true)
+      return false
+    }
+    if (this.queued_bytes + bytes > voice_queued_bytes_max) return false
 
-    this.seen.add(key)
+    this.seen.set(key, false)
     this.queued_bytes += bytes
+    let failed = false
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
         // Recheck the day before the next write. The index knows what committed.
         this.day = null
+        failed = true
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
       })
       .finally(() => {
+        const again = this.seen.get(key) === true
         this.seen.delete(key)
         this.queued_bytes -= bytes
+        if (failed && again) this.keep(note)
       })
     assert(this.queued_bytes <= voice_queued_bytes_max, 'the queue is bounded')
     return true
