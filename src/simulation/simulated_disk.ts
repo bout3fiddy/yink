@@ -123,7 +123,8 @@ export class SimulatedDisk implements Disk {
         video.chunks.push(chunk.slice())
         video.bytes += chunk.byteLength
       },
-      keep: async (hash, kept_ms) => {
+      keep: async (hash, kept_ms, signal) => {
+        if (signal?.aborted) return
         assert(this.videos.delete(name), 'a partial is kept once')
         this.videos.set(hash, { ...video, modified_ms: kept_ms })
       },

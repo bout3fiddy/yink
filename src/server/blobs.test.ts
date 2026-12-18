@@ -388,3 +388,24 @@ test('opening collects loose bytes and leaves a live upload alone', async () => 
     if (!kept) await upload.discard()
   }
 })
+
+test('blob store marks a root used and default removal preserves other owners', async () => {
+  const storage = session_storage(root)
+  expect(storage.root_unused()).toBe(true)
+  const home = disk_open(root)
+  home.board_active?.(true)
+  try {
+    expect(BoardPictures.open(home).put(png)).toEqual(details)
+    await send(home)
+    expect(storage.root_unused()).toBe(false)
+    await offer(keeper(), first)
+    const other = storage.disk_board(b)
+    expect(BoardPictures.open(other).put(png)).toEqual(details)
+  } finally {
+    home.board_active?.(false)
+  }
+  storage.disk_remove('default')
+  expect(rows()).toEqual([{ session: b, ...picture }])
+  same_file(png, path.join(root, 'sessions', b, 'pictures', picture.sha256))
+  same_file(webm, path.join(today(), entry(first).file))
+})

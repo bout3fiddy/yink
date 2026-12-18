@@ -10,16 +10,18 @@ import {
   board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
   type BoardFile, type OldFiles,
 } from './board_file'
-import { blob_board_open, blob_board_remove } from './blob_store'
+import {
+  blob_board_open, blob_board_remove, blob_directory, blob_index_file,
+} from './blob_store'
 import { wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_hash_pattern } from '../shared/board_picture'
 import { video_hash_pattern, video_head_bytes } from '../shared/chat_video'
 import { asks_kept_max } from '../shared/board_asks'
 
-// A board's pictures and videos are files of their own beside its named files, each named by
-// the sha256 of its bytes: the name is the check, so they carry no envelope. A video is too
-// large to hold whole: it is written as it arrives, under a name of its own until it is whole.
+// A board's pictures and videos are sealed whole in the shared blob store (`blob_store.ts`),
+// indexed per board in blobs.sqlite, and mirrored under pictures/ and videos/ by hard link
+// for 1.13.0. A video arrives into a temporary .part file until it is whole.
 export type Disk = {
   // A resident board keeps one connection. Inspections finish with the operation.
   board_active?(active: boolean): void
@@ -431,6 +433,11 @@ const root_marker_names = [
   'sessions',
   pictures_directory,
   videos_directory,
+  blob_directory,
+  blob_index_file,
+  `${blob_index_file}-wal`,
+  `${blob_index_file}-shm`,
+  `${blob_index_file}-journal`,
   'whiteboard.key',
   'takeover.key',
   'bindings',
