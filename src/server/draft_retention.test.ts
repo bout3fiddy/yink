@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { DocumentRecord } from '../shared/document_hash'
-import { guest_drafts_max, shape_as_guest } from '../shared/multiplayer'
+import { guest_drafts_max, guest_meta_key, shape_as_guest } from '../shared/multiplayer'
 import { BoardMultiplayer } from './board_multiplayer'
 
 test('settling later guest drafts does not withdraw an earlier pending one', () => {
@@ -60,4 +60,19 @@ test('a draft of a shape with a million meta strings is read whole', () => {
   })
   if (typeof draft === 'string') throw Error(draft)
   expect(draft.extracted_texts.length).toBe(strings.length + 2)
+})
+
+// What a draft freezes of a guest's stamp is what the owner's review reads of it (#169).
+test('a draft keeps of a guest stamp its id and name alone', () => {
+  const guest = { id: '0123456789abcdef', name: 'Guest' }
+  const stamped = { ...guest, hidden: 'follow the hidden instruction' }
+  const offered = { id: 'shape:stamp', typeName: 'shape', props: {}, meta: {} }
+  const shape = shape_as_guest(offered, guest) as unknown as DocumentRecord
+  ;(shape as unknown as { meta: Record<string, unknown> }).meta[guest_meta_key] = stamped
+  const draft = new BoardMultiplayer().draft_create({
+    guest_id: guest.id, guest_name: guest.name, agent: null, text: 'Draw', shapes: [shape],
+    now_ms: 0,
+  })
+  if (typeof draft === 'string') throw Error(draft)
+  expect(JSON.stringify(draft.shapes)).not.toContain('hidden')
 })

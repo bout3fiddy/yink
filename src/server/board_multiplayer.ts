@@ -10,6 +10,7 @@ import {
   guest_draft_shapes_max,
   guest_drafts_max,
   guest_message_length_max,
+  guest_meta_key,
   shape_guest_stamp,
   shape_texts_extract,
   type GuestDraftView,
@@ -76,6 +77,9 @@ function shape_sanitized(record: DocumentRecord): DocumentRecord {
   const copy = structuredClone(raw)
   delete copy.meta![script_key]
   delete copy.meta!.sketch
+  // The stamp holds the guest's id and name alone: anything else in it is not reviewed (#169).
+  const stamp = shape_guest_stamp(copy)
+  if (stamp !== null) copy.meta![guest_meta_key] = { id: stamp.id, name: stamp.name }
   return copy
 }
 
