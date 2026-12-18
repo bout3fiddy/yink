@@ -40,6 +40,19 @@ export function sketch_plan(scene: NativeSceneRead, value: unknown): SceneReques
     }
   }
   if (!page || ids.size > sketch_reads_max) return null
+  // A group or frame moves with all it holds: one holding a locked shape stays, as for a script.
+  const moved = new Set(moves.map((move) => move.id))
+  const held = (id: unknown) => {
+    let at = by_id.get(String(id))
+    for (let depth = 0; at?.typeName === 'shape' && depth < scene.records.length; depth++) {
+      if (moved.has(at.id)) return true
+      at = by_id.get(String(at.parentId))
+    }
+    return false
+  }
+  if (scene.records.some((r) => r.typeName === 'shape' && r.isLocked && held(r.parentId))) {
+    return null
+  }
   const inputs = scene.records.filter((r) => ids.has(r.id))
   if (document_hash(inputs) !== given.revision) return null
 
