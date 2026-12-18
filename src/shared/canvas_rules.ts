@@ -124,6 +124,10 @@ export function record_authorize<T extends CanvasRuleRecord>(
       return { kind: 'kept', record }
     case 'binding':
       if (guest !== null) {
+        if (prev !== null) {
+          if (typeof prev.fromId !== 'string') return refused
+          if (!guest_owns_shape(context.record_get(prev.fromId), guest)) return refused
+        }
         if (typeof record.fromId !== 'string') return refused
         if (!guest_owns_shape(context.record_get(record.fromId), guest)) return refused
       }

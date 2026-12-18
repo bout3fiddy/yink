@@ -588,6 +588,7 @@ function board_files_on_disk() {
     board_file_name,
     `${board_file_name}-wal`,
     `${board_file_name}-shm`,
+    `${board_file_name}-journal`,
   ]
 }
 
