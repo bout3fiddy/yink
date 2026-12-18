@@ -698,3 +698,42 @@ test('video_record_put commits synchronously, replaces video_show and broadcasts
   if (after.kind !== 'board') throw new Error(after.kind)
   expect(after.board.video_shown(vid.sha256)).toEqual(vid)
 })
+
+test('a late video header cannot publish into a replacement room for the same board', async () => {
+  const run = open_board()
+  const board = run.board()
+  const vid = await video_keep(board, mp4_sample())
+  const gate = gate_header_read(run.disk())
+  const req = json_request('http://127.0.0.1/api/whiteboard/video/show', { video: vid })
+  const pending = video_show_route(req, run.registry, run.session)
+  await gate.started
+  run.time.advance(board_idle_close_ms)
+  expect(run.registry.boards_close_idle()).toEqual([])
+  const replacement = run.board()
+  expect(replacement).not.toBe(board)
+  expect(replacement.videos.kept(vid)).toBe(true)
+  gate.release()
+  expect((await pending).status).toBe(404)
+  expect(replacement.video_shown(vid.sha256)).toBeNull()
+})
+
+test('a failed video read reports a sweep but propagates a fault on a kept file', async () => {
+  const run = open_board()
+  const board = run.board()
+  const vid = await video_keep(board, mp4_sample())
+  const request = () => json_request('http://127.0.0.1/api/whiteboard/video/show', { video: vid })
+  const failed = new Error('read failed')
+  run.disk().video_blob = async () => { throw failed }
+  await expect(video_show_route(request(), run.registry, run.session)).rejects.toBe(failed)
+
+  const gate = gate_video_blob(run.disk())
+  const pending = video_show_route(request(), run.registry, run.session)
+  await gate.started
+  run.time.advance(2 * video_unsent_ms_max)
+  expect(board.videos.sweep()).toBe(1)
+  gate.release()
+  const response = await pending
+  expect(response.status).toBe(404)
+  expect(await response.json()).toMatchObject({ code: 'unknown_video' })
+  expect(board.video_shown(vid.sha256)).toBeNull()
+})
