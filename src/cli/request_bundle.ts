@@ -23,6 +23,10 @@ import { binding_headers } from './whiteboard_scope'
 export const bundle_shapes_max = render_ids_count_max
 export const bundle_chars_max = 10_000
 const bundle_fetch_ms = 2500
+// A take often goes before the ear has heard its last words: they are waited for this long, so
+// the agent reads what was said rather than "(silent)" (Nanda, 2026-12-18).
+const heard_wait_ms = 12_000
+const heard_look_ms = 400
 const bundle_render_ms = 2500
 const phrase_chars_max = 280
 const words_chars_max = 60
@@ -305,6 +309,21 @@ async function render_if_open(
   return { png_path: file, boxes: render_boxes_of(shapes) }
 }
 
+// Words still being heard: sound kept that the ear has not yet made into words.
+const take_hearing = (take: BundleTake) =>
+  take.phrases.some((phrase) => phrase.state === 'open' || phrase.state === 'closed')
+
+// The take once its words are heard, or as it stands after `heard_wait_ms`.
+async function fetch_take_heard(port: number, binding: Binding, id: string) {
+  const until = Date.now() + heard_wait_ms
+  let take = await fetch_take(port, binding, id)
+  while (take !== null && take_hearing(take) && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, heard_look_ms))
+    take = (await fetch_take(port, binding, id)) ?? take
+  }
+  return take
+}
+
 async function fetch_take(port: number, binding: Binding, id: string): Promise<BundleTake | null> {
   const route = `${whiteboard_path}take/read?${board_query(binding.session)}&take=${id}`
   const answer = await api_request(
@@ -352,7 +371,7 @@ export async function take_bundle_fetch(
 
   try {
     const [fetched_takes, scene] = await Promise.all([
-      Promise.all(ids.map((id) => fetch_take(port, binding, id))),
+      Promise.all(ids.map((id) => fetch_take_heard(port, binding, id))),
       fetch_scene(port, binding),
     ])
     const takes = fetched_takes.filter((take): take is BundleTake => take !== null)
