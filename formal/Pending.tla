@@ -12,7 +12,8 @@ CONSTANTS MaxRestarts,
           MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline,
           CountPartial, CountRebase, CoverDiscard, ForgetCut, SkipAhead, Rewind,
           TrustPushId, TakeLive, ShareGrant, UseExpired, OverwriteLater,
-          AssumeHeard, Overflow, SkipFirstConflict, ForgetStamp, ResumeWithoutClock
+          AssumeHeard, Overflow, SkipFirstConflict, ForgetStamp, ResumeWithoutClock,
+          IgnoreSentCreate, IgnorePeerMove
 Ids == {1, 2}
 Pages == {1, 2}
 Unsent == [i \in Ids |-> 0]
@@ -240,17 +241,31 @@ Recover ==
       IN trial' = [trial EXCEPT !.stage = "replayed",
                    !.actual = written, !.retained = retained,
                    !.net = net, !.later = later,
-                   !.redo = (net \ proven) \ protect, !.undo = (cancel \cap proven) \ (protect \cup mismatch)]
+                   !.redo = (net \ proven) \ protect,
+                   !.undo = (cancel \cap proven) \ (protect \cup mismatch)]
+
+\* After eviction the ordinary squashed replay is all we have. If it contains
+\* a moved create, compare the hydrated record with the unanswered put.
+MoveAfterEviction ==
+  /\ trial.stage = "replayed" /\ ~trial.retained /\ trial.kind = "full"
+  /\ "x" \in trial.redo \cap trial.actual
+  /\ LET current == IF "x" \in trial.later THEN "peer" ELSE "sent"
+         before == IF IgnoreSentCreate THEN "absent" ELSE "sent"
+     IN trial' = [trial EXCEPT !.stage = IF before = current \/ IgnorePeerMove
+                                        THEN "moved" ELSE "kept"]
+
 TrialNext ==
   /\ UNCHANGED base
   /\ \/ Bind
      \/ \E n \in 1..2, k \in Outcomes, h \in 0..1, f \in BOOLEAN : Receive(n, k, h, f)
-     \/ Recover \/ Resume
-     \/ trial.stage \in {"replayed", "resumed"} /\ UNCHANGED trial
+     \/ Recover \/ Resume \/ MoveAfterEviction
+     \/ trial.stage \in {"replayed", "resumed", "moved", "kept"} /\ UNCHANGED trial
 
 Next == (trial = Idle /\ BaseNext /\ UNCHANGED trial) \/ TrialNext
 
 Bounded == [][trial.full => UNCHANGED trial.writes]_vars
+MoveSafe == trial.stage \in {"moved", "kept"} =>
+             (trial.stage = "moved" <=> "x" \notin trial.later)
 Clocked == Len(trial.writes) = Len(trial.clocks)
 Ordered == trial.clocks \in {<<>>, <<1>>, <<1, 2>>}
 Owned == trial.holders = {1} /\ trial.stream = Owner /\ trial.readers = {Owner}

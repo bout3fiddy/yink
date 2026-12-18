@@ -522,6 +522,8 @@ mutate Pending ShareGrant Owned
 mutate Pending SkipFirstConflict Replay
 mutate Pending ForgetStamp Replay
 mutate Pending ResumeWithoutClock Clocked
+mutate Pending IgnoreSentCreate MoveSafe
+mutate Pending IgnorePeerMove MoveSafe
 
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit

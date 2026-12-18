@@ -1154,6 +1154,8 @@ test('a new page replays offline ink when a 1.13.0 Mac sends no receipt', async 
     const deliver = pen.socket.message_deliver.bind(pen.socket)
     let omitted = 0
     pen.socket.message_deliver = (message) => {
+      // A legacy room also omits the stream clock on the first opening.
+      Reflect.deleteProperty(message, 'nextClientClock')
       if ('lastCommittedClientClock' in message) {
         omitted++
         const { lastCommittedClientClock, ...old } = message
@@ -1534,6 +1536,36 @@ test('undo of a rewritten guest create follows the stamp but leaves later edits'
     expect(shape_from_board(world.board, undo.id)).toBeUndefined()
     expect(shape_from_board(world.board, keep.id)).toEqual(later)
     expect(shape_from_board(world.board, move.id)).toEqual(shape_as_guest({ ...move, x: 4 }, guest))
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('a move after an unanswered create survives an expired receipt', async () => {
+  const world = new PendingWorld(717)
+  try {
+    const pen = world.add_client('pen')
+    const peer = world.add_client('peer')
+    world.connect(peer)
+    world.connect(pen)
+    await world.advance(100)
+    const shape = geo_record('shape:parked', 1)
+    world.drop_ack_for.add(pen.name)
+    const shared = geo_record('shape:shared', 10)
+    pen.store.put([shape, shared])
+    await world.advance(100)
+    expect(world.acks_lost).toBe(1)
+    world.disk['board']!['db']!.exec('DELETE FROM canvas_receipts')
+    const moved = { ...shape, x: 2 }
+    pen.store.put([moved, { ...shared, x: 20 }])
+    const later = { ...shared, x: 30 }
+    peer.store.put([later])
+    await world.advance(100)
+    world.connect(pen)
+    await world.advance(200)
+    expect(shape_from_board(world.board, shape.id)).toEqual(moved)
+    expect(shape_from_board(world.board, shared.id)).toEqual(later)
     world.assert_converged()
   } finally {
     world.close()
