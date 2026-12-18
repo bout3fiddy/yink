@@ -183,6 +183,17 @@ mutate Pairing LeaveCode Revoke
 mutate Pairing Volatile Persist
 mutate Pairing ExtraUse Spent
 
+check HomeFile HomeFile pass
+mutate HomeFile CrashOnDamaged NoStartupCrash
+mutate HomeFile ResetOnDamaged DamagedRefused
+mutate HomeFile HalfImportOnError AtomicImport
+mutate HomeFile AskBeforeWrite WriteAhead
+mutate HomeFile DropOnWriteFail RouterTracked
+mutate HomeFile DropOnRouteChange RouterTracked
+mutate HomeFile DropOnRefusal RouterTracked
+mutate HomeFile DropOnSilentClose RouterTracked
+mutate HomeFile ReimportOnOpen ImportOnce
+
 for mode in voice selection; do
   sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"
   check Workspace "$mode" pass
