@@ -37,6 +37,7 @@ import {
   type RevisionConflict,
   type RevisionEntry,
   type RevisionJournal,
+  type SavedJournal,
   type RevisionMarker,
   type RevisionMinted,
   type RevisionMissing,
@@ -150,16 +151,17 @@ export class NativeScene {
     file: BoardFile,
     room: Room,
     room_save: () => void,
-    journal: RevisionJournal,
+    saved: SavedJournal,
   ): NativeScene {
-    if (journal.pending !== null) {
-      const view = room_view_create(room.getCurrentSnapshot(), journal.room_epoch)
+    if (saved.pending !== null) {
+      const view = room_view_create(room.getCurrentSnapshot(), saved.room_epoch)
       if (!view.ok) throw new StorageError(view.reason)
-      const settled = revision_settle(journal, view.view, 'observe')
+      const settled = revision_settle(saved, view.view)
       if (!settled.ok) throw new StorageError(`Cannot import revisions: ${settled.problem}`)
-      journal = settled.journal
+      saved = settled.journal
     }
-    assert(journal.pending === null, 'the room opens with a settled journal')
+    const { pending, ...journal } = saved
+    assert(pending === null, 'the room opens with a settled journal')
     const scene = new NativeScene(file, room, journal, room_save)
     const bytes = journal_bytes(journal)
     if (file.revisions_open(journal, bytes)) scene.copy = bytes
@@ -328,8 +330,6 @@ function replay_window(
   journal: RevisionJournal,
   edit: NativeEdit,
 ): 'replay_expired' | 'base_unknown' | 'retained' | 'fresh' {
-  assert(journal.pending === null, 'the window is read from a settled journal')
-
   if (edit.base_sequence > journal.sequence_next) return 'base_unknown'
 
   if (
@@ -440,7 +440,7 @@ function unavailable(result: RevisionWriteResult): NativeOutcome {
 }
 
 // Runs inside the revision's own push: the marker lands at the same clock as its records, and
-// recovery reads it back as evidence the push was applied. The trail beside it is for pages
+// import reads old markers as evidence a push landed. The trail beside it is for pages
 // only: it is written from the journal as it was before this revision, and never read back.
 function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry: RevisionEntry) {
   const document = store.get(TLDOCUMENT_ID)
@@ -454,7 +454,7 @@ function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry
 }
 
 // Read without settling: activation must not mutate any board while checking the root.
-export function journal_read(disk: Disk): RevisionJournal | null {
+export function journal_read(disk: Disk): SavedJournal | null {
   const bytes = disk.read(journal_file)
 
   if (bytes === null) return null
@@ -479,8 +479,9 @@ export function journal_read(disk: Disk): RevisionJournal | null {
   return journal.journal
 }
 
-export function journal_records(journal: RevisionJournal): SceneRecord[] {
-  const entries = journal.pending ? [...journal.entries, journal.pending.entry] : journal.entries
+export function journal_records(journal: RevisionJournal | SavedJournal): SceneRecord[] {
+  const entries = 'pending' in journal && journal.pending
+    ? [...journal.entries, journal.pending.entry] : journal.entries
   const sides = entries.flatMap((entry) => entry.changes.flatMap((c) => [c.before, c.after]))
   assert(entries.length <= revisions_retained_max + 1, 'retained revisions are bounded')
   assert(sides.length % 2 === 0, 'every change has a before and an after')
