@@ -973,14 +973,22 @@ native_retire() {
 # at boot and whenever it stops by accident.
 container_run() {
   docker rm -f "$container" >/dev/null 2>&1 || true
-  mkdir -p "$home/data"
-  chmod go-w "$home" "$home/data"
-  docker run -d --name "$container" --restart unless-stopped --network host \
+  mkdir -p "$home/data" "$data"
+  chmod go-w "$home" "$home/data" "$data"
+  set -- -d --name "$container" --restart unless-stopped --network host \
     --user "$(id -u):$(id -g)" \
     -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
-    -v "$HOME:$HOME" -e HOME="$HOME" -e USER="$(id -un)" -w "$HOME" \
-    -e BOARD_DATA_DIR="$home/data" \
-    "$image" serve --port "$port" >/dev/null || fail "Docker did not start the board."
+    -v "$HOME:$HOME" -e HOME="$HOME" -e USER="$(id -un)" -w "$HOME"
+  case $data in
+    "$HOME" | "$HOME"/*) ;;
+    *) set -- "$@" -v "$data:$data" ;;
+  esac
+  case $settings_file in
+    "$HOME" | "$HOME"/*) ;;
+    *) set -- "$@" -v "$settings_file:$settings_file:ro" ;;
+  esac
+  docker run "$@" -e YINK_SETTINGS="$settings_file" \
+    "$image" serve >/dev/null || fail "Docker did not start the board."
   if ! board_up; then
     docker logs --tail 20 "$container" 2>&1 || true
     fail "The board did not start in Docker."
@@ -1092,6 +1100,7 @@ install_docker() {
   native_retire
   docker stop "$container" >/dev/null 2>&1 || true
   port_choose
+  settings_write
   job 'Starting the board' container_run
   rows_wait
 
@@ -1107,7 +1116,7 @@ install_docker() {
   signin_check "$container"
   # Its questions were asked above, so it needs no terminal of its own.
   # shellcheck disable=SC2086
-  docker exec -e YINK_VOICE_KEY -e TLDRAW_SYNC_VOICE_KEY "$container" "$image_cli" install $install_flags \
+  docker exec "$container" "$image_cli" install $install_flags \
     </dev/null || fail "The agents were not set up."
   speech_wait
   path_note

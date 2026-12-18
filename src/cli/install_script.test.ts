@@ -250,3 +250,26 @@ test('the installer distinguishes a required failure from a speech warning', () 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('port_choose migrates --port from an older service file before settings.json exists', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-port-migrate-'))
+  try {
+    const unit = path.join(root, 'tldraw-sync.service')
+    const exec = 'ExecStart="/usr/bin/node" "/x/lib/yink.mjs" serve --port 8412'
+    fs.writeFileSync(unit, `[Service]\n${exec}\n`)
+    const commands = `
+      os=linux
+      install_target=native
+      agent=$HOME/tldraw-sync.service
+      settings_file=$HOME/settings.json
+      port_used() { return 1; }
+      port_choose
+      echo "$port"
+    `
+    const res = run_fixture(root, commands)
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    expect(res.stdout.toString().trim()).toBe('8412')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

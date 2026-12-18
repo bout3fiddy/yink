@@ -34,7 +34,7 @@ import {
   type WorkflowAbout,
   type WorkflowThinking,
 } from '../shared/workflows'
-import { cli_entry, repo_root } from '../cli/board_process'
+import { cli_entry, home_root } from '../cli/board_process'
 import { body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
@@ -675,7 +675,7 @@ function host_launch(
       ...[...carried, ...thinking, ...woken, ...purpose],
     ],
     {
-      cwd: repo_root,
+      cwd: home_root,
       detached: true,
       stdio: 'ignore',
       env: process.env,

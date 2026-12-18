@@ -109,7 +109,7 @@ import {
 } from './drawer_port'
 import { request_takes, selection_bundle_format, take_bundle_fetch } from './request_bundle'
 import { api_request, board_find } from './board_client'
-import { data_directory, repo_root } from './board_process'
+import { data_directory, home_root } from './board_process'
 import {
   binding_file_of,
   idle_policy_from_env,
@@ -502,7 +502,7 @@ async function host_port(place: Place): Promise<number | null> {
 // The name the person gave in Settings, read each time so a new one is used from their next
 // message on. None until they give one.
 function person_name(): string | null {
-  return profile_name_read(context_home(data_directory(), path.join(repo_root, 'data')))
+  return profile_name_read(context_home(data_directory(), path.join(home_root, 'data')))
 }
 
 type Admission =
@@ -720,7 +720,7 @@ class AgentHost {
     const { session } = this.place
 
     try {
-      const home = context_home(data_directory(), path.join(repo_root, 'data'))
+      const home = context_home(data_directory(), path.join(home_root, 'data'))
       const opened = folder_ensure(home, session, title)
       this.log(`board folder ${opened.folder}${opened.created ? ', new' : ''}`)
       return { ...opened, parts: parts_ensure(home), title: title ?? session }
