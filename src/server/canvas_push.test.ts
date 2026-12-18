@@ -23,6 +23,8 @@ import { Board } from './board'
 import { disk_open, envelope_encode } from './storage'
 
 const shapes_count = 5_000
+// Pages push about once a second today: none shares presence (no user is set), so the
+// library runs solo. 30 a second is its rate once one does, the most a pen ever pushes.
 const pushes_per_second = 30
 const pushes_count = pushes_per_second * 10
 // A stroke a second: a new shape, then 29 pushes as it grows.
