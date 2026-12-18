@@ -295,6 +295,7 @@ mutate Scripts IgnoreLock Locked
 mutate Scripts HalfBatch Atomic
 mutate Scripts EditStage ReadOnly
 mutate Scripts SkipHeld Held
+mutate Scripts EditAway InView
 
 check Roads Roads pass
 mutate Roads RetryPost NoAutoPost

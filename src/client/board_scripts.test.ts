@@ -72,6 +72,8 @@ test('a script edit that reaches into a locked group changes nothing at all', ()
     return s.isLocked || (parent !== undefined && locked(parent))
   }
   const editor = {
+    getAncestorPageId: () => 'page:p',
+    getCurrentPageId: () => 'page:p',
     getShape: (id: string) => shapes.get(id),
     getShapeAndDescendantIds: (ids: string[]) =>
       new Set(
@@ -101,6 +103,8 @@ test('a script edit that removes a group holding a locked shape changes nothing 
     ['shape:held', shape('shape:held', 'shape:group', true)],
   ])
   const editor = {
+    getAncestorPageId: () => 'page:p',
+    getCurrentPageId: () => 'page:p',
     getShape: (id: string) => shapes.get(id),
     getShapeAndDescendantIds: (ids: string[]) =>
       new Set([...ids, ...[...shapes.values()].filter((s) => ids.includes(s.parentId))
@@ -126,6 +130,8 @@ test('a script edit that moves a group holding a locked shape changes nothing at
     ['shape:held', shape('shape:held', 'shape:group', true)],
   ])
   const editor = {
+    getAncestorPageId: () => 'page:p',
+    getCurrentPageId: () => 'page:p',
     getShape: (id: string) => shapes.get(id),
     getShapeAndDescendantIds: (ids: string[]) =>
       new Set(
@@ -143,6 +149,32 @@ test('a script edit that moves a group holding a locked shape changes nothing at
   const edit = { update: [{ id: 'shape:group', x: 99 }], remove: [], add: [] }
   const refused = { ok: false, reason: script_edit_refused.shapes }
   expect(edit_apply(editor as never, edit)).toEqual(refused)
+})
+
+// A script sees only the page in view, and changes nothing on another, though it knows its ids.
+test('a script edit that reaches a shape on another page changes nothing at all', () => {
+  const shape = (id: string, parentId: string) => {
+    return { id, type: 'geo', parentId, isLocked: false, x: 0, props: {}, meta: {} }
+  }
+  const shapes = new Map([
+    ['shape:here', shape('shape:here', 'page:p')],
+    ['shape:away', shape('shape:away', 'page:q')],
+  ])
+  const editor = {
+    getAncestorPageId: (s: { parentId: string }) => s.parentId,
+    getCurrentPageId: () => 'page:p',
+    getShape: (id: string) => shapes.get(id),
+    isShapeOrAncestorLocked: () => false,
+    run: () => {
+      throw new Error('nothing is made')
+    },
+  }
+
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  const moved = { update: [{ id: 'shape:here', x: 9 }, { id: 'shape:away', x: 9 }], remove: [] }
+  const removed = { update: [], remove: ['shape:away'] }
+  expect(edit_apply(editor as never, { ...moved, add: [] })).toEqual(refused)
+  expect(edit_apply(editor as never, { ...removed, add: [] })).toEqual(refused)
 })
 
 // The bound is on how many shapes a run labels, not on how often it changes a label.

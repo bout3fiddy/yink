@@ -16,6 +16,7 @@ import {
   type TLShapePartial,
 } from 'tldraw'
 import { assert } from '../shared/assert'
+import { in_front } from './page_in_front'
 import {
   budget_full,
   budget_spend,
@@ -150,10 +151,11 @@ export function standing_next(
   return next
 }
 
-// Whether a script may change this shape: one that is there, unlocked as tldraw counts it, by
-// itself and its groups, and no script itself.
+// Whether a script may change this shape: one that is there, on the page in view, unlocked as
+// tldraw counts it, by itself and its groups, and no script itself.
 const editable = (editor: Editor, shape: TLShape | undefined): shape is TLShape =>
   shape !== undefined &&
+  in_front(editor, shape) &&
   !editor.isShapeOrAncestorLocked(shape) &&
   script_read(shape.meta) === null
 

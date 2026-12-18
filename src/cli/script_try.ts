@@ -298,11 +298,12 @@ export class Drawing {
   // Makes an edit a script asked for, whole or not at all, as a screen does (`edit_apply`).
   apply(edit: ScriptEdit): Answer {
     const targets = [...edit.update.map((change) => change.id), ...edit.remove]
-    // Unlocked as tldraw counts it, by itself and its groups (`isShapeOrAncestorLocked`).
+    // On this page, and unlocked as tldraw counts it, by itself and its groups.
     const editable = (id: string) => {
       const shape = this.records.get(id)
       const locked = this.lineage(id).some((one) => this.records.get(one)?.isLocked === true)
-      return shape?.typeName === 'shape' && !locked && !script_read(shape.meta)
+      const here = Drawing.page_of(this.records, id) === this.page
+      return shape?.typeName === 'shape' && here && !locked && !script_read(shape.meta)
     }
 
     if (!targets.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
