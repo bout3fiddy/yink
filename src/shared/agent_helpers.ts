@@ -129,17 +129,37 @@ export function helpers_words(report: HelpersReport): string {
   return words
 }
 
+// Whether two reports describe the same activity: a retry does not advance the step.
+export function helpers_same(a: HelpersReport | null | undefined, b: HelpersReport): boolean {
+  assert(helpers_valid(b), 'a report to compare is valid')
+  assert(a == null || helpers_valid(a), 'an earlier report is valid')
+  return (
+    a != null &&
+    a.helpers === b.helpers &&
+    a.text === b.text &&
+    a.since_ms === b.since_ms &&
+    a.own_turn === b.own_turn
+  )
+}
+
 // An agent as Home shows it: one idle by its requests is at work while its helpers are. One
 // that asks the person, or works on a request, says so already.
-export function agent_with_helpers(agent: AgentNow, report: HelpersReport | null): AgentNow {
+export function agent_with_helpers(
+  agent: AgentNow,
+  report: HelpersReport | null,
+  step_ms?: number,
+): AgentNow {
   if (agent.state !== 'idle' || !helpers_at_work(report)) return agent
 
   assert(helpers_valid(report), 'a report the board took')
+  const at_ms = step_ms ?? report.since_ms
+  assert(Number.isSafeInteger(at_ms) && at_ms >= 0, 'a step is a time')
   const working = {
     ...agent,
     state: 'working' as const,
     text: helpers_words(report),
     since_ms: report.since_ms,
+    step_ms: at_ms,
   }
   assert(working.board === agent.board && working.id === agent.id, 'the same agent')
   return working

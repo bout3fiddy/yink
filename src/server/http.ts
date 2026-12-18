@@ -163,6 +163,7 @@ import {
 export type ServerOptions = {
   readonly work?: HttpWork
   readonly registry: BoardRegistry
+  readonly home_file?: import('./home_file').HomeFile
   readonly wake?: import('./board_wake').BoardWake
   readonly machine_key?: string
   readonly prepare_binding?: PrepareBinding
@@ -1601,6 +1602,7 @@ function route_multiplayer(
   return multiplayer_route(request, url, {
     registry: options.registry,
     home: settings_home(),
+    home_file: options.home_file,
     owner,
     guest,
     secure: request_secure(url, relay !== null),
