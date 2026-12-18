@@ -122,6 +122,24 @@ test('only a missing default archive while 1.0.0 is latest can use the original 
   }
 })
 
+// Another update may switch `current` while this one runs: the release it names stays (#142).
+test('pruning keeps the release current names, though another update put it there', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-prune-'))
+  try {
+    const result = run_fixture(root, `
+      home=$HOME data=$HOME/data package_files='' previous_release=''
+      mkdir -p releases/1.0.0.old releases/2.0.0.mine releases/2.0.0.other data
+      ln -s releases/2.0.0.other current
+      stage=$home/releases/2.0.0.mine
+      releases_prune && ls releases
+    `)
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
+    expect(result.stdout.toString()).toBe('2.0.0.mine\n2.0.0.other\n')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 // A release from each side of the name change. The old one has only its original CLI.
 function archive_make(root: string, name: string) {
   const folder = path.join(root, name)

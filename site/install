@@ -666,12 +666,15 @@ releases_prune() {
   keep_now=$(basename "$stage")
   keep_prev=''
   if [ -n "$previous_release" ]; then keep_prev=$(basename "$previous_release"); fi
+  # Another update may have switched since: the release `current` names stays.
+  keep_live=$(basename "$(readlink "$home/current" 2>/dev/null || true)")
   for old_rel in "$home/releases"/*; do
     [ -e "$old_rel" ] || continue
     [ ! -e "$old_rel/data" ] || continue
     case $data in "$old_rel" | "$old_rel"/*) continue ;; esac
     old_name=$(basename "$old_rel")
-    if [ "$old_name" != "$keep_now" ] && [ "$old_name" != "$keep_prev" ]; then
+    if [ "$old_name" != "$keep_now" ] && [ "$old_name" != "$keep_prev" ] &&
+      [ "$old_name" != "$keep_live" ]; then
       rm -rf "$old_rel"
     fi
   done
