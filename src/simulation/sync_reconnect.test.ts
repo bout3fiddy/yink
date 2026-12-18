@@ -236,8 +236,8 @@ async function reconnect(Client: typeof TLSyncClient, Room: typeof TLSocketRoom,
       expect(response.connectRequestId).toBe(request.connectRequestId)
       request.connectRequestId = response.connectRequestId = String(i)
     }
-    return { hello: frames.shift(), frames, room: room.getCurrentSnapshot(),
-      page: store.serialize('document') }
+    return { hello: frames[0]!, frames: frames.slice(1),
+      room: room.getCurrentSnapshot(), page: store.serialize('document') }
   } finally {
     client.close()
     room.close()
