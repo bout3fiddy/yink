@@ -26,8 +26,9 @@ const tick_ms = 100
 // How long a voice rests before its words go, in seconds. The model on this computer hears from
 // the sound alone, in any language, how likely the speaker has finished their turn
 // (tools/auto_send.py, Smart Turn). Finished, the words go after a short rest; not, or while the
-// model is away, the voice is given time to go on.
-export const rest = { finished: 0.5, going: 2 } as const
+// model is away, the voice is given time to go on. Half a second cut Nanda off in 21 of 60
+// messages (2026-12-18): their pauses mid-thought run 0.5 to 0.8 s; a second cut 1 in 101.
+export const rest = { finished: 1, going: 2 } as const
 export const finished_likely = 0.5
 const recording_quiet_max_ms = 15_000
 
