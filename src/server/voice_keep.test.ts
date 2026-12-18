@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,6 +10,7 @@ import {
   voice_days_kept,
   voice_kept_bytes_max,
   voice_prune,
+  type VoiceNote,
 } from './voice_keep'
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'voice-keep-'))
@@ -386,4 +388,58 @@ test('a recording sent again while many others wait is still passed by', async (
   expect(keep.keep(first)).toBe(false)
   expect(keep.keep(last)).toBe(false)
   await keep.settled()
+})
+
+test(
+  'a recording sent again is not kept twice when an expired day could not be removed',
+  async () => {
+  const directory = folder()
+  const first_day = new Date(2026, 11, 1, 12).getTime()
+  const later = first_day + voice_days_kept * day_ms
+  const errors: string[] = []
+  const recording = (marker: number, at_ms: number): VoiceNote => {
+    const audio = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, marker])
+    const sha256 = createHash('sha256').update(audio).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id: `request-${marker}`, at_ms, audio,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+        bytes: audio.length, sha256,
+      },
+    }
+  }
+  const original = recording(1, first_day)
+  const keeper = (at: number) => new VoiceKeep({
+    directory, now_ms: () => at, log: (line) => errors.push(line),
+  })
+  const old_day = path.join(directory, telemetry_day(first_day))
+  const today_notes = path.join(directory, telemetry_day(later), 'notes.jsonl')
+  const remove = fs.promises.rm.bind(fs.promises)
+  const failed = spyOn(fs.promises, 'rm').mockImplementation(((
+    target: fs.PathLike,
+    options: fs.RmOptions,
+  ) =>
+    path.resolve(String(target)) === old_day
+      ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+      : remove(target, options)) as typeof fs.promises.rm)
+  try {
+    const first_keeper = keeper(first_day)
+    expect(first_keeper.keep(original)).toBe(true)
+    await first_keeper.settled()
+
+    const later_keeper = keeper(later)
+    expect(later_keeper.keep(recording(2, later))).toBe(true)
+    await later_keeper.settled()
+    expect(fs.existsSync(path.join(old_day, 'notes.jsonl'))).toBe(true)
+    expect(errors.some((line) => line.includes('was left'))).toBe(true)
+
+    const replay_keeper = keeper(later)
+    expect(replay_keeper.keep(original)).toBe(true)
+    await replay_keeper.settled()
+    const lines = fs.readFileSync(today_notes, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines.filter((line) => line.sha256 === original.ref.sha256)).toHaveLength(0)
+  } finally {
+    failed.mockRestore()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
 })

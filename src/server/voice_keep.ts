@@ -406,12 +406,14 @@ export async function voice_prune(
   // Today is counted as full, as it may yet be: what it holds already is part of that.
   const today_bytes = sizes.pop()!
   let kept_bytes = sizes.reduce((a, b) => a + b, Math.max(today_bytes, voice_day_bytes_max))
+  const kept = new Set(days)
   let gone = 0
   for (; gone < days.length; gone += 1) {
     const day = days[gone]!
     if (day >= cutoff && kept_bytes <= voice_kept_bytes_max) break
     try {
       await blob_files.rm_async(path.join(directory, day), true)
+      kept.delete(day)
       kept_bytes -= sizes[gone]!
     } catch (error) {
       log(`voice keep: ${day} was left: ${String(error).slice(0, 120)}`)
@@ -425,7 +427,6 @@ export async function voice_prune(
   const index = open_index ?? blob_index_open(db_file, false)
   try {
     if (index.prepare(has_notes).get()) {
-      const kept = new Set(days.slice(gone))
       sqlite_write(index, () => {
         const drop = index.prepare('DELETE FROM notes WHERE day = ?')
         const older = index.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
