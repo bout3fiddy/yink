@@ -296,7 +296,7 @@ test('rest disarms the clock until work resumes, and Stop cancels a pending rest
 test('a stopped worker and an expired owner cannot launch replacements', async () => {
   const open = await supervisor()
   const time = new VirtualTime()
-  const until_ms = time.now_ms() + 2 * agent_quiet_ms
+  const until_ms = time.elapsed_ms() + 2 * agent_quiet_ms
   const owner = grant_open({ kind: 'worker', id: 'host', time, until_ms })
   const { runs, stopped, start } = processes()
   const first = open(owner, 'one', agent_quiet_ms, start)!
@@ -314,7 +314,7 @@ test('a stopped worker and an expired owner cannot launch replacements', async (
   expect(open(owner, 'three', agent_quiet_ms, start)).toBeNull()
   expect(runs).toHaveLength(2)
   expect(stopped).toEqual(runs.map((run) => run.grant))
-  expect(time.run_next(until_ms + agent_quiet_ms)).toBe(false)
+  expect(time.run_next_elapsed(until_ms + agent_quiet_ms)).toBe(false)
 })
 
 test('ending membership stops the whole process tree including rested children', async () => {
@@ -360,4 +360,42 @@ test('each silent replacement gets a full interval and only real steps clear qui
   owner.end()
   expect(stopped).toEqual(runs.map((run) => run.grant))
   expect(time.run_next(time.now_ms() + agent_quiet_ms)).toBe(false)
+})
+
+test('silence and quiet ignore wall steps while step_ms keeps wall dates', async () => {
+  const open = await supervisor()
+  const time = new VirtualTime()
+  const owner = grant_open({ kind: 'worker', id: 'host', time })
+  const { runs, stopped, start } = processes()
+  const worker = open(owner, 'agent', agent_quiet_ms, start)!
+  const started_wall = time.now_ms()
+  expect(worker.step_ms).toBe(started_wall)
+
+  time.wall_step(2 * agent_quiet_ms)
+  expect(worker.quiet).toBe(false)
+  expect(stopped).toEqual([])
+  expect(worker.step_ms).toBe(started_wall)
+
+  time.wall_step(-4 * agent_quiet_ms)
+  advance(time, agent_quiet_ms - 1)
+  expect(worker.quiet).toBe(false)
+  expect(stopped).toEqual([])
+
+  advance(time, 1)
+  expect(worker.quiet).toBe(true)
+  expect(stopped).toEqual([runs[0]!.grant])
+  expect(worker.step_ms).toBe(started_wall)
+
+  runs[0]!.exited()
+  expect(runs).toHaveLength(2)
+  expect(worker.quiet).toBe(true)
+  expect(worker.step_ms).toBe(started_wall)
+
+  const resumed_wall = time.now_ms()
+  expect(runs[1]!.step()).toBe(true)
+  expect(worker.quiet).toBe(false)
+  expect(worker.step_ms).toBe(resumed_wall)
+
+  owner.end()
+  expect(time.run_next_elapsed(time.elapsed_ms() + agent_quiet_ms)).toBe(false)
 })

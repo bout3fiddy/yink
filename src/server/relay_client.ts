@@ -8,6 +8,7 @@
 import { assert } from '../shared/assert'
 import { reason_cut } from '../shared/relay_frames'
 import type { App } from '../shared/app_pack'
+import type { TimerHandle } from '../shared/time'
 import type { Devices } from './devices'
 import { RelayCarrier } from './relay_carrier'
 
@@ -25,7 +26,6 @@ export type RelayOptions = {
   // Whether this Mac meets its devices itself (direct.ts): the handshake server then carries
   // nothing of its board, so it is said only by a Mac that can.
   readonly direct?: boolean
-  readonly now_ms: () => number
   readonly log: (line: string) => void
   // How the handshake server is called; tests reach a handshake server on loopback by it.
   readonly connect?: (url: string, headers: Record<string, string>) => WebSocket
@@ -44,13 +44,13 @@ type Connection =
   | { phase: 'idle' | 'closed' }
   | { phase: 'dialing'; socket: WebSocket }
   | { phase: 'connected'; socket: WebSocket; heard_ms: number }
-  | { phase: 'backoff'; retry: ReturnType<typeof setTimeout> }
+  | { phase: 'backoff'; retry: TimerHandle }
 
 export class RelayClient {
   private readonly carrier: RelayCarrier
   private connection: Connection = { phase: 'idle' }
   private backoff_ms = backoff_ms_min
-  private readonly pinger: ReturnType<typeof setInterval>
+  private pinger: TimerHandle
   // Ends this client's hearing of the devices, when it stops.
   private readonly unheard: () => void
 
@@ -72,8 +72,11 @@ export class RelayClient {
       left: (reason) => this.left(reason),
     })
     this.unheard = options.devices.on_change(() => this.keys_send())
-    this.pinger = setInterval(() => this.ping(), ping_ms)
-    this.pinger.unref?.()
+    const tick = () => {
+      this.pinger = options.devices.time.timeout_set(tick, ping_ms, true)
+      this.ping()
+    }
+    this.pinger = options.devices.time.timeout_set(tick, ping_ms, true)
     this.call()
   }
 
@@ -87,8 +90,9 @@ export class RelayClient {
     const call = this.connection
     if (call.phase === 'closed') return
     this.unheard()
-    clearInterval(this.pinger)
-    if (call.phase === 'backoff') clearTimeout(call.retry)
+    const { time } = this.options.devices
+    time.timeout_clear(this.pinger)
+    if (call.phase === 'backoff') time.timeout_clear(call.retry)
     this.dropped('closed')
     assert(!('socket' in this.connection), 'a stopped client calls no handshake server')
     assert(this.carrier.core.streams_open === 0, 'a stopped client carries nothing')
@@ -106,7 +110,8 @@ export class RelayClient {
     socket.onopen = () => {
       const call = this.connection
       if (call.phase !== 'dialing' || call.socket !== socket) return
-      this.connection = { phase: 'connected', socket, heard_ms: this.options.now_ms() }
+      const heard_ms = this.options.devices.time.elapsed_ms()
+      this.connection = { phase: 'connected', socket, heard_ms }
       this.backoff_ms = backoff_ms_min
       this.options.log('handshake: open, reachable from any network')
       const { id, generation } = this.options.app
@@ -116,7 +121,7 @@ export class RelayClient {
     socket.onmessage = (event) => {
       const call = this.connection
       if (call.phase !== 'connected' || call.socket !== socket) return
-      call.heard_ms = this.options.now_ms()
+      call.heard_ms = this.options.devices.time.elapsed_ms()
       if (typeof event.data === 'string') return
       this.carrier.heard(new Uint8Array(event.data as ArrayBuffer))
     }
@@ -155,7 +160,7 @@ export class RelayClient {
     const wait = this.backoff_ms * (0.8 + Math.random() * 0.4)
     this.backoff_ms = Math.min(this.backoff_ms * 2, backoff_ms_max)
     assert(this.backoff_ms >= backoff_ms_min && this.backoff_ms <= backoff_ms_max, 'a bounded wait')
-    const retry = setTimeout(() => {
+    const retry = this.options.devices.time.timeout_set(() => {
       const call = this.connection
       if (call.phase !== 'backoff' || call.retry !== retry) return
       this.connection = { phase: 'idle' }
@@ -170,7 +175,9 @@ export class RelayClient {
     const call = this.connection
     if (call.phase !== 'connected' || call.socket.readyState !== WebSocket.OPEN) return
     assert(Number.isFinite(call.heard_ms), 'the current call opened at a known time')
-    if (this.options.now_ms() - call.heard_ms > silent_ms_max) {
+    const silent_ms = this.options.devices.time.elapsed_ms() - call.heard_ms
+    assert(silent_ms >= 0, 'silence is measured since the last frame')
+    if (silent_ms > silent_ms_max) {
       this.options.log('handshake: silent, calling again')
       this.dropped('idle')
       this.later()
@@ -181,7 +188,7 @@ export class RelayClient {
 
   private keys_send(): void {
     if (!this.up) return
-    const { devices, codes } = this.options.devices.admitted(this.options.now_ms())
+    const { devices, codes } = this.options.devices.admitted()
     assert(devices.every((d) => /^[0-9a-f]{64}$/.test(d)), 'only digests leave this Mac')
     assert(codes.every(([d]) => /^[0-9a-f]{64}$/.test(d)), 'only digests of codes leave it')
     this.carrier.act(this.carrier.core.keys(devices, codes))

@@ -4,6 +4,7 @@
 // land in `suggested`, capped at 1 per turn, 2 per board, and 6 across Home, deduplicated by
 // topic key, muted for 30 days when skipped, and cleared automatically after 7 days.
 
+import { time_real } from './time'
 import { assert } from './assert'
 import { member_label_valid } from './board_member'
 import { project_id_pattern } from './board_project'
@@ -796,7 +797,7 @@ export function todos_sort_open(items: readonly TodoItem[]): TodoItem[] {
 
 export type DueTone = 'overdue' | 'soon' | 'later'
 
-export function today_iso(now_ms = Date.now()): string {
+export function today_iso(now_ms = time_real.now_ms()): string {
   assert(Number.isFinite(now_ms), 'today_iso receives finite timestamp')
   const d = new Date(now_ms)
   const y = d.getFullYear()

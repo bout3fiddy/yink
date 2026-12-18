@@ -9,24 +9,24 @@ import { compare, type Machine } from './edges'
 
 function pairing(): Machine {
   const disk = new SimulatedDisk()
-  let devices = Devices.open(disk)
-  let now = 0
-  const code = devices.code(now)
+  const time = new VirtualTime()
+  let devices = Devices.open(disk, time)
+  const code = devices.code()
   const issued: string[] = []
   const forgotten = new Set<string>()
   return {
     read() {
-      const relay = devices.admitted(now)
+      const relay = devices.admitted()
       const paired = devices.list(null).length
       assert.equal(relay.devices.length, paired)
       for (const token of issued) assert.equal(devices.paired(token), !forgotten.has(token))
       const available = relay.codes.length > 0
-      if (!available) assert.equal(devices.pair(code, now), null)
+      if (!available) assert.equal(devices.pair(code), null)
       return { paired, available, used: issued.length, revoked: forgotten.size }
     },
     actions: {
       Pair() {
-        const token = devices.pair(code, now)
+        const token = devices.pair(code)
         assert(token)
         issued.push(token)
       },
@@ -39,8 +39,8 @@ function pairing(): Machine {
         devices.forget_all()
         for (const token of issued) forgotten.add(token)
       },
-      Expire() { now = device_code_ms },
-      Restart() { devices = Devices.open(disk) },
+      Expire() { time.advance(device_code_ms) },
+      Restart() { devices = Devices.open(disk, time) },
     },
   }
 }

@@ -21,7 +21,6 @@ export type HandshakeDeps = {
   readonly app: Promise<App>
   // Opens the listener the handshake server's connection reaches, for requests from this origin.
   readonly listen: (relay_origin: string) => Promise<Server<unknown>>
-  readonly now_ms: () => number
   readonly log: (line: string) => void
   // Whether this Mac can meet its devices itself (direct.ts): the handshake server is told, and
   // then carries nothing of the board.
@@ -58,7 +57,8 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
 
     if (handshake === null || identity === null || 'refused' in identity) {
       startup = { phase: identity === null ? 'waiting' : 'backoff' }
-      setTimeout(look, startup.phase === 'waiting' ? look_again_ms : ask_again_ms).unref()
+      const delay = startup.phase === 'waiting' ? look_again_ms : ask_again_ms
+      deps.devices.time.timeout_set(look, delay, true)
       return
     }
 
@@ -74,7 +74,6 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
       devices: deps.devices,
       app: await deps.app,
       direct: (await deps.direct?.()) ?? false,
-      now_ms: deps.now_ms,
       log: deps.log,
     })
     startup = { phase: 'running', origin, client, server }

@@ -139,6 +139,14 @@ mutate InFlight OpenUnasked Closed
 mutate InFlight LeaveOpen Closed
 mutate InFlight LapseEarly Kept
 
+check Clock Clock pass
+mutate Clock OrderByWall OrderScoped
+mutate Clock LeaseByWall FullLease
+mutate Clock SkipInboundCheck NoExpiredWrite
+mutate Clock DeadlineByWall SaveDeadlineOk
+mutate Clock SkipOutboundCheck NoExpiredRead
+mutate Clock CodeByWall CodeExpiry
+
 check Slots Slots pass
 mutate Slots GuestsFill OwnerRoom
 

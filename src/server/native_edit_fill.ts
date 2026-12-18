@@ -11,6 +11,7 @@
 // room, which names the field.
 
 import { createTLSchema } from '@tldraw/tlschema'
+import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
 import type { RoomView, SceneRecord } from './native_room_view'
 import { scene_operations_max, type SceneRequest, type SceneUpdate } from './native_scene_request'
@@ -31,14 +32,17 @@ export type EditFilled = {
 }
 
 const schema = createTLSchema()
-let defaults_loading: Promise<EditDefaults> | null = null
+type ShapeDefaults = Omit<EditDefaults, 'now_ms'>
+let defaults_loading: Promise<ShapeDefaults> | null = null
 
 // tldraw's shape utils come with its editor, a module the CLI never needs and that takes a few
 // hundred milliseconds to load: the board loads it when the first edit arrives.
-export const edit_defaults_load = (): Promise<EditDefaults> =>
-  (defaults_loading ??= import('tldraw').then(edit_defaults_of))
+export async function edit_defaults_load(time: Time = time_real): Promise<EditDefaults> {
+  defaults_loading ??= import('tldraw').then(edit_defaults_of)
+  return { ...await defaults_loading, now_ms: () => time.now_ms() }
+}
 
-function edit_defaults_of(tldraw: typeof import('tldraw')): EditDefaults {
+function edit_defaults_of(tldraw: typeof import('tldraw')): ShapeDefaults {
   // Default props read nothing from the editor. A util that tried would throw here, rather
   // than fill a record from a stand-in.
   const editor = new Proxy({}, {
@@ -66,7 +70,6 @@ function edit_defaults_of(tldraw: typeof import('tldraw')): EditDefaults {
       return made ?? null
     },
     indices_above: (below, count) => tldraw.getIndicesAbove(below as never, count),
-    now_ms: () => Date.now(),
   }
 }
 

@@ -35,6 +35,7 @@ type WorkerState = {
   readonly start: (run: Run) => Stop
   wanted: boolean
   step_ms: number | null
+  step_elapsed_ms: number | null
   current: Attempt | null
   release_owner: Stop | null
 }
@@ -57,13 +58,29 @@ function attempt_silence(state: WorkerState, attempt: Attempt): void {
   assert(!attempt.grant.live, 'silence revokes the attempt grant')
 }
 
+function attempt_watch(state: WorkerState, attempt: Attempt): void {
+  assert(state.quiet_ms > 0, 'silence follows a positive interval')
+  if (!state.owner.live || state.current !== attempt || !attempt.grant.live) return
+  if (attempt.armed_ms === null) return
+
+  const left_ms = attempt.armed_ms + state.quiet_ms - state.owner.time.elapsed_ms()
+  assert(Number.isFinite(left_ms), 'remaining silence time is finite')
+  if (left_ms > 0) {
+    const wait_ms = Math.min(left_ms, 2 ** 31 - 1)
+    attempt.timer = grant_timer(attempt.grant, () => attempt_watch(state, attempt), wait_ms)
+    return
+  }
+  attempt_silence(state, attempt)
+}
+
 function attempt_arm(state: WorkerState, attempt: Attempt): void {
   assert(attempt.grant.live, 'only a live attempt arms a silence clock')
   attempt_disarm(attempt)
-  const now_ms = state.owner.time.now_ms()
-  assert(Number.isFinite(now_ms) && now_ms >= 0, 'the clock reads a finite time')
-  attempt.armed_ms = now_ms
-  attempt.timer = grant_timer(attempt.grant, () => attempt_silence(state, attempt), state.quiet_ms)
+  const elapsed_ms = state.owner.time.elapsed_ms()
+  assert(Number.isFinite(elapsed_ms) && elapsed_ms >= 0, 'the clock reads a finite elapsed time')
+  attempt.armed_ms = elapsed_ms
+  const wait_ms = Math.min(state.quiet_ms, 2 ** 31 - 1)
+  attempt.timer = grant_timer(attempt.grant, () => attempt_watch(state, attempt), wait_ms)
 }
 
 function deadline_check(state: WorkerState): void {
@@ -74,8 +91,8 @@ function deadline_check(state: WorkerState): void {
   const attempt = state.current
   if (attempt === null || attempt.armed_ms === null) return
 
-  const elapsed_ms = state.owner.time.now_ms() - attempt.armed_ms
-  assert(Number.isFinite(elapsed_ms), 'elapsed time is finite')
+  const elapsed_ms = state.owner.time.elapsed_ms() - attempt.armed_ms
+  assert(Number.isFinite(elapsed_ms) && elapsed_ms >= 0, 'elapsed time does not go backwards')
   if (elapsed_ms >= state.quiet_ms) attempt_silence(state, attempt)
 }
 
@@ -85,6 +102,7 @@ function worker_stop(state: WorkerState): void {
 
   state.wanted = false
   state.step_ms = null
+  state.step_elapsed_ms = null
   const attempt = state.current
   state.current = null
   const release = state.release_owner
@@ -95,6 +113,7 @@ function worker_stop(state: WorkerState): void {
     attempt.grant.end()
   }
   assert(state.current === null && state.step_ms === null, 'a stopped worker keeps no state')
+  assert(state.step_elapsed_ms === null, 'a stopped worker keeps no elapsed step')
 }
 
 function attempt_progress(state: WorkerState, attempt: Attempt, working: boolean): boolean {
@@ -104,12 +123,19 @@ function attempt_progress(state: WorkerState, attempt: Attempt, working: boolean
 
   if (working) {
     state.step_ms = state.owner.time.now_ms()
+    state.step_elapsed_ms = state.owner.time.elapsed_ms()
     attempt_arm(state, attempt)
   } else {
     state.step_ms = null
+    state.step_elapsed_ms = null
     attempt_disarm(attempt)
   }
-  assert(working ? state.step_ms !== null : state.step_ms === null, 'step matches work state')
+  assert(
+    working
+      ? state.step_ms !== null && state.step_elapsed_ms !== null
+      : state.step_ms === null && state.step_elapsed_ms === null,
+    'step matches work state',
+  )
   return true
 }
 
@@ -122,6 +148,7 @@ function attempt_exit(state: WorkerState, attempt: Attempt): void {
     // A normal exit releases without calling the process stop callback.
     state.wanted = false
     state.step_ms = null
+    state.step_elapsed_ms = null
     state.current = null
     attempt.finished = true
     const release_stop = attempt.release_stop
@@ -193,6 +220,7 @@ export function worker_open(
     start,
     wanted: true,
     step_ms: owner.time.now_ms(),
+    step_elapsed_ms: owner.time.elapsed_ms(),
     current: null,
     release_owner: null,
   }
@@ -208,7 +236,10 @@ export function worker_open(
     },
     get quiet() {
       deadline_check(state)
-      return state.step_ms !== null && owner.time.now_ms() - state.step_ms >= quiet_ms
+      return (
+        state.step_elapsed_ms !== null &&
+        owner.time.elapsed_ms() - state.step_elapsed_ms >= quiet_ms
+      )
     },
     stop: () => worker_stop(state),
   }

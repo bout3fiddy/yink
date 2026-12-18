@@ -4,6 +4,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { assert } from '../shared/assert'
+import { time_real, type Time } from '../shared/time'
 import { board_id_pattern } from '../shared/board_session'
 import {
   guest_name_clean,
@@ -23,19 +24,23 @@ const id_pattern = /^[0-9a-f]{16}$/
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 
-export type GuestSession = {
-  readonly id: string
+export type GuestSession = GuestListed & {
   readonly board: string
-  readonly name: string
-  readonly admitted_ms: number
-  readonly expires_ms: number
+  readonly admitted_order: number
+}
+
+// Only the dates and public identity cross the wire.
+export function guest_public(guest: GuestSession) {
+  const { id, board, name, admitted_ms, expires_ms } = guest
+  assert(id_pattern.test(id) && board_id_pattern.test(board), 'guest session is well formed')
+  return { id, board, name, admitted_ms, expires_ms }
 }
 
 type Invite = {
   readonly code: string
   readonly digest: string
   readonly board: string
-  readonly expires_ms: number
+  readonly until_elapsed_ms: number
 }
 
 type Knock = {
@@ -44,14 +49,17 @@ type Knock = {
   readonly name: string
   readonly secret_digest: string
   readonly knocked_ms: number
-  readonly expires_ms: number
+  readonly until_elapsed_ms: number
   decision:
     | { state: 'waiting' }
     | { state: 'denied' }
     | { state: 'admitted'; token_once: string; guest_id: string }
 }
 
-type ActiveGuest = GuestSession & { readonly digest: string }
+type ActiveGuest = Omit<GuestSession, 'expires_ms'> & {
+  readonly digest: string
+  readonly until_elapsed_ms: number
+}
 
 export type KnockStarted = {
   readonly id: string
@@ -71,6 +79,25 @@ export class Guests {
   private readonly active = new Map<string, ActiveGuest>()
   private on_change_cb: (() => void) | null = null
   private on_revoke_cb: ((guest_id: string) => void) | null = null
+
+  constructor(readonly time: Time = time_real) {}
+
+  private wall_deadline(until_elapsed_ms: number): number {
+    const remaining = until_elapsed_ms - this.time.elapsed_ms()
+    const date = Math.floor(this.time.now_ms()) + remaining
+    assert(Number.isSafeInteger(date), 'an expiry is a whole wall date')
+    return date
+  }
+
+  private describe(guest: ActiveGuest): GuestSession {
+    const { id, board, name, admitted_ms, admitted_order } = guest
+    assert(admitted_order > 0 && Number.isSafeInteger(admitted_order), 'zero is for the owner')
+    // Admission and poll describe the same date even when the two clocks tick apart.
+    // Only until_elapsed_ms determines whether the lease still holds.
+    const expires_ms = admitted_ms + guest_ttl_ms
+    assert(Number.isSafeInteger(expires_ms), 'an expiry is a whole wall date')
+    return { id, board, name, admitted_ms, expires_ms, admitted_order }
+  }
 
   on_change(cb: () => void): () => void {
     assert(typeof cb === 'function', 'change listener is a function')
@@ -93,15 +120,19 @@ export class Guests {
   session(id: string): GuestSession | null {
     const guest = this.active.get(id)
     assert(!guest || guest.id === id, 'the lease belongs to this guest')
-    return guest ? session_public(guest) : null
+    return guest ? this.describe(guest) : null
   }
 
-  // When an active guest's lease ends, or null for one no longer admitted.
   expiry(guest_id: string): number | null {
     assert(id_pattern.test(guest_id), 'expiry names one guest')
-    const expires_ms = this.active.get(guest_id)?.expires_ms ?? null
-    assert(expires_ms === null || Number.isFinite(expires_ms), 'a lease ends at a time')
-    return expires_ms
+    return this.session(guest_id)?.expires_ms ?? null
+  }
+
+  expiry_elapsed_ms(guest_id: string): number | null {
+    assert(id_pattern.test(guest_id), 'expiry names one guest')
+    const deadline = this.active.get(guest_id)?.until_elapsed_ms ?? null
+    assert(deadline === null || Number.isSafeInteger(deadline), 'a lease ends at a time')
+    return deadline
   }
 
   // Expiry, removal and ending a room all withdraw credentials before closing sockets.
@@ -113,21 +144,22 @@ export class Guests {
     this.on_revoke_cb?.(id)
   }
 
-  sweep(now_ms: number): void {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'sweep takes a finite timestamp')
+  sweep(): number {
+    const elapsed = this.time.elapsed_ms()
+    assert(Number.isSafeInteger(elapsed) && elapsed >= 0, 'expiry uses an elapsed reading')
     let changed = false
 
     for (const [code, inv] of this.invites) {
-      if (inv.expires_ms <= now_ms) {
+      if (inv.until_elapsed_ms <= elapsed) {
         this.invites.delete(code)
         changed = true
       }
     }
     for (const [id, knock] of this.knocks) {
-      if (knock.expires_ms <= now_ms) this.knocks.delete(id)
+      if (knock.until_elapsed_ms <= elapsed) this.knocks.delete(id)
     }
     for (const [id, guest] of this.active) {
-      if (guest.expires_ms <= now_ms) {
+      if (guest.until_elapsed_ms <= elapsed) {
         this.revoke(id)
         changed = true
       }
@@ -135,32 +167,32 @@ export class Guests {
 
     assert(this.active.size <= guests_total_max, 'active guests stay bounded')
     if (changed) this.on_change_cb?.()
+    return elapsed
   }
 
   // Mint a 1-time 10-minute invite code bound to one specific board.
-  invite_create(board: string, now_ms: number): { code: string; expires_ms: number } {
+  invite_create(board: string): { code: string; expires_ms: number } {
     assert(board_id_pattern.test(board), 'invite targets one valid board')
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'invite is minted at a time')
-    this.sweep(now_ms)
+    this.sweep()
 
     const mine = [...this.invites.values()].filter((inv) => inv.board === board)
     if (mine.length >= invites_per_board_max) this.invites.delete(mine[0]!.code)
 
     const code = randomBytes(16).toString('hex')
-    const expires_ms = Math.floor(now_ms) + invite_ttl_ms
-    this.invites.set(code, { code, digest: sha256(code), board, expires_ms })
+    const until_elapsed_ms = this.time.elapsed_ms() + invite_ttl_ms
+    assert(!this.invites.has(code), 'a new code cannot replace another invitation')
+    this.invites.set(code, { code, digest: sha256(code), board, until_elapsed_ms })
     this.on_change_cb?.()
-    return { code, expires_ms }
+    return { code, expires_ms: this.wall_deadline(until_elapsed_ms) }
   }
 
   // Look up an unspent invite code to display the Knock screen (does not spend the code).
-  invite_board(code: unknown, now_ms: number): string | null {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'invite lookup happens at a time')
+  invite_board(code: unknown): string | null {
     if (typeof code !== 'string' || !code_pattern.test(code)) return null
-    this.sweep(now_ms)
-    const found = this.invites.get(code)
-    assert(found === undefined || found.expires_ms > now_ms, 'only fresh invites are returned')
-    return found?.board ?? null
+    const at = this.sweep()
+    const invite = this.invites.get(code)
+    assert(!invite || invite.until_elapsed_ms > at, 'only a fresh invite reveals the board')
+    return invite?.board ?? null
   }
 
   // Spend a 1-time invite code to open a Knock waiting for the owner's Admit tap.
@@ -169,10 +201,8 @@ export class Guests {
     raw_name: unknown,
     agent_names: readonly string[],
     owner_name: string | null,
-    now_ms: number,
   ): KnockStarted | 'invalid_code' | 'invalid_name' | 'full' {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'knock happens at a time')
-    this.sweep(now_ms)
+    this.sweep()
 
     if (typeof code !== 'string' || !code_pattern.test(code)) return 'invalid_code'
     const invite = this.invites.get(code)
@@ -190,14 +220,14 @@ export class Guests {
     this.invites.delete(code)
     const id = randomBytes(8).toString('hex')
     const secret = randomBytes(32).toString('hex')
-    const at = Math.floor(now_ms)
+    assert(!this.invites.has(code), 'a waiting knock has spent its invitation')
     this.knocks.set(id, {
       id,
       board: invite.board,
       name,
       secret_digest: sha256(secret),
-      knocked_ms: at,
-      expires_ms: at + invite_ttl_ms,
+      knocked_ms: Math.floor(this.time.now_ms()),
+      until_elapsed_ms: this.time.elapsed_ms() + invite_ttl_ms,
       decision: { state: 'waiting' },
     })
     assert(this.knocks.has(id), 'knock is recorded')
@@ -205,9 +235,9 @@ export class Guests {
     return { id, secret, board: invite.board, name }
   }
 
-  knocks_waiting(board: string, now_ms: number): KnockListed[] {
+  knocks_waiting(board: string): KnockListed[] {
     assert(board_id_pattern.test(board), 'knocks are read for one board')
-    this.sweep(now_ms)
+    this.sweep()
     const list = [...this.knocks.values()]
       .filter((k) => k.board === board && k.decision.state === 'waiting')
       .map(({ id, name, knocked_ms }) => ({ id, name, knocked_ms }))
@@ -217,11 +247,10 @@ export class Guests {
 
   // Guest polls its own knock using its one-time knock secret. On admission, the token is handed
   // out exactly once and then cleared from the knock entry.
-  knock_poll(id: unknown, secret: unknown, now_ms: number): KnockPoll | null {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'poll happens at a time')
+  knock_poll(id: unknown, secret: unknown): KnockPoll | null {
     if (typeof id !== 'string' || !id_pattern.test(id)) return null
     if (typeof secret !== 'string' || !token_pattern.test(secret)) return null
-    this.sweep(now_ms)
+    const at = this.sweep()
 
     const knock = this.knocks.get(id)
     if (knock === undefined) return null
@@ -237,14 +266,16 @@ export class Guests {
     const guest = this.active.get(decision.guest_id)
     if (guest === undefined) return { state: 'denied' }
 
+    assert(guest.board === knock.board, 'a knock delivers admission to its own board')
+    assert(guest.until_elapsed_ms > at, 'a poll never hands out an expired credential')
     this.knocks.delete(id)
     assert(token_pattern.test(token), 'admitted guest receives a 256-bit token')
-    return { state: 'admitted', token, guest: session_public(guest) }
+    return { state: 'admitted', token, guest: this.describe(guest) }
   }
 
-  admit(board: string, knock_id: unknown, now_ms: number): GuestSession | 'missing' | 'full' {
+  admit(board: string, knock_id: unknown): GuestSession | 'missing' | 'full' {
     assert(board_id_pattern.test(board), 'admit scopes to one board')
-    this.sweep(now_ms)
+    this.sweep()
     if (typeof knock_id !== 'string' || !id_pattern.test(knock_id)) return 'missing'
 
     const knock = this.knocks.get(knock_id)
@@ -254,20 +285,21 @@ export class Guests {
     const token = randomBytes(32).toString('hex')
     const digest = sha256(token)
     const id = sha256(`guest:${digest}`).slice(0, 16)
-    const at = Math.floor(now_ms)
     const entry: ActiveGuest = {
       id,
       board,
       name: knock.name,
-      admitted_ms: at,
-      expires_ms: at + guest_ttl_ms,
+      admitted_ms: Math.floor(this.time.now_ms()),
+      admitted_order: this.time.order_next(),
+      until_elapsed_ms: this.time.elapsed_ms() + guest_ttl_ms,
       digest,
     }
+    assert(!this.active.has(id), 'admission cannot take over an existing guest lease')
     this.active.set(id, entry)
     knock.decision = { state: 'admitted', token_once: token, guest_id: id }
     assert(this.active.size <= guests_total_max, 'active guests fit the computer cap')
     this.on_change_cb?.()
-    return session_public(entry)
+    return this.describe(entry)
   }
 
   deny(board: string, knock_id: unknown): boolean {
@@ -281,18 +313,17 @@ export class Guests {
   }
 
   // Constant-time token lookup across all active guest tokens.
-  authenticate(token: string | null, now_ms: number): GuestSession | null {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'authentication checks expiry')
+  authenticate(token: string | null): GuestSession | null {
     if (token === null || !token_pattern.test(token)) return null
-    this.sweep(now_ms)
+    const at = this.sweep()
 
     const wanted = Buffer.from(sha256(token), 'hex')
     let matched: ActiveGuest | null = null
     for (const guest of this.active.values()) {
       if (timingSafeEqual(Buffer.from(guest.digest, 'hex'), wanted)) matched = guest
     }
-    assert(matched === null || matched.expires_ms > now_ms, 'expired guests never authenticate')
-    return matched === null ? null : session_public(matched)
+    assert(!matched || matched.until_elapsed_ms > at, 'expired guests never authenticate')
+    return matched === null ? null : this.describe(matched)
   }
 
   kick(board: string, guest_id: unknown): boolean {
@@ -324,41 +355,34 @@ export class Guests {
     return removed
   }
 
-  list(board: string, now_ms: number): GuestListed[] {
+  list(board: string): GuestListed[] {
     assert(board_id_pattern.test(board), 'listing guests names one board')
-    this.sweep(now_ms)
+    this.sweep()
     const listed = [...this.active.values()]
       .filter((guest) => guest.board === board)
-      .map(session_public)
+      .map((guest) => guest_public(this.describe(guest)))
     assert(listed.length <= guests_total_max, 'listed guests are bounded')
     return listed
   }
 
-  invites_active(board: string, now_ms: number): { code: string; expires_ms: number }[] {
+  invites_active(board: string): { code: string; expires_ms: number }[] {
     assert(board_id_pattern.test(board), 'listing invites names one board')
-    this.sweep(now_ms)
+    this.sweep()
     const listed = [...this.invites.values()]
       .filter((inv) => inv.board === board)
-      .map(({ code, expires_ms }) => ({ code, expires_ms }))
+      .map((inv) => ({ code: inv.code, expires_ms: this.wall_deadline(inv.until_elapsed_ms) }))
     assert(listed.length <= invites_per_board_max, 'active invites per board stay bounded')
     return listed
   }
 
-  admitted_digests(now_ms: number): { tokens: string[]; codes: [string, number][] } {
-    assert(Number.isFinite(now_ms) && now_ms >= 0, 'admission digests are checked at a time')
-    this.sweep(now_ms)
+  admitted_digests(): { tokens: string[]; codes: [string, number][] } {
+    this.sweep()
     const tokens = [...this.active.values()].map((guest) => guest.digest)
     const codes: [string, number][] = [...this.invites.values()].map((inv) => [
       inv.digest,
-      inv.expires_ms,
+      this.wall_deadline(inv.until_elapsed_ms),
     ])
     assert(tokens.length <= guests_total_max, 'guest digests are bounded')
     return { tokens, codes }
   }
-}
-
-function session_public(guest: ActiveGuest): GuestSession {
-  const { id, board, name, admitted_ms, expires_ms } = guest
-  assert(id_pattern.test(id) && board_id_pattern.test(board), 'guest session is well formed')
-  return { id, board, name, admitted_ms, expires_ms }
 }

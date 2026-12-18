@@ -21,7 +21,7 @@ import { approval_digest } from './board_events'
 import type { BoardRegistry } from './board_registry'
 import { body_discard, body_read, body_revoked, json_error, lookup_error } from './http_body'
 import { guest_cookie_header, guests_store } from './http_guest_gate'
-import type { GuestSession } from './guests'
+import { guest_public, type GuestSession } from './guests'
 import { json_no_store } from './http_sessions'
 import { pairing_board, pairing_secure, type Pairing } from './pairing'
 import { profile_name_read, profile_name_write } from './profile'
@@ -36,7 +36,6 @@ export type MultiplayerContext = {
   readonly secure: boolean
   readonly pairing: Pairing
   readonly handshake_origin: string | null
-  readonly now_ms: number
 }
 
 export async function multiplayer_route(
@@ -90,7 +89,7 @@ function invite_info_route(request: Request, url: URL, ctx: MultiplayerContext):
   if (request.method !== 'GET') return json_error(405, 'method_not_allowed', 'Use GET.')
 
   const code = url.searchParams.get('code')
-  const board_id = guests_store().invite_board(code, ctx.now_ms)
+  const board_id = guests_store().invite_board(code)
   if (board_id === null) return json_error(404, 'invalid_code', 'This invite expired or was used.')
 
   const listed = ctx.registry.find(board_id)
@@ -102,7 +101,6 @@ function invite_info_route(request: Request, url: URL, ctx: MultiplayerContext):
 }
 
 async function knock_route(request: Request, ctx: MultiplayerContext): Promise<Response> {
-  assert(ctx.now_ms >= 0, 'knock runs at a finite time')
   if (request.method !== 'POST') {
     await body_discard(request)
     return json_error(405, 'method_not_allowed', 'Use POST to knock.')
@@ -112,12 +110,12 @@ async function knock_route(request: Request, ctx: MultiplayerContext): Promise<R
   if (!body.ok) return body.response
 
   const { code, name } = (body.value ?? {}) as { code?: unknown; name?: unknown }
-  const board_id = guests_store().invite_board(code, ctx.now_ms)
+  const board_id = guests_store().invite_board(code)
   if (board_id === null) return json_error(404, 'invalid_code', 'This invite expired or was used.')
 
   const agents = ctx.registry.members(board_id).map((m) => m.label)
   const owner_name = profile_name_read(ctx.home)
-  const outcome = guests_store().knock(code, name, agents, owner_name, ctx.now_ms)
+  const outcome = guests_store().knock(code, name, agents, owner_name)
 
   if (outcome === 'invalid_code') {
     return json_error(404, 'invalid_code', 'This invite expired or was used.')
@@ -133,7 +131,6 @@ async function knock_route(request: Request, ctx: MultiplayerContext): Promise<R
 }
 
 async function knock_poll_route(request: Request, ctx: MultiplayerContext): Promise<Response> {
-  assert(ctx.now_ms >= 0, 'poll runs at a finite time')
   if (request.method !== 'POST') {
     await body_discard(request)
     return json_error(405, 'method_not_allowed', 'Use POST to check knock status.')
@@ -143,7 +140,7 @@ async function knock_poll_route(request: Request, ctx: MultiplayerContext): Prom
   if (!body.ok) return body.response
 
   const { id, secret } = (body.value ?? {}) as { id?: unknown; secret?: unknown }
-  const polled = guests_store().knock_poll(id, secret, ctx.now_ms)
+  const polled = guests_store().knock_poll(id, secret)
   if (polled === null) return json_error(404, 'unknown_knock', 'No such knock is waiting.')
 
   if (polled.state !== 'admitted') return json_no_store(polled)
@@ -151,7 +148,7 @@ async function knock_poll_route(request: Request, ctx: MultiplayerContext): Prom
   const board_url = board_draw_path(polled.guest.board)
   assert(board_url.startsWith('/'), 'board path is absolute')
   return new Response(
-    JSON.stringify({ state: 'admitted', guest: polled.guest, board_url }),
+    JSON.stringify({ state: 'admitted', guest: guest_public(polled.guest), board_url }),
     {
       status: 200,
       headers: {
@@ -173,7 +170,7 @@ function me_route(request: Request, ctx: MultiplayerContext): Response {
     assert(ctx.guest.board.length > 0, 'guest is bound to a board')
     return json_no_store({
       role: 'guest',
-      guest: ctx.guest,
+      guest: guest_public(ctx.guest),
       board_name: listed ? board_label(listed) : 'Board',
       owner_name: owner_name || 'Host',
     })
@@ -224,7 +221,7 @@ async function invite_create_route(
   if (denied) return denied
   if (ctx.registry.find(session) === null) return lookup_error({ kind: 'not_found' })
 
-  const { code, expires_ms } = guests_store().invite_create(session, ctx.now_ms)
+  const { code, expires_ms } = guests_store().invite_create(session)
   const page = board_draw_path(session)
   const base = ctx.handshake_origin
     ? pairing_secure(ctx.handshake_origin, page).url
@@ -248,12 +245,12 @@ async function admit_route(
   if (!body.ok) return body.response
 
   const knock_id = (body.value as { knock_id?: unknown } | null)?.knock_id
-  const result = guests_store().admit(session, knock_id, ctx.now_ms)
+  const result = guests_store().admit(session, knock_id)
   if (result === 'missing') return json_error(404, 'unknown_knock', 'No such guest is waiting.')
   if (result === 'full') return json_error(409, 'guests_full', 'Guest limit reached.')
 
   assert(result.board === session, 'admitted guest belongs to this board')
-  return json_no_store({ status: 'admitted', guest: result })
+  return json_no_store({ status: 'admitted', guest: guest_public(result) })
 }
 
 async function deny_route(
@@ -312,8 +309,7 @@ async function people_chat_route(
   const board = lookup.board
 
   if (request.method === 'GET') {
-    const since = ctx.guest !== null ? ctx.guest.admitted_ms : 0
-    const messages = board.multiplayer.list_messages(since)
+    const messages = board.multiplayer.list_messages(ctx.guest?.admitted_order)
     const drafts = board.multiplayer.list_drafts(ctx.guest?.id ?? null)
     const owner_name = profile_name_read(ctx.home) || 'Host'
     const guest_shapes_count = board.shapes().filter(shape_is_guest).length
@@ -331,9 +327,9 @@ async function people_chat_route(
       owner_name,
       messages,
       drafts,
-      guests: guests_store().list(session, ctx.now_ms),
-      knocks: guests_store().knocks_waiting(session, ctx.now_ms),
-      invites: guests_store().invites_active(session, ctx.now_ms),
+      guests: guests_store().list(session),
+      knocks: guests_store().knocks_waiting(session),
+      invites: guests_store().invites_active(session),
       guest_shapes_count,
     })
   }
@@ -351,7 +347,7 @@ async function people_chat_route(
   const author_id = ctx.guest?.id ?? null
   const author_name = ctx.guest?.name ?? (profile_name_read(ctx.home) || 'Owner')
   const text_raw = String(text ?? '')
-  const posted = board.multiplayer.post_message(kind, author_id, author_name, text_raw, ctx.now_ms)
+  const posted = board.multiplayer.post_message(kind, author_id, author_name, text_raw)
   if (posted === null) return json_error(400, 'invalid_text', 'Write a plain non-empty message.')
 
   assert(posted.author_kind === kind, 'posted message records real sender role')
@@ -400,7 +396,7 @@ async function draft_create_route(
     agent: target_agent,
     text: typeof text === 'string' ? text : '',
     shapes,
-    now_ms: ctx.now_ms,
+    now_ms: ctx.registry.now_ms(),
   })
   if (created === 'invalid') return json_error(400, 'invalid_draft', 'Check the draft words.')
   if (created === 'forbidden_shape') {
@@ -488,7 +484,8 @@ async function draft_decide_route(
 
   const { draft, text: approved } = decided.accepted
   const digest = approval_digest(bundle_hash, edited_text)
-  return queue_accepted_draft(lookup.board, ctx.registry, draft, approved, ctx.now_ms, digest)
+  const now_ms = ctx.registry.now_ms()
+  return queue_accepted_draft(lookup.board, ctx.registry, draft, approved, now_ms, digest)
 }
 
 function request_id_v7(now_ms: number): string {

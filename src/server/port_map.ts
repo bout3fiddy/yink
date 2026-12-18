@@ -16,6 +16,7 @@
 // it, and stays written until the router has said it is gone: a giving back the router did not
 // hear is tried again, now and then and when the computer next starts.
 
+import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import {
   address_public,
@@ -90,7 +91,7 @@ export type PortMapDeps = {
   readonly search: (gateway: string, bytes: Uint8Array, wait_ms: number) => Promise<string[]>
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>
   readonly nonce: () => Uint8Array
-  readonly now_ms: () => number
+  readonly time: Time
   readonly log: (line: string) => void
   // The ways open, written down whole each time they change, and read when the computer starts.
   readonly kept?: { read(): string | null; write(text: string): void }
@@ -138,7 +139,7 @@ type Discovery =
 
 type Cleanup =
   | { phase: 'ready' | 'draining' | 'closed' }
-  | { phase: 'scheduled'; timer: ReturnType<typeof setTimeout> }
+  | { phase: 'scheduled'; timer: TimerHandle }
 
 type Owed = { phase: 'pending' | 'releasing'; since_ms: number }
 
@@ -174,17 +175,16 @@ export class PortMap {
   // Looks for a router that gives ways in, unless it was looked for lately. Asked freely:
   // lookings asked at once are one.
   look(): Promise<void> {
-    const now_ms = this.deps.now_ms()
+    const now_ms = this.deps.time.elapsed_ms()
     assert(Number.isFinite(now_ms), 'a looking happens at a time')
     if (this.stopped) return Promise.resolve()
-    // Rested, or the clock was put back.
     const settled_ms = this.settled_ms
-    if (settled_ms === null || Math.abs(now_ms - settled_ms) >= settle_rest_ms) {
+    if (settled_ms === null || now_ms - settled_ms >= settle_rest_ms) {
       void this.waited(this.settle())
     }
     const previous = this.discovery
     if (previous.phase === 'probing') return previous.done
-    if (previous.phase !== 'unknown' && Math.abs(now_ms - previous.looked_ms) < look_rest_ms) {
+    if (previous.phase !== 'unknown' && now_ms - previous.looked_ms < look_rest_ms) {
       return Promise.resolve()
     }
     const done = this.find()
@@ -210,7 +210,7 @@ export class PortMap {
     probe.via = found
     // One that was here and is not found may only have missed the asking: looked for again soon.
     if (was !== null && found === null) {
-      probe.looked_ms = this.deps.now_ms() - look_rest_ms + look_again_ms
+      probe.looked_ms = this.deps.time.elapsed_ms() - look_rest_ms + look_again_ms
     }
     if (found !== null && found.by !== was) {
       this.deps.log(`way in: the router gives one (${found.by})`)
@@ -329,7 +329,7 @@ export class PortMap {
   // What the router made of the asking for `way`, taken up: the way is held, or is not to be.
   private opened(way: Way, got: Answered): Way | null {
     assert(!this.open_ways.has(way) && !this.owed.has(way), 'a way is taken up once')
-    const now_ms = this.deps.now_ms()
+    const now_ms = this.deps.time.elapsed_ms()
     if (got === 'refused') {
       // Said no in so many words: there is nothing of this computer's to give back, and the
       // port may be another's.
@@ -347,6 +347,7 @@ export class PortMap {
     }
     way.port = got.port
     way.renew_at_ms = now_ms + Math.max(1, Math.min(got.lifetime_s, way_lifetime_s)) * 500
+    assert(way.renew_at_ms > now_ms, 'a new mapping has time before its renewal')
     this.open_ways.set(way, 'attached')
     this.keep()
     return way
@@ -354,9 +355,9 @@ export class PortMap {
 
   // Whether the router may be asked for one more way this minute.
   private budget(): boolean {
-    const now_ms = this.deps.now_ms()
-    // A clock put back does not leave the minute full for good.
-    this.asked_ms = this.asked_ms.filter((at_ms) => at_ms <= now_ms && now_ms - at_ms < 60_000)
+    const now_ms = this.deps.time.elapsed_ms()
+    assert((this.asked_ms.at(-1) ?? 0) <= now_ms, 'router requests are in elapsed order')
+    this.asked_ms = this.asked_ms.filter((at_ms) => now_ms - at_ms < 60_000)
     if (this.asked_ms.length >= asks_per_minute_max) return false
     this.asked_ms.push(now_ms)
     assert(this.asked_ms.length <= asks_per_minute_max, 'the router is asked for few ways')
@@ -369,14 +370,14 @@ export class PortMap {
     assert(via.route.gateway.length > 0, 'a router was known')
     const current = this.discovery
     if (current.via !== via) return
-    const looked_ms = this.deps.now_ms() - look_rest_ms + look_again_ms
+    const looked_ms = this.deps.time.elapsed_ms() - look_rest_ms + look_again_ms
     if (current.phase === 'probing') {
       current.via = null
       current.looked_ms = looked_ms
     } else {
       this.discovery = { phase: 'cooldown', via: null, looked_ms }
     }
-    assert(looked_ms <= this.deps.now_ms(), 'the last looking is not ahead of now')
+    assert(looked_ms <= this.deps.time.elapsed_ms(), 'the last looking is not ahead of now')
   }
 
   // Asked now and then while the way's meeting lives. False: the way is gone, or is another.
@@ -385,7 +386,7 @@ export class PortMap {
     assert(way.address.length > 0, 'a way is at an address')
     const phase = this.open_ways.get(way)
     if (phase === undefined) return false
-    if (phase === 'renewing' || this.deps.now_ms() < way.renew_at_ms) return true
+    if (phase === 'renewing' || this.deps.time.elapsed_ms() < way.renew_at_ms) return true
     this.open_ways.set(way, 'renewing')
     const renewal = this.renew_one(way)
     void this.waited(renewal.then(() => undefined))
@@ -399,7 +400,7 @@ export class PortMap {
   private async renew_one(way: Way): Promise<boolean> {
     assert(this.open_ways.get(way) === 'renewing', 'a renewal belongs to one open way')
     // Held off while this asking is out, and for a while after one that fails.
-    way.renew_at_ms = this.deps.now_ms() + renew_again_ms
+    way.renew_at_ms = this.deps.time.elapsed_ms() + renew_again_ms
     // A computer that has since moved, or been given another address, has a way that leads
     // to where it no longer is: given back rather than kept alive.
     const route = await this.deps.route().catch(() => null)
@@ -419,7 +420,8 @@ export class PortMap {
     if (got === null || got === 'refused') return false
     if (got.port !== way.port || got.lifetime_s === 0) return false
     if ((got.address ?? way.address) !== way.address) return false
-    way.renew_at_ms = this.deps.now_ms() + Math.max(1, Math.min(got.lifetime_s, life_s)) * 500
+    const renew_ms = Math.max(1, Math.min(got.lifetime_s, life_s)) * 500
+    way.renew_at_ms = this.deps.time.elapsed_ms() + renew_ms
     return true
   }
 
@@ -436,7 +438,7 @@ export class PortMap {
   // `way` is owed back from now, and offered back at once.
   private owe(way: Way): Promise<void> {
     assert(!this.open_ways.has(way) && !this.asking.has(way), 'what is owed is no longer held')
-    this.owed.set(way, { phase: 'pending', since_ms: this.deps.now_ms() })
+    this.owed.set(way, { phase: 'pending', since_ms: this.deps.time.elapsed_ms() })
     // No more are owed than could have been open: the longest owed is let go.
     if (this.owed.size > ways_max) this.owed.delete(this.owed.keys().next().value!)
     this.keep()
@@ -481,10 +483,11 @@ export class PortMap {
   // one owed too long is let go. PCP and NAT-PMP let a way lapse by themselves: only UPnP,
   // which may keep one for good, is asked for a day.
   private async settle(): Promise<void> {
-    const now_ms = this.deps.now_ms()
+    const now_ms = this.deps.time.elapsed_ms()
     this.settled_ms = now_ms
     assert(this.owed.size <= ways_max, 'the ways owed are few')
     for (const [way, { since_ms }] of [...this.owed]) {
+      assert(since_ms <= now_ms, 'cleanup starts no earlier than the debt')
       const keep_ms = way.via.by === 'upnp' ? owed_keep_ms : 2 * way_lifetime_s * 1000
       if (now_ms - since_ms >= keep_ms) this.owed.delete(way)
     }
@@ -508,12 +511,11 @@ export class PortMap {
   private settle_later(): void {
     assert(this.owed.size <= ways_max, 'the ways owed are few')
     if (this.owed.size === 0 || this.cleanup.phase !== 'ready') return
-    const timer = setTimeout(() => {
+    const timer = this.deps.time.timeout_set(() => {
       if (this.cleanup.phase !== 'scheduled' || this.cleanup.timer !== timer) return
       this.cleanup = { phase: 'ready' }
       void this.waited(this.settle())
-    }, settle_rest_ms)
-    timer.unref?.()
+    }, settle_rest_ms, true)
     this.cleanup = { phase: 'scheduled', timer }
   }
 
@@ -522,7 +524,7 @@ export class PortMap {
   async close_all(): Promise<void> {
     assert(this.open_ways.size <= ways_max, 'the ways open are few')
     if (this.cleanup.phase === 'closed') return
-    if (this.cleanup.phase === 'scheduled') clearTimeout(this.cleanup.timer)
+    if (this.cleanup.phase === 'scheduled') this.deps.time.timeout_clear(this.cleanup.timer)
     this.cleanup = { phase: 'draining' }
     for (const way of [...this.open_ways.keys()]) void this.close(way)
     while (this.giving.size > 0) await Promise.all([...this.giving])
@@ -536,13 +538,15 @@ export class PortMap {
     const text = this.deps.kept?.read() ?? null
     assert(text === null || typeof text === 'string', 'what was kept is text')
     const left = text === null ? [] : ways_read(text)
-    const now_ms = this.deps.now_ms()
+    const now_ms = this.deps.time.now_ms()
+    const elapsed = this.deps.time.elapsed_ms()
     if (left.length > 0) this.deps.log(`way in: ${left.length} left open are given back`)
     // Owed since it was first owed, as far as that was written and is not ahead of now.
     for (const way of left) {
       const since_ms = way.since_ms
       const written = typeof since_ms === 'number' && since_ms <= now_ms
-      this.owed.set(way, { phase: 'pending', since_ms: written ? since_ms : now_ms })
+      const age = written ? now_ms - since_ms : 0
+      this.owed.set(way, { phase: 'pending', since_ms: elapsed - age })
     }
     await this.settle()
     if (this.owed.size > 0) this.deps.log(`way in: ${this.owed.size} not yet given back`)
@@ -553,8 +557,15 @@ export class PortMap {
     assert(this.open_ways.size + this.asking.size + this.owed.size <= 4 * ways_max, 'few')
     if (this.deps.kept === undefined) return true
     try {
-      const owed = [...this.owed].map(([way, { since_ms }]) => ({ ...way, since_ms }))
-      this.deps.kept.write(JSON.stringify([...this.open_ways.keys(), ...this.asking, ...owed]))
+      // A new process can recover dates, never this process's elapsed origin.
+      const offset = this.deps.time.now_ms() - this.deps.time.elapsed_ms()
+      const current = [...this.open_ways.keys(), ...this.asking].map((way) => ({
+        ...way, renew_at_ms: way.renew_at_ms === 0 ? 0 : offset + way.renew_at_ms,
+      }))
+      const owed = [...this.owed].map(([way, { since_ms }]) => ({
+        ...way, renew_at_ms: 0, since_ms: offset + since_ms,
+      }))
+      this.deps.kept.write(JSON.stringify([...current, ...owed]))
       return true
     } catch (error) {
       const why = (error as Error).message.slice(0, 120)
@@ -640,7 +651,7 @@ export class PortMap {
     assert(url.startsWith('http://'), 'a router is read over plain http, at home')
     assert(init.method === 'GET' || init.method === 'POST', 'read, or given an order')
     const abort = new AbortController()
-    const timer = setTimeout(() => abort.abort(), wait_ms)
+    const timer = this.deps.time.timeout_set(() => abort.abort(), wait_ms)
     try {
       const headers = { ...(init.headers as Record<string, string>), 'accept-encoding': 'identity' }
       const plain = { ...init, headers, signal: abort.signal, redirect: 'error' as const }
@@ -651,7 +662,7 @@ export class PortMap {
     } catch {
       return null
     } finally {
-      clearTimeout(timer)
+      this.deps.time.timeout_clear(timer)
       abort.abort()
     }
   }

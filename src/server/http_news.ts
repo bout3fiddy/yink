@@ -60,11 +60,11 @@ export async function held_look(
   const signal = reader instanceof Request ? reader.signal : reader
   const live = () => !signal.aborted && grant?.live !== false
   const time = grant?.time ?? time_real
-  const ends_ms = time.now_ms() + waits.held_ms
+  const ends_ms = time.elapsed_ms() + waits.held_ms
 
   for (;;) {
     const answer = await look()
-    const left_ms = ends_ms - time.now_ms()
+    const left_ms = ends_ms - time.elapsed_ms()
     if (answer !== null || left_ms <= 0 || !live()) return answer
 
     const woken = await wait_for_change(reader, bell, Math.min(left_ms, waits.recheck_ms))

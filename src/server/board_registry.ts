@@ -1306,7 +1306,7 @@ export class BoardRegistry {
     if (open !== undefined) {
       this.boards.delete(id)
       this.boards.set(id, open)
-      this.used_ms.set(id, this.now_ms())
+      this.used_ms.set(id, this.clock().elapsed_ms())
       assert(open.session === id, 'a cached lookup cannot cross a board boundary')
       this.reconcile(open)
       return { kind: 'board', board: open }
@@ -1330,7 +1330,7 @@ export class BoardRegistry {
     }
 
     this.boards.set(id, board)
-    this.used_ms.set(id, this.now_ms())
+    this.used_ms.set(id, this.clock().elapsed_ms())
     this.summary_forget(id)
     this.board_observed(id, board)
 
@@ -1380,7 +1380,7 @@ export class BoardRegistry {
   // it as it works. The first board stays open: it is read from the data directory itself.
   // Returns why any board that should have closed could not, which stays open to be tried again.
   boards_close_idle(): string[] {
-    const now_ms = this.now_ms()
+    const now_ms = this.clock().elapsed_ms()
     const failures: string[] = []
 
     for (const [id, board] of [...this.boards]) {

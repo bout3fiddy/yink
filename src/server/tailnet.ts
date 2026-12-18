@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { isIPv4 } from 'node:net'
 import { networkInterfaces } from 'node:os'
+import { time_real } from '../shared/time'
 import { assert } from '../shared/assert'
 
 const status_timeout_ms = 1000
@@ -200,7 +201,7 @@ function probe_shared(
 
 export function secure_discovery(
   read = () => mac_asked(serve_args),
-  now_ms = () => performance.now(),
+  now_ms = time_real.elapsed_ms,
 ): (port: number) => Promise<string | null> {
   // Share the machine status. A front for one port may lead to another board.
   const discover = probe_shared(read, now_ms)
@@ -213,7 +214,7 @@ export function secure_discovery(
 export function tailnet_discovery(
   read = mac_status,
   interfaces = networkInterfaces,
-  now_ms = () => performance.now(),
+  now_ms = time_real.elapsed_ms,
 ): () => Promise<string | null> {
   return probe_shared(async () => tailnet_ipv4(await read(), interfaces), now_ms)
 }

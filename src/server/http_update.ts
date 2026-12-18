@@ -95,14 +95,16 @@ export function update_answer(
 }
 
 export async function update_route(request: Request, writer: boolean, who: string) {
-  const now_ms = (body_grant(request)?.time ?? time_real).now_ms()
+  const time = body_grant(request)?.time ?? time_real
+  const now_ms = time.now_ms()
+  const elapsed_ms = time.elapsed_ms()
   assert(who.length > 0, 'the asker is named for the log')
 
   if (request.method === 'GET') {
     const fresh = new URL(request.url).searchParams.get('fresh') === '1'
 
-    if (fresh || lookup.latest === null) await body_wait(request, latest_ask(now_ms))
-    else if (now_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(now_ms)
+    if (fresh || lookup.latest === null) await body_wait(request, latest_ask(elapsed_ms))
+    else if (elapsed_ms - lookup.latest.at_ms > latest_fresh_ms) void latest_ask(elapsed_ms)
 
     const answer = update_answer(
       update_record_read(),
@@ -131,7 +133,7 @@ export async function update_route(request: Request, writer: boolean, who: strin
 
   if (now.state === 'updating') return json_no_store(now)
 
-  await body_wait(request, latest_ask(now_ms))
+  await body_wait(request, latest_ask(elapsed_ms))
   const revoked = body_revoked(request)
   if (revoked) return revoked
   const to = lookup.latest?.version ?? null
