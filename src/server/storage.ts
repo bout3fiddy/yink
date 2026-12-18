@@ -11,7 +11,7 @@ import {
   type BoardFile, type OldFiles,
 } from './board_file'
 import {
-  blob_board_open, blob_board_remove, blob_directory, blob_index_file,
+  blob_board_open, blob_board_remove, blob_directory, blob_index_file, blob_link_prefix,
 } from './blob_store'
 import { wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
@@ -525,8 +525,15 @@ function session_files_remove(directory: string): void {
 }
 
 function board_files_unlink(directory: string): void {
-  pictures_unlink(path.join(directory, pictures_directory))
-  videos_unlink(path.join(directory, videos_directory))
+  media_dir_unlink(path.join(directory, pictures_directory), pictures_directory, (name) => {
+    const hash = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name
+    return picture_hash_pattern.test(hash) || name.startsWith(blob_link_prefix)
+  })
+  media_dir_unlink(
+    path.join(directory, videos_directory),
+    videos_directory,
+    (name) => video_name_valid(name) || name.startsWith(blob_link_prefix),
+  )
 
   for (const name of board_files_on_disk()) {
     const file = path.join(directory, name)
@@ -539,43 +546,21 @@ function board_files_unlink(directory: string): void {
   directory_sync(directory)
 }
 
-// A deleted board's pictures go with it. Only files named as pictures are removed, and the
-// directory only once it is empty: anything else left there is not ours to delete.
-function pictures_unlink(directory: string): void {
-  assert(path.basename(directory) === pictures_directory, 'only a pictures directory is emptied')
+// A deleted board's mirrored pictures and videos go with it. Only files named by the board
+// are removed, and the directory only once it is empty: anything else is left untouched.
+function media_dir_unlink(
+  directory: string, expected: string, owned: (name: string) => boolean,
+): void {
+  assert(path.basename(directory) === expected, 'only the named media directory is emptied')
   assert(path.isAbsolute(directory), 'the directory is named in full')
   const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
 
   if (!stat) return
 
-  if (!stat.isDirectory()) throw new StorageError('Unsafe pictures directory.')
+  if (!stat.isDirectory()) throw new StorageError(`Unsafe ${expected} directory.`)
 
   for (const name of fs.readdirSync(directory)) {
-    const hash = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name
-
-    if (picture_hash_pattern.test(hash)) fs.rmSync(path.join(directory, name), { force: true })
-  }
-
-  try {
-    fs.rmdirSync(directory)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error
-  }
-}
-
-// A deleted board's videos go with it, and any still arriving: as its pictures do, only files
-// named as videos are removed, and the directory only once it is empty.
-function videos_unlink(directory: string): void {
-  assert(path.basename(directory) === videos_directory, 'only a videos directory is emptied')
-  assert(path.isAbsolute(directory), 'the directory is named in full')
-  const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
-
-  if (!stat) return
-
-  if (!stat.isDirectory()) throw new StorageError('Unsafe videos directory.')
-
-  for (const name of fs.readdirSync(directory)) {
-    if (video_name_valid(name)) fs.rmSync(path.join(directory, name), { force: true })
+    if (owned(name)) fs.rmSync(path.join(directory, name), { force: true })
   }
 
   try {

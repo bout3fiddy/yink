@@ -19,9 +19,9 @@ import {
 export const blob_directory = 'blobs'
 export const blob_index_file = 'blobs.sqlite'
 export const blob_sha_pattern = /^[a-f0-9]{64}$/
+export const blob_link_prefix = '.link-'
 
 const temp_prefix = '.part-'
-const link_prefix = '.link-'
 const active_temps = new Set<string>()
 
 const media_schema = `
@@ -57,13 +57,6 @@ function random_hex(bytes = 8): string {
   const out = Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString('hex')
   assert(out.length === bytes * 2, 'hex length matches requested byte count')
   return out
-}
-
-function sha256_hex(bytes: Uint8Array): string {
-  assert(bytes instanceof Uint8Array, 'digests are computed over byte buffers')
-  const digest = createHash('sha256').update(bytes).digest('hex')
-  assert(blob_sha_pattern.test(digest), 'sha256 is sixty-four lowercase hex digits')
-  return digest
 }
 
 function dir_check_sync(directory: string, message: string): boolean {
@@ -136,22 +129,17 @@ function has_table(db: Sqlite, name: 'media' | 'notes'): boolean {
   return Boolean(row)
 }
 
-export function blob_referenced(db: Sqlite, sha256: string): boolean {
-  assert(blob_sha_pattern.test(sha256), 'only a sha256 blob can be referenced')
-  if (has_table(db, 'media')) {
-    if (db.prepare('SELECT 1 FROM media WHERE sha256 = ? LIMIT 1').get(sha256)) return true
-  }
-  if (has_table(db, 'notes')) {
-    if (db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1').get(sha256)) return true
-  }
-  assert(sha256.length === 64, 'blob key is sixty-four hex digits')
-  return false
-}
-
 export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): void {
   assert(path.isAbsolute(blobs_dir), 'blobs live in an absolute directory')
   assert(blob_sha_pattern.test(sha256), 'a swept blob is named by sha256')
-  if (blob_referenced(db, sha256)) return
+  if (has_table(db, 'media') &&
+      db.prepare('SELECT 1 FROM media WHERE sha256 = ? LIMIT 1').get(sha256)) {
+    return
+  }
+  if (has_table(db, 'notes') &&
+      db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1').get(sha256)) {
+    return
+  }
   fs.rmSync(path.join(blobs_dir, sha256), { force: true })
 }
 
@@ -177,7 +165,7 @@ export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
   assert(fs.lstatSync(blobs_dir).isDirectory(), 'swept the blobs directory itself')
 }
 
-export function blob_link_once_sync(from: string, to: string): boolean {
+function blob_link_once_sync(from: string, to: string): boolean {
   assert(path.isAbsolute(from) && path.isAbsolute(to), 'blob links use absolute paths')
   assert(from !== to, 'a blob is linked from a distinct path')
   try {
@@ -201,7 +189,7 @@ export async function blob_link_once_async(from: string, to: string): Promise<bo
   }
 }
 
-export function blob_publish_sync(blobs_dir: string, sha256: string, bytes: Uint8Array): string {
+function blob_publish_sync(blobs_dir: string, sha256: string, bytes: Uint8Array): string {
   assert(path.isAbsolute(blobs_dir) && blob_sha_pattern.test(sha256), 'publish targets one blob')
   assert(bytes.byteLength > 0, 'a published blob has bytes')
   dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
@@ -251,7 +239,7 @@ export async function blob_publish_async(
   return target
 }
 
-export async function blob_publish_file_async(
+async function blob_publish_file_async(
   blobs_dir: string, sha256: string, staged_file: string,
 ): Promise<{ target: string; created: boolean }> {
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(staged_file), 'staged path is absolute')
@@ -263,13 +251,13 @@ export async function blob_publish_file_async(
   return { target, created }
 }
 
-export function blob_hardlink_sync(target: string, dest: string): void {
+function blob_hardlink_sync(target: string, dest: string): void {
   assert(path.isAbsolute(target) && path.isAbsolute(dest), 'mirror links use absolute paths')
   const want = fs.lstatSync(target)
   assert(want.isFile(), 'only regular sealed blobs are mirrored')
   const have = fs.lstatSync(dest, { throwIfNoEntry: false })
   if (have?.isFile() && have.dev === want.dev && have.ino === want.ino) return
-  const temp = path.join(path.dirname(dest), `${link_prefix}${random_hex()}`)
+  const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
     fs.linkSync(target, temp)
@@ -289,7 +277,7 @@ export async function blob_hardlink_async(target: string, dest: string): Promise
     throw error
   })
   if (have?.isFile() && have.dev === want.dev && have.ino === want.ino) return
-  const temp = path.join(path.dirname(dest), `${link_prefix}${random_hex()}`)
+  const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
   active_temps.add(temp)
   try {
     await fs.promises.link(target, temp)
@@ -319,9 +307,8 @@ function legacy_scan(board_dir: string): LegacyRow[] {
       if (!stat.isFile() || stat.size === 0 || stat.size > picture_bytes_max) {
         throw new StorageError('Invalid picture file.')
       }
-      if (sha256_hex(fs.readFileSync(file)) !== name) {
-        throw new StorageError(`Picture ${name} is damaged.`)
-      }
+      const digest = createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+      if (digest !== name) throw new StorageError(`Picture ${name} is damaged.`)
       entries.push({ kind: 'picture', sha256: name, bytes: stat.size, modified_ms: 0, file })
     }
   }
@@ -378,7 +365,7 @@ function board_sweep_legacy(db: Sqlite, board_dir: string, session: string): voi
     if (!dir_check_sync(dir, `Unsafe ${subdir} directory.`)) continue
     for (const name of fs.readdirSync(dir)) {
       const file = path.join(dir, name)
-      if (name.startsWith(link_prefix)) {
+      if (name.startsWith(blob_link_prefix)) {
         if (!active_temps.has(file)) fs.rmSync(file, { force: true })
         continue
       }
@@ -533,10 +520,7 @@ function board_db_handle(
   }
   const use = <T>(create: boolean, work: (db: Sqlite) => T): T => {
     if (held) {
-      if (!ready) {
-        board_ensure_imported(held, blobs_dir, board_dir, session)
-        ready = true
-      }
+      assert(ready, 'held blob index is already imported')
       return work(held)
     }
     const db = open_db(create)
@@ -624,10 +608,11 @@ function pictures_methods(
         "SELECT bytes FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
       ).get(ctx.session, hash))
       if (!row) return null
+      const expected = Number(row.bytes)
       const file = path.join(ctx.blobs_dir, hash)
       const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-      if (!stat?.isFile() || stat.size === 0 || stat.size > picture_bytes_max ||
-          stat.size !== Number(row.bytes)) {
+      if (!stat?.isFile() || expected <= 0 || expected > picture_bytes_max ||
+          stat.size !== expected) {
         throw new StorageError('Invalid picture file.')
       }
       return new Uint8Array(fs.readFileSync(file))
@@ -676,7 +661,6 @@ function picture_drop(ctx: UploadContext, pic_dir: string, hash: string): void {
   if (has_dir) {
     const file = path.join(pic_dir, hash)
     fs.rmSync(file, { force: true })
-    fs.rmSync(`${file}.tmp`, { force: true })
     directory_sync(pic_dir)
   }
   assert(!has_dir || !fs.existsSync(path.join(pic_dir, hash)), 'the picture is gone')
@@ -693,7 +677,9 @@ function videos_methods(
   const file_of = (hash: string, bytes: number) => {
     const file = path.join(ctx.blobs_dir, hash)
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-    return stat?.isFile() && stat.size === bytes && stat.size <= video_bytes_max ? file : null
+    return stat?.isFile() && bytes > 0 && bytes <= video_bytes_max && stat.size === bytes
+      ? file
+      : null
   }
   return {
     video_files() {

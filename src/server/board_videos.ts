@@ -114,7 +114,7 @@ export class BoardVideos {
   // A whole video is kept under its hash, dated now, and the board then lets go of anything
   // that has waited past its day.
   async keep(upload: VideoUpload, sha256: string, signal?: AbortSignal): Promise<void> {
-    assert(/^[a-f0-9]{64}$/.test(sha256), 'a video is kept under its sha256')
+    assert(video_hash_pattern.test(sha256), 'a video is kept under its sha256')
     await upload.keep(sha256, this.time.now_ms(), signal)
     if (signal?.aborted) return
     this.sweep()

@@ -118,7 +118,6 @@ export class VoiceKeep {
       await fs.promises.mkdir(blob_root, { recursive: true, mode: 0o700 })
     }
     this.index ??= await index_open(directory, blob_root)
-    await fs.promises.mkdir(blobs_dir, { recursive: true, mode: 0o700 })
     await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
 
     const by_day = this.index.prepare(
