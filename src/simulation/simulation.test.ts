@@ -1311,3 +1311,166 @@ test('a fresh clock stream in the same tab cannot inherit the last page receipt'
     world.close()
   }
 })
+
+for (const cut of ['partial', 'discard', 'rebase']) {
+  test('lost answers across a ' + cut + ' preserve only the outstanding edits', async () => {
+    const world = new PendingWorld(711)
+    try {
+      const pen = world.add_client('pen')
+      const peer = world.add_client('peer')
+      world.connect(pen)
+      world.connect(peer)
+      await world.advance(200)
+      const x = geo_record('shape:x', 0)
+      const y = geo_record('shape:y', 0)
+      pen.store.put([x, y])
+      await world.advance(200)
+
+      // Hide the peer's changes and both push results. The room can take only part
+      // of the first push, or none of it. A later exact push gets through too.
+      const actions: unknown[] = []
+      pen.connection!.server_socket.send = (text) => {
+        for (const msg of JSON.parse(text).data ?? []) {
+          if (msg.type === 'push_result') actions.push(msg.action)
+        }
+      }
+      if (cut === 'rebase') peer.store.put([{ ...x, x: 1 }])
+      else peer.store.remove([x.id])
+      await world.advance(100)
+      const move = { ...x, x: 1, y: cut === 'rebase' ? 1 : 0 }
+      pen.store.put(cut === 'partial' ? [move, { ...y, x: 1 }] : [move])
+      await world.advance(100)
+      const z = geo_record('shape:z', 1)
+      pen.store.put([z])
+      await world.advance(100)
+      expect(actions).toHaveLength(2)
+      if (cut === 'discard') expect(actions[0]).toBe('discard')
+      else expect(actions[0]).toHaveProperty('rebaseWithDiff')
+      expect(actions[1]).toBe('commit')
+      world.disconnect(pen)
+
+      // A discarded move was cancelled. A cut move still needs x, but the
+      // committed part (y on rebase) must never be replayed over a newer edit.
+      if (cut === 'discard') pen.store.put([x])
+      pen.store.remove([z.id])
+      const later = { ...x, x: cut === 'discard' ? 2 : 0, y: 3 }
+      peer.store.put([later, { ...y, x: 4 }])
+      await world.advance(100)
+      await world.restart(false)
+      world.connect(pen)
+      world.connect(peer)
+      await world.advance(300)
+      expect(shape_from_board(world.board, x.id)).toEqual({
+        ...later, x: cut === 'discard' ? 2 : 1,
+      })
+      expect(shape_from_board(world.board, y.id)).toEqual({ ...y, x: 4 })
+      expect(shape_from_board(world.board, z.id)).toBeUndefined()
+      world.assert_converged()
+    } finally {
+      world.close()
+    }
+  })
+}
+
+test('a lost first frame cuts the socket before its successor can commit', async () => {
+  const world = new PendingWorld(712)
+  try {
+    const pen = world.add_client('pen')
+    world.connect(pen)
+    await world.advance(200)
+    const x = geo_record('shape:x', 1)
+    const y = geo_record('shape:y', 2)
+    const connection = pen.connection!
+    connection.to_server_at_ms = world.time.elapsed_ms() + 300
+    connection.server_socket.send = () => {}
+    pen.store.put([x])
+    await world.advance(100)
+    pen.store.put([y])
+    await world.advance(100)
+    expect(world.sent_pushes.slice(-2).map(p => Object.keys(p.diff))).toEqual([[x.id], [y.id]])
+    world.disconnect(pen)
+    await world.advance(300)
+    expect(shape_from_board(world.board, x.id)).toBeUndefined()
+    expect(shape_from_board(world.board, y.id)).toBeUndefined()
+    world.connect(pen)
+    await world.advance(300)
+    expect(Object.keys(world.sent_pushes.at(-1)!.diff)).toEqual([x.id, y.id])
+    expect(shape_from_board(world.board, x.id)).toEqual(x)
+    expect(shape_from_board(world.board, y.id)).toEqual(y)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('after 256 newer streams a lost answer uses the same replay as a 1.13.0 room', async () => {
+  const world = new PendingWorld(713)
+  try {
+    const pen = world.add_client('pen')
+    world.connect(pen)
+    await world.advance(200)
+    const shape = geo_record('shape:expired', 1)
+    world.drop_ack_for.add(pen.name)
+    pen.store.put([shape])
+    await world.advance(100)
+    expect(world.acks_lost).toBe(1)
+    pen.store.remove([shape.id])
+    const fresh = geo_record('shape:fresh', 10)
+    pen.store.put([fresh])
+    const socket = { readyState: 1, send() {}, close() {} }
+    const schema = pen.store.schema.serialize()
+    for (let i = 0; i < 256; i++) {
+      const storeId = String(i).padStart(21, '0')
+      expect(world.board.session_open('other', 'draw', socket)).toBe(true)
+      world.board.session_message('other', socket, JSON.stringify({
+        type: 'connect', connectRequestId: 'other', protocolVersion: 8, schema, storeId,
+        lastServerClock: world.board.document_state().clock,
+      }))
+      world.board.session_message('other', socket, JSON.stringify({
+        type: 'push', clientClock: 0, storeId,
+        diff: { 'shape:other': ['put', geo_record('shape:other', i)] },
+      }))
+      world.board.session_close('other', socket)
+    }
+    world.connect(pen)
+    await world.advance(200)
+    // The local create/delete squashed to nothing. Legacy replay retains the
+    // remote create and sends only the independent offline edit.
+    expect(Object.keys(world.sent_pushes.at(-1)!.diff)).toEqual([fresh.id])
+    expect(shape_from_board(world.board, shape.id)).toEqual(shape)
+    expect(shape_from_board(world.board, fresh.id)).toEqual(fresh)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('an offline undo cannot erase another writer after a lost reply', async () => {
+  const world = new PendingWorld(714)
+  try {
+    const pen = world.add_client('pen')
+    const peer = world.add_client('peer')
+    world.connect(pen)
+    world.connect(peer)
+    await world.advance(200)
+    const x = geo_record('shape:move', 0)
+    const y = geo_record('shape:create', 0)
+    pen.store.put([x])
+    await world.advance(100)
+    world.drop_ack_for.add(pen.name)
+    pen.store.put([{ ...x, x: 1, y: 1 }, y])
+    await world.advance(100)
+    expect(world.acks_lost).toBe(1)
+    pen.store.put([x])
+    pen.store.remove([y.id])
+    peer.store.put([{ ...x, x: 2, y: 1 }, { ...y, x: 3 }])
+    await world.advance(100)
+    world.connect(pen)
+    await world.advance(200)
+    expect(shape_from_board(world.board, x.id)).toEqual({ ...x, x: 2 })
+    expect(shape_from_board(world.board, y.id)).toEqual({ ...y, x: 3 })
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})

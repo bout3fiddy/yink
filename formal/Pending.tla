@@ -9,19 +9,21 @@ EXTENDS Naturals, Sequences, FiniteSets
 \* acknowledgement, one edit per id and both pages within receipt retention.
 CONSTANTS MaxRestarts,
           DropOnReconnect, DropOnWipe, ForgetOnSend, ReapplyAcked, SkipClockJump,
-          MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline
+          MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline,
+          CountPartial, CountRebase, CoverDiscard, ForgetCut, SkipAhead, Rewind,
+          TrustPushId, TakeLive, ShareGrant, UseExpired, OverwriteLater
 Ids == {1, 2}
 Pages == {1, 2}
 Unsent == [i \in Ids |-> 0]
 Empty == [p \in Pages |-> 0]
 VARIABLES page, pushed, committed, conn, made, pending, sent, acks, ack_clock,
-          mac, applied, clock, hist, last_clock, restarts, page_epoch
-vars == <<page, pushed, committed, conn, made, pending, sent, acks, ack_clock,
+          mac, applied, clock, hist, last_clock, restarts, page_epoch, trial
+base == <<page, pushed, committed, conn, made, pending, sent, acks, ack_clock,
           mac, applied, clock, hist, last_clock, restarts, page_epoch>>
 
 Range(s) == {s[k] : k \in DOMAIN s}
 
-Init ==
+BaseInit ==
   /\ page \in [Ids -> Pages] /\ page[1] = 1
   /\ pushed = Unsent /\ committed = Empty
   /\ conn = "online"
@@ -143,13 +145,102 @@ Reconnect ==
 
 PushAny == \E i \in Ids : Push(i)
 
-Next ==
+BaseNext ==
   \/ (\E i \in Ids : Edit(i))
   \/ PushAny \/ Commit \/ Ack \/ Drop \/ LoseAck \/ Restart \/ Connect \/ Reconnect
 
+-----------------------------------------------------------------------------
+\* Check the receipt protocol separately so that the queue/restart search above
+\* retains its entire state space. Two pushes, with independent effects x,y
+\* (two records or two leaves of one patch) then z. Each effect is sent once.
+\* A missing effect remains eligible for ordinary replay. A net offline undo
+\* cancels a missing effect, but must be sent for an effect the room took.
+\* An independent writer can change every settled effect before hydration.
+vars == <<base, trial>>
+First == {"x", "y"}
+Second == {"z"}
+Offered == <<First, Second>>
+Outcomes == {"full", "partial", "rebase", "discard"}
+Taken(kind) == CASE kind = "full" -> First
+                 [] kind = "partial" -> {"x"}
+                 [] kind = "rebase" -> {"y"}
+                 [] OTHER -> {}
+Owner == <<"device", 1>>
+Idle == [stage |-> "idle", writes |-> <<>>, proof |-> <<>>, clocks |-> <<>>,
+         stream |-> Owner, readers |-> {Owner}, holders |-> {1}, kind |-> "full",
+         later |-> {}, actual |-> {}, retained |-> FALSE, net |-> {}, redo |-> {}, undo |-> {}]
+Init == BaseInit /\ trial = Idle
+
+\* A grant scopes a stream. A duplicate live connect on that grant cannot
+\* observe its receipt. A guest with the same id names a separate stream.
+Bind ==
+  /\ trial = Idle /\ BaseInit /\ page[2] = 1
+  /\ trial' = [Idle EXCEPT !.stage = "live",
+                 !.holders = IF TakeLive THEN {1, 2} ELSE {1},
+                 !.readers = IF ShareGrant THEN {Owner, <<"guest", 1>>} ELSE {Owner}]
+
+\* Dense document clocks (the implementation counts presence on the live
+\* socket too). Try gaps and stale clocks even though the wire is FIFO.
+Receive(n, kind) ==
+  /\ trial.stage = "live"
+  /\ LET next == Len(trial.clocks) + 1
+         actual == IF n = 1 THEN Taken(kind) ELSE Second
+         claimed == IF (kind = "partial" /\ CountPartial) \/ (kind = "rebase" /\ CountRebase)
+                    THEN First ELSE actual
+         old == IF CoverDiscard /\ trial.kind = "discard" THEN <<First>> ELSE trial.proof
+     IN /\ next <= 2
+        /\ n = next \/ (SkipAhead /\ n > next) \/ (Rewind /\ n < next)
+        /\ n = 1 \/ kind = "full"
+        /\ trial' = [trial EXCEPT
+             !.clocks = Append(@, n), !.writes = Append(@, actual),
+             !.proof = Append(old, claimed),
+             !.kind = IF n = 1 THEN kind ELSE @,
+             !.stream = IF TrustPushId THEN <<"device", 2>> ELSE Owner]
+
+\* Drop any suffix of pushes and any suffix of their replies. Connect may
+\* itself be lost repeatedly (stuttering). Restart preserves the same proof.
+\* SQLite keeps the last 256 writing identities per board. At 256 newer
+\* identities the receipt is absent and only the library's squashed diff
+\* remains. Once and NoLostInk for receipts assume retention, not eviction.
+Recover ==
+  /\ trial.stage = "live"
+  /\ \E heard \in 0..Len(trial.writes), newer \in {255, 256},
+        cancel \in SUBSET (First \cup Second), later \in {{}, {"x"}, {"y"}, {"z"}} :
+      LET retained == newer < 256
+          outstanding == (heard + 1)..2
+          answered == outstanding \cap DOMAIN trial.writes
+          changes == UNION {Offered[i] : i \in outstanding}
+          written == UNION {trial.writes[i] : i \in answered}
+          proven == IF (~retained /\ ~UseExpired) \/ (ForgetCut /\ trial.kind # "full")
+                    THEN {} ELSE UNION {trial.proof[i] : i \in answered}
+          net == changes \ cancel
+          protect == IF ~retained \/ OverwriteLater THEN {} ELSE later
+      IN trial' = [trial EXCEPT !.stage = "replayed",
+                   !.actual = written, !.retained = retained,
+                   !.net = net, !.later = later,
+                   !.redo = (net \ proven) \ protect, !.undo = (cancel \cap proven) \ protect]
+TrialNext ==
+  /\ UNCHANGED base
+  /\ \/ Bind
+     \/ \E n \in 1..2, k \in Outcomes : Receive(n, k)
+     \/ Recover
+     \/ trial.stage = "replayed" /\ UNCHANGED trial
+
+Next == (trial = Idle /\ BaseNext /\ UNCHANGED trial) \/ TrialNext
+
+Ordered == trial.clocks \in {<<>>, <<1>>, <<1, 2>>}
+Owned == trial.holders = {1} /\ trial.stream = Owner /\ trial.readers = {Owner}
+Replay ==
+  trial.stage = "replayed" =>
+    IF trial.retained
+    THEN /\ trial.redo = (trial.net \ trial.actual) \ trial.later
+         /\ trial.undo = (trial.actual \ trial.net) \ trial.later
+         /\ trial.redo \cap trial.actual = {}
+    ELSE trial.redo = trial.net /\ trial.undo = {}
+
 Spec ==
   /\ Init /\ [][Next]_vars
-  /\ WF_vars(PushAny) /\ WF_vars(Commit) /\ WF_vars(Ack) /\ WF_vars(Reconnect)
+  /\ WF_base(PushAny) /\ WF_base(Commit) /\ WF_base(Ack) /\ WF_base(Reconnect)
 
 NoLostInk == \A i \in Ids : i \in made => (i \in mac \/ i \in pending)
 Once == \A i \in Ids : applied[i] <= 1 /\ ((i \in mac) <=> (applied[i] >= 1))

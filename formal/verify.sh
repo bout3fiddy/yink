@@ -506,6 +506,17 @@ mutate Pending MarkOnSend NoLostInk
 mutate Pending ForgetOnRestart Once
 mutate Pending ShareClock NoLostInk
 mutate Pending SquashOffline NoLostInk
+mutate Pending CountPartial Replay
+mutate Pending CountRebase Replay
+mutate Pending CoverDiscard Replay
+mutate Pending ForgetCut Replay
+mutate Pending UseExpired Replay
+mutate Pending OverwriteLater Replay
+mutate Pending SkipAhead Ordered
+mutate Pending Rewind Ordered
+mutate Pending TrustPushId Owned
+mutate Pending TakeLive Owned
+mutate Pending ShareGrant Owned
 
 check Room Room pass
 mutate Room CheckBeforeWait PageLimit
