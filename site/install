@@ -551,14 +551,20 @@ archive_get() {
   curl -fsSL -H 'Accept: application/octet-stream' "$releases/assets/868151645" -o "$tmp/code.tar.gz"
 }
 
+version_valid() {
+  case $1 in '' | *[!0-9.]*) return 1 ;; esac
+  printf '%s\n' "$1" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$'
+}
+
 # Verify the unpacked release holds its command, its page and the expected version before
 # stopping the running board or changing the live link.
 package_check() {
   pkg_name=$(json_get "$1/package.json" name)
   case $pkg_name in yink | tldraw-sync) ;; *) fail "The download was not Yink." ;; esac
   pkg_version=$(json_get "$1/package.json" version)
-  printf '%s\n' "$pkg_version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' ||
-    fail "The download had no valid Yink version."
+  version_valid "$pkg_version" || fail "The download had no valid Yink version."
+  [ -z "${target_version:-}" ] || [ "$target_version" = "$pkg_version" ] ||
+    fail "Expected Yink $target_version, got $pkg_version."
   if [ "$pkg_name" = yink ]; then
     [ -f "$1/lib/yink.mjs" ] && [ -s "$1/lib/yink.mjs" ] ||
       fail "The download is missing its command."
@@ -581,6 +587,16 @@ package_check() {
 
 # The release, downloaded and checked aside first: nothing changes unless all of it arrived.
 download() {
+  if [ -n "${target_version:-}" ]; then
+    for saved in "$home/releases/$target_version".??????; do
+      [ -d "$saved" ] && [ ! -L "$saved" ] || continue
+      package_check "$saved"
+      ln -s "$saved" "$tmp/code" || fail "Could not select Yink $target_version."
+      row_put "$row" label "Kept Yink $target_version"
+      return
+    done
+    archive=https://github.com/bout3fiddy/yink/releases/download/v$target_version/yink.tar.gz
+  fi
   archive_get || fail "Yink did not download. Check the internet connection, then run this again."
   mkdir "$tmp/code"
   tar -xzf "$tmp/code.tar.gz" -C "$tmp/code" --strip-components 1 ||
@@ -620,29 +636,30 @@ link_replace() {
   mv -f "$mv_flag" "$1" "$2"
 }
 
-# Stages the checked release under releases/ and switches it in with one atomic link rename.
-# Boards in data/ and custom BOARD_DATA_DIR stay untouched.
-code_place() {
-  mkdir -p "$home/releases"
-  staged_version=$(cat "$tmp/version")
-  stage=$(mktemp -d "$home/releases/${staged_version}.XXXXXX")
-  chmod 755 "$stage"
-  cp -RP "$tmp/code/." "$stage/"
-  previous_release=$(readlink "$home/current" 2>/dev/null || true)
-  rel_name=${stage#"$home/"}
+# Switch the command and page together. The same rename puts the previous pair back.
+release_link() {
   pending="$home/.current.pending.$$"
   rm -f "$pending"
-  ln -s "$rel_name" "$pending"
+  ln -s "$1" "$pending" || return 1
   if ! link_replace "$pending" "$home/current"; then
     rm -f "$pending"
-    rm -rf "$stage"
-    fail "Yink could not switch to $staged_version."
+    return 1
   fi
+}
+
+code_place() {
+  release_link "${stage#"$home/"}" || fail "Yink could not switch to $staged_version."
+  row_put "$row" label "In $(home_short "$home")"
+}
+
+# Prune only after the new service has answered. Never remove the package we just left.
+releases_prune() {
   if [ ! -L "$home/lib" ] || [ "$(readlink "$home/lib" 2>/dev/null || true)" != current/lib ]; then
     rm -rf "$home/lib"
     ln -s current/lib "$home/lib"
   fi
-  for stale in dist tools package.json BUILD Dockerfile .dockerignore README.md; do
+  for stale in $package_files; do
+    [ "$stale" != lib ] || continue
     [ ! -e "$home/$stale" ] || rm -rf "$home/$stale"
   done
   keep_now=$(basename "$stage")
@@ -650,6 +667,8 @@ code_place() {
   if [ -n "$previous_release" ]; then keep_prev=$(basename "$previous_release"); fi
   for old_rel in "$home/releases"/*; do
     [ -e "$old_rel" ] || continue
+    [ ! -e "$old_rel/data" ] || continue
+    case $data in "$old_rel" | "$old_rel"/*) continue ;; esac
     old_name=$(basename "$old_rel")
     if [ "$old_name" != "$keep_now" ] && [ "$old_name" != "$keep_prev" ]; then
       rm -rf "$old_rel"
@@ -661,8 +680,6 @@ code_place() {
       rm -f "$link" "${BUN_INSTALL:-$HOME/.bun}/bin/$name"
     fi
   done
-  command_write "exec $(sh_word "$runtime") $(sh_word "$entry") \"\$@\""
-  row_put "$row" label "In $(home_short "$home")"
 }
 
 # The port the board had before, so a paired device's address still works after an update.
@@ -723,6 +740,11 @@ board_keep() {
 
 board_launchd() {
   case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
+  arguments='' storage=''
+  if [ "${legacy:-no}" = yes ]; then
+    arguments="<string>--port</string><string>$port</string>"
+    storage="<key>BOARD_DATA_DIR</key><string>$(xml "$data")</string>"
+  fi
   cat >"$agent.partial" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -733,13 +755,13 @@ board_launchd() {
   <array>
     <string>$(xml "$runtime")</string>
     <string>$(xml "$entry")</string>
-    <string>serve</string>
+    <string>serve</string>$arguments
   </array>
   <key>WorkingDirectory</key><string>$(xml "$home")</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>$(xml "$board_path")</string>
-    <key>YINK_SETTINGS</key><string>$(xml "$settings_file")</string>
+    <key>YINK_SETTINGS</key><string>$(xml "$settings_file")</string>$storage
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
@@ -763,14 +785,20 @@ board_systemd() {
   systemctl --user show-environment >/dev/null 2>&1 ||
     fail "systemd does not run services for $(id -un) here. Start the board by hand: $runtime $entry start --port $port"
   case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
+  arguments='' storage=''
+  if [ "${legacy:-no}" = yes ]; then
+    arguments=" --port $port"
+    storage="Environment=$(unit_word "BOARD_DATA_DIR=$data")"
+  fi
   cat >"$agent.partial" <<EOF
 [Unit]
 Description=Yink board
 
 [Service]
-ExecStart=$(unit_word "$runtime") $(unit_word "$entry") serve
+ExecStart=$(unit_word "$runtime") $(unit_word "$entry") serve$arguments
 WorkingDirectory=$(unit_escaped "$home")
 Environment=$(unit_word "PATH=$board_path")
+$storage
 Environment=$(unit_word "YINK_SETTINGS=$settings_file")
 Restart=on-failure
 StandardOutput=append:$(unit_escaped "$home/data/server.log")
@@ -968,7 +996,7 @@ command_write() {
 }
 
 # A word the shell reads back as it is, quotes and all.
-sh_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+sh_word() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\\\\\''/g")"; }
 
 home_short() {
   case $1 in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac
@@ -992,12 +1020,73 @@ path_note() {
 
 # ---- The install --------------------------------------------------------------------------
 
+# Keep the original service definition, including its runtime, until the switch is confirmed.
+install_finish() {
+  status=$?
+  cursor_show
+  if [ "$status" != 0 ] && { [ -n "$target_version" ] || [ "$restore" = yes ]; }; then
+    printf 'Your boards are untouched in %s.\n' "$data" >&2
+  fi
+  if [ "$restore" = yes ]; then
+    board_stop
+    if [ -n "$old_link" ]; then
+      [ "$(readlink "$home/current" || true)" = "$old_link" ] || release_link "$old_link"
+    else
+      rm -f "$home/current"
+    fi
+    if [ -f "$tmp/settings" ]; then
+      cp -p "$tmp/settings" "$settings_file"
+    fi
+    cp -p "$tmp/service" "$agent"
+    if [ "$os" = mac ]; then
+      launchctl bootstrap "$domain" "$agent" || { sleep 1; launchctl bootstrap "$domain" "$agent"; }
+    else
+      systemctl --user daemon-reload
+      systemctl --user reset-failed "$unit" 2>/dev/null || true
+      systemctl --user restart "$unit"
+    fi
+    board_up || note "The previous service did not answer on port $port."
+  fi
+  if [ "$discard_stage" = yes ] && [ ! "$home/current" -ef "$stage" ]; then rm -rf "$stage"; fi
+  rm -rf "$tmp"
+}
+
 install_native() {
   job 'Node or Bun' runtime_get
   job 'Downloading Yink' download
   if [ "$ear" = yes ]; then job 'uv' uv_get; fi
   rows_wait
   runtime=$(cat "$tmp/runtime")
+  staged_version=$(cat "$tmp/version")
+  legacy=no
+  case $staged_version in 1.*) legacy=yes ;; esac
+  old_link=$(readlink "$home/current" 2>/dev/null || true)
+  previous_release=$old_link
+  package_files='lib dist tools package.json BUILD Dockerfile .dockerignore README.md'
+  mkdir -p "$home/releases"
+  # 1.13.0 installed flat. Save just the package, never the boards or settings.
+  if [ -z "$old_link" ] && [ -f "$home/package.json" ]; then
+    previous_version=$(json_get "$home/package.json" version)
+    if version_valid "$previous_version"; then
+      previous_release=$(mktemp -d "$home/releases/$previous_version.XXXXXX")
+      for file in $package_files; do
+        [ ! -e "$home/$file" ] || cp -RP "$home/$file" "$previous_release/"
+      done
+    fi
+  fi
+  if [ -L "$tmp/code" ]; then
+    stage=$(readlink "$tmp/code")
+  else
+    stage=$(mktemp -d "$home/releases/$staged_version.XXXXXX")
+    discard_stage=yes
+    chmod 755 "$stage"
+    cp -RP "$tmp/code/." "$stage/"
+  fi
+  if [ -n "$target_version" ] || { [ "$legacy" = yes ] && [ -n "$old_link" ] && [ -f "$agent" ]; }; then
+    [ -f "$agent" ] &&
+      BOARD_DATA_DIR="$data" "$runtime" "$entry" session-list --quiet >"$tmp/before" &&
+      [ -s "$tmp/before" ] || fail "Cannot verify the running boards in $data."
+  fi
 
   speech=''
   if [ "$ear" = yes ] && [ "$voice" != openai ] && [ "$voice" != groq ]; then
@@ -1007,18 +1096,39 @@ install_native() {
   fi
 
   docker_retire
+  if [ -f "$agent" ]; then
+    cp -p "$agent" "$tmp/service"
+    [ ! -f "$settings_file" ] || cp -p "$settings_file" "$tmp/settings"
+    restore=yes
+  fi
   board_stop
   port_choose
   entry=$home/current/lib/yink.mjs
   [ -f "$tmp/code/lib/yink.mjs" ] || entry=$home/current/lib/tldraw-sync.mjs
-  settings_write
+  [ -n "$target_version" ] || settings_write
   job 'Placing Yink' code_place
   rows_wait
   job 'Starting the board' board_keep
   rows_wait
+  if [ -f "$tmp/before" ]; then
+    BOARD_DATA_DIR="$data" "$runtime" "$entry" session-list --quiet >"$tmp/after" &&
+      cmp -s "$tmp/before" "$tmp/after" ||
+      fail "The boards did not reopen."
+  fi
   signin_check
+  command="exec $(sh_word "$runtime") $(sh_word "$entry") \"\$@\""
+  if [ "$legacy" = yes ]; then
+    export BOARD_DATA_DIR="$data"
+    command="BOARD_DATA_DIR=$(sh_word "$data") $command"
+  fi
+  if [ "$settings_file" != "$home/settings.json" ]; then
+    command="YINK_SETTINGS=$(sh_word "$settings_file") $command"
+  fi
   # shellcheck disable=SC2086
   "$runtime" "$entry" install $install_flags </dev/null || fail "The agents were not set up."
+  command_write "$command"
+  restore=no discard_stage=no
+  releases_prune
   speech_wait
   path_note
 }
@@ -1075,6 +1185,14 @@ main() {
   esac
   home=${YINK_HOME:-${TLDRAW_SYNC_HOME:-$HOME/.tldraw-sync}}
   case $home in /*) ;; *) home=$PWD/$home ;; esac
+  # An older command gives its real package directory as the install home.
+  case $home in
+    */releases/*)
+      parent=${home%/releases/*}
+      if [ -L "$parent/current" ] && [ "$parent/current" -ef "$home" ]; then home=$parent; fi ;;
+  esac
+  target_version=${1:-}
+  [ -z "$target_version" ] || version_valid "$target_version" || fail "Name a release like 1.13.0."
   settings_file=${YINK_SETTINGS:-$home/settings.json}
   case $settings_file in /*) ;; *) settings_file=$PWD/$settings_file ;; esac
   if [ -z "$archive" ]; then
@@ -1105,9 +1223,13 @@ main() {
   tmp=$(mktemp -d)
   rows=$tmp/rows
   mkdir "$rows"
-  trap 'cursor_show; rm -rf "$tmp"' EXIT
+  restore=no discard_stage=no
+  trap install_finish EXIT
   trap 'exit 130' INT TERM
   docker_choose
+  if [ -n "$target_version" ] && [ "$install_target" != native ]; then
+    fail "A native service is required to switch releases."
+  fi
 
   # The ear runs where there is uv and a speech library: Apple silicon, Linux and its Docker.
   ear=no ear_quick=no

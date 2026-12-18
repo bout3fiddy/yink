@@ -143,14 +143,22 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   }
   const home = install_home(repo_root)
   yink_env(process.env, repo_root)
+  const named = quiet ? undefined : rest[0]
+  const directory = data_directory() ?? path.join(home, 'data')
+  const kept = `Your boards are untouched in ${directory}.`
   const refused = update_refused()
 
   if (refused !== null) {
     say(refused)
+    if (named) say(kept)
     return 1
   }
 
-  const latest = await version_latest()
+  if (named !== undefined && (!version_valid(named) || rest.length !== 1)) {
+    say(`Use yink update or name a release, like yink update 1.13.0. ${kept}`)
+    return 1
+  }
+  const latest = named ?? (await version_latest())
 
   if (latest === null) {
     say('The latest release did not answer. Check the internet connection, then run this again.')
@@ -158,21 +166,24 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   }
 
   if (latest === version_here) {
-    say(`On ${version_here}, the latest. Nothing to do.`)
+    say(named ? `Already on ${named}.` : `On ${version_here}, the latest. Nothing to do.`)
     return 0
   }
 
   say(`Updating ${version_here} to ${latest}`)
   const record = { from: version_here, to: latest }
-  const directory = data_directory() ?? path.join(home, 'data')
   update_record_write({ ...record, state: 'updating', at_ms: Date.now() }, directory)
-  const settings_file = settings_prepare(home, directory)
-  const ran = await install_run(quiet, home, settings_file)
+  // Going back uses the running installation's settings. A shell override must not
+  // rewrite them before we have even checked the previous package.
+  const settings_file = named
+    ? process.env.YINK_SETTINGS ?? path.join(home, settings_file_name)
+    : settings_prepare(home, directory)
+  const ran = await install_run(quiet, home, settings_file, named)
 
   if (ran.code !== 0) {
     const words = ran.tail.slice(-words_chars_max) || 'The install line did not finish.'
     update_record_write({ ...record, state: 'failed', at_ms: Date.now(), words }, directory)
-    say(`Not updated: still on ${version_here}.`)
+    say(named ? `Could not update to ${latest}. ${kept}` : `Not updated: still on ${version_here}.`)
     return 1
   }
 
@@ -273,6 +284,7 @@ async function install_run(
   quiet: boolean,
   home: string,
   settings_file: string,
+  named?: string,
 ): Promise<{ code: number; tail: string }> {
   const script = await install_fetch(install_url())
   if (script === null) return { code: 1, tail: 'The install line did not download.' }
@@ -280,7 +292,7 @@ async function install_run(
   const script_file = path.join(temp, 'install.sh')
   fs.writeFileSync(script_file, script, { mode: 0o600 })
   try {
-    const child = spawn('/bin/sh', [script_file], {
+    const child = spawn('/bin/sh', named ? [script_file, named] : [script_file], {
       env: install_env(home, settings_file, quiet),
       stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
     })

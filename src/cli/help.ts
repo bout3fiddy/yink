@@ -706,7 +706,8 @@ mlx-whisper on Apple silicon, faster-whisper on Linux) or OpenAI/Groq with your 
 which transcriber to use (--voice and YINK_VOICE_KEY skip the prompt). Finally, it claims
 this computer's handshake address under yink.app (saved in https.name and https.door) and
 prints a pairing QR code for your tablet or phone.`,
-  update: `Usage: yink update
+  update: `Usage: yink update [version]
+To go back, run yink update 1.13.0. It uses the previous copy if kept, or downloads that release.
 Update Yink and the running board server to the latest release by re-running the installer
 non-interactively (curl -fsSL https://yink.app/install | sh). Existing boards and settings
 are preserved, the server restarts on the new version, and running agents reconnect automatically.
