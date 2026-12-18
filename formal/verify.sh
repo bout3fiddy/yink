@@ -307,6 +307,13 @@ mutate Roads Recount Once
 mutate Roads AckNew Snapshot
 mutate Roads ReserveLate Once
 
+check Rendezvous Rendezvous pass
+mutate Rendezvous KeepList MacAlone
+mutate Rendezvous ResetIds DisjointIds
+mutate Rendezvous DropStreamOnly SocketsTracked
+mutate Rendezvous KeepMacOnOversize MacOversizeCloses
+mutate Rendezvous ServeUnchecked CheckedApp
+
 bun "$source_dir/roads.ts"
 
 check Held Held pass
