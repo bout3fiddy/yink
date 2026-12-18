@@ -290,6 +290,11 @@ check Resume Resume pass
 mutate Resume CountDial Listened
 mutate Resume CountHearing Listened
 mutate Resume KeepQuiet Listened
+mutate Resume OmitHelperStep Visible
+mutate Resume CountRestart StillQuiet
+mutate Resume KeepWorker Owned
+mutate Resume RestartAfterStop Owned
+mutate Resume OldProgress Current
 
 check Schedule Schedule pass
 mutate Schedule SplitDue DueAhead
