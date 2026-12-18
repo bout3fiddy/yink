@@ -48,7 +48,7 @@ async function follow_get(
   const current = registry.follow.read()
 
   if (wanted !== null && wanted === current.version) {
-    await wait_for_change(request.signal, registry.follow, wait_ms)
+    await wait_for_change(request, registry.follow, wait_ms)
   }
 
   const latest = registry.follow.read()

@@ -35,10 +35,12 @@ import {
   type WorkflowThinking,
 } from '../shared/workflows'
 import { cli_entry, home_root } from '../cli/board_process'
-import { body_read, json_error } from './http_body'
+import { grant_open, type Grant } from './grant'
+import { time_real, type Time } from '../shared/time'
+import { body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
-import { device_code_ms, device_name_length_max, type Devices } from './devices'
+import { device_code_ms, device_name_length_max, devices_max, type Devices } from './devices'
 import { device_cookie_header, device_token } from './http_gate'
 
 export const starting_ms_max = 120_000
@@ -104,6 +106,31 @@ type Wanted = { effort: Effort; pick: ThinkingWanted }
 
 let state: AgentsState | null = null
 
+// The listeners of this computer serve the same devices. The forget routes end the
+// admission synchronously after a successful registry write.
+const grants = new Map<string, Grant>()
+
+export function device_grant(id: string, time: Time): Grant {
+  assert(/^[0-9a-f]{16}$/.test(id), 'only an admitted device has a grant')
+  const prior = grants.get(id)
+  if (prior?.live) return prior
+  for (const known of grants.keys()) if (!state?.devices.kept(known)) devices_end(known)
+  const grant = grant_open({ kind: 'device', id, time })
+  if (!state?.devices.kept(id)) return grant.end(), grant
+  grants.set(id, grant)
+  assert(grants.size <= devices_max, 'a grant belongs to a paired device')
+  return grant
+}
+
+export function devices_end(id?: string) {
+  assert(id === undefined || /^[0-9a-f]{16}$/.test(id), 'forget one device or all of them')
+  for (const grant of grants.values()) {
+    if (id !== undefined && grant.id !== id) continue
+    grants.delete(grant.id); grant.end()
+    assert(grant.owned === 0, 'a forgotten device has given up its work')
+  }
+}
+
 export function agents_serve(
   devices: Devices,
   launch: Launch = host_launch,
@@ -112,6 +139,7 @@ export function agents_serve(
   models: Models = models_none,
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
+  if (state?.devices !== devices) devices_end()
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
   const { at_work, gauges } = kept_read(models.kept)
   state = {
@@ -187,10 +215,10 @@ export function agent_started(registry: BoardRegistry, session: string): { start
 
 export function agents_power(request: Request, local: boolean): boolean {
   assert(typeof local === 'boolean', 'a request is from the Mac or not')
-  const token = device_token(request, false, device_paired)
-  const paired = token !== null
-  assert(!paired || device_paired(token), 'only a device that shows a known token is paired')
-
+  const grant = body_grant(request)
+  const paired = grant?.kind === 'device'
+    ? grant.live
+    : device_token(request, false, device_paired) !== null
   if (!local && !paired) {
     console.error(`pairing: ${device_named(request)}, not paired, asked for an agent`)
   }
@@ -223,8 +251,7 @@ export function device_kind(request: Request): string {
 
 // The id of the device whose token a live connection came in with: by it the connection is
 // closed when that device is forgotten. The gate has let the request in, so a token is known.
-export function device_socket_id(request: Request, relay: boolean): string | null {
-  const token = device_token(request, relay, device_paired)
+export function device_socket_id(token: string | null): string | null {
   const id = state?.devices.id_of(token) ?? null
   assert(id === null || token !== null, 'only a token shown has an id')
   assert(id === null || /^[0-9a-f]{16}$/.test(id), 'an id is 64 bits of hex')
@@ -365,7 +392,7 @@ export async function agent_models_route(
 
   const agents = state.agents()
   assert(agents.length <= agents_max, 'a few agents are set up')
-  const offered = await offers_asked(agents)
+  const offered = await offers_asked(agents, body_grant(request))
   const thinkers: Record<string, Thinkers> = {}
 
   for (const [index, agent] of agents.entries()) {
@@ -470,16 +497,14 @@ export async function device_cookie_route(request: Request, secure: boolean) {
 }
 
 // Every device is forgotten, for the Mac's own command line only (`yink unpair`).
-// Each device's open pages are closed with it: `forgotten` closes their live connections.
-export function device_forget_route(local: boolean, authorized: boolean, forgotten: () => void) {
+export function device_forget_route(local: boolean, authorized: boolean) {
   if (state === null || !local || !authorized) {
     return json_error(403, 'forbidden', 'Not authorized.')
   }
 
-  assert(typeof forgotten === 'function', 'what the devices kept open is closed')
   state.devices.forget_all()
   assert(!state.devices.paired(null), 'no device is paired once forgotten')
-  forgotten()
+  devices_end()
   console.error('pairing: every device forgotten')
   return json_no_store({ status: 'success', code: 'forgotten' })
 }
@@ -498,14 +523,6 @@ export function device_paired(token: string | null): boolean {
   const paired = state !== null && state.devices.seen(token, state.now_ms())
   assert(!paired || token !== null, 'only a token shown is paired')
   return paired
-}
-
-// Whether the device a live connection was let in for is still paired.
-export function device_kept(id: string): boolean {
-  assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
-  const kept = state?.devices.kept(id) ?? false
-  assert(!kept || state !== null, 'a kept device has a registry')
-  return kept
 }
 
 // A code traded for a token, or null when the code is spent, too old or no code at all.
@@ -536,6 +553,7 @@ export async function workflow_thinking_offered(
   name: string | null,
   model: string,
   effort: Effort | null,
+  grant?: Grant,
 ): Promise<WorkflowThinking | null | 'unavailable'> {
   assert(effort === null || effort_valid(effort), 'a level asked is a level')
 
@@ -546,7 +564,8 @@ export async function workflow_thinking_offered(
 
   if (agents.length === 0 || !model_pattern.test(model)) return null
 
-  await offers_asked(agents)
+  await offers_asked(agents, grant)
+  if (grant?.signal.aborted) return null
   const asked = effort ?? undefined
   const agent = agents.find((one) => typeof start_pick(one, model, asked) !== 'string')
 
@@ -558,15 +577,16 @@ export async function workflow_thinking_offered(
 
 // What each agent's program offers, asked of it, as much as each says within a few seconds: null
 // for one that has not said by then. Start, a workflow's model and a run's launch all ask here.
-async function offers_asked(agents: readonly AgentConfig[]): Promise<(Thinkers | null)[]> {
+async function offers_asked(agents: readonly AgentConfig[], grant?: Grant) {
   assert(state !== null, 'models are asked of a board serving agents')
   assert(agents.length <= agents_max, 'the agents set up are few')
-  const { models } = state
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
-  const asked = agents.map((agent) => Promise.race([models.offered(agent), late]))
-  const offered = await Promise.all(asked)
-  clearTimeout(timer)
+  const time = grant?.time ?? time_real
+  const { promise, resolve } = Promise.withResolvers<null>()
+  const timer = time.timeout_set(() => resolve(null), models_wait_ms)
+  const release = grant?.own(() => resolve(null))
+  const offered = await Promise.all(
+    agents.map((agent) => Promise.race([state!.models.offered(agent), promise])),
+  ).finally(() => { release?.(); time.timeout_clear(timer) })
   assert(offered.length === agents.length, 'each agent asked has its answer or none')
   return offered
 }
@@ -589,12 +609,12 @@ export const workflow_no_agent = 'No agent is set up on this computer.'
 
 // A new workflow's model, or an older one's that has none: the default agent at the model its
 // program starts with, at its usual level. Null where no agent offers one.
-export async function workflow_thinking_default(): Promise<WorkflowThinking | null> {
+export async function workflow_thinking_default(grant?: Grant): Promise<WorkflowThinking | null> {
   const agent = agent_default_config()
 
   if (state === null || agent === null) return null
 
-  const [offer = null] = await offers_asked([agent])
+  const [offer = null] = await offers_asked([agent], grant)
 
   if (offer === null || !model_pattern.test(offer.chosen)) return null
 

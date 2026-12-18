@@ -256,6 +256,7 @@ function handshake_open(
   const binary = native_program('rtc')
   const native = binary && rtc_compatible(binary)
   direct_peers({
+    time: shared.registry.clock(),
     tallied: tally_keep(options.data_directory, log),
     told: direct_log_keep(options.data_directory, time_real.now_ms, log),
     ...(asked ? { ways } : {}),

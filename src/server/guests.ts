@@ -90,6 +90,12 @@ export class Guests {
     }
   }
 
+  session(id: string): GuestSession | null {
+    const guest = this.active.get(id)
+    assert(!guest || guest.id === id, 'the lease belongs to this guest')
+    return guest ? session_public(guest) : null
+  }
+
   // When an active guest's lease ends, or null for one no longer admitted.
   expiry(guest_id: string): number | null {
     assert(id_pattern.test(guest_id), 'expiry names one guest')

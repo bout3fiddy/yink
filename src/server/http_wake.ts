@@ -10,14 +10,11 @@ export async function wake_route(
   registry: BoardRegistry,
   session: string,
   wake: BoardWake,
-  current: () => boolean,
   member = 'initial',
 ) {
   const body = await body_read(request, 256)
 
   if (!body.ok) return body.response
-
-  if (!current()) return json_error(403, 'binding_changed', 'Use the current binding.')
 
   const value = body.value as Record<string, unknown> | null
   const action = wake_actions.find((name) => name === value?.action)
@@ -37,7 +34,6 @@ export async function wake_route(
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   assert(lookup.board.session === session, 'only the authorized board can be registered')
-  assert(current(), 'the decoded operation still holds the term')
 
   if (action === 'enable') {
     assert(typeof receiver === 'string', 'enable has a checked receiver name')
