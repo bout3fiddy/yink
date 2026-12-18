@@ -117,22 +117,29 @@ export function note_run(
       detached: true,
     })
     let out = ''
+    let exited = false
     child.stdout!.setEncoding('utf8')
     child.stdout!.on('data', (chunk: string) => (out = (out + chunk).slice(-16_000)))
     child.stdin!.on('error', () => {})
     child.stdin!.end(note_prompt(board, page, note_read(folder, page.name)))
     child.on('error', () => {
+      exited = true
       worker_ref?.stop()
       run.exited()
       finish(false)
     })
     child.on('close', (code) => {
-      const live = run.grant.live
-      if (!live) worker_ref?.stop()
+      exited = true
+      // Check quiet first so an overdue silence deadline or owner lease expires before
+      // reading run.grant.live, then stop the worker so run.exited() never relaunches.
+      const live = worker_ref?.quiet !== true && run.grant.live
+      worker_ref?.stop()
       run.exited()
       finish(live && code === 0 && note_save(folder, page, out))
     })
-    return () => kill_group(child.pid)
+    return () => {
+      if (!exited) kill_group(child.pid)
+    }
   })
   if (worker_ref === null) {
     finish(false)

@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { folder_ensure, note_read, type PageSeen } from './board_context'
 import { note_prompt, note_run, page_next, seen_read, words_hash } from './page_notes'
+import { grant_open } from '../server/grant'
+import { VirtualTime } from '../simulation/virtual_time'
 
 const page = (name: string, words: string[]): PageSeen => ({
   id: `page:${name}`,
@@ -50,4 +52,56 @@ test('a note run writes the note and the words it read; one stopped keeps nothin
   expect(await slow.done).toBe(false)
   expect(note_read(folder, 'Ideas')).toBeNull()
   expect(seen_read(folder)).toEqual({ Plan: words_hash(plan) })
+})
+
+async function until(read: () => boolean, timeout_ms = 3000): Promise<void> {
+  const end = Date.now() + timeout_ms
+  while (!read()) {
+    if (Date.now() >= end) throw new Error('timed out waiting for the note helper')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+test(
+  'a note run that exits at its silence limit is not kept and is not started again',
+  async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'note-silence-')))
+  const time = new VirtualTime()
+  const owner = grant_open({ kind: 'worker', id: 'host', time })
+  try {
+    const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+    const ready = path.join(home, 'ready')
+    const go = path.join(home, 'go')
+    const starts = path.join(home, 'starts')
+    const script = path.join(home, 'note.sh')
+    fs.writeFileSync(
+      script,
+      '#!/bin/sh\n' +
+        `printf 'x\\n' >> '${starts}'\n` +
+        'cat >/dev/null\n' +
+        `touch '${ready}'\n` +
+        `while [ ! -f '${go}' ]; do sleep 0.01; done\n` +
+        "printf 'The plan, in three boxes.\\n'\n",
+      { mode: 0o755 },
+    )
+    const due = time.now_ms() + 120_000
+    // Registered before the supervisor's timer, as a child closing right at its silence limit
+    // while the event loop has not yet run any of the due callbacks.
+    time.timeout_set(() => fs.writeFileSync(go, 'go'), 120_000)
+
+    const run = note_run(['sh', script], folder, 'Mechanics', page('Plan', ['a', 'b', 'c']), owner)
+    await until(() => fs.existsSync(ready))
+    expect(time.run_next(due)).toBe(true)
+
+    const kept = await run.done
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    const started = fs.readFileSync(starts, 'utf8').trim().split('\n')
+    expect(kept).toBe(false)
+    expect(note_read(folder, 'Plan')).toBeNull()
+    expect(started).toHaveLength(1)
+  } finally {
+    owner.end()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
