@@ -20,6 +20,7 @@ import {
   voice_config_path,
   voice_text,
   type Hear,
+  check_ms,
   type KeyCheck,
   type Voice,
 } from '../cli/install_voice'
@@ -39,7 +40,9 @@ import {
   prompt_read,
 } from './agents_config'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, body_revoked, json_error, lookup_error } from './http_body'
+import {
+  body_discard, body_read, body_revoked, body_timeout, body_wait, json_error, lookup_error,
+} from './http_body'
 import { json_no_store } from './http_sessions'
 
 const path_settings = '/api/settings'
@@ -338,7 +341,8 @@ async function voice_keep(
     return json_error(400, 'invalid_key', message)
   }
 
-  const taken = await check(hear, key)
+  const { signal, cancel } = body_timeout(request, check_ms)
+  const taken = await body_wait(request, check(hear, key, signal)).finally(() => cancel?.())
   const denied = body_revoked(request)
 
   if (denied !== null) return denied

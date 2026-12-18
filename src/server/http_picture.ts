@@ -20,7 +20,9 @@ import { png_size } from '../shared/png'
 import { native_program } from '../cli/board_process'
 import { PictureCopies } from './picture_copies'
 import type { BoardRegistry } from './board_registry'
-import { body_read, body_revoked, json_error, lookup_error } from './http_body'
+import {
+  body_grant, body_read, body_revoked, body_wait, json_error, lookup_error,
+} from './http_body'
 import { json_no_store } from './http_sessions'
 
 const body_bytes_max = picture_base64_max + 1024
@@ -70,7 +72,8 @@ export async function picture_put_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const kept = await lookup.board.picture_put(bytes, page)
+  const kept = await lookup.board.picture_put(bytes, page, body_grant(request))
+  if (kept === 'cancelled') return body_revoked(request)!
 
   if (kept === 'not_png') {
     const limits = `up to ${megabytes} MiB and 8192 pixels a side`
@@ -130,7 +133,8 @@ export function picture_get_route(
 
   const pending = picture_copy_response(board, hash, width)
   // Two readers can share a job. Each answer belongs to its own admission.
-  return request ? pending.then((answer) => body_revoked(request) ?? answer) : pending
+  if (!request) return pending
+  return body_wait(request, pending).then((answer) => body_revoked(request) ?? answer!)
 }
 
 async function picture_copy_response(board: Board, hash: string, width: number) {

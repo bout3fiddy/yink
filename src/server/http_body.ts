@@ -1,6 +1,7 @@
 import { assert } from '../shared/assert'
 import { image_size_bytes_max } from '../shared/constants'
 import { video_bytes_max } from '../shared/chat_video'
+import { grant_own, grant_timer, type Grant } from './grant'
 import type { BoardLookupFailure } from './board_registry'
 
 type Body = { ok: true; value: unknown } | { ok: false; response: Response }
@@ -32,13 +33,70 @@ export function json_error(
 // the body, copying a file or waiting for change can outlive it. Weak keys retire with the
 // request, including refused, aborted and expired waits. Local commands have no pairing to
 // recheck.
-const admitted = new WeakMap<Request, () => boolean>()
+const admitted = new WeakMap<Request, { current: () => boolean; grant?: Grant }>()
 
-export function body_admit(request: Request, current: () => boolean) {
+export const body_grant = (request: Request) => admitted.get(request)?.grant
+
+// The client going away ends its own wait, never the other pages of its device.
+export const body_signal = (request: Request) => {
+  const grant = body_grant(request)
+  return grant ? AbortSignal.any([request.signal, grant.signal]) : request.signal
+}
+
+// A service request has its own deadline. Its timer leaves with the request or the device.
+export const body_timeout = (request: Request, ms: number) => {
+  const grant = body_grant(request)
+  if (!grant) return { signal: AbortSignal.timeout(ms), cancel: null }
+  const controller = new AbortController()
+  const cancel = grant_timer(grant, () => controller.abort(), ms)
+  const signal = AbortSignal.any([controller.signal, grant.signal])
+  assert(cancel !== null || signal.aborted, 'a refused timer leaves no fetch running')
+  return { signal, cancel }
+}
+
+// Cancel a stalled reader immediately. Normal completion detaches it from the grant.
+export const body_reader = (request: Request, stop?: () => void, worker?: Grant) => {
+  const grant = body_grant(request)
+  const reader = request.body?.getReader()
+  const cancel = () => {
+    stop?.()
+    void reader?.cancel().catch(() => undefined)
+  }
+  const release = grant?.own(cancel)
+  const detach = worker?.own(cancel)
+  return {
+    reader,
+    release: () => {
+      release?.()
+      detach?.()
+    },
+  }
+}
+
+// The underlying job may be shared. Only this request's wait ends with its grant.
+export async function body_wait<T>(
+  request: Request, job: Promise<T>, worker?: Grant,
+): Promise<T | undefined> {
+  const grant = body_grant(request)
+  if (!grant) return job
+  const ended = Promise.withResolvers<undefined>()
+  const stop = () => ended.resolve(undefined)
+  const release = grant_own(grant, stop)
+  const detach = worker?.own(stop)
+  try {
+    return await Promise.race([job, ended.promise])
+  } finally {
+    detach?.()
+    release?.()
+    assert(release !== null || grant.signal.aborted, 'only a closed grant refuses a wait')
+  }
+}
+
+export function body_admit(request: Request, current: () => boolean, grant?: Grant) {
   assert(!request.bodyUsed, 'a write is admitted before the first byte is consumed')
   assert(!admitted.has(request), 'a request starts with one credential')
   assert(typeof current === 'function', 'a credential can be checked after a wait')
-  admitted.set(request, current)
+  admitted.set(request, { current, grant })
 }
 
 // A request that ends its own access, as a device that forgets itself, is told that it did.
@@ -55,29 +113,50 @@ export function body_revoked(request: Request): Response | null {
 }
 
 export function admission_revoked(request: Request): boolean {
-  const current = admitted.get(request)
-  return current !== undefined && !current()
+  const access = admitted.get(request)
+  return !!access && (access.grant?.live === false || !access.current())
 }
 
 // Reject before allocating. The HTTP server also enforces its own maximum request body size.
-export async function body_read(request: Request, size_bytes_max: number): Promise<Body> {
+export async function body_read(
+  request: Request,
+  size_bytes_max: number,
+  worker?: Grant,
+): Promise<Body> {
   assert(size_bytes_max > 0 && size_bytes_max <= image_size_bytes_max, 'bounded JSON body')
   const refusal = headers_refusal(request, size_bytes_max)
 
   if (refusal !== null) {
-    await body_discard(request)
+    await body_discard(request, image_size_bytes_max, worker)
     return { ok: false, response: refusal }
   }
 
-  const bytes = new Uint8Array(await request.arrayBuffer())
+  const { reader, release } = body_reader(request, undefined, worker)
+  const chunks: Uint8Array[] = []
+  let length = 0
+  try {
+    while (reader) {
+      const part = await reader.read()
+      if (part.done) break
+      length += part.value.byteLength
+      if (length > size_bytes_max) {
+        await reader.cancel().catch(() => undefined)
+        break
+      }
+      if (part.value.byteLength) chunks.push(part.value)
+    }
+  } finally {
+    release()
+  }
   const denied = body_revoked(request)
   if (denied) return { ok: false, response: denied }
 
-  if (bytes.byteLength > size_bytes_max) {
+  if (length > size_bytes_max) {
     return { ok: false, response: too_large_error(size_bytes_max) }
   }
 
   try {
+    const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, length)
     const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     return { ok: true, value }
   } catch {
@@ -110,12 +189,14 @@ function too_large_error(size_bytes_max: number): Response {
 export async function body_discard(
   request: Request,
   size_bytes_max = image_size_bytes_max,
+  worker?: Grant,
 ): Promise<void> {
   assert(size_bytes_max > 0 && size_bytes_max <= video_bytes_max, 'a drain is bounded')
 
   if (request.body === null) return
 
-  const reader = request.body.getReader()
+  const { reader, release } = body_reader(request, undefined, worker)
+  assert(reader !== undefined, 'a body to drain has a reader')
   let size_bytes = 0
 
   try {
@@ -130,6 +211,8 @@ export async function body_discard(
     await reader.cancel()
   } catch {
     // The sender went away mid-body. There is nobody left to hear the refusal.
+  } finally {
+    release()
   }
 }
 
@@ -157,11 +240,12 @@ export async function preview_put(
   if (declared > budget.available) {
     return json_error(503, 'busy', 'Too many pictures are arriving. Try again shortly.')
   }
+  const give_back = () => { budget.available += declared }
+  const { reader, release } = body_reader(request, give_back)
   budget.available -= declared
   try {
     const bytes = new Uint8Array(declared)
     let used = 0
-    const reader = request.body?.getReader()
     while (reader) {
       const part = await reader.read()
       if (part.done) break
@@ -172,6 +256,9 @@ export async function preview_put(
       bytes.set(part.value, used)
       used += part.value.byteLength
     }
+    if (body_grant(request)?.signal.aborted) {
+      return json_error(403, 'unpaired', 'Pair this device again.')
+    }
     if (used !== declared) {
       return json_error(400, 'wrong_length', 'Send the picture at its declared size.')
     }
@@ -179,6 +266,7 @@ export async function preview_put(
     assert(bytes.byteLength <= bytes_max, 'the board receives a bounded picture')
     return await commit(bytes)
   } finally {
-    budget.available += declared
+    release()
+    if (!body_grant(request)?.signal.aborted) give_back()
   }
 }

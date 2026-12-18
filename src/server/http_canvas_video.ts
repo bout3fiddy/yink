@@ -10,7 +10,7 @@ import { canvas_video_asset_id } from '../shared/canvas_video'
 import { video_hash_pattern, video_kept_valid } from '../shared/chat_video'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_read, json_error, lookup_error } from './http_body'
+import { body_grant, body_read, body_revoked, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const body_bytes_max = 1024
@@ -40,7 +40,9 @@ export async function video_show_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const shown = await lookup.board.video_show(video)
+  const shown = await lookup.board.video_show(video, body_grant(request))
+  const denied = body_revoked(request)
+  if (denied) return denied
 
   if (shown === 'not_kept') {
     return json_error(404, 'unknown_video', 'This board keeps no such video. Send it again.')

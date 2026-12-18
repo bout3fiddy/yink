@@ -64,7 +64,7 @@ async function todos_get(
   const current = registry.todos.read(now_ms)
 
   if (wanted !== null && wanted === current.version) {
-    await wait_for_change(request.signal, registry.todos, wait_ms)
+    await wait_for_change(request, registry.todos, wait_ms)
   }
 
   const latest = registry.todos.read(registry.now_ms())

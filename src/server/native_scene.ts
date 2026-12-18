@@ -44,6 +44,7 @@ import {
   type RevisionWriteResult,
   revisions_retained_max,
 } from './native_edit_revision'
+import type { Grant } from './grant'
 import type { EditDefaults } from './native_edit_fill'
 import { record_schema_problem } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
@@ -123,8 +124,9 @@ type WriteState =
   | { phase: 'writing'; member: string | null }
 
 export class NativeScene {
-  private tail: Promise<unknown> = Promise.resolve()
-  private queued = 0
+  private readonly writes = new Set<() => Promise<void>>()
+  private draining = false
+  private get queued() { return this.writes.size }
   private state: WriteState = { phase: 'ready' }
 
   private constructor(
@@ -255,10 +257,10 @@ export class NativeScene {
     return this.state.phase === 'writing' && this.state.member === member
   }
 
-  edit(edit: NativeEdit, authorized: () => boolean): Promise<NativeOutcome> {
+  edit(edit: NativeEdit, authorized: () => boolean, grant?: Grant): Promise<NativeOutcome> {
     assert(edit.base_sequence >= 1, 'a base sequence was validated')
 
-    return this.serialized(async () => {
+    return this.serialized(grant, async () => {
       if (!authorized()) return { kind: 'not_authorized' }
 
       const window = replay_window(this.journal, edit)
@@ -293,10 +295,11 @@ export class NativeScene {
     sequence: number,
     seen: number | undefined,
     authorized: () => boolean,
+    grant?: Grant,
   ): Promise<NativeOutcome> {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a sequence was validated')
 
-    return this.serialized(async () => {
+    return this.serialized(grant, async () => {
       if (!authorized()) return { kind: 'not_authorized' }
 
       // A disjoint later edit passes record CAS but is still the newer Undo step.
@@ -307,14 +310,16 @@ export class NativeScene {
   }
 
   // Writes run one at a time, in arrival order. A full queue is refused, never grown.
-  private serialized(work: () => Promise<NativeOutcome>): Promise<NativeOutcome> {
+  private serialized(
+    grant: Grant | undefined,
+    work: () => Promise<NativeOutcome>,
+  ): Promise<NativeOutcome> {
     if (this.queued === writes_queued_max) {
       return Promise.resolve({ kind: 'unavailable', reason: 'busy' })
     }
 
-    this.queued += 1
-    assert(this.queued <= writes_queued_max, 'queued writes are bounded')
-    const run = this.tail.then(async (): Promise<NativeOutcome> => {
+    const result = Promise.withResolvers<NativeOutcome>()
+    const run = async (): Promise<NativeOutcome> => {
       if (this.state.phase === 'recovering') {
         const problem = this.recover()
 
@@ -329,13 +334,36 @@ export class NativeScene {
         assert(this.state.phase === 'recovering', 'a failed save leaves the scene to recover')
         return { kind: 'unavailable', reason: 'storage_failure' }
       }
+    }
+    // A prepared intent belongs to recovery. Before that point, even the first job
+    // awaiting its turn can be removed and its space reused immediately.
+    const start = async () => {
+      release?.()
+      try {
+        result.resolve(await run())
+      } catch (error) {
+        result.reject(error)
+      } finally {
+        this.writes.delete(start)
+      }
+    }
+    this.writes.add(start)
+    assert(this.queued <= writes_queued_max, 'queued writes are bounded')
+    const release = grant?.own(() => {
+      this.writes.delete(start)
+      result.resolve({ kind: 'not_authorized' })
     })
-    this.tail = run
-      .catch(() => undefined)
-      .finally(() => {
-        this.queued -= 1
-      })
-    return run
+    if (!this.draining) void this.drain()
+    return result.promise
+  }
+
+  private async drain() {
+    assert(!this.draining, 'only one writer runs at once')
+    this.draining = true
+    await Promise.resolve()
+    for (const start of this.writes) await start()
+    this.draining = false
+    assert(this.queued === 0, 'every admitted write settled or was cancelled')
   }
 
   private async write(action: RevisionAction, dry = false): Promise<RevisionWriteResult> {

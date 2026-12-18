@@ -35,10 +35,12 @@ import {
   type WorkflowThinking,
 } from '../shared/workflows'
 import { cli_entry, repo_root } from '../cli/board_process'
-import { body_read, json_error } from './http_body'
+import { grant_end, grant_open, type Grant } from './grant'
+import { time_real, type Time } from '../shared/time'
+import { body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import type { BoardRegistry } from './board_registry'
-import { device_code_ms, device_name_length_max, type Devices } from './devices'
+import { device_code_ms, device_name_length_max, devices_max, type Devices } from './devices'
 import { device_cookie_header, device_token } from './http_gate'
 
 export const starting_ms_max = 120_000
@@ -104,6 +106,33 @@ type Wanted = { effort: Effort; pick: ThinkingWanted }
 
 let state: AgentsState | null = null
 
+// The listeners of this computer serve the same devices. The forget routes end the
+// admission synchronously after a successful registry write.
+const grants = new Map<string, Grant>()
+
+export function device_grant(id: string, time: Time): Grant {
+  assert(/^[0-9a-f]{16}$/.test(id), 'only an admitted device has a grant')
+  const prior = grants.get(id)
+  if (prior) return prior
+  if (grants.size === devices_max) {
+    for (const known of grants.keys()) if (!device_kept(known)) devices_end(known)
+  }
+  const grant = grant_open({ kind: 'device', id, time })
+  grants.set(id, grant)
+  assert(grants.size <= devices_max, 'a grant belongs to a paired device')
+  return grant
+}
+
+export function devices_end(id?: string) {
+  assert(id === undefined || /^[0-9a-f]{16}$/.test(id), 'forget one device or all of them')
+  for (const grant of grants.values()) {
+    if (id !== undefined && grant.id !== id) continue
+    grants.delete(grant.id)
+    grant_end(grant)
+    assert(grant.owned === 0, 'a forgotten device has given up its work')
+  }
+}
+
 export function agents_serve(
   devices: Devices,
   launch: Launch = host_launch,
@@ -112,6 +141,7 @@ export function agents_serve(
   models: Models = models_none,
 ) {
   assert(Number.isFinite(now_ms()), 'agents start on a clock')
+  if (state?.devices !== devices) devices_end()
   const book = new ModelBook(models.ask, now_ms, models.settings, models.thinking)
   const { at_work, gauges } = kept_read(models.kept)
   state = {
@@ -365,7 +395,7 @@ export async function agent_models_route(
 
   const agents = state.agents()
   assert(agents.length <= agents_max, 'a few agents are set up')
-  const offered = await offers_asked(agents)
+  const offered = await offers_asked(agents, body_grant(request))
   const thinkers: Record<string, Thinkers> = {}
 
   for (const [index, agent] of agents.entries()) {
@@ -536,6 +566,7 @@ export async function workflow_thinking_offered(
   name: string | null,
   model: string,
   effort: Effort | null,
+  grant?: Grant,
 ): Promise<WorkflowThinking | null | 'unavailable'> {
   assert(effort === null || effort_valid(effort), 'a level asked is a level')
 
@@ -546,7 +577,8 @@ export async function workflow_thinking_offered(
 
   if (agents.length === 0 || !model_pattern.test(model)) return null
 
-  await offers_asked(agents)
+  await offers_asked(agents, grant)
+  if (grant?.signal.aborted) return null
   const asked = effort ?? undefined
   const agent = agents.find((one) => typeof start_pick(one, model, asked) !== 'string')
 
@@ -558,15 +590,23 @@ export async function workflow_thinking_offered(
 
 // What each agent's program offers, asked of it, as much as each says within a few seconds: null
 // for one that has not said by then. Start, a workflow's model and a run's launch all ask here.
-async function offers_asked(agents: readonly AgentConfig[]): Promise<(Thinkers | null)[]> {
+async function offers_asked(agents: readonly AgentConfig[], grant?: Grant) {
   assert(state !== null, 'models are asked of a board serving agents')
   assert(agents.length <= agents_max, 'the agents set up are few')
   const { models } = state
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, models_wait_ms, null)))
-  const asked = agents.map((agent) => Promise.race([models.offered(agent), late]))
-  const offered = await Promise.all(asked)
-  clearTimeout(timer)
+  const time = grant?.time ?? time_real
+  const late = Promise.withResolvers<null>()
+  const finish = () => late.resolve(null)
+  const timer = time.timeout_set(finish, models_wait_ms)
+  const release = grant?.own(() => {
+    time.timeout_clear(timer)
+    finish()
+  })
+  const asked = agents.map((agent) => Promise.race([models.offered(agent), late.promise]))
+  const offered = await Promise.all(asked).finally(() => {
+    release?.()
+    time.timeout_clear(timer)
+  })
   assert(offered.length === agents.length, 'each agent asked has its answer or none')
   return offered
 }
@@ -589,12 +629,12 @@ export const workflow_no_agent = 'No agent is set up on this computer.'
 
 // A new workflow's model, or an older one's that has none: the default agent at the model its
 // program starts with, at its usual level. Null where no agent offers one.
-export async function workflow_thinking_default(): Promise<WorkflowThinking | null> {
+export async function workflow_thinking_default(grant?: Grant): Promise<WorkflowThinking | null> {
   const agent = agent_default_config()
 
   if (state === null || agent === null) return null
 
-  const [offer = null] = await offers_asked([agent])
+  const [offer = null] = await offers_asked([agent], grant)
 
   if (offer === null || !model_pattern.test(offer.chosen)) return null
 

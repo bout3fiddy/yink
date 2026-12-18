@@ -23,7 +23,7 @@ const key_pattern = /^[A-Za-z0-9_.-]{16,512}$/
 // Whether a key is one line plain enough to keep as it is.
 export const key_plain = (key: string) => key_pattern.test(key)
 const tries_max = 3
-const check_ms = 10_000
+export const check_ms = 10_000
 
 export const voice_question = [
   'Voice: this computer hears speech on its processor, a few seconds behind.',
@@ -71,14 +71,16 @@ export function voice_text(voice: Voice): string {
   return `${lines.join('\n')}\n`
 }
 
-export type KeyCheck = (hear: Exclude<Hear, 'here'>, key: string) => Promise<boolean | null>
+export type KeyCheck = (
+  hear: Exclude<Hear, 'here'>, key: string, signal?: AbortSignal,
+) => Promise<boolean | null>
 
 // Whether the service takes the key: true or false, or null when it could not be asked.
-export const key_check: KeyCheck = async (hear, key) => {
+export const key_check: KeyCheck = async (hear, key, signal) => {
   try {
     const answer = await fetch(service_models[hear], {
       headers: { authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(check_ms),
+      signal: signal ?? AbortSignal.timeout(check_ms),
     })
     await answer.body?.cancel()
     if (answer.ok) return true

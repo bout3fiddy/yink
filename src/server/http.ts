@@ -55,6 +55,7 @@ import type { BoardRegistry } from './board_registry'
 import {
   body_admit,
   body_discard,
+  body_grant,
   body_revoked,
   json_error,
   lookup_error,
@@ -74,6 +75,9 @@ import {
   device_pair_code,
   device_pair_route,
   device_kept,
+  device_grant,
+  devices_end,
+  devices_serving,
   device_paired,
 } from './http_agents'
 import {
@@ -118,6 +122,7 @@ import {
 import {
   guest_credential_present,
   guest_from_request,
+  guest_grant,
   guest_lease_holds,
   guest_socket_track,
   guest_socket_untrack,
@@ -143,6 +148,7 @@ import type { PrepareBinding } from './http_attach'
 import { denied, whiteboard_route } from './http_whiteboard'
 import { stream_path } from '../shared/request_stream'
 import { direct_paths, direct_revoke, direct_route } from './http_direct'
+import { grant_own, type Grant } from './grant'
 import { HttpWork } from './http_work'
 import { RequestListener } from './request_listener'
 import { HeldPeer, held_device_sockets_max, held_local_sockets_max } from './http_held'
@@ -248,6 +254,8 @@ type DrawingData = {
   resume?: string
   device: string | null
   guest: GuestStamp | null
+  grant?: Grant
+  release?: () => void
 }
 type SocketData = DrawingData | RequestListener | HeldPeer
 type Socket = ServerSocket<SocketData>
@@ -272,8 +280,7 @@ const device_sockets = new Set<Socket>()
 export function device_sockets_close(): void {
   direct_revoke()
   const open = [...device_sockets]
-  device_sockets.clear()
-  for (const socket of open) device_socket_revoke(socket)
+  devices_end()
   assert(device_sockets.size === 0, 'no device keeps a live connection once forgotten')
   const devices_only = (socket: Socket) => !(socket.data instanceof RequestListener)
   assert(open.every(devices_only), 'only pages of devices are closed')
@@ -285,11 +292,7 @@ export function device_sockets_close_one(id: string): void {
   assert(/^[0-9a-f]{16}$/.test(id), 'a device is named by its id')
   const own = (socket: Socket) =>
     !(socket.data instanceof RequestListener) && socket.data.device === id
-  const open = [...device_sockets].filter(own)
-  for (const socket of open) {
-    device_sockets.delete(socket)
-    device_socket_revoke(socket)
-  }
+  devices_end(id)
   assert(![...device_sockets].some(own), 'a forgotten device keeps no live connection')
 }
 
@@ -303,12 +306,13 @@ function device_forgotten(socket: Socket): boolean {
   return forgotten
 }
 
-// Stop in-flight reads at revocation. The socket still occupies its place until close.
+// Return the held place before the transport acknowledges close.
 function device_socket_revoke(socket: Socket): void {
   const page = socket.data
   assert(!(page instanceof RequestListener), 'a listener belongs to an agent')
   assert(page.device !== null, 'only a paired page is revoked')
-  if (page instanceof HeldPeer) page.close()
+  device_sockets.delete(socket)
+  if (page instanceof HeldPeer) held_close(socket, page)
   socket.close(4001, 'This device was unpaired.')
 }
 
@@ -335,23 +339,12 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
     fetch: answer,
     websocket: {
       max_message_bytes: sync_message_size_bytes_max,
-      open: (socket) =>
-        guard(
-          () => {
-            if (work.closed) return socket.close(1001)
-
-            if (socket.data instanceof RequestListener) return socket.data.open(socket)
-
-            if (device_forgotten(socket)) return device_socket_revoke(socket)
-
-            if (socket.data instanceof HeldPeer) return held_open(socket, socket.data)
-
-            if (socket.data.device !== null) device_sockets.add(socket)
-            if (socket.data.guest !== null) guest_socket_track(socket.data.guest.id, socket)
-            socket_open(registry, socket, socket.data)
-          },
-          () => undefined,
-        ),
+      open: (socket) => guard(() => {
+        if (work.closed) return socket.close(1001)
+        if (socket.data instanceof RequestListener) return socket.data.open(socket)
+        if (device_forgotten(socket)) return device_socket_revoke(socket)
+        socket_admit(registry, socket, socket.data)
+      }, () => undefined),
       message: (socket, message) =>
         guard(
           () => {
@@ -367,6 +360,7 @@ export function server_start(options: ServerOptions): Promise<Server<SocketData>
           () => {
             if (socket.data instanceof RequestListener) return socket.data.close()
 
+            socket.data.release?.()
             device_sockets.delete(socket)
             if (socket.data instanceof HeldPeer) return held_close(socket, socket.data)
 
@@ -392,15 +386,39 @@ function answer_create(
   assert(page.length > 0, 'the page is built')
   assert(!work.closed, 'a server answers from its start')
   // A held question waits in room of its own, and never takes another request's.
-  const held: Answer = (sent, server) => {
-    const routed = () => request_route(sent, server, options, page, fronted(Date.now()), held)
-    return guard(() => work.held_run(routed), () => text(500, 'Internal error.'))
+  const dispatch = (carried: boolean): Answer => (sent, server) => guard(() => {
+    // Restore the length before any route. A CONNECT has no path and goes no further.
+    const valid = URL.parse(sent.url)?.pathname.startsWith('/')
+    const relay = options.relay_origin
+    const request = valid && relay !== undefined ? relay_request(sent, relay) : sent
+    const routed = () => {
+      if (!valid) return body_discard(sent).then(() => text(400, 'Bad request.'))
+      return request_route(request, server, options, page, fronted(options.registry.now_ms()), held)
+    }
+    return carried ? work.held_run(routed, request) : work.run(routed, request)
+  }, () => text(500, 'Internal error.'))
+  const held = dispatch(true)
+  return dispatch(false)
+}
+
+function socket_admit(registry: BoardRegistry, socket: Socket, page: HeldPeer | DrawingData) {
+  const time = registry.clock()
+  assert(!page.release, 'only a new socket needs its place')
+  assert(!drawing(page) || !page.guest || !page.device, 'a socket has only one admission')
+  if (page.device !== null) {
+    const grant = device_grant(page.device, time)
+    const release = grant_own(grant, () => device_socket_revoke(socket))
+    if (!release) return
+    page.release = release
+    device_sockets.add(socket)
+    if (drawing(page)) page.grant = grant
   }
-  const answer: Answer = (sent, server) => {
-    const routed = () => request_route(sent, server, options, page, fronted(Date.now()), held)
-    return guard(() => work.run(routed), () => text(500, 'Internal error.'))
+  if (page instanceof HeldPeer) return held_open(socket, page)
+  if (page.guest !== null) {
+    page.grant = guest_socket_track(page.guest.id, socket, time)
+    if (!page.grant.live) return
   }
-  return answer
+  socket_open(registry, socket, page)
 }
 
 // The board is opened when its first page connects. A connection it has no room for is
@@ -416,9 +434,13 @@ function socket_open(registry: BoardRegistry, socket: Socket, data: DrawingData)
 
   // How this page takes what the board sends is settled here, with its one socket object.
   const minimal = socket_minimal(socket, data)
-  const accepted = lookup.board.session_open(data.session_id, data.role, minimal, data.guest)
+  const accepted = lookup.board.session_open(
+    data.session_id, data.role, minimal, data.guest, data.grant,
+  )
 
-  if (!accepted) socket.close(1013, 'The board has too many connections.')
+  if (!accepted && !data.grant?.signal.aborted) {
+    socket.close(1013, 'The board has too many connections.')
+  }
 }
 
 // A guest's message is read only while its lease holds, which the clock can end first.
@@ -560,23 +582,14 @@ function stale_generation(request: Request, url: URL, generation: string | null)
   return supplied !== generation
 }
 
-// Through the handshake server a body's length comes in its own header, and is restored before any
-// route. A request without a path of its own, as a CONNECT is, goes no further: anyone on the
-// network can send one, and each route takes the path as absolute.
 const request_route = (
-  sent: Request,
+  request: Request,
   server: Server<SocketData>,
   options: ServerOptions,
   native_html: string,
   fronted_html: string,
   held: Answer,
 ): Route => {
-  if (!URL.parse(sent.url)?.pathname.startsWith('/')) {
-    return body_discard(sent).then(() => text(400, 'Bad request.'))
-  }
-
-  const relay = options.relay_origin
-  const request = relay === undefined ? sent : relay_request(sent, relay)
   const routed = body_oversized(request)
     ? body_refused(request)
     : route(request, server, options, native_html, fronted_html, held)
@@ -691,7 +704,9 @@ function settings_asker(
   const local = loopback_request(url, server, request, options)
   const key = options.machine_key
   const mac = local && !relay && key !== undefined && authorized(request, key)
-  const paired = device_token(request, relay, device_paired) !== null
+  const token = device_token(request, relay, device_paired)
+  const paired = token !== null
+  if (local && !mac && token) device_admit(request, token, options.registry)
   assert(!mac || local, 'only loopback is the Mac')
   assert(!relay || !mac, 'nothing over the handshake server is the Mac')
   const who = mac ? 'this computer' : device_named(request)
@@ -767,6 +782,15 @@ const workspace_paths = [path_follow, path_todos, path_workflows]
 
 async function workspace_route(request: Request, url: URL, options: ServerOptions) {
   const { registry, machine_key } = options
+  const session = url.searchParams.get('session')
+  const owner = request.headers.get('x-board-owner')
+  if (owner && session && machine_key && !body_grant(request)) {
+    const member = registry.member_for_owner(session, owner)
+    if (member && authorized(request, registry.credential(machine_key, session, owner))) {
+      const grant = registry.agent_grant(session, member.id)
+      body_admit(request, () => grant.live, grant)
+    }
+  }
   assert(workspace_paths.includes(url.pathname), 'a workspace route')
   try {
     if (url.pathname === path_follow) return await follow_route(request, url, registry)
@@ -888,7 +912,8 @@ function board_route(
 
   if (pathname === path_sync) return sync_upgrade(request, url, id, server, options, local)
 
-  const owner = () => caller_is_owner(request, options.relay_origin ?? null, local)
+  const owner = () => body_grant(request)?.live !== false &&
+    caller_is_owner(request, options.relay_origin ?? null, local)
   if (pathname === path_drawing_png) return drawing_route(request, url, registry, id, owner)
   if (pathname === path_page_shots) {
     return page_shots_route(request, url, (run) => board_with(registry, id, run), owner)
@@ -1003,6 +1028,10 @@ function devices_route(
   assert(!mac || key !== undefined, 'only the machine key proves the Mac')
 
   if (device_paths.includes(url.pathname)) {
+    if (local && !mac) {
+      const token = device_token(request, relay, device_paired)
+      if (token) device_admit(request, token, options.registry)
+    }
     const close = device_sockets_close_one
     return devices_settings_route(request, url.pathname, local && mac, relay, close)
   }
@@ -1016,6 +1045,13 @@ function devices_route(
     }
     return json_error(404, 'unknown_route', 'No such route.')
   })
+}
+
+function device_admit(request: Request, token: string, registry: BoardRegistry) {
+  const id = devices_serving()?.devices.id_of(token)
+  assert(id != null, 'a paired token names its device')
+  assert(!body_grant(request), 'a request has a single device')
+  body_admit(request, () => device_paired(token), device_grant(id, registry.clock()))
 }
 
 // Whether a request from elsewhere may go on: null or a cookie to set if so (a page that pairs
@@ -1046,7 +1082,7 @@ function gate(
 
   const paired = device_token(request, relay !== null, device_paired)
   if (paired !== null) {
-    body_admit(request, () => device_paired(paired))
+    device_admit(request, paired, options.registry)
     return null
   }
 
@@ -1177,13 +1213,14 @@ function held_admit(socket: Socket, peer: HeldPeer): 'full' | 'reserved' {
   assert(!kept.has(socket), 'an opening socket takes one place')
   kept.add(socket)
   held_kept.set(holder, kept)
-  if (peer.device !== null) device_sockets.add(socket)
   return 'reserved'
 }
 
 function held_open(socket: Socket, peer: HeldPeer): void {
   if (held_admit(socket, peer) === 'reserved') return peer.open(socket)
 
+  peer.release?.()
+  device_sockets.delete(socket)
   peer.close()
   assert(!device_sockets.has(socket), 'a refused socket took no place')
   return socket.close(1013, 'As many held connections as may be kept are open.')
@@ -1362,9 +1399,9 @@ function stage_preview(board: Board, request: Request): Response {
   return new Response(null, { status: 204, headers })
 }
 
-async function image_get(board: Board, owner: () => boolean): Promise<Response> {
+async function image_get(board: Board, owner: () => boolean, request: Request): Promise<Response> {
   assert(document_hash_pattern.test(board.document_state().hash), 'a board has a hash')
-  const image = await board.image_get()
+  const image = await board.image_get(body_grant(request))
   if (!owner()) return json_error(403, 'unpaired', 'Pair this device again.')
   return image_response(image)
 }
@@ -1402,7 +1439,9 @@ function drawing_route(
   id: string,
   owner: () => boolean,
 ): Response | Promise<Response> {
-  if (request.method === 'GET') return board_with(registry, id, (board) => image_get(board, owner))
+  if (request.method === 'GET') {
+    return board_with(registry, id, (board) => image_get(board, owner, request))
+  }
   if (request.method !== 'PUT') return text(405, 'Use GET to fetch the drawing.')
 
   const hash = url.searchParams.get('document_hash') ?? ''
@@ -1569,7 +1608,7 @@ function route_access(
     body_admit(request, () => {
       const now = caller_guest(request, url, options, relay, local)
       return now?.id === guest.id && now.board === guest.board
-    })
+    }, guest_grant(guest.id, options.registry.clock()))
     if (!guest_route_allowed(request.method, url, guest.board)) {
       return body_discard(request).then(() =>
         json_error(403, 'guest_forbidden', 'Guest access is limited to this board.'),
@@ -1637,7 +1676,7 @@ function route_multiplayer(
     secure: request_secure(url, relay !== null),
     pairing: options.pairing,
     handshake_origin: options.handshake_origin?.() ?? null,
-    get now_ms() { return Date.now() },
+    get now_ms() { return options.registry.now_ms() },
   })
 }
 
@@ -1655,7 +1694,7 @@ function caller_guest(
   if (device_token(request, relay !== null, device_paired) !== null) return null
   const key = options.machine_key
   if (local && relay === null && key !== undefined && authorized(request, key)) return null
-  const guest = guest_from_request(request, relay !== null)
+  const guest = guest_from_request(request, relay !== null, options.registry.now_ms())
   assert(guest === null || guest.board.length > 0, 'guest session names one board')
   return guest
 }

@@ -10,13 +10,18 @@ import {
   type RenderAnswer,
   type RenderRequest,
 } from '../shared/board_render'
+import type { Grant } from './grant'
 import type { Time, TimerHandle } from '../shared/time'
 
 export type RenderResult =
   | { readonly kind: 'answer'; readonly answer: RenderAnswer }
   | { readonly kind: 'stage_absent' | 'stage_slow' | 'busy' }
 
-type Waiting = { readonly resolve: (result: RenderResult) => void; readonly timer: TimerHandle }
+type Waiting = {
+  readonly resolve: (result: RenderResult) => void
+  readonly timer: TimerHandle
+  release?: (() => void) | null
+}
 
 export class BoardRenders {
   private readonly waiting = new Map<string, Waiting>()
@@ -25,7 +30,11 @@ export class BoardRenders {
 
   // Sends the request to the stages `send` reaches, and resolves with the first answer.
   // `send` returns how many stages it reached.
-  ask(request: RenderRequest, send: (request: RenderRequest) => number): Promise<RenderResult> {
+  ask(
+    request: RenderRequest,
+    send: (request: RenderRequest) => number,
+    grant?: Grant,
+  ): Promise<RenderResult> {
     assert(render_id_pattern.test(request.id), 'a request is named')
     assert(!this.waiting.has(request.id), 'a request is asked once')
 
@@ -37,11 +46,15 @@ export class BoardRenders {
       const timer = this.time.timeout_set(() => {
         this.settle(request.id, { kind: 'stage_slow' })
       }, render_wait_ms_max)
-      this.waiting.set(request.id, { resolve, timer })
+      const waiting: Waiting = { resolve, timer }
+      this.waiting.set(request.id, waiting)
+      waiting.release = grant?.own(() => this.settle(request.id, { kind: 'busy' }))
+      if (waiting.release === null) return
       assert(this.waiting.size <= render_requests_count_max, 'waiting requests are bounded')
       try {
         if (send(request) === 0) this.settle(request.id, { kind: 'stage_absent' })
       } catch (error) {
+        waiting.release?.()
         if (this.waiting.delete(request.id)) this.time.timeout_clear(timer)
         reject(error)
       }
@@ -60,6 +73,7 @@ export class BoardRenders {
     const waiting = this.waiting.get(id)
     if (!waiting) return false
     this.waiting.delete(id)
+    waiting.release?.()
     this.time.timeout_clear(waiting.timer)
     waiting.resolve(result)
     assert(!this.waiting.has(id), 'a receipt settles only once')

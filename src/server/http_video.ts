@@ -16,7 +16,9 @@ import {
 } from '../shared/chat_video'
 import type { BoardRegistry } from './board_registry'
 import { video_admit } from './board_videos'
-import { body_discard, body_revoked, json_error, lookup_error } from './http_body'
+import {
+  body_discard, body_grant, body_reader, body_revoked, json_error, lookup_error,
+} from './http_body'
 import { json_no_store } from './http_sessions'
 import type { VideoUpload } from './storage'
 
@@ -56,12 +58,15 @@ export async function video_put_route(
     return release === 'busy' ? video_busy() : video_full()
   }
 
+  const grant = body_grant(request)
+  const detach = grant?.own(release)
   try {
     const upload = await lookup.board.videos.upload()
     const arrival = { request, registry, session, current, upload, declared, pdf }
     return await video_arrive(arrival)
   } finally {
-    release()
+    detach?.()
+    if (!grant?.signal.aborted) release()
   }
 }
 
@@ -103,17 +108,23 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
   assert(request.body !== null, 'a video with a length has a body')
   assert(declared <= video_bytes_max, 'room was given for a bounded video')
   let kept = false
-
+  let discarded: Promise<void> | undefined
+  const discard = () => (discarded ??= upload.discard())
+  const { reader, release } = body_reader(request, () => {
+    void discard().catch(() => undefined) // Joined in finally.
+  })
+  assert(reader !== undefined, 'a video body has a reader')
   try {
-    const received = await video_receive(request.body, upload, declared, arrival.pdf)
+    const signal = body_grant(request)?.signal
+    const received = await video_receive(reader, upload, declared, arrival.pdf, signal)
+    const denied = body_revoked(request)
+    if (denied) return denied
 
     if (arrival.pdf && received.kind === 'not_video') {
       return json_error(415, 'not_pdf', 'Send a PDF file.')
     }
     if (received.kind !== 'whole') return received.kind === 'not_video' ? not_video() : broken()
 
-    const denied = body_revoked(request)
-    if (denied) return denied
     if (!current()) return json_error(403, 'not_linked', 'Board assignment changed.')
 
     // Looked up after the body has arrived: the board may have been set aside meanwhile.
@@ -121,7 +132,10 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
 
     if (lookup.kind !== 'board') return lookup_error(lookup)
 
-    await lookup.board.videos.keep(upload, received.video.sha256)
+    // From here the disk owns the atomic rename. Never race it with discard.
+    release()
+    await lookup.board.videos.keep(upload, received.video.sha256, signal)
+    if (signal?.aborted) return body_revoked(request)!
     kept = true
     if (received.video.type === pdf_type) {
       assert(arrival.pdf, 'only a PDF upload can store a document')
@@ -132,7 +146,8 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
     assert(lookup.board.videos.kept(received.video), 'the board holds what it says it kept')
     return json_no_store({ status: 'success', code: 'video_kept', session, video: received.video })
   } finally {
-    if (!kept) await upload.discard()
+    release()
+    if (!kept) await discard()
   }
 }
 
@@ -144,14 +159,14 @@ type Probe =
 // Reads the body to its end, writing it as it comes. A body whose first bytes are not a video's
 // is read to its end too, written nowhere, so the page that sent it reads why it was refused.
 async function video_receive(
-  body: ReadableStream<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
   upload: VideoUpload,
   declared: number,
   pdf: boolean,
+  signal?: AbortSignal,
 ): Promise<Received> {
   assert(Number.isSafeInteger(declared) && declared > 0, 'a video arrives with its length')
   const hash = createHash('sha256')
-  const reader = body.getReader()
   let probe: Probe = { kind: 'checking', head: new Uint8Array(0) }
   let bytes = 0
 
@@ -159,7 +174,7 @@ async function video_receive(
     for (;;) {
       const chunk = await reader.read()
 
-      if (chunk.done) break
+      if (signal?.aborted || chunk.done) break
 
       bytes += chunk.value.byteLength
 

@@ -60,7 +60,9 @@ import { wake_route } from './http_wake'
 import type { BoardWake } from './board_wake'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import {
+  body_admit, body_discard, body_grant, body_read, body_revoked, json_error, lookup_error,
+} from './http_body'
 import { json_no_store, listener_names } from './http_sessions'
 import { wait_for_change } from './http_wait'
 import { authorized } from './whiteboard_keys'
@@ -371,8 +373,8 @@ async function host_route(scoped: ScopedRequest, wake?: BoardWake) {
     registry.member_for_owner(session, owner)?.id === member.id &&
     owner === request.headers.get('x-board-owner') &&
     authorized(request, registry.credential(key, session, owner))
-
   if (owner === null || !member || !current()) return denied(request)
+  if (!body_grant(request)) body_admit(request, current, registry.agent_grant(session, member.id))
 
   const carried = carried_routes.get(action)
 
@@ -1184,9 +1186,9 @@ async function chat_held(
     if (roster !== listening_key(shown.map((member) => member.id))) return read()
   }
 
-  await wait_for_change(request.signal, events, chat_wait_ms)
+  await wait_for_change(request, events, chat_wait_ms)
   assert(session.length > 0, 'a held reader still names its board')
-  return read()
+  return body_revoked(request) ?? read()
 }
 
 // The board's conversation, for any reader of the board. `since` is the change count the

@@ -51,6 +51,7 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
     const left_ms = until_ms - time.now_ms()
     if (left_ms <= 0) return end()
     timer = time.timeout_set(watch, Math.min(left_ms, 2 ** 31 - 1))
+    timer.unref?.()
   }
   watch()
   return {
@@ -82,27 +83,33 @@ export const grant_own = (grant: Grant, stop: Stop) => grant.own(stop)
 export function grant_timer(grant: Grant, run: Stop, delay_ms: number): Stop | null {
   assert(Number.isFinite(delay_ms) && delay_ms >= 0, 'a timer waits a finite interval')
   const { time } = grant
-  let timer: TimerHandle
-  const release = grant_own(grant, () => time.timeout_clear(timer))
+  let timer: TimerHandle | undefined
+  const clear = () => {
+    if (timer !== undefined) time.timeout_clear(timer)
+    timer = undefined
+  }
+  const release = grant_own(grant, clear)
   if (!release) return null
   timer = time.timeout_set(() => {
     release()
-    if (grant.live) run()
+    if (timer !== undefined && grant.live) run()
+    timer = undefined
   }, delay_ms)
+  timer.unref?.()
   return () => {
     release()
-    time.timeout_clear(timer)
+    clear()
   }
 }
 
-type Place = { grant: Grant; release: Stop; close: Stop }
+type Place<T> = { grant: Grant; release: Stop; close: Stop; data: T }
 type Taken = { ok: true; release: Stop } | { ok: false; reason: 'taken' | 'full' | 'ended' }
 
-export function grant_places_open(total_max: number, guests_max: number) {
+export function grant_places_open<T = undefined>(total_max: number, guests_max: number) {
   assert(Number.isSafeInteger(total_max) && total_max > 0, 'a board has room')
   assert(guests_max >= 0 && guests_max < total_max, 'guests leave owner room')
   assert(Number.isSafeInteger(guests_max), 'guest places are whole')
-  const sessions = new Map<string, Place>()
+  const sessions = new Map<string, Place<T>>()
   return {
     sessions, total_max, guests_max,
     get total() { return sessions.size },
@@ -114,11 +121,12 @@ export function grant_places_open(total_max: number, guests_max: number) {
   }
 }
 
-export function grant_place_take(
-  places: ReturnType<typeof grant_places_open>,
+export function grant_place_take<T>(
+  places: ReturnType<typeof grant_places_open<T>>,
   grant: Grant,
   session_id: string,
   close: Stop,
+  ...data: undefined extends T ? [] : [T]
 ): Taken {
   if (!grant.live) {
     close()
@@ -144,7 +152,7 @@ export function grant_place_take(
   if (!detach) return { ok: false, reason: 'ended' }
   prior?.release()
   assert(!sessions.has(session_id), 'the prior socket has given up its place')
-  sessions.set(session_id, { grant, release, close })
+  sessions.set(session_id, { grant, release, close, data: data[0] as T })
   assert(places.total <= total_max, 'each connection has a place')
   assert(places.guests <= guests_max, 'guest places are shared across grants')
   prior?.close()

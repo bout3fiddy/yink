@@ -6,7 +6,7 @@ import { document_hash } from '../shared/document_hash'
 import { sketch_moves, sketch_read, sketch_reads_max } from '../shared/living_sketch'
 import { shape_is_guest } from '../shared/multiplayer'
 import type { BoardRegistry } from './board_registry'
-import { body_read, json_error, lookup_error } from './http_body'
+import { body_grant, body_read, json_error, lookup_error } from './http_body'
 import type { NativeSceneRead } from './native_scene'
 import type { SceneRequest } from './native_scene_request'
 
@@ -69,7 +69,8 @@ export async function sketches_route(request: Request, registry: BoardRegistry, 
   assert(board.session === id, 'the drawing belongs to this board')
   assert(scene.base_sequence > 0, 'a read has a revision')
   const edit = { request_id: randomUUID(), base_sequence: scene.base_sequence, request: plan }
-  const result = await board.native.edit(edit, () => registry.find(id) !== null)
+  const listed = () => registry.find(id) !== null
+  const result = await board.native.edit(edit, listed, body_grant(request))
   return result.kind === 'written' || result.kind === 'unchanged'
     ? Response.json({ ok: true })
     : invalid()

@@ -4,6 +4,7 @@ import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { request_frame, stream_busy, stream_detached } from '../shared/request_stream'
 import { events_count_max, whiteboard_protocol } from '../shared/whiteboard'
+import type { Grant } from './grant'
 import type { BoardRegistry } from './board_registry'
 import { thinking_wanted } from './http_agents'
 import { authorized } from './whiteboard_keys'
@@ -26,6 +27,7 @@ export class RequestListener {
     private session: string,
     private owner: string,
     private member: BoardMember,
+    private grant: Grant,
     private current: () => boolean,
     private pictures: PicturesLevel,
   ) {}
@@ -57,6 +59,7 @@ export class RequestListener {
       session,
       owner,
       member,
+      registry.agent_grant(session, member.id),
       current,
       pictures_level(request.headers),
     )
@@ -65,7 +68,7 @@ export class RequestListener {
   open(peer: Peer): void {
     assert(this.subscription.phase === 'admitted', 'one subscription per upgraded peer')
 
-    if (!this.current()) return this.stop(peer, stream_detached)
+    if (!this.grant.live || !this.current()) return this.stop(peer, stream_detached)
 
     assert(this.seen.size === 0, 'catch-up starts with no prior deliveries')
     const unsubscribe = this.registry.subscribe(this.session, (detached) => {
