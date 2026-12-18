@@ -287,9 +287,7 @@ export class Board {
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
   // A full board first lets go of the pictures nothing shows any more. A picture for a page
   // that already shows as many as a page holds is refused, unless that page shows it already.
-  async picture_put(
-    bytes: Uint8Array, page: string | null = null, grant?: Grant,
-  ): Promise<PicturePut> {
+  picture_put(bytes: Uint8Array, page: string | null = null): PicturePut {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
 
@@ -301,17 +299,13 @@ export class Board {
 
     let kept = this.pictures.put(bytes)
 
-    if (kept === 'full' && (await this.pictures_sweep()) > 0 && grant?.live !== false) {
+    if (kept === 'full' && this.pictures_sweep() > 0) {
       kept = this.pictures.put(bytes)
     }
 
     if (typeof kept === 'string') return kept
 
-    if (!this.picture_kept(kept.hash)) {
-      const asset = picture_asset(this.session, kept) as unknown as TLRecord
-      await this.room.updateStore((store) => store.put(asset))
-      this.copy_now()
-    }
+    if (!this.picture_kept(kept.hash)) this.asset_put(picture_asset(this.session, kept))
 
     assert(this.picture_kept(kept.hash), 'a kept picture has its record on the canvas')
     return kept
@@ -361,16 +355,28 @@ export class Board {
       return size === null ? 'not_playable' : 'not_kept'
     }
 
-    const shown: CanvasVideo = { ...video, ...size }
+    return this.video_record_put({ ...video, ...size })
+  }
+
+  // The file may have been swept while its header was being read.
+  video_record_put(video: CanvasVideo): CanvasVideo | 'not_kept' | 'not_playable' {
+    assert(!this.closed, 'videos are shown only by an open board')
+    if (!this.videos.kept(video)) return 'not_kept'
+    if (!canvas_video_playable(video.type)) return 'not_playable'
 
     if (this.video_shown(video.sha256) === null) {
-      const asset = canvas_video_asset(this.session, shown) as unknown as TLRecord
-      await this.room.updateStore((store) => store.put(asset))
-      this.copy_now()
+      this.asset_put(canvas_video_asset(this.session, video))
     }
 
     assert(this.video_shown(video.sha256) !== null, 'a shown video has its record on the canvas')
-    return shown
+    return video
+  }
+
+  // Storage broadcasts committed changes but leaves schema validation to the writer.
+  private asset_put(asset: ReturnType<typeof picture_asset | typeof canvas_video_asset>): void {
+    const record = schema.types.asset.validate(asset)
+    this.room.storage.transaction((tx) => tx.set(record.id, record))
+    this.copy_now()
   }
 
   // The video a video shape may name: one the board keeps whole, with the board's own record
@@ -389,17 +395,19 @@ export class Board {
     return shown
   }
 
-  private async pictures_sweep(): Promise<number> {
+  private pictures_sweep(): number {
     assert(!this.closed, 'only an open board lets pictures go')
-    const retained = this.native.records_retained()
-    const named = pictures_named([...this.document_records(), ...retained])
-    const shown = this.videos_on_canvas()
+    const documents = this.document_records()
+    const records = [...documents, ...this.native.records_retained()]
+    const named = pictures_named(records)
+    const shown = videos_shown_named(records)
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
-    await this.room.updateStore((store) => {
-      for (const record of store.getAll()) {
-        if (!canvas_rules.record_stays(record, this.session, kept)) store.delete(record.id)
+    this.room.storage.transaction((tx) => {
+      for (const record of documents) {
+        if (!canvas_rules.record_stays(record, this.session, kept)) tx.delete(record.id)
       }
     })
+    // Both releases must stop naming the old assets before their files can go.
     this.copy_now()
     const dropped = this.pictures.keep(named)
     assert(dropped >= 0, 'a sweep never adds a picture')
