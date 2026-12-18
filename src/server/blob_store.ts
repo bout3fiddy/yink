@@ -24,6 +24,7 @@ export const blob_link_prefix = '.link-'
 
 const temp_prefix = '.part-'
 const active_temps = new Set<string>()
+const active_blobs = new Map<string, number>()
 const media_columns = ['session', 'kind', 'sha256', 'bytes', 'modified_ms'] as const
 const notes_columns = ['day', 'line', 'charged', 'sha256'] as const
 
@@ -157,6 +158,22 @@ function has_table(db: Sqlite, name: 'media' | 'notes'): boolean {
   return Boolean(row)
 }
 
+export function blob_hold(target: string): void {
+  assert(path.isAbsolute(target), 'a held blob is an absolute file')
+  const holds = active_blobs.get(target) ?? 0
+  assert(holds >= 0, 'blob hold counts never go negative')
+  active_blobs.set(target, holds + 1)
+}
+
+// A caller holds a published blob against a sweep until a row names it, or its cleanup runs.
+export function blob_release(target: string): void {
+  assert(path.isAbsolute(target), 'a released blob is an absolute file')
+  const holds = active_blobs.get(target)
+  assert(holds !== undefined && holds > 0, 'a released blob was held')
+  if (holds === 1) active_blobs.delete(target)
+  else active_blobs.set(target, holds - 1)
+}
+
 export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): void {
   assert(path.isAbsolute(blobs_dir), 'blobs live in an absolute directory')
   assert(blob_sha_pattern.test(sha256), 'a swept blob is named by sha256')
@@ -168,7 +185,9 @@ export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): v
       db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1').get(sha256)) {
     return
   }
-  blob_files.rm_sync(path.join(blobs_dir, sha256))
+  const file = path.join(blobs_dir, sha256)
+  if (active_blobs.has(file)) return
+  blob_files.rm_sync(file)
 }
 
 export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
@@ -188,6 +207,7 @@ export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
     }
     if (!blob_sha_pattern.test(name)) continue
     if (media_q?.get(name) || notes_q?.get(name)) continue
+    if (active_blobs.has(file)) continue
     blob_files.rm_sync(file)
   }
   assert(blob_files.lstat_sync(blobs_dir)?.is_dir === true, 'swept the blobs directory itself')
@@ -243,16 +263,26 @@ export async function blob_publish_async(
   await dir_ensure_async(blobs_dir, 'Unsafe blobs directory.')
   const target = path.join(blobs_dir, sha256)
   const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  blob_hold(target)
   active_temps.add(temp)
+  let published = false
   try {
-    await file_stage_bytes_async(temp, bytes)
-    await blob_link_once_async(temp, target)
+    try {
+      await file_stage_bytes_async(temp, bytes)
+      await blob_link_once_async(temp, target)
+    } finally {
+      try {
+        await blob_files.rm_async(temp)
+      } finally {
+        active_temps.delete(temp)
+      }
+    }
+    directory_sync(blobs_dir)
+    published = true
+    return target
   } finally {
-    await blob_files.rm_async(temp)
-    active_temps.delete(temp)
+    if (!published) blob_release(target)
   }
-  directory_sync(blobs_dir)
-  return target
 }
 
 async function blob_publish_file_async(
@@ -262,9 +292,16 @@ async function blob_publish_file_async(
   assert(blob_sha_pattern.test(sha256), 'publish targets one sha256 blob')
   await dir_ensure_async(blobs_dir, 'Unsafe blobs directory.')
   const target = path.join(blobs_dir, sha256)
-  const created = await blob_link_once_async(staged_file, target)
-  directory_sync(blobs_dir)
-  return { target, created }
+  blob_hold(target)
+  let published = false
+  try {
+    const created = await blob_link_once_async(staged_file, target)
+    directory_sync(blobs_dir)
+    published = true
+    return { target, created }
+  } finally {
+    if (!published) blob_release(target)
+  }
 }
 
 function blob_hardlink_sync(target: string, dest: string): void {
@@ -541,11 +578,15 @@ function video_upload_create(
       if (signal?.aborted) return
       ctx.use(true, () => undefined)
       const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
-      if (signal?.aborted) {
-        ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
-        return
+      let committed = false
+      try {
+        if (signal?.aborted) return
+        video_row_commit(ctx, hash, size_bytes, Math.round(now_ms))
+        committed = true
+      } finally {
+        blob_release(target)
+        if (!committed) ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
       }
-      video_row_commit(ctx, hash, size_bytes, Math.round(now_ms))
       await video_mirror_link(ctx.vid_dir, target, part, hash, created, now_ms)
       assert(!open, 'a kept video is closed')
     },
@@ -562,18 +603,13 @@ function video_row_commit(
 ): void {
   assert(video_hash_pattern.test(hash), 'video row names a sha256')
   assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'video row bytes are bounded')
-  try {
-    ctx.use(true, (db) => sqlite_write(db, () => {
-      db.prepare(`
-        INSERT INTO media (session, kind, sha256, bytes, modified_ms)
-        VALUES (?, 'video', ?, ?, ?)
-        ON CONFLICT(session, kind, sha256) DO UPDATE SET modified_ms = excluded.modified_ms
-      `).run(ctx.session, hash, size_bytes, modified_ms)
-    }))
-  } catch (error) {
-    ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
-    throw error
-  }
+  ctx.use(true, (db) => sqlite_write(db, () => {
+    db.prepare(`
+      INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+      VALUES (?, 'video', ?, ?, ?)
+      ON CONFLICT(session, kind, sha256) DO UPDATE SET modified_ms = excluded.modified_ms
+    `).run(ctx.session, hash, size_bytes, modified_ms)
+  }))
 }
 
 async function video_mirror_link(

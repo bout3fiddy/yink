@@ -665,3 +665,36 @@ test('earlier unversioned blob indexes migrate and newer layouts are refused unt
   expect(() => disk_open(newer_dir)).toThrow()
   expect(fs.readFileSync(newer_file)).toEqual(before)
 })
+
+test('opening a board cannot collect a voice note while it is being saved', async () => {
+  const store = keeper()
+  const started = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const remove = fs.promises.rm.bind(fs.promises)
+  const cleanup = spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+    if (
+      path.dirname(String(target)) === path.join(root, 'blobs') &&
+      path.basename(String(target)).startsWith('.part-')
+    ) {
+      started.resolve()
+      await finish.promise
+    }
+    return remove(target, options)
+  })
+  try {
+    expect(store.keep(first)).toBe(true)
+    await started.promise
+    // The sealed blob link exists before the notes row commits; opening a board sweeps blobs.
+    disk_open(root)
+    finish.resolve()
+    await store.settled()
+    expect(errors).toEqual([])
+    const saved = entry(first)
+    expect(fs.readFileSync(path.join(today(), saved.file))).toEqual(Buffer.from(first.audio))
+    expect(fs.readFileSync(notes(), 'utf8')).toBe(saved.line)
+    same_file(Buffer.from(first.audio), path.join(today(), saved.file))
+  } finally {
+    finish.resolve()
+    cleanup.mockRestore()
+  }
+})

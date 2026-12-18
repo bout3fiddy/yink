@@ -12,8 +12,9 @@ import { sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert } from '../shared/assert'
 import type { VoiceRef } from '../shared/chat_voice'
 import {
-  blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_index_version,
-  blob_link_once_async, blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
+  blob_directory, blob_hardlink_async, blob_hold, blob_index_file, blob_index_open,
+  blob_index_version, blob_link_once_async, blob_publish_async, blob_release, blob_sha_pattern,
+  blob_sweep_all, blob_sweep_one,
 } from './blob_store'
 import { blob_files, directory_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
@@ -184,13 +185,15 @@ export class VoiceKeep {
 
     // Sealed whole before anything names it. Sound whose row never commits is swept.
     const blob = await blob_publish_async(blobs_dir, sha256, note.audio)
+    let committed = false
     try {
       index.prepare('INSERT INTO notes (day, line, charged) VALUES (?, ?, ?)').run(
         day, line, charged,
       )
-    } catch (error) {
-      blob_sweep_one(index, blobs_dir, sha256)
-      throw error
+      committed = true
+    } finally {
+      blob_release(blob)
+      if (!committed) blob_sweep_one(index, blobs_dir, sha256)
     }
     await blob_hardlink_async(blob, path.join(folder, file))
     this.bare.delete(file)
@@ -250,25 +253,32 @@ async function migrate_standalone(
   await blob_files.mkdir_async(blobs_dir, true)
   const imported: { day: string; line: string; charged: number; target: string; shown: string }[] =
     []
-  for (const row of rows) {
-    const day = String(row.day)
-    const file = String(row.file)
-    const sha256 = String(row.sha256)
-    if (!blob_sha_pattern.test(sha256)) continue
-    const target = path.join(blobs_dir, sha256)
-    const shown = path.join(directory, day, file)
-    const old_blob = path.join(directory, blob_directory, sha256)
-    const source = blob_files.lstat_sync(old_blob)?.is_file ? old_blob : shown
-    if (!blob_files.lstat_sync(source)?.is_file) continue
-    await blob_link_once_async(source, target)
-    imported.push({ day, line: String(row.line), charged: Number(row.charged), target, shown })
+  const held: string[] = []
+  try {
+    for (const row of rows) {
+      const day = String(row.day)
+      const file = String(row.file)
+      const sha256 = String(row.sha256)
+      if (!blob_sha_pattern.test(sha256)) continue
+      const target = path.join(blobs_dir, sha256)
+      const shown = path.join(directory, day, file)
+      const old_blob = path.join(directory, blob_directory, sha256)
+      const source = blob_files.lstat_sync(old_blob)?.is_file ? old_blob : shown
+      if (!blob_files.lstat_sync(source)?.is_file) continue
+      blob_hold(target)
+      held.push(target)
+      await blob_link_once_async(source, target)
+      imported.push({ day, line: String(row.line), charged: Number(row.charged), target, shown })
+    }
+    if (imported.length > 0) directory_sync(blobs_dir)
+    sqlite_write(index, () => {
+      index.exec(schema)
+      const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?, ?, ?)')
+      for (const item of imported) add.run(item.day, item.line, item.charged)
+    })
+  } finally {
+    for (const target of held) blob_release(target)
   }
-  if (imported.length > 0) directory_sync(blobs_dir)
-  sqlite_write(index, () => {
-    index.exec(schema)
-    const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?, ?, ?)')
-    for (const item of imported) add.run(item.day, item.line, item.charged)
-  })
   for (const item of imported) {
     if (blob_files.lstat_sync(item.shown)?.is_file) {
       await blob_hardlink_async(item.target, item.shown)
@@ -334,15 +344,33 @@ async function reconcile_voice_days(
       additions.push({ day: d, line, charged, sha256, shown, created: false })
     }
   }
-  if (additions.length > 0) {
-    await blob_files.mkdir_async(blobs_dir, true)
-    for (const item of additions) {
-      item.created = await blob_link_once_async(item.shown, path.join(blobs_dir, item.sha256))
+  await voice_additions_commit(index, blobs_dir, has_table, pruned, additions)
+  assert(Boolean(index.prepare(has_notes).get()), 'reconciled notes table exists')
+}
+
+async function voice_additions_commit(
+  index: Sqlite,
+  blobs_dir: string,
+  has_table: boolean,
+  pruned: Set<string>,
+  additions: VoiceAddition[],
+): Promise<void> {
+  assert(path.isAbsolute(blobs_dir), 'committed additions target an absolute blobs dir')
+  assert(additions.every((item) => blob_sha_pattern.test(item.sha256)), 'additions name sha256s')
+  const held: string[] = []
+  let committed = false
+  try {
+    if (additions.length > 0) {
+      await blob_files.mkdir_async(blobs_dir, true)
+      for (const item of additions) {
+        const target = path.join(blobs_dir, item.sha256)
+        blob_hold(target)
+        held.push(target)
+        item.created = await blob_link_once_async(item.shown, target)
+      }
+      directory_sync(blobs_dir)
     }
-    directory_sync(blobs_dir)
-  }
-  if (!has_table || pruned.size > 0 || additions.length > 0) {
-    try {
+    if (!has_table || pruned.size > 0 || additions.length > 0) {
       sqlite_write(index, () => {
         if (!has_table) index.exec(schema)
         const drop = index.prepare('DELETE FROM notes WHERE day = ?')
@@ -350,15 +378,17 @@ async function reconcile_voice_days(
         const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?,?,?)')
         for (const item of additions) add.run(item.day, item.line, item.charged)
       })
-    } catch (error) {
+    }
+    committed = true
+  } finally {
+    for (const target of held) blob_release(target)
+    if (!committed) {
       for (const item of additions) blob_sweep_one(index, blobs_dir, item.sha256)
-      throw error
     }
   }
   for (const item of additions) {
     if (!item.created) await blob_hardlink_async(path.join(blobs_dir, item.sha256), item.shown)
   }
-  assert(Boolean(index.prepare(has_notes).get()), 'reconciled notes table exists')
 }
 
 async function folder_files(
