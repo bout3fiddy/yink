@@ -100,7 +100,7 @@ export async function native_edit_route(
   if (!parsed.ok) return edit_invalid(parsed.errors)
 
   const dry = dry_run === true
-  const defaults = await edit_defaults_load()
+  const defaults = await edit_defaults_load(registry.clock())
   const edit = { request_id, base_sequence, request: parsed.request, author, dry, defaults }
 
   // Resolve the authorized identity after the await, never write to a deleted or evicted room.

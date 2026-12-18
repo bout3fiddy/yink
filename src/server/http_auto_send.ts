@@ -4,6 +4,7 @@
 
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import type { Time } from '../shared/time'
 import { assert } from '../shared/assert'
 import { repo_root } from '../cli/board_process'
 import { body_read, body_revoked, body_timeout, json_error } from './http_body'
@@ -18,15 +19,16 @@ let started_ms = -Infinity
 const worker_port = () => Number(process.env.AUTO_SEND_PORT ?? 7791)
 
 // They run on Apple silicon only. Elsewhere, and while they load, the page goes by the quiet alone.
-function worker_start(): void {
+function worker_start(time: Time): void {
   assert(start_again_ms > worker_timeout_ms, 'one start is given time before another')
   const able = process.platform === 'darwin' && process.arch === 'arm64'
 
   if (!able || process.env.AUTO_SEND_PORT === '0') return
 
-  if (performance.now() - started_ms < start_again_ms) return
+  const now = time.elapsed_ms()
+  if (now - started_ms < start_again_ms) return
 
-  started_ms = performance.now()
+  started_ms = now
   const program = path.join(repo_root, 'tools', 'auto_send.py')
   assert(path.isAbsolute(program), 'the models are started by their whole path')
   const child = spawn('uv', ['run', '--script', program], { detached: true, stdio: 'ignore' })
@@ -34,7 +36,7 @@ function worker_start(): void {
   child.unref()
 }
 
-export async function auto_send_route(request: Request): Promise<Response> {
+export async function auto_send_route(request: Request, time: Time): Promise<Response> {
   assert(new URL(request.url).pathname === auto_send_path, 'only its own path comes here')
   assert(body_bytes_max > 0, 'a page gives a bounded piece of sound')
 
@@ -44,7 +46,7 @@ export async function auto_send_route(request: Request): Promise<Response> {
 
   if (!body.ok) return body.response
 
-  const { signal, cancel } = body_timeout(request, worker_timeout_ms)
+  const { signal, cancel } = body_timeout(request, worker_timeout_ms, time)
   try {
     const answer = await fetch(`http://127.0.0.1:${worker_port()}/`, {
       method: 'POST',
@@ -55,7 +57,7 @@ export async function auto_send_route(request: Request): Promise<Response> {
     return json_no_store(await answer.json())
   } catch {
     return body_revoked(request) ?? (
-      worker_start(),
+      worker_start(time),
       json_error(503, 'auto_send_away', 'The models are starting, or cannot run here.')
     )
   } finally { cancel?.() }

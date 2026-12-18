@@ -8,7 +8,7 @@ import {
   takes_kept_max,
 } from '../shared/take'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
-import type { Time } from '../shared/time'
+import { VirtualTime } from '../simulation/virtual_time'
 import { BoardTakes } from './board_takes'
 import { BoardEvents } from './board_events'
 import { take_text } from '../shared/take'
@@ -19,10 +19,10 @@ const id = (n: number) => `0190f3a2-7c1e-7b0a-9d3e-${String(n).padStart(12, '0')
 
 function board() {
   const disk = new SimulatedDisk()
-  let now_ms = 1_000_000
-  const time = { now_ms: () => now_ms } as Time
+  const time = new VirtualTime()
+  time.wall_step(1_000_000 - time.now_ms())
   const open = () => new BoardTakes(disk, time)
-  return { disk, open, pass: (ms: number) => (now_ms += ms) }
+  return { disk, open, pass: (ms: number) => time.advance(ms) }
 }
 
 const piece = (phrase: number, at: number, rest: Record<string, unknown> = {}) => ({

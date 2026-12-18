@@ -18,6 +18,7 @@
 //
 //   Acknowledged A revision the board acknowledged is still a revision after any restart.
 //   Exactly once A request is written at most once, however often and whenever it is retried.
+//   Receipt      The same Send, even with its answer lost, names just one durable event.
 //   Settled      Once faults stop, the journal has nothing pending, each pen's history asks
 //                nothing of the board and has seen its newest revision, and Undo tapped until
 //                it ends leaves every device and the disk agreeing again.
@@ -26,13 +27,16 @@ import type { TLShape } from 'tldraw'
 import { drawing_uploader_create, type DrawingUploader } from '../client/drawing_uploader'
 import { revert_answer, type Revert } from '../client/native_history'
 import { Board, type ImageResult } from '../server/board'
+import { BoardEvents } from '../server/board_events'
 import { native_outcome_reply, native_reply_json } from '../server/http_native'
 import { journal_read, type NativeOutcome } from '../server/native_scene'
-import { envelope_decode } from '../server/storage'
-import { assert } from '../shared/assert'
+import { envelope_decode, type FileName } from '../server/storage'
+import { uuid_v7 } from '../runtime/runtime'
+import { assert, AssertionError } from '../shared/assert'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import { native_marker_read } from '../shared/native_scene'
+import type { BoardEvent } from '../shared/whiteboard'
 import { Prng } from './prng'
 import {
   agent_stats_zero,
@@ -40,14 +44,34 @@ import {
   SimulatedAgent,
   type AgentRequest,
 } from './simulated_agent'
-import { SimulatedClient, type Connection } from './simulated_client'
+import { push_committed, SimulatedClient, type Connection } from './simulated_client'
 import { SimulatedCrash, SimulatedDisk } from './simulated_disk'
 import { SimulatedPad } from './simulated_pad'
 import { SimulatedTalker, talker_stats_zero } from './simulated_talker'
 import { globals_install, microtasks_drain, VirtualTime } from './virtual_time'
 
-export type SimulationOptions = { readonly seed: number; readonly steps_count: number }
-export type SimulationResult = { readonly trace_hash: string; readonly stats: Stats }
+type Step = 'draw' | 'send' | 'resend' | 'edit' | 'retry' | 'undo' | 'talk' | 'restart'
+  | { readonly jump_ms: number }
+type Reply = 'push' | 'receipt' | 'edit' | 'revert' | 'upload' | 'piece'
+
+// Keep the person's steps fixed while replaying a seed. Indices start at zero on an
+// initialized board, including its first open, subsequent opens and writes while settling.
+type Recording = {
+  readonly steps: readonly Step[]
+  readonly crash?: { readonly index: number; readonly when: 'before' | 'after' }
+  readonly lose_reply?: number
+}
+export type SimulationOptions = { readonly seed: number } &
+  (Recording | { readonly steps_count: number })
+export type SimulationResult = {
+  readonly trace_hash: string
+  readonly stats: Stats
+  readonly writes: readonly FileName[]
+  readonly at_crash: readonly FileName[] | null
+  readonly replies: readonly Reply[]
+  readonly lost: Reply | null
+  readonly receipts: number
+}
 
 const stats_zero = {
   edits: 0,
@@ -79,11 +103,19 @@ const events_per_step_count_max = 100_000
 const session = 'default'
 const undo_walk_taps_max = 64
 const undo_walk_tap_ms = 400
+const recorded_step_ms = 400
 const png_signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+// Replaying a recording sends this exact piece again, even if its first reply never came.
+const piece = {
+  take: '00000000-0000-4000-8000-000000000001', page: 'page:page', phrase: 1, piece: 0,
+  start_ms: 0, end_ms: 1000, ids: ['shape:talk'], closed: true,
+  audio: Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0]).toString('base64'),
+}
 
 export async function simulate(options: SimulationOptions): Promise<SimulationResult> {
-  assert(options.steps_count > 0, 'steps count is positive')
-  assert(options.steps_count <= steps_count_max, 'steps count is bounded')
+  const steps_count = 'steps' in options ? options.steps.length : options.steps_count
+  assert(steps_count > 0, 'steps count is positive')
+  assert(steps_count <= steps_count_max, 'steps count is bounded')
   // The sync library batches on animation frames, which do not exist here, unless it is told
   // it is under test. `bun test` sets this; `bun run simulate` sets it in its script.
   assert(process.env.NODE_ENV === 'test', 'simulation runs with NODE_ENV=test')
@@ -94,11 +126,16 @@ export async function simulate(options: SimulationOptions): Promise<SimulationRe
   // it consumes depends on what ran earlier in the process. It gets a stream of its own, so
   // that it can never shift the simulator's decisions.
   const globals_restore = globals_install(time, new Prng(options.seed + seed_offset_library))
+  const random_uuid = crypto.randomUUID
   try {
-    const simulator = new Simulator(prng, time)
-    await simulator.run(options.steps_count)
+    // Board.queue_event uses randomUUID directly, bypassing getRandomValues.
+    let id = 0
+    crypto.randomUUID = () => `00000000-0000-4000-8000-${String(++id).padStart(12, '0')}`
+    const simulator = new Simulator(prng, time, 'steps' in options ? options : undefined)
+    await simulator.run(steps_count)
     return simulator.result()
   } finally {
+    crypto.randomUUID = random_uuid
     globals_restore()
   }
 }
@@ -108,12 +145,12 @@ class Simulator {
   private readonly clients: SimulatedClient[] = []
   private readonly uploaders: DrawingUploader[] = []
   private readonly stats: Stats = { ...stats_zero }
-  private board: Board | null
+  private board: Board | null = null
   private failure: unknown = null
   private trace_hash = 0x811c9dc5
   // The model the board is checked against.
   private durable_hash: string | null = null
-  private clock_observed: number
+  private clock_observed = 0
   private clock_durable: number | null = null
   private unsaved_since_ms: number | null = null
   private readonly pads: SimulatedPad[] = []
@@ -121,16 +158,62 @@ class Simulator {
   private readonly talker: SimulatedTalker
   // The newest revision the board has acknowledged, to an agent or to a pen.
   private revision_acknowledged = 0
+  private revision_saved = 0
+  private journal: ReturnType<typeof journal_read> = null
+  private readonly committed = new Map<string, number>()
+  private request: { request_id: string; text: string; include_sketch: false } | null = null
+  private receipt: BoardEvent | null = null
+  private piece_kept = false
+  private receipts = 0
+  private readonly writes: FileName[] = []
+  private at_crash: FileName[] | null = null
+  private readonly replies: Reply[] = []
+  private lost: Reply | null = null
 
-  constructor(private readonly prng: Prng, private readonly time: VirtualTime) {
+  constructor(
+    private readonly prng: Prng,
+    private readonly time: VirtualTime,
+    private readonly recording?: Recording,
+  ) {
     this.agent = new SimulatedAgent(prng, this.stats)
     this.talker = new SimulatedTalker(prng, this.stats)
-    Board.initialize_native(this.disk, '0000000000000001', '0000000000000002')
     this.disk.on_write = (name, bytes) => {
       if (name === 'board.snapshot') this.board_written(bytes)
+      if (name === 'takes.state' && recording) {
+        assert(!this.piece_kept, 'the recorded piece was written once')
+        this.piece_kept = true
+      }
+      if (name === 'native.journal') {
+        this.journal = journal_read(this.disk)
+        const entry = this.journal?.entries.at(-1)
+        if (entry?.request_id) {
+          // A lost reply leaves no trace at the agent. Count the commits independently.
+          const prior = this.committed.get(entry.request_id)
+          assert(!prior || prior === entry.sequence, 'Revisions: Once')
+          this.committed.set(entry.request_id, entry.sequence)
+        }
+      }
+      if (name === 'events.state') {
+        const events = BoardEvents.read(this.disk).chat().events
+        assert(events.length === 1 && !this.receipt, 'one Send makes one durable event')
+        this.receipt = events[0]!
+      }
     }
-    this.board = Board.open({ time, disk: this.disk })
-    this.clock_observed = this.board.document_state().clock
+    Board.initialize_native(this.disk, '0000000000000001', '0000000000000002')
+    if (recording) {
+      const written = this.disk.on_write
+      this.disk.on_write = (name, bytes) => {
+        written(name, bytes)
+        const index = this.writes.push(name) - 1
+        const fault = recording.crash
+        if (fault?.when === 'after' && fault.index === index) {
+          this.disk.dead = true
+          throw new SimulatedCrash()
+        }
+        this.arm_next()
+      }
+    }
+    this.board = this.open()
 
     this.pad_create('ipad')
     this.pad_create('second-pen')
@@ -138,13 +221,36 @@ class Simulator {
   }
 
   result(): SimulationResult {
-    return { trace_hash: (this.trace_hash >>> 0).toString(16), stats: this.stats }
+    return {
+      trace_hash: (this.trace_hash >>> 0).toString(16),
+      stats: this.stats,
+      writes: this.writes,
+      at_crash: this.at_crash,
+      replies: this.replies,
+      lost: this.lost,
+      receipts: this.receipts,
+    }
   }
 
   async run(steps_count: number): Promise<void> {
+    if (this.recording) {
+      this.connect_all()
+      await this.run_for(recorded_step_ms)
+    }
     for (let step = 0; step < steps_count; step += 1) {
-      this.action_random()
-      await this.run_for(this.prng.between(1, step_ms_max))
+      if (this.recording) {
+        const action = this.recording.steps[step]!
+        this.action(action)
+        await this.run_for(recorded_step_ms)
+        if (action === 'draw' && !this.at_crash) {
+          const records = this.pads[0]!.client.records()
+          assert(shapes_count(records) > 0, 'the pen still has ink after the push')
+          assert(document_hash(records) === this.board?.document_state().hash, 'the push landed')
+        }
+      } else {
+        this.action_random()
+        await this.run_for(this.prng.between(1, step_ms_max))
+      }
     }
     await this.settle()
     await this.undo_walk()
@@ -189,6 +295,11 @@ class Simulator {
       new Promise((resolve) => {
         const lost = { kind: 'failed', message: 'The computer did not answer. Try again.' } as const
         const answer = (outcome: NativeOutcome) => {
+          if (outcome.kind === 'written') {
+            assert(outcome.reverts === sequence, 'Canvas: Undo takes back the selected revision')
+            assert(seen === undefined || seen + 1 === outcome.sequence, 'Canvas: Latest')
+            if (this.drop('revert')) return resolve(lost)
+          }
           this.revert_decided(outcome)
           const { status, body } = native_reply_json(native_outcome_reply(session, outcome))
           const read = revert_answer(status, body as Record<string, unknown>, sequence, seen)
@@ -198,7 +309,7 @@ class Simulator {
           const board = this.board
 
           if (board === null) resolve(lost)
-          else void board.native.revert(sequence, seen, () => true).then(answer, this.failed)
+          else void board.native.revert(sequence, seen, () => true).then(answer).catch(this.failed)
         }, this.prng.between(1, latency_ms_max))
       })
   }
@@ -247,6 +358,7 @@ class Simulator {
     return new Promise((resolve) => {
       this.time.timeout_set(() => {
         const stored = this.server_run((board) => board.image_put(hash, bytes))
+        if (stored === true && this.drop('upload')) return resolve(false)
         if (stored === true) this.stats.uploads += 1
         resolve(stored === true)
       }, this.prng.between(1, latency_ms_max))
@@ -256,10 +368,10 @@ class Simulator {
   // Time.
 
   private async run_for(duration_ms: number): Promise<void> {
-    const until_ms = this.time.now_ms() + duration_ms
+    const until_ms = this.time.elapsed_ms() + duration_ms
     // Whatever the last action resolved is observed before the world moves on.
     await microtasks_drain()
-    if (this.failure !== null) throw this.failure
+    this.observe()
     for (let events = 0; events <= events_per_step_count_max; events += 1) {
       assert(events < events_per_step_count_max, 'a step runs a bounded number of events')
       let ran = false
@@ -271,13 +383,10 @@ class Simulator {
         ran = true
       }
       await microtasks_drain()
-      if (this.failure !== null) throw this.failure
-      // A board whose disk died mid-write is dead, whatever it caught and went on to do.
-      if (this.disk.dead && this.board !== null) this.crash(true)
       this.observe()
       if (!ran) break
     }
-    assert(this.time.now_ms() === until_ms, 'the step ends on time')
+    assert(this.time.elapsed_ms() === until_ms, 'the step ends on time')
   }
 
   // Runs one call into the server. A simulated crash inside it takes the server down.
@@ -286,13 +395,26 @@ class Simulator {
     try {
       return run(this.board)
     } catch (error) {
-      if (!(error instanceof SimulatedCrash)) throw error
+      // BoardEvents reads back even a failed write. A dead disk trips its restart guard.
+      const guard = 'cannot determine the durable event journal; restart required'
+      const unreadable = this.disk.dead && error instanceof AssertionError &&
+        error.message === `Assertion failed: ${guard}`
+      if (!(error instanceof SimulatedCrash) && !unreadable) throw error
       this.crash(true)
       return undefined
     }
   }
 
   // Network.
+
+  private drop(reply: Reply): boolean {
+    if (!this.recording) return false
+    const index = this.replies.push(reply) - 1
+    if (this.recording.lose_reply !== index) return false
+    this.lost = reply
+    this.trace(`lost ${reply} ${index}`)
+    return true
+  }
 
   private network_to_server(client: SimulatedClient, message: object): void {
     const connection = client.connection
@@ -306,7 +428,7 @@ class Simulator {
       this.server_run((board) => {
         board.session_message(client.session_id, connection.server_socket, text)
       })
-    }, at_ms - this.time.now_ms())
+    }, at_ms - this.time.elapsed_ms())
   }
 
   private network_to_client(client: SimulatedClient, connection: Connection, text: string): void {
@@ -316,13 +438,17 @@ class Simulator {
     this.time.timeout_set(() => {
       if (!connection.open) return
       this.trace(`to-client ${client.name}`)
-      client.socket.message_deliver(JSON.parse(text) as object)
-    }, at_ms - this.time.now_ms())
+      const message = JSON.parse(text)
+      if (this.recording && push_committed(message) && this.drop('push')) {
+        return this.client_restart(client)
+      }
+      client.socket.message_deliver(message)
+    }, at_ms - this.time.elapsed_ms())
   }
 
   // A WebSocket delivers in order, so a message never arrives before the one sent before it.
   private delivery_at_ms(previous_at_ms: number): number {
-    const at_ms = this.time.now_ms() + this.prng.between(1, latency_ms_max)
+    const at_ms = this.time.elapsed_ms() + this.prng.between(1, latency_ms_max)
     return Math.max(at_ms, previous_at_ms)
   }
 
@@ -347,6 +473,12 @@ class Simulator {
     client.socket.status_set('online')
     this.stats.connects += 1
     this.trace(`connect ${client.name}`)
+  }
+
+  private connect_all(): void {
+    for (const client of this.clients) {
+      if (client.connection === null) this.connect(client)
+    }
   }
 
   private connection_drop(client: SimulatedClient, connection: Connection): void {
@@ -378,35 +510,67 @@ class Simulator {
 
   // Server lifecycle.
 
+  private arm_next(): void {
+    const fault = this.recording?.crash
+    if (this.at_crash || fault?.when !== 'before' || fault.index !== this.writes.length) return
+    this.disk.dies_on_fault = true
+    this.disk.write_fault_armed = true
+  }
+
+  // Opening saves the restart clock. Compare to the bytes from *before* opening, and
+  // include that save itself among the places the machine can die.
+  private open(): Board {
+    const expected = this.durable_hash
+    this.disk.revive()
+    this.arm_next()
+    let board: Board
+    try {
+      board = Board.open({ time: this.time, disk: this.disk })
+    } catch (error) {
+      if (!(error instanceof SimulatedCrash) || !this.disk.dead || this.at_crash) throw error
+      this.crash(true)
+      this.disk.revive()
+      board = Board.open({ time: this.time, disk: this.disk })
+    }
+    const state = board.document_state()
+    assert(state.hash === expected, 'a restart restores the last board written')
+    this.clock_observed = state.clock
+    return board
+  }
+
   private crash(during_write: boolean): void {
-    assert(this.board !== null, 'only a running server crashes')
+    assert(this.board !== null || this.disk.dead, 'only a running or opening server crashes')
     const board = this.board
     this.board = null
-    board.destroy()
+    board?.destroy()
     for (const client of this.clients) {
       if (client.connection !== null) this.connection_drop(client, client.connection)
     }
     this.unsaved_since_ms = null
     this.stats.crashes += 1
-    if (during_write) this.stats.crashes_during_write += 1
+    if (during_write) {
+      this.stats.crashes_during_write += 1
+      if (this.recording) {
+        assert(this.disk.dead && !this.at_crash, 'the selected write killed the board once')
+        this.at_crash = this.writes.slice()
+      }
+    }
     this.trace(`crash ${during_write ? 'during write' : 'between events'}`)
   }
 
   private restart(): void {
     assert(this.board === null, 'only a stopped server restarts')
-    this.disk.revive()
-    this.board = Board.open({ time: this.time, disk: this.disk })
-    const state = this.board.document_state()
-    if (this.durable_hash !== null) {
-      assert(state.hash === this.durable_hash, 'a restart restores the last board written')
-    }
+    this.board = this.open()
     const revision = this.board.native.revision
     assert(revision >= this.revision_acknowledged, 'an acknowledged revision survives a restart')
     this.native_check()
     this.talker.check(this.board.takes)
-    this.clock_observed = state.clock
+    if (this.piece_kept) {
+      const take = this.board.takes.view(piece.take)
+      assert(take?.length_ms === piece.end_ms, 'the recorded piece survived the restart')
+    }
     this.stats.restarts += 1
-    this.trace(`restart ${state.hash}`)
+    this.trace(`restart ${this.board.document_state().hash}`)
   }
 
   // Called by the disk when a board write has landed. The hash is recomputed from the bytes,
@@ -417,29 +581,117 @@ class Simulator {
     const snapshot = JSON.parse(new TextDecoder().decode(decoded.envelope.payload)) as {
       clock: number
       documentClock?: number
-      documents: Array<{ state: DocumentRecord }>
+      documents: Array<{ state: DocumentRecord & { meta?: unknown } }>
     }
     this.durable_hash = document_hash(snapshot.documents.map((document) => document.state))
+    const document = snapshot.documents.find(({ state }) => state.typeName === 'document')
+    this.revision_saved = native_marker_read(document?.state.meta)?.sequence ?? 0
     // A native write changes the room and saves it in one turn, before anything is observed.
     this.clock_durable = snapshot.documentClock ?? snapshot.clock
     this.unsaved_since_ms = null
   }
 
   private observe(): void {
+    if (this.failure !== null) throw this.failure
+    // A board whose disk died mid-write is dead, whatever it caught and went on to do.
+    if (this.disk.dead && this.board !== null) this.crash(true)
+    if (this.recording && this.board === null) {
+      this.restart()
+      this.connect_all()
+    }
     if (this.board === null) return
-    const clock = this.board.document_state().clock
+    this.revisions_acknowledged(this.board)
+    this.requests_receipt(this.board)
+    this.canvas(this.board)
+  }
+
+  // Revisions.Durable (Acknowledged). A pending intent can be newer than the last
+  // confirmation. It cannot stand in for the settled journal or for the saved room.
+  private revisions_acknowledged(board: Board): void {
+    const acknowledged = this.revision_acknowledged
+    assert(this.journal !== null, 'the board has a durable journal')
+    assert(acknowledged < this.journal.sequence_next, 'Acknowledged: journal kept the revision')
+    assert(acknowledged <= this.revision_saved, 'Acknowledged: room kept the revision')
+    assert(acknowledged <= board.native.revision, 'Acknowledged: revision still readable')
+  }
+
+  // Requests.Replay. Compare the live queue with the receipt read independently at commit,
+  // even when that reply never made it to the sender.
+  private requests_receipt(board: Board): void {
+    if (!this.request) return
+    const actual = board.events.chat()
+    const expected = this.receipt
+    assert(actual.events.length === Number(!!expected), 'Requests: one event per commit')
+    assert(actual.changes_count === actual.events.length, 'Requests: retries write nothing')
+    if (!expected) return
+    const event = actual.events[0]!
+    assert(event.id === expected.id, 'Requests: receipt survives restart')
+    assert(event.request_id === this.request.request_id, 'Requests: same request')
+    assert(event.text === this.request.text, 'Requests: same words')
+    assert(event.created_at_ms === expected.created_at_ms, 'Requests: same time')
+  }
+
+  private canvas(board: Board): void {
+    const { clock, hash } = board.document_state()
+    if (clock === this.clock_durable) {
+      assert(hash === this.durable_hash, 'Canvas: a saved clock names the saved records')
+    }
     if (clock !== this.clock_observed) {
       this.clock_observed = clock
       const unsaved = clock !== this.clock_durable
-      if (unsaved && this.unsaved_since_ms === null) this.unsaved_since_ms = this.time.now_ms()
+      if (unsaved && this.unsaved_since_ms === null) this.unsaved_since_ms = this.time.elapsed_ms()
     }
     if (this.unsaved_since_ms !== null) {
-      const unsaved_ms = this.time.now_ms() - this.unsaved_since_ms
+      const unsaved_ms = this.time.elapsed_ms() - this.unsaved_since_ms
       assert(unsaved_ms <= save_delay_ms_max, 'no change stays unsaved past the limit')
     }
   }
 
   // Workload.
+
+  private action(step: Step): void {
+    if (typeof step === 'object') {
+      const before = Date.now()
+      this.time.wall_step(step.jump_ms)
+      assert(Date.now() === before + step.jump_ms, 'the sync clients see the clock change')
+      this.trace(`jump ${step.jump_ms}`)
+      return
+    }
+    if (step === 'restart') return this.crash(false)
+    if (step === 'talk') {
+      const outcome = this.server_run((board) => board.takes.piece(piece))
+      if (outcome === undefined) return
+      assert(outcome === 'kept' && this.piece_kept, 'the recording is durable before the reply')
+      if (!this.drop('piece')) this.stats.pieces_kept += 1
+      return
+    }
+    if (step === 'edit') return this.agent_edit()
+    if (step === 'retry') {
+      const request = this.agent.requests.at(-1)
+      assert(request !== undefined, 'retry follows an agent edit')
+      this.stats.agent_retries += 1
+      return this.agent_send(request)
+    }
+    if (step === 'send' || step === 'resend') {
+      if (step === 'send') {
+        assert(!this.request, 'the recording has one Send')
+        const request_id = uuid_v7(this.time.now_ms())
+        this.request = { request_id, text: 'Which shape?', include_sketch: false }
+      }
+      const request = this.request
+      assert(request !== null, 'a retry has the original request')
+      const event = this.server_run((board) => board.queue_event(null, request))
+      if (event === undefined) return
+      assert(typeof event !== 'string', 'Send received a receipt')
+      assert(event.id === this.receipt?.id, 'the receipt was durable before the reply')
+      if (!this.drop('receipt')) this.receipts += 1
+      return
+    }
+    const pad = this.pads[0]
+    assert(pad !== undefined, 'the recording has a loaded pen')
+    if (step === 'draw') return this.draw(pad.client)
+    if (pad.tap('undo')) this.stats.taps += 1
+  }
 
   private action_random(): void {
     const roll = this.prng.below(100)
@@ -490,8 +742,26 @@ class Simulator {
     this.time.timeout_set(() => {
       const board = this.board
       if (board === null) return
+      const { updates, deletes } = request.edit.request
+      const hashes = updates.length || deletes.length ? board.native.scene_read().hashes : {}
       const decided = (outcome: NativeOutcome) => {
         this.trace(`agent ${request.edit.request_id} ${outcome.kind}`)
+        if (outcome.kind === 'written') {
+          for (const { record, base_hash } of updates) {
+            assert(hashes[record.id] === base_hash, 'Canvas: UnchangedTarget on update')
+          }
+          for (const { id, base_hash } of deletes) {
+            assert(hashes[id] === base_hash, 'Canvas: UnchangedTarget on delete')
+          }
+        }
+        if (outcome.kind === 'written' || outcome.kind === 'replayed') {
+          const entry = this.journal?.entries.find((e) => e.sequence === outcome.sequence)
+          assert(entry?.request_id === request.edit.request_id, 'Acknowledged: same request')
+          const added = entry.changes.find((change) => change.before === null)
+          assert(added !== undefined, 'an edit adds a shape')
+          assert(added.id === outcome.minted[0]?.id, 'Acknowledged: same shape')
+          if (this.drop('edit')) return
+        }
         const sequence = this.agent.decided(request, outcome)
         if (sequence !== null && this.board === board) this.acknowledge(sequence)
       }
@@ -527,7 +797,10 @@ class Simulator {
     const candidates = this.clients.filter((client) => client.role === 'draw' && client.loaded)
     const client = candidates[this.prng.below(candidates.length + 1)]
     if (client === undefined) return
+    this.draw(client)
+  }
 
+  private draw(client: SimulatedClient): void {
     const id = this.edit_target(client)
     const shape = client.store.get(id)
     const pad = this.pads.find((candidate) => candidate.client === client)
@@ -635,11 +908,9 @@ class Simulator {
   }
 
   private async settle(): Promise<void> {
-    this.disk.revive()
+    if (!this.recording) this.disk.revive()
     if (this.board === null) this.restart()
-    for (const client of this.clients) {
-      if (client.connection === null) this.connect(client)
-    }
+    this.connect_all()
     await this.run_for(settle_ms)
     assert(this.board !== null, 'the server stays up once faults stop')
 

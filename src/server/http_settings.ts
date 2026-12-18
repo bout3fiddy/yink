@@ -25,6 +25,7 @@ import {
   type Voice,
 } from '../cli/install_voice'
 import { toml_parse } from '../runtime/runtime'
+import type { Time } from '../shared/time'
 import { assert, AssertionError } from '../shared/assert'
 import { about_of } from '../shared/board_about'
 import { board_id_pattern } from '../shared/board_session'
@@ -168,7 +169,7 @@ async function settings_answer(
 
     if (!posted) return json_error(405, 'method_not_allowed', 'Use POST to change a setting.')
 
-    const kept = await setting_post(request, url.pathname, served.check, unheard)
+    const kept = await setting_post(request, url.pathname, served.check, unheard, registry.clock())
 
     const what = url.pathname.slice(path_settings.length + 1)
 
@@ -224,6 +225,7 @@ async function setting_post(
   pathname: string,
   check: KeyCheck,
   unheard: boolean,
+  time: Time,
 ) {
   assert(pathname !== path_settings && pathname !== path_board_prompt, 'one setting is posted')
   const body = await body_read(request, settings_request_size_bytes_max)
@@ -239,7 +241,7 @@ async function setting_post(
   if (pathname === path_agent) return agent_keep(value)
 
   assert(pathname === path_voice, 'every setting posted is handled')
-  return voice_keep(value, request, check, unheard)
+  return voice_keep(value, request, check, unheard, time)
 }
 
 // Why words are not kept as they are, or null when they are plain and short enough.
@@ -321,6 +323,7 @@ async function voice_keep(
   request: Request,
   check: KeyCheck,
   unheard: boolean,
+  time: Time,
 ): Promise<Response> {
   const hear = hears.find((known) => known === value.hear)
 
@@ -341,7 +344,7 @@ async function voice_keep(
     return json_error(400, 'invalid_key', message)
   }
 
-  const { signal, cancel } = body_timeout(request, check_ms)
+  const { signal, cancel } = body_timeout(request, check_ms, time)
   const taken = await body_wait(request, check(hear, key, signal)).finally(() => cancel?.())
   const denied = body_revoked(request)
 

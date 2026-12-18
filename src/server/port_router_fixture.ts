@@ -4,6 +4,7 @@
 // port_map.ts, by the deps a real router would be asked with.
 
 import { assert } from '../shared/assert'
+import { time_real } from '../shared/time'
 import type { PortMapDeps } from './port_map'
 import { router_port, upnp_services } from './port_words'
 
@@ -60,7 +61,7 @@ export class Router {
       search: async (_gateway, bytes) => this.search(new TextDecoder().decode(bytes)),
       fetch: async (url, init) => this.fetch(url, init),
       nonce: () => new Uint8Array(12).fill(this.nonce_next++ & 0xff),
-      now_ms: () => this.now_ms,
+      time: { ...time_real, now_ms: () => this.now_ms, elapsed_ms: () => this.now_ms },
       log: (line) => log.push(line),
       kept: {
         read: () => this.kept,

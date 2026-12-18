@@ -122,6 +122,7 @@ import {
   guest_credential_present,
   guest_from_request,
   guest_grant,
+  guest_lease_holds,
   guest_socket_track,
   guests_store,
 } from './http_guest_gate'
@@ -370,7 +371,7 @@ function socket_admit(registry: BoardRegistry, socket: Socket, page: HeldPeer | 
   }
   if (page instanceof HeldPeer) return held_open(socket, page)
   if (page.guest !== null) {
-    const tracked = guest_socket_track(page.guest.id, socket, time)
+    const tracked = guest_socket_track(page.guest.id, socket)
     page.grant = tracked.grant
     page.release = tracked.release ?? undefined
     if (!tracked.release) return
@@ -435,7 +436,7 @@ type SocketSends = {
 // What a page asked of its connection: an opening in parts, and large messages gzipped. A
 // guest's is sent nothing once its lease has ended, which the clock can do before its timer.
 type SocketAsks = Readonly<
-  Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume' | 'grant'>
+  Pick<DrawingData, 'parts' | 'gzip' | 'front' | 'resume' | 'grant'> & { guest?: GuestStamp | null }
 >
 const asks_none: SocketAsks = { parts: false, gzip: false }
 
@@ -450,7 +451,10 @@ export function socket_minimal(socket: SocketSends, asks = asks_none): WebSocket
   if (minimal === undefined) {
     const send = (data: string) => {
       assert(data.length > 0, 'the room sends no empty message')
-      if (asks.grant?.live === false) return
+      const live = asks.guest
+        ? guest_lease_holds(asks.guest.id, asks.grant)
+        : asks.grant?.live !== false
+      if (!live) return
       const large = data.length >= compress_from_chars
       const packed = gzip && large ? sync_gzip(data) : null
       if (packed === null) socket.send(data, large)
@@ -693,11 +697,11 @@ function api_route(
   // A feature switched off has no routes: asked here once, for every flagged route there is.
   if (feature_closed(url.pathname, settings_home())) return feature_refusal(request, url.pathname)
 
-  if (url.pathname === auto_send_path) return auto_send_route(request)
+  if (url.pathname === auto_send_path) return auto_send_route(request, options.registry.clock())
   if (url.pathname === sketch_path) return sketch_route(request, target, options)
   if (url.pathname === voice_report_path) return voice_report_route(request, console.error)
   if (url.pathname === telemetry_path) {
-    return telemetry_route(request, options.telemetry, () => Date.now())
+    return telemetry_route(request, options.telemetry, () => options.registry.now_ms())
   }
   if (workspace_paths.includes(url.pathname)) return workspace_route(request, url, options)
   if (url.pathname.startsWith(path_multiplayer)) {
@@ -1027,7 +1031,7 @@ function gate(
   }
 
   if (!feature_closed(path_multiplayer, settings_home()) &&
-    guest_knock_allowed(request, url, options.registry.now_ms())) {
+    guest_knock_allowed(request, url)) {
     return null
   }
 
@@ -1544,7 +1548,7 @@ function route_access(
   const paired = mac ? null : device_token(request, relay !== null, device_paired)
   const multiplayer = !feature_closed(path_multiplayer, settings_home())
   const guest = multiplayer && !mac && paired === null
-    ? guest_from_request(request, relay !== null, options.registry.now_ms())
+    ? guest_from_request(request, relay !== null)
     : null
 
   const refuse = (response: Response) => body_discard(request).then(() => response)
@@ -1557,8 +1561,8 @@ function route_access(
       if (!valid) return foreign()
     }
     const still = () =>
-      guest_from_request(request, relay !== null, options.registry.now_ms())?.id === guest.id
-    body_admit(request, still, guest_grant(guest.id, options.registry.clock()))
+      guest_from_request(request, relay !== null)?.id === guest.id
+    body_admit(request, still, guest_grant(guest.id))
     if (!guest_route_allowed(request.method, url, guest.board)) {
       return refuse(json_error(403, 'guest_forbidden', 'Guest access is limited to this board.'))
     }
@@ -1602,7 +1606,6 @@ function route_multiplayer(
     secure: request_secure(url, relay !== null),
     pairing: options.pairing,
     handshake_origin: options.handshake_origin?.() ?? null,
-    get now_ms() { return options.registry.now_ms() },
   })
 }
 
@@ -1613,7 +1616,7 @@ const knock_open_paths = new Set([
 ])
 
 // Unauthenticated invite & knock paths permitted only while the multiplayer flag is on.
-function guest_knock_allowed(request: Request, url: URL, now_ms: number): boolean {
+function guest_knock_allowed(request: Request, url: URL): boolean {
   assert(url.pathname.startsWith('/'), 'knock check inspects an absolute path')
   if (url.pathname === features_path && request.method === 'GET') return true
   if (knock_open_paths.has(url.pathname)) return true
@@ -1621,7 +1624,7 @@ function guest_knock_allowed(request: Request, url: URL, now_ms: number): boolea
   const parsed = board_page_parse(url.pathname)
   const code = url.searchParams.get('guest')
   if (parsed === null || parsed.role !== 'draw' || code === null) return false
-  const invited = guests_store().invite_board(code, now_ms)
+  const invited = guests_store().invite_board(code)
   assert(invited === null || invited.length > 0, 'invited board id is non-empty')
   return invited === parsed.id
 }

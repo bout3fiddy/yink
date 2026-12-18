@@ -132,7 +132,7 @@ export class Board {
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
   readonly session: string
   readonly native: NativeScene
-  readonly multiplayer = new BoardMultiplayer()
+  readonly multiplayer: BoardMultiplayer
 
   // The pictures of the pages, for the list of pages on every screen (`page_shots.ts`).
   readonly page_shots = new PageShots({
@@ -201,7 +201,8 @@ export class Board {
     this.session = environment.session ?? board_default_id
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
     this.takes = new BoardTakes(environment.disk, environment.time)
-    this.early = new VoiceEarly(() => environment.time.now_ms())
+    this.multiplayer = new BoardMultiplayer(environment.time)
+    this.early = new VoiceEarly(() => environment.time.elapsed_ms())
     const named = () => new Set([...events.videos_open(), ...this.videos_on_canvas()])
     this.videos = new BoardVideos(environment.disk, environment.time, named)
     events.videos_shown_by(() => this.videos_on_canvas())
@@ -889,7 +890,7 @@ export class Board {
     if (this.closed || this.room.getCurrentDocumentClock() === this.clock_saved) return
 
     const { time } = this.environment
-    const now_ms = time.now_ms()
+    const now_ms = time.elapsed_ms()
     const due = this.persistence
     assert(due.phase !== 'saving', 'snapshot writes are synchronous')
     const deadline_ms = due.phase === 'dirty' ? due.deadline_ms : now_ms + save_delay_ms_max
