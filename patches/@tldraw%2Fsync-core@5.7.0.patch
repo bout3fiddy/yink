@@ -1,5 +1,5 @@
 diff --git a/dist-esm/lib/TLSyncClient.mjs b/dist-esm/lib/TLSyncClient.mjs
-index 2812027fe72c07505de0b529d6caced68cae91dd..75f30bacdd51fbc8d4b66d002e2b2ec37d7b12e7 100644
+index 2812027fe72c07505de0b529d6caced68cae91dd..a0db343ebb4c2f59501d3cae1053c5117ea3111d 100644
 --- a/dist-esm/lib/TLSyncClient.mjs
 +++ b/dist-esm/lib/TLSyncClient.mjs
 @@ -118,6 +118,8 @@ class TLSyncClient {
@@ -27,17 +27,15 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..75f30bacdd51fbc8d4b66d002e2b2ec3
        connectRequestId: this.latestConnectRequestId,
        schema: this.store.schema.serialize(),
        protocolVersion: getTlsyncProtocolVersion(),
-@@ -328,9 +332,7 @@ class TLSyncClient {
+@@ -328,7 +332,6 @@ class TLSyncClient {
      this.lastPushedPresenceState = null;
      this.isConnectedToRoom = false;
      this.firstUnansweredPingAt = null;
 -    this.pendingPushRequests = [];
      this.incomingDiffBuffer = [];
--    this.unsentChanges.nextDiff = void 0;
+     this.unsentChanges.nextDiff = void 0;
      this.unsentChanges.nextPresence = void 0;
-     if (this.socket.connectionStatus === "online") {
-       this.socket.restart();
-@@ -352,11 +354,6 @@ class TLSyncClient {
+@@ -352,25 +355,37 @@ class TLSyncClient {
        this.resetConnection(true);
        return;
      }
@@ -49,53 +47,39 @@ index 2812027fe72c07505de0b529d6caced68cae91dd..75f30bacdd51fbc8d4b66d002e2b2ec3
      try {
        this.store._flushHistory();
      } catch (e) {
-@@ -364,6 +361,13 @@ class TLSyncClient {
+       console.error(e);
      }
      transact(() => {
-       const stashedChanges = this.speculativeChanges;
-+      // Undo the whole speculative diff, but replay only after a known receipt.
-+      // No match (including older rooms) keeps the original combined replay.
+-      const stashedChanges = this.speculativeChanges;
++      let stashedChanges = this.speculativeChanges;
 +      const sent = this.pendingPushRequests;
 +      const through = sent.findIndex(p => p.diff && p.clientClock === event.lastCommittedClientClock);
-+      const tail = through < 0 ? stashedChanges : this.unsentChanges.nextDiff;
 +      this.pendingPushRequests = [];
-+      this.unsentChanges.nextDiff = void 0;
        this.speculativeChanges = { added: {}, updated: {}, removed: {} };
        this.store.mergeRemoteChanges(() => {
          const wipeDiff = {};
-@@ -378,11 +382,15 @@ class TLSyncClient {
+         const wipeAll = event.hydrationType === "wipe_all";
+-        if (!wipeAll) {
++        if (!wipeAll || through >= 0) {
+           this.store.applyDiff(reverseRecordsDiff(stashedChanges), { runCallbacks: false });
          }
-         this.applyNetworkDiff({ ...wipeDiff, ...event.diff }, true);
-         this.isConnectedToRoom = true;
--        const networkDiff = getNetworkDiff(stashedChanges);
--        if (!networkDiff) return;
-+        const networkDiff = tail && getNetworkDiff(tail);
-         const speculativeChanges = this.store.filterChangesByScope(
-           this.store.extractingChanges(() => {
--            this.applyNetworkDiff(networkDiff, true);
-+            if (through >= 0) {
-+              for (const { diff } of sent.slice(through + 1)) {
-+                if (diff) this.applyNetworkDiff(diff, true);
-+              }
++        // Subtract the committed prefix on the old base, before applying the snapshot.
++        // This leaves the net later edits, even when they undid a committed push.
++        // No matching receipt (including older rooms) keeps the original replay.
++        if (through >= 0) {
++          const prefix = this.store.extractingChanges(() => {
++            for (let i = 0; i <= through; i++) {
++              if (sent[i].diff) this.applyNetworkDiff(sent[i].diff, false);
 +            }
-+            if (networkDiff) this.applyNetworkDiff(networkDiff, true);
-           }),
-           "document"
-         );
-@@ -467,12 +475,11 @@ class TLSyncClient {
-   push(change) {
-     this.debug("push", change);
-     squashRecordDiffsMutable(this.speculativeChanges, [change]);
--    if (!this.isConnectedToRoom) return;
-     if (!this.unsentChanges.nextDiff) {
-       this.unsentChanges.nextDiff = { added: {}, updated: {}, removed: {} };
-     }
-     squashRecordDiffsMutable(this.unsentChanges.nextDiff, [change]);
--    this.sendUnsentChanges();
-+    if (this.isConnectedToRoom) this.sendUnsentChanges();
-   }
-   /** Get the target FPS for network operations based on presence mode */
-   getSyncFps() {
++          });
++          const undo = reverseRecordsDiff(prefix);
++          this.store.applyDiff(undo, { runCallbacks: false });
++          squashRecordDiffsMutable(undo, [stashedChanges]);
++          stashedChanges = undo;
++        }
+         for (const [id, record] of objectMapEntries(this.store.serialize("all"))) {
+           if (wipeAll && this.store.scopedTypes.document.has(record.typeName) || record.typeName === this.presenceType) {
+             wipeDiff[id] = [RecordOpType.Remove];
 diff --git a/dist-esm/lib/TLSyncRoom.mjs b/dist-esm/lib/TLSyncRoom.mjs
 index f5df6799c9874fbbb8f3120acde49e97fbce449f..a6297ed2ce48118b0077bf955ee0965a578bd7b9 100644
 --- a/dist-esm/lib/TLSyncRoom.mjs

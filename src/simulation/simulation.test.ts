@@ -1145,3 +1145,110 @@ test('lost ack does not overwrite a newer edit or restore a newer delete', async
     world.close()
   }
 })
+
+test('a new page replays offline ink when a 1.13.0 Mac sends no receipt', async () => {
+  const world = new PendingWorld(706)
+  try {
+    const pen = world.add_client('pen')
+    const deliver = pen.socket.message_deliver.bind(pen.socket)
+    let omitted = 0
+    pen.socket.message_deliver = (message) => {
+      if ('lastCommittedClientClock' in message) {
+        omitted++
+        const { lastCommittedClientClock, ...old } = message
+        return deliver(old)
+      }
+      deliver(message)
+    }
+    world.connect(pen)
+    await world.advance(200)
+    const shape = geo_record('shape:legacy', 1)
+    world.drop_ack_for.add(pen.name)
+    pen.store.put([shape])
+    await world.advance(200)
+    expect(world.acks_lost).toBe(1)
+    const moved = { ...shape, x: 2 }
+    pen.store.put([moved])
+    world.connect(pen)
+    await world.advance(200)
+    expect(omitted).toBe(1)
+    expect(shape_from_board(world.board, shape.id)).toEqual(moved)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('a refused canvas transaction leaves the page push eligible for retry', async () => {
+  const world = new PendingWorld(707)
+  try {
+    const pen = world.add_client('pen')
+    world.connect(pen)
+    await world.advance(200)
+    const shape = geo_record('shape:retry', 1)
+    world.disk.write_fault_armed = true
+    pen.store.put([shape])
+    await world.advance(200)
+    expect(pen.connection).toBeNull()
+    expect(shape_from_board(world.board, shape.id)).toBeUndefined()
+    await world.restart(false)
+    world.connect(pen)
+    await world.advance(200)
+    expect(shape_from_board(world.board, shape.id)).toEqual(shape)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
+
+test('restart retires only the committed prefix and keeps the net edits after it', async () => {
+  const world = new PendingWorld(708)
+  try {
+    const pen = world.add_client('pen')
+    const peer = world.add_client('peer')
+    world.connect(pen)
+    world.connect(peer)
+    await world.advance(200)
+    const original = geo_record('shape:peer', 1)
+    pen.store.put([original])
+    await world.advance(200)
+
+    // Two pushes reach the room, neither answer returns, then a third push is lost.
+    pen.connection!.server_socket.send = () => {}
+    const first = geo_record('shape:first', 10)
+    const second = geo_record('shape:second', 20)
+    const last = geo_record('shape:last', 30)
+    pen.store.put([first])
+    await world.advance(100)
+    pen.store.put([second])
+    await world.advance(100)
+    world.drop_push_for.add(pen.name)
+    pen.store.put([last, { ...original, x: 2 }])
+    await world.advance(100)
+    expect(world.pushes_dropped).toBe(1)
+    expect(shape_from_board(world.board, first.id)).toEqual(first)
+    expect(shape_from_board(world.board, second.id)).toEqual(second)
+    expect(shape_from_board(world.board, last.id)).toBeUndefined()
+
+    // The local move is undone before delivery. Only the peer moved this shape.
+    pen.store.put([original])
+    pen.store.remove([second.id])
+    peer.store.remove([first.id])
+    const moved = { ...original, x: 3 }
+    peer.store.put([moved])
+    await world.advance(100)
+    await world.restart(false)
+    world.connect(pen)
+    world.disconnect(pen) // a failed handshake must keep the queue too
+    world.connect(pen)
+    world.connect(peer)
+    await world.advance(300)
+    expect(shape_from_board(world.board, first.id)).toBeUndefined()
+    expect(shape_from_board(world.board, second.id)).toBeUndefined()
+    expect(shape_from_board(world.board, last.id)).toEqual(last)
+    expect(shape_from_board(world.board, moved.id)).toEqual(moved)
+    world.assert_converged()
+  } finally {
+    world.close()
+  }
+})
