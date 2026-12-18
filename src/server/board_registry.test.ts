@@ -552,10 +552,11 @@ test('a registry whose bytes are not UTF-8 is damaged, not read with a changed n
   expect(() => BoardRegistry.open(env)).toThrow(StorageError)
 })
 
-test('seeded: registry faults preserve names, board identities and isolated ink', () => {
-  const first = Number(process.env.SEED ?? 0)
-
-  for (let seed = first; seed < first + (process.env.SEED ? 1 : 24); seed++) {
+// Each seed owns a separate registry and its own sequence of SQLite restarts.
+const first = Number(process.env.SEED ?? 0)
+const faults = 'seeded: registry faults preserve names, board identities and isolated ink'
+for (let seed = first; seed < first + (process.env.SEED ? 1 : 24); seed++) {
+  test(`${faults}, seed ${seed}`, () => {
     const rng = new Prng(seed)
     const fixture_state = fixture()
     const { env } = fixture_state
@@ -597,8 +598,8 @@ test('seeded: registry faults preserve names, board identities and isolated ink'
     }
 
     registry.close()
-  }
-})
+  })
+}
 
 test('an idle board can show its current pages after both eviction and restart', async () => {
   const { env, registry } = fixture()

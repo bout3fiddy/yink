@@ -225,7 +225,8 @@ export class Board {
       documents: records.map((state) => ({ state, lastChangedClock: 0 })),
     }
     assert(shapes_count(records) === 0, 'new rooms contain no ink')
-    snapshot_save(disk, snapshot)
+    const payload = new TextEncoder().encode(JSON.stringify(snapshot))
+    snapshot_save(disk, envelope_encode({ kind: 'board', label: '-', payload }))
     NativeScene.create_file(disk, { room_epoch, id_namespace })
   }
 
@@ -461,6 +462,7 @@ export class Board {
     // The push runs synchronously. TLSocketRoom will reject the session with 4099
     // on the next microtask. Remove it now so the page reconnects with its pending ink.
     this.sessions.get(session_id)!.release()
+    assert(!this.sessions.has(session_id), 'the failed writer has a place to reconnect')
     try {
       socket.close(1013, 'The board could not save the change.')
     } finally {
@@ -553,7 +555,9 @@ export class Board {
     const clock = this.room.getCurrentDocumentClock()
     if (this.records_cached?.clock === clock) return this.records_cached.records
 
-    const records = this.room.getCurrentSnapshot().documents.map((document) => document.state)
+    const snapshot = this.room.getCurrentSnapshot()
+    assert(snapshot.documentClock === clock, 'the records belong to the clock used to cache them')
+    const records = snapshot.documents.map((document) => document.state)
     // All operations in a push share one clock. Its authorizer may see a partial
     // batch, and rollback can return that clock to the next writer.
     if (view === 'committed') this.records_cached = { clock, records }
@@ -892,7 +896,9 @@ export class Board {
     if (due) time.timeout_clear(due.timer)
     this.copy_due = undefined
     try {
-      snapshot_save(disk, this.room.getCurrentSnapshot())
+      const current = disk.read('board.snapshot')
+      assert(current !== null, 'the open room has a committed canvas')
+      snapshot_save(disk, current)
       this.native.copy_to(disk)
     } catch (error) {
       // Retry a failed copy even if the pen never moves again.
@@ -926,9 +932,7 @@ export class Board {
   }
 }
 
-function snapshot_save(disk: Disk, snapshot: RoomSnapshot): void {
-  const payload = new TextEncoder().encode(JSON.stringify(snapshot))
-  const bytes = envelope_encode({ kind: 'board', label: '-', payload })
+function snapshot_save(disk: Disk, bytes: Uint8Array): void {
   assert(envelope_decode(bytes, 'board').ok, 'the snapshot copy decodes')
   // The disk checks the actual file here. A logical read would return the live canvas.
   disk.write_atomic('board.snapshot', bytes)
