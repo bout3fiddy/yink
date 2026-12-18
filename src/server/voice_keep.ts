@@ -123,10 +123,13 @@ export class VoiceKeep {
     await blob_files.mkdir_async(directory, true)
     // Leave unreadable notes alone. Repair a lost or cut line from the index before appending.
     const mirror = await notes_read(notes)
+    // Measure complete inventory before pruning or rewriting notes.jsonl.
+    const before_files = await folder_files(folder, undefined, true)
     if (blob_root !== undefined) await blob_files.mkdir_async(blob_root, true)
     const opened = this.index === null
     const index = this.index ?? await index_open(directory, blob_root)
     try {
+      await voice_prune(directory, day, log, blob_root, index)
       await reconcile_voice_days(index, directory, blobs_dir, day, mirror)
       await blob_files.mkdir_async(folder, true)
 
@@ -134,9 +137,7 @@ export class VoiceKeep {
         'SELECT line, file, sha256 FROM notes WHERE day = ? ORDER BY rowid',
       ).all(day)
       const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
-      // Measure complete inventory before rewriting notes.jsonl or pruning.
-      const bare = await folder_files(folder, named, false)
-      await voice_prune(directory, day, log, blob_root, index)
+      const bare = new Map([...before_files].filter(([name]) => !named.has(name)))
       for (const row of rows) {
         const blob = path.join(blobs_dir, String(row.sha256))
         if (blob_files.lstat_sync(blob)?.is_file) {
@@ -314,7 +315,8 @@ async function reconcile_voice_days(
     .filter((n) => day_pattern.test(n) && blob_files.lstat_sync(path.join(directory, n))?.is_dir)
     .sort()
   const disk_set = new Set(disk_days)
-  const kept_days = disk_days.filter((d) => d >= days_before(today, voice_days_kept - 1))
+  const cutoff = days_before(today, voice_days_kept - 1)
+  const kept_days = disk_days.filter((d) => d >= cutoff)
   const texts = await Promise.all(kept_days.map((d) =>
     d === today ? mirror : notes_read(path.join(directory, d, 'notes.jsonl')),
   ))
@@ -323,8 +325,8 @@ async function reconcile_voice_days(
   const pruned = new Set<string>()
   for (const row of has_table ? index.prepare('SELECT day, sha256 FROM notes').all() : []) {
     const d = String(row.day)
-    if (disk_set.has(d)) seen.add(String(row.sha256))
-    else pruned.add(d)
+    if (!disk_set.has(d)) pruned.add(d)
+    else if (d >= cutoff) seen.add(String(row.sha256))
   }
   const additions: VoiceAddition[] = []
   for (const [i, d] of kept_days.entries()) {
@@ -344,7 +346,8 @@ async function reconcile_voice_days(
       additions.push({ day: d, line, charged, sha256, shown, created: false })
     }
   }
-  await voice_additions_commit(index, blobs_dir, has_table, pruned, additions)
+  await voice_additions_commit(index, blobs_dir, has_table, cutoff, pruned, additions)
+  if (pruned.size > 0) blob_sweep_all(index, blobs_dir)
   assert(Boolean(index.prepare(has_notes).get()), 'reconciled notes table exists')
 }
 
@@ -352,6 +355,7 @@ async function voice_additions_commit(
   index: Sqlite,
   blobs_dir: string,
   has_table: boolean,
+  cutoff: string,
   pruned: Set<string>,
   additions: VoiceAddition[],
 ): Promise<void> {
@@ -375,8 +379,12 @@ async function voice_additions_commit(
         if (!has_table) index.exec(schema)
         const drop = index.prepare('DELETE FROM notes WHERE day = ?')
         for (const d of pruned) drop.run(d)
+        const drop_expired = index.prepare('DELETE FROM notes WHERE sha256 = ? AND day < ?')
         const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?,?,?)')
-        for (const item of additions) add.run(item.day, item.line, item.charged)
+        for (const item of additions) {
+          drop_expired.run(item.sha256, cutoff)
+          add.run(item.day, item.line, item.charged)
+        }
       })
     }
     committed = true

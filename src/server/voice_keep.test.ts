@@ -443,3 +443,53 @@ test(
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('reopening keeps today’s replayed note when pruning its older copy', async () => {
+  const root = folder()
+  const directory = path.join(root, 'voice')
+  const today_ms = Date.UTC(2026, 11, 18, 12)
+  const old_ms = today_ms - voice_days_kept * day_ms
+  const audio = Buffer.from('a complete recording shared by both deliveries')
+  const sha256 = createHash('sha256').update(audio).digest('hex')
+  const make = (at_ms: number, request_id: string, sound = audio): VoiceNote => {
+    const digest = createHash('sha256').update(sound).digest('hex')
+    return {
+      session: '14e353d61400000b', request_id, at_ms, audio: sound,
+      ref: {
+        session: '14e353d61400000b', type: 'audio/webm', seconds: 1,
+        bytes: sound.length, sha256: digest,
+      },
+    }
+  }
+  const old = make(old_ms, 'old-delivery')
+  const replay = make(today_ms, 'new-delivery')
+  const other = make(today_ms + 1, 'another-recording', Buffer.from('a different recording'))
+  const keeper = (at_ms: number) => new VoiceKeep({
+    directory, blob_root: root, now_ms: () => at_ms,
+    log: (line) => { throw new Error(line) },
+  })
+  const line = (item: VoiceNote) => JSON.stringify({
+    t: item.at_ms, session: item.session, request_id: item.request_id,
+    file: `${item.request_id}-${item.ref.sha256}.webm`, type: item.ref.type,
+    seconds: item.ref.seconds, bytes: item.ref.bytes, sha256: item.ref.sha256,
+  }) + '\n'
+  try {
+    const initial = keeper(old_ms)
+    expect(initial.keep(old)).toBe(true)
+    await initial.settled()
+
+    // While stopped, 1.13.0 writes a complete replay into today's folder.
+    const today = path.join(directory, telemetry_day(today_ms))
+    fs.mkdirSync(today, { recursive: true })
+    fs.writeFileSync(path.join(today, `new-delivery-${sha256}.webm`), audio)
+    fs.writeFileSync(path.join(today, 'notes.jsonl'), line(replay))
+
+    const reopened = keeper(today_ms)
+    expect(reopened.keep(other)).toBe(true)
+    await reopened.settled()
+    expect(fs.readFileSync(path.join(today, 'notes.jsonl'), 'utf8'))
+      .toBe(line(replay) + line(other))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
