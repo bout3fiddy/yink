@@ -333,3 +333,12 @@ test('a forgotten device does not come back with a code it made before', () => {
   expect(devices.paired(intruder)).toBe(false)
   expect(devices.paired(owner)).toBe(true)
 })
+
+// Pairing.tla's Expire is for good, whatever the clock reads later.
+test('a code that has ended stays ended', () => {
+  const devices = Devices.open(new SimulatedDisk())
+  const code = devices.code(1_000_000)
+  expect(devices.admitted(1_000_000 + device_code_ms).codes).toEqual([])
+  expect(devices.pair(code, 1_000_000 - 60_000)).toBeNull()
+  expect(devices.admitted(1_000_000 - 60_000).codes).toEqual([])
+})
