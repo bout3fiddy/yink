@@ -283,6 +283,24 @@ function old_files_open(directory: string): OldFiles {
       }
       file_replace(directory, name, bytes)
     },
+    restore(name, bytes) {
+      assert(board_file_holds(name), 'only held mirrors are restored')
+      const file = path.join(directory, name)
+      assert(path.dirname(file) === directory, 'mirrors live directly in the board directory')
+      if (bytes === null) {
+        fs.rmSync(file, { force: true })
+        if (name === 'events.state') fs.rmSync(file + '-journal', { force: true })
+        directory_sync(directory)
+        return
+      }
+      if (name === 'events.state' && journal_sqlite(file) &&
+          journal_save(file, bytes, false, false)) return
+      file_replace(directory, name, bytes)
+      if (name === 'events.state') {
+        fs.rmSync(file + '-journal', { force: true })
+        directory_sync(directory)
+      }
+    },
   }
 }
 

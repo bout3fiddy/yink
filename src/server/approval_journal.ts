@@ -458,7 +458,9 @@ function journal_rows_write(db: Sqlite, bytes: Uint8Array): boolean {
   return true
 }
 
-export function journal_save(file: string, bytes: Uint8Array, first: boolean): void {
+export function journal_save(
+  file: string, bytes: Uint8Array, first: boolean, strict = true,
+): boolean {
   const name = first ? 'events.state.tmp' : 'events.state'
   assert(path.basename(file) === name, 'only a staging file can be replaced at creation')
   assert(bytes.length > magic.length, 'the event envelope includes its header')
@@ -468,14 +470,17 @@ export function journal_save(file: string, bytes: Uint8Array, first: boolean): v
   }
 
   const db = journal_open(file, first)
+  let saved = false
   try {
     sqlite_write(db, () => {
       if (first) db.exec(journal_schema)
-      const saved = journal_rows_write(db, bytes)
-      assert(saved, 'only the current journal goes to SQLite')
+      saved = journal_rows_write(db, bytes)
+      assert(!strict || saved, 'only the current journal goes to SQLite')
     })
-    assert(fs.statSync(file).size > magic.length, 'a committed database has a header and pages')
+    assert(!saved || fs.statSync(file).size > magic.length,
+      'a committed database has a header and pages')
   } finally {
     db.close()
   }
+  return saved
 }

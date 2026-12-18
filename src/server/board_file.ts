@@ -34,6 +34,7 @@ export type OldFiles = {
   header(name: HeldName): string | null
   read(name: HeldName): Uint8Array | null
   write(name: HeldName, bytes: Uint8Array, approval: boolean): void
+  restore(name: HeldName, bytes: Uint8Array | null): void
 }
 
 const schema = `
@@ -101,6 +102,10 @@ export function board_file_header(bytes: Uint8Array): string {
 }
 
 type Change = { bytes: Uint8Array; approval: boolean; journal?: JournalState }
+type MirrorPriors = {
+  readonly files: (Uint8Array | null)[]
+  readonly headers: (string | null)[]
+}
 type Canvas = { storage: SQLiteSyncStorage<TLRecord>; changed(): void; failed(): void }
 
 export function board_file_open(directory: string, old: OldFiles): BoardFile {
@@ -162,26 +167,32 @@ class BoardFile {
     const db = this.db
     assert(db !== undefined, 'a current board has a committed database')
     try {
-      const limit = board_file_limits[name]
-      const row = db.prepare(`
-        SELECT stamp.header, stamp.bytes AS size, files.bytes AS body FROM stamp
-        LEFT JOIN files USING(name) WHERE name = ?
-          AND stamp.bytes BETWEEN 0 AND ?
-          AND (files.bytes IS NULL OR length(files.bytes) = stamp.bytes)
-      `).get(name, limit)
-      if (!row) throw Error('Missing board file stamp.')
-      if (row.header === null && row.size === 0 && row.body === null) return null
-      const bytes = name === 'events.state' && row.body === null
-        ? journal_board_read(db, limit) : row.body
-      if (!(bytes instanceof Uint8Array) || bytes.length !== row.size ||
-          board_file_header(bytes) !== row.header) {
-        throw Error('Incomplete board file.')
-      }
-      return bytes
+      return this.stored(db, name)
     } catch (cause) {
       if (cause instanceof AssertionError) throw cause
       throw new BoardFileError('Damaged board file.', { cause })
     }
+  }
+
+  private stored(db: Sqlite, name: HeldName): Uint8Array | null {
+    assert(db === this.db, 'stored reads belong to this board database')
+    assert(board_file_holds(name), 'only held names live in the board tables')
+    const limit = board_file_limits[name]
+    const row = db.prepare(`
+      SELECT stamp.header, stamp.bytes AS size, files.bytes AS body FROM stamp
+      LEFT JOIN files USING(name) WHERE name = ?
+        AND stamp.bytes BETWEEN 0 AND ?
+        AND (files.bytes IS NULL OR length(files.bytes) = stamp.bytes)
+    `).get(name, limit)
+    if (!row) throw Error('Missing board file stamp.')
+    if (row.header === null && row.size === 0 && row.body === null) return null
+    const bytes = name === 'events.state' && row.body === null
+      ? journal_board_read(db, limit) : row.body
+    if (!(bytes instanceof Uint8Array) || bytes.length !== row.size ||
+        board_file_header(bytes) !== row.header) {
+      throw Error('Incomplete board file.')
+    }
+    return bytes
   }
 
   write(name: HeldName, bytes: Uint8Array, approval = false): void {
@@ -471,6 +482,10 @@ class BoardFile {
   private files_write(db: Sqlite, pending: Map<HeldName, Change>): boolean {
     assert(pending.size <= board_file_held.length, 'writes are bounded by the names held')
     let complete = true
+    const entries = [...pending]
+    const prior_state = this.state
+    const priors = entries.length > 1 ? this.priors_read(db, entries) : null
+    assert(!priors || priors.headers.length === entries.length, 'every mirror has a prior header')
     if (this.state !== 'current') {
       for (const name of board_file_held) {
         if (pending.has(name)) continue
@@ -487,15 +502,82 @@ class BoardFile {
         this.store(db, name, bytes)
       }
     }
-    for (const [name, change] of pending) this.store(db, name, change.bytes, change.journal)
+    for (const [name, change] of entries) this.store(db, name, change.bytes, change.journal)
 
     // Check every row and unique index before replacing anything 1.13.0 sees.
     // From this point a crash may leave an old file ahead of its stamp.
-    if (pending.size && this.state === 'current') this.state = 'stale'
-    for (const [name, change] of pending) {
-      this.old.write(name, change.bytes, change.approval)
+    if (entries.length && this.state === 'current') this.state = 'stale'
+    for (let i = 0; i < entries.length; i++) {
+      const [name, change] = entries[i]!
+      try {
+        this.old.write(name, change.bytes, change.approval)
+      } catch (error) {
+        if (priors && this.mirrors_undo(entries, priors, i)) this.state = prior_state
+        throw error
+      }
     }
     return complete
+  }
+
+  private priors_read(db: Sqlite, entries: readonly [HeldName, Change][]): MirrorPriors {
+    assert(entries.length > 1, 'only multi-file transactions capture rollback copies')
+    assert(entries.length <= board_file_held.length, 'rollback copies stay bounded')
+    const files: (Uint8Array | null)[] = []
+    const headers: (string | null)[] = []
+    for (let i = 0; i < entries.length; i++) {
+      const [name] = entries[i]!
+      if (i < entries.length - 1) {
+        const bytes = this.state === 'current' ? this.stored(db, name) : this.old.read(name)
+        files.push(bytes)
+        headers.push(bytes === null ? null : board_file_header(bytes))
+      } else if (this.state === 'current') {
+        const row = db.prepare('SELECT header FROM stamp WHERE name=?').get(name)
+        assert(row !== null && row !== undefined, 'every held file has a stamp when current')
+        headers.push((row.header ?? null) as string | null)
+      } else {
+        headers.push(this.old.header(name))
+      }
+    }
+    return { files, headers }
+  }
+
+  private mirrors_undo(
+    entries: readonly [HeldName, Change][],
+    priors: MirrorPriors,
+    failed: number,
+  ): boolean {
+    assert(failed >= 0 && failed < entries.length, 'the failing mirror is in the batch')
+    assert(priors.files.length === entries.length - 1, 'every earlier mirror has a prior copy')
+    const [failed_name, failed_change] = entries[failed]!
+    let header_ok = false
+    let current_header: string | null = null
+    try {
+      current_header = this.old.header(failed_name)
+      header_ok = true
+    } catch (error) {
+      if (error instanceof AssertionError) throw error
+    }
+    const prior_header = priors.headers[failed]!
+    const target_header = board_file_header(failed_change.bytes)
+    const last = failed === entries.length - 1
+    // If the last mirror was replaced before throwing (e.g. a failed directory sync after
+    // rename), every mirror in the batch now holds its new bytes and agrees.
+    if (last && prior_header !== target_header && header_ok && current_header === target_header) {
+      return false
+    }
+    let restored = header_ok && current_header === prior_header
+    const end = !last && !restored ? failed : failed - 1
+    if (!last && !restored) restored = true
+    for (let i = end; i >= 0; i--) {
+      const [name] = entries[i]!
+      try {
+        this.old.restore(name, priors.files[i]!)
+      } catch (error) {
+        if (error instanceof AssertionError) throw error
+        restored = false
+      }
+    }
+    return restored
   }
 
   private store(

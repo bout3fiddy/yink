@@ -194,6 +194,11 @@ export class SimulatedDisk implements Disk {
         this.replace(held, contents)
         this.tx_written.push([held, contents.slice()])
       },
+      restore: (held, contents) => {
+        if (this.dead) throw new SimulatedCrash()
+        if (contents === null) this.files.delete(held)
+        else this.files.set(held, contents.slice())
+      },
     }))
   }
 

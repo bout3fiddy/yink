@@ -16,6 +16,7 @@ import { take_text } from '../shared/take'
 import { events_count_max, type BoardEvent } from '../shared/whiteboard'
 import { SimulatedCrash, SimulatedDisk } from '../simulation/simulated_disk'
 import { BoardEvents } from './board_events'
+import { journal_save } from './approval_journal'
 import { board_file_name } from './board_file'
 import { voice_decode } from './crop_images'
 import { disk_open, envelope_encode, type Disk } from './storage'
@@ -97,6 +98,47 @@ test('a refused rotation leaves the ask only in its request, in memory and on di
     rotated(journal, before.events)
     rotated(BoardEvents.open(disk_open(root)), before.events)
   })
+})
+
+test('a refused rotation with a busy old journal leaves the ask in only one place', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-busy-'))
+  try {
+    const disk = disk_open(root)
+    disk.board_active!(true)
+    const journal = full(disk)
+
+    // The 1.13 path after a first guest approval: events.state is the legacy SQLite
+    // mirror of the same bytes that board.sqlite has already imported.
+    const envelope = disk.read('events.state')!
+    disk.board_active!(false)
+    const events_state = path.join(root, 'events.state')
+    const staging = events_state + '.tmp'
+    journal_save(staging, envelope, true)
+    fs.renameSync(staging, events_state)
+    const mirror = sqlite_open(events_state)
+    mirror.exec('BEGIN IMMEDIATE')
+
+    disk.board_active!(true)
+    try {
+      expect(() => rotate(journal)).toThrow()
+    } finally {
+      disk.board_active!(false)
+      mirror.exec('ROLLBACK')
+      mirror.close()
+    }
+
+    const reopened = BoardEvents.open(disk_open(root))
+    const still_in_events = reopened.chat().events.some((event) => event.id === id(1))
+    const already_kept = reopened.asks_kept().some((ask) => ask.id === id(1))
+
+    expect({ still_in_events, already_kept }).toEqual({
+      still_in_events: true,
+      already_kept: false,
+    })
+    expect(fs.existsSync(path.join(root, 'asks.state'))).toBe(false)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('a crash at the first commit of a rotation keeps the ask with the new receipt', () => {

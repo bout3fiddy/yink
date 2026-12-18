@@ -75,6 +75,10 @@ function old_files(start: Partial<Record<HeldName, Uint8Array>> = {}) {
       log.writes.push(approval ? `${name} approval` : name)
       files.set(name, bytes.slice())
     },
+    restore: (name, bytes) => {
+      if (bytes === null) files.delete(name)
+      else files.set(name, bytes.slice())
+    },
   }
   return { old, files, log, refused }
 }
@@ -419,6 +423,7 @@ function headers_only(directory: string): OldFiles {
     },
     read: refuse,
     write: refuse,
+    restore: refuse,
   }
 }
 
@@ -507,6 +512,67 @@ test('a duplicate receipt rolls back every row before any old file is replaced',
     expect(saved.read('events.state')).toEqual(before)
     expect(saved.read('asks.state')).toBeNull()
     saved.close()
+  } finally {
+    fs.rmSync(directory, { recursive: true })
+  }
+})
+
+test('a refused second mirror in one transaction rolls back every earlier mirror too', () => {
+  const directory = directory_temporary('pair-rollback')
+  try {
+    const { old, files, refused } = old_files()
+    const file = board_file_open(directory, old)
+    const before_asks = kept('asks.state', '[1]')
+    const before_events = kept('events.state', JSON.stringify(counted))
+    file.write('events.state', before_events)
+
+    // First file previously absent (asks.state), second file (takes.state) refused.
+    refused.add('takes.state')
+    expect(() => file.transaction(() => {
+      file.write('asks.state', before_asks)
+      file.write('takes.state', kept('takes.state', '[1]'))
+    })).toThrow('takes.state refused')
+    expect(files.has('asks.state')).toBe(false)
+    expect(files.has('takes.state')).toBe(false)
+    expect(file.read('asks.state')).toBeNull()
+    expect(file.read('takes.state')).toBeNull()
+
+    // First file previously present (events.state), second file (asks.state) refused.
+    refused.clear()
+    file.write('asks.state', before_asks)
+    refused.add('asks.state')
+    const next_events = kept('events.state', JSON.stringify({ ...counted, changes_count: 2 }))
+    expect(() => file.transaction(() => {
+      file.write('events.state', next_events)
+      file.write('asks.state', kept('asks.state', '[2]'))
+    })).toThrow('asks.state refused')
+    expect(files.get('events.state')).toEqual(before_events)
+    expect(files.get('asks.state')).toEqual(before_asks)
+    expect(file.read('events.state')).toEqual(before_events)
+    expect(file.read('asks.state')).toEqual(before_asks)
+
+    // First file fails after replacing disk before the second file runs.
+    refused.clear()
+    const write = old.write
+    old.write = (name, bytes, approval) => {
+      write(name, bytes, approval)
+      if (name === 'asks.state') throw new StorageError('after rename')
+    }
+    expect(() => file.transaction(() => {
+      file.write('asks.state', kept('asks.state', '[3]'))
+      file.write('takes.state', kept('takes.state', '[3]'))
+    })).toThrow('after rename')
+    old.write = write
+    expect(files.get('asks.state')).toEqual(before_asks)
+    expect(files.has('takes.state')).toBe(false)
+    file.close()
+
+    old.read = () => { throw Error('a rolled-back pair left a stamp out of sync') }
+    const reopened = board_file_open(directory, old)
+    expect(reopened.read('events.state')).toEqual(before_events)
+    expect(reopened.read('asks.state')).toEqual(before_asks)
+    expect(reopened.read('takes.state')).toBeNull()
+    reopened.close()
   } finally {
     fs.rmSync(directory, { recursive: true })
   }
