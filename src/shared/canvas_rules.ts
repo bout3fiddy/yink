@@ -11,6 +11,7 @@ import {
 import { script_key } from './board_script'
 import { canvas_video_asset_id, canvas_video_asset_proper } from './canvas_video'
 import { video_hash_pattern, type VideoKept } from './chat_video'
+import { canvas_records_count_max } from './constants'
 import { guest_shapes_max, shape_as_guest, shape_guest_stamp, type GuestStamp } from './multiplayer'
 
 export type CanvasRuleRecord = {
@@ -36,6 +37,7 @@ export type RecordAuthContext = CanvasMedia & {
   readonly session: string
   readonly record_get: (id: string) => CanvasRuleRecord | undefined
   readonly guest_shapes_count: () => number
+  readonly canvas_records_count: () => number
 }
 
 export type RecordWrite<T extends CanvasRuleRecord = CanvasRuleRecord> = {
@@ -105,6 +107,12 @@ export function record_stays(record: CanvasRuleRecord, session: string, kept: Re
 
 const refused = { kind: 'refused' } as const
 
+function canvas_records_full(context: RecordAuthContext): boolean {
+  const count = context.canvas_records_count()
+  assert(Number.isSafeInteger(count) && count >= 0, 'canvas records have a whole count')
+  return count >= canvas_records_count_max
+}
+
 export function record_authorize<T extends CanvasRuleRecord>(
   write: RecordWrite<T>,
   context: RecordAuthContext,
@@ -130,6 +138,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
         }
         if (typeof record.fromId !== 'string') return refused
         if (!guest_owns_shape(context.record_get(record.fromId), guest)) return refused
+        if (prev === null && canvas_records_full(context)) return refused
       }
       return { kind: 'kept', record }
     case 'shape':
@@ -146,6 +155,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
   if (guest !== null) {
     if (shape_has_script(next)) return refused
     if (prev === null) {
+      if (canvas_records_full(context)) return refused
       const count = context.guest_shapes_count()
       assert(Number.isSafeInteger(count) && count >= 0, 'guest marks have a whole count')
       if (count >= guest_shapes_max) return refused

@@ -199,6 +199,13 @@ class BoardFile {
 
   // Inspections must not open a room. Even constructing SQLiteSyncStorage writes
   // its migration version, so read the same snapshot directly on a cold board.
+  canvas_records_count(): number {
+    assert(!this.closed && !!this.db && !!this.canvas, 'counts belong to an open canvas')
+    const row = this.db.prepare('SELECT COUNT(*) AS count FROM canvas_documents').get()
+    assert(typeof row?.count === 'number' && row.count >= 0, 'the canvas counts its rows')
+    return row.count
+  }
+
   canvas_read(): Uint8Array | null {
     assert(!this.closed, 'canvas reads end with the board file')
     try {

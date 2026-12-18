@@ -3,7 +3,7 @@
 // stripping, agent blindfold (native/scene + brief_text), people chat history isolation, frozen
 // Draft & Approve (TOCTOU + text extraction + agent queueing), and immediate kick revocation.
 
-import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { TLSyncClient } from '@tldraw/sync-core'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { atom, createTLSchema, createTLStore, type TLRecord, type TLStore } from 'tldraw'
 import {
+  binding_record,
   canvas_rules_rows,
   geo_record,
   guest_sam,
@@ -27,7 +28,11 @@ import { board_default_id } from '../shared/board_session'
 import { script_key } from '../shared/board_script'
 import { selection_count_max } from '../shared/chat_selection'
 import type { VideoKept } from '../shared/chat_video'
-import { sessions_count_max, sessions_guests_max } from '../shared/constants'
+import {
+  canvas_records_count_max,
+  sessions_count_max,
+  sessions_guests_max,
+} from '../shared/constants'
 import {
   guest_header,
   shape_guest_stamp,
@@ -878,6 +883,50 @@ function adjust_guest_fillers(
   expect(board.shapes().filter(shape_is_guest)).toHaveLength(wanted)
 }
 
+function adjust_record_fillers(
+  board: Board,
+  owner: SyncPeer,
+  fillers: string[],
+  wanted: number | undefined,
+): void {
+  const push_chunk = (diff: Record<string, unknown>) => {
+    if (Object.keys(diff).length > 0) owner.push(diff)
+  }
+  if (wanted === undefined) {
+    while (fillers.length > 0) {
+      const diff: Record<string, unknown> = {}
+      for (let i = 0; i < 1000 && fillers.length > 0; i += 1) diff[fillers.pop()!] = ['remove']
+      push_chunk(diff)
+    }
+    return
+  }
+  const current = room_snapshot(board).size
+  if (wanted > current) {
+    let left = wanted - current
+    while (left > 0) {
+      const diff: Record<string, unknown> = {}
+      for (let i = 0; i < 1000 && left > 0; i += 1, left -= 1) {
+        const id = `binding:rec_filler_${fillers.length}`
+        fillers.push(id)
+        diff[id] = ['put', binding_record(id, 'shape:owner_geo', 'shape:owner_target')]
+      }
+      push_chunk(diff)
+    }
+  } else if (wanted < current) {
+    let extra = current - wanted
+    while (extra > 0) {
+      const diff: Record<string, unknown> = {}
+      for (let i = 0; i < 1000 && extra > 0; i += 1, extra -= 1) {
+        const id = fillers.pop()
+        if (!id) throw new Error('no record filler to remove')
+        diff[id] = ['remove']
+      }
+      push_chunk(diff)
+    }
+  }
+  expect(room_snapshot(board).size).toBe(wanted)
+}
+
 type ObservedOutcome =
   | { readonly kind: 'refused' }
   | { readonly kind: 'kept' | 'stamped'; readonly record: CanvasRecord }
@@ -921,9 +970,11 @@ function run_socket_row(
 test('sync socket enforces every row of the shared canvas rules table', async () => {
   const { board, owner, guest, rows } = await socket_rules_fixture()
   const fillers: string[] = []
+  const record_fillers: string[] = []
   try {
     for (const row of rows) {
       adjust_guest_fillers(board, owner, fillers, row.counts.guest_shapes)
+      adjust_record_fillers(board, owner, record_fillers, row.counts.canvas_records)
       const outcome = run_socket_row(board, owner, guest, row)
       expect({ row: row.name, kind: outcome.kind }).toEqual({ row: row.name, kind: row.expected })
       if (outcome.kind === 'kept') {
@@ -952,6 +1003,7 @@ type CanvasRulesContract = {
       readonly video: (hash: string) => VideoKept | null
       readonly record_get: (id: string) => CanvasRecord | undefined
       readonly guest_shapes_count: () => number
+      readonly canvas_records_count: () => number
     },
   ) => ObservedOutcome
 }
@@ -962,9 +1014,11 @@ test('canvas_rules agrees with the sync socket on every shared table row', async
   const { record_authorize } = (await import(canvas_rules_path)) as CanvasRulesContract
   const { board, owner, guest, rows } = await socket_rules_fixture()
   const fillers: string[] = []
+  const record_fillers: string[] = []
   try {
     for (const row of rows) {
       adjust_guest_fillers(board, owner, fillers, row.counts.guest_shapes)
+      adjust_record_fillers(board, owner, record_fillers, row.counts.canvas_records)
       const snap = room_snapshot(board)
       const pure = record_authorize(
         row.prev === null
@@ -978,6 +1032,7 @@ test('canvas_rules agrees with the sync socket on every shared table row', async
           video: (hash) => board.videos.kept_named(hash),
           record_get: (id) => snap.get(id),
           guest_shapes_count: () => row.counts.guest_shapes,
+          canvas_records_count: () => snap.size,
         },
       )
       const live = run_socket_row(board, owner, guest, row)
@@ -987,5 +1042,57 @@ test('canvas_rules agrees with the sync socket on every shared table row', async
   } finally {
     owner.close()
     guest.close()
+  }
+})
+
+test('a guest cannot fill a board with bindings past the record limit', () => {
+  const { board } = open_new_board('Binding Cap')
+  const owner = sync_peer_open(board, 'cap-owner', null)
+  const visitor = sync_peer_open(board, 'cap-guest', guest_sam)
+  const count_spy = spyOn(board['file'], 'canvas_records_count')
+  try {
+    owner.push({ 'shape:owner': ['put', geo_record('shape:owner', 'Owner')] })
+    const guest_shape = geo_record('shape:guest', 'Guest', { guest: guest_sam })
+    visitor.push({ 'shape:guest': ['put', guest_shape] })
+
+    // Push most bindings in batches so each push tests per-push counting without scanning per row.
+    const batch_size = 500
+    let created = 0
+    while (created < canvas_records_count_max - 10) {
+      count_spy.mockClear()
+      const diff: Record<string, unknown> = {}
+      const limit = Math.min(batch_size, canvas_records_count_max - 10 - created)
+      for (let i = 0; i < limit; i += 1, created += 1) {
+        const id = `binding:guest-${created}`
+        diff[id] = ['put', binding_record(id, 'shape:guest', 'shape:owner')]
+      }
+      visitor.push(diff)
+      expect(count_spy).toHaveBeenCalledTimes(1)
+    }
+
+    // Push single bindings across the cap and verify the board stops at canvas_records_count_max.
+    for (let i = 0; i < 20; i += 1, created += 1) {
+      const id = `binding:guest-${created}`
+      visitor.push({ [id]: ['put', binding_record(id, 'shape:guest', 'shape:owner')] })
+    }
+    expect(room_snapshot(board).size).toBe(canvas_records_count_max)
+
+    // Deleting one binding in the same push frees room for one new binding, not two.
+    const replace_1 = binding_record('binding:guest-replace-1', 'shape:guest', 'shape:owner')
+    const replace_2 = binding_record('binding:guest-replace-2', 'shape:guest', 'shape:owner')
+    visitor.push({
+      'binding:guest-0': ['remove'],
+      'binding:guest-replace-1': ['put', replace_1],
+      'binding:guest-replace-2': ['put', replace_2],
+    })
+    const snap = room_snapshot(board)
+    expect(snap.size).toBe(canvas_records_count_max)
+    expect(snap.has('binding:guest-0')).toBe(false)
+    expect(snap.has('binding:guest-replace-1')).toBe(true)
+    expect(snap.has('binding:guest-replace-2')).toBe(false)
+  } finally {
+    count_spy.mockRestore()
+    owner.close()
+    visitor.close()
   }
 })
