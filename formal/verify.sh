@@ -193,6 +193,9 @@ mutate HomeFile DropOnRouteChange RouterTracked
 mutate HomeFile DropOnRefusal RouterTracked
 mutate HomeFile DropOnSilentClose RouterTracked
 mutate HomeFile ReimportOnOpen ImportOnce
+mutate HomeFile SkipMirror ConfirmedKept
+mutate HomeFile MirrorBeforeCommit NoGhost
+mutate HomeFile IgnoreStamp ConfirmedKept
 
 for mode in voice selection; do
   sed "s/Mode = \"guest\"/Mode = \"$mode\"/" Workspace.cfg > "$mode.cfg"
