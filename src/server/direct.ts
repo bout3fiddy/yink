@@ -119,6 +119,8 @@ type Peer = {
   readonly page: Found[]
   // How many places the page has said it can be found at since the offer: few are needed.
   told: number
+  // The places of the page's last asking: asked again, its answer lost, it says them first.
+  last: readonly string[]
   // The channels can arrive before the description has finished gathering.
   channels: Channels
   answer:
@@ -313,7 +315,7 @@ export class DirectPeers {
     const page = found_in(sdp).slice(0, candidates_max)
     const found: Candidate[] = []
     const peer: Peer = {
-      id, device, connection, made_ms, found, page, told: 0,
+      id, device, connection, made_ms, found, page, told: 0, last: [],
       answer: { phase: 'gathering' },
       channels: { phase: 'waiting', live: null },
     }
@@ -433,13 +435,19 @@ export class DirectPeers {
     const peer = this.peers.get(id)
 
     if (peer === undefined || peer.device !== device || !this.current(peer)) return null
-    if (!Array.isArray(theirs) || peer.told + theirs.length > candidates_max) return null
-    if (typeof from !== 'number' || !Number.isInteger(from) || from < 0) return null
+    if (!Array.isArray(theirs) || typeof from !== 'number') return null
+    if (!Number.isInteger(from) || from < 0) return null
+    // Asked again, the places said last were taken up already: they are not counted twice.
+    const said = (one: unknown) => candidate_read(one)?.candidate ?? ''
+    const again = peer.last.length <= theirs.length &&
+      peer.last.every((place, at) => said(theirs[at]) === place)
+    const fresh = theirs.slice(again ? peer.last.length : 0)
+    if (peer.told + fresh.length > candidates_max) return null
     // Counted before any is taken up: askings at once are counted one after the other.
-    peer.told += theirs.length
+    peer.told += fresh.length
     assert(peer.told <= candidates_max, 'a page says few places it can be found at')
 
-    for (const one of theirs) {
+    for (const one of fresh) {
       const candidate = candidate_read(one)
       if (candidate === null || !place_allowed(candidate.candidate)) return null
       const read = found_read(candidate.candidate)
@@ -449,6 +457,7 @@ export class DirectPeers {
       if (!this.current(peer)) return null
     }
 
+    peer.last = theirs.map(said)
     assert(peer.found.length <= candidates_max, 'what was found is bounded')
     return peer.found.slice(from)
   }

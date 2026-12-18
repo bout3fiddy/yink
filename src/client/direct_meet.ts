@@ -210,12 +210,14 @@ async function more_said(
   for (let asks = 0; asks < more_asks_max; asks += 1) {
     await deps.wait(more_after_ms)
     if (channel.readyState !== 'connecting') return
-    const theirs = await more_asked(deps, id, mine.slice(told), heard)
+    const late = mine.slice(told)
+    const theirs = await more_asked(deps, id, late, heard)
     // The computer has let the meeting go: there is no one to tell.
     if (theirs === 'gone') return
     // Not heard this time: what was to be told is told at the next asking.
     if (theirs === null) continue
-    told = mine.length
+    // Only what was said: a place found meanwhile is told at the next asking.
+    told += late.length
     heard += theirs.length
     for (const one of theirs) {
       const read = typeof one?.candidate === 'string' ? found_read(one.candidate) : null

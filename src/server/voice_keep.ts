@@ -116,9 +116,6 @@ export class VoiceKeep {
       this.day_bytes += await notes_end_mend(notes)
       this.whole = notes
     }
-    if (this.day_bytes - replaced + note.audio.length > voice_day_bytes_max) return
-
-    await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
     const line = {
       t: note.at_ms,
       session: note.session,
@@ -132,11 +129,15 @@ export class VoiceKeep {
       ...(note.transcript !== undefined && { transcript: note.transcript }),
     }
     const text = `${JSON.stringify(line)}\n`
+    const added = note.audio.length + Buffer.byteLength(text)
+    if (this.day_bytes - replaced + added > voice_day_bytes_max) return
+
+    await fs.promises.writeFile(audio, note.audio, { mode: 0o600 })
     this.whole = null
     await fs.promises.appendFile(notes, text, { mode: 0o600 })
     this.whole = notes
     this.kept.add(file)
-    this.day_bytes += note.audio.length - replaced + Buffer.byteLength(text)
+    this.day_bytes += added - replaced
   }
 }
 
@@ -179,7 +180,11 @@ function line_whole(line: string): { file?: unknown } | null {
 // many bytes the notes changed, which the day counted as they were.
 async function notes_end_mend(notes: string): Promise<number> {
   assert(path.isAbsolute(notes), 'notes are mended in a definite place')
-  const text = await fs.promises.readFile(notes, 'utf8').catch(() => '')
+  // Notes not there yet are none; notes that could not be read are not taken for whole.
+  const text = await fs.promises.readFile(notes, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
 
   if (text === '' || text.endsWith('\n')) return 0
 

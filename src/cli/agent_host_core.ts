@@ -290,6 +290,11 @@ export class HostCore {
     const known = this.held_all().includes(request.id)
     const answer = this.unheard.get(request.id)
 
+    // Queued still, the board lost the receipt as well: it goes first, as the board takes no
+    // answer to a queued request.
+    if (answer !== undefined && request.state === 'queued') {
+      return [{ kind: 'ack', id: request.id, state: 'received' }, answer]
+    }
     if (answer !== undefined) return [answer]
     if (this.stopped.has(request.id)) return []
 

@@ -319,6 +319,47 @@ test('a waiting meeting asks again after an asking that went unheard', async () 
   void met
 })
 
+// A place the page finds while an asking is on its way is told at the next asking.
+test('a place found while an asking is out is told at the next', async () => {
+  const peer = new Peer()
+  const asked: Record<string, unknown>[] = []
+  let now_ms = 0
+  const waits: { at_ms: number; done: () => void }[] = []
+  const found = (n: number) => {
+    const candidate = { candidate: `candidate:${n} 1 udp 1 192.0.2.${n} 5000 typ host` }
+    const handler = peer.onicecandidate as (event: unknown) => void
+    handler({ candidate: { ...candidate, toJSON: () => candidate } })
+  }
+  const deps: MeetDeps = {
+    fetch: async (input, init) => {
+      if (String(input) === '/api/direct') {
+        return Response.json({ id: 'm', answer: { type: 'answer', sdp: 'v=0' }, live: false })
+      }
+      asked.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      if (asked.length === 1) found(2)
+      return Response.json({ candidates: [] })
+    },
+    connect: () => peer as unknown as RTCPeerConnection,
+    now_ms: () => now_ms,
+    wait: (ms) => new Promise((done) => waits.push({ at_ms: now_ms + ms, done })),
+    timeout: () => new AbortController().signal,
+  }
+  const met = line_meet(deps, () => undefined)
+  for (let i = 0; i < 3; i++) {
+    await settle()
+    now_ms += 1200
+    for (const wait of waits.splice(0)) {
+      if (wait.at_ms <= now_ms) wait.done()
+      else waits.push(wait)
+    }
+    await settle()
+  }
+  const told = asked.flatMap((one) => one.candidates as { candidate: string }[])
+  expect(told.map((one) => one.candidate.split(' ')[0])).toEqual(['candidate:2'])
+  peer.close()
+  void met
+})
+
 test('a waiting meeting keeps saying where it is, and tells the next what it saw', async () => {
   const peer = new Peer()
   const stats = [
