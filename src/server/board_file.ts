@@ -177,7 +177,8 @@ class BoardFile {
 
   private store(db: Sqlite, name: HeldName, bytes: Uint8Array | null): void {
     assert(db === this.db, 'the stamp and contents belong to the same board')
-    assert(this.state !== 'current' || this.pending?.has(name), 'only changed files are replaced')
+    assert(this.pending !== undefined, 'every row belongs to a transaction')
+    assert(this.state !== 'current' || this.pending.has(name), 'only changed files are replaced')
     const header = bytes && board_file_header(bytes)
     db.prepare('INSERT OR REPLACE INTO stamp VALUES(?, ?, ?)')
       .run(name, header, bytes?.length ?? 0)
