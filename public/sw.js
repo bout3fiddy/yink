@@ -89,18 +89,11 @@ self.addEventListener('message', (event) => {
 const app_cache = () => caches.open(app_name).catch(() => null)
 
 async function page_asked(code) {
-  const cache = await app_cache()
-  if (cache === null) return
-  if (typeof code === 'string') await cache.put(app_code, new Response(code))
-  if (await cache.match(app_page)) return
   const started = ++answer_started
-  let kept = false
-  try {
-    kept = await page_keep(await fetch('/draw', { cache: 'no-store' }), started)
-  } catch {
-    kept = false
-  }
-  if (!kept) await caches.delete(app_name)
+  const kept = await page_keep(await fetch('/draw', { cache: 'no-store' }), started)
+  if (!kept || typeof code !== 'string') return
+  const cache = await caches.open(app_name)
+  await cache.put(app_code, new Response(code))
 }
 
 let turned_away = false
