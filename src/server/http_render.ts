@@ -18,7 +18,7 @@ import {
 import { png_size } from '../shared/png'
 import type { BoardRegistry } from './board_registry'
 import type { RenderResult } from './board_renders'
-import { body_discard, body_read, json_error, lookup_error } from './http_body'
+import { body_grant, body_discard, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const ask_unreadable = () =>
@@ -33,10 +33,8 @@ export async function render_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
 ): Promise<Response> {
   assert(board_id_pattern.test(session), 'a picture is of one board')
-  assert(typeof current === 'function', 'the host is checked again after the body')
   const body = await body_read(request, render_ask_bytes_max)
 
   if (!body.ok) return body.response
@@ -44,8 +42,6 @@ export async function render_route(
   const ask = render_ask_read(body.value)
 
   if (ask === null) return ask_unreadable()
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const lookup = registry.board(session)
 
@@ -56,7 +52,7 @@ export async function render_route(
 
   if (missing.length > 0) return unknown_shapes(missing)
 
-  return render_response(session, await lookup.board.render(ask))
+  return render_response(session, await lookup.board.render(ask, body_grant(request)))
 }
 
 function render_response(session: string, result: RenderResult): Response {

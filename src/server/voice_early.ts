@@ -4,6 +4,7 @@
 // last words are new. The message itself is sent as always, whole, and names the draft its
 // sound came in as. The board hears nothing, and keeps the sound in memory for a few minutes.
 
+import { wait_for_change } from './http_wait'
 import { assert } from '../shared/assert'
 import { chat_wait_ms } from '../shared/constants'
 import {
@@ -180,16 +181,6 @@ function grown(board: Board, request: Request): Promise<void> {
 
   if (request.signal.aborted) return Promise.resolve()
 
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      stop()
-      request.signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const stop = board.early.watch(done)
-    const timer = setTimeout(done, chat_wait_ms)
-    request.signal.addEventListener('abort', done, { once: true })
-    assert(!request.signal.aborted, 'the question is held while it is open')
-  })
+  assert(!request.signal.aborted, 'the question is held while it is open')
+  return wait_for_change(request, board.early, chat_wait_ms).then(() => undefined)
 }
