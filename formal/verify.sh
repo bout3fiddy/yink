@@ -492,6 +492,13 @@ mutate Composers CrossChat Separate
 mutate Composers RemoteOverwrites Protected
 mutate Composers LoseLater Restored
 
+check Pending Pending pass
+mutate Pending DropOnReconnect NoLostInk
+mutate Pending DropOnWipe NoLostInk
+mutate Pending ForgetOnSend NoLostInk
+mutate Pending ReapplyAcked Once
+mutate Pending SkipClockJump CurrentEpoch
+
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"
 
