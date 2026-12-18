@@ -48,7 +48,7 @@ export const latest_opens_max = 2
 const opened_ms = new WeakMap<BoardRegistry, number>()
 
 function opens_now(registry: BoardRegistry, held: boolean): number {
-  const now_ms = performance.now()
+  const now_ms = registry.clock().elapsed_ms()
   const since_ms = now_ms - (opened_ms.get(registry) ?? Number.NEGATIVE_INFINITY)
   assert(since_ms >= 0, 'boards were last opened before now')
   if (held && since_ms < news_waits.recheck_ms) return 0

@@ -8,7 +8,7 @@ import path from 'node:path'
 import { binding_directory, binding_install, bindings_prune } from '../cli/whiteboard_file'
 import { feature_is_on } from '../cli/features_kept'
 import { context_home, folder_remove } from '../cli/board_context'
-import { native_program, repo_root } from '../cli/board_process'
+import { home_root, native_program } from '../cli/board_process'
 import { BindingArchiveFull, type PrepareBinding } from './http_attach'
 import { assert, AssertionError } from '../shared/assert'
 import { time_real } from '../shared/time'
@@ -97,7 +97,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
   try {
     const disk = disk_open(options.data_directory)
     const storage = session_storage(options.data_directory)
-    const home = context_home(options.data_directory, path.join(repo_root, 'data'))
+    const home = context_home(options.data_directory, path.join(home_root, 'data'))
     const registry = BoardRegistry.open({
       time: time_real,
       disk,
@@ -109,7 +109,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
       id_create: board_id_random,
     })
     const key = machine_key(disk)
-    const devices = Devices.open(disk)
+    const devices = Devices.open(disk, registry.clock())
     // Each agent's program is asked which models it offers; the one chosen is kept in agents.toml.
     const models = {
       ask: models_ask,
@@ -118,7 +118,7 @@ function storage_open(options: ServerRunOptions, on_fatal: (error: Error) => voi
       thinking: () => true,
       kept: agents_kept(disk),
     }
-    agents_serve(devices, undefined, undefined, undefined, models)
+    agents_serve(devices, undefined, undefined, models)
     settings_serve(home)
     assert(registry.generation === null || registry.generation.length > 0, 'a generation or none')
     assert(/^[0-9a-f]{64}$/.test(key), 'the machine key is 32 bytes of hex')
@@ -245,7 +245,7 @@ function handshake_open(
   // it happens by itself): a port of theirs is open to the internet only for as long as a
   // device's meeting lasts. YINK_WAY_IN=0 asks the router for nothing.
   const asked = process.env.TLDRAW_SYNC_WAY_IN !== '0'
-  const ways = new PortMap(port_map_deps(log, options.data_directory))
+  const ways = new PortMap(port_map_deps(log, options.data_directory, shared.registry.clock()))
   ways_held = ways
   // What a computer that fell left open on the router is given back before anything is asked,
   // and also where no more are to be asked for.
@@ -256,6 +256,7 @@ function handshake_open(
   const binary = native_program('rtc')
   const native = binary && rtc_compatible(binary)
   direct_peers({
+    time: shared.registry.clock(),
     tallied: tally_keep(options.data_directory, log),
     told: direct_log_keep(options.data_directory, time_real.now_ms, log),
     ...(asked ? { ways } : {}),
@@ -270,7 +271,6 @@ function handshake_open(
     app: app_id(files).then((id) => ({ id, generation })),
     listen: (relay_origin) =>
       server_start({ ...shared, hostname: '127.0.0.1', port: 0, relay_origin }),
-    now_ms: () => Date.now(),
     log: (line) => console.error(line),
     direct: () => direct_peers().able(),
   })
@@ -299,7 +299,11 @@ function shutdown_install(
     const retired = direct_peers_forget()
     // Each meeting gave its way in back as it ended: the router is given a moment to hear it.
     const given = ways_held?.close_all().catch(() => undefined)
-    await Promise.race([given, new Promise((moment) => setTimeout(moment, ways_given_wait_ms))])
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const time = registry.clock()
+    const timer = time.timeout_set(resolve, ways_given_wait_ms)
+    await Promise.race([given, promise])
+    time.timeout_clear(timer)
     for (const server of servers()) void server.stop(true).catch(on_fatal)
     await Promise.all([drained, retired, wake.close()])
     phase = 'closing'
@@ -327,6 +331,7 @@ function sweep_install(
   assert(sweep_ms < board_idle_close_ms, 'a board closes soon after its time is up')
   const sweep = () => {
     if (work.closed) return
+    registry.clock().timeout_set(sweep, sweep_ms, true)
 
     try {
       for (const failure of registry.boards_close_idle()) console.error(failure)
@@ -339,7 +344,6 @@ function sweep_install(
     }
   }
   sweep()
-  setInterval(sweep, sweep_ms).unref()
 }
 
 // Retain private, immutable files across lost responses, while their terms are held. Never

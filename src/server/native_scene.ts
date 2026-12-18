@@ -44,6 +44,7 @@ import {
   type RevisionWriteResult,
   revisions_retained_max,
 } from './native_edit_revision'
+import type { Grant } from './grant'
 import type { EditDefaults } from './native_edit_fill'
 import { record_schema_problem } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
@@ -123,8 +124,8 @@ type WriteState =
   | { phase: 'writing'; member: string | null }
 
 export class NativeScene {
-  private tail: Promise<unknown> = Promise.resolve()
-  private queued = 0
+  private readonly writes = new Set<() => Promise<void>>()
+  private draining = false
   private state: WriteState = { phase: 'ready' }
 
   private constructor(
@@ -169,8 +170,8 @@ export class NativeScene {
   }
 
   idle(): boolean {
-    assert(this.queued >= 0 && this.queued <= writes_queued_max, 'outstanding writes are bounded')
-    return this.queued === 0
+    assert(this.writes.size >= 0 && this.writes.size <= writes_queued_max, 'writes are bounded')
+    return this.writes.size === 0
   }
 
   get revision(): number {
@@ -255,10 +256,10 @@ export class NativeScene {
     return this.state.phase === 'writing' && this.state.member === member
   }
 
-  edit(edit: NativeEdit, authorized: () => boolean): Promise<NativeOutcome> {
+  edit(edit: NativeEdit, authorized: () => boolean, grant?: Grant): Promise<NativeOutcome> {
     assert(edit.base_sequence >= 1, 'a base sequence was validated')
 
-    return this.serialized(async () => {
+    return this.serialized(grant, async () => {
       if (!authorized()) return { kind: 'not_authorized' }
 
       const window = replay_window(this.journal, edit)
@@ -293,10 +294,11 @@ export class NativeScene {
     sequence: number,
     seen: number | undefined,
     authorized: () => boolean,
+    grant?: Grant,
   ): Promise<NativeOutcome> {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a sequence was validated')
 
-    return this.serialized(async () => {
+    return this.serialized(grant, async () => {
       if (!authorized()) return { kind: 'not_authorized' }
 
       // A disjoint later edit passes record CAS but is still the newer Undo step.
@@ -307,35 +309,46 @@ export class NativeScene {
   }
 
   // Writes run one at a time, in arrival order. A full queue is refused, never grown.
-  private serialized(work: () => Promise<NativeOutcome>): Promise<NativeOutcome> {
-    if (this.queued === writes_queued_max) {
+  private serialized(
+    grant: Grant | undefined, work: () => Promise<NativeOutcome>,
+  ): Promise<NativeOutcome> {
+    if (this.writes.size === writes_queued_max) {
       return Promise.resolve({ kind: 'unavailable', reason: 'busy' })
     }
-
-    this.queued += 1
-    assert(this.queued <= writes_queued_max, 'queued writes are bounded')
-    const run = this.tail.then(async (): Promise<NativeOutcome> => {
-      if (this.state.phase === 'recovering') {
-        const problem = this.recover()
-
-        if (problem !== null) return { kind: 'unavailable', reason: problem }
-      }
-
+    const result = Promise.withResolvers<NativeOutcome>()
+    let release: (() => void) | null | undefined
+    // A prepared intent belongs to recovery. Before that point, a queued job can be dropped.
+    const start = async () => {
+      release?.()
       try {
-        return await work()
+        if (this.state.phase === 'recovering') {
+          const problem = this.recover()
+          if (problem !== null) return result.resolve({ kind: 'unavailable', reason: problem })
+        }
+        result.resolve(await work())
       } catch (error) {
-        if (error instanceof AssertionError) throw error
-
+        if (error instanceof AssertionError) return result.reject(error)
         assert(this.state.phase === 'recovering', 'a failed save leaves the scene to recover')
-        return { kind: 'unavailable', reason: 'storage_failure' }
+        result.resolve({ kind: 'unavailable', reason: 'storage_failure' })
+      } finally {
+        this.writes.delete(start)
       }
+    }
+    this.writes.add(start)
+    assert(this.writes.size <= writes_queued_max, 'queued writes are bounded')
+    release = grant?.own(() => {
+      this.writes.delete(start)
+      result.resolve({ kind: 'not_authorized' })
     })
-    this.tail = run
-      .catch(() => undefined)
-      .finally(() => {
-        this.queued -= 1
+    if (release !== null && !this.draining) {
+      this.draining = true
+      void Promise.resolve().then(async () => {
+        for (const next of this.writes) await next()
+        this.draining = false
+        assert(this.writes.size === 0, 'every admitted write settled or was cancelled')
       })
-    return run
+    }
+    return result.promise
   }
 
   private async write(action: RevisionAction, dry = false): Promise<RevisionWriteResult> {

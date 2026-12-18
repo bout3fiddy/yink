@@ -3,6 +3,7 @@
 // (server/direct.ts) takes an offer, a channel opens between two peers on this machine, and
 // a request crosses it. Prints `met <what the board answered>`, or exits 1 with why not.
 
+import { time_real } from '../shared/time'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { RTCPeerConnection } from 'werift'
@@ -21,7 +22,7 @@ async function main(): Promise<void> {
   const local = `http://127.0.0.1:${(board.address() as AddressInfo).port}`
 
   const peers = new DirectPeers({
-    now_ms: () => Date.now(),
+    time: time_real,
     log: (line) => console.error(line),
     paired: (token) => token === device,
     stun: [],

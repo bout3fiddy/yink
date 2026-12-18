@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import { assert } from '../shared/assert'
 import {
-  picture_asset_proper,
   picture_bytes_max,
   picture_edge_max,
   picture_hash_of,
@@ -231,24 +230,6 @@ export function pictures_on_page(records: readonly (Placed | null)[], page: stri
   const named = pictures_named(shown)
   assert(named.size <= shown.length, 'a shape shows one picture')
   return named
-}
-
-// Whether a record stays on the canvas: every record that is not an asset does, and an asset
-// only as the board's own record of a picture it keeps and something still shows.
-export function asset_stays(
-  record: Named & { readonly id?: unknown },
-  session: string,
-  pictures: BoardPictures,
-  named: ReadonlySet<string>,
-): boolean {
-  assert(session.length > 0, 'a canvas belongs to a board')
-  assert(typeof record === 'object' && record !== null, 'a canvas holds records')
-
-  if (record.typeName !== 'asset') return true
-
-  const hash = picture_hash_of(record.id)
-  const picture = hash !== null && named.has(hash) ? pictures.info(hash) : null
-  return picture !== null && picture_asset_proper(record, session, picture)
 }
 
 function bytes_of(known: ReadonlyMap<string, Picture>): number {

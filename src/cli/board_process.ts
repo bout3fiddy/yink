@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert } from '../shared/assert'
 import { run_sync } from '../runtime/runtime'
+import { install_home } from '../runtime/yink_env'
 
 // The command runs from any folder, through a link; every path is relative to its folder: the
 // repository, from this file in src/cli, or an install, from the one built file in lib/ that a
@@ -16,6 +17,7 @@ import { run_sync } from '../runtime/runtime'
 const module_file = fileURLToPath(import.meta.url)
 export const built = !module_file.endsWith('.ts')
 export const repo_root = path.resolve(path.dirname(module_file), built ? '..' : '../..')
+export const home_root = install_home(repo_root)
 export const static_directory = path.join(repo_root, 'dist')
 export const cli_entry = built ? module_file : path.join(repo_root, 'src', 'cli', 'main.ts')
 
@@ -45,7 +47,14 @@ export function native_program(name: Helper, root = repo_root): string | undefin
 }
 
 export function data_directory(): string {
-  return path.resolve(process.env.BOARD_DATA_DIR ?? path.join(repo_root, 'data'))
+  return path.resolve(process.env.BOARD_DATA_DIR ?? path.join(home_root, 'data'))
+}
+
+export function port_from_env(env: NodeJS.ProcessEnv = process.env): number | null {
+  const raw = env.TLDRAW_SYNC_PORT ?? env.YINK_PORT
+  if (raw === undefined || !/^\d+$/.test(raw)) return null
+  const port = Number(raw)
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null
 }
 
 // A board run from a checkout runs its sources as they stand, and so does every agent host and
@@ -213,7 +222,7 @@ export function server_spawn(port: number, directory: string): Spawned {
   fs.mkdirSync(directory, { recursive: true })
   const log = fs.openSync(log_file(directory), 'w')
   const child = spawn(process.execPath, [cli_entry, 'serve', '--port', String(port)], {
-    cwd: repo_root,
+    cwd: home_root,
     detached: true,
     stdio: ['ignore', log, log],
     env: { ...process.env, BOARD_DATA_DIR: directory },

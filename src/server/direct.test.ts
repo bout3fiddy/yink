@@ -100,7 +100,7 @@ async function computer() {
 type Board = Awaited<ReturnType<typeof computer>>
 
 function paired(): string {
-  const token = devices.pair(devices.code(Date.now()), Date.now())
+  const token = devices.pair(devices.code())
   if (token === null) throw new Error('Could not pair.')
   return token
 }
@@ -116,7 +116,7 @@ const meeting = (board: Board, headers: Record<string, string>, body: unknown) =
 
 // A page's side of a meeting: an offer, with a channel named as the board's is.
 async function offering(label = 'board') {
-  const peer = new RTCPeerConnection({ iceServers: [] })
+  const peer = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void peer.close())
   const channel = peer.createDataChannel(label)
   await peer.setLocalDescription(await peer.createOffer())
@@ -370,7 +370,7 @@ test('a line has one second channel, by its name', async () => {
 // it first brings, may reach the computer before the first's has made the line.
 test('a second channel that is here before the first is kept for the line', async () => {
   const board = await computer()
-  const page = new RTCPeerConnection({ iceServers: [] })
+  const page = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void page.close())
   // Made in this order, their openings arrive in it.
   const live = page.createDataChannel('live')
@@ -400,7 +400,7 @@ test('a second channel that is here before the first is kept for the line', asyn
 
 test('a second channel says little before there is a line, or the meeting ends', async () => {
   const board = await computer()
-  const page = new RTCPeerConnection({ iceServers: [] })
+  const page = new RTCPeerConnection({ iceServers: [], iceUseDefaultStunServer: false })
   closing.push(() => void page.close())
   // No first channel is ever made: the line never comes, and what is said waits for it.
   const live = page.createDataChannel('live')
@@ -498,7 +498,7 @@ function gathered(sdp: string): Rtc {
 
 async function met_with(ways: Ways | undefined, stun: string[], sdp?: string) {
   const peers = new DirectPeers({
-    now_ms: () => Date.now(),
+    time: time_real,
     log: () => undefined,
     paired: () => true,
     stun,
@@ -604,7 +604,7 @@ test('a way given for a meeting already over is given back at once', async () =>
     },
   }
   peers = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun, ways,
+    time: time_real, log: () => undefined, paired: () => true, stun, ways,
   })
   const { offer } = await offering()
   expect(await peers.meet('ab'.repeat(32), 'http://127.0.0.1:1', handshake, offer)).toBeNull()
@@ -679,7 +679,7 @@ test('with nothing else between them, the two meet by the way in alone', async (
   }
   const stun = [await seeing()]
   const peers = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun, ways,
+    time: time_real, log: () => undefined, paired: () => true, stun, ways,
   })
   closing.push(() => peers.stop())
 
@@ -723,7 +723,7 @@ test('a stranger who finds the port a way in leads to is told nothing', async ()
   const home = router()
   const stun = [await seeing()]
   const peers = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun, ways: home.ways,
+    time: time_real, log: () => undefined, paired: () => true, stun, ways: home.ways,
   })
   closing.push(() => peers.stop())
   const { peer, channel, offer } = await offering()
@@ -853,7 +853,7 @@ test('a line says nothing of who its page is: the computer does', async () => {
   })
   expect(forgetting.status).toBe(forgetting_handshake.status)
   expect(forgetting.status).toBeGreaterThanOrEqual(400)
-  expect(devices.seen(other, Date.now())).toBe(true)
+  expect(devices.seen(other)).toBe(true)
 })
 
 test('a line ends with its device, and what it carried with it', async () => {
@@ -1068,16 +1068,17 @@ test('a page names few places it can be found at, in its offer and after', async
   await refused(await meeting(board, asking(token), { offer: crowded }), 503, 'not_met')
 
   const met = (await (await meeting(board, asking(token), { offer })).json()) as { id: string }
-  const more = (count: number) =>
-    board.handshake('/api/direct/more', {
+  let next = 0
+  const more = (count: number) => {
+    const candidates = Array.from({ length: count }, () => ({
+      candidate: place(next++), sdpMid: '0',
+    }))
+    return board.handshake('/api/direct/more', {
       method: 'POST',
       headers: asking(token),
-      body: JSON.stringify({
-        id: met.id,
-        from: 0,
-        candidates: Array.from({ length: count }, (_, n) => ({ candidate: place(n), sdpMid: '0' })),
-      }),
+      body: JSON.stringify({ id: met.id, from: 0, candidates }),
     })
+  }
   expect((await more(candidates_max - 2)).status).toBe(200)
   expect((await more(2)).status).toBe(200)
   // The room is spent, however the rest is spread over askings.
@@ -1194,18 +1195,25 @@ test('a clock put back neither stops the sweep nor makes a line silent', () => {
 // this computer listen for each.
 test('a page says few places however it says them, and offers one connection', async () => {
   const peers = new DirectPeers({
-    now_ms: () => Date.now(), log: () => undefined, paired: () => true, stun: [],
+    time: time_real, log: () => undefined, paired: () => true, stun: [],
   })
   closing.push(() => peers.stop())
   const device = 'ab'.repeat(32)
   const { offer } = await offering()
   const met = await peers.meet(device, 'http://127.0.0.1:1', handshake, offer)
   if (met === null || 'full' in met) throw new Error('not met')
-  const some = Array.from({ length: candidates_max / 2 }, (_, at) => ({
-    candidate: `candidate:${at} 1 udp 2122260223 10.0.0.5 ${40_000 + at} typ host`,
-    sdpMid: '0',
-  }))
-  const said = await Promise.all([1, 2, 3, 4].map(() => peers.more(device, met.id, some, 0)))
+  const half = candidates_max / 2
+  const batch = (group: number) =>
+    Array.from({ length: half }, (_, at) => {
+      const n = group * half + at
+      return {
+        candidate: `candidate:${n} 1 udp 2122260223 10.0.0.5 ${40_000 + n} typ host`,
+        sdpMid: '0',
+      }
+    })
+  const said = await Promise.all(
+    [0, 1, 2, 3].map((group) => peers.more(device, met.id, batch(group), 0)),
+  )
   expect(said.filter((answer) => answer !== null).length).toBe(2)
 
   const section = offer.sdp.slice(offer.sdp.indexOf('m='))
@@ -1284,7 +1292,7 @@ const refused_as = (answer: Response) => refused(answer, 503, 'not_met')
 // answer, held every meeting up for the five seconds the library waits on it.
 test('a lookup server that does not answer holds up one meeting, not the next', async () => {
   const peers = new DirectPeers({
-    now_ms: () => Date.now(),
+    time: time_real,
     log: () => undefined,
     paired: () => true,
     // An address set aside for examples: nothing answers there.
@@ -1312,7 +1320,7 @@ for (const stage of ['load', 'offer', 'answer', 'local', 'candidate']) {
       if (stage === at) current = false
     }
     const peers = new DirectPeers({
-      now_ms: Date.now, log: () => undefined, paired: () => current, stun: [],
+      time: time_real, log: () => undefined, paired: () => current, stun: [],
       rtc: async () => {
         retire('load')
         return {
@@ -1397,7 +1405,7 @@ test('retiring peers still count until their close settles', async () => {
   let running = 0
   let peak = 0
   const peers = new DirectPeers({
-    now_ms: Date.now, paired: () => true, log: () => {}, stun: [],
+    time: time_real, paired: () => true, log: () => {}, stun: [],
     rtc: async () => ({
       connect: () => {
         peak = Math.max(peak, ++running)
@@ -1431,7 +1439,7 @@ test('retiring peers still count until their close settles', async () => {
 
 test('a process launch error refuses a meeting without stopping the board', async () => {
   const peers = new DirectPeers({
-    now_ms: Date.now, paired: () => true, log: () => {},
+    time: time_real, paired: () => true, log: () => {},
     rtc: async () => ({ connect: () => { throw Error('cannot launch') } }),
   })
   closing.push(() => peers.stop())

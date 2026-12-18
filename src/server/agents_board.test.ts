@@ -68,7 +68,7 @@ async function board(models?: Models) {
   const session = created.session.id
   const launched: string[] = []
   let ended = () => {}
-  const devices = Devices.open(new SimulatedDisk())
+  const devices = Devices.open(new SimulatedDisk(), time)
   const launch = (
     board: string,
     agent: string,
@@ -87,17 +87,15 @@ async function board(models?: Models) {
     launched.push(board + ':' + agent + carried + thinking + level + purpose)
     return { ended: new Promise<void>((resolve) => (ended = resolve)) }
   }
-  let later_ms = 0
-  const now_ms = () => time.now_ms() + later_ms
-  const advance = (ms: number) => (later_ms += ms)
-  agents_serve(devices, launch, () => [claude], now_ms, models)
+  const advance = (ms: number) => time.advance(ms)
+  agents_serve(devices, launch, () => [claude], models)
   const route = (request: Request, local: boolean) =>
     whiteboard_route(request, registry, session, key, local)
   const chat = async () =>
     (
       await route(new Request(`http://mac.local/api/whiteboard/chat?session=${session}`), false)
     ).json()
-  return { now_ms, advance, registry, session, launched, devices, route, chat, end: () => ended() }
+  return { advance, registry, session, launched, devices, route, chat, end: () => ended() }
 }
 
 // The agents a board offers are one module's state: other files' boards offer none.
@@ -344,25 +342,25 @@ test('a start whose host ends, or that takes too long, is no longer shown', asyn
 })
 
 test('a paired device may end an agent; the agent leaves and what it said stays', async () => {
-  const { now_ms, advance, registry, session, devices, route, chat } = await board()
+  const { advance, registry, session, devices, route, chat } = await board()
   expect(typeof registry.change_members(key, session, 'Quill')).toBe('object')
 
   // A code from the Mac pairs one device, within its minutes: its browser, and the icon saved
   // from it, which keeps its own storage. A few times, then it is spent.
-  const code = devices.code(now_ms())
-  expect(devices.pair(code.replace(/.$/, code.endsWith('0') ? '1' : '0'), now_ms())).toBeNull()
-  const token = devices.pair(code, now_ms())!
+  const code = devices.code()
+  expect(devices.pair(code.replace(/.$/, code.endsWith('0') ? '1' : '0'))).toBeNull()
+  const token = devices.pair(code)!
   expect(token).toMatch(/^[0-9a-f]{64}$/)
-  const icon = devices.pair(code, now_ms())!
+  const icon = devices.pair(code)!
   expect(icon).toMatch(/^[0-9a-f]{64}$/)
   expect(icon).not.toBe(token)
   for (let pairs = 2; pairs < code_pairs_max; pairs++) {
-    expect(devices.pair(code, now_ms())).not.toBeNull()
+    expect(devices.pair(code)).not.toBeNull()
   }
-  expect(devices.pair(code, now_ms())).toBeNull()
-  const late = devices.code(now_ms())
+  expect(devices.pair(code)).toBeNull()
+  const late = devices.code()
   advance(device_code_ms)
-  expect(devices.pair(late, now_ms())).toBeNull()
+  expect(devices.pair(late)).toBeNull()
 
   const ending = (headers = {}) =>
     route(post('agent/end', session, { agent: 'Quill' }, headers), false)
@@ -402,7 +400,7 @@ test('device codes come only from the Mac with its key; its pairings spend the c
 test('the paired devices are kept across a restart, and only their digests are', () => {
   const disk = new SimulatedDisk()
   const devices = Devices.open(disk)
-  const token = devices.pair(devices.code(0), 0)!
+  const token = devices.pair(devices.code())!
   const kept = new TextDecoder().decode(disk.read('devices.registry')!)
   expect(kept).not.toContain(token)
   expect(Devices.open(disk).paired(token)).toBe(true)
@@ -703,7 +701,7 @@ test("an agent's model, level and gauges outlive a board that restarts", async (
   const before = await chat()
 
   // The board restarts: what it held in memory is gone, and read back from what was kept.
-  agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], Date.now, models)
+  agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], models)
   await route(new Request('http://mac.local/api/whiteboard/agent/models?session=' + session), true)
   const after = await chat()
   expect(after.gauges).toEqual({ [fern.id]: gauges })
@@ -711,7 +709,7 @@ test("an agent's model, level and gauges outlive a board that restarts", async (
   expect(after.thinking[fern.id]).toMatchObject({ effort: 'low' })
 
   text = '{ not kept whole'
-  agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], Date.now, models)
+  agents_serve(Devices.open(new SimulatedDisk()), undefined, () => [claude], models)
   expect((await chat()).gauges).toEqual({ [fern.id]: {} })
   registry.close()
 })

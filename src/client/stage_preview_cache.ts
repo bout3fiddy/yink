@@ -18,7 +18,7 @@ export class StagePreviewCache {
     const entry = this.recent.get(session)
 
     // The browser can defer a timeout in a hidden tab.
-    if (entry && this.time.now_ms() >= entry.expires_ms) this.forget(session)
+    if (entry && this.time.elapsed_ms() >= entry.expires_ms) this.forget(session)
     else return entry
   }
 
@@ -41,7 +41,8 @@ export class StagePreviewCache {
     const timer = this.time.timeout_set(() => {
       if (this.recent.get(session)?.timer === timer) this.forget(session)
     }, retention_ms)
-    this.recent.set(session, { hash, png, timer, expires_ms: this.time.now_ms() + retention_ms })
+    const expires_ms = this.time.elapsed_ms() + retention_ms
+    this.recent.set(session, { hash, png, timer, expires_ms })
   }
 
   clear() {
