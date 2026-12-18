@@ -12,7 +12,13 @@ import { script_key } from './board_script'
 import { canvas_video_asset_id, canvas_video_asset_proper } from './canvas_video'
 import { video_hash_pattern, type VideoKept } from './chat_video'
 import { canvas_records_count_max } from './constants'
-import { guest_shapes_max, shape_as_guest, shape_guest_stamp, type GuestStamp } from './multiplayer'
+import {
+  guest_shape_id_pattern,
+  guest_shapes_max,
+  shape_as_guest,
+  shape_guest_stamp,
+  type GuestStamp,
+} from './multiplayer'
 
 export type CanvasRuleRecord = {
   readonly id?: unknown
@@ -155,6 +161,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
   if (guest !== null) {
     if (shape_has_script(next)) return refused
     if (prev === null) {
+      if (typeof next.id !== 'string' || !guest_shape_id_pattern.test(next.id)) return refused
       if (canvas_records_full(context)) return refused
       const count = context.guest_shapes_count()
       assert(Number.isSafeInteger(count) && count >= 0, 'guest marks have a whole count')

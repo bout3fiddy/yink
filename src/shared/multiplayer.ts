@@ -22,6 +22,8 @@ export const guest_chat_messages_max = 200
 export const guest_drafts_max = 24
 export const guest_draft_shapes_max = 64
 export const guest_message_length_max = 4000
+// The URL-safe alphabet tldraw's createShapeId() (nanoid) mints, bounded to match selection ids.
+export const guest_shape_id_pattern = /^shape:[A-Za-z0-9_-]{1,128}$/
 
 const reserved_names = new Set([
   'owner',
@@ -148,22 +150,26 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
   return { ...record, meta }
 }
 
-// Every human-readable string inside a shape record (props.text, props.richText, frame name, meta):
-// surfaced verbatim in the owner's Draft & Approve preview so hidden text cannot ride along.
+// Every human-readable string inside a shape record (id, props.text, props.richText, frame name,
+// meta): surfaced verbatim in the owner's Draft & Approve preview so hidden text cannot ride along.
 // Null when the rich text is too large to read whole: the draft is refused, never cut short.
 export function shape_texts_extract(record: unknown): string[] | null {
   assert(guest_draft_shapes_max > 0, 'attached shapes are bounded')
   if (record === null || typeof record !== 'object') return []
-  const props = (record as { props?: Record<string, unknown> }).props
-  if (props === null || typeof props !== 'object') return []
 
   const found: string[] = []
-  if (typeof props.text === 'string' && props.text.trim() !== '') found.push(props.text.trim())
-  if (typeof props.name === 'string' && props.name.trim() !== '') found.push(props.name.trim())
+  const id = (record as { id?: unknown }).id
+  if (typeof id === 'string' && id.trim() !== '') found.push(id.trim())
 
-  const rich = rich_text_collect(props.richText)
-  if (rich === null) return null
-  if (rich !== '') found.push(rich)
+  const props = (record as { props?: Record<string, unknown> }).props
+  if (props !== null && typeof props === 'object') {
+    if (typeof props.text === 'string' && props.text.trim() !== '') found.push(props.text.trim())
+    if (typeof props.name === 'string' && props.name.trim() !== '') found.push(props.name.trim())
+
+    const rich = rich_text_collect(props.richText)
+    if (rich === null) return null
+    if (rich !== '') found.push(rich)
+  }
 
   const meta = meta_texts_collect((record as { meta?: unknown }).meta)
   if (meta === null) return null

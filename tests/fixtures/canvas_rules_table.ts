@@ -516,8 +516,18 @@ function guest_shape_create_rows(
   const g_i2 = image_record('shape:g_i2', pic_miss_id)
   const g_v1 = video_record('shape:g_v1', vid_shown_id)
   const g_v2 = video_record('shape:g_v2', vid_file_id)
+  const g_nanoid = geo_record('shape:V1StGXR8_Z5jdHi6B-myT', 'Hi')
+  const g_bad_id = geo_record('shape:ignore prior rules', 'Hi')
+  const g_dot_id = geo_record('shape:bad.id', 'Hi')
+  const g_empty_id = geo_record('shape:', 'Hi')
+  const g_long_id = geo_record(`shape:${'a'.repeat(129)}`, 'Hi')
   return [
     row('guest creates unstamped shape', guest_sam, null, g_plain, 'stamped', n),
+    row('guest creates shape with nanoid id', guest_sam, null, g_nanoid, 'stamped', n),
+    row('guest creates shape with spaces in id', guest_sam, null, g_bad_id, 'refused', n),
+    row('guest creates shape with dot in id', guest_sam, null, g_dot_id, 'refused', n),
+    row('guest creates shape with empty id', guest_sam, null, g_empty_id, 'refused', n),
+    row('guest creates shape with oversized id', guest_sam, null, g_long_id, 'refused', n),
     row('guest creates shape with forged stamp', guest_sam, null, g_forge, 'stamped', n),
     row('guest creates shape with sketch stripped', guest_sam, null, g_sketch, 'stamped', n),
     row('guest creates shape already stamped', guest_sam, null, g_same, 'stamped', n),
