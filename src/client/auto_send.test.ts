@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createShapeId } from 'tldraw'
+import { takes_text } from '../shared/take'
 import { microtasks_drain } from '../simulation/virtual_time'
 import { heard_levels } from './auto_ear'
 import { AutoSend, hand, hand_rest, rest, voice_rest } from './auto_send'
@@ -86,6 +87,44 @@ test('a stroke drawn while an automatic message is in flight is sent next', asyn
     judge!()
     await microtasks_drain()
     expect(sent).toEqual([[first], [second]])
+  } finally {
+    auto.dispose()
+  }
+})
+
+// Stopped by hand, a take is held, and the chat is not opened for it: it goes by itself (#117).
+test('a take stopped by hand goes by itself, once', async () => {
+  const id = crypto.randomUUID()
+  let phase = 'running'
+  const held: { id: string }[] = []
+  const sent: string[][] = []
+  const take = {
+    phase: { get: () => phase }, held: { get: () => held }, sends_itself: false,
+    sent: (ids: readonly string[]) => { sent.push([...ids]); held.length = 0 },
+  }
+  let judge: (() => void) | undefined
+  const editor = { store: { listen: () => () => {} } }
+  const auto = new AutoSend('default', { editor, take } as never, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => 0,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  const asides: string[] = []
+  auto.chat = {
+    free: true, agents: [], lane: null,
+    aside: async (text) => { asides.push(text); return { kind: 'sent' } },
+  }
+  try {
+    judge!()
+    phase = 'idle'
+    held.push({ id })
+    judge!()
+    await microtasks_drain()
+    judge!()
+    await microtasks_drain()
+    expect(asides).toEqual([takes_text([id])])
+    expect(sent).toEqual([[id]])
   } finally {
     auto.dispose()
   }

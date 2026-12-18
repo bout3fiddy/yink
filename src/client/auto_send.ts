@@ -102,6 +102,9 @@ export class AutoSend {
   // After a message went: how long the microphone waits for more before it closes.
   private lingers: number | null = null
   private sent_ms = 0
+  // The takes held while one ran. A take stopped by hand is held after them and goes by itself.
+  private held_n: number | null = null
+  private stopped: string | null = null
   private voice_ms = 0
   private talking_ms = 0
   private stop_timer: () => void = noop
@@ -189,6 +192,7 @@ export class AutoSend {
   private async judge(): Promise<void> {
     const { board, microphone, chat } = this
     const phase = board?.take.phase.get() ?? 'idle'
+    if (board) this.stop_seen(board.take)
     const talking = phase === 'running' || microphone !== null
     if (this.sending || chat === null || phase === 'starting') return
 
@@ -210,6 +214,7 @@ export class AutoSend {
     }
 
     if (!chat.free) return
+    if (board && this.stopped !== null) return this.stopped_go(chat, board.take, this.stopped)
 
     const said = heard !== null && heard.words !== ''
     if (said) this.spoke_ms = now
@@ -253,6 +258,17 @@ export class AutoSend {
     }
   }
 
+  // A take that ended with none of ours held one more than ran with it: the person stopped it.
+  private stop_seen(take: TalkTake): void {
+    const phase = take.phase.get()
+    if (phase === 'running') this.held_n = take.held.get().length
+    else if (phase === 'idle' && this.held_n !== null) {
+      const held = take.held.get()
+      this.stopped = held.length > this.held_n ? held.at(-1)!.id : null
+      this.held_n = null
+    }
+  }
+
   // Ends the listening the person began, keeping nothing: nothing was said since the last message.
   private mic_close(board: AutoSend['board'], microphone: ChatMicrophone | null): void {
     if (microphone !== null) return microphone.close()
@@ -273,16 +289,36 @@ export class AutoSend {
     on: boolean,
   ) {
     take.stop()
+    this.held_n = null
     const held = take.held.get().at(-1)
     if (on) take.start(editor)
 
-    if (held === undefined) return
+    if (held !== undefined) await this.held_go(chat, take, held.id)
+  }
 
-    const text = lane_addressed(takes_text([held.id]), chat.agents, chat.lane)
+  // Refused, it waits in the chat as a stopped take does, for the Send that is there.
+  private async held_go(chat: ChatLine, take: TalkTake, id: string): Promise<void> {
+    const text = lane_addressed(takes_text([id]), chat.agents, chat.lane)
     const outcome = await chat.aside(text, undefined, () => undefined)
+    if (outcome.kind !== 'refused') take.sent([id])
+  }
 
-    // Refused, it waits in the chat as a stopped take does, for the Send that is there.
-    if (outcome.kind !== 'refused') take.sent([held.id])
+  // A take the person stopped goes once, with what was drawn while it ran, unless sent already.
+  private async stopped_go(chat: ChatLine, take: TalkTake, id: string): Promise<void> {
+    this.stopped = null
+    if (!take.held.get().some((held) => held.id === id)) return
+
+    const sig = this.host.signal()
+    const sent = [...this.ink.keys()]
+    this.sending = true
+    try {
+      await this.held_go(chat, take, id)
+      if (sig.aborted || !this.active) return
+      this.forget(sent)
+      this.sent_ms = this.host.elapsed_ms()
+    } finally {
+      this.sending = false
+    }
   }
 
   // Only drawn: the strokes, what they are about, and a picture of them.
