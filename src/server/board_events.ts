@@ -371,19 +371,6 @@ export class BoardEvents {
     return this.kept ?? []
   }
 
-  // A request of the person's is let go of: its ask is kept first, so a write that fails
-  // after leaves it in both places, never in neither.
-  private asks_keep(retired: BoardEvent): void {
-    assert(terminal(retired.state), 'only an ended request is let go of')
-
-    if (this.kept === null || retired.asked !== undefined) return
-
-    const next = asks_kept_add(this.kept, retired)
-    asks_kept_write(this.disk, next)
-    this.kept = next
-    assert(this.kept.some((one) => one.id === retired.id), 'the ask is kept')
-  }
-
   private asks_load(): void {
     try {
       this.kept = asks_kept_read(this.disk)
@@ -933,16 +920,14 @@ export class BoardEvents {
 
     const events = this.events.slice()
     let watermark = this.counts.retired_through_ms
+    let kept: readonly AskKept[] | undefined
 
     if (events.length === events_count_max) {
-      const index = events.findIndex((event) => terminal(event.state))
-
+      const index = events.findIndex((item) => terminal(item.state))
       if (index < 0) return 'full'
-
       const [retired] = events.splice(index, 1)
       assert(retired !== undefined && terminal(retired.state), 'only terminal events are retired')
-      this.asks_keep(retired)
-
+      if (this.kept !== null && !retired.asked) kept = asks_kept_add(this.kept, retired)
       if (retired.request_id) watermark = Math.max(watermark, request_ms(retired.request_id))
     }
 
@@ -974,7 +959,7 @@ export class BoardEvents {
       more.forEach((png, index) => images.set(picture_key(event, index + 2), png))
     }
 
-    this.commit([...events, event], watermark, this.counts.answers_count, this.log, images)
+    this.commit([...events, event], watermark, this.counts.answers_count, this.log, images, kept)
     assert(this.latest() === event, 'the queued event is durable before delivery')
     assert(selection_equal(event.selection, request.selection), 'the receipt preserves scope')
     assert(lane(event) === null && !event.claim, 'Send persists an unclaimed question')
@@ -1285,6 +1270,7 @@ export class BoardEvents {
     answers_count = this.counts.answers_count,
     log = this.log,
     images = this.images,
+    kept?: readonly AskKept[],
   ): void {
     assert(next.length > 0 || log.messages.length > 0, 'a commit retains a request or a message')
     assert(next.length <= events_count_max, 'event history fits')
@@ -1314,40 +1300,34 @@ export class BoardEvents {
     )
     assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
+    const approval = next.some((event) => !!event.approval)
     let write: 'uncertain' | 'confirmed' = 'uncertain'
 
     try {
-      this.disk.write_atomic(file, encoded, next.some((event) => !!event.approval))
+      this.disk.transaction(() => {
+        if (kept !== undefined) asks_kept_write(this.disk, kept)
+        this.disk.write_atomic(file, encoded, approval)
+      })
       write = 'confirmed'
     } finally {
-
-      // A fault after rename must not leave the old in-memory exposure available to inspect.
-      let written: Uint8Array | null = null
-
-      try {
-        written = this.disk.read(file)
-      } catch {
-        assert(false, 'cannot determine the durable event journal; restart required')
-      }
-
-      const replaced = written !== null && Buffer.from(encoded).equals(written)
-      assert(replaced === (write === 'confirmed'), 'ambiguous event commit; restart required')
+      journal_verify(this.disk, encoded, write === 'confirmed')
     }
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
     const released = this.videos_open()
-    const kept = this.videos_open(next)
+    const kept_videos = this.videos_open(next)
     this.events = next
     this.images = crops
     this.log = log
     this.counts = { retired_through_ms: watermark, answers_count, changes_count }
+    if (kept !== undefined) this.kept = kept
     this.changed()
     this.observer?.(next)
 
     for (const hash of this.videos_released) released.add(hash)
 
     this.videos_released = new Set()
-    this.videos_remove([...released].filter((hash) => !kept.has(hash)))
+    this.videos_remove([...released].filter((hash) => !kept_videos.has(hash)))
   }
 
   // Told the requests after each commit, once they are durable: the board event stream.
@@ -1382,6 +1362,18 @@ export class BoardEvents {
       }
     }
   }
+}
+
+function journal_verify(disk: Disk, encoded: Uint8Array, confirmed: boolean): void {
+  // A fault after commit must not leave the old in-memory exposure available to inspect.
+  let written: Uint8Array | null = null
+  try {
+    written = disk.read(file)
+  } catch {
+    assert(false, 'cannot determine the durable event journal; restart required')
+  }
+  const replaced = written !== null && Buffer.from(encoded).equals(written)
+  assert(replaced === confirmed, 'ambiguous event commit; restart required')
 }
 
 type Creation = {

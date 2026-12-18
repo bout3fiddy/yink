@@ -22,6 +22,7 @@ import { asks_kept_max } from '../shared/board_asks'
 export type Disk = {
   // A resident board keeps one connection. Inspections finish with the operation.
   board_active?(active: boolean): void
+  transaction<T>(work: () => T): T
   read(name: FileName): Uint8Array | null
   write_atomic(name: FileName, bytes: Uint8Array, approval?: boolean): void
   picture_hashes(): string[]
@@ -230,16 +231,12 @@ function checksum_hex(payload: Uint8Array): string {
   return checksum
 }
 
-// The real disk. Writes are synchronous on purpose: a save runs to completion, so there is no
-// interleaving to reason about, and it happens only after the pen has rested.
-export function disk_open(directory: string): Disk {
-  assert(path.isAbsolute(directory), 'data directory is an absolute path')
-  fs.mkdirSync(directory, { recursive: true })
-  assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
-
-  // The three old files stay readable and writable by 1.13.0. Only this adapter
-  // knows whether a guest approval has already changed events.state to SQLite.
-  const old: OldFiles = {
+// The three old files stay readable and writable by 1.13.0. Only this adapter
+// knows whether a guest approval has already changed events.state to SQLite.
+function old_files_open(directory: string): OldFiles {
+  assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
+  assert(fs.statSync(directory).isDirectory(), 'mirrored board directory exists')
+  return {
     header(name) {
       const bytes = file_read(directory, name, true)
       return bytes === null ? null : board_file_header(bytes)
@@ -260,10 +257,21 @@ export function disk_open(directory: string): Disk {
       file_replace(directory, name, bytes)
     },
   }
+}
+
+// The real disk. Writes are synchronous on purpose: a save runs to completion, so there is no
+// interleaving to reason about, and it happens only after the pen has rested.
+export function disk_open(directory: string): Disk {
+  assert(path.isAbsolute(directory), 'data directory is an absolute path')
+  fs.mkdirSync(directory, { recursive: true })
+  assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
+  const old = old_files_open(directory)
 
   let held: BoardFile | undefined
+  let active_tx: BoardFile | undefined
   const use = <T>(work: (file: BoardFile) => T) => {
-    if (held) return work(held)
+    const current = active_tx ?? held
+    if (current) return work(current)
     const file = board_file_open(directory, old)
     try {
       return work(file)
@@ -276,11 +284,24 @@ export function disk_open(directory: string): Disk {
     ...pictures_open(path.join(directory, pictures_directory)),
     ...videos_open(path.join(directory, videos_directory)),
     board_active(active) {
+      assert(!active_tx, 'board lifecycle changes outside a transaction')
       assert(active === !held, 'a board holds one file from opening until close')
       if (active) held = board_file_open(directory, old)
       else {
         held!.close()
         held = undefined
+      }
+    },
+    transaction<T>(work: () => T): T {
+      const existing = active_tx ?? held
+      if (existing) return existing.transaction(work)
+      const file = board_file_open(directory, old)
+      active_tx = file
+      try {
+        return file.transaction(work)
+      } finally {
+        active_tx = undefined
+        file.close()
       }
     },
     read: (name) => board_file_holds(name)
