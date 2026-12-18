@@ -2,6 +2,8 @@
 // into one the board takes, and a full device never lets one go.
 
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { type VoiceDraft } from '../shared/chat_voice'
 import {
   draft_chat_load,
@@ -11,9 +13,13 @@ import {
   send_prepare,
   type DraftStores,
 } from './chat_delivery'
+import type { ChatProps } from './chat_pane'
+import type { ChatScope } from './chat_scope'
 import { request_handed_back } from './chat_state'
+import { use_voice } from './chat_voice'
 import { slot_get, slot_release } from './composer_slots'
 import { voice_continuable, voice_keep } from './voice_kept'
+import type { Recording } from './voice_record'
 import { webm_join } from './webm_join'
 
 const session = 'abcdabcdabcdabcd'
@@ -182,4 +188,169 @@ test('a message handed back keeps what was recorded since, after its own', () =>
   // Two that cannot be one recording: nothing comes back, so nothing is written over.
   const other = { ...field, voice: said([3], 'audio/mp4') }
   expect(request_handed_back(other, { ...request, voice: said([1], 'audio/mp4') }, '')).toBeNull()
+})
+
+class StubNode extends EventTarget {
+  nodeType: number
+  nodeName: string
+  tagName: string
+  namespaceURI = 'http://www.w3.org/1999/xhtml'
+  ownerDocument: StubDoc | null
+  parentNode: StubNode | null = null
+  childNodes: StubNode[] = []
+  attributes: Record<string, string> = {}
+  style = { setProperty() {} }
+  private text = ''
+  constructor(type: number, name: string, doc: StubDoc | null) {
+    super()
+    this.nodeType = type
+    this.nodeName = name
+    this.tagName = name
+    this.ownerDocument = doc
+  }
+  appendChild(child: StubNode) {
+    child.parentNode = this
+    this.childNodes.push(child)
+    return child
+  }
+  insertBefore(child: StubNode, before: StubNode | null) {
+    child.parentNode = this
+    const at = before ? this.childNodes.indexOf(before) : -1
+    this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, child)
+    return child
+  }
+  removeChild(child: StubNode) {
+    const at = this.childNodes.indexOf(child)
+    if (at >= 0) this.childNodes.splice(at, 1)
+    child.parentNode = null
+    return child
+  }
+  setAttribute(k: string, v: string) { this.attributes[k] = String(v) }
+  removeAttribute(k: string) { delete this.attributes[k] }
+  get firstChild(): StubNode | null { return this.childNodes[0] ?? null }
+  get lastChild(): StubNode | null { return this.childNodes.at(-1) ?? null }
+  get nextSibling(): StubNode | null {
+    const list = this.parentNode?.childNodes
+    return list ? (list[list.indexOf(this) + 1] ?? null) : null
+  }
+  get textContent(): string {
+    return this.nodeType === 3 ? this.text : this.childNodes.map((c) => c.textContent).join('')
+  }
+  set textContent(value: string) {
+    if (this.nodeType === 3) this.text = value
+    else this.childNodes = value && this.ownerDocument
+      ? [this.ownerDocument.createTextNode(value)]
+      : []
+  }
+  contains(node: StubNode): boolean {
+    return node === this || this.childNodes.some((child) => child.contains(node))
+  }
+  get parentElement() { return this.parentNode }
+  focus() {}
+  blur() {}
+}
+
+class StubDoc extends StubNode {
+  documentElement: StubNode
+  body: StubNode
+  activeElement: StubNode | null
+  constructor() {
+    super(9, '#document', null)
+    this.documentElement = new StubNode(1, 'HTML', this)
+    this.body = new StubNode(1, 'BODY', this)
+    this.documentElement.appendChild(this.body)
+    this.activeElement = this.body
+  }
+  createElement(tag: string) { return new StubNode(1, tag.toUpperCase(), this) }
+  createElementNS(_ns: string, tag: string) { return new StubNode(1, tag.toUpperCase(), this) }
+  createTextNode(text: string) {
+    const node = new StubNode(3, '#text', this)
+    node.textContent = text
+    return node
+  }
+  createComment() { return new StubNode(8, '#comment', this) }
+  getElementById() { return null }
+  querySelector() { return null }
+  querySelectorAll() { return [] }
+  getSelection() { return null }
+}
+
+function browser_install() {
+  const doc = new StubDoc()
+  const entries: Record<string, unknown> = {
+    document: doc,
+    window: Object.assign(new EventTarget(), {
+      document: doc, localStorage: storage, sessionStorage: storage,
+      isSecureContext: true, location: { reload() {} }, HTMLIFrameElement: class {},
+    }),
+    navigator: { mediaDevices: { getUserMedia: async () => ({}) } },
+    MediaRecorder: class { static isTypeSupported() { return true } },
+    AudioContext: class {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  }
+  const saved = Object.entries(entries).map(([key, value]) => {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true })
+    return [key, prior] as const
+  })
+  return {
+    doc,
+    restore() {
+      for (const [key, prior] of saved) {
+        if (prior) Object.defineProperty(globalThis, key, prior)
+        else Reflect.deleteProperty(globalThis, key)
+      }
+    },
+  }
+}
+
+test('a voice recording stays on the board where it was spoken when switching boards', async () => {
+  const old_board = 'aaaaaaaaaaaaaaaa'
+  const new_board = 'bbbbbbbbbbbbbbbb'
+  const env = browser_install()
+  const draft: VoiceDraft = { ...piece([1, 2], 1), session: old_board }
+  const held_rec: Recording = {
+    levels: [0.5], pauses: [], seconds: () => 1, dead: () => false, waking: () => false,
+    heard: () => true, after: undefined, pause() {}, resume() {},
+    finish: async () => draft, cancel() {},
+  }
+  const scope = {
+    signal: new AbortController().signal,
+    primed: {}, after: () => () => {}, every: () => () => {},
+    record: async () => held_rec,
+    auto_send: () => { throw new Error('unused') },
+    pause() {}, resume() {}, close() {},
+  } as unknown as ChatScope
+  let voice: ReturnType<typeof use_voice> | null = null
+  function Probe({ board }: { board: string }) {
+    const props = {
+      composer: {
+        at: moss, voice: undefined, pending: null, readable: true, busy: false,
+        strip: undefined, send() {}, voice_set() {}, without() {}, aside: async () => ({}),
+      },
+      composer_props: { session: board, linked: true, online: true },
+      chat: { agents: [], crew: [], items: [], messages: [] },
+      lane: moss, linked: true, online: true, role: 'draw', title: '',
+    } as unknown as ChatProps
+    voice = use_voice(props, scope)
+    return null
+  }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => { root.render(createElement(Probe, { board: old_board })) })
+    await act(async () => { voice!.press() })
+    await act(async () => { root.render(createElement(Probe, { board: new_board })) })
+    expect(storage.getItem(`${draft_key(new_board)}.to.${moss}`)).toBeNull()
+    expect(storage.getItem(`${draft_key(old_board)}.to.${moss}`)).not.toBeNull()
+    expect(draft_chat_load(new_board, stores, moss).voice).toBeUndefined()
+    expect(draft_chat_load(old_board, stores, moss).voice?.session).toBe(old_board)
+  } finally {
+    await act(async () => { root.unmount() })
+    slot_release(slot_get(old_board, moss))
+    slot_release(slot_get(new_board, moss))
+    env.restore()
+  }
 })
