@@ -236,7 +236,7 @@ function checksum_hex(payload: Uint8Array): string {
   return checksum
 }
 
-// The three old files stay readable and writable by 1.13.0. Only this adapter
+// The old files stay readable and writable by 1.13.0. Only this adapter
 // knows whether a guest approval has already changed events.state to SQLite.
 function old_files_open(directory: string): OldFiles {
   assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
@@ -268,8 +268,7 @@ function old_files_open(directory: string): OldFiles {
   }
 }
 
-// The real disk. Writes are synchronous on purpose: a save runs to completion, so there is no
-// interleaving to reason about, and it happens only after the pen has rested.
+// The real disk. Writes run synchronously through commit before a page receives its answer.
 export function disk_open(directory: string): Disk {
   assert(path.isAbsolute(directory), 'data directory is an absolute path')
   fs.mkdirSync(directory, { recursive: true })

@@ -93,11 +93,6 @@ type Opening = {
 type SyncWrite<T extends TLRecord> = Parameters<TLRecordAuthorizer<T, SyncMeta>>[0]
 type Image = { document_hash: string; bytes: Uint8Array }
 type DocumentState = { clock: number; hash: string; shapes_count: number }
-// The first edit sets a deadline. Rescheduling may move the timer, never the deadline.
-// A failed flush leaves an unsaved clock, and an open board tries it again as a new edit.
-type Persistence =
-  | { phase: 'clean' | 'saving' | 'unsaved' | 'closed' }
-  | { phase: 'dirty'; timer: TimerHandle; deadline_ms: number }
 
 const schema = createTLSchema()
 
@@ -122,12 +117,9 @@ export class Board {
   private records_cached?: { clock: number; records: DocumentRecord[] }
   private guest_count_in_push?: number
   private commit_failed = false
-  private persistence: Persistence = { phase: 'clean' }
+  private closed = false
+  private copy_due?: { timer: TimerHandle; deadline_ms: number }
   private readonly clock_opened: number
-  private clock_saved: number
-  private get closed() {
-    return this.persistence.phase === 'closed'
-  }
   private readonly room: TLSocketRoom<TLRecord, SyncMeta>
   private readonly canvas: canvas_rules.RecordAuthContext
   readonly session: string
@@ -181,7 +173,7 @@ export class Board {
     const clientTimeout = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
     const clock_read = snapshot.documentClock!
     const notify = {
-      changed: () => this.save_schedule(),
+      changed: () => this.copy_schedule(),
       failed: () => { this.commit_failed = true },
     }
     this.room = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
@@ -189,8 +181,7 @@ export class Board {
       opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
       return opening.room
     })
-    this.clock_saved = this.room.getCurrentDocumentClock()
-    this.clock_opened = this.clock_saved
+    this.clock_opened = this.room.getCurrentDocumentClock()
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
     this.takes = new BoardTakes(environment.disk, environment.time)
     this.multiplayer = new BoardMultiplayer(environment.time)
@@ -199,17 +190,17 @@ export class Board {
     this.renders = new BoardRenders(environment.time)
     assert(board_id_pattern.test(this.session), 'the board session is well formed')
     const records = snapshot.documents.map((document) => document.state)
-    const upgraded = this.clock_saved !== clock_read
-    assert(this.clock_saved >= clock_read, 'opening never rewinds the room')
+    const upgraded = this.clock_opened !== clock_read
+    assert(this.clock_opened >= clock_read, 'opening never rewinds the room')
     assert(
       upgraded || this.document_state().hash === document_hash(records),
       'room matches the disk',
     )
 
     // The restart clock is committed. Bring the copy for 1.13.0 up to it too.
-    this.save()
-    this.native = NativeScene.open(environment.disk, this.room, () => this.save(), journal)
-    assert(this.clock_saved === this.room.getCurrentDocumentClock(), 'recovery saved the room')
+    this.copy_now()
+    this.native = NativeScene.open(environment.disk, this.room, () => this.copy_now(), journal)
+    assert(this.copy_due === undefined, 'the room opens with a current copy')
   }
 
   static verify_native(disk: Disk, activating: boolean): void {
@@ -317,7 +308,7 @@ export class Board {
     if (!this.picture_kept(kept.hash)) {
       const asset = picture_asset(this.session, kept) as unknown as TLRecord
       await this.room.updateStore((store) => store.put(asset))
-      this.save()
+      this.copy_now()
     }
 
     assert(this.picture_kept(kept.hash), 'a kept picture has its record on the canvas')
@@ -373,7 +364,7 @@ export class Board {
     if (this.video_shown(video.sha256) === null) {
       const asset = canvas_video_asset(this.session, shown) as unknown as TLRecord
       await this.room.updateStore((store) => store.put(asset))
-      this.save()
+      this.copy_now()
     }
 
     assert(this.video_shown(video.sha256) !== null, 'a shown video has its record on the canvas')
@@ -407,7 +398,7 @@ export class Board {
         if (!canvas_rules.record_stays(record, this.session, kept)) store.delete(record.id)
       }
     })
-    this.save()
+    this.copy_now()
     const dropped = this.pictures.keep(named)
     assert(dropped >= 0, 'a sweep never adds a picture')
     return dropped
@@ -730,9 +721,6 @@ export class Board {
 
     if (current && current.hash !== named) return 'syncing'
 
-    if (current && this.clock_saved !== current.clock) this.save()
-
-    assert(!current || this.clock_saved === current.clock, 'the referenced sketch is durable')
     assert(!current || !selected_shapes, 'a selection is independent of unrelated room changes')
     const context = {
       shared,
@@ -897,61 +885,50 @@ export class Board {
     return result
   }
 
-  private save_schedule(): void {
-    if (this.closed || this.room.getCurrentDocumentClock() === this.clock_saved) return
-
+  // Every push is already durable. Only the copy for 1.13.0 waits for quiet.
+  // The first change sets a deadline that later changes cannot move out.
+  private copy_schedule(): void {
+    assert(!this.closed, 'only a live room can owe a copy')
     const { time } = this.environment
     const now_ms = time.elapsed_ms()
-    const due = this.persistence
-    assert(due.phase !== 'saving', 'snapshot writes are synchronous')
-    const deadline_ms = due.phase === 'dirty' ? due.deadline_ms : now_ms + save_delay_ms_max
-    assert(deadline_ms <= now_ms + save_delay_ms_max, 'the deadline never moves out')
-    if (due.phase === 'dirty') time.timeout_clear(due.timer)
-
+    const deadline_ms = this.copy_due?.deadline_ms ?? now_ms + save_delay_ms_max
+    if (this.copy_due) time.timeout_clear(this.copy_due.timer)
     const delay_ms = Math.max(0, Math.min(save_delay_ms, deadline_ms - now_ms))
-    assert(delay_ms <= save_delay_ms, 'a save is never postponed past its delay')
-    const timer = time.timeout_set(() => this.save(), delay_ms)
-    this.persistence = { phase: 'dirty', deadline_ms, timer }
+    assert(delay_ms <= save_delay_ms, 'a copy is never postponed past its delay')
+    const timer = time.timeout_set(() => this.copy_now(), delay_ms)
+    this.copy_due = { deadline_ms, timer }
   }
 
-  private save(): void {
-    assert(!this.closed, 'board is open')
+  // Native journal settlement and media removal still need the old snapshot to
+  // match the other files an earlier release would open after an interruption.
+  private copy_now(): void {
+    assert(!this.closed, 'only an open room is copied')
     const { disk, time } = this.environment
-
-    const due = this.persistence
-    assert(due.phase !== 'saving', 'only one snapshot write at a time')
-    if (due.phase === 'dirty') time.timeout_clear(due.timer)
-
-    this.persistence = { phase: 'saving' }
+    const due = this.copy_due
+    if (due) time.timeout_clear(due.timer)
+    this.copy_due = undefined
     try {
       snapshot_save(disk, this.room.getCurrentSnapshot())
-      this.clock_saved = this.room.getCurrentDocumentClock()
-      this.persistence = { phase: 'clean' }
     } catch (error) {
-      this.persistence = { phase: 'unsaved' }
-      // A board still opening is not kept, so it never writes again.
-      if (due.phase !== 'clean') this.save_schedule()
+      // Retry a failed copy even if the pen never moves again.
+      if (due) this.copy_schedule()
       throw error
     }
   }
 
   close(): void {
     assert(!this.closed, 'an open board is closed once')
-
-    if (this.room.getCurrentDocumentClock() !== this.clock_saved) this.save()
-
-    assert(this.room.getCurrentDocumentClock() === this.clock_saved, 'nothing is unsaved')
-    this.page_shots.save(this.clock_saved !== this.clock_opened)
+    if (this.copy_due) this.copy_now()
+    assert(!this.copy_due, 'an orderly close leaves the old snapshot current')
+    this.page_shots.save(this.room.getCurrentDocumentClock() !== this.clock_opened)
     this.destroy()
   }
 
   destroy(): void {
     assert(!this.closed, 'board is destroyed once')
-    const due = this.persistence
-    this.persistence = { phase: 'closed' }
-    const { time } = this.environment
-
-    if (due.phase === 'dirty') time.timeout_clear(due.timer)
+    this.closed = true
+    if (this.copy_due) this.environment.time.timeout_clear(this.copy_due.timer)
+    this.copy_due = undefined
 
     for (const settle of this.waiters) settle({ kind: 'stale', reason: 'busy' })
 
