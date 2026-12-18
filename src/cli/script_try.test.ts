@@ -174,6 +174,24 @@ board.on('scene', async (shapes) => {
   expect(drawing.records.get('shape:leaf')?.x).toBe(0)
 })
 
+// Scripts' Held: a group moved goes with all it holds, so a lock inside it refuses the move. Its
+// own props alone still change.
+test('a group holding a locked shape is not moved here, as on the board', async () => {
+  const drawing = drawing_of([
+    page,
+    { ...shape('shape:group', 0, { name: 'group' }, { type: 'group' }), props: {} },
+    shape('shape:held', 0, { name: 'held' }, { parentId: 'shape:group', isLocked: true }),
+  ])
+  const moving = `
+board.on('scene', async () => {
+  console.log(JSON.stringify(await board.edit({ update: [{ id: 'shape:group', x: 5 }] })))
+})`
+  const tried = await script_try(drawing, moving, [], 0.2)
+  const refused = '{"ok":false,"reason":"a shape is missing, locked or a script"}'
+  expect(tried.logs.map((log) => log.text)).toEqual([refused])
+  expect(drawing.records.get('shape:group')?.x).toBe(0)
+})
+
 // As on the board (labels_take): the limit is on how many shapes a run labels, not how often.
 test('a script at its limit of labels changes those it holds, and adds none', async () => {
   const labelling = `

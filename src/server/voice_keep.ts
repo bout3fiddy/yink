@@ -53,7 +53,7 @@ export class VoiceKeep {
   private queued_bytes = 0
   private readonly seen = new Set<string>()
   private index: Sqlite | null = null
-  // The day whose notes were last written whole from the index; null writes them again.
+  // The day whose notes match the index. On failure check them again before appending.
   private day: string | null = null
   // Files in today's folder that no indexed row names: counted until replaced.
   private bare = new Map<string, number>()
@@ -77,9 +77,9 @@ export class VoiceKeep {
     this.chain = this.chain
       .then(() => this.write(note))
       .catch((error: Error) => {
-        // A write that failed partway can leave the day's notes cut short: they are written again.
-        this.day = null
+        // Take the replay even if only the append failed. The index knows what committed.
         this.seen.delete(key)
+        this.day = null
         this.deps.log(`voice keep: not kept: ${error.message.slice(0, 99)}`)
       })
       .finally(() => { this.queued_bytes -= bytes })
@@ -97,17 +97,18 @@ export class VoiceKeep {
     const notes = path.join(folder, 'notes.jsonl')
     assert(day_pattern.test(day), 'a day is named by its date')
 
-    // A day opens with its notes written again from the index: a line cut short or lost is mended.
+    // Leave unreadable notes alone. Repair a lost or cut line from the index before appending.
     if (day !== this.day) {
       await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 })
-      this.index ??= await index_open(directory)
+      const mirror = await notes_read(notes)
+      this.index ??= await index_open(directory, day, mirror)
       await fs.promises.mkdir(path.join(directory, 'blobs'), { recursive: true, mode: 0o700 })
       await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
       const by_day = this.index.prepare('SELECT line, file FROM notes WHERE day = ? ORDER BY rowid')
       const rows = by_day.all(day)
       const text = rows.map((row) => `${row.line}\n`).join('')
-      if (text) await fs.promises.writeFile(notes, text, { mode: 0o600 })
-      else await fs.promises.rm(notes, { force: true })
+      if (!text) await fs.promises.rm(notes, { force: true })
+      else if (text !== mirror) await fs.promises.writeFile(notes, text, { mode: 0o600 })
       await voice_prune(directory, day, log)
       const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
       this.bare = await folder_files(folder, named)
@@ -154,10 +155,16 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
+const notes_read = (notes: string): Promise<string> =>
+  fs.promises.readFile(notes, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
+
 // The index, made at its first opening from what the old form kept: each whole notes.jsonl line
 // whose sound is there, the sound published as its blob. A line cut short, or sound without its
 // line, is not taken; an unreadable notes.jsonl fails the import so nothing is lost or written.
-async function index_open(directory: string): Promise<Sqlite> {
+async function index_open(directory: string, today: string, mirror: string): Promise<Sqlite> {
   assert(path.isAbsolute(directory), 'voice is indexed in a definite place')
   const index = sqlite_open(path.join(directory, 'notes.sqlite'))
   try {
@@ -166,8 +173,7 @@ async function index_open(directory: string): Promise<Sqlite> {
 
     const days = (await fs.promises.readdir(directory)).filter((n) => day_pattern.test(n)).sort()
     const texts = await Promise.all(days.map((day) =>
-      fs.promises.readFile(path.join(directory, day, 'notes.jsonl'), 'utf8')
-        .catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw e }),
+      day === today ? mirror : notes_read(path.join(directory, day, 'notes.jsonl')),
     ))
     await fs.promises.mkdir(path.join(directory, 'blobs'), { recursive: true, mode: 0o700 })
     index.exec(`BEGIN; ${schema}`)
@@ -213,7 +219,7 @@ export async function voice_prune(
 ): Promise<void> {
   assert(path.isAbsolute(directory), 'voice is pruned in a definite place')
   assert(day_pattern.test(today), 'today is named by its date')
-  const names = await fs.promises.readdir(directory).catch(() => [] as string[])
+  const names = await fs.promises.readdir(directory)
   const days = names.filter((name) => day_pattern.test(name) && name < today).sort()
   const sizes = await Promise.all(
     [...days, today].map(async (day) => bytes_of(await folder_files(path.join(directory, day)))),
