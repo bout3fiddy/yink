@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { guest_drafts_max } from '../shared/multiplayer'
+import type { DocumentRecord } from '../shared/document_hash'
+import { guest_drafts_max, shape_as_guest } from '../shared/multiplayer'
 import { BoardMultiplayer } from './board_multiplayer'
 
 test('settling later guest drafts does not withdraw an earlier pending one', () => {
@@ -45,4 +46,18 @@ test('full pending queue, refused approval and later review preserve every pendi
   expect(board.draft_decide(first.id, first.bundle_hash, 'accept')).toEqual({
     ok: false, code: 'settled',
   })
+})
+
+// More meta strings than a call's arguments can carry are read whole, not thrown on (#116).
+test('a draft of a shape with a million meta strings is read whole', () => {
+  const guest = { id: '0123456789abcdef', name: 'Guest' }
+  const strings = Array.from({ length: 1_000_000 }, (_, at) => `m${at}`)
+  const offered = { id: 'shape:meta', typeName: 'shape', props: {}, meta: { strings } }
+  const shape = shape_as_guest(offered, guest) as unknown as DocumentRecord
+  const draft = new BoardMultiplayer().draft_create({
+    guest_id: guest.id, guest_name: guest.name, agent: null, text: 'Draw', shapes: [shape],
+    now_ms: 0,
+  })
+  if (typeof draft === 'string') throw Error(draft)
+  expect(draft.extracted_texts.length).toBe(strings.length + 2)
 })

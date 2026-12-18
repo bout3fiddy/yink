@@ -181,7 +181,7 @@ export function shape_texts_extract(record: unknown): string[] | null {
 
   const meta = meta_texts_collect((record as { meta?: unknown }).meta)
   if (meta === null) return null
-  found.push(...meta)
+  for (const line of meta) found.push(line)
 
   assert(found.every((line) => line.length > 0), 'extracted text lines are non-empty')
   return found
