@@ -21,14 +21,12 @@ import {
   type TodoRefusalCode,
 } from '../shared/todos'
 import type { BoardRegistry } from './board_registry'
-import { body_discard, body_read, json_error } from './http_body'
+import { body_discard, body_grant, body_read, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { wait_for_change } from './http_wait'
-import { authorized } from './whiteboard_keys'
 
 export type TodosContext = {
   readonly registry: BoardRegistry
-  readonly machine_key?: string
   readonly wait_ms?: number
 }
 
@@ -43,7 +41,7 @@ export async function todos_route(
 
   if (request.method === 'GET') return todos_get(request, url, context.registry, wait_ms)
 
-  if (request.method === 'POST') return todos_post(request, url, context)
+  if (request.method === 'POST') return todos_post(request, context)
 
   await body_discard(request)
   return json_error(405, 'method_not_allowed', 'Use GET or POST for to-dos.')
@@ -64,7 +62,7 @@ async function todos_get(
   const current = registry.todos.read(now_ms)
 
   if (wanted !== null && wanted === current.version) {
-    await wait_for_change(request.signal, registry.todos, wait_ms)
+    await wait_for_change(request, registry.todos, wait_ms)
   }
 
   const latest = registry.todos.read(registry.now_ms())
@@ -81,22 +79,14 @@ type BoundAgent = {
   readonly project: string | null
 }
 
-// Authenticates an agent CLI call carrying x-board-owner + Authorization + ?session=<board>.
-export function bound_agent(
-  request: Request,
-  url: URL,
-  registry: BoardRegistry,
-  machine_key: string | undefined,
-): BoundAgent | null {
-  const session = url.searchParams.get('session')
-  const owner = request.headers.get('x-board-owner')
-  if (!session || !owner || !machine_key || !board_id_pattern.test(session)) return null
-  const member = registry.member_for_owner(session, owner)
+// Authenticates an agent CLI call already admitted by route_access.
+export function bound_agent(request: Request, registry: BoardRegistry): BoundAgent | null {
+  const grant = body_grant(request)
+  if (grant?.kind !== 'agent' || !grant.live || !grant.board) return null
+  const member = registry.members(grant.board).find((one) => one.id === grant.id)
   if (!member) return null
-  const term = registry.credential(machine_key, session, owner)
-  if (!authorized(request, term)) return null
-  const project = project_of(registry.projects(), session)?.id ?? null
-  return { board: session, who: member.label, project }
+  const project = project_of(registry.projects(), grant.board)?.id ?? null
+  return { board: grant.board, who: member.label, project }
 }
 
 const refusal_status: Record<TodoRefusalCode, number> = {
@@ -360,13 +350,9 @@ function post_person_action(
   return json_error(400, 'invalid_action', 'Unknown to-do action.')
 }
 
-async function todos_post(
-  request: Request,
-  url: URL,
-  context: TodosContext,
-): Promise<Response> {
+async function todos_post(request: Request, context: TodosContext): Promise<Response> {
   assert(request.method === 'POST', 'todos_post only handles POST')
-  const { registry, machine_key } = context
+  const { registry } = context
   const body = await body_read(request, todos_body_bytes_max)
   if (!body.ok) return body.response
 
@@ -377,7 +363,7 @@ async function todos_post(
   const input = raw as Record<string, unknown>
   const now_ms = registry.now_ms()
   const has_agent_header = request.headers.has('x-board-owner')
-  const agent = bound_agent(request, url, registry, machine_key)
+  const agent = bound_agent(request, registry)
   if (has_agent_header && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')
   }

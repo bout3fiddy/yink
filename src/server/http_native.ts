@@ -19,7 +19,7 @@ import { whiteboard_protocol } from '../shared/whiteboard'
 import { toRichText } from '@tldraw/tlschema'
 import type { Board } from './board'
 import type { BoardRegistry } from './board_registry'
-import { body_read, json_error, lookup_error } from './http_body'
+import { body_grant, body_read, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 import { scene_request_parse } from './native_scene_request'
 import { edit_defaults_load } from './native_edit_fill'
@@ -64,16 +64,13 @@ export async function native_edit_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
   author?: BoardMember,
 ): Promise<Response> {
   const body = await body_read(request, native_edit_bytes_max)
 
-  if (!body.ok) return body.response
-
   if (!registry.find(session)) return lookup_error({ kind: 'not_found' })
 
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
+  if (!body.ok) return body.response
 
   const value = body.value as Record<string, unknown> | null
 
@@ -124,7 +121,8 @@ export async function native_edit_route(
 
   if (foreign.length > 0) return edit_invalid(foreign.slice(0, 8))
 
-  return outcome_response(session, await board.native.edit(edit, current))
+  const grant = body_grant(request)
+  return outcome_response(session, await board.native.edit(edit, () => grant?.live ?? true, grant))
 }
 
 // Words an agent wrote plainly as props.text, kept as the rich text the canvas draws. A shape
@@ -206,7 +204,8 @@ export async function native_revert_route(
   }
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')
-  return outcome_response(session, await lookup.board.native.revert(sequence, seen, current))
+  const grant = body_grant(request)
+  return outcome_response(session, await lookup.board.native.revert(sequence, seen, current, grant))
 }
 
 function edit_invalid(errors: readonly string[]): Response {

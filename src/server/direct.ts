@@ -7,6 +7,8 @@
 // answered, only through the handshake server's own listener, and what its line carries is judged
 // again at the relay listener, as anything from elsewhere is.
 
+import { time_real, type Time } from '../shared/time'
+import { grant_end, grant_open, grant_timer, type Grant } from './grant'
 import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
@@ -74,6 +76,7 @@ export type Ways<W extends WayIn = WayIn> = {
 export type Candidate = { candidate: string; sdpMid?: string; sdpMLineIndex?: number }
 
 export type DirectDeps = {
+  readonly time?: Time
   readonly now_ms: () => number
   readonly log: (line: string) => void
   // Whether a device's token is still paired: a line is closed once it is not.
@@ -106,6 +109,7 @@ export const saw_chars_max = 120
 const saw_shape = /^[a-z0-9 ;=/.-]{1,120}$/
 
 type Peer = {
+  release?: (() => void) | null
   readonly id: string
   readonly device: string
   readonly connection: Connection
@@ -215,16 +219,18 @@ export class DirectPeers {
   private readonly peers = new Map<string, Peer>()
   // A retired peer can no longer speak, but its process still occupies a slot until exit.
   private readonly retiring = new Map<Promise<void>, { device: string; claimed: boolean }>()
-  private readonly sweeper: ReturnType<typeof setInterval>
+  readonly worker: Grant
   private rtc: Promise<Rtc> | null = null
-  private stopped = false
+  private get stopped() { return this.worker.signal.aborted }
   // Until when the server that says where this computer is seen is left unasked.
   private stun_rest_until_ms = 0
 
   constructor(private readonly deps: DirectDeps) {
     assert(typeof deps.paired === 'function', 'a line is only ever a paired device own')
-    this.sweeper = setInterval(() => this.sweep(), sweep_ms)
-    this.sweeper.unref?.()
+    this.worker = grant_open({ kind: 'worker', id: 'direct', time: deps.time ?? time_real })
+    this.worker.own(() => { for (const peer of this.peers.values()) this.close(peer, null) })
+    const tick = () => { this.sweep(); grant_timer(this.worker, tick, sweep_ms) }
+    grant_timer(this.worker, tick, sweep_ms)
   }
 
   get size(): number {
@@ -268,30 +274,29 @@ export class DirectPeers {
   // A device asks to be met. `local` is the relay listener and `origin` the handshake server's
   // address: what the line carries arrives there as from a page of that address.
   async meet(
-    device: string,
-    local: string,
-    origin: string,
-    offer: unknown,
+    device: string, local: string, origin: string, offer: unknown, grant?: Grant,
   ): Promise<Met | Full | null> {
     assert(/^[0-9a-f]{64}$/.test(device), 'only a device by its token is met')
     assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(local), 'a line ends at the relay listener')
     assert(origin.startsWith('https://'), 'a device is met from a page of the handshake server')
+    assert(!grant || grant.kind === 'device', 'only a device asks to meet')
     const sdp = offer_read(offer)
+    const ended = () => this.stopped || !(grant?.live ?? this.deps.paired(device))
 
-    if (sdp === null || this.stopped || !this.deps.paired(device)) return null
+    if (sdp === null || ended()) return null
 
     this.rtc ??= (this.deps.rtc ?? rtc_werift)()
     const rtc = await this.rtc
 
     // Looked at after the wait, with nothing between the look and the meeting being kept: two
     // askings at once are counted one after the other.
-    if (this.stopped || !this.deps.paired(device)) return null
+    if (ended()) return null
     if (!this.room_make(device)) return full
     if (!this.slot_free(device)) {
       const prior = this.replacement(device)
       if (!prior) return null
       await prior
-      if (this.stopped || !this.deps.paired(device) || !this.slot_free(device)) return null
+      if (ended() || !this.slot_free(device)) return null
     }
 
     const made_at_ms = this.deps.now_ms()
@@ -310,6 +315,8 @@ export class DirectPeers {
       channels: { phase: 'waiting', live: null },
     }
     this.peers.set(id, peer)
+    peer.release = grant?.own(() => this.close(peer, 'unpaired'))
+    if (peer.release === null) return null
     assert(this.peers.size <= peers_max, 'the devices met at once are few')
 
     this.listen(peer, local, origin)
@@ -404,7 +411,8 @@ export class DirectPeers {
   private current(peer: Peer): boolean {
     if (this.peers.get(peer.id) !== peer) return false
     assert(peer.answer.phase !== 'closed', 'only live meetings remain in the map')
-    if (this.deps.paired(peer.device)) return true
+    // A grant removes the peer synchronously. An independent caller supplies only paired.
+    if (peer.release || this.deps.paired(peer.device)) return true
     this.close(peer, 'unpaired')
     return false
   }
@@ -611,6 +619,7 @@ export class DirectPeers {
     assert(reason === null || reason.length > 0, 'a reason given says something')
     if (this.peers.get(peer.id) !== peer) return
     this.peers.delete(peer.id)
+    peer.release?.()
     assert(!this.peers.has(peer.id), 'a closed meeting is gone')
     const { answer, channels } = peer
     peer.answer = { phase: 'closed' }
@@ -673,8 +682,9 @@ export class DirectPeers {
     assert(Number.isFinite(now_ms), 'the sweep happens at a time')
 
     for (const peer of [...this.peers.values()]) {
-      if (!this.deps.paired(peer.device)) this.close(peer, 'its device is no longer paired')
-      else if (peer.channels.phase === 'attached') {
+      if (!peer.release && !this.deps.paired(peer.device)) {
+        this.close(peer, 'its device is no longer paired')
+      } else if (peer.channels.phase === 'attached') {
         if (peer.channels.line.silent()) this.close(peer, 'silent')
       } else if (now_ms - peer.made_ms > unopened_ms_max) this.close(peer, null)
     }
@@ -690,17 +700,9 @@ export class DirectPeers {
     assert(this.peers.size <= peers_max, 'the devices met stay few')
   }
 
-  // Forget runs before returning to the caller, including for devices still negotiating.
-  revoke(): void {
-    assert(this.peers.size <= peers_max, 'revocation visits only admitted peers')
-    for (const peer of this.peers.values()) this.current(peer)
-  }
-
   async stop(): Promise<void> {
     assert(this.peers.size <= peers_max, 'the devices met were few')
-    this.stopped = true
-    clearInterval(this.sweeper)
-    for (const peer of [...this.peers.values()]) this.close(peer, null)
+    grant_end(this.worker)
     assert(this.peers.size === 0, 'a stopped computer meets no one')
     await Promise.all(this.retiring.keys())
   }

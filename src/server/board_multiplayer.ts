@@ -136,8 +136,10 @@ export class BoardMultiplayer {
       const stamp = shape_guest_stamp(shape)
       if (stamp === null || stamp.id !== input.guest_id) return 'forbidden_shape'
       const clean = shape_sanitized(shape)
+      const texts = shape_texts_extract(clean)
+      if (texts === null) return 'invalid'
       frozen_shapes.push(clean)
-      extracted.push(...shape_texts_extract(clean))
+      extracted.push(...texts)
     }
 
     const text = input.text.trim()

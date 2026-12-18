@@ -1,7 +1,7 @@
 // Time is passed in, never reached for. Production hands out the real clock; the simulator
 // hands out a virtual one, which is what makes every run replayable from a seed.
 
-export type TimerHandle = { readonly timer: unique symbol }
+export type TimerHandle = { readonly timer: unique symbol; unref?(): void }
 
 export type Time = {
   now_ms(): number

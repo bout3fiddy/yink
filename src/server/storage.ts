@@ -40,7 +40,7 @@ export const video_name_valid = (name: string) =>
 // thrown away; either ends it.
 export type VideoUpload = {
   write(chunk: Uint8Array): Promise<void>
-  keep(hash: string, now_ms: number): Promise<void>
+  keep(hash: string, now_ms: number, signal?: AbortSignal): Promise<void>
   discard(): Promise<void>
 }
 
@@ -511,11 +511,12 @@ function video_upload_open(
         at += (await handle.write(chunk, at)).bytesWritten
       }
     },
-    async keep(hash, now_ms) {
+    async keep(hash, now_ms, signal) {
       assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
       await handle.sync()
       await close()
       await fs.promises.utimes(part, now_ms / 1000, now_ms / 1000)
+      if (signal?.aborted) return
       await fs.promises.rename(part, path.join(directory, hash))
       directory_sync(directory)
       assert(!open, 'a kept video is closed')

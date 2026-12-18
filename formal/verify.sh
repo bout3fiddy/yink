@@ -142,6 +142,21 @@ mutate InFlight LapseEarly Kept
 check Slots Slots pass
 mutate Slots GuestsFill OwnerRoom
 
+check Grant Grant pass
+mutate Grant KeepHeldRead NoActAfterEnd
+mutate Grant DropLeaseTimer ExpiryClosed
+mutate Grant KeepInstall NoActAfterEnd
+mutate Grant CrossGrantReplace SessionOwned
+mutate Grant DeferRevokedOpen NoLiveAfterEnd
+mutate Grant KeepQueued NoActAfterEnd
+mutate Grant KeepRefresh NoActAfterEnd
+mutate Grant SkipOpenExpiry NoLateOpen
+mutate Grant TrustExistingTimer NoLateOpen
+mutate Grant SkipDeviceOpenCheck NoLiveAfterEnd
+mutate Grant GuestsFillBoard OwnerRoom
+mutate Grant KeepUploadSpace SpaceReleased
+mutate Grant KeepDirectReport NoActAfterEnd
+
 check Chat Chat pass
 mutate Chat Remount SameRow
 mutate Chat Rekey Once
@@ -153,6 +168,18 @@ check Speech Speech pass
 mutate Speech PartialFinal Words
 mutate Speech KeepInterim Clears
 mutate Speech LeakAudio Privacy
+
+check VoiceKeep VoiceKeep pass
+mutate VoiceKeep ByRequest Sealed
+mutate VoiceKeep AddToday Retained
+mutate VoiceKeep TrustBlob Admitted
+mutate VoiceKeep TrustFragment Admitted
+mutate VoiceKeep ScanRows Indexed
+mutate VoiceKeep ChargeAgain Atomic
+mutate VoiceKeep ChargeFragment Atomic
+mutate VoiceKeep CheckFirst Admitted
+mutate VoiceKeep IgnoreBare Admitted
+mutate VoiceKeep IgnoreReadError ReadSafe
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped

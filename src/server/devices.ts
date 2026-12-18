@@ -305,6 +305,7 @@ export class Devices {
     const codes: [string, number][] = []
     for (const [code, { until }] of this.codes) {
       if (until > now_ms) codes.push([digest(code), until])
+      else this.codes.delete(code)
     }
     assert(codes.length <= codes_max, 'few codes wait at a time')
     return { devices: this.devices.map((device) => device.digest), codes }
