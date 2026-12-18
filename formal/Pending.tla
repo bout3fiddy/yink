@@ -1,23 +1,29 @@
 ------------------------------ MODULE Pending ------------------------------
 EXTENDS Naturals, Sequences, FiniteSets
-\* One page and one Mac board across drops, lost acknowledgements and Mac
-\* restarts. Each local edit is tracked under its record id in the page's
-\* pending queue until acknowledged or confirmed in a reconnect snapshot.
+\* One or two pages on one Mac board across drops, lost acknowledgements and Mac
+\* restarts. The pages share a link. Each edit stays in its page's
+\* pending queue until acknowledged or confirmed by its own receipt.
 \* A Mac restart preserves committed records, jumps the document clock and
 \* drops tombstones so the reconnecting page receives a full snapshot and
 \* rebases its pending queue on top of it. Assumes durable commits before
-\* acknowledgement, one pending edit per record id and idempotent re-application.
+\* acknowledgement, one edit per id and both pages within receipt retention.
 CONSTANTS MaxRestarts,
-          DropOnReconnect, DropOnWipe, ForgetOnSend, ReapplyAcked, SkipClockJump
+          DropOnReconnect, DropOnWipe, ForgetOnSend, ReapplyAcked, SkipClockJump,
+          MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline
 Ids == {1, 2}
-VARIABLES conn, made, pending, sent, acks, ack_clock,
+Pages == {1, 2}
+Unsent == [i \in Ids |-> 0]
+Empty == [p \in Pages |-> 0]
+VARIABLES page, pushed, committed, conn, made, pending, sent, acks, ack_clock,
           mac, applied, clock, hist, last_clock, restarts, page_epoch
-vars == <<conn, made, pending, sent, acks, ack_clock,
+vars == <<page, pushed, committed, conn, made, pending, sent, acks, ack_clock,
           mac, applied, clock, hist, last_clock, restarts, page_epoch>>
 
 Range(s) == {s[k] : k \in DOMAIN s}
 
 Init ==
+  /\ page \in [Ids -> Pages] /\ page[1] = 1
+  /\ pushed = Unsent /\ committed = Empty
   /\ conn = "online"
   /\ made = {} /\ pending = {}
   /\ sent = <<>> /\ acks = <<>> /\ ack_clock = [i \in Ids |-> 0]
@@ -30,6 +36,7 @@ Edit(i) ==
   /\ i \notin made
   /\ made' = made \cup {i}
   /\ pending' = pending \cup {i}
+  /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<conn, sent, acks, ack_clock, mac, applied,
                  clock, hist, last_clock, restarts, page_epoch>>
 
@@ -39,8 +46,14 @@ Push(i) ==
   /\ i \in pending
   /\ i \notin Range(sent)
   /\ i \notin Range(acks)
+  \* Dense page clocks start at one. Omit gaps from presence and retries:
+  \* only order relative to the committed prefix survives a reconnect.
+  /\ LET n == 1 + Cardinality({j \in mac \cup Range(sent) : page[j] = page[i]}) IN
+     /\ pushed' = [pushed EXCEPT ![i] = n]
+     /\ committed' = IF MarkOnSend THEN [committed EXCEPT ![page[i]] = n] ELSE committed
   /\ sent' = Append(sent, i)
   /\ pending' = IF ForgetOnSend THEN pending \ {i} ELSE pending
+  /\ UNCHANGED page
   /\ UNCHANGED <<conn, made, acks, ack_clock, mac, applied,
                  clock, hist, last_clock, restarts, page_epoch>>
 
@@ -51,10 +64,13 @@ Commit ==
   /\ LET i == Head(sent) IN
      /\ sent' = Tail(sent)
      /\ mac' = mac \cup {i}
+     /\ committed' = [p \in Pages |-> IF ShareClock \/ p = page[i]
+                                       THEN pushed[i] ELSE committed[p]]
      /\ applied' = [applied EXCEPT ![i] = IF @ < 2 THEN @ + 1 ELSE 2]
      /\ clock' = clock + 1
      /\ acks' = Append(acks, i)
      /\ ack_clock' = [ack_clock EXCEPT ![i] = clock + 1]
+  /\ UNCHANGED <<page, pushed>>
   /\ UNCHANGED <<conn, made, pending, hist, last_clock, restarts, page_epoch>>
 
 \* The page receives the next commit acknowledgement in order.
@@ -66,6 +82,7 @@ Ack ==
      /\ pending' = pending \ {i}
      /\ last_clock' = ack_clock[i]
      /\ ack_clock' = [ack_clock EXCEPT ![i] = 0]
+  /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<conn, made, sent, mac, applied, clock, hist, restarts, page_epoch>>
 
 \* Connection loss with no unacknowledged commit in flight (idle, push lost, or handshake lost).
@@ -74,6 +91,7 @@ Drop ==
   /\ Len(acks) = 0
   /\ conn' = "offline" /\ sent' = <<>> /\ acks' = <<>>
   /\ ack_clock' = [i \in Ids |-> 0]
+  /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<made, pending, mac, applied, clock, hist, last_clock, restarts, page_epoch>>
 
 \* Connection loss while a committed push's acknowledgement is still in flight.
@@ -82,6 +100,7 @@ LoseAck ==
   /\ Len(acks) > 0
   /\ conn' = "offline" /\ sent' = <<>> /\ acks' = <<>>
   /\ ack_clock' = [i \in Ids |-> 0]
+  /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<made, pending, mac, applied, clock, hist, last_clock, restarts, page_epoch>>
 
 \* The Mac restarts: committed records stay, active connections drop, and the
@@ -93,12 +112,15 @@ Restart ==
   /\ ack_clock' = [i \in Ids |-> 0]
   /\ clock' = IF SkipClockJump THEN clock ELSE clock + 1
   /\ hist' = IF SkipClockJump THEN hist ELSE clock + 1
+  /\ committed' = IF ForgetOnRestart THEN Empty ELSE committed
+  /\ UNCHANGED <<page, pushed>>
   /\ UNCHANGED <<made, pending, mac, applied, last_clock, page_epoch>>
 
 \* The page opens a fresh socket and sends its lastServerClock.
 Connect ==
   /\ conn = "offline"
   /\ conn' = "connecting"
+  /\ UNCHANGED <<page, pushed, committed>>
   /\ UNCHANGED <<made, pending, sent, acks, ack_clock, mac, applied,
                  clock, hist, last_clock, restarts, page_epoch>>
 
@@ -113,7 +135,10 @@ Reconnect ==
      /\ pending' = {i \in pending :
           /\ ~DropOnReconnect
           /\ ~(DropOnWipe /\ wipe)
-          /\ (i \notin mac \/ ReapplyAcked)}
+          /\ (pushed[i] > committed[page[i]] \/ ReapplyAcked
+              \/ (pushed[i] = 0 /\ (~SquashOffline \/ committed[page[i]] = 0)))}
+  /\ pushed' = Unsent
+  /\ UNCHANGED <<page, committed>>
   /\ UNCHANGED <<made, sent, acks, ack_clock, mac, applied, clock, hist, restarts>>
 
 PushAny == \E i \in Ids : Push(i)

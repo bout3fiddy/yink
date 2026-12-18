@@ -501,6 +501,10 @@ mutate Pending DropOnWipe NoLostInk
 mutate Pending ForgetOnSend NoLostInk
 mutate Pending ReapplyAcked Once
 mutate Pending SkipClockJump CurrentEpoch
+mutate Pending MarkOnSend NoLostInk
+mutate Pending ForgetOnRestart Once
+mutate Pending ShareClock NoLostInk
+mutate Pending SquashOffline NoLostInk
 
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"
