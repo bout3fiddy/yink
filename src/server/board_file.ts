@@ -13,7 +13,8 @@ import {
   journal_file_present, journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
 import {
-  board_file_limits, BoardFileError, envelope_encode, header_size_bytes_max, StorageError,
+  board_file_limits, BoardFileError, envelope_decode, envelope_encode, header_size_bytes_max,
+  StorageError,
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
@@ -145,21 +146,26 @@ class BoardFile {
 
   // The two room copies each have their own stamp. An older build writing chat
   // cannot displace either. A missing copy can be remade from the committed rows.
-  private mirror_current(name: Mirror): boolean {
+  private mirror_current(name: Mirror, header?: string | null): boolean {
     if (!this.db || this.state === 'empty') return false
     const stamp = this.db.prepare('SELECT header FROM stamp WHERE name=?').get(name)
     if (!stamp) return false
     assert(!!this.old.mirror_header, 'a mirrored room has a header reader')
-    const header = this.old.mirror_header(name)
+    if (header === undefined) header = this.old.mirror_header(name)
     return header === null || (header !== '' && stamp.header === header)
   }
 
   revisions_read(): Uint8Array | null {
     assert(!this.closed, 'revision reads end with the board file')
     try {
-      if (!this.mirror_current('native.journal')) return null
+      if (!this.canvas && !this.mirror_current('native.journal')) return null
       assert(!!this.db, 'a current journal has a database')
-      return revision_rows_read(this.db)
+      const bytes = revision_rows_read(this.db)
+      // Missing or changed rows are damage to this board file. The registry
+      // can still open the other boards in the same home.
+      const decoded = envelope_decode(bytes, 'native')
+      if (!decoded.ok) throw Error(decoded.reason)
+      return bytes
     } catch (cause) {
       if (cause instanceof AssertionError) throw cause
       throw new BoardFileError('Damaged revisions.', { cause })
@@ -173,7 +179,7 @@ class BoardFile {
     assert(!!this.old.mirror_header, 'the journal copy can be inspected')
     const header = this.old.mirror_header('native.journal')
     const settled = board_file_header(bytes)
-    if (!this.mirror_current('native.journal')) {
+    if (!this.mirror_current('native.journal', header)) {
       assert(!!header, 'an imported journal has a validated header')
       revision_rows_write(this.db, journal, settled)
       const size = Buffer.byteLength(header) + 1 + Number(header.split(' ')[4])
@@ -186,6 +192,8 @@ class BoardFile {
   revisions_write(journal: RevisionJournal, previous: RevisionJournal, bytes: Uint8Array): void {
     assert(!!this.db && !!this.pending, 'the receipt joins the room transaction')
     assert(!!this.canvas, 'only a live room can append a revision')
+    const clock = this.canvas.storage.getClock()
+    assert(clock === journal.clock_observed, 'the receipt observes this room change')
     revision_rows_write(this.db, journal, board_file_header(bytes), previous)
   }
 

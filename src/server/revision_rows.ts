@@ -67,19 +67,32 @@ export function revision_rows_write(
   assert(entries.length <= revisions_retained_max, 'only retained entries go on disk')
   assert(header.length > 0, 'the journal has a checksum')
   if (previous) {
+    const newest = entries.at(-1)
     assert(sequence_next === previous.sequence_next + 1, 'one new receipt per write')
+    assert(newest?.sequence === previous.sequence_next, 'the receipt fills the next slot')
+    assert(newest.write_clock === journal.clock_observed, 'the newest receipt names this push')
+    assert(newest.write_clock > previous.clock_observed, 'each push advances the room')
     assert(journal.room_epoch === previous.room_epoch, 'one room owns the journal')
+    assert(journal.id_namespace === previous.id_namespace, 'minted ids keep their namespace')
+    assert(journal.id_sequence_next >= previous.id_sequence_next, 'minted ids never rewind')
     db.prepare('DELETE FROM revisions WHERE sequence < ?').run(entries[0]!.sequence)
   } else {
     db.exec(revision_schema)
     db.exec('DELETE FROM revisions')
   }
-  const insert = db.prepare(`INSERT INTO revisions VALUES(?, ?, ?, ?)
-    ON CONFLICT(sequence) DO UPDATE SET entry=excluded.entry`)
+  const insert = db.prepare('INSERT INTO revisions VALUES(?, ?, ?, ?)')
   for (const entry of entries) {
     if (previous?.entries.includes(entry)) continue
+    const text = JSON.stringify(entry_json(entry))
+    if (previous && entry.sequence < previous.sequence_next) {
+      const undo = entries.at(-1)!
+      assert(entry.sequence === undo.reverts, 'only the Undo target changes')
+      assert(entry.reverted_by === undo.sequence, 'Undo links both ways')
+      db.prepare('UPDATE revisions SET entry=? WHERE sequence=?').run(text, entry.sequence)
+      continue
+    }
     const author = entry.author?.id ?? 'initial'
-    insert.run(entry.sequence, author, entry.request_id, JSON.stringify(entry_json(entry)))
+    insert.run(entry.sequence, author, entry.request_id, text)
   }
   db.prepare('INSERT OR REPLACE INTO revision_meta VALUES(1, ?, ?, ?, ?, ?, ?)').run(
     journal.room_epoch, journal.id_namespace, journal.clock_observed,
@@ -110,7 +123,7 @@ export function revision_rows_read(db: Sqlite): Uint8Array {
   const journal = {
     format: journal_format, version: journal_version, ...head, entries, pending: null,
   }
-  // The normal envelope reader checks the stored checksum before trusting any entry.
+  // Return the stored checksum so the reader can detect a missing or altered row.
   assert(entries.length <= revisions_retained_max, 'the logical journal is bounded')
   return new TextEncoder().encode(header + '\n' + JSON.stringify(journal))
 }
