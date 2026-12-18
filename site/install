@@ -722,6 +722,7 @@ board_keep() {
 }
 
 board_launchd() {
+  case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
   cat >"$agent.partial" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -761,6 +762,7 @@ EOF
 board_systemd() {
   systemctl --user show-environment >/dev/null 2>&1 ||
     fail "systemd does not run services for $(id -un) here. Start the board by hand: $runtime $entry start --port $port"
+  case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
   cat >"$agent.partial" <<EOF
 [Unit]
 Description=Yink board
@@ -902,6 +904,7 @@ native_retire() {
 # computer's network so the phone and the board's https name reach it, started again by Docker
 # at boot and whenever it stops by accident.
 container_run() {
+  case $settings_file in '' | /*) ;; *) settings_file=$PWD/$settings_file ;; esac
   docker rm -f "$container" >/dev/null 2>&1 || true
   mkdir -p "$home/data" "$data"
   chmod go-w "$home" "$home/data" "$data"
@@ -1073,6 +1076,7 @@ main() {
   home=${YINK_HOME:-${TLDRAW_SYNC_HOME:-$HOME/.tldraw-sync}}
   case $home in /*) ;; *) home=$PWD/$home ;; esac
   settings_file=${YINK_SETTINGS:-$home/settings.json}
+  case $settings_file in /*) ;; *) settings_file=$PWD/$settings_file ;; esac
   if [ -z "$archive" ]; then
     archive=$(setting_get YINK_ARCHIVE TLDRAW_SYNC_ARCHIVE)
   fi

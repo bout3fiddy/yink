@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { settings_file_name } from '../runtime/yink_env'
 
 const script = path.resolve(import.meta.dir, '../../site/install')
 
@@ -357,6 +358,55 @@ test('systemd and launchd preserve quotes, backslashes and entities in a setting
       expect(parsed.exitCode, parsed.stderr.toString()).toBe(0)
       expect(parsed.stdout.toString().replace(/\n$/, '')).toBe(kept)
     }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a relative settings path is passed as absolute to systemd, launchd and Docker', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-relative-settings-'))
+  try {
+    fs.mkdirSync(path.join(root, 'kept'))
+    const kept = path.join(root, 'kept', settings_file_name)
+    const commands = `
+      unit=tldraw-sync.service
+      label=app.yink.board
+      domain=gui/0
+      runtime=/usr/bin/node
+      entry=$HOME/current/lib/yink.mjs
+      home=$HOME/installed
+      data=$HOME/installed/data
+      container=yink-board
+      image=yink-board:latest
+      row=1
+      board_path=/usr/bin
+      systemctl() { return 0; }
+      loginctl() { :; }
+      launchctl() { return 0; }
+      plutil() { return 0; }
+      board_up() { return 0; }
+      row_put() { :; }
+      docker() { [ "$1" = run ] && printf '%s\n' "$*" >"$HOME/docker.args"; return 0; }
+      settings_file=kept/${settings_file_name}
+      agent=$HOME/tldraw-sync.service
+      board_systemd
+      settings_file=kept/${settings_file_name}
+      agent=$HOME/app.yink.board.plist
+      board_launchd
+      settings_file=kept/${settings_file_name}
+      container_run
+    `
+    const res = run_fixture(root, commands)
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    expect(fs.readFileSync(path.join(root, 'tldraw-sync.service'), 'utf8')).toContain(
+      `Environment="YINK_SETTINGS=${kept}"`,
+    )
+    expect(fs.readFileSync(path.join(root, 'app.yink.board.plist'), 'utf8')).toContain(
+      `<key>YINK_SETTINGS</key><string>${kept}</string>`,
+    )
+    expect(fs.readFileSync(path.join(root, 'docker.args'), 'utf8')).toContain(
+      `YINK_SETTINGS=${kept}`,
+    )
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
