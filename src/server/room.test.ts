@@ -133,6 +133,7 @@ function video_shape(id: string, asset_id: string) {
       playing: false,
       url: '',
       autoplay: false,
+      altText: '',
     },
   }
 }
