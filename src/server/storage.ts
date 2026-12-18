@@ -433,11 +433,6 @@ const root_marker_names = [
   'sessions',
   pictures_directory,
   videos_directory,
-  blob_directory,
-  blob_index_file,
-  `${blob_index_file}-wal`,
-  `${blob_index_file}-shm`,
-  `${blob_index_file}-journal`,
   'whiteboard.key',
   'takeover.key',
   'bindings',
@@ -480,10 +475,15 @@ export function session_storage(root: string) {
   }
 
   return {
-    root_unused: () =>
-      [...root_marker_names, ...board_files_on_disk()].every(
-        (name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }),
-      ),
+    root_unused: () => [
+      ...root_marker_names,
+      blob_directory,
+      blob_index_file,
+      `${blob_index_file}-wal`,
+      `${blob_index_file}-shm`,
+      `${blob_index_file}-journal`,
+      ...board_files_on_disk(),
+    ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
     disk_remove(id: string) {
