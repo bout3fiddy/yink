@@ -151,15 +151,21 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
+// Notes not there yet are none; notes that could not be read are not taken for none, or whole.
+const notes_read = (notes: string): Promise<string> =>
+  fs.promises.readFile(notes, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  })
+
 // The files the kept days' notes name: a file written without its line is not kept yet.
 async function kept_files(directory: string): Promise<Set<string>> {
   assert(path.isAbsolute(directory), 'voice is looked for in a definite place')
-  const names = await fs.promises.readdir(directory).catch(() => [] as string[])
+  // Read once today's folder is made: a failed read is not taken for no days.
+  const names = await fs.promises.readdir(directory)
   const days = names.filter((name) => day_pattern.test(name))
   const notes = await Promise.all(
-    days.map((day) =>
-      fs.promises.readFile(path.join(directory, day, 'notes.jsonl'), 'utf8').catch(() => ''),
-    ),
+    days.map((day) => notes_read(path.join(directory, day, 'notes.jsonl'))),
   )
   const files = notes.flatMap((text) => text.split('\n').map((line) => line_whole(line)?.file))
   return new Set(files.filter((file): file is string => typeof file === 'string'))
@@ -180,11 +186,7 @@ function line_whole(line: string): { file?: unknown } | null {
 // many bytes the notes changed, which the day counted as they were.
 async function notes_end_mend(notes: string): Promise<number> {
   assert(path.isAbsolute(notes), 'notes are mended in a definite place')
-  // Notes not there yet are none; notes that could not be read are not taken for whole.
-  const text = await fs.promises.readFile(notes, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return ''
-    throw error
-  })
+  const text = await notes_read(notes)
 
   if (text === '' || text.endsWith('\n')) return 0
 
