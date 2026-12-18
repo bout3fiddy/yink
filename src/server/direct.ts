@@ -11,8 +11,10 @@ import { assert } from '../shared/assert'
 import { direct_why, found_in, found_read, type Found, type Why } from '../shared/direct_why'
 import { lane_label } from '../shared/line_lanes'
 import { part_bytes_max, whole_bytes_max } from '../shared/line_parts'
+import { candidates_max, LineFrames } from '../shared/line_poll'
 import { DirectLine } from './direct_line'
 
+export { candidates_max }
 export const direct_path = '/api/direct'
 export const direct_more_path = '/api/direct/more'
 
@@ -24,7 +26,6 @@ export const unopened_ms_max = 20_000
 const sweep_ms = 5_000
 const sdp_chars_max = 16 * 1024
 const candidate_chars_max = 512
-export const candidates_max = 32
 // What a second channel may bring before the first has made the line: a connection's opening
 // and its first words.
 const early_parts_max = 32
@@ -113,10 +114,8 @@ type Peer = {
   readonly found: Candidate[]
   // Where the page said it can be found, in its offer and after, by kind alone.
   readonly page: Found[]
-  // How many places the page has said it can be found at since the offer: few are needed.
-  told: number
-  // The places of the page's last asking: asked again, its answer lost, it says them first.
-  last: readonly string[]
+  // Places the page has sent since the offer, numbered once at admission.
+  readonly frames: LineFrames
   // The channels can arrive before the description has finished gathering.
   channels: Channels
   answer:
@@ -305,7 +304,7 @@ export class DirectPeers {
     const page = found_in(sdp).slice(0, candidates_max)
     const found: Candidate[] = []
     const peer: Peer = {
-      id, device, connection, made_ms, found, page, told: 0, last: [],
+      id, device, connection, made_ms, found, page, frames: new LineFrames(candidates_max),
       answer: { phase: 'gathering' },
       channels: { phase: 'waiting', live: null },
     }
@@ -424,19 +423,18 @@ export class DirectPeers {
     if (peer === undefined || peer.device !== device || !this.current(peer)) return null
     if (!Array.isArray(theirs) || typeof from !== 'number') return null
     if (!Number.isInteger(from) || from < 0) return null
-    // Asked again, the places said last were taken up already: they are not counted twice.
-    const said = (one: unknown) => candidate_read(one)?.candidate ?? ''
-    const again = peer.last.length <= theirs.length &&
-      peer.last.every((place, at) => said(theirs[at]) === place)
-    const fresh = theirs.slice(again ? peer.last.length : 0)
-    if (peer.told + fresh.length > candidates_max) return null
-    // Counted before any is taken up: askings at once are counted one after the other.
-    peer.told += fresh.length
-    assert(peer.told <= candidates_max, 'a page says few places it can be found at')
-
-    for (const one of fresh) {
+    const batch: Candidate[] = []
+    for (const one of theirs) {
       const candidate = candidate_read(one)
       if (candidate === null || !place_allowed(candidate.candidate)) return null
+      batch.push(candidate)
+    }
+    // Reserve frame ids at admission, before RTC work: retries and concurrent polls count once.
+    const fresh = peer.frames.reserve(batch)
+    if (fresh === null) return null
+    assert(peer.frames.size <= candidates_max, 'a page says few places it can be found at')
+
+    for (const { value: candidate } of fresh) {
       const read = found_read(candidate.candidate)
       if (read !== null && peer.page.length < 2 * candidates_max) peer.page.push(read)
       // One the library cannot read is passed over: the others may still lead here.
@@ -444,7 +442,6 @@ export class DirectPeers {
       if (!this.current(peer)) return null
     }
 
-    peer.last = theirs.map(said)
     assert(peer.found.length <= candidates_max, 'what was found is bounded')
     return peer.found.slice(from)
   }
@@ -649,7 +646,7 @@ export class DirectPeers {
     const read = peer.found.map((one) => found_read(one.candidate))
     const computer = read.filter((one) => one !== null)
     const why = direct_why(peer.page, computer)
-    const sides = sides_said(peer.page, computer, peer.told)
+    const sides = sides_said(peer.page, computer, peer.frames.size)
     this.deps.log(`direct: a meeting did not open (${why}; ${sides})`)
     this.deps.tallied?.(why)
     this.deps.told?.({ device: peer.device, what: 'unopened', why, sides })
