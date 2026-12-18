@@ -119,6 +119,7 @@ export class Board {
   private readonly local: Grant
   private readonly waiters = new Set<(result: ImageResult) => void>()
   private document_state_cached: DocumentState | null = null
+  private commit_failed = false
   private persistence: Persistence = { phase: 'clean' }
   private readonly clock_opened: number
   private clock_saved: number
@@ -181,21 +182,20 @@ export class Board {
       return decision.kind === 'refused' ? null : decision.record
     }
     const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
-      user: authorize,
-      document: authorize,
-      page: authorize,
-      asset: authorize,
-      binding: authorize,
-      shape: authorize,
+      user: authorize, document: authorize, page: authorize,
+      asset: authorize, binding: authorize, shape: authorize,
     }
     const clientTimeout = env_ms('TLDRAW_SYNC_PAGE_IDLE_MS', page_idle_ms, page_idle_ms_min)
     const clock_read = snapshot.documentClock!
-    this.room = opening.file.canvas_open(snapshot, opening.discarded, () => this.save_schedule(),
-      (storage) => {
-        const options = { schema, storage, authorizeRecord, clientTimeout }
-        opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
-        return opening.room
-      })
+    const notify = {
+      changed: () => this.save_schedule(),
+      failed: () => { this.commit_failed = true },
+    }
+    this.room = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
+      const options = { schema, storage, authorizeRecord, clientTimeout }
+      opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
+      return opening.room
+    })
     this.clock_saved = this.room.getCurrentDocumentClock()
     this.clock_opened = this.clock_saved
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
@@ -467,8 +467,18 @@ export class Board {
     // A message can finish decoding after a kick or unpair, before the close callback.
     if (socket.readyState !== WebSocket.OPEN) return
 
-    if (this.connection(session_id, socket) === 'current') {
-      this.room.handleSocketMessage(session_id, message)
+    if (this.connection(session_id, socket) !== 'current') return
+    this.commit_failed = false
+    this.room.handleSocketMessage(session_id, message)
+    if (!this.commit_failed || this.connection(session_id, socket) !== 'current') return
+
+    // The push runs synchronously. TLSocketRoom will reject the session with 4099
+    // on the next microtask. Remove it now so the page reconnects with its pending ink.
+    this.sessions.get(session_id)!.release()
+    try {
+      socket.close(1013, 'The board could not save the change.')
+    } finally {
+      this.room.closeSession(session_id)
     }
   }
 

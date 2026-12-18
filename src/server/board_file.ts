@@ -40,7 +40,7 @@ export function board_file_header(bytes: Uint8Array): string {
 }
 
 type Change = { bytes: Uint8Array; approval: boolean; journal?: JournalState }
-type Canvas = { storage: SQLiteSyncStorage<TLRecord>; changed(): void }
+type Canvas = { storage: SQLiteSyncStorage<TLRecord>; changed(): void; failed(): void }
 
 export function board_file_open(directory: string, old: OldFiles): BoardFile {
   assert(directory === ':memory:' || path.isAbsolute(directory), 'a board has a definite home')
@@ -191,7 +191,7 @@ class BoardFile {
   canvas_open<T>(
     snapshot: RoomSnapshot,
     discarded: readonly string[],
-    changed: () => void,
+    notify: Pick<Canvas, 'changed' | 'failed'>,
     connect: (storage: SQLiteSyncStorage<TLRecord>) => T,
   ): T {
     assert(!this.canvas && !this.pending, 'a board opens one room outside any other write')
@@ -219,7 +219,7 @@ class BoardFile {
       db.prepare(`UPDATE canvas_metadata
         SET documentClock=?, tombstoneHistoryStartsAtClock=?`).run(clock, clock)
       db.exec('DELETE FROM canvas_tombstones')
-      this.canvas = { storage, changed }
+      this.canvas = { storage, ...notify }
       return connect(storage)
     }, true)
   }
@@ -281,13 +281,18 @@ class BoardFile {
         if (pending.size || opening) complete = this.files_write(db, pending)
       })
       this.state = complete ? 'current' : 'stale'
+      this.pending = undefined
+      if (changed) this.old.canvas_committed?.()
+    } catch (error) {
+      // A refused record still gets tldraw's usual response. A failed write or
+      // interrupted commit must drop the connection before tldraw rejects it.
+      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
+      if (changed || code.includes('SQLITE')) room?.failed()
+      throw error
     } finally {
       this.pending = undefined
     }
-    if (changed) {
-      this.old.canvas_committed?.()
-      room?.changed()
-    }
+    if (changed) room?.changed()
     return result
   }
 
