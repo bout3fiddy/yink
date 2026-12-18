@@ -176,7 +176,6 @@ async function page_kept(answer, started) {
     if (!wanted.has(new URL(request.url).pathname)) await cache.delete(request)
   }
   if (old !== null && old !== html) await tell({ board_page: 'newer' })
-  answer_last = started
   turned_away = false
   return true
 }
