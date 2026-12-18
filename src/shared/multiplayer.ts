@@ -150,7 +150,13 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
   return { ...record, meta }
 }
 
-// Every human-readable string inside a shape record (id, props.text, props.richText, frame name,
+// Style props hold one of tldraw's names, checked by the schema when a shape is written.
+const style_props = new Set([
+  'color', 'labelColor', 'fill', 'dash', 'size', 'font', 'geo', 'align', 'verticalAlign',
+  'textAlign', 'spline', 'arrowheadStart', 'arrowheadEnd', 'kind',
+])
+
+// Every human-readable string inside a shape record (id, every string prop but styles, richText,
 // meta): surfaced verbatim in the owner's Draft & Approve preview so hidden text cannot ride along.
 // Null when the rich text is too large to read whole: the draft is refused, never cut short.
 export function shape_texts_extract(record: unknown): string[] | null {
@@ -163,8 +169,10 @@ export function shape_texts_extract(record: unknown): string[] | null {
 
   const props = (record as { props?: Record<string, unknown> }).props
   if (props !== null && typeof props === 'object') {
-    if (typeof props.text === 'string' && props.text.trim() !== '') found.push(props.text.trim())
-    if (typeof props.name === 'string' && props.name.trim() !== '') found.push(props.name.trim())
+    for (const [key, value] of Object.entries(props)) {
+      if (style_props.has(key) || typeof value !== 'string' || value.trim() === '') continue
+      found.push(value.trim())
+    }
 
     const rich = rich_text_collect(props.richText)
     if (rich === null) return null
