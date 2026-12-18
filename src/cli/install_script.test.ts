@@ -364,7 +364,8 @@ test('systemd and launchd preserve quotes, backslashes and entities in a setting
 })
 
 test('a relative settings path is passed as absolute to systemd, launchd and Docker', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-relative-settings-'))
+  // The installer resolves against $PWD, which on macOS is /private/var for a /var temp folder.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yink-relative-settings-')))
   try {
     fs.mkdirSync(path.join(root, 'kept'))
     const kept = path.join(root, 'kept', settings_file_name)
