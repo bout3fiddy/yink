@@ -9,6 +9,7 @@
 // and steers the work already in hand: one run of the agent, not two.
 
 import { Box, type Editor, type TLRecord, type TLShapeId } from 'tldraw'
+import { assert } from '../shared/assert'
 import type { CropDraft } from '../shared/chat_crop'
 import { selection_count_max, type Selection } from '../shared/chat_selection'
 import { takes_text } from '../shared/take'
@@ -43,6 +44,8 @@ export function voice_rest({ done }: { done: number | null }): number {
 export const linger = { done: 0, voice: 2 } as const
 // A microphone gone this long was closed, not only begun again after a message.
 const mic_gone_ms = 1500
+// While the last recording is put away, one begun again after a message is awaited this long.
+const mic_asked_ms = 10_000
 
 // How long a hand rests: twice what it has been resting between these strokes, within bounds.
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
@@ -107,6 +110,8 @@ export class AutoSend {
   private stopped: string | null = null
   private voice_ms = 0
   private talking_ms = 0
+  // The recording a message went from while asking for another, and when.
+  private asked: { from: ChatMicrophone; ms: number } | null = null
   private stop_timer: () => void = noop
   private active = false
   private disposed = false
@@ -201,8 +206,7 @@ export class AutoSend {
     if (heard?.speaking) this.voice_ms = now
 
     // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
-    if (talking) this.talking_ms = now
-    else if (now - this.talking_ms > mic_gone_ms) this.lingers = null
+    if (this.gone(microphone, talking, now)) this.lingers = null
 
     // Nothing has followed the last message for as long as it was given: the microphone closes.
     // A voice or a hand at work keeps it, and words not yet sent, whatever the chat is doing.
@@ -244,6 +248,7 @@ export class AutoSend {
       if (board && phase === 'running') await this.take_go(chat, board, on)
       else if (microphone !== null && said) {
         microphone.send(inked ? await this.picture(inked.editor, sent, marked) : undefined, on)
+        this.asked = on ? { from: microphone, ms: this.host.elapsed_ms() } : null
       } else if (inked && !(await this.ink_go(chat, inked.editor, sent, marked))) {
         if (!sig.aborted && this.active) this.drew_ms = this.host.elapsed_ms()
         return
@@ -256,6 +261,21 @@ export class AutoSend {
     } finally {
       this.sending = false
     }
+  }
+
+  // Whether the microphone was closed: away longer than a new recording takes to begin. One asked
+  // for is awaited while the last is put away, and what it is given counts from when it hears.
+  private gone(microphone: ChatMicrophone | null, talking: boolean, now: number): boolean {
+    const { asked } = this
+    assert(now >= this.talking_ms, 'time runs on')
+    assert(asked === null || now >= asked.ms, 'asked before now')
+    if (asked !== null && microphone !== null && microphone !== asked.from) {
+      this.asked = null
+      this.sent_ms = now
+    }
+    if (talking) this.talking_ms = now
+    const awaited = this.asked !== null && now - this.asked.ms < mic_asked_ms
+    return !talking && !awaited && now - this.talking_ms > mic_gone_ms
   }
 
   // A take that ended with none of ours held one more than ran with it: the person stopped it.

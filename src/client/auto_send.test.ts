@@ -164,3 +164,45 @@ test('a follow-up said in the linger is not thrown away while the chat is busy',
     auto.dispose()
   }
 })
+
+// A recording begun again after a message, slow to come while the last is put away (#121).
+function restarted(gap_ms: number, at: number[]) {
+  let now = 0
+  let judge: (() => void) | undefined
+  let heard: Heard | null = { quiet: 2, speaking: false, done: 0.9, words: 'first' }
+  const closes: number[] = []
+  const microphone = (n: number) => ({
+    send: () => void (auto.microphone = null), restart: () => {}, close: () => closes.push(n),
+  })
+  const auto = new AutoSend('default', null, {
+    ear: { tap: () => () => {}, heard: () => heard, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => now,
+    every: (_ms, run) => { judge = run; return () => {} },
+  })
+  auto.microphone = microphone(1)
+  auto.chat = { free: true, agents: [], lane: null, aside: async () => ({ kind: 'sent' }) }
+  try {
+    now = 1000
+    judge!()
+    expect(auto.microphone).toBeNull()
+    heard = { quiet: 0, speaking: false, done: null, words: '' }
+    for (const time of at) {
+      now = time
+      if (auto.microphone === null && now >= 1000 + gap_ms) auto.microphone = microphone(2)
+      judge!()
+    }
+    return closes
+  } finally {
+    auto.dispose()
+  }
+}
+
+test('a recording begun again late after a message still closes when nothing follows', () => {
+  expect(restarted(1900, [1500, 2600, 2900, 4800])).toEqual([])
+  expect(restarted(1900, [1500, 2600, 2900, 4800, 5000])).toEqual([2])
+})
+
+test('a microphone opened long after a message that never began again is theirs', () => {
+  expect(restarted(12_000, [5000, 11_500, 13_000, 20_000])).toEqual([])
+})
