@@ -2,7 +2,7 @@
 // everything the host handed over, including answers whose acknowledgement was lost.
 import path from 'node:path'
 import { AssertionError } from '../shared/assert'
-import { event_message_valid, reply_size_bytes_max, turn_valid } from '../shared/whiteboard'
+import { event_message_valid, reply_size_bytes_max, turn_fits } from '../shared/whiteboard'
 import { file_replace } from '../server/storage'
 import { work_kept_max, type WorkKept, type WorkStore } from './agent_host_core'
 import { private_text } from './whiteboard_file'
@@ -34,10 +34,7 @@ export function work_store(file: string): WorkStore {
           if (state !== 'updated' && state !== 'failed') return []
           if (!event_message_valid(state, message)) return []
           if (Object.keys(answer).some(k => !answer_fields.includes(k))) return []
-          if (turn === undefined) continue
-          if (!turn_valid(turn) || turn.part === 'active') return []
-          if (turn.part === 'carried' && state !== 'updated') return []
-          if (turn.part === 'stopped' && state !== 'failed') return []
+          if (turn !== undefined && !turn_fits(turn, state)) return []
         }
         return kept
       } catch (error) {

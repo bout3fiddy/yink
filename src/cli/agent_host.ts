@@ -720,7 +720,7 @@ class AgentHost {
   // Whether the run it was started for has ended: it was given it and holds nothing now.
   private run_done(): boolean {
     assert(this.place.take !== undefined || this.run_phase === 'none', 'only a run agent has one')
-    return this.run_phase === 'working' && this.core.holding().length === 0 && !this.core.busy()
+    return this.run_phase === 'working' && this.core.idle()
   }
 
   // A missing workspace must never send a task into an unrelated directory.
@@ -1545,7 +1545,7 @@ class AgentHost {
     if (this.ending) return
     for (const item of items) {
       if (item.stopped === true) {
-        if (this.core.holding().includes(item.id)) this.act(this.core.stop(item.id))
+        this.act(this.core.stop(item.id))
         const pending = this.hydrating.get(item.id)
         if (pending !== undefined) pending.phase = 'cancelled'
         this.questions_drop(item.id, 'its request was stopped')
@@ -1662,8 +1662,7 @@ class AgentHost {
       this.ending ||
       this.thinker.phase === 'hibernated' ||
       this.note !== null ||
-      this.core.busy() ||
-      this.core.holding().length > 0 ||
+      !this.core.idle() ||
       !drawers_idle
     ) {
       return
@@ -1721,8 +1720,7 @@ class AgentHost {
       this.drawings.size > 0 ||
       this.spares.length > 0
     return (
-      this.core.busy() ||
-      this.core.holding().length > 0 ||
+      !this.core.idle() ||
       this.helpers_busy() ||
       this.hydrating.size > 0 ||
       this.questions.size > 0 ||

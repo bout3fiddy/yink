@@ -207,12 +207,9 @@ export class HostCore {
   // Taken into the turn now running, in the order they were taken.
   private turn: RunningTurn = { phase: 'idle', ids: [] }
 
-  // Who sent each request in hand. One from someone else waits in held, in order, until the
-  // turn ends: it is not the sender's next message, and its answer is not theirs.
-  private readonly from = new Map<string, string>()
-
-  // The name of the agent that asked each request in hand that another agent asked.
-  private readonly asked_by = new Map<string, string>()
+  // Only the person can have several requests in hand. A guest or another agent has one
+  // turn to itself, including while its first message still awaits an echo.
+  private sender: 'person' | 'guest' | { agent: string } | null = null
   private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
   private readonly said = new Map<string, string>()
@@ -346,39 +343,29 @@ export class HostCore {
   }
 
   private dispatch(request: HostRequest, actions: Ack[]): HostAction[] {
-    const [first] = this.hand()
-
-    // Only the person's message carries on the person's turn. Any other request waits for the
-    // turn to end, an agent's even when its own question is in hand: once written, a request
-    // cannot be called back, and one Claude had not taken by the turn's end would run a turn of
-    // its own while the person's next message waited through it.
-    const steers = sender_of(request) === '' && this.from.get(first ?? '') === ''
-
-    if (first !== undefined && !steers) {
+    const sender = this.sender
+    if (sender !== null && (sender !== 'person' || !personal(request))) {
       this.held.push(request)
-      const agent = this.asked_by.get(first)
 
-      // The person's message held while the agent answers another agent says so, so a chat
-      // that seems still has its reason.
-      if (agent === undefined || request.asked_by !== undefined) return actions
+      // The person's message held while the agent answers another agent says whose.
+      if (typeof sender !== 'object' || request.asked_by !== undefined) return actions
 
-      return actions.map((action) => ({ ...action, message: `Answering ${agent} first.` }))
+      return actions.map(action => ({ ...action, message: `Answering ${sender.agent} first.` }))
     }
 
     return this.outward([...actions, this.handed(request)])
   }
 
   private handed(request: HostRequest): HostAction {
-    const sender = sender_of(request)
     assert(
-      this.hand().every((id) => this.from.get(id) === sender),
-      'the requests in hand are from one sender',
+      this.sender === null || (this.sender === 'person' && personal(request)),
+      'only the person steers their own turn',
     )
     if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
     const uuid = this.uuid()
     this.sent.set(uuid, request.id)
-    this.from.set(request.id, sender)
-    if (request.asked_by !== undefined) this.asked_by.set(request.id, request.asked_by)
+    this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
+      : request.guest_name !== undefined ? 'guest' : 'person'
 
     if (this.owned.has(request.id)) return { kind: 'write', line: user_line(uuid, request.text!) }
 
@@ -494,7 +481,12 @@ export class HostCore {
 
   // Whether Claude has work in hand, so a new message would wait for a step to end.
   busy(): boolean {
-    return this.sent.size > 0 || this.turn.phase !== 'idle'
+    return this.sender !== null
+  }
+
+  // Recovery holds a request without running the engine. A waiting host cannot go to sleep.
+  idle(): boolean {
+    return !this.busy() && this.recovering.size === 0
   }
 
   private taken(uuid: string): HostAction[] {
@@ -569,13 +561,12 @@ export class HostCore {
     const interrupted = this.turn.phase === 'interrupting'
     const first = turn.find(one => !this.owned.has(one))
     this.turn = { phase: 'idle', ids: [] }
+    if (this.sent.size === 0) this.sender = null
     const open = turn.filter((id) => !this.stopped.has(id))
 
     for (const id of turn) {
       this.said.delete(id)
       this.stopped.delete(id)
-      this.from.delete(id)
-      this.asked_by.delete(id)
     }
 
     const answered = this.answered(open, interrupted, message, words, first)
@@ -636,12 +627,11 @@ export class HostCore {
   private released(): HostAction[] {
     if (this.busy() || this.held.length === 0) return []
 
-    const person = this.held.filter((request) => sender_of(request) === '')
+    const person = this.held.filter(personal)
     const handing = person.length > 0 ? person : [this.held[0]!]
     const rest = this.held.filter((request) => !handing.includes(request))
     this.held.splice(0, this.held.length, ...rest)
     assert(handing.length > 0, 'a held request is released')
-    assert(new Set(handing.map(sender_of)).size === 1, 'what is handed over is from one sender')
     return handing.map((request) => this.handed(request))
   }
 
@@ -658,11 +648,8 @@ export class HostCore {
   }
 }
 
-// Who a request is from: the person, or an agent of a board, named as the board names it.
-function sender_of(request: HostRequest): string {
-  if (request.guest_name !== undefined) return `${request.guest_name}, a guest,`
-  return request.asked_by === undefined ? '' : `${request.asked_by} ${request.asked_from ?? ''}`
-}
+const personal = (request: HostRequest) =>
+  request.guest_name === undefined && request.asked_by === undefined
 
 export const interrupt = (request_id: string): { kind: 'write'; line: string } => ({
   kind: 'write',
