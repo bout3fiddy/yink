@@ -130,3 +130,16 @@ test('an empty installer cannot report a successful upgrade', () =>
     expect(ran.code).toBe(1)
     expect(update_record_read(path.join(root, 'data'))?.state).toBe('failed')
   }))
+
+test('asking for 1.12.0 selects that release even when already up to date', () =>
+  with_root((root) => {
+    const ran = run(root, package_json.version, 'test "$1" = 1.12.0', '1.12.0')
+    expect(ran.code).toBe(0)
+    expect(update_record_read(path.join(root, 'data'))).toMatchObject({
+      state: 'done', to: '1.12.0',
+    })
+    const failed = run(root, package_json.version, 'exit 1', '1.12.0')
+    expect(failed.code).not.toBe(0)
+    expect(failed.out).toContain('untouched')
+    expect(failed.out).toContain(path.join(root, 'data'))
+  }))

@@ -476,6 +476,12 @@ mutate Release ResetState Preserved
 mutate Release SkipCheck Checked
 mutate Release SplitSwitch Whole
 
+check Rollback Rollback pass
+mutate Rollback DropFlat Kept
+mutate Rollback SettingsOnly SameHome
+mutate Rollback AcceptEmpty Complete
+mutate Rollback LeaveStopped Restored
+
 check Transfers Transfers pass
 mutate Transfers ClearOnError Kept
 mutate Transfers IgnoreBusy Quiet

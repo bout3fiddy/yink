@@ -396,3 +396,74 @@ for (const platform of ['Linux', 'Darwin']) {
     })
   })
 }
+
+// A flat install of 1.13.0. Its command can only find the boards by BOARD_DATA_DIR.
+// Simulate the manager's start and the replies from each service, including a bad start.
+function round_trip(fault = '') {
+  const board = upgrading()
+  const { home, data, root } = board
+  fs.mkdirSync(path.join(home, 'dist'))
+  fs.writeFileSync(path.join(home, 'dist/index.html'), '1.13.0')
+  fs.writeFileSync(path.join(home, 'package.json'), '{ "name": "yink", "version": "1.13.0" }')
+  fs.writeFileSync(path.join(home, 'lib/yink.mjs'), `
+    if (process.argv[2] === 'session-list') {
+      if (process.env.BOARD_DATA_DIR !== ${JSON.stringify(data)}) process.exit(1)
+      console.log('default')
+      if (process.env.fault !== 'empty') console.log('0123456789abcdef')
+    }
+  `)
+  fs.writeFileSync(path.join(root, 'incoming/lib/yink.mjs'), `
+    if (process.argv[2] === 'session-list') console.log('default\\n0123456789abcdef')
+  `)
+  const shell = script.slice(0, script.lastIndexOf(main)) + jobs.slice(0, jobs.lastIndexOf('main'))
+  const run = (target: string, folder = home) => Bun.spawnSync(['sh', '-c', shell + `
+    board_stop() { echo stopped > "$HOME/running"; }
+    systemctl() {
+      case "$2" in
+        restart|start) cat "$home/current/dist/index.html" > "$HOME/running" ;;
+      esac
+    }
+    board_up() { [ "$fault" != timeout ] || [ "$(cat "$HOME/running")" != 1.13.0 ]; }
+    main "$target"
+  `], {
+    cwd: root, timeout: 5000,
+    env: { ...board.env, platform: 'Linux', runner: process.execPath, interrupt: 'no',
+      YINK_HOME: folder, target, fault },
+  })
+  const first = run('')
+  expect(first.exitCode, first.stderr.toString()).toBe(0)
+  const previous = fs.realpathSync(board.current)
+  update_record_write({ state: 'updating', from: version, to: '1.13.0', at_ms: 20 }, data)
+  const back = run('1.13.0')
+  const running = fs.readFileSync(path.join(root, 'running'), 'utf8')
+  return { ...board, back, previous, running, run }
+}
+
+test('return to 1.13.0 without a download, then update again in the same folder', () => {
+  const { back, running, current, data, root, run } = round_trip()
+  expect(back.exitCode, back.stderr.toString()).toBe(0)
+  expect(running).toBe('1.13.0')
+  const list = Bun.spawnSync([path.join(root, '.local/bin/yink'), 'session-list', '--quiet'], {
+    env: { HOME: root },
+  })
+  expect(list.stdout.toString()).toBe('default\n0123456789abcdef\n')
+  update_record_write({ state: 'updating', from: '1.13.0', to: version, at_ms: 30 }, data)
+  // 1.13.0 gives the installer its own real package directory as YINK_HOME.
+  const forward = run('', fs.realpathSync(current))
+  expect(forward.exitCode, forward.stderr.toString()).toBe(0)
+  expect(fs.readFileSync(path.join(current, 'dist/index.html'), 'utf8')).toBe(version)
+})
+
+for (const fault of ['timeout', 'empty']) {
+  test(`a return with ${fault} boards restores the service and names the data folder`, () => {
+    const { back, previous, running, current, data, root } = round_trip(fault)
+    expect(back.exitCode).not.toBe(0)
+    expect(back.stderr.toString()).toContain('untouched')
+    expect(back.stderr.toString()).toContain(data)
+    expect(fs.realpathSync(current)).toBe(previous)
+    expect(running).toBe(version)
+    const file = path.join(root, '.config/systemd/user/tldraw-sync.service')
+    const unit = fs.readFileSync(file, 'utf8')
+    expect(unit).not.toContain('BOARD_DATA_DIR')
+  })
+}

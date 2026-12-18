@@ -412,3 +412,38 @@ test('a relative settings path is passed as absolute to systemd, launchd and Doc
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('1.13.0 starts at login on the chosen port and data folder without reading settings', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-back-'))
+  try {
+    const run = run_fixture(root, `
+      home=$HOME
+      entry=$home/current/lib/yink.mjs
+      data="$home/boards & maps %n"
+      settings_file=$home/settings.json
+      runtime=/usr/bin/node
+      board_path=/usr/bin
+      port=49197
+      legacy=yes
+      domain=gui/0
+      systemctl() { :; }
+      loginctl() { :; }
+      launchctl() { :; }
+      plutil() { :; }
+      agent=$home/service
+      board_systemd
+      agent=$home/agent
+      board_launchd
+    `)
+    expect(run.exitCode, run.stderr.toString()).toBe(0)
+    const unit = fs.readFileSync(path.join(root, 'service'), 'utf8')
+    expect(unit).toContain('serve --port 49197')
+    expect(unit).toContain(`Environment="BOARD_DATA_DIR=${root}/boards & maps %%n"`)
+    const plist = fs.readFileSync(path.join(root, 'agent'), 'utf8')
+    expect(plist).toMatch(/<string>--port<\/string>\s*<string>49197<\/string>/)
+    const escaped = `${root}/boards &amp; maps %n`
+    expect(plist).toContain(`<key>BOARD_DATA_DIR</key><string>${escaped}</string>`)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
