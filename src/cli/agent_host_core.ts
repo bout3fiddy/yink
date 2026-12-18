@@ -491,7 +491,7 @@ export class HostCore {
 
   // The program exited. This host is leaving, but a crash before it tells the board must
   // leave a successor the same failures, including for requests still waiting their turn.
-  gone(message: string): HostAction[] {
+  gone(message: string): Ack[] {
     const held = this.holding()
     const failed = held.filter(id => !this.stopped.has(id)).map((id): Ack =>
       ({ kind: 'ack', id, state: 'failed', message }),
