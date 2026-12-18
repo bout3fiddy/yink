@@ -3469,6 +3469,20 @@ button {
   corner-shape: var(--corner);
 }
 
+/* What the ear has heard so far, in place of the wave: the newest words show. */
+.chat__take-words {
+  flex: 1;
+  min-width: 0;
+  margin: 10px 0;
+  padding: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--ink);
+  font: var(--text-body);
+}
+
 .chat__take[data-paused]::before {
   flex: none;
   box-sizing: border-box;

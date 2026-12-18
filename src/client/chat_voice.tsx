@@ -19,6 +19,7 @@ import type { ChatProps } from './chat_pane'
 import type { ChatScope } from './chat_scope'
 import { touch_screen } from './finger'
 import { icon_microphone, icon_pause } from './icons'
+import { use_queue_words } from './voice_queue'
 import {
   formats,
   microphone_permission_read,
@@ -536,8 +537,20 @@ const live_names = {
   paused: 'Recording paused',
 } as const
 
+// The newest of what has been heard, from a word's start: about three lines of a phone's row.
+const words_shown_max = 140
+
+function words_newest(words: string): string {
+  if (words.length <= words_shown_max) return words
+
+  const tail = words.slice(-words_shown_max)
+  return `…${tail.slice(tail.indexOf(' ') + 1)}`
+}
+
 function VoiceLive({ voice }: { voice: Voice }) {
   const paused = voice.phase === 'paused'
+  // What has been heard so far takes the wave's place, so the person sees it is listening.
+  const words = use_queue_words()
   return (
     <div
       className="chat__take"
@@ -545,7 +558,7 @@ function VoiceLive({ voice }: { voice: Voice }) {
       aria-label={live_names[voice.phase]}
       data-paused={paused}
     >
-      <LiveWave voice={voice} />
+      {words ? <p className="chat__take-words">{words_newest(words)}</p> : <LiveWave voice={voice} />}
       <Button
         kind="close"
         className="chat__take-remove"

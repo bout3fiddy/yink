@@ -6,10 +6,10 @@ import { heard_levels, type Heard } from './auto_ear'
 import { AutoSend, hand, hand_rest, rest, voice_rest } from './auto_send'
 
 test('the surer the turn is finished, the sooner it goes', () => {
-  expect(voice_rest({ done: 1 })).toBeCloseTo(rest.least)
-  expect(voice_rest({ done: 0.5 })).toBeCloseTo(1.2)
+  expect(voice_rest({ done: 1 })).toBe(rest.least)
+  expect(voice_rest({ done: 0.75 })).toBeCloseTo(1.6)
   expect(voice_rest({ done: 0 })).toBe(rest.most)
-  expect(voice_rest({ done: null })).toBe(rest.away)
+  expect(voice_rest({ done: null })).toBe(rest.most)
 })
 
 test('the hand is given twice its own rest, within bounds', () => {

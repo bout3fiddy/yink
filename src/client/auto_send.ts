@@ -14,6 +14,7 @@ import type { CropDraft } from '../shared/chat_crop'
 import { selection_count_max, type Selection } from '../shared/chat_selection'
 import { takes_text } from '../shared/take'
 import type { ScopeEar } from './auto_ear'
+import { queue_words_set } from './voice_queue'
 import { selection_of, SendError } from './chat_delivery'
 import { lane_addressed } from './chat_lanes'
 import type { AsideOutcome } from './chat_state'
@@ -24,18 +25,17 @@ import type { TalkTake } from './talk_take'
 
 const tick_ms = 100
 
-// How long a voice rests before its words go, in seconds. The model on this computer hears from
-// the sound alone, in any language, how likely the speaker has finished their turn
-// (tools/auto_send.py, Smart Turn). The surer it is, the sooner the words go, as OpenAI's
-// semantic VAD waits; with the model away, the voice is given the longest. Replayed on Nanda's
-// 101 kept notes (2026-12-18), this waits 0.8 s at a median end, and the few it sends mid-thought
-// the microphone carries on with (`linger`), so nobody need hurry to meet it.
-export const rest = { least: 0.6, most: 1.8, away: 2 } as const
+// How long a voice rests before its words go, in seconds. The recording is one queue: each
+// stretch is heard as the speaker rests (tools/auto_send.py) and shown (`voice_queue.ts`), and it
+// all goes whole, once, when the model on this computer is sure the speaker has finished. Sure,
+// it goes soon; unsure, it keeps listening longer, as Nanda asked on 2026-12-18. Replayed on
+// their 101 kept notes: a median end waits 1.4 s, and 2 in 101 go mid-thought.
+export const rest = { least: 0.7, most: 2.5 } as const
 const recording_quiet_max_ms = 15_000
 
 export function voice_rest({ done }: { done: number | null }): number {
-  if (done === null) return rest.away
-  return Math.min(rest.most, Math.max(rest.least, rest.most - 1.2 * done))
+  if (done === null) return rest.most
+  return Math.min(rest.most, Math.max(rest.least, rest.most - 3.6 * (done - 0.5)))
 }
 
 // How long the microphone stays open after a voice message has gone, for words that follow it,
@@ -204,6 +204,7 @@ export class AutoSend {
 
     const now = this.host.elapsed_ms()
     const heard = talking ? this.ear.heard() : null
+    queue_words_set(heard?.words === '…' ? '' : (heard?.words ?? ''))
     if (heard?.speaking) this.voice_ms = now
 
     // Closed by the person meanwhile, it is theirs again: the next time waits for its own message.
