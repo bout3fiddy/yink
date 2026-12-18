@@ -489,6 +489,22 @@ export class HostCore {
     return !this.busy() && this.recovering.size === 0
   }
 
+  // The program exited. This host is leaving, but a crash before it tells the board must
+  // leave a successor the same failures, including for requests still waiting their turn.
+  gone(message: string): HostAction[] {
+    const held = this.holding()
+    const failed = held.filter(id => !this.stopped.has(id)).map((id): Ack =>
+      ({ kind: 'ack', id, state: 'failed', message }),
+    )
+    this.keep(held, failed.map(answer => ({ id: answer.id, answer })))
+    this.recovering.clear()
+    this.held.length = 0
+    this.sent.clear()
+    this.turn = { phase: 'idle', ids: [] }
+    this.sender = null
+    return failed
+  }
+
   private taken(uuid: string): HostAction[] {
     const id = this.sent.get(uuid)
 

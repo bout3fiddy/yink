@@ -610,8 +610,7 @@ class AgentHost {
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
 
-  // Started for a workflow's run: whether it took it, and then whether it has been given it.
-  private run_phase: 'none' | 'taken' | 'working' = 'none'
+  private run_phase: 'none' | 'taken' | 'settled' = 'none'
   private note: { phase: 'tidying' | 'writing' | 'cancelled'; run: NoteRun | TidyRun } | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
@@ -715,10 +714,13 @@ class AgentHost {
     return status === 200
   }
 
-  // Whether the run it was started for has ended: it was given it and holds nothing now.
-  private run_done(): boolean {
-    assert(this.place.take !== undefined || this.run_phase === 'none', 'only a run agent has one')
-    return this.run_phase === 'working' && this.core.idle()
+  // Only an acknowledged ending or the board's own record of it ends a workflow host.
+  // An exhausted HTTP attempt alone would discard its binding and the answer still owed.
+  private run_end() {
+    if (this.run_phase !== 'settled' || !this.core.idle() || this.acks.size > 0) return
+    assert(this.place.take !== undefined, 'only a run agent ends with its run')
+    this.run_phase = 'none'
+    void this.leave_and_end(0, 'its run is done')
   }
 
   // A missing workspace must never send a task into an unrelated directory.
@@ -811,10 +813,7 @@ class AgentHost {
     if (this.thinker.phase === 'rest_pending') this.engine_rest()
 
     // An agent started for a run ends with it, once its answer is on the board.
-    if (this.run_done()) {
-      void Promise.all(this.acks.values()).then(() => this.leave_and_end(0, 'its run is done'))
-      return
-    }
+    if (this.run_phase !== 'none') return this.run_end()
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
@@ -829,8 +828,8 @@ class AgentHost {
     this.log(`${this.place.agent.name} exited ${code}`)
     const message = `${this.place.agent.name} stopped working.`
 
-    for (const id of this.core.holding())
-      this.ack_queue({ kind: 'ack', id, state: 'failed', message })
+    this.run_phase = 'none'
+    this.act(this.core.gone(message))
 
     await Promise.all(this.acks.values())
     await this.leave_and_end(1, 'claude exited')
@@ -1177,14 +1176,13 @@ class AgentHost {
 
   // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
+    if (this.ending) return
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
     this.note_cancel()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
-
-    if (this.run_phase === 'taken') this.run_phase = 'working'
 
     this.thinking_take(request.thinking)
 
@@ -1262,8 +1260,8 @@ class AgentHost {
     this.claude?.write(line)
   }
 
-  // Each request's acknowledgements go in order, one at a time. A refused one is let be: the
-  // person stopped the request, or it ended otherwise.
+  // Each request's acknowledgements go in order, one at a time. A refusal ends this attempt.
+  // The answer itself stays in the core for the next delivery.
   private ack_queue(action: Ack) {
     const prior = this.acks.get(action.id) ?? Promise.resolve()
     const sent = prior.then(() => this.ack_send(action))
@@ -1272,6 +1270,7 @@ class AgentHost {
     // Kept only until sent: one for each request ever answered grew for the host's life.
     const settled = () => {
       if (this.acks.get(action.id) === sent) this.acks.delete(action.id)
+      this.run_end()
     }
     sent.then(settled, settled)
 
@@ -1299,6 +1298,9 @@ class AgentHost {
         this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
       }
       if (!this.ending && next.status !== null) this.core.heard(action, next.status)
+      if (this.run_phase === 'taken' && next.status === 200 && event_state_terminal(action.state)) {
+        this.run_phase = 'settled'
+      }
       return
     }
   }
@@ -1546,6 +1548,9 @@ class AgentHost {
   private chat_seen(items: readonly ChatSeen[]) {
     if (this.ending) return
     for (const item of items) {
+      if (this.run_phase === 'taken' && item.request_id === this.place.take &&
+        (item.state === 'updated' || item.state === 'failed')) this.run_phase = 'settled'
+
       if (item.stopped === true) {
         this.act(this.core.stop(item.id))
         const pending = this.hydrating.get(item.id)
@@ -1562,6 +1567,7 @@ class AgentHost {
       this.questions.delete(question.key)
       this.question_answered(question.key, question.choices[question.chosen] === pending.yes)
     }
+    this.run_end()
   }
 
   // What the agent is told of the board after a request's words: the brief with the first, and
@@ -1912,6 +1918,8 @@ type Told = { phase: 'first' | 'briefed'; pages: Set<string> }
 
 type ChatSeen = {
   id: string
+  request_id?: string | null
+  state: string
   stopped?: true
   question?: { key: string; choices: string[]; chosen?: number }
 }

@@ -461,3 +461,21 @@ test('a message that steered an interrupted turn can start its own after consent
   expect(told(events, next.claude(result('Done.')))).toEqual(['updated'])
   expect(events.chat().events[1]).toMatchObject({ turn: { id: second.id, part: 'answer' } })
 })
+
+test('program exit keeps failures for both the current and waiting senders', () => {
+  const { store, kept } = disk()
+  const uuid = counter()
+  const core = new HostCore(uuid, undefined, undefined, store)
+  begun(core, { id: id(1), state: 'received', text: 'Write it' })
+  core.request({ id: id(2), state: 'received', guest_name: 'Sam', text: 'Read it' })
+  const failed = core.gone('Agent stopped working.')
+  expect(failed).toHaveLength(2)
+  expect(core.idle()).toBe(true)
+  expect(kept()).toEqual(failed.map((answer, n) => ({ id: id(n + 1), answer })))
+  const next = new HostCore(uuid, undefined, undefined, store)
+  for (const n of [1, 2]) {
+    expect(next.request({ id: id(n), state: 'received' })).toEqual([
+      { kind: 'ack', id: id(n), state: 'failed', message: 'Agent stopped working.' },
+    ])
+  }
+})
