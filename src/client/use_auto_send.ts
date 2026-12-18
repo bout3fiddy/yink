@@ -4,33 +4,55 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Editor } from 'tldraw'
-import { AutoSend } from './auto_send'
+import { time_real } from '../shared/time'
+import type { AutoSend } from './auto_send'
+import { chat_scope, type ChatScope } from './chat_scope'
 import type { ChatProps } from './chat_pane'
 import { use_features } from './features_data'
 import type { TalkTake } from './talk_take'
 
+// One scope per open chat or board, closed when it leaves or switches session.
+export function use_chat_scope(session: string | null): ChatScope | null {
+  const [held, held_set] = useState<{ readonly session: string; readonly scope: ChatScope } | null>(
+    null,
+  )
+  useEffect(() => {
+    if (session === null) return
+
+    const scope = chat_scope(session, time_real)
+    held_set({ session, scope })
+    return () => {
+      scope.close()
+      held_set(null)
+    }
+  }, [session])
+  return held !== null && held.session === session ? held.scope : null
+}
+
 // `board` is null while it opens, and undefined where there is none to wait for.
 export function use_auto_send(
-  session: string | null,
+  scope: ChatScope | null,
   board: AutoSend['board'] | undefined,
 ): AutoSend | null {
   const on = use_features()?.auto_send === true
-  const [auto, auto_set] = useState<AutoSend | null>(null)
+  const [held, held_set] = useState<{ readonly scope: ChatScope; readonly auto: AutoSend } | null>(
+    null,
+  )
   useEffect(() => {
-    if (!on || session === null || board === null) return
+    if (!on || scope === null || board === null) return
 
-    const made = new AutoSend(session, board ?? null)
-    auto_set(made)
+    const auto = scope.auto_send(board ?? null)
+    held_set({ scope, auto })
     return () => {
-      made.dispose()
-      auto_set(null)
+      auto.dispose()
+      held_set(null)
     }
-  }, [on, session, board])
-  return auto
+  }, [on, scope, board])
+  return on && held !== null && held.scope === scope ? held.auto : null
 }
 
-export function use_auto_board(session: string, editor: Editor | null, take: TalkTake) {
-  return use_auto_send(session, useMemo(() => editor && { editor, take }, [editor, take]))
+export function use_auto_board(scope: ChatScope | null, editor: Editor | null, take: TalkTake) {
+  return use_auto_send(scope, useMemo(() => editor && { editor, take }, [editor, take]))
 }
 
 type Chat = Pick<ChatProps, 'chat' | 'composer' | 'lane' | 'linked' | 'online'>

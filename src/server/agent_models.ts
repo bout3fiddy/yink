@@ -10,10 +10,11 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createInterface } from 'node:readline'
+import { engine_line_chars_max, lines as read_lines } from './agent_lines'
+import { events_count_max } from '../shared/whiteboard'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
-import { grant_open } from './grant'
+import { grant_open, type Grant } from './grant'
 import { worker_open } from './supervisor'
 import {
   efforts as effort_order,
@@ -237,16 +238,13 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
 
   if (agent_speaks(agent) === 'agy') return agy_models(agent)
 
-  const client = { name: 'yink', title: 'Yink', version: '1' }
   const calls = [
-    { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
-    { method: 'initialized' },
     { id: 2, method: 'model/list', params: {} },
     { id: 3, method: 'config/read', params: { cwd: agent_folder(agent) } },
-  ].map((call) => JSON.stringify(call))
+  ]
   let list: unknown = null
   let config: unknown = undefined
-  const answer = await program_ask(agent, codex_argv(agent), calls, (message) => {
+  const answer = await codex_ask(agent, calls, (message) => {
     if (message.id === 2) list = message.result ?? {}
 
     if (message.id === 3) config = is_entry(message.result) ? message.result.config : {}
@@ -257,6 +255,22 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
   return answer === null ? null : codex_listed(answer.list, configured)
 }
 
+// Short, read-only queries. No thread is started or resumed.
+export function codex_ask<Answer>(
+  agent: AgentConfig,
+  calls: readonly Entry[],
+  answered: (message: Entry) => Answer | null,
+  owner?: Grant,
+): Promise<Answer | null> {
+  const client = { name: 'yink', title: 'Yink', version: '1' }
+  const lines = [
+    { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
+    { method: 'initialized' },
+    ...calls,
+  ].map(call => JSON.stringify(call))
+  return program_ask(agent, codex_argv(agent), lines, answered, owner)
+}
+
 // Runs the program in the agent's folder, writes it the lines, and reads the lines it prints
 // as JSON until `answered` makes an answer of them; then it is stopped. Null when it ends, or
 // fails to start, or the time runs out, before that.
@@ -265,10 +279,11 @@ function program_ask<Answer>(
   argv: readonly string[],
   lines: readonly string[],
   answered: (message: Entry) => Answer | null,
+  parent?: Grant,
 ): Promise<Answer | null> {
   assert(argv.length > 0 && argv[0] !== '', 'a program is asked')
   assert(lines.length > 0, 'the program is asked something')
-  const owner = grant_open({ kind: 'worker', id: 'models', time: time_real })
+  const owner = grant_open({ kind: 'worker', id: 'models', time: parent?.time ?? time_real })
   return new Promise((resolve) => {
     const settle = (answer: Answer | null) => {
       if (!owner.live) return
@@ -276,6 +291,9 @@ function program_ask<Answer>(
       owner.end()
       resolve(answer)
     }
+    // Completing a query stops only its helper. Leaving the host stops any unfinished read.
+    const release = parent?.own(() => settle(null))
+    if (release) owner.own(release)
     const opened = worker_open(owner, 'helper', ask_ms, (run) => {
       let child: ReturnType<typeof spawn>
 
@@ -294,21 +312,12 @@ function program_ask<Answer>(
       child.once('error', () => { run.exited(); settle(null) })
       child.once('exit', () => { run.exited(); settle(null) })
       child.stdin!.on('error', () => {})
-      createInterface({ input: child.stdout! }).on('line', (line) => {
+      // A saved thread can include the entire history, with pictures, in one line.
+      read_lines(child.stdout!, message => {
         if (!run.grant.live) return
-
-        let message: unknown
-
-        try {
-          message = JSON.parse(line)
-        } catch {
-          return
-        }
-
-        const answer = is_entry(message) ? answered(message) : null
-
+        const answer = answered(message)
         if (answer !== null) settle(answer)
-      })
+      }, events_count_max * engine_line_chars_max)
 
       for (const line of lines) child.stdin!.write(`${line}\n`)
       return () => {

@@ -30,6 +30,7 @@ import { generation_headers } from '../shared/generation'
 import {
   type Binding,
   event_state_terminal,
+  recovery_question,
   request_id_pattern,
   whiteboard_path,
   whiteboard_protocol,
@@ -51,6 +52,9 @@ import {
   type AgentConfig,
 } from '../server/agents_config'
 import { profile_name_read } from '../server/profile'
+import { file_remove } from '../server/storage'
+import { engine_line_chars_max, lines } from '../server/agent_lines'
+import { codex_ask } from '../server/agent_models'
 import { server_state_read, type ServerState } from '../server/server_state'
 import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
@@ -89,7 +93,10 @@ import {
   helpers_report,
   type Helper,
 } from '../shared/agent_helpers'
-import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
+import {
+  CodexBridge, codex_answers, commands_begun, interrupting, type CodexThread,
+} from './codex_bridge'
+import { work_kept_file, work_store } from './work_kept'
 import {
   HostCore,
   earlier_lines,
@@ -115,6 +122,7 @@ import { request_takes, selection_bundle_format, take_bundle_fetch } from './req
 import { api_request, board_find } from './board_client'
 import { data_directory, home_root } from './board_process'
 import {
+  binding_drop,
   binding_file_of,
   idle_policy_from_env,
   idle_tick_from_env,
@@ -134,17 +142,13 @@ const naming_wait_ms = 45_000
 
 const ack_tries = 3
 
-// The longest line a thinker or drawer may print that the host reads. A picture the
-// agent looks at comes back to it whole, base64 in one line of 2 MB and more: kept whole, such
-// lines left the host holding 150 MB more after days (2026-12-11), and the host reads no
-// picture. A longer line is passed over to its end, unread.
-const engine_line_chars_max = 256 * 1024
+export { lines } from '../server/agent_lines'
 
 // A resumed session's id, as each engine names it, handed to a host taking over.
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
-type Ask = Extract<HostAction, { kind: 'ask' }>
+type Ask = Extract<HostAction, { kind: 'ask' | 'unsure' }>
 
 // The board's own folder and shared parts.
 export type BoardPlace = {
@@ -537,7 +541,7 @@ type Drawing =
   | { phase: 'detached'; since_ms: number }
 
 type BriefWrite = { phase: 'writing' | 'dirty'; done: Promise<void> }
-type Question = { phase: 'posting' | 'waiting'; event: string }
+type Question = { phase: 'posting' | 'waiting' | 'retry'; event: string; yes: string }
 type Hydration = { phase: 'hydrating' | 'cancelled' }
 
 type AckStep =
@@ -560,11 +564,8 @@ class AgentHost {
     return this.board.folder
   }
 
-  private readonly core = new HostCore(
-    () => crypto.randomUUID(),
-    (request) => this.context_for(request, this.told_agent),
-    person_name,
-  )
+  private readonly core: HostCore
+  private reading: ReturnType<typeof saved_run> | null = null
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, Question>()
   private readonly hydrating = new Map<string, Hydration>()
@@ -622,8 +623,8 @@ class AgentHost {
   private last_page: string | undefined
   private quiet_since_ms = Date.now()
 
-  // Started for a workflow's run: whether it took it, and then whether it has been given it.
-  private run_phase: 'none' | 'taken' | 'working' = 'none'
+  // The host keeps its workflow's place until the board has its ending.
+  private run_phase: 'none' | 'taken' | 'settled' = 'none'
   private note: NoteRun | TidyRun | null = null
   private tidy_failed: string | null = null
   private notes_hour = { from_ms: Date.now(), count: 0 }
@@ -642,6 +643,12 @@ class AgentHost {
     this.log_fd = fs.openSync(path.join(directory, `${session}-${process.pid}.log`), 'a', 0o600)
     this.binding_file =
       place.adopt?.binding_file ?? path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+    this.core = new HostCore(
+      () => crypto.randomUUID(),
+      (request) => this.context_for(request, this.told_agent),
+      person_name,
+      work_store(work_kept_file(this.binding_file)),
+    )
   }
 
   private log(line: string) {
@@ -721,10 +728,13 @@ class AgentHost {
     return status === 200
   }
 
-  // Whether the run it was started for has ended: it was given it and holds nothing now.
-  private run_done(): boolean {
-    assert(this.place.take !== undefined || this.run_phase === 'none', 'only a run agent has one')
-    return this.run_phase === 'working' && this.core.holding().length === 0 && !this.core.busy()
+  // Only an acknowledged ending or the board's own record of it ends a workflow host.
+  // An exhausted HTTP attempt alone would discard its binding and the answer still owed.
+  private run_end() {
+    if (this.run_phase !== 'settled' || !this.core.idle() || this.acks.size > 0) return
+    assert(this.place.take !== undefined, 'only a run agent ends with its run')
+    this.run_phase = 'none'
+    void this.leave_and_end(0, 'its run is done')
   }
 
   // A missing workspace must never send a task into an unrelated directory.
@@ -829,11 +839,15 @@ class AgentHost {
       if ('worker' in this.thinker && this.thinker.worker === worker_ref) {
         this.thinker.engine = claude
         this.thinker.run = run
+        this.thinker.resume = use ?? null
+        this.act(this.core.restarted())
+        this.thinker_pace()
       }
       claude.exits((code) => {
         const live = run.grant.live
         run.exited()
-        if (live) void this.claude_gone(code)
+        // The exit itself can cross the quiet deadline and start a replacement.
+        if (live && this.claude === claude) void this.claude_gone(code)
       })
       return () => {
         if (worker_ref?.quiet) {
@@ -858,6 +872,7 @@ class AgentHost {
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
+    if (this.ending) return
     const id = this.claude?.resume_id() ?? null
     if (id !== null && 'engine' in this.thinker) this.thinker.resume = id
 
@@ -881,10 +896,7 @@ class AgentHost {
     if (this.thinker.phase === 'rest_pending') this.engine_rest()
 
     // An agent started for a run ends with it, once its answer is on the board.
-    if (this.run_done()) {
-      void Promise.all(this.acks.values()).then(() => this.leave_and_end(0, 'its run is done'))
-      return
-    }
+    if (this.run_phase !== 'none') return this.run_end()
 
     // Written once the turn's answers are on the board, so the brief's chat holds them.
     const now = Date.now()
@@ -897,8 +909,8 @@ class AgentHost {
     this.log(`${this.place.agent.name} exited ${code}`)
     const message = `${this.place.agent.name} stopped working.`
 
-    for (const id of this.core.holding())
-      this.ack_queue({ kind: 'ack', id, state: 'failed', message })
+    this.run_phase = 'none'
+    this.act(this.core.gone(message))
 
     await Promise.all(this.acks.values())
     await this.leave_and_end(1, 'claude exited')
@@ -1280,14 +1292,13 @@ class AgentHost {
 
   // Hydrate the original request before handing it to the agent, even mid-turn.
   private request(request: HostRequest) {
+    if (this.ending) return
     const now = Date.now()
     this.quiet_since_ms = now
     this.last_activity_ms = now
     this.note?.stop()
 
     if (request.page_name !== undefined) this.last_page = request.page_name
-
-    if (this.run_phase === 'taken') this.run_phase = 'working'
 
     this.thinking_take(request.thinking)
 
@@ -1302,7 +1313,7 @@ class AgentHost {
 
     const hydrated =
       request.selection !== undefined ? selection_bundle_format(request.selected_shapes) : null
-    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    this.dispatch(request, hydrated)
   }
 
   private async hydrate_and_dispatch(request: HostRequest, pending: Hydration) {
@@ -1315,9 +1326,20 @@ class AgentHost {
 
       if (this.ending || pending.phase === 'cancelled') return
 
-      this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+      this.dispatch(request, hydrated)
     } finally {
       this.hydrating.delete(request.id)
+    }
+  }
+
+  private dispatch(request: HostRequest, hydrated: string | null) {
+    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    // A lost POST may have reached the board. Keep listening for the choice and reuse the
+    // same key on redelivery so that even a choice made in the meantime survives.
+    for (const [key, question] of this.questions) {
+      if (question.event === request.id && question.phase === 'retry') {
+        void this.question_ask({ kind: 'unsure', id: request.id, key })
+      }
     }
   }
 
@@ -1327,10 +1349,21 @@ class AgentHost {
       else if (action.kind === 'named') {
         if (this.admission.phase === 'naming') this.admission.choose(action.name)
       } else if (action.kind === 'ack') this.ack_queue(action)
+      else if (action.kind === 'recall') void this.recall(action.id)
       else if (action.kind === 'say') void this.said_own(action.text)
       else if (action.kind === 'unechoed') this.unechoed = true
       else void this.question_ask(action)
     }
+  }
+
+  // The requests of a turn sent together share one read of the vendor's history.
+  private async recall(id: string) {
+    const agent = { ...this.place.agent, folder: this.folder }
+    this.reading ??= saved_run(agent, this.thinker.resume, this.grant)
+    const reading = this.reading
+    const words = (await reading)?.get(id) ?? null
+    if (this.reading === reading) this.reading = null
+    if (!this.ending) this.act(this.core.recalled(id, words))
   }
 
   private write(line: string) {
@@ -1340,12 +1373,12 @@ class AgentHost {
       this.claude_start(id)
     }
 
-    this.claude?.write(line)
+    if ('run' in this.thinker && this.thinker.run.grant.live) this.thinker.engine.write(line)
     this.thinker_pace(true)
   }
 
-  // Each request's acknowledgements go in order, one at a time. A refused one is let be: the
-  // person stopped the request, or it ended otherwise.
+  // Each request's acknowledgements go in order, one at a time. A refusal ends this attempt.
+  // The answer itself stays in the core for the next delivery.
   private ack_queue(action: Ack) {
     const prior = this.acks.get(action.id) ?? Promise.resolve()
     const sent = prior.then(() => this.ack_send(action))
@@ -1354,6 +1387,7 @@ class AgentHost {
     // Kept only until sent: one for each request ever answered grew for the host's life.
     const settled = () => {
       if (this.acks.get(action.id) === sent) this.acks.delete(action.id)
+      this.run_end()
     }
     sent.then(settled, settled)
 
@@ -1380,29 +1414,40 @@ class AgentHost {
       else if (next.status !== 200) {
         this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
       }
-      if (next.status !== null) this.core.heard(action, next.status)
+      if (!this.ending && next.status !== null) this.core.heard(action, next.status)
+      if (this.run_phase === 'taken' && next.status === 200 && event_state_terminal(action.state)) {
+        this.run_phase = 'settled'
+      }
       return
     }
   }
 
   // A question before acting is put on the request in hand, for the person to answer there.
   private async question_ask(action: Ask) {
-    const event = this.core.in_hand().at(-1)
+    const event = action.kind === 'unsure' ? action.id : this.core.in_hand().at(-1)
     if (event === undefined) return this.question_answered(action.key, false)
 
-    this.questions_drop(event, 'a newer question took its place')
-    const question: Question = { phase: 'posting', event }
+    if (!this.questions.has(action.key)) {
+      this.questions_drop(event, 'a newer question took its place')
+    }
+    const asked = question_of(action, this.folder)
+    const question: Question = { phase: 'posting', event, yes: asked.choices[1]! }
     this.questions.set(action.key, question)
     this.thinker_pace()
     for (const lane of this.lanes()) this.lane_pace(lane)
-    const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
+    if (action.kind === 'unsure') {
+      await this.acks.get(event)
+      if (this.ending || this.questions.get(action.key) !== question) return
+    }
+    const status = await this.host_post('question', { event, ...asked })
 
     // A replacement or choice may arrive before the POST response.
-    if (this.questions.get(action.key) !== question) return
+    if (this.ending || this.questions.get(action.key) !== question) return
 
     assert(question.phase === 'posting', 'only an outstanding question receives a status')
 
     if (status === 200) question.phase = 'waiting'
+    else if (action.kind === 'unsure') question.phase = 'retry'
     else {
       this.log(`question refused ${status}`)
       this.questions.delete(action.key)
@@ -1645,9 +1690,13 @@ class AgentHost {
 
   // The board's chat says when the person stops a request or answers a question.
   private chat_seen(items: readonly ChatSeen[]) {
+    if (this.ending) return
     for (const item of items) {
+      if (this.run_phase === 'taken' && item.request_id === this.place.take &&
+        (item.state === 'updated' || item.state === 'failed')) this.run_phase = 'settled'
+
       if (item.stopped === true) {
-        if (this.core.holding().includes(item.id)) this.act(this.core.stop(item.id))
+        this.act(this.core.stop(item.id))
         const pending = this.hydrating.get(item.id)
         if (pending !== undefined) pending.phase = 'cancelled'
         this.questions_drop(item.id, 'its request was stopped')
@@ -1656,11 +1705,13 @@ class AgentHost {
       const question = item.question
 
       if (question?.chosen === undefined) continue
-      if (this.questions.get(question.key)?.event !== item.id) continue
+      const pending = this.questions.get(question.key)
+      if (pending?.event !== item.id) continue
 
       this.questions.delete(question.key)
-      this.question_answered(question.key, question.choices[question.chosen] === 'Allow')
+      this.question_answered(question.key, question.choices[question.chosen] === pending.yes)
     }
+    this.run_end()
   }
 
   // What the agent is told of the board after a request's words: the brief with the first, and
@@ -1756,7 +1807,7 @@ class AgentHost {
       board === null ||
       this.thinker.phase === 'hibernated' ||
       this.note !== null ||
-      this.core.busy() ||
+      !this.core.idle() ||
       !drawers_idle
     ) {
       return
@@ -1815,7 +1866,7 @@ class AgentHost {
       this.drawings.size > 0 ||
       this.spares.length > 0
     return (
-      this.core.busy() ||
+      !this.core.idle() ||
       this.helpers_busy() ||
       this.hydrating.size > 0 ||
       this.questions.size > 0 ||
@@ -1938,10 +1989,9 @@ class AgentHost {
     this.grant.end()
 
     this.port_server?.close()
-    fs.rmSync(port_file(this.binding_file), { force: true })
-
-    if (this.exit === 'leaving') fs.rmSync(this.binding_file, { force: true })
-    setTimeout(() => process.exit(code), 300).unref()
+    file_remove(port_file(this.binding_file))
+    if (this.exit === 'leaving') binding_drop(this.binding_file)
+    this.grant.time.timeout_set(() => process.exit(code), 300, true)
   }
 }
 
@@ -1991,6 +2041,8 @@ type Told = { phase: 'first' | 'briefed'; pages: Set<string> }
 
 type ChatSeen = {
   id: string
+  request_id?: string | null
+  state: string
   stopped?: true
   question?: { key: string; choices: string[]; chosen?: number }
 }
@@ -2156,8 +2208,23 @@ async function chat_read(place: Place) {
   }
 }
 
+// Only Codex can read back a finished turn without sending a new message. Claude echoes
+// stdin and agy reports the current conversation id. Neither establishes an old result.
+export async function saved_run(agent: AgentConfig, resume: string | null, owner?: Grant) {
+  if (resume === null || agent_speaks(agent) !== 'codex') return null
+
+  const params = { threadId: resume, includeTurns: true }
+  const calls = [{ id: 2, method: 'thread/read', params }]
+  return codex_ask(agent, calls, message => {
+    if (message.id !== 2) return null
+    const result = message.result as { thread?: unknown } | undefined
+    return codex_answers(resume, result?.thread)
+  }, owner)
+}
+
 // What the person is asked before the agent acts: what it wants to do, in its own terms.
 export function question_of(action: Ask, folder: string) {
+  if (action.kind === 'unsure') return { key: action.key, ...recovery_question }
   const { tool, input } = action
   const command = typeof input.command === 'string' ? input.command : null
   const file = typeof input.file_path === 'string' ? input.file_path : null
@@ -2168,7 +2235,7 @@ export function question_of(action: Ask, folder: string) {
     key: action.key,
     text,
     detail: detail.slice(0, 2000),
-    ...(command !== null && { shell: true }),
+    ...(command !== null && { shell: true as const }),
     folder: path.basename(folder),
     choices: ['Deny', 'Allow'],
   }
@@ -2278,49 +2345,6 @@ function commands_end(codex: number, since_ms: number, log: (line: string) => vo
       }
     }
   }
-}
-
-// Each JSON line a child prints, parsed; a line that is not JSON is skipped, and so is one
-// longer than chars_max, unread, to its end.
-export function lines(
-  stream: NodeJS.ReadableStream,
-  each: (message: Record<string, unknown>) => void,
-  chars_max = Number.POSITIVE_INFINITY,
-) {
-  let buffered = ''
-  let passing = false
-  stream.setEncoding('utf8')
-  stream.on('data', (chunk: string) => {
-    let fresh = chunk
-
-    if (passing) {
-      const end = fresh.indexOf('\n')
-      if (end < 0) return
-
-      fresh = fresh.slice(end + 1)
-      passing = false
-    }
-
-    buffered += fresh
-
-    for (let end = buffered.indexOf('\n'); end >= 0; end = buffered.indexOf('\n')) {
-      const line = buffered.slice(0, end).trim()
-      buffered = buffered.slice(end + 1)
-
-      try {
-        if (line !== '' && line.length <= chars_max) each(JSON.parse(line))
-      } catch {
-        // Not a message.
-      }
-    }
-
-    if (buffered.length > chars_max) {
-      buffered = ''
-      passing = true
-    }
-
-    assert(buffered.length <= chars_max, 'an unfinished line is held only up to its bound')
-  })
 }
 
 // agy has no message to stop a turn: it stops on the interrupt a terminal sends, and then it

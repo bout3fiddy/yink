@@ -62,6 +62,8 @@ class Swipe {
   axis: '' | 'x' | 'y' = ''
   x = 0
   speed = 0
+  prior_x = 0
+  prior_ms = 0
   last_x = 0
   last_ms = 0
   past = false
@@ -175,6 +177,8 @@ class Swipe {
     this.from_y = event.clientY
     this.axis = ''
     this.speed = 0
+    this.prior_x = event.clientX
+    this.prior_ms = event.timeStamp
     this.last_x = event.clientX
     this.last_ms = event.timeStamp
     this.mode = this.x === 0 ? 'still' : 'finger'
@@ -200,19 +204,26 @@ class Swipe {
     if (this.axis === '' && !this.choose(event, pulled, event.clientY - this.from_y)) return
 
     this.x = !this.can ? rubber(pulled, 36) : pulled < 0 ? rubber(pulled, 24) : pulled
-    const ms = Math.max(8, event.timeStamp - this.last_ms)
-    this.speed = 0.75 * ((event.clientX - this.last_x) / ms) + 0.25 * this.speed
+    this.prior_x = this.last_x
+    this.prior_ms = this.last_ms
     this.last_x = event.clientX
     this.last_ms = event.timeStamp
     if (this.can) this.cross(this.x >= line)
     this.draw()
   }
 
+  // Last displacement over elapsed time through lift (at least 8 ms), or 0 after a rest.
+  release_speed(lift_ms: number): number {
+    if (lift_ms - this.last_ms >= flick_rest_ms) return 0
+    const ms = Math.max(8, lift_ms - this.prior_ms)
+    return (this.last_x - this.prior_x) / ms
+  }
+
   up(event: PointerEvent) {
     if (event.pointerId !== this.id) return
     this.id = -1
     if (this.axis !== 'x') return
-    if (event.timeStamp - this.last_ms >= flick_rest_ms) this.speed = 0
+    this.speed = this.release_speed(event.timeStamp)
     const ended = event.type === 'pointerup'
     if (this.can && ended && lets_go(this.x, this.speed, this.past)) {
       this.cross(true)

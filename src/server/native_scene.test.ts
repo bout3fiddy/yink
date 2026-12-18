@@ -427,11 +427,15 @@ test('a retried edit is answered from the journal across a restart, never twice'
   expect(board_of(native).shapes()).toHaveLength(shapes_count)
 })
 
-// Every save an edit makes, crashed in turn: the intent, the room, the settled journal, and
+// The three durable steps are intent, room and settled journal. Both sides of the
+// 1.13.0 copy are at step two: the room has committed and the journal is pending.
+const edit_steps_after_write = [0, 1, 2, 2, 3] as const
+
+// Every save an edit makes, crashed in turn: the intent, the room, the copy, the journal, and
 // last a crash just after the acknowledgement. After the restart the edit is either applied and
 // remembered, or absent and unacknowledged; a retry lands it exactly once.
 test('a crash at any save leaves the edit acknowledged or absent; a retry lands once', async () => {
-  for (let crash_at = 0; crash_at <= 3; crash_at += 1) {
+  for (const [write_index, crash_at] of edit_steps_after_write.entries()) {
     const native = await native_linked()
     const push = human(board_of(native))
     push(stroke('shape:rough', rough_points))
@@ -445,9 +449,9 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
     let writes = 0
     disk.on_write = () => {
       writes += 1
-      disk.write_fault_armed = writes === crash_at
+      disk.write_fault_armed = writes === write_index
     }
-    disk.write_fault_armed = crash_at === 0
+    disk.write_fault_armed = write_index === 0
     const answer = await native.run(request('native/edit', native.host, edit))
     expect(answer.status).toBe(crash_at === 3 ? 200 : 503)
     disk.on_write = () => undefined
@@ -477,7 +481,7 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
 // the only evidence of a delete-only edit that crashed before its settle is the document marker
 // its push wrote. Each crash point is replayed; the retry is answered once and never reapplied.
 test('a delete-only edit crashed before its settle is still known after a restart', async () => {
-  for (let crash_at = 0; crash_at <= 3; crash_at += 1) {
+  for (const [write_index, crash_at] of edit_steps_after_write.entries()) {
     const native = await native_linked()
     human(board_of(native))(stroke('shape:rough', rough_points))
     timers_settle(native)
@@ -493,9 +497,9 @@ test('a delete-only edit crashed before its settle is still known after a restar
     let writes = 0
     disk.on_write = () => {
       writes += 1
-      disk.write_fault_armed = writes === crash_at
+      disk.write_fault_armed = writes === write_index
     }
-    disk.write_fault_armed = crash_at === 0
+    disk.write_fault_armed = write_index === 0
     const answer = await native.run(request('native/edit', native.host, edit))
     expect(answer.status).toBe(crash_at === 3 ? 200 : 503)
     disk.on_write = () => undefined

@@ -1,9 +1,10 @@
 ------------------------------- MODULE Turns -------------------------------
 EXTENDS Naturals, FiniteSets
-\* Two messages from the person. A distinct sender must wait. A steering
+\* Two messages from the person. A distinct sender, an agent asking or a guest
+\* the person let in, must wait: it never steers the person's turn. A steering
 \* message sent before a result can be echoed after it in a different turn.
 \* An answer the board did not hear has the message sent again: it is not run again.
-CONSTANTS JoinOnSend, StopWaiting, ForgetStop, ForgetAnswered
+CONSTANTS JoinOnSend, StopWaiting, ForgetStop, ForgetAnswered, GuestSteers
 VARIABLES phase, group, stopped, interrupt, count, result, unrelated
 vars == <<phase, group, stopped, interrupt, count, result, unrelated>>
 Ids == {1,2}
@@ -36,7 +37,8 @@ Finish ==
 Resend(i) == /\ ForgetAnswered /\ phase[i] = "done" /\ i \in result /\ unrelated # "running"
              /\ phase' = [phase EXCEPT ![i] = "sent"] /\ group' = [group EXCEPT ![i] = 0]
              /\ UNCHANGED <<stopped,interrupt,count,result,unrelated>>
-Other == /\ unrelated = "held" /\ InHand = {} /\ At("sent") = {}
+\* Another sender's message waits for the person's turn to end.
+Other == /\ unrelated = "held" /\ (GuestSteers \/ (InHand = {} /\ At("sent") = {}))
          /\ unrelated' = "running"
          /\ UNCHANGED <<phase,group,stopped,interrupt,count,result>>
 Release == /\ unrelated = "running" /\ unrelated' = "done"

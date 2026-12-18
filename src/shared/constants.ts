@@ -100,8 +100,8 @@ export const hidden_frames_count_max = 1000
 export const fetch_wait_ms_max = 3000
 export const fetch_waiters_count_max = 16
 
-// The board is saved once changes have paused for `save_delay_ms`, and never later than
-// `save_delay_ms_max` after the first unsaved change. That is the most work a crash can lose.
+// The 1.13.0 snapshot follows the committed canvas after this much quiet, with
+// a deadline from the first change. Only a downgrade can lose that interval.
 export const save_delay_ms = 1000
 export const save_delay_ms_max = 5000
 

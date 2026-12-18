@@ -1320,15 +1320,19 @@ async function revision_store_update<R>(
 
   const result: { applied: 'applied' | 'diverged' | null } = { applied: null }
 
+  let validating = false
   try {
     await room.updateStore((store) => {
+      validating = true
       result.applied = revision_apply(store, plan, room.getCurrentDocumentClock())
 
       if (result.applied === 'applied' && annotate !== null) annotate(store, plan.entry)
+      validating = false
     })
   } catch (error) {
-    // An assertion is never swallowed.
-    if (error instanceof AssertionError) throw error
+    // tldraw validates inside the updater. A failed read before it or commit after it
+    // leaves the intent for recovery, just as a failed journal write does.
+    if (!validating || error instanceof AssertionError) throw error
 
     return { rejected: error_reason(error) }
   }

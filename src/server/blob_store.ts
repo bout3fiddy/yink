@@ -1,0 +1,823 @@
+// One sealed store for every board's pictures and videos and the host's kept voice notes:
+// whole bytes staged to a temporary file, published once under blobs/<sha256>, linked from a
+// committed SQLite row, and mirrored to the 1.13.0 paths by hard link. Unreferenced blobs go.
+
+import path from 'node:path'
+import { file_blob } from '../runtime/runtime'
+import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
+import { assert } from '../shared/assert'
+import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
+import { board_id_pattern } from '../shared/board_session'
+import { video_bytes_max, video_hash_pattern } from '../shared/chat_video'
+import {
+  blob_files, directory_sync, file_head, file_sha256_sync, file_stage_bytes_async,
+  file_stage_bytes_sync, file_stage_copy_sync, file_upload_open_async, pictures_directory,
+  StorageError, video_name_valid, video_part_pattern, videos_directory,
+  type Disk, type StagedUpload, type VideoFile, type VideoUpload,
+} from './storage'
+
+export const blob_directory = 'blobs'
+export const blob_index_file = 'blobs.sqlite'
+export const blob_sha_pattern = /^[a-f0-9]{64}$/
+export const blob_link_prefix = '.link-'
+
+const temp_prefix = '.part-'
+const active_temps = new Set<string>()
+
+const media_schema = `
+  CREATE TABLE IF NOT EXISTS media (
+    session TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('picture', 'video')),
+    sha256 TEXT NOT NULL,
+    bytes INTEGER NOT NULL CHECK(bytes > 0),
+    modified_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (session, kind, sha256)
+  );
+  CREATE INDEX IF NOT EXISTS media_sha256 ON media (sha256);
+`
+
+export type BoardMedia = Pick<
+  Disk,
+  | 'picture_hashes'
+  | 'picture_read'
+  | 'picture_write'
+  | 'picture_remove'
+  | 'video_files'
+  | 'video_info'
+  | 'video_blob'
+  | 'video_upload'
+  | 'video_remove'
+> & {
+  set_active(active: boolean): void
+}
+
+function random_hex(bytes = 8): string {
+  assert(bytes >= 8 && bytes <= 32, 'temporary names carry enough entropy')
+  const out = Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString('hex')
+  assert(out.length === bytes * 2, 'hex length matches requested byte count')
+  return out
+}
+
+function dir_check_sync(directory: string, message: string): boolean {
+  assert(path.isAbsolute(directory), 'checked directories use absolute paths')
+  assert(message.length > 0, 'unsafe directory errors explain the failure')
+  const stat = blob_files.lstat_sync(directory)
+  if (stat && !stat.is_dir) throw new StorageError(message)
+  return stat !== null
+}
+
+function dir_ensure_sync(directory: string, message: string): void {
+  assert(path.isAbsolute(directory), 'created directories use absolute paths')
+  if (!dir_check_sync(directory, message)) blob_files.mkdir_sync(directory)
+  assert(dir_check_sync(directory, message), 'ensured directory exists as a real directory')
+}
+
+async function dir_ensure_async(directory: string, message: string): Promise<void> {
+  assert(path.isAbsolute(directory), 'created directories use absolute paths')
+  if (!dir_check_sync(directory, message)) await blob_files.mkdir_async(directory)
+  assert(dir_check_sync(directory, message), 'ensured directory exists as a real directory')
+}
+
+export function blob_index_open(file: string, create = false): Sqlite {
+  assert(path.isAbsolute(file), 'blob index lives at an absolute path')
+  for (const suffix of ['', '-journal', '-wal', '-shm']) {
+    const part = blob_files.lstat_sync(file + suffix)
+    if (part && (!part.is_file || part.nlink !== 1)) {
+      throw new StorageError('Invalid blob index.')
+    }
+  }
+  if (create && !blob_files.lstat_sync(file)) blob_files.create_sync(file)
+  const db = sqlite_open(file)
+  try {
+    db.exec(
+      'PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000;' +
+      ' PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+    )
+    assert(blob_files.lstat_sync(file)?.is_file === true, 'opened blob index is a regular file')
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+function has_table(db: Sqlite, name: 'media' | 'notes'): boolean {
+  assert(name === 'media' || name === 'notes', 'only known blob tables are queried')
+  const row = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name)
+  assert(row === undefined || row === null || typeof row === 'object', 'master lookup yields row')
+  return Boolean(row)
+}
+
+export function blob_sweep_one(db: Sqlite, blobs_dir: string, sha256: string): void {
+  assert(path.isAbsolute(blobs_dir), 'blobs live in an absolute directory')
+  assert(blob_sha_pattern.test(sha256), 'a swept blob is named by sha256')
+  if (has_table(db, 'media') &&
+      db.prepare('SELECT 1 FROM media WHERE sha256 = ? LIMIT 1').get(sha256)) {
+    return
+  }
+  if (has_table(db, 'notes') &&
+      db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1').get(sha256)) {
+    return
+  }
+  blob_files.rm_sync(path.join(blobs_dir, sha256))
+}
+
+export function blob_sweep_all(db: Sqlite, blobs_dir: string): void {
+  assert(path.isAbsolute(blobs_dir), 'blobs live in an absolute directory')
+  if (!dir_check_sync(blobs_dir, 'Unsafe blobs directory.')) return
+  const media_q = has_table(db, 'media')
+    ? db.prepare('SELECT 1 FROM media WHERE sha256 = ? LIMIT 1')
+    : null
+  const notes_q = has_table(db, 'notes')
+    ? db.prepare('SELECT 1 FROM notes WHERE sha256 = ? LIMIT 1')
+    : null
+  for (const name of blob_files.readdir_sync(blobs_dir)) {
+    const file = path.join(blobs_dir, name)
+    if (name.startsWith(temp_prefix)) {
+      if (!active_temps.has(file)) blob_files.rm_sync(file)
+      continue
+    }
+    if (!blob_sha_pattern.test(name)) continue
+    if (media_q?.get(name) || notes_q?.get(name)) continue
+    blob_files.rm_sync(file)
+  }
+  assert(blob_files.lstat_sync(blobs_dir)?.is_dir === true, 'swept the blobs directory itself')
+}
+
+function blob_link_once_sync(from: string, to: string): boolean {
+  assert(path.isAbsolute(from) && path.isAbsolute(to), 'blob links use absolute paths')
+  assert(from !== to, 'a blob is linked from a distinct path')
+  try {
+    blob_files.link_sync(from, to)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+}
+
+export async function blob_link_once_async(from: string, to: string): Promise<boolean> {
+  assert(path.isAbsolute(from) && path.isAbsolute(to), 'blob links use absolute paths')
+  assert(from !== to, 'a blob is linked from a distinct path')
+  try {
+    await blob_files.link_async(from, to)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+}
+
+function blob_publish_sync(blobs_dir: string, sha256: string, bytes: Uint8Array): string {
+  assert(path.isAbsolute(blobs_dir) && blob_sha_pattern.test(sha256), 'publish targets one blob')
+  assert(bytes.byteLength > 0, 'a published blob has bytes')
+  dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
+  const target = path.join(blobs_dir, sha256)
+  const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    file_stage_bytes_sync(temp, bytes)
+    blob_link_once_sync(temp, target)
+  } finally {
+    blob_files.rm_sync(temp)
+    active_temps.delete(temp)
+  }
+  directory_sync(blobs_dir)
+  return target
+}
+
+export async function blob_publish_async(
+  blobs_dir: string, sha256: string, bytes: Uint8Array,
+): Promise<string> {
+  assert(path.isAbsolute(blobs_dir) && blob_sha_pattern.test(sha256), 'publish targets one blob')
+  assert(bytes.byteLength > 0, 'a published blob has bytes')
+  await dir_ensure_async(blobs_dir, 'Unsafe blobs directory.')
+  const target = path.join(blobs_dir, sha256)
+  const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    await file_stage_bytes_async(temp, bytes)
+    await blob_link_once_async(temp, target)
+  } finally {
+    await blob_files.rm_async(temp)
+    active_temps.delete(temp)
+  }
+  directory_sync(blobs_dir)
+  return target
+}
+
+async function blob_publish_file_async(
+  blobs_dir: string, sha256: string, staged_file: string,
+): Promise<{ target: string; created: boolean }> {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(staged_file), 'staged path is absolute')
+  assert(blob_sha_pattern.test(sha256), 'publish targets one sha256 blob')
+  await dir_ensure_async(blobs_dir, 'Unsafe blobs directory.')
+  const target = path.join(blobs_dir, sha256)
+  const created = await blob_link_once_async(staged_file, target)
+  directory_sync(blobs_dir)
+  return { target, created }
+}
+
+function blob_hardlink_sync(target: string, dest: string): void {
+  assert(path.isAbsolute(target) && path.isAbsolute(dest), 'mirror links use absolute paths')
+  const want = blob_files.lstat_sync(target)
+  assert(want?.is_file === true, 'only regular sealed blobs are mirrored')
+  const have = blob_files.lstat_sync(dest)
+  if (have?.is_file && have.dev === want.dev && have.ino === want.ino) return
+  const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    blob_files.link_sync(target, temp)
+    blob_files.rename_sync(temp, dest)
+  } finally {
+    blob_files.rm_sync(temp)
+    active_temps.delete(temp)
+  }
+}
+
+export async function blob_hardlink_async(target: string, dest: string): Promise<void> {
+  assert(path.isAbsolute(target) && path.isAbsolute(dest), 'mirror links use absolute paths')
+  const want = await blob_files.lstat_async(target)
+  assert(want?.is_file === true, 'only regular sealed blobs are mirrored')
+  const have = await blob_files.lstat_async(dest)
+  if (have?.is_file && have.dev === want.dev && have.ino === want.ino) return
+  const temp = path.join(path.dirname(dest), `${blob_link_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    await blob_files.link_async(target, temp)
+    await blob_files.rename_async(temp, dest)
+  } finally {
+    await blob_files.rm_async(temp)
+    active_temps.delete(temp)
+  }
+}
+
+type MediaKind = 'picture' | 'video'
+
+type ExistingRow = {
+  kind: MediaKind
+  sha256: string
+  bytes: number
+  modified_ms: number
+}
+
+type AdoptedEntry = {
+  kind: MediaKind
+  sha256: string
+  bytes: number
+  modified_ms: number
+  file: string
+}
+
+type ReconcilePlan = {
+  upsert: AdoptedEntry[]
+  remove: ExistingRow[]
+  unlink: string[]
+}
+
+function media_rows_of(db: Sqlite, session: string): Map<string, ExistingRow> {
+  assert(board_id_pattern.test(session), 'queried media rows belong to one board')
+  const existing = new Map<string, ExistingRow>()
+  if (!has_table(db, 'media')) return existing
+  const rows = db.prepare(
+    'SELECT kind, sha256, bytes, modified_ms FROM media WHERE session = ?',
+  ).all(session)
+  for (const row of rows) {
+    const kind: MediaKind = row.kind === 'picture' ? 'picture' : 'video'
+    const sha256 = String(row.sha256)
+    existing.set(`${kind}:${sha256}`, {
+      kind, sha256, bytes: Number(row.bytes), modified_ms: Number(row.modified_ms),
+    })
+  }
+  assert(existing.size === rows.length, 'each media row has a unique key per board')
+  return existing
+}
+
+function board_reconcile_plan(
+  existing: Map<string, ExistingRow>, blobs_dir: string, board_dir: string,
+): ReconcilePlan {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
+  const upsert: AdoptedEntry[] = []
+  const unlink: string[] = []
+  const present = new Set<string>()
+  const folders = [
+    [pictures_directory, 'picture', picture_hash_pattern, picture_bytes_max],
+    [videos_directory, 'video', video_hash_pattern, video_bytes_max],
+  ] as const
+
+  for (const [subdir, kind, pattern, max_bytes] of folders) {
+    const dir = path.join(board_dir, subdir)
+    if (!dir_check_sync(dir, `Unsafe ${subdir} directory.`)) continue
+    for (const name of blob_files.readdir_sync(dir).sort()) {
+      const file = path.join(dir, name)
+      if (name.startsWith(blob_link_prefix)) {
+        if (!active_temps.has(file)) unlink.push(file)
+        continue
+      }
+      if (!pattern.test(name)) continue
+      const key = `${kind}:${name}`
+      const row = existing.get(key)
+      const stat = blob_files.lstat_sync(file)
+      if (!stat) continue
+      const blob = blob_files.lstat_sync(path.join(blobs_dir, name))
+      const linked = Boolean(
+        stat.is_file && blob?.is_file && stat.dev === blob.dev && stat.ino === blob.ino,
+      )
+      if (linked) {
+        if (row) present.add(key)
+        else unlink.push(file)
+        continue
+      }
+      if (!stat.is_file || stat.size === 0 || stat.size > max_bytes) {
+        if (kind === 'picture') throw new StorageError('Invalid picture file.')
+        continue
+      }
+      const checked = file_sha256_sync(file, max_bytes)
+      if (checked.bytes !== stat.size || checked.sha256 !== name) {
+        if (kind === 'picture') throw new StorageError(`Picture ${name} is damaged.`)
+        continue
+      }
+      present.add(key)
+      upsert.push({
+        kind,
+        sha256: name,
+        bytes: checked.bytes,
+        modified_ms: kind === 'video' ? Math.round(stat.mtime_ms) : 0,
+        file,
+      })
+    }
+  }
+
+  const remove = [...existing.entries()]
+    .filter(([key]) => !present.has(key))
+    .map(([, row]) => row)
+  assert(upsert.every((entry) => entry.bytes > 0), 'adopted entries have positive bytes')
+  return { upsert, remove, unlink }
+}
+
+function blob_seal_file_sync(blobs_dir: string, entry: AdoptedEntry): boolean {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(entry.file), 'seal paths are absolute')
+  assert(blob_sha_pattern.test(entry.sha256) && entry.bytes > 0, 'sealed blob has hash and size')
+  const target = path.join(blobs_dir, entry.sha256)
+  const existing = blob_files.lstat_sync(target)
+  if (existing) {
+    if (!existing.is_file || existing.size !== entry.bytes) {
+      throw new StorageError('Invalid blob file.')
+    }
+    return false
+  }
+  dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
+  const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    file_stage_copy_sync(entry.file, temp, entry.bytes, entry.modified_ms)
+    return blob_link_once_sync(temp, target)
+  } finally {
+    blob_files.rm_sync(temp)
+    active_temps.delete(temp)
+  }
+}
+
+function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
+  assert(path.isAbsolute(blobs_dir), 'finished reconcile targets an absolute blobs dir')
+  const touched = new Set<string>()
+  for (const entry of plan.upsert) {
+    const target = path.join(blobs_dir, entry.sha256)
+    if (entry.kind === 'video') {
+      const stat = blob_files.lstat_sync(target)
+      if (stat && entry.modified_ms > stat.mtime_ms) {
+        blob_files.utimes_sync(target, entry.modified_ms)
+      }
+    }
+    blob_hardlink_sync(target, entry.file)
+    touched.add(path.dirname(entry.file))
+  }
+  for (const file of plan.unlink) {
+    blob_files.rm_sync(file)
+    touched.add(path.dirname(file))
+  }
+  for (const dir of touched) directory_sync(dir)
+  assert(plan.unlink.every((file) => !blob_files.lstat_sync(file)), 'unowned mirror links are gone')
+}
+
+function board_reconcile(
+  db: Sqlite, blobs_dir: string, board_dir: string, session: string,
+): void {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
+  assert(board_id_pattern.test(session), 'reconciled media belongs to one board')
+  const has_media = has_table(db, 'media')
+  const plan = board_reconcile_plan(media_rows_of(db, session), blobs_dir, board_dir)
+  const sealed: string[] = []
+  try {
+    for (const entry of plan.upsert) {
+      if (blob_seal_file_sync(blobs_dir, entry)) sealed.push(entry.sha256)
+    }
+    if (sealed.length > 0) directory_sync(blobs_dir)
+    if (!has_media || plan.upsert.length > 0 || plan.remove.length > 0) {
+      sqlite_write(db, () => {
+        if (!has_media) db.exec(media_schema)
+        if (plan.upsert.length > 0) {
+          const put = db.prepare(`
+            INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(session, kind, sha256) DO UPDATE
+              SET bytes = excluded.bytes, modified_ms = excluded.modified_ms
+          `)
+          for (const e of plan.upsert) put.run(session, e.kind, e.sha256, e.bytes, e.modified_ms)
+        }
+        if (plan.remove.length > 0) {
+          const drop = db.prepare(
+            'DELETE FROM media WHERE session = ? AND kind = ? AND sha256 = ?',
+          )
+          for (const r of plan.remove) drop.run(session, r.kind, r.sha256)
+        }
+      })
+    }
+  } catch (error) {
+    for (const sha256 of sealed) blob_sweep_one(db, blobs_dir, sha256)
+    throw error
+  }
+  board_reconcile_finish(blobs_dir, plan)
+}
+
+function video_partials(vid_dir: string): VideoFile[] {
+  assert(path.isAbsolute(vid_dir), 'video partials live in an absolute directory')
+  if (!dir_check_sync(vid_dir, 'Unsafe videos directory.')) return []
+  const list: VideoFile[] = []
+  for (const name of blob_files.readdir_sync(vid_dir)) {
+    if (!video_part_pattern.test(name)) continue
+    const stat = blob_files.lstat_sync(path.join(vid_dir, name))
+    if (!stat?.is_file || stat.size > video_bytes_max) continue
+    list.push({ name, bytes: stat.size, modified_ms: stat.mtime_ms })
+  }
+  assert(list.every((f) => video_part_pattern.test(f.name)), 'listed partials match part format')
+  return list
+}
+
+type UploadContext = {
+  blobs_dir: string
+  vid_dir: string
+  session: string
+  use: <T>(create: boolean, work: (db: Sqlite) => T) => T
+  use_existing: <T>(work: (db: Sqlite) => T) => T | undefined
+}
+
+function video_upload_create(
+  ctx: UploadContext, name: string, handle: StagedUpload,
+): VideoUpload {
+  assert(video_part_pattern.test(name), 'a video arrives under a partial name')
+  const part = path.join(ctx.vid_dir, name)
+  assert(path.dirname(part) === ctx.vid_dir, 'a partial lies in the videos directory')
+  let open = true
+  let size_bytes = 0
+  const close = async () => {
+    if (!open) return
+    open = false
+    await handle.close()
+  }
+
+  return {
+    async write(chunk) {
+      assert(open, 'a video is written only while it arrives')
+      size_bytes += chunk.byteLength
+      assert(size_bytes <= video_bytes_max, 'the caller stops a video past its bound')
+      await handle.write(chunk)
+    },
+    async keep(hash, now_ms, signal) {
+      assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
+      assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'a kept video has bounded bytes')
+      await handle.sync()
+      await close()
+      await blob_files.utimes_async(part, now_ms)
+      if (signal?.aborted) return
+      ctx.use(true, () => undefined)
+      const { target, created } = await blob_publish_file_async(ctx.blobs_dir, hash, part)
+      if (signal?.aborted) {
+        ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+        return
+      }
+      video_row_commit(ctx, hash, size_bytes, Math.round(now_ms))
+      await video_mirror_link(ctx.vid_dir, target, part, hash, created, now_ms)
+      assert(!open, 'a kept video is closed')
+    },
+    async discard() {
+      await close()
+      await blob_files.rm_async(part)
+      assert(!open && !blob_files.lstat_sync(part), 'a discarded partial is gone')
+    },
+  }
+}
+
+function video_row_commit(
+  ctx: UploadContext, hash: string, size_bytes: number, modified_ms: number,
+): void {
+  assert(video_hash_pattern.test(hash), 'video row names a sha256')
+  assert(size_bytes > 0 && size_bytes <= video_bytes_max, 'video row bytes are bounded')
+  try {
+    ctx.use(true, (db) => sqlite_write(db, () => {
+      db.prepare(`
+        INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+        VALUES (?, 'video', ?, ?, ?)
+        ON CONFLICT(session, kind, sha256) DO UPDATE SET modified_ms = excluded.modified_ms
+      `).run(ctx.session, hash, size_bytes, modified_ms)
+    }))
+  } catch (error) {
+    ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+    throw error
+  }
+}
+
+async function video_mirror_link(
+  vid_dir: string, target: string, part: string, hash: string, created: boolean, now_ms: number,
+): Promise<void> {
+  assert(path.isAbsolute(vid_dir) && path.isAbsolute(target), 'mirror paths are absolute')
+  assert(video_hash_pattern.test(hash), 'mirrored video uses its sha256 name')
+  const dest = path.join(vid_dir, hash)
+  if (created) {
+    await blob_files.rename_async(part, dest)
+  } else {
+    const stat = blob_files.lstat_sync(target)
+    if (stat && now_ms > stat.mtime_ms) await blob_files.utimes_async(target, now_ms)
+    await blob_hardlink_async(target, dest)
+    await blob_files.rm_async(part)
+  }
+  directory_sync(vid_dir)
+}
+
+function board_db_handle(
+  db_file: string, blobs_dir: string, board_dir: string, session: string,
+) {
+  assert(path.isAbsolute(db_file) && path.isAbsolute(blobs_dir), 'index paths are absolute')
+  assert(board_id_pattern.test(session), 'database handle belongs to one board')
+  let active = false
+  let held: Sqlite | undefined
+  let ready = false
+
+  const open_db = (create: boolean) => {
+    const db = blob_index_open(db_file, create)
+    if (!ready) {
+      try {
+        board_reconcile(db, blobs_dir, board_dir, session)
+        ready = true
+      } catch (error) {
+        db.close()
+        throw error
+      }
+    }
+    return db
+  }
+  const use = <T>(create: boolean, work: (db: Sqlite) => T): T => {
+    if (held) {
+      assert(ready, 'held blob index is already imported')
+      return work(held)
+    }
+    const db = open_db(create)
+    if (active) {
+      held = db
+      return work(held)
+    }
+    try {
+      return work(db)
+    } finally {
+      db.close()
+    }
+  }
+  const use_existing = <T>(work: (db: Sqlite) => T): T | undefined =>
+    !held && !blob_files.lstat_sync(db_file) ? undefined : use(false, work)
+
+  return {
+    use,
+    use_existing,
+    mark_ready: () => { ready = true },
+    set_active(next: boolean) {
+      assert(next !== active, 'board media transitions cleanly between active and idle')
+      active = next
+      if (!active && held) {
+        held.close()
+        held = undefined
+      }
+    },
+  }
+}
+
+export function blob_board_open(
+  blob_root: string, board_dir: string, session: string,
+): BoardMedia {
+  assert(path.isAbsolute(blob_root) && path.isAbsolute(board_dir), 'board paths are absolute')
+  assert(board_id_pattern.test(session), 'board media belongs to one board session')
+  const blobs_dir = path.join(blob_root, blob_directory)
+  const db_file = path.join(blob_root, blob_index_file)
+  const pic_dir = path.join(board_dir, pictures_directory)
+  const vid_dir = path.join(board_dir, videos_directory)
+  const handle = board_db_handle(db_file, blobs_dir, board_dir, session)
+
+  if ([db_file, blobs_dir, pic_dir, vid_dir].some((p) => blob_files.lstat_sync(p))) {
+    const db = blob_index_open(db_file, true)
+    try {
+      board_reconcile(db, blobs_dir, board_dir, session)
+      blob_sweep_all(db, blobs_dir)
+      handle.mark_ready()
+    } finally {
+      db.close()
+    }
+  }
+
+  const ctx: UploadContext = {
+    blobs_dir, vid_dir, session, use: handle.use, use_existing: handle.use_existing,
+  }
+  return {
+    set_active: handle.set_active,
+    ...pictures_methods(ctx, pic_dir),
+    ...videos_methods(ctx),
+  }
+}
+
+function pictures_methods(
+  ctx: UploadContext, pic_dir: string,
+): Pick<Disk, 'picture_hashes' | 'picture_read' | 'picture_write' | 'picture_remove'> {
+  assert(path.isAbsolute(pic_dir), 'pictures live in an absolute directory')
+  assert(path.basename(pic_dir) === pictures_directory, 'pictures have their own directory')
+  return {
+    picture_hashes() {
+      dir_check_sync(pic_dir, 'Unsafe pictures directory.')
+      const rows = ctx.use_existing((db) => db.prepare(
+        "SELECT sha256 FROM media WHERE session = ? AND kind = 'picture' ORDER BY sha256",
+      ).all(ctx.session))
+      return rows ? rows.map((row) => String(row.sha256)) : []
+    },
+    picture_read(hash) {
+      assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+      dir_check_sync(pic_dir, 'Unsafe pictures directory.')
+      const row = ctx.use_existing((db) => db.prepare(
+        "SELECT bytes FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
+      ).get(ctx.session, hash))
+      if (!row) return null
+      const expected = Number(row.bytes)
+      const file = path.join(ctx.blobs_dir, hash)
+      const stat = blob_files.lstat_sync(file)
+      if (!stat?.is_file || expected <= 0 || expected > picture_bytes_max ||
+          stat.size !== expected) {
+        throw new StorageError('Invalid picture file.')
+      }
+      return blob_files.read_bytes_sync(file)
+    },
+    picture_write: (hash, bytes) => picture_store(ctx, pic_dir, hash, bytes),
+    picture_remove: (hash) => picture_drop(ctx, pic_dir, hash),
+  }
+}
+
+function picture_store(
+  ctx: UploadContext, pic_dir: string, hash: string, bytes: Uint8Array,
+): void {
+  assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+  assert(bytes.byteLength > 0 && bytes.byteLength <= picture_bytes_max, 'picture is bounded')
+  dir_check_sync(pic_dir, 'Unsafe pictures directory.')
+  ctx.use(true, () => undefined)
+  const target = blob_publish_sync(ctx.blobs_dir, hash, bytes)
+  try {
+    ctx.use(true, (db) => sqlite_write(db, () => {
+      db.prepare(`
+        INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+        VALUES (?, 'picture', ?, ?, 0)
+        ON CONFLICT(session, kind, sha256) DO NOTHING
+      `).run(ctx.session, hash, bytes.byteLength)
+    }))
+  } catch (error) {
+    ctx.use_existing((db) => blob_sweep_one(db, ctx.blobs_dir, hash))
+    throw error
+  }
+  dir_ensure_sync(pic_dir, 'Unsafe pictures directory.')
+  blob_hardlink_sync(target, path.join(pic_dir, hash))
+  directory_sync(pic_dir)
+}
+
+function picture_drop(ctx: UploadContext, pic_dir: string, hash: string): void {
+  assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
+  const has_dir = dir_check_sync(pic_dir, 'Unsafe pictures directory.')
+  const unlink_mirror = () => {
+    if (!has_dir) return
+    blob_files.rm_sync(path.join(pic_dir, hash))
+    directory_sync(pic_dir)
+  }
+  const dropped = ctx.use_existing((db) => {
+    sqlite_write(db, () => {
+      db.prepare(
+        "DELETE FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
+      ).run(ctx.session, hash)
+    })
+    unlink_mirror()
+    blob_sweep_one(db, ctx.blobs_dir, hash)
+    return true
+  })
+  if (!dropped) unlink_mirror()
+  assert(!has_dir || !blob_files.lstat_sync(path.join(pic_dir, hash)), 'the picture is gone')
+}
+
+function videos_methods(
+  ctx: UploadContext,
+): Pick<Disk, 'video_files' | 'video_info' | 'video_blob' | 'video_upload' | 'video_remove'> {
+  assert(path.isAbsolute(ctx.vid_dir), 'videos live in an absolute directory')
+  assert(path.basename(ctx.vid_dir) === videos_directory, 'videos have their own directory')
+  const row_of = (hash: string) => ctx.use_existing((db) => db.prepare(
+    "SELECT bytes, modified_ms FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+  ).get(ctx.session, hash))
+  const file_of = (hash: string, bytes: number) => {
+    const file = path.join(ctx.blobs_dir, hash)
+    const stat = blob_files.lstat_sync(file)
+    return stat?.is_file && bytes > 0 && bytes <= video_bytes_max && stat.size === bytes
+      ? file
+      : null
+  }
+  return {
+    video_files() {
+      const rows = ctx.use_existing((db) => db.prepare(
+        "SELECT sha256, bytes, modified_ms FROM media WHERE session = ? AND kind = 'video'" +
+        ' ORDER BY sha256',
+      ).all(ctx.session)) ?? []
+      const kept: VideoFile[] = rows.map((row) => ({
+        name: String(row.sha256), bytes: Number(row.bytes), modified_ms: Number(row.modified_ms),
+      }))
+      return [...kept, ...video_partials(ctx.vid_dir)]
+    },
+    video_info(hash) {
+      assert(video_hash_pattern.test(hash), 'only a kept video is read')
+      dir_check_sync(ctx.vid_dir, 'Unsafe videos directory.')
+      const row = row_of(hash)
+      if (!row) return null
+      const bytes = Number(row.bytes)
+      const file = file_of(hash, bytes)
+      if (file === null) return null
+      const head = file_head(file)
+      assert(head.length <= bytes, 'the first bytes are of this file')
+      return { name: hash, bytes, modified_ms: Number(row.modified_ms), head }
+    },
+    async video_blob(hash) {
+      assert(video_hash_pattern.test(hash), 'only a kept video is served')
+      dir_check_sync(ctx.vid_dir, 'Unsafe videos directory.')
+      const row = row_of(hash)
+      if (!row) return null
+      const bytes = Number(row.bytes)
+      const file = file_of(hash, bytes)
+      const blob = file === null ? null : await file_blob(file)
+      assert(blob === null || blob.size === bytes, 'a video is served from its own file')
+      return blob
+    },
+    async video_upload() {
+      dir_ensure_sync(ctx.vid_dir, 'Unsafe videos directory.')
+      const name = `${random_hex(16)}.part`
+      assert(video_part_pattern.test(name), 'a video arrives under a partial name')
+      const handle = await file_upload_open_async(path.join(ctx.vid_dir, name))
+      return video_upload_create(ctx, name, handle)
+    },
+    video_remove: (name) => video_drop(ctx, name),
+  }
+}
+
+function video_drop(ctx: UploadContext, name: string): void {
+  assert(video_name_valid(name), 'a video is named by its sha256, or as a partial')
+  const has_dir = dir_check_sync(ctx.vid_dir, 'Unsafe videos directory.')
+  if (video_part_pattern.test(name)) {
+    if (!has_dir) return
+    const file = path.join(ctx.vid_dir, name)
+    const stat = blob_files.lstat_sync(file)
+    if (stat?.is_file && stat.size <= video_bytes_max) blob_files.rm_sync(file)
+    return
+  }
+  ctx.use_existing((db) => {
+    sqlite_write(db, () => {
+      db.prepare(
+        "DELETE FROM media WHERE session = ? AND kind = 'video' AND sha256 = ?",
+      ).run(ctx.session, name)
+    })
+    if (has_dir) {
+      const file = path.join(ctx.vid_dir, name)
+      const stat = blob_files.lstat_sync(file)
+      if (stat?.is_file) {
+        blob_files.rm_sync(file)
+        directory_sync(ctx.vid_dir)
+      }
+    }
+    blob_sweep_one(db, ctx.blobs_dir, name)
+  })
+  assert(video_hash_pattern.test(name), 'removed video was addressed by sha256')
+}
+
+export function blob_board_remove(blob_root: string, session: string): void {
+  assert(path.isAbsolute(blob_root), 'blob store has an absolute root')
+  assert(board_id_pattern.test(session), 'board cleanup names one session')
+  const db_file = path.join(blob_root, blob_index_file)
+  if (!blob_files.lstat_sync(db_file)) return
+  const db = blob_index_open(db_file, false)
+  try {
+    if (has_table(db, 'media')) {
+      sqlite_write(db, () => {
+        db.prepare('DELETE FROM media WHERE session = ?').run(session)
+      })
+    }
+    blob_sweep_all(db, path.join(blob_root, blob_directory))
+  } finally {
+    db.close()
+  }
+}

@@ -1,6 +1,8 @@
 // BoardFile.tla. One release owns a board at a time. A read never creates or repairs
 // it. If 1.13.0 wrote anything, or a previous write stopped after replacing an old
 // file, the next write imports all three together with the new contents.
+import { NodeSqliteWrapper, SQLiteSyncStorage, type RoomSnapshot } from '@tldraw/sync-core'
+import type { TLRecord } from '@tldraw/tlschema'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
@@ -8,7 +10,9 @@ import {
   journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
   journal_file_present, journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
-import { board_file_limits, header_size_bytes_max, StorageError } from './storage'
+import {
+  board_file_limits, BoardFileError, envelope_encode, header_size_bytes_max, StorageError,
+} from './storage'
 
 export const board_file_name = 'board.sqlite'
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
@@ -16,6 +20,9 @@ export type HeldName = (typeof board_file_held)[number]
 export const board_file_holds = (name: string): name is HeldName =>
   board_file_held.some((held) => held === name)
 export type OldFiles = {
+  snapshot_header?(): string | null
+  before_canvas_commit?(): void
+  canvas_committed?(): void
   header(name: HeldName): string | null
   read(name: HeldName): Uint8Array | null
   write(name: HeldName, bytes: Uint8Array, approval: boolean): void
@@ -35,6 +42,7 @@ export function board_file_header(bytes: Uint8Array): string {
 }
 
 type Change = { bytes: Uint8Array; approval: boolean; journal?: JournalState }
+type Canvas = { storage: SQLiteSyncStorage<TLRecord>; changed(): void; failed(): void }
 
 export function board_file_open(directory: string, old: OldFiles): BoardFile {
   assert(directory === ':memory:' || path.isAbsolute(directory), 'a board has a definite home')
@@ -47,6 +55,7 @@ class BoardFile {
   private db?: Sqlite
   private state: 'empty' | 'stale' | 'current' = 'empty'
   private pending?: Map<HeldName, Change>
+  private canvas?: Canvas
   private closed = false
 
   constructor(private readonly file: string, private readonly old: OldFiles) {
@@ -60,8 +69,9 @@ class BoardFile {
       // An interrupted first transaction can leave an empty database.
       if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) return
       if (version !== 1) throw Error('Unknown board file version.')
-      const stamps = db.prepare('SELECT name, header FROM stamp LIMIT ?')
-        .all(board_file_held.length + 1)
+      const stamps = db.prepare(
+        "SELECT name, header FROM stamp WHERE name != 'board.snapshot' LIMIT ?",
+      ).all(board_file_held.length + 1)
       if (stamps.length !== board_file_held.length) throw Error('Incomplete board file.')
 
       this.state = 'current'
@@ -73,7 +83,7 @@ class BoardFile {
     } catch (cause) {
       this.close()
       if (cause instanceof StorageError || cause instanceof AssertionError) throw cause
-      throw new StorageError('Damaged board file.', { cause })
+      throw new BoardFileError('Damaged board file.', { cause })
     }
   }
 
@@ -105,7 +115,7 @@ class BoardFile {
       return bytes
     } catch (cause) {
       if (cause instanceof AssertionError) throw cause
-      throw new StorageError('Damaged board file.', { cause })
+      throw new BoardFileError('Damaged board file.', { cause })
     }
   }
 
@@ -129,9 +139,112 @@ class BoardFile {
     this.pending.set('events.state', { bytes: new Uint8Array(bytes), approval, journal: state })
   }
 
-  // Flat nesting. No file is touched until the outer work succeeds, and each name
-  // is written at most once, in the order the caller first wrote it.
-  transaction<T>(work: () => T): T {
+  // The snapshot has its own stamp. A chat write by an older build cannot displace
+  // ink newer than the last copy. Only a replacement of the snapshot itself can.
+  private canvas_current(): boolean {
+    if (!this.db || this.state === 'empty') return false
+    const stamp = this.db.prepare("SELECT header FROM stamp WHERE name='board.snapshot'").get()
+    if (!stamp) return false
+    assert(!!this.old.snapshot_header, 'a mirrored canvas has a header reader')
+    const header = this.old.snapshot_header()
+    return header === null || (header !== '' && stamp.header === header)
+  }
+
+  // Inspections must not open a room. Even constructing SQLiteSyncStorage writes
+  // its migration version, so read the same snapshot directly on a cold board.
+  canvas_read(): Uint8Array | null {
+    assert(!this.closed, 'canvas reads end with the board file')
+    try {
+      let snapshot = this.canvas?.storage.getSnapshot()
+      if (!snapshot) {
+        if (!this.canvas_current()) return null
+        const db = this.db
+        assert(db !== undefined, 'a current snapshot has a board file')
+        const meta = db.prepare('SELECT * FROM canvas_metadata').get()
+        const decode = new TextDecoder('utf-8', { fatal: true })
+        if (!meta || typeof meta.schema !== 'string') throw Error('Missing canvas schema.')
+        const rows = db.prepare('SELECT id, state, lastChangedClock FROM canvas_documents')
+        const documents: RoomSnapshot['documents'] = []
+        for (const row of rows.iterate()) {
+          if (!(row.state instanceof Uint8Array)) throw Error('Invalid canvas record.')
+          const state = JSON.parse(decode.decode(row.state))
+          if (state.id !== row.id) throw Error('Mismatched canvas record.')
+          documents.push({ state, lastChangedClock: row.lastChangedClock as number })
+        }
+        const deleted = db.prepare('SELECT id, clock FROM canvas_tombstones ORDER BY clock')
+        snapshot = {
+          tombstoneHistoryStartsAtClock: meta.tombstoneHistoryStartsAtClock as number,
+          documentClock: meta.documentClock as number,
+          documents,
+          tombstones: Object.fromEntries(deleted.all().map(row => [row.id, row.clock])),
+          schema: JSON.parse(meta.schema),
+        }
+      }
+      const payload = new TextEncoder().encode(JSON.stringify(snapshot))
+      return envelope_encode({ kind: 'board', label: '-', payload })
+    } catch (cause) {
+      if (cause instanceof AssertionError) throw cause
+      throw new BoardFileError('Damaged canvas.', { cause })
+    }
+  }
+
+  // room_read validated the old envelope or the current rows and chose the restart
+  // clock. The schema migration that the room runs belongs to this same transaction.
+  canvas_open<T>(
+    snapshot: RoomSnapshot,
+    discarded: readonly string[],
+    notify: Pick<Canvas, 'changed' | 'failed'>,
+    connect: (storage: SQLiteSyncStorage<TLRecord>) => T,
+  ): T {
+    assert(!this.canvas && !this.pending, 'a board opens one room outside any other write')
+    assert(!!this.old.snapshot_header, 'the board can inspect the 1.13.0 copy')
+    const current = this.canvas_current()
+    const header = current ? null : this.old.snapshot_header()
+    return this.transaction(() => {
+      const db = this.db
+      assert(db !== undefined, 'the room opens inside the board transaction')
+      const sql = new NodeSqliteWrapper(db, { tablePrefix: 'canvas_' })
+      // An authorizer can call room.getRecord in the middle of a push.
+      sql.transaction = (work) => this.transaction(work)
+      const storage = new SQLiteSyncStorage<TLRecord>({
+        sql, snapshot: current ? undefined : snapshot,
+      })
+      if (!current) {
+        assert(!!header, 'a first import has a validated envelope')
+        const size = new TextEncoder().encode(header).length + 1 + Number(header.split(' ')[4])
+        db.prepare("INSERT OR REPLACE INTO stamp VALUES('board.snapshot', ?, ?)").run(header, size)
+      } else if (discarded.length) {
+        const remove = db.prepare('DELETE FROM canvas_documents WHERE id=?')
+        for (const id of discarded) remove.run(id)
+      }
+      const clock = snapshot.documentClock
+      assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
+      assert(!current || clock > storage.getClock(), 'a restart advances the stored clock')
+      db.prepare(`UPDATE canvas_metadata
+        SET documentClock=?, tombstoneHistoryStartsAtClock=?`).run(clock, clock)
+      db.exec('DELETE FROM canvas_tombstones')
+      this.canvas = { storage, ...notify }
+      return connect(storage)
+    }, true)
+  }
+
+  canvas_stamp(bytes: Uint8Array): void {
+    if (!this.canvas) return
+    assert(!!this.db && !this.pending, 'the copy follows a committed canvas')
+    const header = board_file_header(bytes)
+    assert(header.length > 0, 'a copy has a complete header')
+    this.db.prepare("UPDATE stamp SET header=?, bytes=? WHERE name='board.snapshot'")
+      .run(header, bytes.length)
+  }
+
+  canvas_close(): void {
+    assert(!this.pending, 'a room closes outside a transaction')
+    this.canvas = undefined
+  }
+
+  // Flat nesting. Before a room opens, a read or a failed callback creates no
+  // file. With a room, the callback itself can write rows and must run inside BEGIN.
+  transaction<T>(work: () => T, opening = false): T {
     assert(!this.closed, 'transactions end when the board file closes')
     if (this.pending) {
       const result = work()
@@ -140,11 +253,15 @@ class BoardFile {
     }
     const pending = new Map<HeldName, Change>()
     this.pending = pending
+    const room = this.canvas
+    let changed = false
+    let result!: T
     try {
-      const result = work()
-      assert(!(result instanceof Promise), 'a board transaction is synchronous')
-      if (pending.size === 0) return result
-      assert(pending.size <= board_file_held.length, 'writes are bounded by the names held')
+      if (!room && !opening) {
+        result = work()
+        assert(!(result instanceof Promise), 'a board transaction is synchronous')
+        if (!pending.size) return result
+      }
       if (!this.db) {
         assert(this.state === 'empty', 'only the first write can create a database')
         this.db = this.file === ':memory:' ? sqlite_open(this.file) : journal_open(this.file, true)
@@ -154,39 +271,64 @@ class BoardFile {
         db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
       }
 
-      let complete = true
+      let complete = this.state === 'current'
       sqlite_write(db, () => {
         if (this.state === 'empty') db.exec(schema)
-        if (this.state !== 'current') {
-          for (const name of board_file_held) {
-            if (pending.has(name)) continue
-            let bytes
-            try {
-              bytes = this.old.read(name)
-            } catch (error) {
-              // Home can still use chat with an unreadable asks file. Leave that file
-              // alone and the board stale, so its reader sees the original error.
-              if (name === 'events.state' || !(error instanceof StorageError)) throw error
-              bytes = null
-              complete = false
-            }
-            this.store(db, name, bytes)
-          }
+        if (room || opening) {
+          const before = room?.storage.getClock()
+          result = work()
+          assert(!(result instanceof Promise), 'a room transaction is synchronous')
+          const after = room?.storage.getClock()
+          assert(before === undefined || after! >= before, 'a room write never rewinds the clock')
+          changed = opening || before !== after
+          if (changed) this.old.before_canvas_commit?.()
         }
-        for (const [name, change] of pending) this.store(db, name, change.bytes, change.journal)
-
-        // Check every row and unique index before replacing anything 1.13.0 sees.
-        // From this point a crash may leave an old file ahead of its stamp.
-        if (this.state === 'current') this.state = 'stale'
-        for (const [name, change] of pending) {
-          this.old.write(name, change.bytes, change.approval)
-        }
+        if (pending.size || opening) complete = this.files_write(db, pending)
       })
       this.state = complete ? 'current' : 'stale'
-      return result
+      this.pending = undefined
+      if (changed) this.old.canvas_committed?.()
+    } catch (error) {
+      // A refused record still gets tldraw's usual response. A failed write or
+      // interrupted commit must drop the connection before tldraw rejects it.
+      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
+      if (changed || code.includes('SQLITE')) room?.failed()
+      throw error
     } finally {
       this.pending = undefined
     }
+    if (changed) room?.changed()
+    return result
+  }
+
+  private files_write(db: Sqlite, pending: Map<HeldName, Change>): boolean {
+    assert(pending.size <= board_file_held.length, 'writes are bounded by the names held')
+    let complete = true
+    if (this.state !== 'current') {
+      for (const name of board_file_held) {
+        if (pending.has(name)) continue
+        let bytes
+        try {
+          bytes = this.old.read(name)
+        } catch (error) {
+          // Home can still use chat with an unreadable asks file. Leave that file
+          // alone and the board stale, so its reader sees the original error.
+          if (name === 'events.state' || !(error instanceof StorageError)) throw error
+          bytes = null
+          complete = false
+        }
+        this.store(db, name, bytes)
+      }
+    }
+    for (const [name, change] of pending) this.store(db, name, change.bytes, change.journal)
+
+    // Check every row and unique index before replacing anything 1.13.0 sees.
+    // From this point a crash may leave an old file ahead of its stamp.
+    if (pending.size && this.state === 'current') this.state = 'stale'
+    for (const [name, change] of pending) {
+      this.old.write(name, change.bytes, change.approval)
+    }
+    return complete
   }
 
   private store(
