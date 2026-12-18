@@ -338,13 +338,10 @@ export function disk_open(directory: string): Disk {
     },
     read(name) {
       if (board_file_holds(name)) return use((file) => file.read(name))
-      if (name === 'board.snapshot') {
-        return use((file) => file.canvas_read()) ?? file_read(directory, name)
-      }
-      if (name === 'native.journal') {
-        return use((file) => file.revisions_read()) ?? file_read(directory, name)
-      }
-      return file_read(directory, name)
+      if (name !== 'board.snapshot' && name !== 'native.journal') return file_read(directory, name)
+      const bytes = use((file) =>
+        name === 'board.snapshot' ? file.canvas_read() : file.revisions_read())
+      return bytes ?? file_read(directory, name)
     },
     write_atomic(name, bytes, approval) {
       assert(file_names.includes(name), 'file name is known')
