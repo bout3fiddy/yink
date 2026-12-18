@@ -199,6 +199,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
     }),
     voice_keep: new VoiceKeep({
       directory: path.join(options.data_directory, 'telemetry', 'voice'),
+      blob_root: options.data_directory,
       now_ms: time_real.now_ms,
       log: (line) => console.error(line),
     }),

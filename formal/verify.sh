@@ -101,6 +101,14 @@ check Claims Members pass
 mutate Claims DropReplay Ownership
 mutate Claims CutAll OnlyTarget
 mutate Claims AllowStale Confirmed
+mutate Claims DropOnEnd KeptUntilHeard
+mutate Claims DropOnRefusal KeptUntilHeard
+mutate Claims DropOnRestart KeptUntilHeard
+mutate Claims AnswerFirst Delivers
+mutate Claims NeedAnchor Delivers
+mutate Claims RerunUnknown OneRun
+mutate Claims AskFirst PersonLast
+mutate Claims TakeOld Stable
 
 check Revisions Revisions pass
 mutate Revisions AckEarly Durable
@@ -193,6 +201,14 @@ mutate VoiceKeep ChargeFragment Atomic
 mutate VoiceKeep CheckFirst Admitted
 mutate VoiceKeep IgnoreBare Admitted
 mutate VoiceKeep IgnoreReadError ReadSafe
+mutate VoiceKeep Estimate Atomic
+mutate VoiceKeep PublishEarly Sealed
+mutate VoiceKeep BillReplay Exact
+mutate VoiceKeep SweepOne Sealed
+mutate VoiceKeep AdoptLoose Unlinked
+mutate VoiceKeep IgnoreAdded RoundTrip
+mutate VoiceKeep KeepRemoved RoundTrip
+mutate VoiceKeep BillAdoptionTwice Exact
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped
@@ -305,6 +321,10 @@ mutate Ear KeepSpeech OwnSpeech
 mutate Ear SharedWake Wakeable
 mutate Ear SharedLoud Audible
 mutate Ear TopTaps Audible
+mutate Ear KeepTimer Together
+mutate Ear LateOpen Allowed
+mutate Ear LateGrant Together
+mutate Ear LateAnswer Retired
 check Wake Wake pass
 mutate Wake ClearOnCrash AtMostOnce
 mutate Wake SendFirst Fenced
@@ -420,11 +440,14 @@ mutate Turns JoinOnSend EchoOnly
 mutate Turns StopWaiting Targets
 mutate Turns ForgetStop Targets
 mutate Turns ForgetAnswered OneAnswer
+mutate Turns GuestSteers Isolated
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly
 mutate Gestures LateHold CanHold
 mutate Gestures StickyZoom Recovered
+mutate Gestures IgnoreRest Rested
+mutate Gestures CarrySpeed Timed
 
 check TabSession TabSession pass
 mutate TabSession ForgetProbe Watched
@@ -471,6 +494,13 @@ check Composers Composers pass
 mutate Composers CrossChat Separate
 mutate Composers RemoteOverwrites Protected
 mutate Composers LoseLater Restored
+
+check Pending Pending pass
+mutate Pending DropOnReconnect NoLostInk
+mutate Pending DropOnWipe NoLostInk
+mutate Pending ForgetOnSend NoLostInk
+mutate Pending ReapplyAcked Once
+mutate Pending SkipClockJump CurrentEpoch
 
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"

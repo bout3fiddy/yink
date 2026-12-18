@@ -45,21 +45,20 @@ import {
   type TakeView,
 } from '../shared/take'
 import { whiteboard_path } from '../shared/whiteboard'
+import { time_real, type Time } from '../shared/time'
+import { chat_scope, scope_runtime, type ChatScope, type Stop } from './chat_scope'
 import { page_write, reply_unused } from './page_generation'
 import type { PickResult, StrokePoint } from './stroke_pick'
 import { held_fetch } from './held_fetch'
-import { signal_within } from './signal_within'
 import { bytes_base64 } from './picture_attach'
 import {
   dead_text,
   formats,
+  held_release,
   levels_per_second,
-  microphone_mending,
-  microphone_prime,
-  microphone_taken,
-  microphone_unprime,
   voice_ability,
   VoiceError,
+  type Held,
 } from './voice_record'
 
 export type TalkPhase = 'idle' | 'starting' | 'running' | 'paused'
@@ -104,6 +103,7 @@ type Gather = {
   readonly page: string
   readonly shapes: Map<string, DrawnMs>
   readonly unlisten: () => void
+  readonly elapsed_ms: () => number
 
   // When the hand last drew.
   drew_ms: number
@@ -118,7 +118,7 @@ type Segment = {
   readonly n: number
   readonly start_ms: number
 
-  // Where in the loudness this recorder began, and when by the clock on the wall.
+  // Where in the loudness this recorder began, and when on the elapsed clock.
   readonly from: number
   readonly began_ms: number
 
@@ -134,6 +134,7 @@ type Segment = {
 
 type Run = {
   readonly id: string
+  readonly editor: Editor
   readonly mode: TalkMode
   readonly page: string
   stream: MediaStream
@@ -146,7 +147,13 @@ type Run = {
   // Whether the microphone gives nothing, and whether the person has been told.
   readonly dead: () => boolean
   dead_said: boolean
+  readonly pause_mic: () => void
+  readonly resume_mic: () => void
   readonly release: () => void
+  readonly elapsed_ms: () => number
+  readonly start_tick: () => Stop
+  stop_tick: Stop
+  unhook: Stop
   readonly gather: Gather
   readonly shapes: Map<string, DrawnMs>
 
@@ -198,7 +205,45 @@ function drawn_of(shapes: ReadonlyMap<string, DrawnMs>, marks: readonly Mark[] =
   return { ids, drawn_ms, lasso: marks.map((mark) => stroke_of(mark, ids)) }
 }
 
-const rested = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
+const noop: Stop = () => undefined
+
+function rested(time: Time, ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      time.timeout_clear(handle)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const handle = time.timeout_set(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
+
+function timed_signal(
+  time: Time,
+  ms: number,
+  gone: AbortSignal | null = null,
+): [AbortSignal, Stop] {
+  assert(Number.isFinite(ms) && ms > 0, 'a request is given some time')
+  const controller = new AbortController()
+  if (gone?.aborted) {
+    controller.abort()
+    return [controller.signal, noop]
+  }
+  const end = () => {
+    time.timeout_clear(handle)
+    gone?.removeEventListener('abort', end)
+    controller.abort()
+  }
+  const handle = time.timeout_set(end, ms)
+  gone?.addEventListener('abort', end, { once: true })
+  const stop = () => {
+    time.timeout_clear(handle)
+    gone?.removeEventListener('abort', end)
+  }
+  return [controller.signal, stop]
+}
 
 const stroke_open = (record: TLRecord) =>
   record.typeName === 'shape' && record.type === 'draw' && !record.props.isComplete
@@ -233,9 +278,29 @@ export class TalkTake implements TakeShown {
   sends_itself = false
   // The takes read from the board as their words come, each with the way to give up its read.
   private readonly watching = new Map<string, AbortController>()
-  private timer = 0
+  private bound: ChatScope | null
+  private owned: ChatScope | null = null
 
-  constructor(readonly session: string) {}
+  constructor(readonly session: string, scope?: ChatScope) {
+    this.bound = scope ?? null
+  }
+
+  bind_scope(scope: ChatScope | null): void {
+    if (this.bound === scope) return
+    this.stop()
+    this.owned?.close()
+    this.owned = null
+    this.bound = scope
+  }
+
+  private scope_now(): ChatScope {
+    return this.bound ?? (this.owned ??= chat_scope(this.session))
+  }
+
+  private time_now(): Time {
+    const scope = this.bound ?? this.owned
+    return scope ? scope_runtime(scope).time : time_real
+  }
 
   private get run() {
     const active = this.capture.get()
@@ -248,7 +313,7 @@ export class TalkTake implements TakeShown {
   }
 
   private said_ms(run: Run): number {
-    const live = run.live_since_ms === null ? 0 : performance.now() - run.live_since_ms
+    const live = run.live_since_ms === null ? 0 : run.elapsed_ms() - run.live_since_ms
     return Math.min(take_seconds_max * 1000, Math.round(run.spoken_ms + live))
   }
 
@@ -260,11 +325,11 @@ export class TalkTake implements TakeShown {
   // The press is coming down on a control that starts a take: the microphone is asked for
   // now. `unprime` when that press is cancelled or leaves the control.
   prime = (): void => {
-    if (this.startable() && this.ability === 'ready') microphone_prime()
+    if (this.startable() && this.ability === 'ready') this.scope_now().primed.onPointerDown()
   }
 
   unprime = (): void => {
-    if (this.phase.get() === 'idle') microphone_unprime()
+    if (this.phase.get() === 'idle') (this.bound ?? this.owned)?.primed.onPointerCancel()
   }
 
   // Begins a take with the press: it is starting at once, and running when the microphone
@@ -286,9 +351,13 @@ export class TalkTake implements TakeShown {
       return
     }
 
+    const scope = this.scope_now()
+    const rt = scope_runtime(scope)
+    if (rt.signal().aborted) return
+
     const format = formats.find((type) => MediaRecorder.isTypeSupported(type))
     assert(format !== undefined, 'a page that can record has a format')
-    const gather = this.gather(editor, mode)
+    const gather = this.gather(editor, mode, rt.elapsed_ms)
     this.mode.set(mode)
     this.said.set([])
     this.pending.set([])
@@ -296,16 +365,16 @@ export class TalkTake implements TakeShown {
     this.clock.set({ seconds: 0, level: 0 })
     this.trouble.set('')
     this.capture.set({ phase: 'starting', gather })
-    microphone_taken().then(
+    rt.take_microphone().then(
       (held) => {
-        // Stopped, or the page left, before the microphone opened: it is closed again.
-        if (this.opening !== gather) {
-          for (const track of held.stream.getTracks()) track.stop()
-
-          return held.session_back()
+        if (held === null) {
+          if (this.opening === gather) this.unopen()
+          return
         }
+        // Stopped, or the page left, before the microphone opened: it is closed again.
+        if (this.opening !== gather) return held_release(held)
 
-        this.begin(editor, gather, held, format, mode)
+        this.begin(editor, gather, held, format, mode, scope)
       },
       (error: unknown) => {
         if (!(error instanceof VoiceError)) throw error
@@ -332,12 +401,12 @@ export class TalkTake implements TakeShown {
   // Notes the shapes made or changed on the page from the press on, while the take is
   // starting or running: paused, what is drawn is tied to nothing. The lasso's takes gather
   // marks only from completed strokes (`lasso`): it draws nothing.
-  private gather(editor: Editor, mode: TalkMode): Gather {
+  private gather(editor: Editor, mode: TalkMode, elapsed_ms: () => number): Gather {
     const page = editor.getCurrentPageId()
     const shapes = new Map<string, DrawnMs>()
 
     if (mode === 'lasso') {
-      return { page, shapes, lasso: [], unlisten: () => {}, drew_ms: 0 }
+      return { page, shapes, lasso: [], unlisten: noop, elapsed_ms, drew_ms: 0 }
     }
     const on_page = (record: TLRecord) =>
       record.typeName === 'shape' && editor.getAncestorPageId(record as TLShape) === page
@@ -376,31 +445,35 @@ export class TalkTake implements TakeShown {
           run?.carried.clear()
         }
 
-        gather.drew_ms = performance.now()
+        gather.drew_ms = elapsed_ms()
         this.pending.set(drawn_of(shapes).ids)
       },
       { source: 'user', scope: 'document' },
     )
-    const gather: Gather = { page, shapes, lasso: [], unlisten, drew_ms: 0 }
+    const gather: Gather = { page, shapes, lasso: [], unlisten, elapsed_ms, drew_ms: 0 }
     return gather
   }
 
   private begin(
     editor: Editor,
     gather: Gather,
-    held: Awaited<ReturnType<typeof microphone_taken>>,
+    held: Held,
     format: string,
     mode: TalkMode,
+    scope: ChatScope,
   ): void {
+    const rt = scope_runtime(scope)
     const live = () => this.phase.get() === 'running'
-    const heard = microphone_mending(this.session, held, live, this.stop, {
+    const heard = rt.mending(held, live, this.stop, {
       able: () => true,
       away: () => this.microphone_away(run),
       back: (stream) => this.microphone_back(run, stream),
       paused: () => this.phase.get() === 'paused',
     })
+    const start_tick = () => rt.every(tick_ms, () => this.tick(editor, run))
     const run: Run = {
       id: crypto.randomUUID(),
+      editor,
       mode,
       page: gather.page,
       stream: held.stream,
@@ -409,14 +482,20 @@ export class TalkTake implements TakeShown {
       levels: heard.levels,
       dead: heard.dead,
       dead_said: false,
+      pause_mic: heard.pause,
+      resume_mic: heard.resume,
       release: heard.stop,
+      elapsed_ms: rt.elapsed_ms,
+      start_tick,
+      stop_tick: noop,
+      unhook: noop,
       gather,
       shapes: gather.shapes,
       carried: new Set(),
       segment: null,
       closing: [],
       spoken_ms: 0,
-      live_since_ms: performance.now(),
+      live_since_ms: rt.elapsed_ms(),
       window_start_ms: 0,
       n: 1,
       queue: Promise.resolve(),
@@ -425,7 +504,8 @@ export class TalkTake implements TakeShown {
     }
     this.capture.set({ phase: 'running', run })
     this.segment_start(run)
-    this.timer = window.setInterval(() => this.tick(editor, run), tick_ms)
+    run.stop_tick = start_tick()
+    run.unhook = rt.on_end(this.stop)
 
     document.addEventListener('visibilitychange', this.hidden)
     window.addEventListener('pagehide', this.stop)
@@ -444,13 +524,10 @@ export class TalkTake implements TakeShown {
 
   private microphone_back(run: Run, stream: MediaStream): void {
     assert(this.run === run, 'a take that has ended opens no microphone')
+    assert(this.phase.get() === 'running', 'a paused take opens no microphone')
     run.stream = stream
     run.turning = false
-
-    // Paused meanwhile, it goes on when the person does.
-    if (this.phase.get() !== 'running') return
-
-    run.live_since_ms = performance.now()
+    run.live_since_ms = run.elapsed_ms()
     this.segment_start(run)
   }
 
@@ -462,7 +539,7 @@ export class TalkTake implements TakeShown {
       n: run.n,
       start_ms: run.window_start_ms,
       from: run.levels.length,
-      began_ms: performance.now(),
+      began_ms: run.elapsed_ms(),
       hand_at: null,
       before: [],
       slices: [],
@@ -523,7 +600,7 @@ export class TalkTake implements TakeShown {
       const ms = run === null ? 0 : this.said_ms(run)
       for (const id of mark.ids) shapes.set(id, [shapes.get(id)?.[0] ?? ms, ms])
       lasso.push(mark)
-      gather.drew_ms = performance.now()
+      gather.drew_ms = gather.elapsed_ms()
     }
     this.pending.set(drawn_of(shapes).ids)
     return true
@@ -558,7 +635,7 @@ export class TalkTake implements TakeShown {
   // The loudness this recorder has heard. A page with no meter is taken to hear speech
   // throughout, so its phrases are cut at their limit.
   private heard(run: Run, segment: Segment): readonly number[] {
-    const age_ms = performance.now() - segment.began_ms
+    const age_ms = run.elapsed_ms() - segment.began_ms
 
     if (run.levels.length > 0 || age_ms < meterless_ms) return run.levels.slice(segment.from)
 
@@ -567,8 +644,6 @@ export class TalkTake implements TakeShown {
 
   private tick(editor: Editor, run: Run): void {
     const segment = run.segment
-
-    if (this.run !== run || this.phase.get() !== 'running') return
 
     const dead = run.dead()
 
@@ -586,12 +661,12 @@ export class TalkTake implements TakeShown {
     if (full || failed || editor.getCurrentPageId() !== run.page) return this.stop()
 
     const levels = this.heard(run, segment)
-    const rested = (performance.now() - run.gather.drew_ms) / 1000
+    const rested_s = (run.elapsed_ms() - run.gather.drew_ms) / 1000
     // A lasso points at existing ink. It never splits earlier words from their targets.
     const mark = run.gather.lasso.length ? 'path'
       : run.mode === 'sketch' && run.shapes.size > run.carried.size ? 'drawn'
       : run.carried.size ? 'target' : 'clear'
-    const drawn = mark === 'drawn' ? rested : null
+    const drawn = mark === 'drawn' ? rested_s : null
 
     if (drawn === null) segment.before = [...run.shapes.keys()]
     else segment.hand_at ??= levels.length
@@ -602,7 +677,7 @@ export class TalkTake implements TakeShown {
     }
 
     const active_stroke = editor.isIn('draw.drawing') || editor.isIn('lasso.stroking')
-    const hand_rest = mark === 'path' ? rested : drawn
+    const hand_rest = mark === 'path' ? rested_s : drawn
     const cut = phrase_cut(levels, levels_per_second, active_stroke ? 0 : hand_rest)
 
     if (cut === 'go') {
@@ -724,7 +799,7 @@ export class TalkTake implements TakeShown {
     run.queued += 1
     run.queue = run.queue.then(async () => {
       const body = run.upload.phase === 'failed' ? null : await build()
-      const refusal = body === null ? null : await take_post(this.session, body)
+      const refusal = body === null ? null : await take_post(this.session, body, this.time_now())
       run.queued -= 1
 
       // The board has the take from its first piece: its words are read from then on.
@@ -758,6 +833,9 @@ export class TalkTake implements TakeShown {
     if (run.segment !== null) this.segment_end(run, this.ended_phrase(run, run.segment))
     run.spoken_ms = this.said_ms(run)
     run.live_since_ms = null
+    run.stop_tick()
+    run.stop_tick = noop
+    run.pause_mic()
     this.capture.set({ phase: 'paused', run })
     this.clock.set({ seconds: run.spoken_ms / 1000, level: 0 })
   }
@@ -768,10 +846,12 @@ export class TalkTake implements TakeShown {
     if (run === null || this.phase.get() !== 'paused') return
 
     this.capture.set({ phase: 'running', run })
+    run.stop_tick = run.start_tick()
+    run.resume_mic()
 
     if (run.turning) return
 
-    run.live_since_ms = performance.now()
+    run.live_since_ms = run.elapsed_ms()
     this.segment_start(run)
   }
 
@@ -789,7 +869,10 @@ export class TalkTake implements TakeShown {
     if (run === null) return
 
     this.capture.set({ phase: 'idle' })
-    window.clearInterval(this.timer)
+    run.stop_tick()
+    run.stop_tick = noop
+    run.unhook()
+    run.unhook = noop
     run.gather.unlisten()
     document.removeEventListener('visibilitychange', this.hidden)
     window.removeEventListener('pagehide', this.stop)
@@ -849,7 +932,7 @@ export class TalkTake implements TakeShown {
     if (!this.held.get().some((held) => held.id === id)) return
 
     this.forget([id])
-    void take_post(this.session, { take: id, discard: true })
+    void take_post(this.session, { take: id, discard: true }, this.time_now())
   }
 
   // Held takes have gone to the agent: the board keeps them, and this page lets them go.
@@ -872,8 +955,10 @@ export class TalkTake implements TakeShown {
 
   dispose(): void {
     this.stop()
-    microphone_unprime()
+    this.bound?.primed.onPointerCancel()
     for (const id of [...this.watching.keys()]) this.unwatch(id)
+    this.owned?.close()
+    this.owned = null
   }
 
   // Reads a take from the board as its words come, for as long as this page shows it and
@@ -884,12 +969,12 @@ export class TalkTake implements TakeShown {
     let rev = -1
 
     while (this.watching.get(id) === gone) {
-      const view = await take_view(this.session, id, rev, gone.signal)
+      const view = await take_view(this.session, id, rev, gone.signal, this.time_now())
 
       if (this.watching.get(id) !== gone) return
 
       if (view === null) {
-        await rested(view_retry_ms)
+        await rested(this.time_now(), view_retry_ms, gone.signal)
         continue
       }
 
@@ -910,18 +995,19 @@ export class TalkTake implements TakeShown {
 
 // Gives the board one piece, or the word to stop. Null once the board has it; otherwise why
 // the take cannot go on.
-async function take_post(session: string, body: object): Promise<string | null> {
+async function take_post(session: string, body: object, time: Time): Promise<string | null> {
   const action = 'audio' in body ? 'take/piece' : 'take/stop'
   const url = `${whiteboard_path}${action}?${board_query(session)}`
 
   for (let tries = 0; tries < piece_tries; tries += 1) {
+    const [signal, stop_wait] = timed_signal(time, piece_timeout_ms)
     try {
       const response = await page_write(url, {
         method: 'POST',
         body: JSON.stringify(body),
         headers: { 'content-type': 'application/json' },
         cache: 'no-store',
-        signal: AbortSignal.timeout(piece_timeout_ms),
+        signal,
       })
 
       if (!response.ok && response.status < 500) {
@@ -932,9 +1018,11 @@ async function take_post(session: string, body: object): Promise<string | null> 
       if (response.ok) return null
     } catch (error) {
       if (!(error instanceof Error)) throw error
+    } finally {
+      stop_wait()
     }
 
-    await rested(view_retry_ms)
+    await rested(time, view_retry_ms)
   }
 
   return 'Lost the computer. The take ended with what it had heard.'
@@ -947,10 +1035,10 @@ export async function take_view(
   id: string,
   rev: number,
   gone: AbortSignal | null = null,
+  time: Time = time_real,
 ): Promise<TakeView | null> {
   const query = `${board_query(session)}&take=${id}&rev=${rev}&wait=1`
-  const signal =
-    gone === null ? AbortSignal.timeout(view_timeout_ms) : signal_within(view_timeout_ms, gone)
+  const [signal, stop_wait] = timed_signal(time, view_timeout_ms, gone)
 
   try {
     const response = await held_fetch(`${whiteboard_path}take/view?${query}`, {
@@ -963,6 +1051,8 @@ export async function take_view(
     if (!(error instanceof Error)) throw error
 
     return null
+  } finally {
+    stop_wait()
   }
 }
 

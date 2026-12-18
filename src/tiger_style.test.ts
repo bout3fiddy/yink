@@ -114,7 +114,7 @@ const port_files: Record<string, readonly RawPortKind[]> = {
 const port_exceptions: Record<string, PortCounts> = {
   'relay/app_publish.ts': { file: 1, file_use: 2 },
   'server/agent_models.ts': { file: 1, file_use: 1 },
-  'server/agent_sleep.ts': { file: 1, file_use: 10 },
+  'server/agent_sleep.ts': { file: 1, file_use: 6 },
   'server/agents_asleep.ts': { file: 1, file_use: 2 },
   'server/agents_config.ts': { file: 1, file_use: 6 },
   'server/canvas_license.ts': { file: 1, file_use: 2 },
@@ -134,7 +134,6 @@ const port_exceptions: Record<string, PortCounts> = {
   'server/socket_wire.ts': { timer: 2 },
   'server/tailnet.ts': { file: 1, file_use: 1 },
   'server/telemetry_store.ts': { file: 1, file_use: 5 },
-  'server/voice_keep.ts': { file: 1, file_use: 20 },
 }
 
 const global_roots = new Set(['globalThis', 'window', 'global'])
