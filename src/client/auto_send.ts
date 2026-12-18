@@ -96,7 +96,7 @@ export class AutoSend {
   readonly ear: ScopeEar
   private readonly host: AutoSendHost
   private readonly ink = new Map<TLShapeId, number>()
-  private gaps: number[] = []
+  private gaps: { after: TLShapeId; seconds: number }[] = []
   private drew_ms = 0
   private spoke_ms: number
   private sending = false
@@ -126,10 +126,15 @@ export class AutoSend {
         this.ink.has(to.id as TLShapeId),
       )
       const now = host.elapsed_ms()
-      if (drawn.length && this.ink.size) this.gaps.push((now - this.drew_ms) / 1000)
+      const last = [...this.ink.keys()].at(-1)
+      if (drawn.length && last !== undefined) {
+        this.gaps.push({ after: last, seconds: (now - this.drew_ms) / 1000 })
+      }
       if (drawn.length || changed.length) this.drew_ms = now
       for (const { id } of drawn) this.ink.set(id as TLShapeId, now)
-      for (const id of Object.keys(changes.removed)) this.ink.delete(id as TLShapeId)
+      const removed = Object.keys(changes.removed)
+      for (const id of removed) this.ink.delete(id as TLShapeId)
+      if (removed.length) this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
     }, { source: 'user', scope: 'document' })
     if (board) board.take.sends_itself = true
     this.resume()
@@ -158,10 +163,12 @@ export class AutoSend {
 
   dispose = (): void => this.close()
 
-  private forget(): void {
+  // Only what went, and nothing drawn while its message was on its way: that is the next
+  // message's, not this one's.
+  private forget(ink: readonly TLShapeId[]): void {
     this.ear.forget()
-    this.ink.clear()
-    this.gaps = []
+    for (const id of ink) this.ink.delete(id)
+    this.gaps = this.gaps.filter(({ after }) => this.ink.has(after))
     this.spoke_ms = this.host.elapsed_ms()
   }
 
@@ -176,7 +183,8 @@ export class AutoSend {
   private hand_rested(editor: Editor, said: boolean, on_something: boolean): boolean {
     if (editor.inputs.getIsDragging() || editor.isIn('draw.drawing')) return false
 
-    const needed = said ? hand.least : hand_rest(this.gaps, on_something)
+    const gaps = this.gaps.map((gap) => gap.seconds)
+    const needed = said ? hand.least : hand_rest(gaps, on_something)
     return (this.host.elapsed_ms() - this.drew_ms) / 1000 >= needed
   }
 
@@ -225,20 +233,21 @@ export class AutoSend {
     if (inked && !this.hand_rested(inked.editor, said, marked.length > 0)) return
 
     const sig = this.host.signal()
+    const sent = [...this.ink.keys()]
     this.sending = true
     const lingers = said ? mic_linger(heard) : linger.done
     try {
       const on = lingers > 0
       if (board && phase === 'running') await this.take_go(chat, board, on)
       else if (microphone !== null && said) {
-        microphone.send(inked ? await this.picture(inked.editor, marked) : undefined, on)
-      } else if (inked && !(await this.ink_go(chat, inked.editor, marked))) {
+        microphone.send(inked ? await this.picture(inked.editor, sent, marked) : undefined, on)
+      } else if (inked && !(await this.ink_go(chat, inked.editor, sent, marked))) {
         if (!sig.aborted && this.active) this.drew_ms = this.host.elapsed_ms()
         return
       }
       if (sig.aborted || !this.active) return
 
-      this.forget()
+      this.forget(sent)
       this.lingers = talking && on ? lingers : null
       this.sent_ms = this.host.elapsed_ms()
     } finally {
@@ -282,10 +291,11 @@ export class AutoSend {
   private async ink_go(
     chat: ChatLine,
     editor: Editor,
+    ink: readonly TLShapeId[],
     marked: readonly TLShapeId[],
   ): Promise<boolean> {
-    const ids = [...this.ink.keys(), ...marked].slice(0, selection_count_max)
-    const picture = await this.picture(editor, marked)
+    const ids = [...ink, ...marked].slice(0, selection_count_max)
+    const picture = await this.picture(editor, ink, marked)
     let selection: Selection | undefined
     try {
       selection = selection_of(editor, this.session, ids)
@@ -301,11 +311,12 @@ export class AutoSend {
   // The strokes and what they are about, as the person sees them; none where none can be made.
   private async picture(
     editor: Editor,
+    ink: readonly TLShapeId[],
     marked: readonly TLShapeId[],
   ): Promise<CropDraft | undefined> {
-    const ids = [...this.ink.keys(), ...marked]
+    const ids = [...ink, ...marked]
     const boxes = ids.flatMap((id) => editor.getShapePageBounds(id) ?? [])
-    if (this.ink.size === 0 || boxes.length === 0) return undefined
+    if (ink.length === 0 || boxes.length === 0) return undefined
 
     const seen = editor.getViewportScreenBounds()
     const around = Box.Common(boxes).expandBy(32)
