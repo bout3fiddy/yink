@@ -19,7 +19,7 @@ check() {
   set --
   if [ "$expected" = pass ]; then
     case "$config" in
-      Requests|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
+      Queued|Turns|History|Tasks|Admission|Speech|Chat|Library|Pairing|Agents|Opening|Media|Composers|Roads|Held|Workspace|selection|voice|Rtc|Frames|Png)
         set -- -dump dot,actionlabels "$config" ;;
     esac
   fi
@@ -81,7 +81,12 @@ mutate Gate ForgetNotice StillFailed
 mutate Gate IgnoreFailure Complete
 
 check Requests Requests pass
-bun "$source_dir/compare.ts" Requests.dot
+# The adapter queues one request before it starts comparing successors.
+sed 's/Full = TRUE/Full = FALSE/' Requests.cfg > Queued.cfg
+check Requests Queued pass
+bun "$source_dir/compare.ts" Queued.dot
+mutate Requests KeepSplit AskOnce
+mutate Requests ExposeEarly Exposed
 mutate Requests KeepDraft DraftSafe
 mutate Requests KeepQuestion QuestionSafe
 
