@@ -328,6 +328,13 @@ mutate JournalSwitch PublishEarly Published
 mutate JournalSwitch ReadTemp Published
 mutate JournalSwitch DropOld Preserved
 
+check BoardFile BoardFile pass
+mutate BoardFile IgnoreStamp NothingLost
+mutate BoardFile AckUnmirrored NothingLost
+mutate BoardFile RefuseAfterMirror NoGhost
+mutate BoardFile SplitImport NothingLost
+mutate BoardFile RemoveOld NothingLost
+
 check TurnReview TurnReview pass
 mutate TurnReview GuessTime FollowsAnswer
 mutate TurnReview ForgetGroup FollowsAnswer
