@@ -35,7 +35,6 @@ import {
   type Receipt,
   type Send,
 } from './chat_delivery'
-import { agents_shown_max } from '../shared/addressed'
 import {
   chat_rooms,
   lane_addressed,
@@ -81,7 +80,7 @@ import type { Effort, Thinkers, ThinkingShown } from '../shared/agent_models'
 import { on_return } from './reconnect_watch'
 import { request_page } from './page_in_front'
 import { follow_hub, follow_reads_changed, use_follow_reads_tick } from './follow_client'
-import type { FollowReads } from '../shared/follow_state'
+import { read_lanes_merge, type FollowReads } from '../shared/follow_state'
 
 export type Chat = {
   readonly items: readonly ChatItem[] | null
@@ -410,7 +409,7 @@ export function reads_stored(session: string): Reads {
     const lanes = pairs.filter(
       (pair): pair is [string, number] => pair[0] !== '' && count_stored(pair[1]),
     )
-    return { all: count_stored(all) ? all : null, lanes: marks_latest(lanes) }
+    return { all: count_stored(all) ? all : null, lanes: Object.fromEntries(lanes) }
   } catch {
     return { all: null, lanes: {} }
   }
@@ -462,37 +461,20 @@ export function reads_ahead(local: Reads, remote: FollowReads | undefined): bool
 export function reads_merge_remote(session: string, remote: FollowReads): boolean {
   const local = reads_stored(session)
   const next_all = Math.max(local.all ?? 0, remote.all)
-  const lanes: Record<string, number> = {}
-  for (const [key, mark] of Object.entries(local.lanes)) {
-    if (mark > next_all) lanes[key] = mark
-  }
-  for (const [key, mark] of Object.entries(remote.lanes)) {
-    const merged = Math.max(lanes[key] ?? 0, mark)
-    if (merged > next_all) lanes[key] = merged
-  }
-  const bounded = marks_latest(Object.entries(lanes))
+  const lanes = read_lanes_merge(next_all, local.lanes, remote.lanes)
   const lane_changed =
-    Object.keys(bounded).length !== Object.keys(local.lanes).length ||
-    Object.entries(bounded).some(([key, mark]) => local.lanes[key] !== mark)
+    Object.keys(lanes).length !== Object.keys(local.lanes).length ||
+    Object.entries(lanes).some(([key, mark]) => local.lanes[key] !== mark)
   const changed = local.all === null || next_all !== local.all || lane_changed
   if (!changed) return false
-  reads_store(session, { all: next_all, lanes: bounded })
+  reads_store(session, { all: next_all, lanes })
   return true
-}
-
-// The marks of the chats read latest, as many as a board shows agents: a chat's mark is the
-// count of answers when it was last on screen, so the oldest go first.
-function marks_latest(marks: readonly (readonly [string, number])[]): Record<string, number> {
-  const latest = [...marks].sort((a, b) => b[1] - a[1]).slice(0, agents_shown_max)
-  assert(latest.length <= agents_shown_max, 'a board keeps a bounded number of marks')
-  return Object.fromEntries(latest)
 }
 
 function reads_store(session: string, reads: Reads): void {
   assert(count_stored(reads.all), 'a read mark is a count')
   assert(Object.values(reads.lanes).every(count_stored), 'a read mark is a count')
-  const floor = reads.all
-  const lanes = marks_latest(Object.entries(reads.lanes).filter(([, mark]) => mark > floor))
+  const lanes = read_lanes_merge(reads.all, reads.lanes, {})
 
   try {
     window.localStorage.setItem(read_key(session), String(reads.all))

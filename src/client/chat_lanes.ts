@@ -10,7 +10,7 @@
 // that names no agent, is shown in each.
 
 import { assert } from '../shared/assert'
-import { address_set, addressed_to, agents_shown_max } from '../shared/addressed'
+import { address_set, addressed_to } from '../shared/addressed'
 import {
   lane_chat,
   lane_named,
@@ -174,9 +174,8 @@ export function reads_advanced(
 }
 
 // Raise the board's overall read mark to just before the oldest answer still unread (or to
-// answers_count when none is left), and drop every lane mark now covered by it. Without this,
-// a multi-chat board freezes `all` forever, fills its bounded lane map with ended chats, and
-// then evicts read chats back into unread or drops newly read older chats.
+// answers_count when none is left). Keep every mark above it, including ended chats.
+// Dropping even one can bring a read answer back when the board list opens.
 export function reads_compact(
   reads: Reads,
   entries: readonly Entry[],
@@ -198,16 +197,8 @@ export function reads_compact(
 
   const floor = oldest_unread === null ? answers_count : oldest_unread - 1
   const next_all = Math.max(reads.all, floor)
-  const kept = Object.entries(reads.lanes)
-    .filter(([, mark]) => mark > next_all)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, agents_shown_max)
-  assert(kept.length <= agents_shown_max, 'a board keeps a bounded number of marks')
-
-  const unchanged =
-    next_all === reads.all &&
-    kept.length === Object.keys(reads.lanes).length &&
-    kept.every(([key, mark]) => reads.lanes[key] === mark)
+  const kept = Object.entries(reads.lanes).filter(([, mark]) => mark > next_all)
+  const unchanged = next_all === reads.all && kept.length === Object.keys(reads.lanes).length
   return unchanged ? reads : { all: next_all, lanes: Object.fromEntries(kept) }
 }
 

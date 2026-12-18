@@ -24,3 +24,15 @@ test('a saved place since retired keeps every read mark and draft', () => {
   expect(after.version).toBe(3)
   expect(after.place.place).toBeNull()
 })
+
+test('turning away and restarting preserves every chat read on both devices', () => {
+  const disk = new SimulatedDisk()
+  const host = new FollowStore(disk)
+  const lanes = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`chat-${i}`, 34]))
+  host.apply({ kind: 'read', board: 'default', all: 0, lanes, writer: 'tab_first' })
+  host.apply({ kind: 'read', board: 'default', chat: 'later', seq: 34, writer: 'tab_other' })
+  host.apply({ kind: 'place', board: null, place: 'home', writer: 'tab_other' })
+  expect(new FollowStore(disk).read().reads.default).toEqual({
+    all: 0, lanes: { ...lanes, later: 34 },
+  })
+})

@@ -602,12 +602,36 @@ test('reading an ended agent clears unread even when the lane map is full', () =
   expect(unread_total(after_entries, reads_by_lane(compacted, here))).toBe(0)
   expect(reads_compact(compacted, after_entries, here, 675)).toBe(compacted)
 
-  // Even when an older answer remains unread and >32 newer lanes exist, the lane map stays bounded.
+  // An unrelated older unread answer still pins the floor. Every later mark matters.
   const overflow = reads_advanced(start, 675, true, 'm-0000000000000001-999')
-  expect(Object.keys(overflow.lanes)).toHaveLength(agents_shown_max + 1)
-  const bounded = reads_compact(overflow, before_entries, here, 675)
-  expect(Object.keys(bounded.lanes).length).toBeLessThanOrEqual(agents_shown_max)
-  expect(bounded.lanes['m-0000000000000001-999']).toBe(675)
+  const kept = reads_compact(overflow, before_entries, here, 675)
+  expect(kept.lanes).toEqual(overflow.lanes)
+})
+
+test('opening another chat cannot bring a read answer back to the board list', () => {
+  // One earlier answer stays unread. All these chats outlive their agents.
+  const count = agents_shown_max + 2
+  const messages = Array.from({ length: count }, (_, i) => ({
+    author: { id: id_of('Gone', i + 1), label: 'Gone' },
+    answer_seq: i + 1,
+    text: 'Ready',
+    created_at_ms: i + 1,
+  }))
+  const open = (reads: Reads, seq: number) => {
+    const advanced = reads_advanced(reads, messages.length, true, messages[seq - 1]!.author.id)
+    const entries = thread_entries([], [], advanced.all, messages, [])
+    return reads_compact(advanced, entries, [], messages.length)
+  }
+  let reads = open(seen(0), count)
+  messages.push({ ...messages[2]!, answer_seq: count + 1, created_at_ms: count + 1 })
+  for (let seq = 3; seq < count; seq++) reads = open(reads, seq)
+  const news = board_news([], messages, [])
+  expect(news_unread(news, reads)).toBe(0)
+  reads = open(reads, 2)
+  expect(news_unread(news, reads)).toBe(0)
+  const entries = thread_entries([], [], reads.all, messages, [])
+  expect(unread_total(entries, reads)).toBe(1)
+  expect(open(reads, 1)).toEqual(seen(messages.length))
 })
 
 // A workflow's Edit panel shows the board's chat kept to the chats begun from it. Goal: only

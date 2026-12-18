@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { listening_key } from '../shared/board_chat'
 import { initial_member } from '../shared/board_member'
 import { all_sleeping, presence_valid } from './agent_presence'
-import { chat_reader } from './chat_state'
+import { answer_seen, chat_reader, reads_merge_remote, reads_stored } from './chat_state'
 
 type Ask = NonNullable<Parameters<typeof chat_reader>[3]>
 
@@ -130,4 +130,26 @@ test('closing a restarting reader retires its late result and its next poll', as
     reader.run()
     expect([count, shown]).toEqual([1, 0])
   })
+})
+
+test('a chat read on Home survives local reload and an older sync from another device', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const kept = new Map<string, string>()
+  const localStorage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+  }
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { localStorage } })
+  try {
+    const lanes = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`chat-${i}`, 34]))
+    reads_merge_remote('default', { all: 0, lanes })
+    answer_seen('default', 33, 'earlier')
+    const expected = { all: 0, lanes: { ...lanes, earlier: 33 } }
+    expect(reads_stored('default')).toEqual(expected)
+    reads_merge_remote('default', { all: 0, lanes: { earlier: 12, other: 35 } })
+    expect(reads_stored('default').lanes).toEqual({ ...expected.lanes, other: 35 })
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
 })

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { follow_empty } from '../shared/follow_state'
+import { follow_apply, follow_empty } from '../shared/follow_state'
 import { microtasks_drain } from '../simulation/virtual_time'
 import { FollowHub, follow_hub } from './follow_client'
 
@@ -114,3 +114,27 @@ function install(read: (input: RequestInfo | URL, init?: RequestInit) => Promise
     }
   }
 }
+
+test('a large read history syncs in bounded writes without losing any chat', async () => {
+  const hub = new FollowHub()
+  const lanes = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`chat-${i}`, 70]))
+  const sizes: number[] = []
+  let host = follow_empty()
+  const restore = install(async (_url, init) => {
+    if (init?.method !== 'POST') return new Promise<Response>(() => {})
+    const patch = JSON.parse(String(init.body))
+    sizes.push(Object.keys(patch.lanes).length)
+    host = follow_apply(host, patch).state
+    return Response.json({ state: host })
+  })
+  try {
+    hub.enable(true)
+    hub.push_read({ board: 'default', all: 1, lanes })
+    await microtasks_drain()
+    expect(sizes).toEqual([32, 32, 6])
+    expect(hub.latest()?.reads.default).toEqual({ all: 1, lanes })
+  } finally {
+    hub.enable(false)
+    restore()
+  }
+})

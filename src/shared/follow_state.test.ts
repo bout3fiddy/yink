@@ -61,7 +61,7 @@ test('place updates advance version once and ignore identical writes', () => {
   expect(moved.state.place.chat_open).toBe(true)
 })
 
-test('read marks merge monotonically and stay bounded per board', () => {
+test('only a covering board mark can retire a chat read', () => {
   let state = follow_empty()
   state = follow_apply(state, { kind: 'read', board: board_a, all: 3, writer: writer_a }).state
   state = follow_apply(state, {
@@ -72,7 +72,7 @@ test('read marks merge monotonically and stay bounded per board', () => {
     writer: writer_a,
   }).state
 
-    // Lower marks never move backward.
+  // Lower marks never move backward.
   const stale = follow_apply(state, { kind: 'read', board: board_a, all: 2, writer: writer_b })
   expect(stale.changed).toBe(false)
 
@@ -91,7 +91,7 @@ test('read marks merge monotonically and stay bounded per board', () => {
   })
   state = bulk.state
 
-  // Lane marks stay capped at agents_shown_max, keeping the newest marks.
+  // Chats can outlive the agents shown on the board.
   for (let i = 1; i <= agents_shown_max + 4; i++) {
     state = follow_apply(state, {
       kind: 'read',
@@ -101,7 +101,8 @@ test('read marks merge monotonically and stay bounded per board', () => {
       writer: writer_a,
     }).state
   }
-  expect(Object.keys(state.reads[board_a]!.lanes).length).toBe(agents_shown_max)
+  expect(state.reads[board_a]!.lanes).toMatchObject(bulk.state.reads[board_a]!.lanes)
+  expect(Object.keys(state.reads[board_a]!.lanes)).toHaveLength(agents_shown_max + 6)
   expect(follow_state_valid(state)).toBe(true)
 
   // Raising `all` past every lane mark prunes all covered lanes so the map collapses cleanly.

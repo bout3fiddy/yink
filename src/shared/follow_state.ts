@@ -2,7 +2,6 @@
 // place, page, chat open, agent lane), what answers have been read on each board, and the few
 // latest unsent chat drafts. Kept small and strictly bounded so storage and memory stay flat.
 
-import { agents_shown_max } from './addressed'
 import { assert } from './assert'
 import { member_label_valid } from './board_member'
 import { project_id_pattern } from './board_project'
@@ -15,6 +14,9 @@ export const path_follow = '/api/follow'
 // Hard bounds on the one shared state: one place, bounded read marks, a handful of recent drafts.
 export const follow_state_bytes_max = 256 * 1024
 export const follow_body_bytes_max = 32 * 1024
+// Bound each write as before. The saved history is bounded by the Follow file's byte limit.
+// Ended chats still hold answers, so the active agent count cannot bound their read marks.
+export const follow_read_batch = 32
 export const follow_drafts_max = 8
 export const follow_text_length_max = 24576
 export const follow_writer_pattern = /^[a-zA-Z0-9_-]{8,48}$/u
@@ -120,15 +122,7 @@ function reads_entry_valid(value: unknown): value is FollowReads {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
   const entry = value as Partial<FollowReads>
   if (!count_valid(entry.all)) return false
-  if (entry.lanes === null || typeof entry.lanes !== 'object' || Array.isArray(entry.lanes)) {
-    return false
-  }
-  const pairs = Object.entries(entry.lanes)
-  const valid =
-    pairs.length <= agents_shown_max &&
-    pairs.every(([key, mark]) => member_label_valid(key) && count_valid(mark))
-  assert(!valid || pairs.length <= agents_shown_max, 'lanes are bounded')
-  return valid
+  return lanes_map_valid(entry.lanes)
 }
 
 function draft_entry_valid(value: unknown): value is FollowDraft {
@@ -238,7 +232,9 @@ function read_patch_valid(patch: Record<string, unknown>): boolean {
   const all_ok = patch.all === undefined || count_valid(patch.all)
   const seq_ok = patch.seq === undefined || count_valid(patch.seq)
   const chat_ok = patch.chat === undefined || patch.chat === null || member_label_valid(patch.chat)
-  const lanes_ok = patch.lanes === undefined || lanes_map_valid(patch.lanes)
+  const lanes_ok =
+    patch.lanes === undefined ||
+    (lanes_map_valid(patch.lanes) && Object.keys(patch.lanes).length <= follow_read_batch)
   const has_mark =
     patch.all !== undefined || patch.seq !== undefined || patch.lanes !== undefined
   const ok = board_ok && all_ok && seq_ok && chat_ok && lanes_ok && has_mark
@@ -246,15 +242,9 @@ function read_patch_valid(patch: Record<string, unknown>): boolean {
   return ok
 }
 
-function lanes_map_valid(value: unknown): boolean {
-  assert(value !== undefined, 'lanes map check receives a value')
+function lanes_map_valid(value: unknown): value is FollowReads['lanes'] {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-  const pairs = Object.entries(value)
-  const ok =
-    pairs.length <= agents_shown_max &&
-    pairs.every(([key, mark]) => member_label_valid(key) && count_valid(mark))
-  assert(!ok || pairs.length <= agents_shown_max, 'lanes map stays bounded')
-  return ok
+  return Object.entries(value).every(([key, mark]) => member_label_valid(key) && count_valid(mark))
 }
 
 function draft_patch_valid(patch: Record<string, unknown>): boolean {
@@ -267,13 +257,27 @@ function draft_patch_valid(patch: Record<string, unknown>): boolean {
   return ok
 }
 
-function lanes_bounded(lanes: Readonly<Record<string, number>>): Record<string, number> {
-  const entries = Object.entries(lanes)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, agents_shown_max)
-  assert(entries.length <= agents_shown_max, 'read lanes are bounded')
-  assert(entries.every(([, mark]) => count_valid(mark)), 'every lane mark is a count')
-  return Object.fromEntries(entries)
+// A read stays read across devices. The board floor alone can replace a chat mark.
+export function read_lanes_merge(
+  floor: number,
+  previous: FollowReads['lanes'],
+  incoming: FollowReads['lanes'],
+): Record<string, number> {
+  assert(count_valid(floor), 'the board read mark is a count')
+  const lanes: Record<string, number> = Object.create(null)
+  for (const [key, mark] of Object.entries(previous)) {
+    if (mark > floor) lanes[key] = mark
+  }
+  for (const [key, mark] of Object.entries(incoming)) {
+    if (mark > Math.max(floor, lanes[key] ?? 0)) lanes[key] = mark
+  }
+  for (const source of [previous, incoming]) {
+    assert(
+      Object.entries(source).every(([key, mark]) => Math.max(floor, lanes[key] ?? 0) >= mark),
+      'each chat read survives the merge or is covered by the board',
+    )
+  }
+  return lanes
 }
 
 export function follow_reads_merge(current: FollowReads | undefined, patch: FollowReadPatch): {
@@ -288,27 +292,16 @@ export function follow_reads_merge(current: FollowReads | undefined, patch: Foll
     patch.all ?? 0,
     patch.chat === undefined || patch.chat === null ? (patch.seq ?? 0) : 0,
   )
-  const lanes: Record<string, number> = {}
-  for (const [key, mark] of Object.entries(prev_lanes)) {
-    if (mark > next_all) lanes[key] = mark
+  const lanes = read_lanes_merge(next_all, prev_lanes, patch.lanes ?? {})
+  if (patch.chat && patch.seq !== undefined) {
+    if (patch.seq > Math.max(next_all, lanes[patch.chat] ?? 0)) lanes[patch.chat] = patch.seq
   }
-  if (patch.lanes !== undefined) {
-    for (const [key, mark] of Object.entries(patch.lanes)) {
-      const merged = Math.max(lanes[key] ?? 0, mark)
-      if (merged > next_all) lanes[key] = merged
-    }
-  }
-  if (patch.chat !== undefined && patch.chat !== null && patch.seq !== undefined) {
-    const merged = Math.max(lanes[patch.chat] ?? 0, patch.seq)
-    if (merged > next_all) lanes[patch.chat] = merged
-  }
-  const bounded = lanes_bounded(lanes)
   const changed =
     current === undefined ||
     next_all !== prev_all ||
-    Object.keys(bounded).length !== Object.keys(prev_lanes).length ||
-    Object.entries(bounded).some(([key, mark]) => prev_lanes[key] !== mark)
-  const reads: FollowReads = { all: next_all, lanes: bounded }
+    Object.keys(lanes).length !== Object.keys(prev_lanes).length ||
+    Object.entries(lanes).some(([key, mark]) => prev_lanes[key] !== mark)
+  const reads: FollowReads = { all: next_all, lanes }
   assert(reads.all >= prev_all, 'read marks never go backward')
   return { reads, changed }
 }

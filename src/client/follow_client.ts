@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { chat_wait_ms } from '../shared/constants'
 import {
   follow_draft_key,
+  follow_read_batch,
   follow_state_valid,
   path_follow,
   type FollowDraftPatch,
@@ -233,8 +234,23 @@ export class FollowHub {
     }
   }
 
+  // One queue slot even for a long history. Publish only the final snapshot so an
+  // intermediate acknowledgement cannot cause the same missing reads to be queued again.
   private async post(patch: FollowPatch, watch: Watch): Promise<void> {
     try {
+      if (patch.kind === 'read' && patch.lanes) {
+        const entries = Object.entries(patch.lanes)
+        let start = 0
+        while (entries.length - start > follow_read_batch) {
+          const lanes = Object.fromEntries(entries.slice(start, start + follow_read_batch))
+          const part = await follow_write({ ...patch, lanes })
+          if (!part.ok) return
+          await part.arrayBuffer()
+          if (this.watch !== watch) return
+          start += follow_read_batch
+        }
+        if (start > 0) patch = { ...patch, lanes: Object.fromEntries(entries.slice(start)) }
+      }
       const response = await follow_write(patch)
       if (!response.ok) return
       const data: unknown = await response.json()
