@@ -34,7 +34,7 @@ import {
   type WorkflowAbout,
   type WorkflowThinking,
 } from '../shared/workflows'
-import { cli_entry, repo_root } from '../cli/board_process'
+import { cli_entry, home_root } from '../cli/board_process'
 import { grant_open, type Grant } from './grant'
 import { time_real, type Time } from '../shared/time'
 import { body_grant, body_read, json_error } from './http_body'
@@ -695,7 +695,7 @@ function host_launch(
       ...[...carried, ...thinking, ...woken, ...purpose],
     ],
     {
-      cwd: repo_root,
+      cwd: home_root,
       detached: true,
       stdio: 'ignore',
       env: process.env,
