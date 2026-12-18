@@ -7,6 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { work_kept_file, work_store } from './work_kept'
 import { sleep_drop, sleep_file } from '../server/agent_sleep'
+import { ask_ms } from '../server/agent_models'
+import { grant_open } from '../server/grant'
+import { VirtualTime } from '../simulation/virtual_time'
 import { saved_run } from './agent_host'
 import { HostCore, request_words } from './agent_host_core'
 
@@ -104,6 +107,21 @@ test('the run lookup reads exactly the adopted thread without starting or steeri
       for (const start of ['claude', 'agy']) {
         expect(await saved_run({ ...agent, start }, 'adopted')).toBeNull()
       }
+
+      const time = new VirtualTime()
+      const owner = grant_open({ kind: 'worker', id: 'host', time })
+      const silent = saved_run(agent, 'adopted', owner)
+      time.wall_step(ask_ms * 2)
+      time.advance(ask_ms - 1)
+      expect(owner.owned).toBe(1)
+      time.advance(1)
+      expect(await silent).toBeNull()
+      expect(owner.live).toBe(true)
+      expect(owner.owned).toBe(0)
+      const reading = saved_run(agent, 'adopted', owner)
+      owner.end()
+      expect(await reading).toBeNull()
+      expect(time.run_next_elapsed(ask_ms * 2)).toBe(false)
     } finally {
       fs.rmSync(folder, { recursive: true, force: true })
     }

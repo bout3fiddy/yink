@@ -14,7 +14,7 @@ import { engine_line_chars_max, lines as read_lines } from './agent_lines'
 import { events_count_max } from '../shared/whiteboard'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
-import { grant_open } from './grant'
+import { grant_open, type Grant } from './grant'
 import { worker_open } from './supervisor'
 import {
   efforts as effort_order,
@@ -260,6 +260,7 @@ export function codex_ask<Answer>(
   agent: AgentConfig,
   calls: readonly Entry[],
   answered: (message: Entry) => Answer | null,
+  owner?: Grant,
 ): Promise<Answer | null> {
   const client = { name: 'yink', title: 'Yink', version: '1' }
   const lines = [
@@ -267,7 +268,7 @@ export function codex_ask<Answer>(
     { method: 'initialized' },
     ...calls,
   ].map(call => JSON.stringify(call))
-  return program_ask(agent, codex_argv(agent), lines, answered)
+  return program_ask(agent, codex_argv(agent), lines, answered, owner)
 }
 
 // Runs the program in the agent's folder, writes it the lines, and reads the lines it prints
@@ -278,10 +279,11 @@ function program_ask<Answer>(
   argv: readonly string[],
   lines: readonly string[],
   answered: (message: Entry) => Answer | null,
+  parent?: Grant,
 ): Promise<Answer | null> {
   assert(argv.length > 0 && argv[0] !== '', 'a program is asked')
   assert(lines.length > 0, 'the program is asked something')
-  const owner = grant_open({ kind: 'worker', id: 'models', time: time_real })
+  const owner = grant_open({ kind: 'worker', id: 'models', time: parent?.time ?? time_real })
   return new Promise((resolve) => {
     const settle = (answer: Answer | null) => {
       if (!owner.live) return
@@ -289,6 +291,9 @@ function program_ask<Answer>(
       owner.end()
       resolve(answer)
     }
+    // Completing a query stops only its helper. Leaving the host stops any unfinished read.
+    const release = parent?.own(() => settle(null))
+    if (release) owner.own(release)
     const opened = worker_open(owner, 'helper', ask_ms, (run) => {
       let child: ReturnType<typeof spawn>
 

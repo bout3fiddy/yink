@@ -479,3 +479,38 @@ test('program exit keeps failures for both the current and waiting senders', () 
     ])
   }
 })
+
+test('a silent engine is replaced without losing its turn or replaying an unechoed request', () => {
+  const { store, kept } = disk()
+  const core = new HostCore(counter(), undefined, undefined, store)
+  begun(core, { id: id(1), state: 'received', text: 'Write it' })
+  const next = { id: id(2), state: 'received', text: 'Sign it' }
+  const [unechoed] = written(core.request(next))
+  core.request({ id: id(3), state: 'received', text: 'Stopped' })
+  core.stop(id(3))
+  const guest = { id: id(4), state: 'received', guest_name: 'Sam', text: 'My turn' }
+  expect(core.request(guest)).toEqual([])
+
+  const actions = core.restarted()
+  expect(actions.slice(0, 2)).toEqual([
+    { kind: 'recall', id: id(1) },
+    { kind: 'recall', id: id(2) },
+  ])
+  expect(kept()).toEqual([{ id: id(1) }, { id: id(2) }, { id: id(4) }])
+  expect(core.claude(replay(unechoed.uuid))).toEqual([])
+  expect(core.request(next)).toEqual([])
+  const [handed] = written(actions)
+  expect(written(actions)).toHaveLength(1)
+  expect(handed.message.content[0].text).toContain('Sam, a guest,')
+  expect(core.in_hand()).toEqual([guest.id])
+  expect(core.recalled(id(1), 'Written.')).toEqual([
+    { kind: 'ack', id: id(1), state: 'updated', message: 'Written.' },
+  ])
+  const [asked] = core.recalled(id(2), null)
+  if (asked?.kind !== 'unsure') throw new Error('the person was not asked')
+  expect(core.answer(asked.key, true)).toEqual([])
+  core.claude(replay(handed.uuid))
+  const [retry] = written(core.claude(result('Hello Sam.')))
+  expect(retry.message.content[0].text).toContain('Sign it')
+  expect(core.in_hand()).toEqual([next.id])
+})

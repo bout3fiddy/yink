@@ -839,11 +839,15 @@ class AgentHost {
       if ('worker' in this.thinker && this.thinker.worker === worker_ref) {
         this.thinker.engine = claude
         this.thinker.run = run
+        this.thinker.resume = use ?? null
+        this.act(this.core.restarted())
+        this.thinker_pace()
       }
       claude.exits((code) => {
         const live = run.grant.live
         run.exited()
-        if (live) void this.claude_gone(code)
+        // The exit itself can cross the quiet deadline and start a replacement.
+        if (live && this.claude === claude) void this.claude_gone(code)
       })
       return () => {
         if (worker_ref?.quiet) {
@@ -1355,7 +1359,7 @@ class AgentHost {
   // The requests of a turn sent together share one read of the vendor's history.
   private async recall(id: string) {
     const agent = { ...this.place.agent, folder: this.folder }
-    this.reading ??= saved_run(agent, this.thinker.resume)
+    this.reading ??= saved_run(agent, this.thinker.resume, this.grant)
     const reading = this.reading
     const words = (await reading)?.get(id) ?? null
     if (this.reading === reading) this.reading = null
@@ -1369,7 +1373,7 @@ class AgentHost {
       this.claude_start(id)
     }
 
-    this.claude?.write(line)
+    if ('run' in this.thinker && this.thinker.run.grant.live) this.thinker.engine.write(line)
     this.thinker_pace(true)
   }
 
@@ -1987,7 +1991,7 @@ class AgentHost {
     this.port_server?.close()
     file_remove(port_file(this.binding_file))
     if (this.exit === 'leaving') binding_drop(this.binding_file)
-    setTimeout(() => process.exit(code), 300).unref()
+    this.grant.time.timeout_set(() => process.exit(code), 300, true)
   }
 }
 
@@ -2206,7 +2210,7 @@ async function chat_read(place: Place) {
 
 // Only Codex can read back a finished turn without sending a new message. Claude echoes
 // stdin and agy reports the current conversation id. Neither establishes an old result.
-export async function saved_run(agent: AgentConfig, resume: string | null) {
+export async function saved_run(agent: AgentConfig, resume: string | null, owner?: Grant) {
   if (resume === null || agent_speaks(agent) !== 'codex') return null
 
   const params = { threadId: resume, includeTurns: true }
@@ -2215,7 +2219,7 @@ export async function saved_run(agent: AgentConfig, resume: string | null) {
     if (message.id !== 2) return null
     const result = message.result as { thread?: unknown } | undefined
     return codex_answers(resume, result?.thread)
-  })
+  }, owner)
 }
 
 // What the person is asked before the agent acts: what it wants to do, in its own terms.

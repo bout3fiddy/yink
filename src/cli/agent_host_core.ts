@@ -197,15 +197,15 @@ const naming_uuid = '00000000-0000-4000-8000-000000000000'
 const names_fallback = ['Fennel', 'Wren', 'Juniper', 'Pip', 'Sorrel', 'Tansy', 'Bramble', 'Moss']
 
 type RunningTurn =
-  | { phase: 'idle'; ids: [] }
-  | { phase: 'running' | 'interrupting'; ids: string[] }
+  | { phase: 'idle'; requests: [] }
+  | { phase: 'running' | 'interrupting'; requests: HostRequest[] }
 
 export class HostCore {
   // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
-  private readonly sent = new Map<string, string>()
+  private readonly sent = new Map<string, HostRequest>()
 
   // Taken into the turn now running, in the order they were taken.
-  private turn: RunningTurn = { phase: 'idle', ids: [] }
+  private turn: RunningTurn = { phase: 'idle', requests: [] }
 
   // Only the person can have several requests in hand. A guest or another agent has one
   // turn to itself, including while its first message still awaits an echo.
@@ -363,7 +363,7 @@ export class HostCore {
     )
     if (!this.owned.has(request.id)) this.keep([request.id], [{ id: request.id }])
     const uuid = this.uuid()
-    this.sent.set(uuid, request.id)
+    this.sent.set(uuid, request)
     this.sender = request.asked_by !== undefined ? { agent: request.asked_by }
       : request.guest_name !== undefined ? 'guest' : 'person'
 
@@ -406,9 +406,10 @@ export class HostCore {
       return []
     }
 
-    const waiting = [...this.sent.values()].includes(id)
+    const waiting = [...this.sent.values()].some(request => request.id === id)
 
-    if (this.owned.has(id) || (!waiting && !this.turn.ids.some(one => one === id))) return []
+    const running = this.turn.requests.some(one => one.id === id)
+    if (this.owned.has(id) || (!waiting && !running)) return []
 
     this.stopped.add(id)
 
@@ -462,7 +463,7 @@ export class HostCore {
   }
 
   private hand(): readonly string[] {
-    return [...this.sent.values(), ...this.turn.ids]
+    return [...this.sent.values(), ...this.turn.requests].map(request => request.id)
   }
 
   // What the board is told of the host's own messages: nothing but an answer, which is said.
@@ -489,6 +490,30 @@ export class HostCore {
     return !this.busy() && this.recovering.size === 0
   }
 
+  // The supervisor replaced a silent engine. The listener stays up, so there may be no
+  // redelivery. Recover even an unechoed message, but hand waiting senders over as usual.
+  restarted(): HostAction[] {
+    const actions: HostAction[] = []
+    this.keep([...this.stopped])
+    for (const request of [...this.turn.requests, ...this.sent.values()]) {
+      const { id } = request
+      if (this.owned.delete(id) || this.stopped.has(id)) continue
+      this.recovering.set(id, { request })
+      actions.push({ kind: 'recall', id })
+    }
+    this.hand_clear()
+    return [...actions, ...this.released()]
+  }
+
+  private hand_clear() {
+    this.sent.clear()
+    this.turn = { phase: 'idle', requests: [] }
+    this.sender = null
+    this.stopped.clear()
+    this.said.clear()
+    this.asks.clear()
+  }
+
   // The program exited. This host is leaving, but a crash before it tells the board must
   // leave a successor the same failures, including for requests still waiting their turn.
   gone(message: string): Ack[] {
@@ -499,20 +524,20 @@ export class HostCore {
     this.keep(held, failed.map(answer => ({ id: answer.id, answer })))
     this.recovering.clear()
     this.held.length = 0
-    this.sent.clear()
-    this.turn = { phase: 'idle', ids: [] }
-    this.sender = null
+    this.hand_clear()
+    this.owned.clear()
     return failed
   }
 
   private taken(uuid: string): HostAction[] {
-    const id = this.sent.get(uuid)
+    const request = this.sent.get(uuid)
 
-    if (id === undefined) return []
+    if (request === undefined) return []
 
+    const { id } = request
     this.sent.delete(uuid)
-    if (this.turn.phase === 'idle') this.turn = { phase: 'running', ids: [] }
-    this.turn.ids.push(id)
+    if (this.turn.phase === 'idle') this.turn = { phase: 'running', requests: [] }
+    this.turn.requests.push(request)
 
     if (this.stopped.has(id)) {
       if (this.turn.phase === 'interrupting') return []
@@ -521,14 +546,14 @@ export class HostCore {
       return [interrupt(this.uuid())]
     }
 
-    const first = this.turn.ids.find(one => !this.owned.has(one))
+    const first = this.turn.requests.find(one => !this.owned.has(one.id))?.id
     if (first === undefined) return []
     return [{ kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } }]
   }
 
   // A progress update belongs to the newest request in this turn.
   private spoke(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.ids.filter((held) => !this.stopped.has(held)).at(-1)
+    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
     const text = typeof message.text === 'string' ? message.text.trim() : ''
 
     if (id === undefined || this.naming || text === '') return []
@@ -537,7 +562,7 @@ export class HostCore {
   }
 
   private stepped(message: Record<string, unknown>): HostAction[] {
-    const id = this.turn.ids.filter((held) => !this.stopped.has(held)).at(-1)
+    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
 
     if (id === undefined || this.naming) return []
 
@@ -573,10 +598,10 @@ export class HostCore {
       return this.naming_echoed ? [named] : [{ kind: 'unechoed' }, named]
     }
 
-    const turn = this.turn.ids
+    const turn = this.turn.requests.map(request => request.id)
     const interrupted = this.turn.phase === 'interrupting'
     const first = turn.find(one => !this.owned.has(one))
-    this.turn = { phase: 'idle', ids: [] }
+    this.turn = { phase: 'idle', requests: [] }
     if (this.sent.size === 0) this.sender = null
     const open = turn.filter((id) => !this.stopped.has(id))
 
