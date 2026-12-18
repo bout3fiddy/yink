@@ -310,7 +310,10 @@ export const room_names = (page: Page) => chats_list(page).locator('.chat__room-
 export async function chats_open(page: Page) {
   const pill = chat_pill(page)
 
-  if ((await pill.getAttribute('aria-expanded')) !== 'true') await pill.click()
+  // The pill can turn after the drawer arrives. Tap it once it rests. WebKit can
+  // delay a mouse release long enough for the press to open the agent's dialog.
+  await panel_arrived(pill)
+  if ((await pill.getAttribute('aria-expanded')) !== 'true') await pill.tap()
 
   await expect(chats_list(page)).toBeVisible()
 }
