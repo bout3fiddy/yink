@@ -119,6 +119,8 @@ export class Board {
   private readonly local: Grant
   private readonly waiters = new Set<(result: ImageResult) => void>()
   private document_state_cached: DocumentState | null = null
+  private records_cached?: { clock: number; records: DocumentRecord[] }
+  private guest_count_in_push?: number
   private commit_failed = false
   private persistence: Persistence = { phase: 'clean' }
   private readonly clock_opened: number
@@ -167,20 +169,11 @@ export class Board {
       ...canvas_media(pictures, this.videos),
       session: this.session,
       record_get: (id) => this.room.getRecord(id),
-      guest_shapes_count: () => this.shapes().filter(shape_is_guest).length,
+      guest_shapes_count: () => this.guest_count_in_push ??= this.document_records('push')
+        .filter((record) => record.typeName === 'shape' && shape_is_guest(record)).length,
     }
 
-    // The room calls only the authorizers registered here. A refusal skips that record
-    // and lets the page take the board's word for it.
-    const authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
-      const write = { ...args, guest: args.session.meta.guest }
-      const decision = canvas_rules.record_authorize<T>(write, this.canvas)
-      if (decision.kind === 'stamped') {
-        assert(args.type === 'create', 'the room can rewrite only a new record')
-        assert(write.guest !== null && args.next.typeName === 'shape', 'only guest ink is stamped')
-      }
-      return decision.kind === 'refused' ? null : decision.record
-    }
+    const authorize = this.authorize
     const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
       user: authorize, document: authorize, page: authorize,
       asset: authorize, binding: authorize, shape: authorize,
@@ -420,6 +413,23 @@ export class Board {
     return dropped
   }
 
+  // The room calls only the authorizers registered here. A refusal skips that record
+  // and lets the page take the board's word for it.
+  private readonly authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
+    const write = { ...args, guest: args.session.meta.guest }
+    const decision = canvas_rules.record_authorize<T>(write, this.canvas)
+    if (decision.kind === 'stamped') {
+      assert(args.type === 'create', 'the room can rewrite only a new record')
+      assert(write.guest !== null && args.next.typeName === 'shape', 'only guest ink is stamped')
+      assert(this.guest_count_in_push !== undefined, 'a new mark passed the guest limit')
+      this.guest_count_in_push++
+    } else if (decision.kind === 'kept' && args.type === 'delete' &&
+      args.prev.typeName === 'shape' && this.guest_count_in_push !== undefined) {
+      this.guest_count_in_push--
+    }
+    return decision.kind === 'refused' ? null : decision.record
+  }
+
   session_open(
     session_id: string,
     role: Role,
@@ -469,6 +479,7 @@ export class Board {
 
     if (this.connection(session_id, socket) !== 'current') return
     this.commit_failed = false
+    this.guest_count_in_push = undefined
     this.room.handleSocketMessage(session_id, message)
     if (!this.commit_failed || this.connection(session_id, socket) !== 'current') return
 
@@ -563,8 +574,15 @@ export class Board {
     return (document as { meta?: unknown }).meta
   }
 
-  private document_records(): DocumentRecord[] {
-    return this.room.getCurrentSnapshot().documents.map((document) => document.state)
+  private document_records(view: 'committed' | 'push' = 'committed'): DocumentRecord[] {
+    const clock = this.room.getCurrentDocumentClock()
+    if (this.records_cached?.clock === clock) return this.records_cached.records
+
+    const records = this.room.getCurrentSnapshot().documents.map((document) => document.state)
+    // All operations in a push share one clock. Its authorizer may see a partial
+    // batch, and rollback can return that clock to the next writer.
+    if (view === 'committed') this.records_cached = { clock, records }
+    return records
   }
 
   image_put(hash: string, bytes: Uint8Array, bounds: SketchBounds | null = null): boolean {
