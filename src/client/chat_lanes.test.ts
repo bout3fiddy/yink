@@ -339,6 +339,16 @@ test('marks move only when there is something new to see', () => {
   expect(reads_advanced(seen(9), 9, true, null)).toEqual(seen(9))
 })
 
+test('opening a chat already read across the board leaves the read effect at rest', () => {
+  const reads = seen(4)
+  const entries = thread_entries(braid, [], reads.all, [], joined)
+  const advanced = reads_advanced(reads, 4, true, id_of('Builder'))
+
+  // use_chat_read stores the result and runs again whenever the object changes.
+  expect(reads_compact(advanced, entries, joined, 4)).toBe(reads)
+  expect(reads_advanced(reads, 3, true, id_of('Reviewer'))).toBe(reads)
+})
+
 test('what is in every lane is seen once any lane has been on screen', () => {
   const said = { text: 'a note', answer_seq: 5, created_at_ms: 1 }
   const all = thread_entries(braid, [], 4, [said], joined)

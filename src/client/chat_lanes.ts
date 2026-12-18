@@ -162,9 +162,11 @@ export function reads_advanced(
 
   if (reads.all === null) return { all: answers_count, lanes: {} }
 
-  if (!viewing) return reads
+  // A lane mark covered by the board would be dropped by reads_compact, making
+  // use_chat_read store the same marks and run again on every render.
+  if (!viewing || reads.all >= answers_count) return reads
 
-  if (chat === null) return reads.all < answers_count ? { ...reads, all: answers_count } : reads
+  if (chat === null) return { ...reads, all: answers_count }
 
   if ((reads.lanes[chat] ?? 0) >= answers_count) return reads
 
