@@ -44,6 +44,7 @@ import { agent_message_valid, agent_messages_max, type AgentMessage } from '../s
 import { answer_titled, title_valid } from '../shared/agent_marks'
 import { envelope_decode, envelope_encode, event_journal_bytes_max, StorageError } from './storage'
 import type { Disk } from './storage'
+import { journal_assemble, type JournalState } from './approval_journal'
 import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
 import { asks_kept_max, type AskKept } from '../shared/board_asks'
 
@@ -1288,29 +1289,34 @@ export class BoardEvents {
       if (terminal(event.state)) for (const key of image_keys(event.id)) crops.delete(key)
     }
 
-    const payload = new TextEncoder().encode(
-      JSON.stringify({
-        events: next,
-        ...(crops.size && { crops: Object.fromEntries(crops) }),
-        ...(log.messages.length > 0 && { agent_chat: log }),
-        retired_through_ms: watermark,
-        answers_count,
-        changes_count,
-      }),
-    )
+    const state: JournalState = {
+      events: next,
+      crops,
+      messages: log.messages,
+      chat_retired_through_ms: log.messages.length > 0 ? log.retired_through_ms : null,
+      meta: { retired_through_ms: watermark, answers_count, changes_count },
+    }
+    const payload = new TextEncoder().encode(JSON.stringify(journal_assemble(state)))
     assert(payload.length <= event_journal_bytes_max - 1024, 'the complete journal fits')
     const encoded = envelope_encode({ kind: 'events', label: '-', payload })
     const approval = next.some((event) => !!event.approval)
-    let write: 'uncertain' | 'confirmed' = 'uncertain'
 
     try {
       this.disk.transaction(() => {
         if (kept !== undefined) asks_kept_write(this.disk, kept)
-        this.disk.write_atomic(file, encoded, approval)
+        this.disk.journal_write(state, encoded, approval)
       })
-      write = 'confirmed'
-    } finally {
-      journal_verify(this.disk, encoded, write === 'confirmed')
+    } catch (error) {
+      // A fault after commit must not leave the old in-memory exposure available to inspect.
+      let written: Uint8Array | null = null
+      try {
+        written = this.disk.read(file)
+      } catch {
+        assert(false, 'cannot determine the durable event journal; restart required')
+      }
+      const replaced = written !== null && Buffer.from(encoded).equals(written)
+      assert(!replaced, 'ambiguous event commit; restart required')
+      throw error
     }
 
     assert(new Set(next.map((e) => e.id)).size === next.length, 'each id is addressable')
@@ -1323,9 +1329,7 @@ export class BoardEvents {
     if (kept !== undefined) this.kept = kept
     this.changed()
     this.observer?.(next)
-
     for (const hash of this.videos_released) released.add(hash)
-
     this.videos_released = new Set()
     this.videos_remove([...released].filter((hash) => !kept_videos.has(hash)))
   }
@@ -1362,18 +1366,6 @@ export class BoardEvents {
       }
     }
   }
-}
-
-function journal_verify(disk: Disk, encoded: Uint8Array, confirmed: boolean): void {
-  // A fault after commit must not leave the old in-memory exposure available to inspect.
-  let written: Uint8Array | null = null
-  try {
-    written = disk.read(file)
-  } catch {
-    assert(false, 'cannot determine the durable event journal; restart required')
-  }
-  const replaced = written !== null && Buffer.from(encoded).equals(written)
-  assert(replaced === confirmed, 'ambiguous event commit; restart required')
 }
 
 type Creation = {

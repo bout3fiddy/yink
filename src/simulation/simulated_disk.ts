@@ -5,6 +5,7 @@
 
 import { assert } from '../shared/assert'
 import { picture_hash_pattern } from '../shared/board_picture'
+import type { JournalState } from '../server/approval_journal'
 import {
   board_file_header, board_file_holds, board_file_open, type BoardFile,
 } from '../server/board_file'
@@ -193,6 +194,11 @@ export class SimulatedDisk implements Disk {
     this.tx_written = []
     for (const [name, bytes] of written) this.on_write(name, bytes)
     return result
+  }
+
+  journal_write(state: JournalState, bytes: Uint8Array, approval = false): void {
+    if (this.dead) throw new SimulatedCrash()
+    this.transaction(() => this.board_open().write_journal(state, bytes, approval))
   }
 
   write_atomic(name: FileName, bytes: Uint8Array, approval = false): void {

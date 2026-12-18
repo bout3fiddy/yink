@@ -6,7 +6,8 @@ import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
 import {
-  journal_open, journal_rows_read, journal_rows_write, journal_schema,
+  journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
+  journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
 import { board_file_limits, header_size_bytes_max, StorageError } from './storage'
 
@@ -25,7 +26,7 @@ const schema = `
   CREATE TABLE stamp (name TEXT PRIMARY KEY, header TEXT, bytes INTEGER NOT NULL);
   CREATE TABLE files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL,
     CHECK(name IN ('takes.state', 'asks.state', 'events.state')));
-  ${journal_schema}
+  ${journal_board_schema}
 `
 
 // A null header stamps absence. An incomplete header never matches a stamp.
@@ -34,7 +35,7 @@ export function board_file_header(bytes: Uint8Array): string {
   return end < 0 ? '' : new TextDecoder().decode(bytes.subarray(0, end))
 }
 
-type Change = { bytes: Uint8Array; approval: boolean }
+type Change = { bytes: Uint8Array; approval: boolean; journal?: JournalState }
 
 export function board_file_open(directory: string, old: OldFiles): BoardFile {
   assert(directory === ':memory:' || path.isAbsolute(directory), 'a board has a definite home')
@@ -99,7 +100,7 @@ class BoardFile {
       if (!row) throw Error('Missing board file stamp.')
       if (row.header === null && row.size === 0 && row.body === null) return null
       const bytes = name === 'events.state' && row.body === null
-        ? journal_rows_read(db, limit) : row.body
+        ? journal_board_read(db, limit) : row.body
       if (!(bytes instanceof Uint8Array) || bytes.length !== row.size ||
           board_file_header(bytes) !== row.header) {
         throw Error('Incomplete board file.')
@@ -120,6 +121,15 @@ class BoardFile {
     assert(bytes.length <= board_file_limits[name], 'the next opening can read the whole write')
     approval ||= !!this.pending.get(name)?.approval
     this.pending.set(name, { bytes: new Uint8Array(bytes), approval })
+  }
+
+  write_journal(state: JournalState, bytes: Uint8Array, approval = false): void {
+    if (!this.pending) return this.transaction(() => this.write_journal(state, bytes, approval))
+
+    assert(bytes.length > 0, 'a journal write cannot erase its envelope')
+    assert(bytes.length <= board_file_limits['events.state'], 'the journal fits its bound')
+    approval ||= !!this.pending.get('events.state')?.approval
+    this.pending.set('events.state', { bytes: new Uint8Array(bytes), approval, journal: state })
   }
 
   // Flat nesting. No file is touched until the outer work succeeds, and each name
@@ -166,7 +176,7 @@ class BoardFile {
             this.store(db, name, bytes)
           }
         }
-        for (const [name, change] of pending) this.store(db, name, change.bytes)
+        for (const [name, change] of pending) this.store(db, name, change.bytes, change.journal)
 
         // Check every row and unique index before replacing anything 1.13.0 sees.
         // From this point a crash may leave an old file ahead of its stamp.
@@ -182,7 +192,12 @@ class BoardFile {
     }
   }
 
-  private store(db: Sqlite, name: HeldName, bytes: Uint8Array | null): void {
+  private store(
+    db: Sqlite,
+    name: HeldName,
+    bytes: Uint8Array | null,
+    journal?: JournalState,
+  ): void {
     assert(db === this.db, 'the stamp and contents belong to the same board')
     assert(this.pending !== undefined, 'every row belongs to a transaction')
     assert(this.state !== 'current' || this.pending.has(name), 'only changed files are replaced')
@@ -191,11 +206,18 @@ class BoardFile {
       .run(name, header, bytes?.length ?? 0)
 
     if (name === 'events.state') {
-      if (bytes && journal_rows_write(db, bytes)) {
+      if (bytes && journal) {
+        const end = bytes.indexOf(10) + 1
+        assert(end > 0 && end < bytes.length, 'the journal envelope has header and payload')
+        journal_tables_write(db, bytes.subarray(0, end), journal)
         db.exec("DELETE FROM files WHERE name='events.state'")
         return
       }
-      db.exec('DELETE FROM events; DELETE FROM journal')
+      if (bytes && journal_board_write(db, bytes)) {
+        db.exec("DELETE FROM files WHERE name='events.state'")
+        return
+      }
+      journal_board_clear(db)
     }
     if (bytes) db.prepare('INSERT OR REPLACE INTO files VALUES(?, ?)').run(name, bytes)
     else db.prepare('DELETE FROM files WHERE name=?').run(name)

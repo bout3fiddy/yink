@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
-import { journal_read, journal_save, journal_sqlite } from './approval_journal'
+import { journal_read, journal_save, journal_sqlite, type JournalState } from './approval_journal'
 import {
   board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
   type BoardFile, type OldFiles,
@@ -23,6 +23,7 @@ export type Disk = {
   // A resident board keeps one connection. Inspections finish with the operation.
   board_active?(active: boolean): void
   transaction<T>(work: () => T): T
+  journal_write(state: JournalState, bytes: Uint8Array, approval?: boolean): void
   read(name: FileName): Uint8Array | null
   write_atomic(name: FileName, bytes: Uint8Array, approval?: boolean): void
   picture_hashes(): string[]
@@ -303,6 +304,9 @@ export function disk_open(directory: string): Disk {
         active_tx = undefined
         file.close()
       }
+    },
+    journal_write(state, bytes, approval) {
+      use((file) => file.write_journal(state, bytes, approval))
     },
     read: (name) => board_file_holds(name)
       ? use((file) => file.read(name)) : file_read(directory, name),
