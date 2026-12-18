@@ -5,6 +5,7 @@ import { runtime } from './runtime'
 
 type Value = string | number | Uint8Array | null
 type Row = Record<string, Value>
+const statements_per_disk_max = 64
 export type Sqlite = {
   exec(sql: string): void
   prepare(sql: string): {
@@ -21,7 +22,22 @@ export function sqlite_open(file: string): Sqlite {
   const name = runtime === 'bun' ? 'bun:sqlite' : 'node:sqlite'
   const driver = load(name)
   const Database = runtime === 'bun' ? driver.Database : driver.DatabaseSync
-  return new Database(file)
+  const db = new Database(file)
+  // A simulated disk keeps the same connection across restarts. Reuse its compiled
+  // statements while each new room still reads and migrates the actual rows.
+  if (file !== ':memory:') return db
+  const statements = new Map<string, ReturnType<Sqlite['prepare']>>()
+  return {
+    exec: db.exec.bind(db),
+    close: db.close.bind(db),
+    prepare(sql) {
+      const cached = statements.get(sql)
+      if (cached) return cached
+      const statement = db.prepare(sql)
+      if (statements.size < statements_per_disk_max) statements.set(sql, statement)
+      return statement
+    },
+  }
 }
 
 export function sqlite_write(db: Sqlite, change: () => void): void {

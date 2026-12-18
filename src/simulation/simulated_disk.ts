@@ -39,7 +39,7 @@ export class SimulatedDisk implements Disk {
   // native scene does to recover in place, would otherwise outlive its own crash.
   dies_on_fault = false
   dead = false
-  on_write: (name: FileName, bytes: Uint8Array) => void = () => undefined
+  on_write?: (name: FileName, bytes: Uint8Array) => void
 
   // The process starts again on the same disk.
   revive(): void {
@@ -148,15 +148,13 @@ export class SimulatedDisk implements Disk {
     if (this.dead) throw new SimulatedCrash()
     if (this.board && board_file_holds(name)) return this.board.read(name)
 
-    if (name === 'board.snapshot' && this.board) {
-      return this.board.canvas_read() ?? this.files.get(name)?.slice() ?? null
+    // Both SQLite readers return fresh envelopes. Only stored bytes need copying.
+    if (name === 'board.snapshot' || name === 'native.journal') {
+      const current = name === 'board.snapshot'
+        ? this.board?.canvas_read() : this.board?.revisions_read()
+      if (current) return current
     }
-    if (name === 'native.journal' && this.board) {
-      return this.board.revisions_read() ?? this.files.get(name)?.slice() ?? null
-    }
-    const bytes = this.files.get(name)
-    // A copy, so that no caller can change what is "on disk" by accident.
-    return bytes === undefined ? null : bytes.slice()
+    return this.files.get(name)?.slice() ?? null
   }
 
   private before_write(): void {
@@ -181,6 +179,8 @@ export class SimulatedDisk implements Disk {
       },
       before_canvas_commit: () => this.before_write(),
       canvas_committed: () => {
+        // Only a write observer needs the whole room serialized on each commit.
+        if (!this.on_write) return
         const bytes = this.read('board.snapshot')!
         if (this.tx_depth) this.tx_written.push(['board.snapshot', bytes])
         else this.on_write('board.snapshot', bytes)
@@ -221,7 +221,7 @@ export class SimulatedDisk implements Disk {
     }
     const written = this.tx_written
     this.tx_written = []
-    for (const [name, bytes] of written) this.on_write(name, bytes)
+    for (const [name, bytes] of written) this.on_write?.(name, bytes)
     return result
   }
 
@@ -245,6 +245,6 @@ export class SimulatedDisk implements Disk {
     if (name === 'board.snapshot' || name === 'native.journal') {
       this.board?.mirror_stamp(name, bytes)
     }
-    this.on_write(name, bytes)
+    this.on_write?.(name, bytes)
   }
 }

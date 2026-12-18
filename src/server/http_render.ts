@@ -18,7 +18,9 @@ import {
 import { png_size } from '../shared/png'
 import type { BoardRegistry } from './board_registry'
 import type { RenderResult } from './board_renders'
-import { body_grant, body_discard, body_read, json_error, lookup_error } from './http_body'
+import {
+  body_grant, body_discard, body_read, body_revoked, json_error, lookup_error,
+} from './http_body'
 import { json_no_store } from './http_sessions'
 
 const ask_unreadable = () =>
@@ -52,7 +54,11 @@ export async function render_route(
 
   if (missing.length > 0) return unknown_shapes(missing)
 
-  return render_response(session, await lookup.board.render(ask, body_grant(request)))
+  const picture = await lookup.board.render(ask, body_grant(request))
+  const denied = body_revoked(request)
+  if (denied) return denied
+
+  return render_response(session, picture)
 }
 
 function render_response(session: string, result: RenderResult): Response {

@@ -6,6 +6,7 @@ import { BoardRegistry } from './board_registry'
 import { video_admit } from './board_videos'
 import { grant_end, grant_open } from './grant'
 import { body_admit, body_reserve, preview_put } from './http_body'
+import { render_route } from './http_render'
 import { video_put_route } from './http_video'
 import { wait_for_change } from './http_wait'
 
@@ -119,4 +120,36 @@ test('closing a socket can finish a read before revocation reaches its reservati
   grant_end(grant)
   finish()
   expect(returned).toBe(1)
+})
+
+test('a device forgotten while its picture is drawn is only refused', async () => {
+  const time = new VirtualTime()
+  const registry = BoardRegistry.open(registry_environment_simulated(time))
+  try {
+    const made = registry.create('Render revocation')
+    if (made.kind !== 'created') throw Error('board not created')
+    const session = made.session.id
+    const found = registry.board(session)
+    if (found.kind !== 'board') throw Error('board not opened')
+    const stage = { readyState: WebSocket.OPEN, send() {}, close() {} }
+    expect(found.board.session_open('stage', 'stage', stage)).toBe(true)
+
+    const grant = grant_open({ kind: 'device', id: 'phone', time })
+    const ask = JSON.stringify({ area: { x: 0, y: 0, w: 100, h: 100 } })
+    const request = new Request('http://localhost/api/render', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(ask.length) },
+      body: ask,
+    })
+    body_admit(request, grant)
+    const pending = render_route(request, registry, session)
+    let settled = false
+    void pending.then(() => { settled = true })
+    for (let turn = 0; turn < 8; turn++) await Promise.resolve()
+    expect(settled).toBe(false)
+    grant_end(grant)
+    expect((await pending).status).toBe(403)
+  } finally {
+    registry.destroy()
+  }
 })

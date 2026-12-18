@@ -202,14 +202,25 @@ class BoardFile {
   canvas_read(): Uint8Array | null {
     assert(!this.closed, 'canvas reads end with the board file')
     try {
-      let snapshot = this.canvas?.storage.getSnapshot()
-      if (!snapshot) {
-        if (!this.mirror_current('board.snapshot')) return null
-        const db = this.db
-        assert(db !== undefined, 'a current snapshot has a board file')
-        const meta = db.prepare('SELECT * FROM canvas_metadata').get()
+      if (!this.canvas && !this.mirror_current('board.snapshot')) return null
+      const db = this.db
+      assert(db !== undefined, 'a current snapshot has a board file')
+      const meta = db.prepare('SELECT * FROM canvas_metadata').get()
+      if (!meta || typeof meta.schema !== 'string') throw Error('Missing canvas schema.')
+      let records: string
+      if (this.canvas) {
+        // Opening checked every row. From then on SQLiteSyncStorage is the only writer
+        // and stores JSON.stringify(state) as UTF-8. Copy those bytes in snapshot order
+        // without decoding and serializing thousands of shapes on the pen's thread.
+        const row = db.prepare(`
+          SELECT coalesce(group_concat('{"state":' || CAST(state AS TEXT)
+            || ',"lastChangedClock":' || lastChangedClock || '}'), '') AS records
+          FROM canvas_documents
+        `).get()
+        if (typeof row?.records !== 'string') throw Error('Missing canvas records.')
+        records = '[' + row.records + ']'
+      } else {
         const decode = new TextDecoder('utf-8', { fatal: true })
-        if (!meta || typeof meta.schema !== 'string') throw Error('Missing canvas schema.')
         const rows = db.prepare('SELECT id, state, lastChangedClock FROM canvas_documents')
         const documents: RoomSnapshot['documents'] = []
         for (const row of rows.iterate()) {
@@ -218,16 +229,16 @@ class BoardFile {
           if (state.id !== row.id) throw Error('Mismatched canvas record.')
           documents.push({ state, lastChangedClock: row.lastChangedClock as number })
         }
-        const deleted = db.prepare('SELECT id, clock FROM canvas_tombstones ORDER BY clock')
-        snapshot = {
-          tombstoneHistoryStartsAtClock: meta.tombstoneHistoryStartsAtClock as number,
-          documentClock: meta.documentClock as number,
-          documents,
-          tombstones: Object.fromEntries(deleted.all().map(row => [row.id, row.clock])),
-          schema: JSON.parse(meta.schema),
-        }
+        records = JSON.stringify(documents)
       }
-      const payload = new TextEncoder().encode(JSON.stringify(snapshot))
+      const deleted = db.prepare('SELECT id, clock FROM canvas_tombstones ORDER BY clock')
+      const tombstones = Object.fromEntries(deleted.all().map(row => [row.id, row.clock]))
+      const schema = JSON.parse(meta.schema)
+      const payload = new TextEncoder().encode(
+        `{"tombstoneHistoryStartsAtClock":${JSON.stringify(meta.tombstoneHistoryStartsAtClock)},` +
+        `"documentClock":${JSON.stringify(meta.documentClock)},"documents":${records},` +
+        `"tombstones":${JSON.stringify(tombstones)},"schema":${JSON.stringify(schema)}}`,
+      )
       return envelope_encode({ kind: 'board', label: '-', payload })
     } catch (cause) {
       if (cause instanceof AssertionError) throw cause
@@ -245,6 +256,11 @@ class BoardFile {
   ): T {
     assert(!this.canvas && !this.pending, 'a board opens one room outside any other write')
     assert(!!this.old.mirror_header, 'the board can inspect the 1.13.0 copy')
+    const clock = snapshot.documentClock
+    assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
+    assert(snapshot.clock === clock, 'the old and new clocks start on the same timeline')
+    assert(snapshot.tombstoneHistoryStartsAtClock === clock, 'older pages must fully resync')
+    assert(!Object.keys(snapshot.tombstones ?? {}).length, 'no pre-restart deletion is replayed')
     const current = this.mirror_current('board.snapshot')
     const header = current ? null : this.old.mirror_header('board.snapshot')
     return this.transaction(() => {
@@ -264,12 +280,11 @@ class BoardFile {
         const remove = db.prepare('DELETE FROM canvas_documents WHERE id=?')
         for (const id of discarded) remove.run(id)
       }
-      const clock = snapshot.documentClock
-      assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
       assert(!current || clock > storage.getClock(), 'a restart advances the stored clock')
       db.prepare(`UPDATE canvas_metadata
         SET documentClock=?, tombstoneHistoryStartsAtClock=?`).run(clock, clock)
       db.exec('DELETE FROM canvas_tombstones')
+      assert(storage.getClock() === clock, 'migration starts at the persisted restart clock')
       this.canvas = { storage, ...notify }
       return connect(storage)
     }, true)
@@ -334,6 +349,8 @@ class BoardFile {
       })
       this.state = complete ? 'current' : 'stale'
       this.pending = undefined
+      assert(!changed || !!this.canvas, 'a canvas commit has a room to read back')
+      assert(opening || room === this.canvas, 'a transaction cannot replace its own room')
       if (changed) this.old.canvas_committed?.()
     } catch (error) {
       // A refused record still gets tldraw's usual response. A failed write or
