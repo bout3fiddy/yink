@@ -162,6 +162,13 @@ test('take_bundle_format lists phrases, base_sequence, shapes, hashes and stays 
     takes: [{ id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55', phrases: huge }],
   })
   expect(cut!.length).toBeLessThanOrEqual(bundle_chars_max)
+
+  // A take longer than the bundle lists says so, though it fits (#167).
+  const many = huge.slice(0, 65).map((phrase) => ({ ...phrase, text: 'go' }))
+  const listed = take_bundle_format({
+    takes: [{ id: '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55', phrases: many }],
+  })
+  expect(listed).toContain('… and 1 more (use whiteboard-take for full phrases)')
 })
 
 test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when closed', async () => {

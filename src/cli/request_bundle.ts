@@ -212,6 +212,9 @@ export function take_bundle_format(input: BundleInput): string | null {
     const secs = typeof take.seconds === 'number' ? `, ${take.seconds.toFixed(1)}s` : ''
     lines.push(`Take ${take.id} (${page}${secs}):`)
     lines.push(...take.phrases.slice(0, 64).map(phrase_line))
+    // Phrases left out are said, though the bundle fits (#167).
+    const more = take.phrases.length - 64
+    if (more > 0) lines.push(`  … and ${more} more (use whiteboard-take for full phrases)`)
   }
 
   const all_ids = ordered_take_ids(input.takes)
