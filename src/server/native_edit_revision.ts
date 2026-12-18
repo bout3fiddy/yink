@@ -55,6 +55,11 @@ import {
 import { edit_filled, type EditDefaults } from './native_edit_fill'
 import { error_reason } from '../shared/error_reason'
 import { pages_max } from '../shared/page_name'
+import {
+  entry_json, journal_format, journal_text_bytes_max, journal_version,
+  revisions_retained_max, type EntryJson,
+} from './revision_rows'
+export { revisions_retained_max } from './revision_rows'
 
 export type RevisionChange = {
   readonly id: string
@@ -163,13 +168,9 @@ export type RevisionJournalOutcome =
 // Eight revisions match the Agent canvas history. Each holds at most one request of records
 // after and the same count before, so a full journal and a pending revision encode within the
 // 32 MiB bound storage already reads for `.state` files.
-export const revisions_retained_max = 8
 export const revision_bytes_max = 2 * 1024 * 1024
 export const revision_conflicts_reported_max = 64
 export const request_id_pattern = /^[A-Za-z0-9_-]{8,64}$/
-const journal_text_bytes_max = 24 * 1024 * 1024
-const journal_format = 'native_edit_revisions'
-const journal_version = 1
 const parent_depth_max = 64
 const record_id_length_max = 256
 const placeholder_pattern = /^(shape|binding):new-[A-Za-z0-9_-]{1,64}$/
@@ -1341,19 +1342,6 @@ async function revision_store_update<R>(
   return result.applied
 }
 
-type ChangeJson = [string, SceneRecord | null, SceneRecord | null]
-
-type EntryJson = {
-  author?: BoardMember
-  sequence: number
-  request_id: string | null
-  request_hash: string | null
-  reverts: number | null
-  reverted_by: number | null
-  write_clock: number
-  changes: ChangeJson[]
-}
-
 type JournalJson = {
   format: string
   version: number
@@ -1364,17 +1352,6 @@ type JournalJson = {
   id_sequence_next: number
   entries: EntryJson[]
   pending: null | { entry: EntryJson; id_sequence_next: number }
-}
-
-function entry_json(entry: RevisionEntry): EntryJson {
-  const changes: ChangeJson[] = entry.changes.map((change) => [
-    change.id,
-    change.before,
-    change.after,
-  ])
-  assert(changes.length === entry.changes.length, 'every change is encoded')
-  assert(changes.length <= scene_operations_max, 'encoded changes are bounded')
-  return { ...entry, changes }
 }
 
 export function revision_journal_encode(journal: RevisionJournal): string {

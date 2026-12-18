@@ -148,8 +148,13 @@ export class SimulatedDisk implements Disk {
     if (this.dead) throw new SimulatedCrash()
     if (this.board && board_file_holds(name)) return this.board.read(name)
 
-    const bytes = name === 'board.snapshot'
-      ? this.board?.canvas_read() ?? this.files.get(name) : this.files.get(name)
+    if (name === 'board.snapshot' && this.board) {
+      return this.board.canvas_read() ?? this.files.get(name)?.slice() ?? null
+    }
+    if (name === 'native.journal' && this.board) {
+      return this.board.revisions_read() ?? this.files.get(name)?.slice() ?? null
+    }
+    const bytes = this.files.get(name)
     // A copy, so that no caller can change what is "on disk" by accident.
     return bytes === undefined ? null : bytes.slice()
   }
@@ -170,8 +175,8 @@ export class SimulatedDisk implements Disk {
 
   private board_open(): BoardFile {
     return (this.board ??= board_file_open(':memory:', {
-      snapshot_header: () => {
-        const bytes = this.files.get('board.snapshot')
+      mirror_header: (name) => {
+        const bytes = this.files.get(name)
         return bytes ? board_file_header(bytes) : null
       },
       before_canvas_commit: () => this.before_write(),
@@ -237,7 +242,9 @@ export class SimulatedDisk implements Disk {
     assert(this.tx_depth === 0, 'only held board files join a transaction')
     this.replace(name, bytes)
     // The 1.13.0 copy is another crash point, even when it follows the commit at once.
-    if (name === 'board.snapshot') this.board?.canvas_stamp(bytes)
+    if (name === 'board.snapshot' || name === 'native.journal') {
+      this.board?.mirror_stamp(name, bytes)
+    }
     this.on_write(name, bytes)
   }
 }

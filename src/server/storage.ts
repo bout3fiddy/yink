@@ -260,8 +260,8 @@ function old_files_open(directory: string): OldFiles {
   assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
   assert(fs.statSync(directory).isDirectory(), 'mirrored board directory exists')
   return {
-    snapshot_header() {
-      const bytes = file_read(directory, 'board.snapshot', true)
+    mirror_header(name) {
+      const bytes = file_read(directory, name, true)
       return bytes === null ? null : board_file_header(bytes)
     },
     header(name) {
@@ -341,6 +341,9 @@ export function disk_open(directory: string): Disk {
       if (name === 'board.snapshot') {
         return use((file) => file.canvas_read()) ?? file_read(directory, name)
       }
+      if (name === 'native.journal') {
+        return use((file) => file.revisions_read()) ?? file_read(directory, name)
+      }
       return file_read(directory, name)
     },
     write_atomic(name, bytes, approval) {
@@ -350,8 +353,8 @@ export function disk_open(directory: string): Disk {
       if (name === 'board.snapshot') {
         const written = file_read(directory, name)
         assert(written !== null && Buffer.compare(written, bytes) === 0, 'snapshot matches')
-        held?.canvas_stamp(bytes)
       }
+      if (name === 'board.snapshot' || name === 'native.journal') held?.mirror_stamp(name, bytes)
     },
   }
 }
@@ -423,7 +426,8 @@ export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Ar
 
 function file_read(directory: string, name: FileName, header = false): Uint8Array | null {
   assert(file_names.includes(name), 'file name is known')
-  assert(!header || board_file_holds(name) || name === 'board.snapshot', 'only mirrors are stamped')
+  const mirror = name === 'board.snapshot' || name === 'native.journal'
+  assert(!header || board_file_holds(name) || mirror, 'only mirrors are stamped')
   const file = path.join(directory, name)
   assert(path.dirname(file) === directory, 'files live directly in the data directory')
 
