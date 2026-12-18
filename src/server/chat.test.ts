@@ -820,7 +820,8 @@ test('an agent asks before it acts; the choice is kept once, until the answer', 
   const question = {
     key: question_key,
     text: 'wants to run',
-    detail: 'rm -rf build; '.repeat(800),
+    // As long as a page shows, each character four bytes in UTF-8 (#157).
+    detail: '𝄞'.repeat(12_000),
     shell: true,
     folder: 'yink',
     choices: ['Deny', 'Allow'],

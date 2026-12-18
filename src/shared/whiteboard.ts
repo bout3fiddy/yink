@@ -180,6 +180,10 @@ export type Asked = {
 export const asked_hops_max = 3
 
 export const request_size_bytes_max = 16 * 1024
+// A question too long to show whole is refused, and the agent told no. Its detail may take four
+// UTF-8 bytes a code point, beside the rest that fits a request (#157).
+const question_detail_max = 12_000
+export const question_bytes_max = request_size_bytes_max + 4 * question_detail_max
 export const request_id_pattern = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/
 export const text_code_points_max = 4000
 const text_controls = /[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u
@@ -245,8 +249,6 @@ export const recovery_question = {
   choices: ['Leave it', 'Run again'],
 }
 
-// A question too long to show whole is refused, and the agent told no.
-const question_detail_max = 12_000
 const words_short = (value: unknown, max: number) =>
   typeof value === 'string' &&
   value.trim() !== '' &&

@@ -52,6 +52,7 @@ import {
   retired_message,
   whiteboard_path,
   whiteboard_protocol,
+  question_bytes_max,
   question_valid,
   type BoardEvent,
 } from '../shared/whiteboard'
@@ -758,7 +759,7 @@ async function question_route(scoped: ScopedRequest, member: string) {
   if (request.method !== 'POST') return json_error(405, 'method', 'Ask a question with POST.')
 
   const lane = registry.managed(session) ? member : 'initial'
-  const body = await body_read(request, request_size_bytes_max)
+  const body = await body_read(request, question_bytes_max)
 
   if (!body.ok) return body.response
 
