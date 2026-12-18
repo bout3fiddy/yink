@@ -45,18 +45,11 @@ const push_wait_ms_p99_max = 8
 // machine; made from the board file it also reads every row. Three frames at 60 Hz keeps it
 // one hitch in a moving stroke, well short of the tenth of a second a pause shows from.
 const push_wait_ms_max = 50
-// Allow one durable COMMIT half the ordinary wait. Remove only the excess from the
-// measured write before computing the backlog. The copy syncs file, directory and stamp.
-const sync_ms = push_wait_ms_p99_max / 2
-const copy_syncs = 3
+// The compatibility copy syncs the file, directory and stamp and may checkpoint.
+// Keep its original three-sync budget. Charge every NORMAL commit in full.
+const copy_write_ms_max = 3 * push_wait_ms_p99_max / 2
 // The library sends the answers it held one frame later.
 const answers_held_ms = 17
-
-// A short timeout yields the same thread to the scheduler before every push. No one
-// signals this word. A quiet wake completes well within a millisecond.
-const wake_word = new Int32Array(new SharedArrayBuffer(4))
-const wake_after_ms = 0.05
-const quiet_wake_ms = 1
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-push-'))
 afterAll(() => fs.rmSync(directory, { recursive: true, force: true }))
@@ -124,28 +117,32 @@ function push(index: number): string {
 }
 
 // Linux counts the nanoseconds this thread was runnable but waiting for a CPU.
-// Read the counter around each wall interval. A nearby reference can miss the preemption
-// itself. Sleeping, waiting for I/O and running other board work still cost wall time.
-// Where the counter is absent, charge the whole interval.
+// Elsewhere we can only see if the process was preempted during this very interval.
+// A sample taken just before or after it can miss the preemption entirely.
 const schedstat = '/proc/thread-self/schedstat'
 const has_schedstat = fs.existsSync(schedstat)
 
-function queued_ms(): number {
-  if (!has_schedstat) return 0
+function scheduler() {
+  if (!has_schedstat) return process.resourceUsage().involuntaryContextSwitches
   return Number(fs.readFileSync(schedstat, 'utf8').split(' ')[1]) / 1e6
 }
 
 function start() {
-  return { cpu: process.cpuUsage(), queued_ms: queued_ms(), wall_ms: performance.now() }
+  return { cpu: process.cpuUsage(), counter: scheduler(), wall_ms: performance.now() }
 }
 
 function elapsed(since: ReturnType<typeof start>) {
   const wall_ms = performance.now() - since.wall_ms
-  const waiting_ms = queued_ms() - since.queued_ms
+  const delta = scheduler() - since.counter
   // Process CPU includes other threads. The board can spend at most the wall interval
-  // on this thread. Count even the CPU used during the durable write.
+  // on this thread. Count even the CPU used during the write.
   const { user, system } = process.cpuUsage(since.cpu)
   const cpu_ms = Math.min(wall_ms, (user + system) / 1000)
+  // A process switch could involve a different thread. Only on a switch, allow
+  // at most one frame of this interval's wall time beyond CPU. A sleep or blocked
+  // write can overlap a switch too. The raw median and CPU bounds get no allowance.
+  const allowance_ms = delta > 0 ? Math.min(push_wait_ms_p99_max, wall_ms - cpu_ms) : 0
+  const waiting_ms = has_schedstat ? delta : allowance_ms
   return { wall_ms, board_ms: Math.max(0, wall_ms - waiting_ms), cpu_ms }
 }
 
@@ -161,18 +158,20 @@ type Turn = {
   at_ms: number
   kind: 'push' | 'timer'
   spent: Duration
-  write?: Duration
+  copy?: Duration
 }
 
 // Replay the same turns on one thread. A push waits behind every earlier push and timer.
-// Cap each write after removing its own CPU queue time so no delay is subtracted twice.
+// Cap the copy write after removing its CPU queue time so no delay is subtracted twice.
 function schedule(turns: Turn[], clock: 'wall_ms' | 'board_ms' | 'cpu_ms') {
   let free_ms = 0
   const waits_ms: number[] = []
-  for (const { at_ms, kind, spent, write } of turns) {
-    const limit_ms = kind === 'push' ? sync_ms : copy_syncs * sync_ms
-    const excess_ms = Math.max(0, (write?.board_ms ?? 0) - limit_ms)
-    const cost_ms = clock === 'board_ms' ? Math.max(0, spent.board_ms - excess_ms) : spent[clock]
+  for (const { at_ms, kind, spent, copy } of turns) {
+    const excess_ms = Math.max(0, (copy?.board_ms ?? 0) - copy_write_ms_max)
+    // The fallback can attribute a switch elsewhere in the timer to the copy.
+    // Never deduct any CPU when combining the two adjustments.
+    const adjusted_ms = Math.max(spent.cpu_ms, spent.board_ms - excess_ms)
+    const cost_ms = clock === 'board_ms' ? adjusted_ms : spent[clock]
     free_ms = Math.max(free_ms, at_ms) + cost_ms
     if (kind === 'push') waits_ms.push(free_ms - at_ms)
   }
@@ -194,7 +193,6 @@ async function pushes_run() {
     const pen = page_socket(answers)
     page_connect(board, 'pen', 'draw', pen)
     page_connect(board, 'stage', 'stage', page_socket([]))
-    // Measure each real COMMIT. A separate benchmark can miss a slow sync or checkpoint.
     const db = file!['db']!
     expect(db.prepare('PRAGMA journal_mode').get()?.journal_mode).toBe('wal')
     expect(db.prepare('PRAGMA synchronous').get()?.synchronous).toBe(2) // FULL
@@ -218,23 +216,26 @@ async function pushes_run() {
         if (!time.run_next_elapsed(until_ms)) return
         const spent = elapsed(since)
         timer_ms_max = Math.max(timer_ms_max, spent.wall_ms)
-        turns.push({ at_ms: time.elapsed_ms(), kind: 'timer', spent, write: copies[before] })
+        turns.push({ at_ms: time.elapsed_ms(), kind: 'timer', spent, copy: copies[before] })
       }
     }
     for (let index = 0; index < pushes_count; index += 1) {
       const at_ms = Math.floor((index * 1000) / pushes_per_second)
-      const before = performance.now()
-      Atomics.wait(wake_word, 0, 0, wake_after_ms)
-      wake_ms.push(performance.now() - before)
       timers_run(at_ms)
       const since = start()
       board.session_message('pen', pen, push(index))
-      await microtasks_drain()
+      // Include sync-core's queued notification. Check the answer before the event loop.
+      await Promise.resolve()
       const spent = elapsed(since)
       expect(commits.length).toBe(index + 1)
-      const commit = commits[index]!
-      work_ms.push(spent.wall_ms - commit.wall_ms)
-      turns.push({ at_ms, kind: 'push', spent, write: commit })
+      expect(answers.length).toBe(index + 1)
+      work_ms.push(spent.wall_ms - commits[index]!.wall_ms)
+      turns.push({ at_ms, kind: 'push', spent })
+      // This drain uses a real setImmediate. Time that turn separately. A short
+      // Atomics.wait before the push never visits the event loop or sees its delays.
+      const before = performance.now()
+      await microtasks_drain()
+      wake_ms.push(performance.now() - before)
     }
     timers_run(time.elapsed_ms() + answers_held_ms)
     const hash = board.document_state().hash
@@ -277,20 +278,23 @@ test('a pen pushing 30 times a second on 5,000 shapes waits within the bound', a
   const wake = spread(run.wake_ms)
   const wait = schedule(run.turns, 'board_ms')
   const actual = schedule(run.turns, 'wall_ms')
+  const pushes = run.turns.filter(t => t.kind === 'push').map(t => t.spent)
+  const gap = spread(pushes.map(t => t.wall_ms - t.cpu_ms))
+  const excluded = pushes.map(t => t.wall_ms - t.board_ms)
   console.log(`canvas push wait, ${shapes_count} shapes: ${actual.text}` +
     `; longest board timer ${run.timer_ms_max.toFixed(2)} ms`)
   console.log(`SQLite COMMIT: ${commits.text}; copy write ${copy_ms.toFixed(2)} ms`)
   console.log(`canvas work outside COMMIT: ${work.text}`)
   console.log(`canvas push CPU: ${cpu.text}`)
-  const clock = has_schedstat ? 'excluding CPU queue' : 'wall clock'
-  console.log(`canvas push wait (${clock}, sync ≤ ${sync_ms} ms): ${wait.text}`)
-  // The thread can also block waiting for other work. Allow one measured wake delay
-  // above the quiet budget at p99, at most one 120 Hz frame. CPU gets no allowance.
-  const extra_ms = Math.min(push_wait_ms_p99_max, Math.max(0, wake.p99 - quiet_wake_ms))
-  console.log(`canvas thread wake: ${wake.text}; allowance ${extra_ms.toFixed(2)} ms`)
+  console.log(`canvas push wall less process CPU: ${gap.text}`)
+  console.log(`canvas setImmediate after answer: ${wake.text}`)
+  const clock = has_schedstat ? 'CPU queue' : `involuntary switch, ≤ ${push_wait_ms_p99_max} ms`
+  const count = excluded.filter(ms => ms > 0).length
+  console.log(`canvas excluded (${clock}), ${count}/${pushes_count}: ${spread(excluded).text}`)
+  console.log(`canvas push wait (${clock}, copy write ≤ ${copy_write_ms_max} ms): ${wait.text}`)
   expect(work.p50).toBeLessThanOrEqual(push_work_ms_p50_max)
   expect(cpu.p99).toBeLessThanOrEqual(push_wait_ms_p99_max)
   expect(cpu.max).toBeLessThanOrEqual(push_wait_ms_max)
-  expect(wait.p99).toBeLessThanOrEqual(push_wait_ms_p99_max + extra_ms)
-  expect(wait.max).toBeLessThanOrEqual(push_wait_ms_max + extra_ms)
+  expect(wait.p99).toBeLessThanOrEqual(push_wait_ms_p99_max)
+  expect(wait.max).toBeLessThanOrEqual(push_wait_ms_max)
 }, 60_000)
