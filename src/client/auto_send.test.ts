@@ -4,6 +4,7 @@ import { takes_text } from '../shared/take'
 import { microtasks_drain } from '../simulation/virtual_time'
 import { heard_levels, type Heard } from './auto_ear'
 import { AutoSend, hand, hand_rest, rest, voice_rest } from './auto_send'
+import { queue_words, queue_words_set } from './voice_queue'
 
 test('the surer the turn is finished, the sooner it goes', () => {
   expect(voice_rest({ done: 1 })).toBe(rest.least)
@@ -289,4 +290,19 @@ test('a take stopped by hand goes by itself when an earlier one went as it ran',
   } finally {
     auto.dispose()
   }
+})
+
+// Paused, the words heard so far stay in view; closed, they go with it (#136).
+test('a closed recording leaves no words for the next to show', () => {
+  const auto = new AutoSend('default', null, {
+    ear: { tap: () => () => {}, heard: () => null, forget: () => {} },
+    signal: () => new AbortController().signal,
+    elapsed_ms: () => 0,
+    every: () => () => {},
+  })
+  queue_words_set('private words')
+  auto.pause()
+  expect(queue_words()).toBe('private words')
+  auto.dispose()
+  expect(queue_words()).toBe('')
 })

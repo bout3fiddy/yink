@@ -19,6 +19,8 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener)
 }
 
+export const queue_words = (): string => words
+
 export function use_queue_words(): string {
-  return useSyncExternalStore(subscribe, () => words, () => '')
+  return useSyncExternalStore(subscribe, queue_words, () => '')
 }

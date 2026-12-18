@@ -149,6 +149,8 @@ export class AutoSend {
       if (this.disposed) return
       this.disposed = true
       this.pause()
+      // Closed, what it heard shows on no recording that follows, on this board or another.
+      queue_words_set('')
       unlisten?.()
       if (board) board.take.sends_itself = false
       host.on_dispose?.()
