@@ -499,6 +499,14 @@ mutate Pending ForgetOnSend NoLostInk
 mutate Pending ReapplyAcked Once
 mutate Pending SkipClockJump CurrentEpoch
 
+check Room Room pass
+mutate Room CheckBeforeWait PageLimit
+mutate Room SweepBeforeWait ShownKept
+mutate Room GuestBeforeWait GuestCap
+mutate Room StaleBatchCap GuestCap
+mutate Room WriteAfterClose NoWriteAfterClose
+mutate Room TrustStaleVideo VideoKept
+
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"
 
