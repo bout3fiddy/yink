@@ -96,6 +96,14 @@ check Claims Members pass
 mutate Claims DropReplay Ownership
 mutate Claims CutAll OnlyTarget
 mutate Claims AllowStale Confirmed
+mutate Claims DropOnEnd KeptUntilHeard
+mutate Claims DropOnRefusal KeptUntilHeard
+mutate Claims DropOnRestart KeptUntilHeard
+mutate Claims AnswerFirst Delivers
+mutate Claims NeedAnchor Delivers
+mutate Claims RerunUnknown OneRun
+mutate Claims AskFirst PersonLast
+mutate Claims TakeOld Stable
 
 check Revisions Revisions pass
 mutate Revisions AckEarly Durable
@@ -375,6 +383,7 @@ mutate Turns JoinOnSend EchoOnly
 mutate Turns StopWaiting Targets
 mutate Turns ForgetStop Targets
 mutate Turns ForgetAnswered OneAnswer
+mutate Turns GuestSteers Isolated
 
 check Gestures Gestures pass
 mutate Gestures KeepPan PanOnly
