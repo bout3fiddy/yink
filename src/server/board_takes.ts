@@ -288,12 +288,13 @@ export class BoardTakes {
   }
 
   // On disk first, then in hand, then told: a failed write changes nothing here.
-  private commit(next: readonly TakeKept[]): void {
+  private commit(next: readonly TakeKept[], pieced?: { id: string; elapsed_ms: number }): void {
     assert(next.length <= takes_kept_max, 'a board keeps a few takes')
     const payload = new TextEncoder().encode(JSON.stringify({ takes: next }))
     assert(payload.length <= takes_file_bytes_max - 1024, 'the takes fit their file')
     this.disk.write_atomic(file, envelope_encode({ kind: 'takes', label: '-', payload }))
     this.takes = next
+    if (pieced !== undefined) this.pieced_ms.set(pieced.id, pieced.elapsed_ms)
     const waiting = new Set(
       next.flatMap((take) =>
         take.phrases.flatMap((p) => (p.audio.length > 0 ? [key(take.id, p.n)] : [])),
@@ -344,8 +345,7 @@ export class BoardTakes {
     const others = at < 0 ? takes.slice(-(takes_kept_max - 1)) : takes
     const next = at < 0 ? [...others, placed] : takes.map((take, i) => (i === at ? placed : take))
     assert(next.filter((take) => take.id === value.take).length === 1, 'the take is kept once')
-    this.pieced_ms.set(value.take, this.time.elapsed_ms())
-    this.commit(backlog_trimmed(next))
+    this.commit(backlog_trimmed(next), { id: value.take, elapsed_ms: this.time.elapsed_ms() })
     return 'kept'
   }
 

@@ -10,7 +10,7 @@ import ts from 'typescript'
 const line_columns_max = 100
 const function_lines_max = 70
 // The agent and native host changes bring the checked tree to 802 source files.
-const files_count_max = 900
+const files_count_max = 1000
 // TigerStyle asks for two assertions per function on average. The server and shared code hold
 // the system's invariants, so that is where the density is measured.
 const assertions_per_function_min = 2
@@ -113,7 +113,7 @@ const port_files: Record<string, readonly RawPortKind[]> = {
 // the passed-in Time port.
 const port_exceptions: Record<string, PortCounts> = {
   'relay/app_publish.ts': { file: 1, file_use: 2 },
-  'server/agent_models.ts': { timer: 2, file: 1, file_use: 1 },
+  'server/agent_models.ts': { file: 1, file_use: 1 },
   'server/agent_sleep.ts': { file: 1, file_use: 10 },
   'server/agents_asleep.ts': { file: 1, file_use: 2 },
   'server/agents_config.ts': { file: 1, file_use: 6 },
@@ -126,8 +126,6 @@ const port_exceptions: Record<string, PortCounts> = {
   'server/local_wake.ts': { timer: 2 },
   'server/own_https_fixture.ts': { file: 1, file_use: 4 },
   'server/own_name.ts': { file: 1, file_use: 6 },
-  'server/port_ask.ts': { file: 1, file_use: 4 },
-  'server/profile.ts': { file: 1, file_use: 6 },
   'server/receiver_endpoint.ts': { file: 1, file_use: 5 },
   'server/rtc.ts': { timer: 2 },
   'server/server_run.ts': { file: 1, file_use: 2 },

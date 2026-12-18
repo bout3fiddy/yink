@@ -9,7 +9,7 @@ const origin = 'https://example.tldraw-sync.com'
 const token = 'a'.repeat(64)
 const devices = [createHash('sha256').update(token).digest('hex')]
 
-async function wake(macs: WebSocket[]) {
+async function wake(sockets: WebSocket[], tags: (ws: WebSocket) => string[] = () => ['mac']) {
   const values = new Map<string, unknown>([['origin', origin], ['keys', { devices, codes: [] }]])
   let ready: Promise<unknown> | undefined
   const ctx = {
@@ -20,8 +20,8 @@ async function wake(macs: WebSocket[]) {
     blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
     setWebSocketAutoResponse() {},
     acceptWebSocket() {},
-    getWebSockets: () => macs,
-    getTags: () => ['mac'],
+    getWebSockets: (tag?: string) => sockets.filter((ws) => !tag || tags(ws).includes(tag)),
+    getTags: tags,
   } as unknown as DurableObjectState
   const old = globalThis.WebSocketRequestResponsePair
   globalThis.WebSocketRequestResponsePair = class {
@@ -68,6 +68,20 @@ test('a closing Mac cannot break a paired visit or keep a disconnected Mac onlin
   await door.webSocketClose(current, 1006, '')
   expect((await page(door)).status).toBe(503)
   expect((await page((await wake([stale])).door)).status).toBe(503)
+})
+
+test('a visitor that left while the handshake server slept is told to the Mac', async () => {
+  const sent: number[] = []
+  const mac = {
+    readyState: WebSocket.OPEN,
+    deserializeAttachment: () => ({ id: 'b'.repeat(64), generation: null }),
+    send: (bytes: Uint8Array) => void sent.push((frame_decode(bytes) as { type: number }).type),
+  } as unknown as WebSocket
+  const visitor = { readyState: WebSocket.CLOSED, deserializeAttachment: () => ({ id: 1 }) }
+  const left = visitor as unknown as WebSocket
+  const { door } = await wake([mac, left], (ws) => ws === mac ? ['mac'] : ['v:1'])
+  await door.webSocketClose(left, 1006, '')
+  expect(sent).toEqual([frame.ws_close])
 })
 
 test('a Mac reconnecting under yink.app updates the stored Durable Object origin', async () => {

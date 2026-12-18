@@ -273,3 +273,37 @@ test('port_choose migrates --port from an older service file before settings.jso
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+// The service reads the port and the boards' folder from settings.json, so it is told where
+// that file is: one kept outside the install folder would be missed at login.
+test('the service is told where its settings are kept, under systemd and launchd', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-service-settings-'))
+  try {
+    const commands = `
+      agent=$HOME/service
+      unit=tldraw-sync.service
+      label=app.yink.board
+      domain=gui/0
+      runtime=/usr/bin/node
+      entry=$HOME/current/lib/yink.mjs
+      home=$HOME/installed
+      port=8989
+      board_path=/usr/bin
+      settings_file="$HOME/private & kept/settings.json"
+      systemctl() { return 0; }
+      loginctl() { :; }
+      launchctl() { return 0; }
+      plutil() { return 0; }
+      board_systemd && cat "$agent" && board_launchd && cat "$agent"
+    `
+    const res = run_fixture(root, commands)
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    const text = res.stdout.toString()
+    const kept = path.join(root, 'private & kept/settings.json')
+    expect(text).toContain(`Environment="YINK_SETTINGS=${kept}"`)
+    const escaped = kept.replace('&', '&amp;')
+    expect(text).toContain(`<key>YINK_SETTINGS</key><string>${escaped}</string>`)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

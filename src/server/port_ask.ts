@@ -4,10 +4,10 @@
 
 import { execFile } from 'node:child_process'
 import dgram from 'node:dgram'
-import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
-import type { Time, TimerHandle } from '../shared/time'
+import type { PortStore } from './home_file'
+import { time_real, type Time, type TimerHandle } from '../shared/time'
 import type { PortMapDeps, Route } from './port_map'
 
 const route_wait_ms = 2000
@@ -189,14 +189,12 @@ function fetch_home(url: string, init: RequestInit): Promise<Response> {
 
 export const ways_file = 'ways_open.json'
 
-// `directory`: the data directory, where the ways open are written down.
+// A mapping is durable in the same home as the devices being met.
 export function port_map_deps(
-  log: (line: string) => void, directory: string, time: Time,
+  log: (line: string) => void, directory: string, ports: PortStore, time: Time = time_real,
 ): PortMapDeps {
   assert(typeof log === 'function', 'what is found is said')
   assert(path.isAbsolute(directory), 'the ways open are kept in the data directory')
-  const file = path.join(directory, ways_file)
-  assert(typeof crypto === 'object', 'the platform is here')
   return {
     route: () => route_read(),
     udp: (...args) => udp(time, ...args),
@@ -205,12 +203,6 @@ export function port_map_deps(
     nonce: () => crypto.getRandomValues(new Uint8Array(12)),
     time,
     log,
-    kept: {
-      read: () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').slice(0, 256 * 1024) : null),
-      write: (text) => {
-        fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 })
-        fs.renameSync(`${file}.tmp`, file)
-      },
-    },
+    ports,
   }
 }
