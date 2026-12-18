@@ -151,7 +151,7 @@ function live_receivers(): {
   mac.from_handshake(frame_encode({ type: frame.ws_open, id, path: '/sync', headers: [] }))
   mac.ws_opened(id, null)
   page.from_line(frame_encode({ type: frame.ws_accept, id, protocol: null }))
-  handshake.restore([id], true, null)
+  handshake.restore([id], true, { app: null, epoch: 0 })
   return [
     { core: mac, hear: (b) => mac.from_handshake(b), give: 'ws_send', end: 'leave' },
     { core: page, hear: (b) => page.from_line(b), give: 'live', end: 'leave' },

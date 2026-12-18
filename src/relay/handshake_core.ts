@@ -130,22 +130,21 @@ export class HandshakeCore {
     state: MacState | null,
   ): HandshakeAction[] {
     assert(this.streams.size === 0, 'a handshake server is restored before it serves')
-    assert(mac || state === null, 'only a Mac connected has state')
+    assert(mac === (state !== null), 'a restored Mac has kept state')
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0 && id <= 0xffff_ffff, 'a live connection has its id')
     }
-    if (!mac) {
+    if (!mac || state === null) {
       this.binding = { phase: 'waiting' }
       this.epoch = 0
       this.seq = 0
       return live.map((id) => ({ kind: 'shut', id, code: 1012, reason: 'The computer went away.' }))
     }
-    const kept: MacState = state ?? { app: null, epoch: 0 }
     assert(
-      Number.isInteger(kept.epoch) && kept.epoch >= 0 && kept.epoch <= epoch_max,
+      Number.isInteger(state.epoch) && state.epoch >= 0 && state.epoch <= epoch_max,
       'an epoch fits sixteen bits',
     )
-    let high = kept.epoch
+    let high = state.epoch
     for (const id of live) high = Math.max(high, id >>> 16)
     if (high >= epoch_max) {
       this.binding = { phase: 'waiting' }
@@ -161,8 +160,8 @@ export class HandshakeCore {
     for (const id of live) {
       this.streams.set(id, { kind: 'live', phase: 'open', parts: [], part_bytes: 0 })
     }
-    this.binding = { phase: 'bound', app: kept.app }
-    return [{ kind: 'mac_keep', state: { app: kept.app, epoch: this.epoch } }]
+    this.binding = { phase: 'bound', app: state.app }
+    return [{ kind: 'mac_keep', state: { app: state.app, epoch: this.epoch } }]
   }
 
   get mac_here(): boolean {

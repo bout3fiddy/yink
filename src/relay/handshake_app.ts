@@ -236,23 +236,19 @@ export function app_said(kept: unknown[]): App | null {
   return new Set(apps.map((a) => JSON.stringify(a))).size === 1 ? apps[0]! : null
 }
 
-// The state kept on the Mac's socket: { app, epoch }, or the legacy App alone (treated as epoch 0)
-// so a hibernated socket from before epochs still wakes cleanly.
+// The state kept on the Mac's socket: { app, epoch }. Any socket without it returns null so the
+// worker closes the connection and the Mac reconnects cleanly at epoch 0.
 export function mac_state_said(kept: unknown[]): MacState | null {
+  if (kept.length === 0) return null
   const states: MacState[] = []
   for (const item of kept) {
-    if (app_valid(item)) {
-      states.push({ app: item, epoch: 0 })
-      continue
-    }
-    if (typeof item !== 'object' || item === null) continue
+    if (typeof item !== 'object' || item === null) return null
     const { app, epoch } = item as { app?: unknown; epoch?: unknown }
     if (typeof epoch !== 'number' || !Number.isInteger(epoch) || epoch < 0 || epoch > 0xffff) {
-      continue
+      return null
     }
-    if (app !== null && !app_valid(app)) continue
+    if (app !== null && !app_valid(app)) return null
     states.push({ app, epoch })
   }
-  if (states.length === 0) return null
   return { app: app_said(states.map((s) => s.app)), epoch: Math.max(...states.map((s) => s.epoch)) }
 }

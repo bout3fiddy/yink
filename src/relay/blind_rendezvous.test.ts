@@ -291,7 +291,7 @@ test('worker edge turns away strangers and cross-site fetches without waking Doo
 // own HTML and never a pack whose digest mismatches the named build.
 test('Door serves the checked app, never Mac HTML or a tampered pack', async () => {
   const { app, env } = await build_pack()
-  const mac_ws = fake_socket('mac', app)
+  const mac_ws = fake_socket('mac', { app, epoch: 0 })
   const storage = fake_storage([['origin', origin], ['keys', { devices: [digest], codes: [] }]])
   const { door, restore } = await wake_door(storage, [mac_ws], env)
   try {
@@ -337,7 +337,8 @@ test('Door serves the checked app, never Mac HTML or a tampered pack', async () 
     const old_fetch = globalThis.fetch
     globalThis.fetch = (async () => new Response('', { status: 404 })) as unknown as typeof fetch
     try {
-      const bad_mac = fake_socket('mac', { id: 'f'.repeat(64), generation: null })
+      const bad_app = { id: 'f'.repeat(64), generation: null }
+      const bad_mac = fake_socket('mac', { app: bad_app, epoch: 0 })
       const bad = await wake_door(storage, [bad_mac], tampered_env)
       try {
         expect((await bad.door.fetch(relay_req('/assets/app.js'))).status).toBe(503)
@@ -356,7 +357,7 @@ test('Door serves the checked app, never Mac HTML or a tampered pack', async () 
 // WebSockets are refused at the worker without reaching the Mac.
 test('direct Mac passes offers and pairing and refuses board data and live sockets', async () => {
   const { app, env } = await build_pack()
-  const mac_ws = fake_socket('mac', { ...app, direct: true })
+  const mac_ws = fake_socket('mac', { app: { ...app, direct: true }, epoch: 0 })
   const storage = fake_storage([['origin', origin], ['keys', { devices: [digest], codes: [] }]])
   const { door, restore } = await wake_door(storage, [mac_ws], env)
   try {
@@ -403,7 +404,7 @@ test('direct Mac passes offers and pairing and refuses board data and live socke
 // visitor stream instead of merely removing one stream.
 test('an oversized Mac frame closes the Mac socket and all visitor streams', async () => {
   const { app, env } = await build_pack()
-  const mac_ws = fake_socket('mac', app)
+  const mac_ws = fake_socket('mac', { app, epoch: 0 })
   const visitor_ws = fake_socket('v:1', { id: 1 })
   const storage = fake_storage([['origin', origin], ['keys', { devices: [digest], codes: [] }]])
   const { door, restore } = await wake_door(storage, [mac_ws, visitor_ws], env)
@@ -424,7 +425,7 @@ test('an oversized Mac frame closes the Mac socket and all visitor streams', asy
 // visitor socket with 1009 and notifies the Mac.
 test('oversized visitor live message closes the visitor socket with 1009', async () => {
   const { app, env } = await build_pack()
-  const mac_ws = fake_socket('mac', app)
+  const mac_ws = fake_socket('mac', { app, epoch: 0 })
   const v_bin = fake_socket('v:1', { id: 1 })
   const v_txt = fake_socket('v:2', { id: 2 })
   const storage = fake_storage([['origin', origin], ['keys', { devices: [digest], codes: [] }]])
@@ -460,7 +461,7 @@ test('Door keeps no device list and lets the Mac alone judge devices and codes',
   ])
   storage.fail_put = (key) => key === 'keys' || key === 'keys_recovered'
 
-  const mac_ws = fake_socket('mac', { ...app, direct: true })
+  const mac_ws = fake_socket('mac', { app: { ...app, direct: true }, epoch: 0 })
   const first = await wake_door(storage, [mac_ws], env)
   try {
     wire_mac_gate(first.door, mac_ws, devices)
@@ -485,7 +486,7 @@ test('Door keeps no device list and lets the Mac alone judge devices and codes',
   }
 
   devices.forget_all()
-  const mac_again = fake_socket('mac', { ...app, direct: true })
+  const mac_again = fake_socket('mac', { app: { ...app, direct: true }, epoch: 0 })
   const restarted = await wake_door(storage, [mac_again], env)
   try {
     wire_mac_gate(restarted.door, mac_again, devices)

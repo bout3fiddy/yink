@@ -86,3 +86,64 @@ test('a Mac logs why its handshake server closed the call', () => {
   expect(logged.at(-1)).toBe('handshake: closed (1008: a second build forged line), calling again')
   expect(closed_why({ code: 1006, reason: '' })).toBe('1006')
 })
+
+test('a Mac reconnects after a 1012 service restart and names its build again', () => {
+  type Stub = {
+    readyState: number
+    binaryType: string
+    sent: Uint8Array[]
+    send(bytes: Uint8Array): void
+    close(): void
+    onopen: null | (() => void)
+    onclose: null | ((event: { code: number; reason: string }) => void)
+  }
+  const sockets: Stub[] = []
+  const clock = new VirtualTime()
+  const app = { id: 'e'.repeat(64), generation: `n1-${'f'.repeat(32)}` }
+  const client = new RelayClient({
+    handshake_url: 'wss://handshake.example/.relay/mac',
+    secret: 'a'.repeat(64),
+    local: 'http://127.0.0.1:1',
+    time: clock,
+    app,
+    log: () => undefined,
+    connect: () => {
+      const ws: Stub = {
+        readyState: 0,
+        binaryType: 'blob',
+        sent: [],
+        send: (bytes) => ws.sent.push(bytes),
+        close: () => undefined,
+        onopen: null,
+        onclose: null,
+      }
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    },
+  })
+  try {
+    expect(sockets).toHaveLength(1)
+    sockets[0]!.readyState = WebSocket.OPEN
+    sockets[0]!.onopen!()
+    expect(client.up).toBe(true)
+
+    sockets[0]!.onclose!({ code: 1012, reason: 'Handshake server updated.' })
+    expect(client.up).toBe(false)
+    expect(sockets).toHaveLength(1)
+
+    clock.advance(1500)
+    expect(sockets).toHaveLength(2)
+    sockets[1]!.readyState = WebSocket.OPEN
+    sockets[1]!.onopen!()
+    expect(client.up).toBe(true)
+    expect(sockets[1]!.sent).toHaveLength(1)
+    expect(frame_decode(sockets[1]!.sent[0])).toEqual({
+      type: frame.app,
+      id: 0,
+      app: app.id,
+      generation: app.generation,
+    })
+  } finally {
+    client.stop()
+  }
+})

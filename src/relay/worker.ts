@@ -134,6 +134,9 @@ export class Door {
     const core = new HandshakeCore(origin)
     const macs = this.open_sockets('mac')
     const state = mac_state_said(macs.map((ws) => ws.deserializeAttachment()))
+    if (macs.length > 0 && state === null) {
+      for (const ws of macs) close_safely(ws, 1012, 'Handshake server updated.')
+    }
     // A visitor's socket that closed while the handshake server slept is restored too: its close,
     // still to come, tells the Mac the stream ended.
     const live = this.ctx.getWebSockets()
@@ -141,7 +144,7 @@ export class Door {
       .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
       .filter((id): id is number => typeof id === 'number')
     this.core = core
-    this.act(core.restore(live, macs.length > 0, macs.length > 0 ? state : null))
+    this.act(core.restore(live, state !== null, state))
     return core
   }
 

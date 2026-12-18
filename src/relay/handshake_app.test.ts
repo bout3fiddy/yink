@@ -157,14 +157,18 @@ test('a handshake server woken from sleep knows the build its Mac named, or know
   expect(app_said([])).toBeNull()
 })
 
-test('mac_state_said reads epoch state and legacy App attachments', () => {
+test('mac_state_said accepts only { app, epoch } and rejects legacy App attachments', () => {
   const app = { id: 'a'.repeat(64), generation: `n1-${'b'.repeat(32)}` }
-  expect(mac_state_said([app])).toEqual({ app, epoch: 0 })
-  expect(mac_state_said([{ ...app, direct: true }])).toEqual({
+  expect(mac_state_said([])).toBeNull()
+  expect(mac_state_said([app])).toBeNull()
+  expect(mac_state_said([{ ...app, direct: true }])).toBeNull()
+  expect(mac_state_said([null])).toBeNull()
+  expect(mac_state_said([{ app, epoch: 1 }, app])).toBeNull()
+  expect(mac_state_said([{ app, epoch: 3 }])).toEqual({ app, epoch: 3 })
+  expect(mac_state_said([{ app: { ...app, direct: true }, epoch: 0 }])).toEqual({
     app: { ...app, direct: true },
     epoch: 0,
   })
-  expect(mac_state_said([{ app, epoch: 3 }])).toEqual({ app, epoch: 3 })
   expect(mac_state_said([{ app: null, epoch: 5 }])).toEqual({ app: null, epoch: 5 })
   expect(mac_state_said([{ app, epoch: 1 }, { app, epoch: 4 }])).toEqual({ app, epoch: 4 })
   const other = { id: 'c'.repeat(64), generation: null }
@@ -172,7 +176,9 @@ test('mac_state_said reads epoch state and legacy App attachments', () => {
     app: null,
     epoch: 4,
   })
-  expect(mac_state_said([{ app, epoch: -1 }, { app, epoch: 0x10000 }, null])).toBeNull()
+  expect(mac_state_said([{ app, epoch: -1 }])).toBeNull()
+  expect(mac_state_said([{ app, epoch: 0x10000 }])).toBeNull()
+  expect(mac_state_said([{ app: undefined, epoch: 0 }])).toBeNull()
 })
 
 // Found in review: a handshake server's Mac could name build after build, and the copy of the

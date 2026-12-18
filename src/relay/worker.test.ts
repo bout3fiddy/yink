@@ -42,9 +42,10 @@ function page(door: Door) {
 }
 
 test('a closing Mac cannot break a paired visit or keep a disconnected Mac online', async () => {
+  const app_old = { id: 'b'.repeat(64), generation: null }
   const stale = {
     readyState: WebSocket.CLOSING,
-    deserializeAttachment: () => ({ id: 'b'.repeat(64), generation: null }),
+    deserializeAttachment: () => ({ app: app_old, epoch: 0 }),
     serializeAttachment() {},
     close() {},
     send() { throw new TypeError("Can't call WebSocket send() after close().") },
@@ -78,7 +79,7 @@ test('a visitor that left while the handshake server slept is told to the Mac', 
   const sent: number[] = []
   const mac = {
     readyState: WebSocket.OPEN,
-    deserializeAttachment: () => ({ id: 'b'.repeat(64), generation: null }),
+    deserializeAttachment: () => ({ app: { id: 'b'.repeat(64), generation: null }, epoch: 0 }),
     serializeAttachment() {},
     close() {},
     send: (bytes: Uint8Array) => void sent.push((frame_decode(bytes) as { type: number }).type),
@@ -108,5 +109,120 @@ test('a Mac reconnecting under yink.app updates the stored Durable Object origin
     expect(values.get('origin')).toBe(migrated)
   } finally {
     ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_pair
+  }
+})
+
+function stub_socket(attachment: unknown, readyState: number = WebSocket.OPEN) {
+  const closed: { code: number; reason: string }[] = []
+  const sent: Uint8Array[] = []
+  let kept = attachment
+  const ws = {
+    readyState,
+    closed,
+    sent,
+    deserializeAttachment: () => kept,
+    serializeAttachment(value: unknown) {
+      kept = value
+    },
+    close(code: number, reason = '') {
+      ws.readyState = WebSocket.CLOSED
+      closed.push({ code, reason })
+    },
+    send(bytes: Uint8Array) {
+      sent.push(bytes)
+    },
+  }
+  return ws
+}
+
+test('a woken Door closes a Mac socket with an old attachment and keeps no stream', async () => {
+  const old_app = { id: 'b'.repeat(64), generation: null }
+  for (const legacy of [old_app, { ...old_app, direct: true }, null]) {
+    const mac = stub_socket(legacy)
+    const open_visitor = stub_socket({ id: 1 })
+    const gone_visitor = stub_socket({ id: 2 }, WebSocket.CLOSED)
+    const sockets = [mac, open_visitor, gone_visitor] as unknown as WebSocket[]
+    const tags = (ws: WebSocket) =>
+      ws === (mac as unknown as WebSocket)
+        ? ['mac']
+        : ws === (open_visitor as unknown as WebSocket)
+          ? ['v:1']
+          : ['v:2']
+    const { door } = await wake(sockets, tags)
+
+    expect(mac.closed).toEqual([{ code: 1012, reason: 'Handshake server updated.' }])
+    expect(open_visitor.closed).toEqual([{ code: 1012, reason: 'The computer went away.' }])
+    expect(mac.sent).toEqual([])
+    expect((await page(door)).status).toBe(503)
+
+    // Late in-flight Mac reply and delayed visitor close touch no stream on the closed Mac.
+    const late = frame_encode({ type: frame.response, id: 65_537, status: 200, headers: [] })
+    await door.webSocketMessage(mac as unknown as WebSocket, late.buffer as ArrayBuffer)
+    await door.webSocketClose(gone_visitor as unknown as WebSocket, 1006, '')
+    expect(mac.sent).toEqual([])
+  }
+})
+
+test('a Mac reconnecting after an old-attachment close starts clean at epoch 0', async () => {
+  const old_app = { id: 'b'.repeat(64), generation: null }
+  const old_mac = stub_socket(old_app)
+  const sockets: WebSocket[] = [old_mac as unknown as WebSocket]
+  const tags = (ws: WebSocket) => (sockets.includes(ws) ? ['mac'] : [])
+  const values = new Map<string, unknown>([['origin', origin]])
+  let ready: Promise<unknown> | undefined
+  const ctx = {
+    storage: {
+      get: async (key: string) => values.get(key),
+      put: async (key: string, value: unknown) => void values.set(key, value),
+    },
+    blockConcurrencyWhile: (run: () => Promise<unknown>) => (ready = run()),
+    setWebSocketAutoResponse() {},
+    acceptWebSocket(ws: WebSocket) {
+      sockets.push(ws)
+    },
+    getWebSockets: (tag?: string) => sockets.filter((ws) => !tag || tags(ws).includes(tag)),
+    getTags: tags,
+  } as unknown as DurableObjectState
+  const fresh = stub_socket(null)
+  const old_req_pair = globalThis.WebSocketRequestResponsePair
+  const old_ws_pair = (globalThis as { WebSocketPair?: unknown }).WebSocketPair
+  globalThis.WebSocketRequestResponsePair = class {
+    constructor(readonly request: string, readonly response: string) {}
+  }
+  ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+    0 = stub_socket(null)
+    1 = fresh
+  }
+  try {
+    const door = new Door(ctx, {} as ConstructorParameters<typeof Door>[1])
+    await ready
+    expect(old_mac.closed).toEqual([{ code: 1012, reason: 'Handshake server updated.' }])
+
+    const up = await door.fetch(
+      new Request('https://handshake.internal/mac', {
+        headers: { upgrade: 'websocket', 'x-relay-origin': origin },
+      }),
+    )
+    expect(up.status).toBe(101)
+    expect(fresh.deserializeAttachment()).toEqual({ app: null, epoch: 0 })
+
+    const named = frame_encode({ type: frame.app, id: 0, app: old_app.id, generation: null })
+    const keys = frame_encode({ type: frame.keys, id: 0, devices, codes: [] })
+    await door.webSocketClose(old_mac as unknown as WebSocket, 1012, 'Handshake server updated.')
+    await door.webSocketMessage(fresh as unknown as WebSocket, named.buffer as ArrayBuffer)
+    await door.webSocketMessage(fresh as unknown as WebSocket, keys.buffer as ArrayBuffer)
+    expect(fresh.closed).toEqual([])
+    expect(fresh.deserializeAttachment()).toEqual({ app: old_app, epoch: 0 })
+
+    const visit = page(door)
+    const req = frame_decode(fresh.sent[0]!)
+    expect('refused' in req).toBe(false)
+    if (!('refused' in req)) expect(req.id).toBe(1)
+    const reply = frame_encode({ type: frame.response, id: 1, status: 403, headers: [] })
+    await door.webSocketMessage(fresh as unknown as WebSocket, reply.buffer as ArrayBuffer)
+    expect((await visit).status).toBe(403)
+  } finally {
+    globalThis.WebSocketRequestResponsePair = old_req_pair
+    ;(globalThis as { WebSocketPair?: unknown }).WebSocketPair = old_ws_pair
   }
 })
