@@ -26,6 +26,7 @@ import { generation_headers } from '../shared/generation'
 import {
   type Binding,
   event_state_terminal,
+  recovery_question,
   request_id_pattern,
   whiteboard_path,
   whiteboard_protocol,
@@ -531,7 +532,7 @@ type Drawing =
   | { phase: 'detached'; since_ms: number }
 
 type BriefWrite = { phase: 'writing' | 'dirty'; done: Promise<void> }
-type Question = { phase: 'posting' | 'waiting'; event: string; yes: string }
+type Question = { phase: 'posting' | 'waiting' | 'retry'; event: string; yes: string }
 type Hydration = { phase: 'hydrating' | 'cancelled' }
 
 type AckStep =
@@ -1201,7 +1202,7 @@ class AgentHost {
 
     const hydrated =
       request.selection !== undefined ? selection_bundle_format(request.selected_shapes) : null
-    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    this.dispatch(request, hydrated)
   }
 
   private async hydrate_and_dispatch(request: HostRequest, pending: Hydration) {
@@ -1214,9 +1215,20 @@ class AgentHost {
 
       if (this.ending || pending.phase === 'cancelled') return
 
-      this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+      this.dispatch(request, hydrated)
     } finally {
       this.hydrating.delete(request.id)
+    }
+  }
+
+  private dispatch(request: HostRequest, hydrated: string | null) {
+    this.act(this.core.request(hydrated === null ? request : { ...request, hydrated }))
+    // A lost POST may have reached the board. Keep listening for the choice and reuse the
+    // same key on redelivery so that even a choice made in the meantime survives.
+    for (const [key, question] of this.questions) {
+      if (question.event === request.id && question.phase === 'retry') {
+        void this.question_ask({ kind: 'unsure', id: request.id, key })
+      }
     }
   }
 
@@ -1252,8 +1264,6 @@ class AgentHost {
       if (this.reading === reading) this.reading = null
     }
 
-    // The question, like an answer, must follow any receipt still on the way.
-    await this.acks.get(id)
     if (!this.ending) this.act(this.core.recalled(id, words))
   }
 
@@ -1313,10 +1323,16 @@ class AgentHost {
     const event = action.kind === 'unsure' ? action.id : this.core.in_hand().at(-1)
     if (event === undefined) return this.question_answered(action.key, false)
 
-    this.questions_drop(event, 'a newer question took its place')
+    if (!this.questions.has(action.key)) {
+      this.questions_drop(event, 'a newer question took its place')
+    }
     const asked = question_of(action, this.folder)
     const question: Question = { phase: 'posting', event, yes: asked.choices[1]! }
     this.questions.set(action.key, question)
+    if (action.kind === 'unsure') {
+      await this.acks.get(event)
+      if (this.ending || this.questions.get(action.key) !== question) return
+    }
     const status = await this.host_post('question', { event, ...asked })
 
     // A replacement or choice may arrive before the POST response.
@@ -1325,6 +1341,7 @@ class AgentHost {
     assert(question.phase === 'posting', 'only an outstanding question receives a status')
 
     if (status === 200) question.phase = 'waiting'
+    else if (action.kind === 'unsure') question.phase = 'retry'
     else {
       this.log(`question refused ${status}`)
       this.questions.delete(action.key)
@@ -2077,13 +2094,7 @@ async function chat_read(place: Place) {
 
 // What the person is asked before the agent acts: what it wants to do, in its own terms.
 export function question_of(action: Ask, folder: string) {
-  if (action.kind === 'unsure') {
-    return {
-      key: action.key,
-      text: "can't tell whether this finished. Run it again?",
-      choices: ['Leave it', 'Run again'],
-    }
-  }
+  if (action.kind === 'unsure') return { key: action.key, ...recovery_question }
   const { tool, input } = action
   const command = typeof input.command === 'string' ? input.command : null
   const file = typeof input.file_path === 'string' ? input.file_path : null

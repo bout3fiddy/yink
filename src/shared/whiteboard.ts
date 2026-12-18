@@ -240,6 +240,11 @@ export type Question = {
 }
 
 export const question_choices_max = 4
+export const recovery_question = {
+  text: "can't tell whether this finished. Run it again?",
+  choices: ['Leave it', 'Run again'],
+}
+
 const question_detail_max = 2000
 const words_short = (value: unknown, max: number) =>
   typeof value === 'string' &&

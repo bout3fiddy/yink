@@ -433,3 +433,31 @@ test('only a completed Codex turn bearing the request in its header supplies an 
   const newer = { ...done, status: 'interrupted' }
   expect(codex_answers('run', { id: 'run', turns: [done, newer] }).size).toBe(0)
 })
+
+test('a message that steered an interrupted turn can start its own after consent', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  for (const n of [1, 2]) queued(events, n, 'Try ' + n)
+  const uuid = counter()
+  const first = new HostCore(uuid)
+  for (const event of events.poll()) {
+    const sent = first.request(listened(event))
+    expect(told(events, sent)).toEqual(['received'])
+    expect(told(events, first.claude(replay(written(sent)[0].uuid)))).toEqual(['working'])
+  }
+
+  const next = new HostCore(uuid)
+  const second = listened(events.poll()[1])
+  next.request(second)
+  const [action] = next.recalled(second.id, null)
+  if (action?.kind !== 'unsure') throw new Error('the person was not asked')
+  const question = question_of(action, '/board')
+  expect(events.question(second.id, 'initial', question)).toMatchObject({
+    turn: { id: id(1), part: 'active' },
+  })
+  expect(events.choose(second.id, action.key, 1)).toMatchObject({ question: { chosen: 1 } })
+  expect(events.question(second.id, 'initial', question)).toMatchObject({ question: { chosen: 1 } })
+  const [message] = written(next.answer(action.key, true))
+  expect(told(events, next.claude(replay(message.uuid)))).toEqual(['working'])
+  expect(told(events, next.claude(result('Done.')))).toEqual(['updated'])
+  expect(events.chat().events[1]).toMatchObject({ turn: { id: second.id, part: 'answer' } })
+})

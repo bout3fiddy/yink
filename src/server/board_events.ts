@@ -36,6 +36,7 @@ import {
   stopped_message,
   workflow_mark_valid,
   question_valid,
+  recovery_question,
   type Question,
   type EventRequest,
   type EventKind,
@@ -1270,6 +1271,11 @@ export class BoardEvents {
     }
 
     const updated: BoardEvent = { ...prior, question: { ...prior.question, chosen: choice } }
+    // Consent to repeat a request ends its place in the interrupted turn. Its next echo
+    // may start a new one, even if it originally steered another request.
+    const { text, choices } = prior.question
+    if (text === recovery_question.text && choice === 1 &&
+      choices[choice] === recovery_question.choices[choice]) delete updated.turn
     assert(event_valid(updated), 'an answered question is replayable')
     assert(updated.state === prior.state, 'an answer to a question does not end the request')
     this.commit(this.events.map((item) => (item === prior ? updated : item)))
