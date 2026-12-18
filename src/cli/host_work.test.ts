@@ -542,3 +542,31 @@ test('a host with an answer the board has not taken is not idle', () => {
   reopened.settled(id(1))
   expect(reopened.idle()).toBe(true)
 })
+
+test('a stale reconnect delivery does not run work whose answer the board already took', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  queued(events, 1, 'Deploy the release')
+  const stale = listened(events.poll()[0])
+  const { store } = disk()
+  const core = new HostCore(counter(), undefined, undefined, store)
+
+  const sent = core.request(stale)
+  const [message] = written(sent)
+  const echoed = core.claude(replay(message.uuid))
+  expect(told(events, [...sent, ...echoed])).toEqual(['received', 'working'])
+  const [answer] = core.claude(result('Deployed.'))
+  if (!answer || answer.kind !== 'ack') throw new Error('the work was not answered')
+  expect(told(events, [answer])).toEqual(['updated'])
+  core.heard(answer, 200)
+
+  // OneRun: a late queued or working duplicate is ignored without re-running or acking.
+  expect(core.request(stale)).toEqual([])
+  expect(core.request({ ...stale, state: 'working' })).toEqual([])
+
+  // A stopped request is also ignored after its turn ends.
+  const second = { id: id(2), state: 'queued', text: 'Drop the database' }
+  begun(core, second)
+  core.stop(id(2))
+  core.claude(result(''))
+  expect(core.request(second)).toEqual([])
+})

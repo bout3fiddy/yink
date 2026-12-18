@@ -212,6 +212,8 @@ export class HostCore {
   private sender: 'person' | 'guest' | { agent: string } | null = null
   private readonly held: HostRequest[] = []
   private readonly stopped = new Set<string>()
+  // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
+  private readonly finished = new Set<string>()
   private readonly said = new Map<string, string>()
   private kept: readonly WorkKept[]
   // Waiting for the vendor's run, then for the person's choice under its question key.
@@ -244,6 +246,19 @@ export class HostCore {
     const next = [...rest, ...add].slice(-work_kept_max)
     this.store?.write(next)
     this.kept = next
+  }
+
+  private finish(id: string): void {
+    this.keep([id])
+    this.remember_finished(id)
+  }
+
+  private remember_finished(id: string): void {
+    this.finished.delete(id)
+    this.finished.add(id)
+    if (this.finished.size > work_kept_max) {
+      this.finished.delete(this.finished.keys().next().value!)
+    }
   }
 
   // Before it joins, the agent chooses what it is called on the board, apart from the names
@@ -306,7 +321,7 @@ export class HostCore {
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
     const { id, state } = request
-    if (this.stopped.has(id)) return []
+    if (this.stopped.has(id) || this.finished.has(id)) return []
 
     // Neither an answer nor a question can go on a queued request. Repeat a lost receipt
     // even when we already have the work in hand.
@@ -402,7 +417,7 @@ export class HostCore {
 
     if (this.recovering.delete(id) || held >= 0) {
       if (held >= 0) this.held.splice(held, 1)
-      this.keep([id])
+      this.finish(id)
       return []
     }
 
@@ -410,7 +425,7 @@ export class HostCore {
 
     const running = this.turn.requests.some(one => one.id === id)
     if (this.owned.has(id) || (!waiting && !running)) {
-      if (!this.owned.has(id)) this.keep([id])
+      if (!this.owned.has(id) && this.kept.some((one) => one.id === id)) this.finish(id)
       return []
     }
 
@@ -502,6 +517,9 @@ export class HostCore {
   // redelivery. Recover even an unechoed message, but hand waiting senders over as usual.
   restarted(): HostAction[] {
     const actions: HostAction[] = []
+    for (const id of this.stopped) {
+      if (!this.owned.has(id)) this.remember_finished(id)
+    }
     this.keep([...this.stopped])
     for (const request of [...this.turn.requests, ...this.sent.values()]) {
       const { id } = request
@@ -615,7 +633,7 @@ export class HostCore {
 
     for (const id of turn) {
       this.said.delete(id)
-      this.stopped.delete(id)
+      if (this.stopped.delete(id) && !this.owned.has(id)) this.remember_finished(id)
     }
 
     const answered = this.answered(open, interrupted, message, words, first)
@@ -625,10 +643,10 @@ export class HostCore {
     return [...answered, ...this.released()]
   }
 
-  // The board took an answer: a request sent again after it is the board's to refuse. One it
-  // did not take, a failure or a refusal, is given again.
+  // The board took an answer: remember it as finished so a stale delivery is never run again,
+  // and drop its kept copy. One it did not take, a failure or a refusal, stays owed.
   heard(action: Ack, status: number): void {
-    if (status === 200 && this.kept.some(one => one.answer === action)) this.keep([action.id])
+    if (status === 200 && this.kept.some(one => one.answer === action)) this.finish(action.id)
   }
 
   // The board's chat already holds a final outcome for a request we kept an obligation for: drop
@@ -636,7 +654,7 @@ export class HostCore {
   settled(id: string): void {
     if (this.held_all().includes(id) || !this.kept.some((one) => one.id === id)) return
 
-    this.keep([id])
+    this.finish(id)
   }
 
   private answered(
