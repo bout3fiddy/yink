@@ -199,7 +199,7 @@ test('notes that could not be read are mended at the next recording', async () =
   const readFile = fs.promises.readFile.bind(fs.promises)
   let reads = 0
   const read = spyOn(fs.promises, 'readFile').mockImplementation(((file: string, ...rest: []) => {
-    if (String(file).endsWith('notes.jsonl') && ++reads === 2) {
+    if (String(file).endsWith('notes.jsonl') && ++reads === 1) {
       return Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
     }
     return readFile(file, ...rest)
