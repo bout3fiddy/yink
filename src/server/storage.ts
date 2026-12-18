@@ -118,6 +118,7 @@ export type EnvelopeKind =
 // A saved file cannot be trusted. This is an operating error: the caller reports it and
 // refuses to start, because starting empty would silently discard someone's work.
 export class StorageError extends Error {}
+export class BoardFileError extends StorageError {}
 export type Envelope = { kind: EnvelopeKind; label: string; payload: Uint8Array }
 export type Decoded = { ok: true; envelope: Envelope } | { ok: false; reason: string }
 

@@ -10,7 +10,9 @@ import {
   journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
   journal_file_present, journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
-import { board_file_limits, envelope_encode, header_size_bytes_max, StorageError } from './storage'
+import {
+  board_file_limits, BoardFileError, envelope_encode, header_size_bytes_max, StorageError,
+} from './storage'
 
 export const board_file_name = 'board.sqlite'
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
@@ -69,8 +71,7 @@ class BoardFile {
       if (version !== 1) throw Error('Unknown board file version.')
       const stamps = db.prepare(
         "SELECT name, header FROM stamp WHERE name != 'board.snapshot' LIMIT ?",
-      )
-        .all(board_file_held.length + 1)
+      ).all(board_file_held.length + 1)
       if (stamps.length !== board_file_held.length) throw Error('Incomplete board file.')
 
       this.state = 'current'
@@ -82,7 +83,7 @@ class BoardFile {
     } catch (cause) {
       this.close()
       if (cause instanceof StorageError || cause instanceof AssertionError) throw cause
-      throw new StorageError('Damaged board file.', { cause })
+      throw new BoardFileError('Damaged board file.', { cause })
     }
   }
 
@@ -114,7 +115,7 @@ class BoardFile {
       return bytes
     } catch (cause) {
       if (cause instanceof AssertionError) throw cause
-      throw new StorageError('Damaged board file.', { cause })
+      throw new BoardFileError('Damaged board file.', { cause })
     }
   }
 
@@ -157,7 +158,8 @@ class BoardFile {
       let snapshot = this.canvas?.storage.getSnapshot()
       if (!snapshot) {
         if (!this.canvas_current()) return null
-        const db = this.db!
+        const db = this.db
+        assert(db !== undefined, 'a current snapshot has a board file')
         const meta = db.prepare('SELECT * FROM canvas_metadata').get()
         const decode = new TextDecoder('utf-8', { fatal: true })
         if (!meta || typeof meta.schema !== 'string') throw Error('Missing canvas schema.')
@@ -182,7 +184,7 @@ class BoardFile {
       return envelope_encode({ kind: 'board', label: '-', payload })
     } catch (cause) {
       if (cause instanceof AssertionError) throw cause
-      throw new StorageError('Damaged canvas.', { cause })
+      throw new BoardFileError('Damaged canvas.', { cause })
     }
   }
 
@@ -199,7 +201,8 @@ class BoardFile {
     const current = this.canvas_current()
     const header = current ? null : this.old.snapshot_header()
     return this.transaction(() => {
-      const db = this.db!
+      const db = this.db
+      assert(db !== undefined, 'the room opens inside the board transaction')
       const sql = new NodeSqliteWrapper(db, { tablePrefix: 'canvas_' })
       // An authorizer can call room.getRecord in the middle of a push.
       sql.transaction = (work) => this.transaction(work)
@@ -216,6 +219,7 @@ class BoardFile {
       }
       const clock = snapshot.documentClock
       assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
+      assert(!current || clock > storage.getClock(), 'a restart advances the stored clock')
       db.prepare(`UPDATE canvas_metadata
         SET documentClock=?, tombstoneHistoryStartsAtClock=?`).run(clock, clock)
       db.exec('DELETE FROM canvas_tombstones')
@@ -274,7 +278,9 @@ class BoardFile {
           const before = room?.storage.getClock()
           result = work()
           assert(!(result instanceof Promise), 'a room transaction is synchronous')
-          changed = opening || before !== room?.storage.getClock()
+          const after = room?.storage.getClock()
+          assert(before === undefined || after! >= before, 'a room write never rewinds the clock')
+          changed = opening || before !== after
           if (changed) this.old.before_canvas_commit?.()
         }
         if (pending.size || opening) complete = this.files_write(db, pending)

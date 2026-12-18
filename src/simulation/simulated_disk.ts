@@ -192,10 +192,10 @@ export class SimulatedDisk implements Disk {
   }
 
   board_active(active: boolean): BoardFile | undefined {
-    if (active) return this.board_open()
-    // Keep the in-memory database, but drop the room as a real process would.
+    // Reopening the same disk also models a restart without an orderly close.
+    // Keep the in-memory database and discard the previous process's room.
     this.board?.canvas_close()
-    return undefined
+    return active ? this.board_open() : undefined
   }
 
   transaction<T>(work: () => T): T {

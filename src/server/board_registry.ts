@@ -79,7 +79,9 @@ import { ChangeBell } from './change_bell'
 import { workflows_board_remove, type Workflows } from './workflow_store'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
-import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
+import {
+  BoardFileError, envelope_decode, envelope_encode, StorageError, type Disk,
+} from './storage'
 
 export type RegistryEnvironment = {
   readonly time: Time
@@ -544,7 +546,15 @@ export class BoardRegistry {
         }
 
         const disk = id === board_default_id ? env.disk : env.disk_board(id)
-        Board.verify_native(disk, activating)
+        try {
+          Board.verify_native(disk, activating)
+        } catch (error) {
+          // A damaged SQLite file belongs to this board. On a normal restart its
+          // lookup reports the damage. Activation still requires every board.
+          if (activating || id === board_default_id || !(error instanceof BoardFileError)) {
+            throw error
+          }
+        }
       }
     }
 
