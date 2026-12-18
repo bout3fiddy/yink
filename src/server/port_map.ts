@@ -16,6 +16,7 @@
 // it, and stays written until the router has said it is gone: a giving back the router did not
 // hear is tried again, now and then and when the computer next starts.
 
+import type { PortStore } from './home_file'
 import type { Time, TimerHandle } from '../shared/time'
 import { assert } from '../shared/assert'
 import {
@@ -94,6 +95,7 @@ export type PortMapDeps = {
   readonly time: Time
   readonly log: (line: string) => void
   // The ways open, written down whole each time they change, and read when the computer starts.
+  readonly ports?: PortStore
   readonly kept?: { read(): string | null; write(text: string): void }
 }
 
@@ -722,14 +724,14 @@ export function ways_read(text: string): Way[] {
   return ways
 }
 
-const ipv4 = (value: unknown) =>
+export const ipv4 = (value: unknown) =>
   typeof value === 'string' &&
   /^\d{1,3}(\.\d{1,3}){3}$/.test(value) &&
   value.split('.').every((part) => Number(part) <= 255)
 const port_ok = (value: unknown) =>
   Number.isInteger(value) && (value as number) > 0 && (value as number) <= 0xffff
 
-function way_ok(value: unknown): value is Way {
+export function way_ok(value: unknown): value is Way {
   if (value === null || typeof value !== 'object') return false
   const way = value as Record<string, unknown>
   assert(typeof way === 'object', 'what is looked into is an object')

@@ -52,7 +52,7 @@ const time_valid = (ms: unknown): ms is number => Number.isSafeInteger(ms) && (m
 
 // One device read from the disk. A registry written before devices had names is a list of
 // digests alone: each opens as a device with no name of its own and no times.
-function device_read(item: unknown): KeptDevice | null {
+export function device_read(item: unknown): KeptDevice | null {
   if (typeof item === 'string') {
     if (!token_pattern.test(item)) return null
     return { digest: item, name: name_unknown, paired_ms: 0, seen_ms: 0 }
@@ -82,6 +82,40 @@ function json_read(payload: Uint8Array): unknown {
   }
 }
 
+export function registry_read(bytes: Uint8Array): KeptDevice[] {
+  const decoded = envelope_decode(bytes, 'devices')
+
+  if (!decoded.ok) throw new StorageError('Invalid device registry. Restore it before serving.')
+
+  const items = json_read(decoded.envelope.payload)
+
+  if (!Array.isArray(items) || items.length > devices_max) {
+    throw new StorageError('Invalid device registry. Restore it before serving.')
+  }
+
+  const devices = items.map(device_read).filter((device) => device !== null)
+
+  const digests = new Set(devices.map((d) => d.digest))
+  if (devices.length !== items.length || digests.size !== devices.length) {
+    throw new StorageError('Invalid device registry. Restore it before serving.')
+  }
+
+  assert(digests.size === devices.length, 'each device once')
+  assert(devices.length <= devices_max, 'the devices kept are few')
+  return devices
+}
+
+export function registry_bytes(devices: readonly KeptDevice[]): Uint8Array {
+  assert(devices.length <= devices_max, 'the devices kept are few')
+  const kept = devices.map(({ digest, name, paired_ms, seen_ms }) => {
+    assert(time_valid(paired_ms) && time_valid(seen_ms), 'stored device dates can be reopened')
+    return { digest, name, paired_ms, seen_ms }
+  })
+  const payload = new TextEncoder().encode(JSON.stringify(kept))
+  assert(payload.length > 0, 'a registry with no device is still a list')
+  return envelope_encode({ kind: 'devices', label: '-', payload })
+}
+
 export class Devices {
   private readonly codes = new Map<string, { until_elapsed_ms: number; pairs: number }>()
   private listener: (() => void) | null = null
@@ -97,25 +131,7 @@ export class Devices {
 
     if (bytes === null) return new Devices(disk, time, [])
 
-    const decoded = envelope_decode(bytes, 'devices')
-
-    if (!decoded.ok) throw new StorageError('Invalid device registry. Restore it before serving.')
-
-    const items = json_read(decoded.envelope.payload)
-
-    if (!Array.isArray(items) || items.length > devices_max) {
-      throw new StorageError('Invalid device registry. Restore it before serving.')
-    }
-
-    const devices = items.map(device_read).filter((device) => device !== null)
-
-    const digests = new Set(devices.map((d) => d.digest))
-    if (devices.length !== items.length || digests.size !== devices.length) {
-      throw new StorageError('Invalid device registry. Restore it before serving.')
-    }
-
-    assert(digests.size === devices.length, 'each device once')
-    assert(devices.length <= devices_max, 'the devices kept are few')
+    const devices = registry_read(bytes)
     // A restart loses the elapsed origin. Recover the remaining throttle once from the date.
     const wall = time.now_ms()
     const elapsed = time.elapsed_ms()
@@ -127,17 +143,7 @@ export class Devices {
   }
 
   private write(devices: readonly Device[]): void {
-    assert(devices.length <= devices_max, 'the devices kept are few')
-    const kept = devices.map(({ digest, name, paired_ms, seen_ms }) => {
-      assert(time_valid(paired_ms) && time_valid(seen_ms), 'stored device dates can be reopened')
-      return { digest, name, paired_ms, seen_ms }
-    })
-    const payload = new TextEncoder().encode(JSON.stringify(kept))
-    assert(payload.length > 0, 'a registry with no device is still a list')
-    this.disk.write_atomic(
-      'devices.registry',
-      envelope_encode({ kind: 'devices', label: '-', payload }),
-    )
+    this.disk.write_atomic('devices.registry', registry_bytes(devices))
     for (const device of devices) device.kept_elapsed_ms = device.seen_elapsed_ms
   }
 

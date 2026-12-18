@@ -12,6 +12,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { sqlite_open } from '../runtime/sqlite'
+import { VirtualTime } from '../simulation/virtual_time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { kept_read } from './agents_kept'
 import { Devices, devices_max, seen_keep_ms } from './devices'
@@ -85,7 +86,9 @@ const load_home_file = async (): Promise<HomeFileModule> =>
   (await import(home_file_module)) as HomeFileModule
 
 // Target signature widenings on existing modules so typecheck stays green before CODE runs.
-const devices_open = Devices.open as (store: Disk | DeviceStore) => Devices
+const devices_open = Devices.open as (
+  store: Disk | DeviceStore, time?: VirtualTime,
+) => Devices
 const port_map_new = (deps: PortMapDeps & { readonly ports?: PortStore }) =>
   new PortMap(deps as PortMapDeps)
 const port_deps_open = port_map_deps as (
@@ -105,6 +108,16 @@ const profile_write = profile_name_write as (
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 const sha_bytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+function device_clock() {
+  const time = new VirtualTime()
+  time.wall_step(-time.now_ms())
+  const at = (date: number) => {
+    time.advance(Math.max(0, date - time.elapsed_ms()))
+    time.wall_step(date - time.now_ms())
+  }
+  return { time, at }
+}
+
 const tick = () => new Promise((done) => setTimeout(done, 0))
 
 let root: string
@@ -702,11 +715,15 @@ test('Devices, profile and port_map_deps persist through HomeFile across restart
   let kept_token: string
   let gone_token: string
   try {
-    const devices = devices_open(store)
-    kept_token = devices.pair(devices.code(1000), 1000, 'iPad')!
-    gone_token = devices.pair(devices.code(2000), 2000, 'iPhone')!
+    const { time, at } = device_clock()
+    const devices = devices_open(store, time)
+    at(1000)
+    kept_token = devices.pair(devices.code(), 'iPad')!
+    at(2000)
+    gone_token = devices.pair(devices.code(), 'iPhone')!
     expect(devices.name(kept_token, 'Desk iPad')).toBe(true)
-    expect(devices.seen(kept_token, 1000 + seen_keep_ms)).toBe(true)
+    at(1000 + seen_keep_ms)
+    expect(devices.seen(kept_token)).toBe(true)
     expect(devices.forget_one(devices.id_of(gone_token)!)).toBe(true)
 
     expect(profile_write(home_dir, '  Maya   Lin ', store)).toBe('Maya Lin')
@@ -762,27 +779,32 @@ test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', as
   const { HomeFile } = await load_home_file()
 
   // 1. Release 1.13.0 pairs two devices in devices.registry.
-  const start = Devices.open(disk_open(data_dir))
-  const t1 = start.pair(start.code(1000), 1000, 'Old iPad')!
-  const t2 = start.pair(start.code(2000), 2000, 'Old iPhone')!
+  const { time, at } = device_clock()
+  const start = Devices.open(disk_open(data_dir), time)
+  at(1000)
+  const t1 = start.pair(start.code(), 'Old iPad')!
+  at(2000)
+  const t2 = start.pair(start.code(), 'Old iPhone')!
 
   // 2. Upgrade to HomeFile: import, forget t1, rename/see t2, pair t3.
   let t3: string
   const up = HomeFile.open(data_dir)
   try {
-    const dev = devices_open(up)
+    const dev = devices_open(up, time)
     expect(dev.paired(t1)).toBe(true)
     expect(dev.paired(t2)).toBe(true)
     expect(dev.forget_one(dev.id_of(t1)!)).toBe(true)
     expect(dev.name(t2, 'Studio iPhone')).toBe(true)
-    expect(dev.seen(t2, 2000 + seen_keep_ms)).toBe(true)
-    t3 = dev.pair(dev.code(5000), 5000, 'New iPad')!
+    at(2000 + seen_keep_ms)
+    expect(dev.seen(t2)).toBe(true)
+    at(5000)
+    t3 = dev.pair(dev.code(), 'New iPad')!
   } finally {
     up.close()
   }
 
   // 3. Downgrade to 1.13.0: today's reader sees the mirrored registry, then writes to it.
-  const back = Devices.open(disk_open(data_dir))
+  const back = Devices.open(disk_open(data_dir), time)
   expect(back.paired(t1)).toBe(false)
   expect(back.paired(t2)).toBe(true)
   expect(back.paired(t3!)).toBe(true)
@@ -791,7 +813,8 @@ test('devices round trip across upgrade, downgrade to 1.13.0 and re-upgrade', as
     seen_ms: 2000 + seen_keep_ms,
   })
   expect(back.forget_one(back.id_of(t2)!)).toBe(true)
-  const t4 = back.pair(back.code(8000), 8000, 'Fallback Mac')!
+  at(8000)
+  const t4 = back.pair(back.code(), 'Fallback Mac')!
 
   // 4. Re-upgrade: stamp differs so devices.registry wins; forgotten devices stay forgotten.
   const again = HomeFile.open(data_dir)
@@ -1037,5 +1060,38 @@ test('crash after SQLite commit and before mirror rolls back to old files on reo
     expect(recovered.setting_get('profile_name')).toBe('Maya')
   } finally {
     recovered.close()
+  }
+})
+
+test('a failed mirror restores the committed rows, port ids and stamps', async () => {
+  const { HomeFile } = await load_home_file()
+  const store = HomeFile.open(data_dir, { home: home_dir })
+  const device = { digest: sha('first'), name: 'Desk', paired_ms: 10, seen_ms: 10 }
+  const db = sqlite_open(store.file)
+  const stamps = () => db.prepare('SELECT * FROM stamps ORDER BY name').all()
+  try {
+    store.device_add(device)
+    const old = store.port_owe(sample_way(), 50)
+    const newer = store.port_owe(sample_way(50_001), 60)
+    store.setting_set('profile_name', 'Maya')
+    store.setting_set('agents_state', '{}')
+    const before = stamps()
+    const ports = store.ports_list()
+    // Refuse the rename for each domain while leaving SQLite and the old files writable.
+    for (const file of ['devices.registry', ways_file, 'agents.state', 'profile.json']) {
+      const dir = file === 'profile.json' ? home_dir : data_dir
+      fs.mkdirSync(path.join(dir, file + '.tmp'))
+    }
+    expect(() => store.device_remove(device.digest)).toThrow()
+    expect(() => store.port_confirm(newer, 50_002, [old])).toThrow()
+    expect(() => store.setting_delete('profile_name')).toThrow()
+    expect(() => store.setting_set('agents_state', '{"work":{}}')).toThrow()
+    expect(stamps()).toEqual(before)
+    expect(store.devices_list()).toEqual([device])
+    expect(store.ports_list()).toEqual(ports)
+    expect(store.settings_all()).toEqual({ profile_name: 'Maya', agents_state: '{}' })
+  } finally {
+    db.close()
+    store.close()
   }
 })
