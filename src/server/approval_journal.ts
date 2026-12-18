@@ -91,6 +91,79 @@ export function journal_rows_read(db: Sqlite, limit: number): Uint8Array {
   return bytes
 }
 
+type PositionRow = { readonly key: string; readonly position: number }
+
+function preserved_positions(
+  prior: readonly PositionRow[],
+  keys: readonly string[],
+  limit: number,
+): number[] {
+  assert(keys.length <= limit, 'ordered rows fit their bound')
+  assert(prior.length <= limit, 'stored rows fit their bound')
+  const by_key = new Map(prior.map((row) => [row.key, row.position]))
+  let max_pos = prior.length > 0 ? Math.max(-1, prior.at(-1)!.position) : -1
+  let last_pos = Number.NEGATIVE_INFINITY
+  const positions: number[] = []
+  let preserved = max_pos < Number.MAX_SAFE_INTEGER - limit
+
+  for (const key of keys) {
+    const existing = by_key.get(key)
+    if (existing !== undefined) {
+      if (existing <= last_pos) {
+        preserved = false
+        break
+      }
+      positions.push(existing)
+      last_pos = existing
+    } else {
+      max_pos = Math.max(max_pos, last_pos) + 1
+      positions.push(max_pos)
+      last_pos = max_pos
+    }
+  }
+
+  const ordered = preserved ? positions : keys.map((_, index) => index)
+  assert(ordered.length === keys.length, 'every row gets a position')
+  return ordered
+}
+
+// Keep surviving rows at their existing positions so rotation deletes the outgoing
+// request and appends the incoming one without rewriting its neighbours.
+function events_sync(db: Sqlite, events: readonly { readonly id: string }[]): void {
+  assert(events.length <= events_count_max, 'the set of retained request ids fits')
+  const rows = db.prepare('SELECT id, position, entry FROM events ORDER BY position LIMIT ?')
+    .all(events_count_max + 1)
+  if (rows.length > events_count_max) throw Error('Too many requests.')
+
+  const prior = rows.map((row) => {
+    if (typeof row.id !== 'string' || !Number.isSafeInteger(row.position) ||
+        typeof row.entry !== 'string') {
+      throw Error('Invalid request row.')
+    }
+    return { key: row.id, position: row.position as number, entry: row.entry }
+  })
+  const by_id = new Map(prior.map((row) => [row.key, row]))
+  const keep = new Set(events.map((event) => event.id))
+  const gone = db.prepare('DELETE FROM events WHERE id = ?')
+  for (const row of prior) {
+    if (!keep.has(row.key)) gone.run(row.key)
+  }
+
+  const positions = preserved_positions(prior, events.map((event) => event.id), events_count_max)
+  const add = db.prepare('INSERT INTO events VALUES(?, ?, ?)')
+  const edit = db.prepare('UPDATE events SET position = ?, entry = ? WHERE id = ?')
+  for (const [index, event] of events.entries()) {
+    const position = positions[index]!
+    const entry = JSON.stringify(event)
+    const prev = by_id.get(event.id)
+    if (prev === undefined) add.run(event.id, position, entry)
+    else if (prev.position !== position || prev.entry !== entry) {
+      edit.run(position, entry, event.id)
+    }
+  }
+  assert(keep.size === events.length, 'every event id is distinct')
+}
+
 // Share the format and both unique indexes with the board file. A legacy envelope may
 // have no row identities yet, or a different JSON spelling covered by its checksum.
 // In that case the board file keeps its exact bytes until BoardEvents next replaces it.
@@ -115,19 +188,7 @@ export function journal_rows_write(db: Sqlite, bytes: Uint8Array): boolean {
   assert(start > 0 && start < bytes.length, 'the envelope has both header and payload')
   db.prepare('INSERT OR REPLACE INTO journal VALUES(1, ?, ?)')
     .run(bytes.subarray(0, start), JSON.stringify(rest))
-  // Rotation can remove an answered request from the middle. Key by
-  // identity, so moving a surviving request never collides with itself.
-  assert(ids.length <= events_count_max, 'the set of retained request ids fits')
-  db.prepare('DELETE FROM events WHERE id NOT IN (SELECT value FROM json_each(?))')
-    .run(JSON.stringify(ids))
-  const put = db.prepare(`
-    INSERT INTO events VALUES(?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET entry=excluded.entry, position=excluded.position
-    WHERE entry <> excluded.entry OR position <> excluded.position
-  `)
-  for (const [position, event] of events.entries()) {
-    put.run(event.id, position, JSON.stringify(event))
-  }
+  events_sync(db, events)
   return true
 }
 
