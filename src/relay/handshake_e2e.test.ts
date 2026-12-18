@@ -199,7 +199,7 @@ async function board_open() {
 // The Mac's connection, as the board makes it, to the handshake server on loopback.
 function mac_connect(
   shown: string,
-  own = devices,
+  _own = devices,
   log = (_: string) => {},
   direct = false,
 ): RelayClient {
@@ -208,7 +208,7 @@ function mac_connect(
     handshake_url: `wss://127.0.0.1:${handshake_port}/.relay/mac`,
     secret: shown,
     local: `http://127.0.0.1:${board.port}`,
-    devices: own,
+    time: time_real,
     app: { id: published, generation: board.generation },
     log,
     connect: (url, headers) =>
@@ -279,9 +279,9 @@ test.skipIf(!run)('a stranger finds nothing at the handshake server, not even a 
     expect(answer.status).toBe(404)
     expect(await answer.text()).toBe('Nothing here.\n')
   }
-  // A code never shown, a forged cookie, a handshake server of no one.
-  expect((await visit(`/s/${board.id}/draw?device=${'0'.repeat(32)}`)).status).toBe(404)
-  expect((await visit('/', { cookie: 'ab'.repeat(32) })).status).toBe(404)
+  // A code never shown and a forged cookie reach the Mac's own gate (403); a door of no one is 404.
+  expect((await visit(`/s/${board.id}/draw?device=${'0'.repeat(32)}`)).status).toBe(403)
+  expect((await visit('/', { cookie: 'ab'.repeat(32) })).status).toBe(403)
   const nobody = `${'b'.repeat(26)}.tldraw-sync.com`
   const elsewhere = await fetch(`https://127.0.0.1:${handshake_port}/`, {
     headers: { host: nobody, cookie: `${cookie_name}=${'ab'.repeat(32)}` },
@@ -365,8 +365,7 @@ test.skipIf(!run)('a device forgotten on the Mac is turned away at once', async 
   const token = await device_paired()
   expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(200)
   devices.forget_all()
-  await Bun.sleep(300)
-  expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(404)
+  expect((await visit(`/api/status?session=${board.id}`, { cookie: token })).status).toBe(403)
 })
 
 test.skipIf(!run)('a caller without the secret is no Mac; the Mac keeps its place', async () => {

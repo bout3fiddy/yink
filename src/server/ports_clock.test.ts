@@ -162,36 +162,26 @@ test('VirtualTime run_next fires timers in creation order and honours timeout_cl
   expect(order).toEqual(['first', 'second'])
 })
 
-// Passes today: HandshakeCore already takes time as a parameter and rejects overlong code life.
+// HandshakeCore is blind and clockless (no device/code list); Devices enforces code lifetime.
 test('HandshakeCore judges pairing codes only on passed-in time and bounds advertised life', () => {
   const core = new HandshakeCore('https://mac.tldraw-sync.com')
   const digest = sha256('a'.repeat(32))
-  const visit = {
-    method: 'GET',
-    path: '/draw',
-    headers: [] as [string, string][],
-    websocket: false,
-    body: false,
-    ip: '127.0.0.1',
-    origin: null,
-    navigates: true,
-    key_digest: null,
-    code_digest: digest,
-  }
   core.mac_open()
-  core.from_mac(
-    frame_encode({ type: frame.app, id: 0, app: 'b'.repeat(64), generation: null }),
-    1000,
-  )
+  core.from_mac(frame_encode({ type: frame.app, id: 0, app: 'b'.repeat(64), generation: null }))
   const advertised = frame_encode({
     type: frame.keys,
     id: 0,
     devices: [],
     codes: [[digest, 1000 + 600_000]],
   })
-  core.from_mac(advertised, 1000)
-  expect('id' in core.visit(visit, 1000 + 599_999)).toBe(true)
-  expect('refused' in core.visit(visit, 1000 + 600_000)).toBe(true)
+  expect(core.from_mac(advertised)).toEqual([])
+  const clock = virtual_port_time()
+  const devices = port_devices_open(new SimulatedDisk(), clock)
+  const code = devices.code()
+  clock.advance(599_999)
+  expect(devices.pair(code)).not.toBeNull()
+  clock.advance(1)
+  expect(devices.pair(code)).toBeNull()
 })
 
 test('time_real provides monotonic elapsed_ms, strict order_next, wall now_ms, and unref', () => {

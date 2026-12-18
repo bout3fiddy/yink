@@ -173,7 +173,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
 
   if ('damaged' in opened) return { kind: 'storage_damaged', message: opened.damaged }
 
-  const { registry, key, devices, wake, file } = opened
+  const { registry, key, wake, file } = opened
   const pairing = pairing_create(pairing_host(), options.port)
   const work = new HttpWork()
   const handshake: { keep: HandshakeKeep | null } = { keep: null }
@@ -218,7 +218,7 @@ async function board_serve(options: ServerRunOptions): Promise<ServerRunResult> 
   }
 
   sweep_install(options.data_directory, registry, work, on_fatal)
-  handshake.keep = shared.canvas_license ? handshake_open(options, shared, devices) : null
+  handshake.keep = shared.canvas_license ? handshake_open(options, shared) : null
   const servers = () => [server, ...(handshake.keep?.servers() ?? [])]
   shutdown_install(options.data_directory, servers, work, wake, registry, file, on_fatal)
   assert(pairing.url.includes(`:${options.port}/`), 'the QR code carries the real port')
@@ -233,7 +233,6 @@ type Server = Awaited<ReturnType<typeof server_start>>
 function handshake_open(
   options: ServerRunOptions,
   shared: Omit<ServerOptions, 'port' | 'tls'> & { home_file: HomeFile },
-  devices: Devices,
 ): HandshakeKeep {
   assert(Boolean(shared.canvas_license), 'a handshake server opens only for a board with its key')
   assert(path.isAbsolute(options.data_directory), 'the handshake server is kept beside the boards')
@@ -270,7 +269,7 @@ function handshake_open(
   return handshake_keep({
     directory: options.data_directory,
     names: names_client(),
-    devices,
+    time: shared.registry.clock(),
     app: app_id(files).then((id) => ({ id, generation })),
     listen: (relay_origin) =>
       server_start({ ...shared, hostname: '127.0.0.1', port: 0, relay_origin }),

@@ -21,6 +21,7 @@ import {
   type Frame,
 } from '../shared/relay_frames'
 import { SimulatedDisk } from '../simulation/simulated_disk'
+import { VirtualTime } from '../simulation/virtual_time'
 import type { AppEnv } from './handshake_app'
 import { HandshakeCore } from './handshake_core'
 import worker, { Door } from './worker'
@@ -187,7 +188,7 @@ function wire_mac_gate(door: Door, mac_ws: FakeSocket, devices: Devices): RelayC
       return
     }
     const code = url.searchParams.get('device')
-    const minted = paired === null && code !== null ? devices.pair(code, 1000) : null
+    const minted = paired === null && code !== null ? devices.pair(code) : null
     const status = paired !== null || minted !== null ? 200 : 403
     const headers: [string, string][] = [['content-type', 'text/html']]
     if (minted !== null) headers.push(['set-cookie', device_cookie_header(minted, true)])
@@ -452,7 +453,7 @@ test('oversized visitor live message closes the visitor socket with 1009', async
 test('Door keeps no device list and lets the Mac alone judge devices and codes', async () => {
   const { app, env } = await build_pack()
   const devices = Devices.open(new SimulatedDisk())
-  const old_token = devices.pair(devices.code(100), 100)!
+  const old_token = devices.pair(devices.code())!
   const storage = fake_storage([
     ['origin', origin],
     ['keys', { devices: [sha(old_token)], codes: [] }],
@@ -469,11 +470,11 @@ test('Door keeps no device list and lets the Mac alone judge devices and codes',
     expect(storage.reads.filter((k) => k.startsWith('keys'))).toEqual([])
     expect(storage.writes.filter(([k]) => k.startsWith('keys'))).toEqual([])
 
-    const fresh_token = devices.pair(devices.code(200), 200)!
+    const fresh_token = devices.pair(devices.code())!
     expect((await first.door.fetch(relay_req('/draw', { token: fresh_token }))).status).toBe(200)
     expect((await post_offer(first.door, fresh_token)).status).toBe(200)
 
-    const fresh_code = devices.code(300)
+    const fresh_code = devices.code()
     const paired = await first.door.fetch(
       relay_req(`/s/0123456789abcdef/draw?device=${fresh_code}`, { token: null }),
     )
@@ -754,7 +755,7 @@ test('RelayClient connects without a device store and sends only frame.app on op
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
     app,
-    now_ms: () => 0,
+    time: new VirtualTime(),
     log: () => undefined,
     connect: () => socket as unknown as WebSocket,
   })

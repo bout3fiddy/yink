@@ -9,9 +9,9 @@
 
 import { expect, test } from 'bun:test'
 import { Prng } from '../simulation/prng'
-import { HandshakeCore, type HandshakeAction, type Visit } from './handshake_core'
+import { HandshakeCore, type HandshakeAction, type MacState, type Visit } from './handshake_core'
 import { RelayClientCore, type ClientAction } from '../server/relay_client_core'
-import { piece_bytes_max } from '../shared/relay_frames'
+import { frame, frame_decode, piece_bytes_max } from '../shared/relay_frames'
 
 const app = 'e'.repeat(64)
 
@@ -34,6 +34,9 @@ type Visitor = {
   // A Mac that answers this request for data with a page of its own.
   paged: boolean
   may: boolean
+  admitted: boolean
+  token: string | null
+  has_code: boolean
   method: string
   path: string
   body: Uint8Array
@@ -60,19 +63,18 @@ type Served = {
 
 const kinds: Kind[] = ['key', 'key', 'key', 'revoked', 'stranger', 'none', 'code', 'code_write']
 kinds.push('elsewhere')
-// Ten minutes, as the Mac gives a code: the handshake server refuses one said to live longer.
-const code_until_ms = 10 * 60_000
 
-// One seed's world: the handshake server, the Mac's side, the visitors, and the frames between
-// them.
+// One seed's world: the blind handshake server, the Mac's side, the visitors, and the frames
+// between them.
 class World {
   readonly prng: Prng
-  readonly handshake = new HandshakeCore(own)
+  handshake = new HandshakeCore(own)
   readonly client = new RelayClientCore()
   readonly keys: string[]
   readonly code: string
   live_keys: string[]
-  handshake_keys: readonly string[] = [] // what the handshake server has heard from the Mac, so far
+  mac_state: MacState | null = null
+  readonly live_partial = new Set<number>()
   readonly to_handshake: Uint8Array[] = []
   readonly to_mac: Uint8Array[] = []
   linked = false
@@ -80,7 +82,9 @@ class World {
   readonly all: Visitor[] = []
   readonly served = new Map<number, Served>() // what the Mac's board saw, by stream id
   readonly tasks: (() => void)[] = []
-  readonly stats = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, pages: 0, files: 0 }
+  readonly stats = {
+    admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, sleeps: 0, pages: 0, files: 0,
+  }
 
   constructor(seed: number) {
     this.prng = new Prng(seed)
@@ -105,13 +109,10 @@ class World {
         return
       case 'drop_mac':
         throw new Error(`the handshake server cut off an honest Mac: ${a.reason}`)
-      case 'keys_keep':
-        this.handshake_keys = a.keys.devices
-        return
       case 'head':
         expect(v!.head).toBeNull()
         expect(v!.asked).toBe('data')
-        expect(v!.paged).toBe(false)
+        expect(v!.paged && v!.admitted).toBe(false)
         v!.head = a.status
         return
       case 'page':
@@ -125,6 +126,7 @@ class World {
         return
       case 'mac_keep':
         if (a.state.app !== null) expect(a.state.app.id).toBe(app)
+        this.mac_state = a.state
         return
       case 'piece': {
         const who = v!
@@ -212,7 +214,7 @@ class World {
     }
   }
 
-  // The Mac's board sees a request: it must be from a visitor the handshake server should let in.
+  // The Mac's board sees a request and judges admission itself against its own live keys and code.
   board_sees(id: number, path: string, live: boolean): void {
     const visitor = this.visitors.get(id)
     expect(visitor).toBeDefined()
@@ -226,9 +228,23 @@ class World {
     if (!live) return
     this.tasks.push(() => {
       if (this.served.get(id) !== entry || entry.open) return
+      const ok = this.mac_admits(entry.visitor)
+      entry.visitor.admitted = ok
+      if (!ok) {
+        this.served.delete(id)
+        this.client_do(this.client.ws_closed(id, 1001, ''))
+        return
+      }
       entry.open = true
       this.client_do(this.client.ws_opened(id, null))
     })
+  }
+
+  mac_admits(v: Visitor): boolean {
+    if (v.token !== null && this.live_keys.includes(v.token)) return true
+    if (!v.has_code) return false
+    const writes = v.live || v.method !== 'GET'
+    return (!writes && !v.live) || v.path.startsWith('/api/devices/pair')
   }
 
   board_answers(id: number): void {
@@ -236,6 +252,15 @@ class World {
     s.done = true
     const body = joined(s.body)
     expect(Buffer.compare(body, s.visitor.body)).toBe(0)
+    const ok = this.mac_admits(s.visitor)
+    s.visitor.admitted = ok
+    if (!ok) {
+      const type = s.visitor.asked === 'page' ? 'text/html; charset=utf-8' : 'application/json'
+      this.client_do(this.client.local_head(id, 403, [['content-type', type]]))
+      this.client_do(this.client.local_end(id))
+      this.served.delete(id)
+      return
+    }
     s.answer = answer_for(s.visitor.path, body)
     const page = s.visitor.asked === 'page' || s.visitor.paged
     const type = page ? 'text/html; charset=utf-8' : 'application/octet-stream'
@@ -290,14 +315,7 @@ class World {
     const paged = asked === 'data' && prng.chance(0.05)
     const fresh = { sent: 0, id: null, head: null, got: [], echoes: [], said: [], open: false }
     const shown = { asked: kind === 'code_write' ? ('data' as const) : asked, navigates, paged }
-    return { n, kind, live, method, path, body, done: 'no', may: false, ...shown, ...fresh }
-  }
-
-  // What the visitor shows the handshake server.
-  visit_shown(v: Visitor): Visit {
-    const kind = v.kind
-    const writes = v.method !== 'GET' || v.live
-    const key_digest =
+    const token =
       kind === 'key' || kind === 'elsewhere'
         ? this.keys[0]!
         : kind === 'revoked'
@@ -305,6 +323,16 @@ class World {
           : kind === 'stranger'
             ? this.hex()
             : null
+    const has_code = kind === 'code' || kind === 'code_write'
+    return {
+      n, kind, live, method, path, body, done: 'no', may: false, admitted: false,
+      token, has_code, ...shown, ...fresh,
+    }
+  }
+
+  // What the visitor shows the blind handshake server.
+  visit_shown(v: Visitor): Visit {
+    const writes = v.method !== 'GET' || v.live
     return {
       method: v.method,
       path: v.path,
@@ -312,38 +340,21 @@ class World {
       websocket: v.live,
       body: v.method !== 'GET',
       ip: `10.0.0.${this.prng.below(4)}`,
-      origin: kind === 'elsewhere' ? 'https://other.tldraw-sync.com' : writes ? own : null,
+      origin: v.kind === 'elsewhere' ? 'https://other.tldraw-sync.com' : writes ? own : null,
       navigates: v.navigates,
-      key_digest,
-      code_digest: kind === 'code' || kind === 'code_write' ? this.code : null,
     }
-  }
-
-  // What the visitor shows, judged by what the handshake server has heard from the Mac so far.
-  visitor_judged(v: Visitor): void {
-    const kind = v.kind
-    const heard = (key: string) => this.handshake_keys.includes(key)
-    if (kind === 'key' && !heard(this.keys[0]!)) v.kind = 'none'
-    if (kind === 'revoked' && heard(this.keys[1]!)) v.kind = 'key'
-    if (kind === 'elsewhere' && !v.live && v.method === 'GET' && heard(this.keys[0]!)) {
-      v.kind = 'key'
-    }
-    const coded = kind === 'code' || kind === 'code_write'
-    if (coded && this.handshake_keys.length === 0) v.kind = 'none'
-    if (v.path.startsWith('/.relay')) v.kind = 'none'
   }
 
   visit(n: number): void {
     const v = this.visitor_make(n)
     this.all.push(v)
     const shown = this.visit_shown(v)
-    this.visitor_judged(v)
-    v.may = may_enter(v, this.handshake.app_running !== null)
-    const result = this.handshake.visit(shown, 1_000 + n)
+    v.may = may_pass(v, this.handshake.app_running !== null)
+    const result = this.handshake.visit(shown)
     if ('refused' in result) {
       v.done = 'refused'
       this.stats.refused += 1
-      // A visitor the handshake server should let in is turned away only when the Mac is not there.
+      // A visitor the worker should pass is turned away only when the Mac is away or full.
       if (v.may) expect(!this.handshake.mac_here || this.handshake.streams_open >= 64).toBe(true)
       return
     }
@@ -379,12 +390,37 @@ class World {
     this.linked = true
     this.handshake_do(this.handshake.mac_open())
     this.client_do(this.client.app(app, null))
-    this.client_do(this.client.keys(this.live_keys, [[this.code, code_until_ms]]))
+  }
+
+  // Worker hibernates and wakes when idle (no mid-fragment live message in memory): HTTP streams
+  // drop while surviving open live sockets stay, and epoch advances past any in-flight Mac work.
+  sleep(): void {
+    if (this.live_partial.size > 0) return
+    this.stats.sleeps += 1
+    const live_ids: number[] = []
+    for (const [id, v] of this.visitors) {
+      if (v.done !== 'no') continue
+      if (v.live && v.open) live_ids.push(id)
+      else v.done = 'failed'
+    }
+    this.handshake = new HandshakeCore(own)
+    this.handshake_do(this.handshake.restore(live_ids, true, this.mac_state))
+  }
+
+  deliver_to_handshake(bytes: Uint8Array): void {
+    const f = frame_decode(bytes)
+    if (!('refused' in f) && f.type === frame.ws_data) {
+      if (f.more) this.live_partial.add(f.id)
+      else this.live_partial.delete(f.id)
+    }
+    this.handshake_do(this.handshake.from_mac(bytes))
   }
 
   cut(): void {
     this.stats.cuts += 1
     this.linked = false
+    this.mac_state = null
+    this.live_partial.clear()
     this.to_handshake.length = 0
     this.to_mac.length = 0
     this.handshake_do(this.handshake.mac_closed())
@@ -396,15 +432,15 @@ class World {
     const roll = this.prng.below(100)
     if (roll < 12) this.visit(this.all.length)
     else if (roll < 13 && this.linked) this.cut()
+    else if (roll < 14 && this.linked) this.sleep()
     else if (roll < 15 && !this.linked) this.link()
     else if (roll < 16 && this.linked) {
       this.live_keys = this.prng.chance(0.5) ? [this.keys[0]!] : [...this.keys]
-      this.client_do(this.client.keys(this.live_keys, [[this.code, code_until_ms]]))
     } else if (roll < 18) this.visitor_leaves()
     else if (roll < 50 && this.to_mac.length > 0) {
       this.client_do(this.client.from_handshake(this.to_mac.shift()!))
     } else if (roll < 80 && this.to_handshake.length > 0) {
-      this.handshake_do(this.handshake.from_mac(this.to_handshake.shift()!, this.all.length))
+      this.deliver_to_handshake(this.to_handshake.shift()!)
     } else if (this.tasks.length > 0) {
       this.tasks.splice(this.prng.below(this.tasks.length), 1)[0]!()
     }
@@ -414,6 +450,7 @@ class World {
     const going = this.all.filter((v) => v.id !== null && v.done === 'no')
     const v = going[this.prng.below(Math.max(1, going.length))]
     if (v === undefined) return
+    this.live_partial.delete(v.id!)
     this.handshake_do(this.handshake.visitor_gone(v.id!))
     v.done = 'failed'
   }
@@ -423,13 +460,12 @@ class World {
     const busy = () => this.to_mac.length || this.to_handshake.length || this.tasks.length
     for (let rest = 0; rest < 200_000 && busy(); rest++) {
       if (this.to_mac.length) this.client_do(this.client.from_handshake(this.to_mac.shift()!))
-      else if (this.to_handshake.length) {
-        this.handshake_do(this.handshake.from_mac(this.to_handshake.shift()!, 0))
-      }
+      else if (this.to_handshake.length) this.deliver_to_handshake(this.to_handshake.shift()!)
       else this.tasks.shift()!()
     }
     for (const v of this.all) {
       if (!v.live || v.echoes.length === 0) continue
+      expect(v.admitted).toBe(true)
       expect(v.echoes).toEqual(v.said.slice(0, v.echoes.length).map((s) => `echo ${s}`))
     }
     this.cut()
@@ -438,21 +474,23 @@ class World {
   }
 }
 
-// Whether the handshake server should let this visitor in, by what it shows and what it asks for: a
-// page or a file of the app only once the Mac has said its build, and nothing else of them but a
-// look.
-function may_enter(v: Visitor, app_said: boolean): boolean {
+// Whether the blind worker should pass this visitor on: no /.relay path, no foreign-origin writes,
+// no data navigations, and pages/files only once the Mac has named its build.
+function may_pass(v: Visitor, app_said: boolean): boolean {
   const writes = v.live || v.method !== 'GET'
+  if (v.path.startsWith('/.relay')) return false
+  if (writes && v.kind === 'elsewhere') return false
   if (!v.live && v.asked !== 'data' && (v.method !== 'GET' || !app_said)) return false
   if (!v.live && v.asked === 'data' && v.navigates) return false
-  if (v.kind === 'key') return true
-  if (v.kind === 'code' || v.kind === 'code_write') {
-    return (!writes && !v.live) || v.path.startsWith('/api/devices/pair')
-  }
-  return false
+  return true
 }
 
 function answer_check(v: Visitor): void {
+  if (!v.admitted) {
+    expect(v.head).toBe(403)
+    expect(v.got.length).toBe(0)
+    return
+  }
   expect(v.head).toBe(200)
   // The answer is the one made for this visitor's own path and body, and no other.
   expect(Buffer.compare(joined(v.got), answer_for(v.path, v.body))).toBe(0)
@@ -467,7 +505,9 @@ function run(seed: number) {
 }
 
 test('the handshake server lets in exactly whom it should; each answer comes whole', () => {
-  const total = { admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, pages: 0, files: 0 }
+  const total = {
+    admitted: 0, refused: 0, ended: 0, live: 0, cuts: 0, sleeps: 0, pages: 0, files: 0,
+  }
   for (const seed of seeds) {
     let stats
     try {
@@ -477,13 +517,14 @@ test('the handshake server lets in exactly whom it should; each answer comes who
     }
     for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += stats[key]
   }
-  // The runs reached what they are for: many visitors both ways, answers, live talk, cuts.
+  // The runs reached what they are for: many visitors both ways, answers, live talk, cuts, sleeps.
   if (seed_fixed === null) {
     expect(total.admitted).toBeGreaterThan(1000)
     expect(total.refused).toBeGreaterThan(1000)
     expect(total.ended).toBeGreaterThan(500)
     expect(total.live).toBeGreaterThan(100)
     expect(total.cuts).toBeGreaterThan(100)
+    expect(total.sleeps).toBeGreaterThan(100)
     expect(total.pages).toBeGreaterThan(100)
     expect(total.files).toBeGreaterThan(100)
   }

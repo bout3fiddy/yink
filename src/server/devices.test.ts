@@ -286,8 +286,8 @@ test('the limits on codes and on devices are as they were', () => {
   expect(at_ms(101).pair(devices.code())).not.toBeNull()
 })
 
-// The handshake server lets in whoever shows a token whose digest the Mac listed (relay_client.ts):
-// a device forgotten is told to the handshake server at once, and only digests are ever told.
+// The blind handshake server receives only frame.app and never any device list, token, or name;
+// Devices.admitted() still tracks only digests and notifies listeners on revocation, not rename.
 test('the handshake server hears one device forgotten, and is sent only digests', () => {
   const sent: Uint8Array[] = []
   const socket = {
@@ -301,34 +301,35 @@ test('the handshake server hears one device forgotten, and is sent only digests'
   const kept = pair(at_ms(1000), 'iPad')
   const gone = pair(at_ms(2000), 'iPhone')
   at_ms(3000)
+  let changes = 0
+  const unlisten = devices.on_change(() => (changes += 1))
   const client = new RelayClient({
     handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
-    devices,
+    time: devices.time,
     app: { id: 'e'.repeat(64), generation: null },
     log: () => undefined,
     connect: () => socket as unknown as WebSocket,
   })
   socket.readyState = WebSocket.OPEN
   socket.onopen!()
-  const keys = () => {
-    const last = frame_decode(sent.at(-1)) as { type: number; devices: string[] }
-    expect(last.type).toBe(frame.keys)
-    return last
-  }
 
-  expect(keys().devices).toEqual([sha(kept), sha(gone)])
-  const frames = sent.length
+  expect(devices.admitted().devices).toEqual([sha(kept), sha(gone)])
+  expect(sent.map((bytes) => (frame_decode(bytes) as { type: number }).type)).toEqual([frame.app])
   expect(devices.forget_one(devices.id_of(gone)!)).toBe(true)
-  expect(sent.length).toBe(frames + 1)
-  expect(keys().devices).toEqual([sha(kept)])
-  const told = sent.map((bytes) => JSON.stringify(frame_decode(bytes))).join()
+  expect(changes).toBe(1)
+  expect(devices.admitted().devices).toEqual([sha(kept)])
+  expect(devices.paired(gone)).toBe(false)
+  expect(sent).toHaveLength(1)
+  const told = JSON.stringify(devices.admitted()) + sent.map((b) => JSON.stringify(frame_decode(b)))
   expect(told.includes(kept) || told.includes(gone) || told.includes('iPad')).toBe(false)
 
-  // A name is the Mac's own: it changes nothing the handshake server is told.
+  // A name is the Mac's own: it triggers no change notification and sends nothing to the worker.
   expect(devices.name(kept, 'Kitchen iPad')).toBe(true)
-  expect(sent.length).toBe(frames + 1)
+  expect(changes).toBe(1)
+  expect(sent).toHaveLength(1)
+  unlisten()
   client.stop()
 })
 

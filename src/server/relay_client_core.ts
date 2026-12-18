@@ -1,8 +1,8 @@
 // The Mac's side of the handshake server, with no network of its own: each frame from the handshake
 // server becomes a request or a live connection to this board's own relay listener, and each answer
-// goes back as frames. The handshake server decides who may come in; the board decides again
-// (http.ts), as for any device. relay_client.ts does what comes back from here. A handshake server
-// that breaks the rules of its frames is left, and called again.
+// goes back as frames. The board decides every admission (http.ts), as for any device.
+// relay_client.ts does what comes back from here. A handshake server that breaks the rules of its
+// frames is left, and called again.
 
 import { assert } from '../shared/assert'
 import {
@@ -14,8 +14,6 @@ import {
   live_message_take,
   piece_bytes_max,
   close_code_ok,
-  codes_listed_max,
-  devices_listed_max,
   reason_cut,
   streams_max,
   window_pieces,
@@ -256,12 +254,6 @@ export class RelayClientCore {
     const sent = close_code_ok(code) ? code : 1001
     assert(close_code_ok(sent), 'the handshake server is told a code it accepts')
     return [handshake({ type: frame.ws_close, id, code: sent, reason: reason_cut(reason) })]
-  }
-
-  keys(devices: readonly string[], codes: readonly [string, number][]): ClientAction[] {
-    assert(devices.length <= devices_listed_max, 'the devices fit one keys frame')
-    assert(codes.length <= codes_listed_max, 'the codes fit one keys frame')
-    return [handshake({ type: frame.keys, id: 0, devices: [...devices], codes: [...codes] })]
   }
 
   // The build of the app this Mac runs: the handshake server serves the app's pages and files from

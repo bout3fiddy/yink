@@ -9,14 +9,14 @@ import path from 'node:path'
 import type { App } from '../shared/app_pack'
 import type { Server } from '../runtime/serve'
 import { assert } from '../shared/assert'
-import type { Devices } from './devices'
+import type { Time } from '../shared/time'
 import { handshake_ensure, identity_read, type Names } from './own_name'
 import { RelayClient } from './relay_client'
 
 export type HandshakeDeps = {
   readonly directory: string
   readonly names: Names
-  readonly devices: Devices
+  readonly time: Time
   // The build of the app this board serves, by its id, which the handshake server is told.
   readonly app: Promise<App>
   // Opens the listener the handshake server's connection reaches, for requests from this origin.
@@ -58,7 +58,7 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
     if (handshake === null || identity === null || 'refused' in identity) {
       startup = { phase: identity === null ? 'waiting' : 'backoff' }
       const delay = startup.phase === 'waiting' ? look_again_ms : ask_again_ms
-      deps.devices.time.timeout_set(look, delay, true)
+      deps.time.timeout_set(look, delay, true)
       return
     }
 
@@ -71,7 +71,7 @@ export function handshake_keep(deps: HandshakeDeps): HandshakeKeep {
       handshake_url: `wss://${handshake}/.relay/mac`,
       secret: identity.secret,
       local: `http://127.0.0.1:${server.port}`,
-      devices: deps.devices,
+      time: deps.time,
       app: await deps.app,
       direct: (await deps.direct?.()) ?? false,
       log: deps.log,

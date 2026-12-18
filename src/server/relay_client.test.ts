@@ -1,8 +1,6 @@
 import { expect, test } from 'bun:test'
 import { device_cookie, frame, frame_decode } from '../shared/relay_frames'
-import { SimulatedDisk } from '../simulation/simulated_disk'
 import { VirtualTime } from '../simulation/virtual_time'
-import { Devices } from './devices'
 import { cookie_plain } from './http_gate'
 import { closed_why, headers_local, RelayClient } from './relay_client'
 
@@ -39,7 +37,7 @@ test('a Mac names the build it runs as soon as it reaches its handshake server',
     handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
-    devices: Devices.open(new SimulatedDisk(), new VirtualTime()),
+    time: new VirtualTime(),
     app,
     log: () => undefined,
     connect: () => socket as unknown as WebSocket,
@@ -49,15 +47,13 @@ test('a Mac names the build it runs as soon as it reaches its handshake server',
   socket.readyState = WebSocket.OPEN
   open()
   expect(client.up).toBe(true)
+  expect(sent).toHaveLength(1)
   const first = frame_decode(sent[0])
   expect(first).toEqual({ type: frame.app, id: 0, app: app.id, generation: app.generation })
-  expect(sent.slice(1).map((bytes) => (frame_decode(bytes) as { type: number }).type)).toEqual([
-    frame.keys,
-  ])
   client.stop()
   // Even an open callback already queued when the client stopped cannot republish.
   open()
-  expect(sent).toHaveLength(2)
+  expect(sent).toHaveLength(1)
   expect(client.up).toBe(false)
 })
 
@@ -77,7 +73,7 @@ test('a Mac logs why its handshake server closed the call', () => {
     handshake_url: 'wss://handshake.example/.relay/mac',
     secret: 'a'.repeat(64),
     local: 'http://127.0.0.1:1',
-    devices: Devices.open(new SimulatedDisk(), new VirtualTime()),
+    time: new VirtualTime(),
     app: { id: 'e'.repeat(64), generation: null },
     log: (line) => logged.push(line),
     connect: () => socket as unknown as WebSocket,

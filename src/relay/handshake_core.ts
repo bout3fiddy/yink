@@ -1,9 +1,8 @@
-// The handshake server's judgement, with no clock, network or storage of its own: what a visitor
-// may do, and what each frame from the Mac means. Cloudflare's part (worker.ts) turns requests and
-// sockets into calls here, and does what comes back. A visitor gets in with a device key the Mac
-// gave out, or with a pairing code it is showing now, and nothing else; a stranger learns nothing,
-// not even whether a Mac is here. A Mac that breaks the rules of its frames is cut off. Every
-// handshake server is an address under tldraw-sync.com, where a page or a script runs as the site's
+// The blind rendezvous worker's judgement, with no clock, network, storage or device list of its
+// own: what a visitor may ask for, and what each frame from the Mac means. Cloudflare's part
+// (worker.ts) turns requests and sockets into calls here, and does what comes back. The Mac alone
+// judges every device and pairing code; a Mac that breaks the rules of its frames is cut off.
+// Every handshake server is an address under yink.app, where a page or a script runs as the site's
 // own: so the handshake server serves the app's pages and files itself, from the copy of the build
 // the Mac names (app_pack.ts), and of a Mac's answers lets through only data, which nothing runs.
 
@@ -40,17 +39,6 @@ export type Visit = {
   readonly origin: string | null
   // Whether the browser is opening it as a page, or in a frame, rather than fetching it.
   readonly navigates: boolean
-  // sha256 of the device cookie, and of the ?device= code, worked out by the caller.
-  readonly key_digest: string | null
-  readonly code_digest: string | null
-}
-
-
-export type Keys = {
-  readonly devices: readonly string[]
-  readonly codes: readonly [string, number][]
-  // Every code heard in the last day, with the life it was first given (kept since 2026-12-09).
-  readonly heard?: readonly [string, number][]
 }
 
 export type MacState = {
@@ -71,7 +59,6 @@ export type HandshakeAction =
   | { kind: 'live'; id: number; data: string | Uint8Array }
   | { kind: 'shut'; id: number; code: number; reason: string }
   | { kind: 'drop_mac'; reason: string }
-  | { kind: 'keys_keep'; keys: Keys }
   | { kind: 'mac_keep'; state: MacState }
   // The Mac answered a page: the handshake server shows the app's own, with the device's cookie if
   // it set one.
@@ -109,11 +96,6 @@ export const mac_outdated: Refusal = {
     'Update Yink on your computer: its handshake server now serves the app itself, ' +
     'and this computer runs a version from before.',
 }
-const code_life_ms_max = 11 * 60_000
-// How long the handshake server remembers a code it has heard, and how many it remembers: a code
-// said again within a day lives no longer for it, and a handshake server hears few codes in a day.
-const code_heard_ms = 24 * 3600_000
-const codes_heard_max = 64
 
 // What a handshake server holds of live messages its Mac has begun and not finished, over all of
 // them: two boards at their largest. Cloudflare may run other people's handshake servers in the
@@ -130,9 +112,6 @@ type VisitResult =
 export class HandshakeCore {
   private binding: { phase: 'waiting' } | { phase: 'bound'; app: App | null } =
     { phase: 'waiting' }
-  // An announcement replaces admission. History outlives that snapshot.
-  private admission = { devices: new Set<string>(), codes: new Set<string>() }
-  private heard = new Map<string, number>()
   private readonly streams = new Map<number, Http | Live>()
   private epoch = 0
   private seq = 0
@@ -142,22 +121,16 @@ export class HandshakeCore {
     assert(https_origin, 'the handshake server has its own origin')
   }
 
-  // After the handshake server slept: the keys it kept, the live connections still open, and the
-  // Mac socket state (its build and stream-id epoch). Waking advances the epoch past any surviving
-  // stream so post-sleep streams never collide with in-flight work on the Mac.
+  // After the handshake server slept: the live connections still open, and the Mac socket state
+  // (its build and stream-id epoch). Waking advances the epoch past any surviving stream so
+  // post-sleep streams never collide with in-flight work on the Mac.
   restore(
-    keys: Keys | null,
     live: readonly number[],
     mac: boolean,
-    state: MacState | App | null,
+    state: MacState | null,
   ): HandshakeAction[] {
     assert(this.streams.size === 0, 'a handshake server is restored before it serves')
     assert(mac || state === null, 'only a Mac connected has state')
-    if (keys !== null) {
-      this.heard = new Map(keys.heard ?? keys.codes)
-      const codes = new Set(keys.codes.map(([d]) => d).filter((d) => this.heard.has(d)))
-      this.admission = { devices: new Set(keys.devices), codes }
-    }
     for (const id of live) {
       assert(Number.isInteger(id) && id > 0 && id <= 0xffff_ffff, 'a live connection has its id')
     }
@@ -167,11 +140,7 @@ export class HandshakeCore {
       this.seq = 0
       return live.map((id) => ({ kind: 'shut', id, code: 1012, reason: 'The computer went away.' }))
     }
-    const kept: MacState = state === null
-      ? { app: null, epoch: 0 }
-      : 'epoch' in state
-        ? state
-        : { app: state, epoch: 0 }
+    const kept: MacState = state ?? { app: null, epoch: 0 }
     assert(
       Number.isInteger(kept.epoch) && kept.epoch >= 0 && kept.epoch <= epoch_max,
       'an epoch fits sixteen bits',
@@ -227,19 +196,12 @@ export class HandshakeCore {
     return actions
   }
 
-  // A visitor at the handshake server: refused, given one of the app's files, or let in as a stream
-  // to the Mac.
-  visit(v: Visit, now_ms: number): VisitResult {
-    assert(Number.isFinite(now_ms), 'a visit happens at a time')
-    const key = v.key_digest !== null && this.admission.devices.has(v.key_digest)
-    const code = this.code_state(v.code_digest, now_ms) === 'live'
-    const pairing = code && ((v.method === 'GET' && !v.websocket) || pairing_post(v.method, v.path))
+  // A visitor at the handshake server: refused, given one of the app's files, or passed as a
+  // stream to the Mac, which alone judges devices and pairing codes.
+  visit(v: Visit): VisitResult {
     const writes = v.websocket || (v.method !== 'GET' && v.method !== 'HEAD')
 
     if (v.path.startsWith('/.relay')) return { refused: nothing_here }
-
-    // A refusal is the same however often met: a counting handshake server would show it is real.
-    if (!key && !pairing) return { refused: nothing_here }
 
     // A page elsewhere may not write here, nor open a live connection, with this device's key.
     if (writes && v.origin !== this.own_origin) return { refused: nothing_here }
@@ -374,21 +336,13 @@ export class HandshakeCore {
     return actions
   }
 
-  // A frame from the Mac, heard at this time.
-  from_mac(data: unknown, now_ms: number): HandshakeAction[] {
-    assert(Number.isFinite(now_ms), 'a frame is heard at a time')
+  // A frame from the Mac. Legacy frame.keys from older Macs is accepted and ignored.
+  from_mac(data: unknown): HandshakeAction[] {
     if (this.binding.phase === 'waiting') return []
     const f = frame_decode(data)
     if ('refused' in f) return this.violation(f.refused)
 
-    if (f.type === frame.keys) {
-      this.keys_set(f, now_ms)
-      const codes: [string, number][] = [...this.admission.codes].map(
-        (d) => [d, this.heard.get(d)!],
-      )
-      const keys = { devices: f.devices, codes, heard: [...this.heard] }
-      return [{ kind: 'keys_keep', keys }]
-    }
+    if (f.type === frame.keys) return []
 
     // A Mac names its build once a connection: a build it runs does not change while it runs.
     if (f.type === frame.app) {
@@ -485,33 +439,6 @@ export class HandshakeCore {
     })
     const cookie = cookies.length === 1 ? cookies[0]! : null
     return [{ kind: 'page', id, status, cookie }, mac({ type: frame.abort, id })]
-  }
-
-  private code_state(digest: string | null, now_ms: number) {
-    if (digest === null || !this.admission.codes.has(digest)) return 'absent'
-    const until = this.heard.get(digest) ?? 0
-    if (until <= now_ms) return 'expired'
-    // A Mac's code lives ten minutes. One said to live longer is no code of a Mac's own.
-    return until - now_ms <= code_life_ms_max ? 'live' : 'invalid'
-  }
-
-  // A code the handshake server has heard of keeps the life it was first given, for a day after it
-  // is let go as well: said again, even after a list without it, it lives no longer, so no one link
-  // stays a way in. A handshake server that has heard its fill of codes in a day takes no new one.
-  private keys_set(keys: Keys, now_ms: number): void {
-    assert(keys.devices.length <= 32 && keys.codes.length <= 4, 'the keys are few')
-    for (const [d, until] of this.heard) if (until + code_heard_ms < now_ms) this.heard.delete(d)
-    const codes = new Set<string>()
-    for (const [d, until] of keys.codes) {
-      const first = this.heard.get(d)
-      if (first === undefined && this.heard.size >= codes_heard_max) continue
-      this.heard.set(d, Math.min(until, first ?? until))
-      codes.add(d)
-    }
-    this.admission = { devices: new Set(keys.devices), codes }
-    const kept = codes.size <= keys.codes.length
-    assert(kept, 'the handshake server keeps only codes it was told')
-    assert(this.heard.size <= codes_heard_max, 'the handshake server remembers few codes')
   }
 
   private held_bytes(): number {
@@ -633,9 +560,6 @@ function cookie_own(value: string): string | null {
   assert(cookie.startsWith(`${device_cookie}=`) && !/domain/i.test(cookie), 'a cookie of its own')
   return cookie
 }
-
-const pairing_post = (method: string, path: string) =>
-  method === 'POST' && (path === '/api/devices/pair' || path.startsWith('/api/devices/pair?'))
 
 // A visitor's close code as the Mac may be told it: one only a server may send becomes 1001.
 const code_sent = (code: number) =>

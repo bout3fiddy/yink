@@ -4,7 +4,6 @@ import { frame, frame_encode } from '../shared/relay_frames'
 import { RelayClientCore } from './relay_client_core'
 
 const own = 'https://k7m2x9q4w8e3r5t6y2u4i8o3pa.yink.app'
-const key = 'a'.repeat(64)
 const app = { id: 'e'.repeat(64), generation: `n1-${'7'.repeat(32)}` }
 
 const visit = (path: string) => ({
@@ -16,8 +15,6 @@ const visit = (path: string) => ({
   ip: '192.0.2.1',
   origin: null,
   navigates: false,
-  key_digest: key,
-  code_digest: null,
 })
 
 const to_mac = (actions: HandshakeAction[]) =>
@@ -44,15 +41,15 @@ test('a request after the handshake server sleeps replaces the one of its number
   expect(mac.streams_open).toBe(1)
 
   const handshake = new HandshakeCore(own)
-  handshake.restore({ devices: [key], codes: [] }, [], false, null)
+  handshake.restore([], false, null)
   handshake.mac_open()
   const named = { type: frame.app, id: 0, app: app.id, generation: app.generation } as const
-  handshake.from_mac(frame_encode(named), 0)
-  const first = handshake.visit(visit('/api/status?first'), 1)
+  handshake.from_mac(frame_encode(named))
+  const first = handshake.visit(visit('/api/status?first'))
   if (!('id' in first)) throw new Error('the first request was refused')
   const woken = new HandshakeCore(own)
-  woken.restore({ devices: [key], codes: [] }, [], true, { app, epoch: 0 })
-  const second = woken.visit(visit('/api/status?second'), 2)
+  woken.restore([], true, { app, epoch: 0 })
+  const second = woken.visit(visit('/api/status?second'))
   if (!('id' in second)) throw new Error('the second request was refused')
   expect(second.id).not.toBe(first.id)
   expect(second.id >>> 16).toBeGreaterThan(first.id >>> 16)

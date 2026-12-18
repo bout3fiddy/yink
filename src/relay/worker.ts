@@ -14,7 +14,7 @@ import { build_unknown, handshake_headers } from './handshake_app'
 import { pair_first } from './handshake_app'
 import type { AppEnv } from './handshake_app'
 import { HandshakeCore, nothing_here } from './handshake_core'
-import type { HandshakeAction, Keys, MacState, Refusal } from './handshake_core'
+import type { HandshakeAction, MacState, Refusal } from './handshake_core'
 
 export const handshake_label_pattern = /^[a-km-np-z2-9]{26}$/
 
@@ -105,7 +105,6 @@ const accept_wait_ms = 15_000
 export class Door {
   private core: HandshakeCore | null = null
   private origin: string | null = null
-  private keys: Keys | null = null
   private readonly pending = new Map<number, Pending>()
   private readonly opening = new Map<number, (protocol: string | null | undefined) => void>()
 
@@ -115,10 +114,9 @@ export class Door {
     private readonly time: Time = time_real,
   ) {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
-    // What the handshake server kept is read before anything else runs, so a handshake server woken
-    // from sleep knows its keys and its open connections before it hears a word.
+    // Read only the origin before anything else runs, so a woken handshake server restores its
+    // sockets and advances its stream-id epoch without touching any device list.
     void ctx.blockConcurrencyWhile(async () => {
-      this.keys = (await ctx.storage.get<Keys>('keys')) ?? null
       const origin = await ctx.storage.get<string>('origin')
       this.origin = origin ?? null
       if (origin !== undefined) this.core_make(origin)
@@ -143,7 +141,7 @@ export class Door {
       .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
       .filter((id): id is number => typeof id === 'number')
     this.core = core
-    this.act(core.restore(this.keys, live, macs.length > 0, macs.length > 0 ? state : null))
+    this.act(core.restore(live, macs.length > 0, macs.length > 0 ? state : null))
     return core
   }
 
@@ -167,8 +165,6 @@ export class Door {
     const core = this.core
 
     const websocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
-    const device = url.searchParams.get('device')
-    const key = cookie_read(request.headers.get('cookie'), device_cookie)
     const visit = {
       method: request.method,
       path: url.pathname + url.search,
@@ -178,10 +174,8 @@ export class Door {
       ip: request.headers.get('x-relay-ip') ?? 'unknown',
       origin: request.headers.get('origin'),
       navigates: navigation(request.headers),
-      key_digest: key === null ? null : await sha256(key),
-      code_digest: device !== null && /^[0-9a-f]{32}$/.test(device) ? await sha256(device) : null,
     }
-    const result = core.visit(visit, this.time.now_ms())
+    const result = core.visit(visit)
 
     if ('refused' in result) return refusal(result.refused)
 
@@ -285,7 +279,7 @@ export class Door {
 
     if (this.ctx.getTags(ws).includes('mac')) {
       if (message === 'ping') return
-      return this.act(core.from_mac(message, this.time.now_ms()))
+      return this.act(core.from_mac(message))
     }
 
     const id = (ws.deserializeAttachment() as { id?: number } | null)?.id
@@ -339,12 +333,6 @@ export class Door {
         return this.mac_keep(core, a.state)
       case 'page':
         return this.page_one(a.id, { status: a.status, cookie: a.cookie })
-      case 'keys_keep':
-        // Only a change is written: a Mac saying the same keys again costs no storage.
-        if (JSON.stringify(this.keys) === JSON.stringify(a.keys)) return
-        this.keys = a.keys
-        void this.ctx.storage.put('keys', a.keys)
-        return
       case 'head': {
         const p = this.pending.get(a.id)
         if (p?.reply.phase !== 'pending') return
