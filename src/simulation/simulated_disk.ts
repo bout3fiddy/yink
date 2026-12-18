@@ -147,22 +147,38 @@ export class SimulatedDisk implements Disk {
     if (this.dead) throw new SimulatedCrash()
     if (this.board && board_file_holds(name)) return this.board.read(name)
 
-    const bytes = this.files.get(name)
+    const bytes = name === 'board.snapshot'
+      ? this.board?.canvas_read() ?? this.files.get(name) : this.files.get(name)
     // A copy, so that no caller can change what is "on disk" by accident.
     return bytes === undefined ? null : bytes.slice()
   }
 
-  private replace(name: FileName, bytes: Uint8Array): void {
+  private before_write(): void {
+    if (this.dead) throw new SimulatedCrash()
     if (this.write_fault_armed) {
       this.write_fault_armed = false
       this.dead = this.dies_on_fault
       throw new SimulatedCrash()
     }
+  }
+
+  private replace(name: FileName, bytes: Uint8Array): void {
+    this.before_write()
     this.files.set(name, bytes.slice())
   }
 
   private board_open(): BoardFile {
     return (this.board ??= board_file_open(':memory:', {
+      snapshot_header: () => {
+        const bytes = this.files.get('board.snapshot')
+        return bytes ? board_file_header(bytes) : null
+      },
+      before_canvas_commit: () => this.before_write(),
+      canvas_committed: () => {
+        const bytes = this.read('board.snapshot')!
+        if (this.tx_depth) this.tx_written.push(['board.snapshot', bytes])
+        else this.on_write('board.snapshot', bytes)
+      },
       header: (held) => {
         const bytes = this.files.get(held)
         return bytes ? board_file_header(bytes) : null
@@ -173,6 +189,13 @@ export class SimulatedDisk implements Disk {
         this.tx_written.push([held, contents.slice()])
       },
     }))
+  }
+
+  board_active(active: boolean): BoardFile | undefined {
+    if (active) return this.board_open()
+    // Keep the in-memory database, but drop the room as a real process would.
+    this.board?.canvas_close()
+    return undefined
   }
 
   transaction<T>(work: () => T): T {
@@ -212,6 +235,8 @@ export class SimulatedDisk implements Disk {
     }
     assert(this.tx_depth === 0, 'only held board files join a transaction')
     this.replace(name, bytes)
+    // The logical write was the commit. This second copy can still fail independently.
+    if (name === 'board.snapshot' && this.board?.canvas_stamp(bytes)) return
     this.on_write(name, bytes)
   }
 }

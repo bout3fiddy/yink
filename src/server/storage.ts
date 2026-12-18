@@ -25,7 +25,7 @@ import { asks_kept_max } from '../shared/board_asks'
 // large to hold whole: it is written as it arrives, under a name of its own until it is whole.
 export type Disk = {
   // A resident board keeps one connection. Inspections finish with the operation.
-  board_active?(active: boolean): void
+  board_active(active: boolean): BoardFile | undefined
   transaction<T>(work: () => T): T
   journal_write(state: JournalState, bytes: Uint8Array, approval?: boolean): void
   read(name: FileName): Uint8Array | null
@@ -242,6 +242,10 @@ function old_files_open(directory: string): OldFiles {
   assert(path.isAbsolute(directory), 'mirrored board files live in an absolute directory')
   assert(fs.statSync(directory).isDirectory(), 'mirrored board directory exists')
   return {
+    snapshot_header() {
+      const bytes = file_read(directory, 'board.snapshot', true)
+      return bytes === null ? null : board_file_header(bytes)
+    },
     header(name) {
       const bytes = file_read(directory, name, true)
       return bytes === null ? null : board_file_header(bytes)
@@ -291,11 +295,10 @@ export function disk_open(directory: string): Disk {
     board_active(active) {
       assert(!active_tx, 'board lifecycle changes outside a transaction')
       assert(active === !held, 'a board holds one file from opening until close')
-      if (active) held = board_file_open(directory, old)
-      else {
-        held!.close()
-        held = undefined
-      }
+      if (active) return (held = board_file_open(directory, old))
+      held!.close()
+      held = undefined
+      return undefined
     },
     transaction<T>(work: () => T): T {
       const existing = active_tx ?? held
@@ -312,12 +315,22 @@ export function disk_open(directory: string): Disk {
     journal_write(state, bytes, approval) {
       use((file) => file.write_journal(state, bytes, approval))
     },
-    read: (name) => board_file_holds(name)
-      ? use((file) => file.read(name)) : file_read(directory, name),
+    read(name) {
+      if (board_file_holds(name)) return use((file) => file.read(name))
+      if (name === 'board.snapshot') {
+        return use((file) => file.canvas_read()) ?? file_read(directory, name)
+      }
+      return file_read(directory, name)
+    },
     write_atomic(name, bytes, approval) {
       assert(file_names.includes(name), 'file name is known')
       if (board_file_holds(name)) return use((file) => file.write(name, bytes, approval))
       file_replace(directory, name, bytes)
+      if (name === 'board.snapshot') {
+        const written = file_read(directory, name)
+        assert(written !== null && Buffer.compare(written, bytes) === 0, 'snapshot matches')
+        held?.canvas_stamp(bytes)
+      }
     },
   }
 }
@@ -389,7 +402,7 @@ export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Ar
 
 function file_read(directory: string, name: FileName, header = false): Uint8Array | null {
   assert(file_names.includes(name), 'file name is known')
-  assert(!header || board_file_holds(name), 'only mirrored envelopes are read for a stamp')
+  assert(!header || board_file_holds(name) || name === 'board.snapshot', 'only mirrors are stamped')
   const file = path.join(directory, name)
   assert(path.dirname(file) === directory, 'files live directly in the data directory')
 
