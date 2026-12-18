@@ -35,8 +35,8 @@ export class Router {
   moved: { gateway: string; local: string; mac?: string } | null = null
   // The route cannot be told just now.
   lost = false
-  // Will not say what a port of its leads to.
-  untold = false
+  // Will not say what a port of its leads to, with the status its fault comes with (0: it says).
+  untold = 0
   mac = '0a:1b:2c:3d:4e:5f'
   private nonce_next = 1
 
@@ -172,7 +172,9 @@ export class Router {
     }
     const external = Number(field('NewExternalPort'))
     if (body.includes('GetSpecificPortMappingEntry')) {
-      if (this.untold) return new Response('<errorCode>401</errorCode>', { status: 500 })
+      if (this.untold !== 0) {
+        return new Response('<errorCode>401</errorCode>', { status: this.untold })
+      }
       const held = this.ways.get(external)
       if (held === undefined) return new Response('<errorCode>714</errorCode>', { status: 500 })
       const client = `<NewInternalClient>${held.client ?? '192.168.1.99'}</NewInternalClient>`

@@ -437,9 +437,9 @@ test('a port the router has given another is left as it is', async () => {
 
 // Left open by a computer that fell, a way the router has since given another is not taken
 // from it, and nothing is owed for it any more (#141). Nor is it taken when the router will not
-// say whose it is now: then it stays owed (#148).
-for (const untold of [false, true]) {
-  test(`a port left open and since given another is left as it is, told: ${!untold}`, async () => {
+// say whose it is now, even with its fault sent as 200: then it stays owed (#148, #154).
+for (const untold of [0, 500, 200]) {
+  test(`a port left open and since given another is left as it is, untold: ${untold}`, async () => {
     const router = new Router(['upnp'])
     const fallen = new PortMap(router.deps())
     await fallen.look()
@@ -452,7 +452,7 @@ for (const untold of [false, true]) {
     await started.close_all()
     expect(ways(router)).toEqual([[50_000, 9]])
     expect(router.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
-    expect(JSON.parse(router.kept!).length).toBe(untold ? 1 : 0)
+    expect(JSON.parse(router.kept!).length).toBe(untold === 0 ? 0 : 1)
   })
 }
 

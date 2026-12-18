@@ -692,10 +692,13 @@ export class PortMap {
     if (life_s === 0 && left) {
       const held = await this.order(via, 'GetSpecificPortMappingEntry', port)
       if (held === null) return null
-      if (held.status !== 200 && !/<errorCode>\s*714\s*</.test(held.text)) return 'refused'
-      if (held.status !== 200 || upnp_mapping_read(held.text, via.route.local, internal) !== true) {
+      // A fault may come with 200: only "no such way" or another's name lets the debt go (#154).
+      const said = held.status === 200
+      const whose = said ? upnp_mapping_read(held.text, via.route.local, internal) : null
+      if (/<errorCode>\s*714\s*</.test(held.text) || whose === false) {
         return { port: 0, lifetime_s: 0, address: null }
       }
+      if (whose !== true) return 'refused'
     }
     if (life_s === 0) {
       const gone = await this.order(via, 'DeletePortMapping', port)
