@@ -174,9 +174,9 @@ export class Board {
 
     // The room calls only the authorizers registered here. A refusal skips that record
     // and lets the page take the board's word for it.
-    const authorize = <T extends TLRecord>(args: SyncWrite<T>) => {
+    const authorize = <T extends TLRecord>(args: SyncWrite<T>): T | null => {
       const write = { ...args, guest: args.session.meta.guest }
-      const decision = canvas_rules.record_authorize(write, this.canvas)
+      const decision = canvas_rules.record_authorize<T>(write, this.canvas)
       return decision.kind === 'refused' ? null : decision.record
     }
     const authorizeRecord: TLRecordAuthorizers<TLRecord, SyncMeta> = {
