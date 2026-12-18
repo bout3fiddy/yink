@@ -34,6 +34,11 @@ const stroke_pushes = 30
 // stays within the jitter of the network a stroke crosses, and at 30 pushes a second leaves
 // the board's thread three quarters free even if every push took that long.
 const push_wait_ms_p99_max = 8
+// The longest wait: a push behind the copy of the whole room kept for 1.13.0, made once in
+// 5 s while a pen draws. Before this stage that save held a push 19.5 ms on the swarm's
+// machine; made from the board file it also reads every row. Three frames at 60 Hz keeps it
+// one hitch in a moving stroke, well short of the tenth of a second a pause shows from.
+const push_wait_ms_max = 50
 // The library sends the answers it held one frame later.
 const answers_held_ms = 17
 
@@ -166,4 +171,5 @@ test('a pen pushing 30 times a second on 5,000 shapes waits within the bound', a
   console.log(`canvas push wait, ${shapes_count} shapes: p50 ${shown[0]} ms, p99 ${shown[1]}` +
     ` ms, max ${shown[2]} ms; longest board timer ${timer_ms_max.toFixed(2)} ms`)
   expect(p99_ms).toBeLessThanOrEqual(push_wait_ms_p99_max)
+  expect(at(1)).toBeLessThanOrEqual(push_wait_ms_max)
 }, 60_000)
