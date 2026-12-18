@@ -95,3 +95,58 @@ test('the 1.13.0 copy waits for quiet or the deadline and imports old edits', as
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })
+
+// A deferred foreign key lets every statement succeed and fails COMMIT itself.
+// The next push on the same connection proves the failed transaction was rolled back.
+test('SQLite refusing COMMIT drops only the writer and leaves the next push usable', async () => {
+  const disk = new SimulatedDisk()
+  Board.initialize_native(disk, '0000000000000001', '0000000000000002')
+  const board = Board.open({ disk, time: new VirtualTime() })
+  const connect = (page: string) => {
+    const closes: (number | undefined)[] = []
+    const replies: string[] = []
+    const socket = {
+      readyState: 1,
+      send(text: string) { replies.push(text) },
+      close(code?: number) { closes.push(code); this.readyState = 3 },
+    }
+    const send = (frame: object) => board.session_message(page, socket, JSON.stringify(frame))
+    expect(board.session_open(page, 'draw', socket)).toBe(true)
+    send({
+      type: 'connect', connectRequestId: page, lastServerClock: 0,
+      protocolVersion: 8, schema: createTLSchema().serialize(),
+    })
+    expect(JSON.parse(replies.shift()!).type).toBe('connect')
+    const push = (id: string) => send({
+      type: 'push', clientClock: 1, diff: { [id]: ['put', sketch_square(id, 0)] },
+    })
+    return { push, closes, replies }
+  }
+  try {
+    const db = disk['board']!['db']!
+    db.exec(`
+      PRAGMA foreign_keys=ON;
+      CREATE TABLE required (id INTEGER PRIMARY KEY);
+      CREATE TABLE missing (id INTEGER REFERENCES required(id) DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER refuse AFTER INSERT ON canvas_documents WHEN NEW.id='shape:refused'
+        BEGIN INSERT INTO missing VALUES(1); END;
+    `)
+    const writer = connect('writer')
+    const other = connect('other')
+    const before = disk.read('board.snapshot')
+    writer.push('shape:refused')
+    expect(writer.closes[0]).toBe(1013)
+    await Promise.resolve()
+    expect(writer.closes).not.toContain(4099)
+    expect(writer.replies).toEqual([])
+    expect(other.replies).toEqual([])
+    expect(board.viewers_count()).toBe(1)
+    expect(disk.read('board.snapshot')).toEqual(before)
+    other.push('shape:accepted')
+    expect(other.closes).toEqual([])
+    expect(board.shapes().map(record => record.id)).toEqual(['shape:accepted'])
+    expect(disk.read('board.snapshot')).not.toEqual(before)
+  } finally {
+    board.destroy()
+  }
+})
