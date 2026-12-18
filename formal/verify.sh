@@ -106,6 +106,7 @@ check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
+mutate Revisions SplitCommit Durable
 
 check WorkspaceStore WorkspaceStore pass
 mutate WorkspaceStore PublishFirst Durable
