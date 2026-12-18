@@ -47,6 +47,7 @@ import {
   type AgentConfig,
 } from '../server/agents_config'
 import { profile_name_read } from '../server/profile'
+import { codex_ask } from '../server/agent_models'
 import { server_state_read, type ServerState } from '../server/server_state'
 import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
@@ -85,7 +86,10 @@ import {
   helpers_report,
   type Helper,
 } from '../shared/agent_helpers'
-import { CodexBridge, commands_begun, interrupting, type CodexThread } from './codex_bridge'
+import {
+  CodexBridge, codex_answers, commands_begun, interrupting, type CodexThread,
+} from './codex_bridge'
+import { work_kept_file, work_store } from './work_kept'
 import {
   HostCore,
   earlier_lines,
@@ -111,6 +115,7 @@ import { request_takes, selection_bundle_format, take_bundle_fetch } from './req
 import { api_request, board_find } from './board_client'
 import { data_directory, home_root } from './board_process'
 import {
+  binding_drop,
   binding_file_of,
   idle_policy_from_env,
   idle_tick_from_env,
@@ -140,7 +145,7 @@ const engine_line_chars_max = 256 * 1024
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 type Ack = Extract<HostAction, { kind: 'ack' }>
-type Ask = Extract<HostAction, { kind: 'ask' }>
+type Ask = Extract<HostAction, { kind: 'ask' | 'unsure' }>
 
 // The board's own folder and shared parts.
 export type BoardPlace = {
@@ -526,7 +531,7 @@ type Drawing =
   | { phase: 'detached'; since_ms: number }
 
 type BriefWrite = { phase: 'writing' | 'dirty'; done: Promise<void> }
-type Question = { phase: 'posting' | 'waiting'; event: string }
+type Question = { phase: 'posting' | 'waiting'; event: string; yes: string }
 type Hydration = { phase: 'hydrating' | 'cancelled' }
 
 type AckStep =
@@ -548,11 +553,8 @@ class AgentHost {
     return this.board.folder
   }
 
-  private readonly core = new HostCore(
-    () => crypto.randomUUID(),
-    (request) => this.context_for(request, this.told_agent),
-    person_name,
-  )
+  private readonly core: HostCore
+  private reading: Promise<ReadonlyMap<string, string> | null> | null = null
   private readonly acks = new Map<string, Promise<void>>()
   private readonly questions = new Map<string, Question>()
   private readonly hydrating = new Map<string, Hydration>()
@@ -630,6 +632,12 @@ class AgentHost {
     this.log_fd = fs.openSync(path.join(directory, `${session}-${process.pid}.log`), 'a', 0o600)
     this.binding_file =
       place.adopt?.binding_file ?? path.join(directory, `${session}-${crypto.randomUUID()}.binding`)
+    this.core = new HostCore(
+      () => crypto.randomUUID(),
+      (request) => this.context_for(request, this.told_agent),
+      person_name,
+      work_store(work_kept_file(this.binding_file)),
+    )
   }
 
   private log(line: string) {
@@ -784,6 +792,7 @@ class AgentHost {
 
   // A turn that ends leaves the agent free: the brief is written again, and all is quiet.
   private claude_read(message: Record<string, unknown>) {
+    if (this.ending) return
     const id = this.claude?.resume_id() ?? null
     if (id !== null && 'engine' in this.thinker) this.thinker.resume = id
 
@@ -1217,10 +1226,35 @@ class AgentHost {
       else if (action.kind === 'named') {
         if (this.admission.phase === 'naming') this.admission.choose(action.name)
       } else if (action.kind === 'ack') this.ack_queue(action)
+      else if (action.kind === 'recall') void this.recall(action.id)
       else if (action.kind === 'say') void this.said_own(action.text)
       else if (action.kind === 'unechoed') this.unechoed = true
       else void this.question_ask(action)
     }
+  }
+
+  // Only Codex can read back a finished turn without sending a new message. Claude echoes
+  // stdin and agy reports the current conversation id. Neither establishes an old result.
+  private async recall(id: string) {
+    const { agent } = this.place
+    const resume = this.thinker.resume
+    let words: string | null = null
+    if (resume !== null && agent_speaks(agent) === 'codex') {
+      const params = { threadId: resume, includeTurns: true }
+      const calls = [{ id: 2, method: 'thread/read', params }]
+      this.reading ??= codex_ask({ ...agent, folder: this.folder }, calls, message => {
+        if (message.id !== 2) return null
+        const result = message.result as { thread?: unknown } | undefined
+        return codex_answers(resume, result?.thread)
+      })
+      const reading = this.reading
+      words = (await reading)?.get(id) ?? null
+      if (this.reading === reading) this.reading = null
+    }
+
+    // The question, like an answer, must follow any receipt still on the way.
+    await this.acks.get(id)
+    if (!this.ending) this.act(this.core.recalled(id, words))
   }
 
   private write(line: string) {
@@ -1269,23 +1303,24 @@ class AgentHost {
       else if (next.status !== 200) {
         this.log(`ack ${action.id} ${action.state} refused ${next.status}`)
       }
-      if (next.status !== null) this.core.heard(action, next.status)
+      if (!this.ending && next.status !== null) this.core.heard(action, next.status)
       return
     }
   }
 
   // A question before acting is put on the request in hand, for the person to answer there.
   private async question_ask(action: Ask) {
-    const event = this.core.in_hand().at(-1)
+    const event = action.kind === 'unsure' ? action.id : this.core.in_hand().at(-1)
     if (event === undefined) return this.question_answered(action.key, false)
 
     this.questions_drop(event, 'a newer question took its place')
-    const question: Question = { phase: 'posting', event }
+    const asked = question_of(action, this.folder)
+    const question: Question = { phase: 'posting', event, yes: asked.choices[1]! }
     this.questions.set(action.key, question)
-    const status = await this.host_post('question', { event, ...question_of(action, this.folder) })
+    const status = await this.host_post('question', { event, ...asked })
 
     // A replacement or choice may arrive before the POST response.
-    if (this.questions.get(action.key) !== question) return
+    if (this.ending || this.questions.get(action.key) !== question) return
 
     assert(question.phase === 'posting', 'only an outstanding question receives a status')
 
@@ -1507,6 +1542,7 @@ class AgentHost {
 
   // The board's chat says when the person stops a request or answers a question.
   private chat_seen(items: readonly ChatSeen[]) {
+    if (this.ending) return
     for (const item of items) {
       if (item.stopped === true) {
         if (this.core.holding().includes(item.id)) this.act(this.core.stop(item.id))
@@ -1518,10 +1554,11 @@ class AgentHost {
       const question = item.question
 
       if (question?.chosen === undefined) continue
-      if (this.questions.get(question.key)?.event !== item.id) continue
+      const pending = this.questions.get(question.key)
+      if (pending?.event !== item.id) continue
 
       this.questions.delete(question.key)
-      this.question_answered(question.key, question.choices[question.chosen] === 'Allow')
+      this.question_answered(question.key, question.choices[question.chosen] === pending.yes)
     }
   }
 
@@ -1626,6 +1663,7 @@ class AgentHost {
       this.thinker.phase === 'hibernated' ||
       this.note !== null ||
       this.core.busy() ||
+      this.core.holding().length > 0 ||
       !drawers_idle
     ) {
       return
@@ -1684,6 +1722,7 @@ class AgentHost {
       this.spares.length > 0
     return (
       this.core.busy() ||
+      this.core.holding().length > 0 ||
       this.helpers_busy() ||
       this.hydrating.size > 0 ||
       this.questions.size > 0 ||
@@ -1823,7 +1862,7 @@ class AgentHost {
       }
     }
 
-    if (this.exit === 'leaving') fs.rmSync(this.binding_file, { force: true })
+    if (this.exit === 'leaving') binding_drop(this.binding_file)
     setTimeout(() => process.exit(code), 300).unref()
   }
 }
@@ -2040,6 +2079,13 @@ async function chat_read(place: Place) {
 
 // What the person is asked before the agent acts: what it wants to do, in its own terms.
 export function question_of(action: Ask, folder: string) {
+  if (action.kind === 'unsure') {
+    return {
+      key: action.key,
+      text: "can't tell whether this finished. Run it again?",
+      choices: ['Leave it', 'Run again'],
+    }
+  }
   const { tool, input } = action
   const command = typeof input.command === 'string' ? input.command : null
   const file = typeof input.file_path === 'string' ? input.file_path : null

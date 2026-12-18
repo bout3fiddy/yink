@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { work_kept_file, work_store } from './work_kept'
+import { sleep_drop, sleep_file } from '../server/agent_sleep'
 
 const id = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
 
@@ -58,5 +59,15 @@ test('work kept that cannot be read is none, never a reason not to start', () =>
       fs.writeFileSync(file, text, { mode: 0o600 })
       expect(work_store(file).read()).toEqual([])
     }
+  })
+})
+
+test('retiring a sleeping agent drops the work kept beside its binding', () => {
+  agents_folder(binding => {
+    fs.writeFileSync(binding, '')
+    const file = work_kept_file(binding)
+    work_store(file).write([{ id: id(1) }])
+    sleep_drop(sleep_file(binding))
+    expect(fs.readdirSync(path.dirname(binding))).toEqual([])
   })
 })

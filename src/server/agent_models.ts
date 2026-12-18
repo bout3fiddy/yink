@@ -234,16 +234,13 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
 
   if (agent_speaks(agent) === 'agy') return agy_models(agent)
 
-  const client = { name: 'yink', title: 'Yink', version: '1' }
   const calls = [
-    { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
-    { method: 'initialized' },
     { id: 2, method: 'model/list', params: {} },
     { id: 3, method: 'config/read', params: { cwd: agent_folder(agent) } },
-  ].map((call) => JSON.stringify(call))
+  ]
   let list: unknown = null
   let config: unknown = undefined
-  const answer = await program_ask(agent, codex_argv(agent), calls, (message) => {
+  const answer = await codex_ask(agent, calls, (message) => {
     if (message.id === 2) list = message.result ?? {}
 
     if (message.id === 3) config = is_entry(message.result) ? message.result.config : {}
@@ -252,6 +249,21 @@ export async function models_ask(agent: AgentConfig): Promise<Listed | null> {
   })
   const configured = is_entry(answer?.config) ? answer.config.model : undefined
   return answer === null ? null : codex_listed(answer.list, configured)
+}
+
+// Short, read-only queries. No thread is started or resumed.
+export function codex_ask<Answer>(
+  agent: AgentConfig,
+  calls: readonly Entry[],
+  answered: (message: Entry) => Answer | null,
+): Promise<Answer | null> {
+  const client = { name: 'yink', title: 'Yink', version: '1' }
+  const lines = [
+    { id: 1, method: 'initialize', params: { clientInfo: client, capabilities: null } },
+    { method: 'initialized' },
+    ...calls,
+  ].map(call => JSON.stringify(call))
+  return program_ask(agent, codex_argv(agent), lines, answered)
 }
 
 // Runs the program in the agent's folder, writes it the lines, and reads the lines it prints

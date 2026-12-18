@@ -6,8 +6,12 @@
 // the work over again. A request keeps its asker: only the person's own messages steer a turn.
 
 import { expect, test } from 'bun:test'
+import { question_of } from './agent_host'
+import { codex_answers } from './codex_bridge'
 import {
   HostCore,
+  carried_message,
+  request_words,
   type HostAction,
   type HostRequest,
   type WorkKept,
@@ -382,4 +386,48 @@ test('a guest given another try still waits for the person’s turn to end', () 
   const [handed] = written(core.claude(result('Read.')))
   expect(handed.message.content[0].text).toContain('Sam, a guest,')
   expect(core.in_hand()).toEqual([id(1)])
+})
+
+test('the recovery question goes on the original request and only its choice can retry it', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  queued(events, 1, 'Send the report')
+  const core = new HostCore(counter())
+  const sent = core.request({ ...listened(events.poll()[0]), state: 'working' })
+  expect(sent).toEqual([{ kind: 'recall', id: id(1) }])
+  const [action] = core.recalled(id(1), null)
+  if (action?.kind !== 'unsure') throw new Error('the person was not asked')
+  const question = question_of(action, '/board')
+  expect(question.choices).toEqual(['Leave it', 'Run again'])
+  expect(events.question(id(1), 'initial', question)).toBe('transition')
+  events.ack(id(1), 'received')
+  expect(events.question(id(1), 'initial', question)).toMatchObject({ question })
+  expect(events.choose(id(1), action.key, 1)).toMatchObject({ question: { chosen: 1 } })
+  expect(core.answer(id(99), true)).toEqual([])
+  expect(written(core.answer(action.key, true))).toHaveLength(1)
+  expect(core.answer(action.key, true)).toEqual([])
+})
+
+test('only a completed Codex turn bearing the request in its header supplies an answer', () => {
+  const user = (n: number) => ({
+    type: 'userMessage',
+    content: [{ type: 'text', text: request_words({ id: id(n), state: 'received', text: 'Do' }) }],
+  })
+  const final = { type: 'agentMessage', phase: 'final_answer', text: 'Done.' }
+  const done = { status: 'completed', items: [user(1), user(2), final] }
+  const thread = { id: 'run', turns: [done] }
+  expect([...codex_answers('run', thread)]).toEqual([[id(1), carried_message], [id(2), 'Done.']])
+  expect(codex_answers('other', thread).size).toBe(0)
+  const quoted = { type: 'text', text: 'Quote\n' + user(1).content[0]!.text }
+  const quote = { type: 'userMessage', content: [quoted] }
+  for (const turn of [
+    { ...done, status: 'inProgress' },
+    { ...done, status: 'failed' },
+    { ...done, items: [user(1), { ...final, phase: 'commentary' }] },
+    { ...done, items: [quote, final] },
+    { ...done, items: [user(1), final, user(2)] },
+  ]) {
+    expect(codex_answers('run', { id: 'run', turns: [turn] }).size).toBe(0)
+  }
+  const newer = { ...done, status: 'interrupted' }
+  expect(codex_answers('run', { id: 'run', turns: [done, newer] }).size).toBe(0)
 })

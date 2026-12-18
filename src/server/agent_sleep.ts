@@ -151,11 +151,19 @@ export function sleepers(directory: string, session?: string): Map<string, Sleep
   return found
 }
 
+// Only the last host to leave this place drops its work. Sleep keeps both files.
+export function binding_drop(binding: string) {
+  const work = work_kept_file(binding)
+  fs.rmSync(work, { force: true })
+  fs.rmSync(binding, { force: true })
+  assert(!fs.existsSync(work) && !fs.existsSync(binding), 'nothing left for a successor')
+}
+
 // A record and its binding go together, when the agent is ended or retired asleep.
 export function sleep_drop(file: string) {
   const binding = binding_file_of(file)
   fs.rmSync(file, { force: true })
-  fs.rmSync(binding, { force: true })
+  binding_drop(binding)
   assert(!fs.existsSync(file) && !fs.existsSync(binding), 'an agent dropped leaves nothing')
 }
 
