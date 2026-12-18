@@ -125,8 +125,11 @@ test('only a missing default archive while 1.0.0 is latest can use the original 
 function archive_make(root: string, name: string) {
   const folder = path.join(root, name)
   const file = path.join(root, name + '.tar.gz')
+  const version = name === 'yink' ? '1.0.1' : '1.0.0'
   fs.mkdirSync(path.join(folder, 'lib'), { recursive: true })
-  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name }, null, 2))
+  fs.mkdirSync(path.join(folder, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name, version }, null, 2))
+  fs.writeFileSync(path.join(folder, 'dist', 'index.html'), `<!doctype html><title>${name}</title>`)
   fs.writeFileSync(path.join(folder, 'lib', name + '.mjs'), name)
   if (name === 'yink') fs.symlinkSync('yink.mjs', path.join(folder, 'lib', 'tldraw-sync.mjs'))
   expect(Bun.spawnSync(['tar', '-czf', file, '-C', root, name]).exitCode).toBe(0)

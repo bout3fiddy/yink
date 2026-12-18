@@ -1,10 +1,118 @@
-// Normalize the public settings once, before the CLI loads its commands. Older services and
-// agents still supply TLDRAW_SYNC_* and can outlive an upgrade. A YINK_* setting wins.
-export function yink_env(env: NodeJS.ProcessEnv): void {
+// Private installation settings and public alias normalization, loaded once before the CLI
+// runs any command. Older services and agents still supply TLDRAW_SYNC_* and can outlive an
+// upgrade. Explicit environment values override saved settings, and YINK_* wins over TLDRAW_SYNC_*.
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const settings_file_name = 'settings.json'
+
+const settings_bytes_max = 64 * 1024
+const settings_entries_max = 256
+const setting_key_pattern =
+  /^(BOARD_DATA_DIR|YINK_[A-Z0-9_]+|TLDRAW_SYNC_[A-Z0-9_]+|TLDRAW_LICENSE[A-Z0-9_]*)$/
+const setting_excluded = new Set(['YINK_HOME', 'TLDRAW_SYNC_HOME', 'YINK_SETTINGS'])
+
+export function setting_key_valid(key: string): boolean {
+  return setting_key_pattern.test(key) && !setting_excluded.has(key)
+}
+
+// A flat install, the `current` link, and a versioned directory under `releases/` all share
+// one stable home holding `settings.json` and the default `data/` folder.
+export function install_home(package_root: string): string {
+  const resolved = path.resolve(package_root)
+  if (path.basename(resolved) === 'current') return path.dirname(resolved)
+  const parent = path.dirname(resolved)
+  if (path.basename(parent) === 'releases') return path.dirname(parent)
+  try {
+    const real = fs.realpathSync(resolved)
+    const real_parent = path.dirname(real)
+    if (path.basename(real_parent) === 'releases') return path.dirname(real_parent)
+  } catch {
+    // Non-existent path keeps its resolved home.
+  }
+  return resolved
+}
+
+export function settings_read(file: string): Record<string, string> {
+  try {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (stat === undefined || !stat.isFile() || stat.size > settings_bytes_max) return {}
+    if ((stat.mode & 0o022) !== 0) return {}
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const entries = Object.entries(parsed)
+    if (entries.length > settings_entries_max) return {}
+    const out: Record<string, string> = {}
+    for (const [key, value] of entries) {
+      if (setting_key_valid(key) && typeof value === 'string') out[key] = value
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function settings_write(file: string, values: Readonly<Record<string, string>>): void {
+  const entries = Object.entries(values)
+    .filter(([key, value]) => setting_key_valid(key) && typeof value === 'string')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, settings_entries_max)
+  const body = JSON.stringify(Object.fromEntries(entries), null, 2) + '\n'
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const partial = `${file}.${process.pid}.partial`
+  fs.writeFileSync(partial, body, { mode: 0o600 })
+  fs.chmodSync(partial, 0o600)
+  fs.renameSync(partial, file)
+}
+
+export function settings_collect(
+  env: NodeJS.ProcessEnv,
+  data_dir: string,
+  existing_file?: string,
+): Record<string, string> {
+  const collected: Record<string, string> = existing_file ? settings_read(existing_file) : {}
   for (const [key, value] of Object.entries(env)) {
-    if (value === undefined || !/^YINK_[A-Z_]+$/.test(key)) continue
+    if (value !== undefined && setting_key_valid(key)) collected[key] = value
+  }
+  collected.BOARD_DATA_DIR = path.resolve(data_dir)
+  return collected
+}
+
+function alias_of(key: string): string | null {
+  if (key.startsWith('YINK_')) return `TLDRAW_SYNC_${key.slice('YINK_'.length)}`
+  if (key.startsWith('TLDRAW_SYNC_')) return `YINK_${key.slice('TLDRAW_SYNC_'.length)}`
+  return null
+}
+
+export function yink_env(env: NodeJS.ProcessEnv, package_root?: string): void {
+  const file =
+    env.YINK_SETTINGS ??
+    (package_root === undefined
+      ? undefined
+      : path.join(install_home(package_root), settings_file_name))
+  if (file !== undefined) {
+    const explicit = new Set(
+      Object.entries(env)
+        .filter(([, value]) => value !== undefined)
+        .map(([key]) => key),
+    )
+    for (const [key, value] of Object.entries(settings_read(file))) {
+      const alias = alias_of(key)
+      if (explicit.has(key) || (alias !== null && explicit.has(alias))) continue
+      env[key] = value
+    }
+  }
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined || !/^YINK_[A-Z0-9_]+$/.test(key)) continue
     env[`TLDRAW_SYNC_${key.slice('YINK_'.length)}`] = value
   }
 }
 
-yink_env(process.env)
+const module_file = fileURLToPath(import.meta.url)
+const package_root_self = path.resolve(
+  path.dirname(module_file),
+  module_file.endsWith('.ts') ? '../..' : '..',
+)
+yink_env(process.env, package_root_self)

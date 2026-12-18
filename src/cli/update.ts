@@ -6,14 +6,25 @@
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import package_json from '../../package.json'
+import {
+  install_home,
+  setting_key_valid,
+  settings_collect,
+  settings_file_name,
+  settings_write,
+  yink_env,
+} from '../runtime/yink_env'
 import { assert } from '../shared/assert'
 import { cli_entry, data_directory, repo_root } from './board_process'
 
 const releases_latest = 'https://github.com/bout3fiddy/yink/releases/latest'
 const install_line = 'https://yink.app/install'
 const latest_timeout_ms = 15_000
+const install_fetch_timeout_ms = 30_000
+const install_script_bytes_max = 512 * 1024
 const version_pattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const record_file = 'update.json'
 const record_bytes_max = 4096
@@ -76,7 +87,7 @@ export function update_refused(): string | null {
     return `This board runs in Docker. Update it on the computer: curl -fsSL ${install_line} | sh`
   }
 
-  if (fs.existsSync(path.join(repo_root, '.git'))) {
+  if (fs.existsSync(path.join(install_home(repo_root), '.git'))) {
     return 'This is a copy of the repository. Update it with git pull, then restart the board.'
   }
 
@@ -130,6 +141,8 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   const say = (line: string) => {
     if (!quiet) console.log(line)
   }
+  const home = install_home(repo_root)
+  yink_env(process.env, repo_root)
   const refused = update_refused()
 
   if (refused !== null) {
@@ -151,9 +164,10 @@ export async function update_main(rest: readonly string[]): Promise<number> {
 
   say(`Updating ${version_here} to ${latest}`)
   const record = { from: version_here, to: latest }
-  const directory = data_directory()
+  const directory = data_directory() ?? path.join(home, 'data')
   update_record_write({ ...record, state: 'updating', at_ms: Date.now() }, directory)
-  const ran = await install_run(quiet)
+  const settings_file = settings_prepare(home, directory)
+  const ran = await install_run(quiet, home, settings_file)
 
   if (ran.code !== 0) {
     const words = ran.tail.slice(-words_chars_max) || 'The install line did not finish.'
@@ -167,72 +181,171 @@ export async function update_main(rest: readonly string[]): Promise<number> {
   return 0
 }
 
-// The install line, fetched and given to sh, for this copy's folder. Its own questions are
-// skipped where an answer is kept, as they always are on an update.
-async function install_run(quiet: boolean): Promise<{ code: number; tail: string }> {
-  // A failed curl piped into an empty sh reports success. Run only a complete download.
-  const fetch_script = `script=$(curl -fsSL ${shell_word(install_url())})`
-  const line = `${fetch_script} && [ -n "$script" ] && printf '%s\\n' "$script" | sh`
-  const env = { ...process.env, YINK_HOME: repo_root, TLDRAW_SYNC_HOME: repo_root }
-  const child = spawn('/bin/sh', ['-c', line], {
-    env,
-    stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-  })
-  let tail = ''
-  const keep = (chunk: Buffer) => {
-    tail = (tail + chunk.toString('utf8')).slice(-4 * words_chars_max)
-  }
-  child.stdout?.on('data', keep)
-  child.stderr?.on('data', keep)
-  const code = await new Promise<number>((resolve) => {
-    child.on('exit', (exit) => resolve(exit ?? 1))
-    child.on('error', () => resolve(1))
-  })
-  // Only its plain last lines: no colour, no redrawn rows.
-  const plain = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '\n')
-  const lines = plain
-    .split('\n')
-    .map((one) => one.trim())
-    .filter(Boolean)
-  return { code, tail: lines.slice(-2).join(' ') }
+// A checkout keeps test settings beside its temporary board data, never inside the repository.
+function settings_prepare(home: string, directory: string): string {
+  const folder = fs.existsSync(path.join(home, '.git')) ? directory : home
+  const file = path.join(folder, settings_file_name)
+  settings_write(file, settings_collect(process.env, directory, file))
+  return file
 }
 
-function shell_word(word: string): string {
-  return `'${word.replaceAll("'", `'\\''`)}'`
+async function response_text_bounded(response: Response): Promise<string | null> {
+  const declared = Number(response.headers.get('content-length') ?? '0')
+  if (Number.isFinite(declared) && declared > install_script_bytes_max) return null
+  if (response.body === null) return null
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > install_script_bytes_max) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(merged)
+}
+
+async function install_fetch(url: string): Promise<string | null> {
+  try {
+    let text: string | null
+    if (url.startsWith('file://')) {
+      const file = new URL(url)
+      const stat = fs.statSync(file, { throwIfNoEntry: false })
+      if (stat === undefined || !stat.isFile() || stat.size > install_script_bytes_max) return null
+      text = fs.readFileSync(file, 'utf8')
+    } else {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
+      const response = await fetch(parsed, {
+        signal: AbortSignal.timeout(install_fetch_timeout_ms),
+      })
+      if (!response.ok) return null
+      text = await response_text_bounded(response)
+    }
+    return text !== null && text.trim() !== '' ? text : null
+  } catch {
+    return null
+  }
+}
+
+const session_env_keys = [
+  'PATH',
+  'HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_RUNTIME_DIR',
+  'DBUS_SESSION_BUS_ADDRESS',
+] as const
+
+function launch_env(settings_file: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { YINK_SETTINGS: settings_file }
+  for (const key of session_env_keys) {
+    if (process.env[key] !== undefined) env[key] = process.env[key]
+  }
+  return env
+}
+
+function install_env(home: string, settings_file: string, quiet: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = quiet
+    ? launch_env(settings_file)
+    : { YINK_SETTINGS: settings_file }
+  if (!quiet) {
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined && !setting_key_valid(key)) env[key] = value
+    }
+  }
+  env.YINK_HOME = home
+  env.TLDRAW_SYNC_HOME = home
+  return env
+}
+
+// The install line, fetched aside and given to sh as a private file so neither the download
+// address nor any setting appears on a command line or in the child environment.
+async function install_run(
+  quiet: boolean,
+  home: string,
+  settings_file: string,
+): Promise<{ code: number; tail: string }> {
+  const script = await install_fetch(install_url())
+  if (script === null) return { code: 1, tail: 'The install line did not download.' }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-install-'))
+  const script_file = path.join(temp, 'install.sh')
+  fs.writeFileSync(script_file, script, { mode: 0o600 })
+  try {
+    const child = spawn('/bin/sh', [script_file], {
+      env: install_env(home, settings_file, quiet),
+      stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+    })
+    let tail = ''
+    const keep = (chunk: Buffer) => {
+      tail = (tail + chunk.toString('utf8')).slice(-4 * words_chars_max)
+    }
+    child.stdout?.on('data', keep)
+    child.stderr?.on('data', keep)
+    const code = await new Promise<number>((resolve) => {
+      child.on('exit', (exit) => resolve(exit ?? 1))
+      child.on('error', () => resolve(1))
+    })
+    // Only its plain last lines: no colour, no redrawn rows.
+    const plain = tail.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '\n')
+    const lines = plain
+      .split('\n')
+      .map((one) => one.trim())
+      .filter(Boolean)
+    return { code, tail: lines.slice(-2).join(' ') }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true })
+  }
 }
 
 // Starts the update from the board, apart from it, so the board stopping under it does not stop
 // it: on Linux in a systemd scope of its own, as the board's service would take any child with
-// it; on a Mac in a session of its own, which launchd leaves when it stops the board.
-const carried_pattern =
-  /^(PATH|HOME|BOARD_DATA_DIR|YINK_[A-Z_]+|TLDRAW_SYNC_[A-Z_]+|TLDRAW_LICENSE[A-Z_]*)$/
-
+// it; on a Mac in a session of its own, which launchd leaves when it stops the board. Settings
+// and secrets sit in one private file; the child carries only its address.
 export function update_launch(): void {
+  const home = install_home(repo_root)
+  const directory = data_directory() ?? path.join(home, 'data')
+  const settings_file = settings_prepare(home, directory)
+  const env = launch_env(settings_file)
   const argv = [process.execPath, cli_entry, 'update', '--from-board']
   const scoped = process.platform === 'linux' && fs.existsSync('/run/systemd/system')
 
   if (!scoped) {
-    apart(argv, () => {})
+    apart(argv, env, home, () => {})
     return
   }
 
   // Where systemd will not start a scope for this user, the update starts as on a Mac.
-  // A unit is started with systemd's environment, not the board's: what the update reads of
-  // the board's is carried over.
-  const carried = Object.entries(process.env)
-    .filter(([name, value]) => value !== undefined && carried_pattern.test(name))
-    .map(([name, value]) => `--setenv=${name}=${value}`)
+  // A unit starts with systemd's environment, so carry only the session basics and file path.
+  const unit_keys = ['PATH', 'HOME', 'XDG_CONFIG_HOME', 'YINK_SETTINGS'] as const
+  const carried = unit_keys
+    .filter((name) => env[name] !== undefined)
+    .map((name) => `--setenv=${name}=${env[name]}`)
   const unit = ['systemd-run', '--user', '--quiet', '--collect', ...carried, '--', ...argv]
-  apart(unit, () => apart(argv, () => {}))
+  apart(unit, env, home, () => apart(argv, env, home, () => {}))
 }
 
-function apart(argv: readonly string[], failed: () => void): void {
+function apart(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  failed: () => void,
+): void {
   assert(argv.length > 0, 'a program is named')
   const child = spawn(argv[0]!, argv.slice(1), {
-    cwd: repo_root,
+    cwd,
     detached: true,
     stdio: 'ignore',
-    env: process.env,
+    env,
   })
   child.on('error', failed)
   child.on('exit', (code) => {
