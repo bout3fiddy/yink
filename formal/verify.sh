@@ -511,6 +511,8 @@ mutate Pending CountRebase Replay
 mutate Pending CoverDiscard Replay
 mutate Pending ForgetCut Replay
 mutate Pending UseExpired Replay
+mutate Pending AssumeHeard Replay
+mutate Pending Overflow Bounded
 mutate Pending OverwriteLater Replay
 mutate Pending SkipAhead Ordered
 mutate Pending Rewind Ordered

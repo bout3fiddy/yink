@@ -11,7 +11,8 @@ CONSTANTS MaxRestarts,
           DropOnReconnect, DropOnWipe, ForgetOnSend, ReapplyAcked, SkipClockJump,
           MarkOnSend, ForgetOnRestart, ShareClock, SquashOffline,
           CountPartial, CountRebase, CoverDiscard, ForgetCut, SkipAhead, Rewind,
-          TrustPushId, TakeLive, ShareGrant, UseExpired, OverwriteLater
+          TrustPushId, TakeLive, ShareGrant, UseExpired, OverwriteLater,
+          AssumeHeard, Overflow
 Ids == {1, 2}
 Pages == {1, 2}
 Unsent == [i \in Ids |-> 0]
@@ -166,8 +167,11 @@ Taken(kind) == CASE kind = "full" -> First
                  [] kind = "rebase" -> {"y"}
                  [] OTHER -> {}
 Owner == <<"device", 1>>
+Guest == <<"guest", 1>>
+Stream(grant, id) == <<IF ShareGrant THEN "device" ELSE grant, id>>
 Idle == [stage |-> "idle", writes |-> <<>>, proof |-> <<>>, clocks |-> <<>>,
          stream |-> Owner, readers |-> {Owner}, holders |-> {1}, kind |-> "full",
+         heard |-> 0, full |-> FALSE,
          later |-> {}, actual |-> {}, retained |-> FALSE, net |-> {}, redo |-> {}, undo |-> {}]
 Init == BaseInit /\ trial = Idle
 
@@ -175,25 +179,31 @@ Init == BaseInit /\ trial = Idle
 \* observe its receipt. A guest with the same id names a separate stream.
 Bind ==
   /\ trial = Idle /\ BaseInit /\ page[2] = 1
-  /\ trial' = [Idle EXCEPT !.stage = "live",
-                 !.holders = IF TakeLive THEN {1, 2} ELSE {1},
-                 !.readers = IF ShareGrant THEN {Owner, <<"guest", 1>>} ELSE {Owner}]
+  /\ \E key \in {Owner, Guest, <<"device", 2>>} :
+       LET same == Stream(key[1], key[2]) = Owner
+       IN trial' = [Idle EXCEPT !.stage = "live",
+                     !.holders = IF same /\ TakeLive THEN @ \cup {2} ELSE @,
+                     !.readers = IF same THEN @ \cup {key} ELSE @]
 
 \* Dense document clocks (the implementation counts presence on the live
 \* socket too). Try gaps and stale clocks even though the wire is FIFO.
-Receive(n, kind) ==
+Receive(n, kind, heard, full) ==
   /\ trial.stage = "live"
   /\ LET next == Len(trial.clocks) + 1
          actual == IF n = 1 THEN Taken(kind) ELSE Second
          claimed == IF (kind = "partial" /\ CountPartial) \/ (kind = "rebase" /\ CountRebase)
                     THEN First ELSE actual
-         old == IF CoverDiscard /\ trial.kind = "discard" THEN <<First>> ELSE trial.proof
+         forget == heard = 1 \/ AssumeHeard \/ (CoverDiscard /\ trial.kind = "discard")
+         old == IF next = 2 /\ forget THEN <<First>> ELSE trial.proof
      IN /\ next <= 2
+        /\ heard < next
+        /\ ~full \/ kind # "full"
+        /\ ~trial.full \/ Overflow
         /\ n = next \/ (SkipAhead /\ n > next) \/ (Rewind /\ n < next)
         /\ n = 1 \/ kind = "full"
         /\ trial' = [trial EXCEPT
              !.clocks = Append(@, n), !.writes = Append(@, actual),
-             !.proof = Append(old, claimed),
+             !.proof = Append(old, claimed), !.heard = heard, !.full = full,
              !.kind = IF n = 1 THEN kind ELSE @,
              !.stream = IF TrustPushId THEN <<"device", 2>> ELSE Owner]
 
@@ -204,7 +214,7 @@ Receive(n, kind) ==
 \* remains. Once and NoLostInk for receipts assume retention, not eviction.
 Recover ==
   /\ trial.stage = "live"
-  /\ \E heard \in 0..Len(trial.writes), newer \in {255, 256},
+  /\ \E heard \in trial.heard..Len(trial.writes), newer \in {255, 256},
         cancel \in SUBSET (First \cup Second), later \in {{}, {"x"}, {"y"}, {"z"}} :
       LET retained == newer < 256
           outstanding == (heard + 1)..2
@@ -222,12 +232,13 @@ Recover ==
 TrialNext ==
   /\ UNCHANGED base
   /\ \/ Bind
-     \/ \E n \in 1..2, k \in Outcomes : Receive(n, k)
+     \/ \E n \in 1..2, k \in Outcomes, h \in 0..1, f \in BOOLEAN : Receive(n, k, h, f)
      \/ Recover
      \/ trial.stage = "replayed" /\ UNCHANGED trial
 
 Next == (trial = Idle /\ BaseNext /\ UNCHANGED trial) \/ TrialNext
 
+Bounded == [][trial.full => UNCHANGED trial.writes]_vars
 Ordered == trial.clocks \in {<<>>, <<1>>, <<1, 2>>}
 Owned == trial.holders = {1} /\ trial.stream = Owner /\ trial.readers = {Owner}
 Replay ==
