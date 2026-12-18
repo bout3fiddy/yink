@@ -1038,8 +1038,8 @@ export class BoardEvents {
     return event
   }
 
-  // Two acknowledgements from a host can arrive in either order. The
-  // anchor has to be in the same lane, even if its own echo is in flight.
+  // Echoes can arrive in either order. A kept ending can even outlive its turn's first
+  // request. The claim on this request still has to match, as does any anchor still here.
   private turn_allowed(prior: BoardEvent, state: EventState, turn: Turn): boolean {
     assert(this.events.includes(prior), 'a turn is scoped to the current journal')
     assert(lane(prior) !== null, 'the request has been exposed')
@@ -1053,9 +1053,11 @@ export class BoardEvents {
       event !== prior && event.turn?.id === turn.id && event.turn.part === 'answer',
     )) return false
     if (turn.id === prior.id || prior.turn) return true
+    if (prior.asked || prior.guest_name !== undefined) return false
     const anchor = this.events.find(event => event.id === turn.id)
-    return !!anchor && !prior.asked && !anchor.asked && lane(anchor) === lane(prior) &&
-      (!anchor.turn || anchor.turn.id === turn.id)
+    if (!anchor) return terminal(state)
+    return !anchor.asked && anchor.guest_name === undefined &&
+      lane(anchor) === lane(prior) && (!anchor.turn || anchor.turn.id === turn.id)
   }
 
   // An end numbers the answer, so a reader can tell which answers it has not yet seen, and
