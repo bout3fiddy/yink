@@ -5,7 +5,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
-import { journal_read, journal_save, journal_sqlite, type JournalState } from './approval_journal'
+import type { Sqlite } from '../runtime/sqlite'
+import {
+  journal_file_present, journal_open, journal_read, journal_save, journal_sqlite,
+  type JournalState,
+} from './approval_journal'
 import {
   board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
   type BoardFile, type OldFiles,
@@ -318,6 +322,71 @@ export function disk_open(directory: string): Disk {
   }
 }
 
+// The daemon is the only writer. Publish the initial database only after importing
+// the whole home, so even an interrupted first open leaves no half-built home.sqlite.
+export function home_database_open(file: string, initialize: (db: Sqlite) => void): Sqlite {
+  assert(path.isAbsolute(file), 'the home file has a definite directory')
+  assert(path.basename(file) === 'home.sqlite', 'only the home database is installed here')
+  const directory = path.dirname(file)
+  const exists = journal_file_present(file)
+  if (!exists) {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const staging = file + '.tmp'
+    for (const suffix of ['-journal', '-wal', '-shm']) {
+      if (journal_file_present(file + suffix)) throw new StorageError('Incomplete home file.')
+      fs.rmSync(staging + suffix, { force: true })
+    }
+    fs.rmSync(staging, { force: true })
+    try {
+      const db = journal_open(staging, true)
+      try {
+        initialize(db)
+      } finally {
+        db.close()
+      }
+      assert(fs.statSync(staging).size > 0, 'the imported database has a schema')
+      fs.renameSync(staging, file)
+      directory_sync(directory)
+    } finally {
+      fs.rmSync(staging, { force: true })
+    }
+  }
+  if ((fs.statSync(file).mode & 0o777) !== 0o600) fs.chmodSync(file, 0o600)
+  return journal_open(file)
+}
+
+export const home_mirrors = [
+  'devices.registry', 'ways_open.json', 'agents.state', 'profile.json',
+] as const
+export type HomeMirror = typeof home_mirrors[number]
+
+export function mirror_read(directory: string, name: HomeMirror): Uint8Array | null {
+  assert(home_mirrors.includes(name), 'only a home file may be read')
+  assert(path.isAbsolute(directory), 'a mirror has a definite directory')
+  const file = path.join(directory, name)
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return null
+  const limit = name === 'devices.registry'
+    ? file_size_limits[name]! : 512 * 1024 + header_size_bytes_max
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) {
+    throw new StorageError(`Invalid ${name} file.`)
+  }
+  return fs.readFileSync(file)
+}
+
+export function mirror_write(directory: string, name: HomeMirror, bytes: Uint8Array | null) {
+  assert(home_mirrors.includes(name), 'only a home file is mirrored')
+  assert(path.isAbsolute(directory), 'a mirror has a definite directory')
+  if (name === 'profile.json') fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  if (bytes !== null) {
+    assert(bytes.length > 0, 'even an empty registry or list has a representation')
+    return file_replace(directory, name, bytes)
+  }
+  assert(name === 'agents.state', 'only the agent state is removed')
+  fs.rmSync(path.join(directory, name), { force: true })
+  directory_sync(directory)
+}
+
 function file_read(directory: string, name: FileName, header = false): Uint8Array | null {
   assert(file_names.includes(name), 'file name is known')
   assert(!header || board_file_holds(name), 'only mirrored envelopes are read for a stamp')
@@ -613,6 +682,7 @@ function board_files_on_disk() {
     board_file_name,
     `${board_file_name}-wal`,
     `${board_file_name}-shm`,
+    `${board_file_name}-journal`,
   ]
 }
 
