@@ -6,6 +6,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert, AssertionError } from '../shared/assert'
 import { journal_read, journal_save, journal_sqlite } from './approval_journal'
+import {
+  board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
+  type BoardFile, type OldFiles,
+} from './board_file'
 import { file_blob, wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
 import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
@@ -16,6 +20,8 @@ import { asks_kept_max } from '../shared/board_asks'
 // the sha256 of its bytes: the name is the check, so they carry no envelope. A video is too
 // large to hold whole: it is written as it arrives, under a name of its own until it is whole.
 export type Disk = {
+  // A resident board keeps one connection. Inspections finish with the operation.
+  board_active?(active: boolean): void
   read(name: FileName): Uint8Array | null
   write_atomic(name: FileName, bytes: Uint8Array, approval?: boolean): void
   picture_hashes(): string[]
@@ -114,7 +120,7 @@ const version = 1
 
 // 64 named boards, their owners, legacy ids, and a single pending deletion fit comfortably.
 const registry_size_bytes_max = 128 * 1024
-const header_size_bytes_max = 256
+export const header_size_bytes_max = 256
 const payload_size_bytes_max = 1024 * 1024 * 1024
 
 // 64 requests with notes, selections and replies (4 MiB), plus 64 standalone replies (2 MiB),
@@ -132,9 +138,14 @@ export const summaries_bytes_max = 8 * 1024 * 1024
 // At most 128 MiB of disposable page pictures across all 64 boards.
 export const previews_bytes_max = 2 * 1024 * 1024
 
-const file_size_limits: Partial<Record<FileName, number>> = {
+export const board_file_limits = {
   'events.state': event_journal_bytes_max,
+  'takes.state': 32 * 1024 * 1024,
   'asks.state': asks_kept_bytes_max,
+}
+
+const file_size_limits: Partial<Record<FileName, number>> = {
+  ...board_file_limits,
   'native.generation': 36,
   'browser.pairings': 8192,
   'devices.registry': 8192,
@@ -226,58 +237,22 @@ export function disk_open(directory: string): Disk {
   fs.mkdirSync(directory, { recursive: true })
   assert(fs.statSync(directory).isDirectory(), 'the data directory exists')
 
-  // The host owns the directory exclusively. Read the format on first use
-  // and advance it only after the staging database has replaced the file.
-  let format: 'envelope' | 'sqlite' | undefined
-  return {
-    ...pictures_open(path.join(directory, pictures_directory)),
-    ...videos_open(path.join(directory, videos_directory)),
-    read(name) {
-      assert(file_names.includes(name), 'file name is known')
-      const file = path.join(directory, name)
-      assert(path.dirname(file) === directory, 'files live directly in the data directory')
-
-      if (name === 'whiteboard.key') return key_read(file)
-
-      if (name in file_size_limits) {
-        const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-
-        if (!stat) return null
-
-        const limit = file_size_limits[name]!
-
-        if (name === 'events.state' && stat.isFile()) {
-          format ??= journal_sqlite(file) ? 'sqlite' : 'envelope'
-          if (format === 'sqlite') return events_read(file, stat.size)
-        }
-
-        if (!stat.isFile() || stat.size > limit) {
-          throw new StorageError(`Invalid ${name} file.`)
-        }
-      } else if (!fs.existsSync(file)) return null
-
-      if (name !== 'events.state' && (name.endsWith('.state') || name.endsWith('.archive'))) {
-
-        // Nine normalized canvas versions.
-        const max_bytes = 32 * 1024 * 1024
-        const stat = fs.statSync(file)
-
-        if (!stat.isFile() || stat.size > max_bytes) throw new StorageError(`Invalid ${name} size.`)
-      }
-
-      return new Uint8Array(fs.readFileSync(file))
+  // The three old files stay readable and writable by 1.13.0. Only this adapter
+  // knows whether a guest approval has already changed events.state to SQLite.
+  const old: OldFiles = {
+    header(name) {
+      const bytes = file_read(directory, name, true)
+      return bytes === null ? null : board_file_header(bytes)
     },
-    write_atomic(name, bytes, approval = false) {
-      assert(file_names.includes(name), 'file name is known')
+    read: (name) => file_read(directory, name),
+    write(name, bytes, approval) {
       if (name === 'events.state') {
         const file = path.join(directory, name)
-        format ??= journal_sqlite(file) ? 'sqlite' : 'envelope'
-        if (format === 'sqlite') return journal_save(file, bytes, false)
+        if (journal_sqlite(file)) return journal_save(file, bytes, false)
         if (approval) {
           const staging = file + '.tmp'
           journal_save(staging, bytes, true)
           fs.renameSync(staging, file)
-          format = 'sqlite'
           directory_sync(directory)
           return
         }
@@ -285,15 +260,86 @@ export function disk_open(directory: string): Disk {
       file_replace(directory, name, bytes)
     },
   }
+
+  let held: BoardFile | undefined
+  const use = <T>(work: (file: BoardFile) => T) => {
+    if (held) return work(held)
+    const file = board_file_open(directory, old)
+    try {
+      return work(file)
+    } finally {
+      file.close()
+    }
+  }
+
+  return {
+    ...pictures_open(path.join(directory, pictures_directory)),
+    ...videos_open(path.join(directory, videos_directory)),
+    board_active(active) {
+      assert(active === !held, 'a board holds one file from opening until close')
+      if (active) held = board_file_open(directory, old)
+      else {
+        held!.close()
+        held = undefined
+      }
+    },
+    read: (name) => board_file_holds(name)
+      ? use((file) => file.read(name)) : file_read(directory, name),
+    write_atomic(name, bytes, approval) {
+      assert(file_names.includes(name), 'file name is known')
+      if (board_file_holds(name)) return use((file) => file.write(name, bytes, approval))
+      file_replace(directory, name, bytes)
+    },
+  }
 }
 
-function events_read(file: string, size: number): Uint8Array {
+function file_read(directory: string, name: FileName, header = false): Uint8Array | null {
+  assert(file_names.includes(name), 'file name is known')
+  assert(!header || board_file_holds(name), 'only mirrored envelopes are read for a stamp')
+  const file = path.join(directory, name)
+  assert(path.dirname(file) === directory, 'files live directly in the data directory')
+
+  if (name === 'whiteboard.key') return key_read(file)
+
+  if (name in file_size_limits) {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+
+    if (!stat) return null
+
+    if (name === 'events.state' && stat.isFile() && journal_sqlite(file)) {
+      return events_read(file, stat.size, header)
+    }
+
+    if (!stat.isFile() || stat.size > file_size_limits[name]!) {
+      if (header) return new Uint8Array()
+      throw new StorageError(`Invalid ${name} file.`)
+    }
+
+    if (header) {
+      const head = file_head(file, header_size_bytes_max)
+      const size = Number(board_file_header(head).split(' ')[4])
+      return head.indexOf(newline) + 1 + size === stat.size ? head : new Uint8Array()
+    }
+  } else if (!fs.existsSync(file)) return null
+  else if (name.endsWith('.state') || name.endsWith('.archive')) {
+
+    // Nine normalized canvas versions.
+    const max_bytes = 32 * 1024 * 1024
+    const stat = fs.statSync(file)
+
+    if (!stat.isFile() || stat.size > max_bytes) throw new StorageError(`Invalid ${name} size.`)
+  }
+
+  return new Uint8Array(fs.readFileSync(file))
+}
+
+function events_read(file: string, size: number, header = false): Uint8Array {
   // Two copies while a full set of rows rotates, plus database pages.
   if (size > 3 * event_journal_bytes_max) throw new StorageError('Invalid events.state file.')
 
   assert(size > 0, 'a SQLite journal has a header')
   try {
-    const bytes = journal_read(file, event_journal_bytes_max)
+    const bytes = journal_read(file, event_journal_bytes_max, header)
     assert(bytes.length <= event_journal_bytes_max, 'the logical envelope fits')
     return bytes
   } catch (cause) {
@@ -470,12 +516,12 @@ function videos_open(directory: string): Videos {
 }
 
 // The first bytes of a file, which name its container. Never through a link.
-function file_head(file: string): Uint8Array {
+function file_head(file: string, limit = video_head_bytes): Uint8Array {
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
   const descriptor = fs.openSync(file, flags)
 
   try {
-    const head = new Uint8Array(video_head_bytes)
+    const head = new Uint8Array(limit)
     const read = fs.readSync(descriptor, head, 0, head.length, 0)
     assert(read <= head.length, 'no more is read than asked for')
     return head.subarray(0, read)
@@ -530,6 +576,21 @@ function video_upload_open(
   }
 }
 
+// The same set of board files rules out an unused root and goes with a deleted board.
+function board_files_on_disk() {
+  assert(board_file_held.every((name) => board_file_names.includes(name)),
+    'every old file leaves with its board database')
+  return [
+    ...board_file_names,
+    ...board_file_names.map((name) => `${name}.tmp`),
+    'events.state-journal',
+    'events.state.tmp-journal',
+    board_file_name,
+    `${board_file_name}-wal`,
+    `${board_file_name}-shm`,
+  ]
+}
+
 // Only registered board files under real session directories are ours. Never recurse or
 // follow a directory symlink, and leave unrelated contents in place. The daemon exclusively
 // owns the storage tree. A crash may leave any prefix of the unlinks already completed.
@@ -575,10 +636,7 @@ export function session_storage(root: string) {
         'agents.state',
         'agents.state.tmp',
         'summaries.state', 'summaries.state.tmp',
-        ...board_file_names,
-        ...board_file_names.map((name) => `${name}.tmp`),
-        'events.state-journal',
-        'events.state.tmp-journal',
+        ...board_files_on_disk(),
       ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
@@ -618,15 +676,11 @@ function board_files_unlink(directory: string): void {
   pictures_unlink(path.join(directory, pictures_directory))
   videos_unlink(path.join(directory, videos_directory))
 
-  for (const name of board_file_names) {
-    const extras = name === 'events.state' ? ['-journal', '.tmp-journal'] : []
-    for (const suffix of ['', '.tmp', ...extras]) {
-      const file = path.join(directory, name + suffix)
-      assert(path.dirname(file) === directory, 'only direct board files are removed')
-
-      if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) {
-        fs.rmSync(file, { force: true })
-      }
+  for (const name of board_files_on_disk()) {
+    const file = path.join(directory, name)
+    assert(path.dirname(file) === directory, 'only direct board files are removed')
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory()) {
+      fs.rmSync(file, { force: true })
     }
   }
 
