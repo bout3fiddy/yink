@@ -343,7 +343,11 @@ export class Board {
   // Storage broadcasts committed changes but leaves schema validation to the writer.
   private asset_put(asset: ReturnType<typeof picture_asset | typeof canvas_video_asset>): void {
     const record = schema.types.asset.validate(asset)
-    this.room.storage.transaction((tx) => tx.set(record.id, record))
+    this.room.storage.transaction((tx) => {
+      const before = tx.getClock()
+      tx.set(record.id, record)
+      assert(tx.getClock() === before + 1, 'a new asset advances the room clock once')
+    })
     this.copy_now()
   }
 
@@ -372,7 +376,9 @@ export class Board {
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
     this.room.storage.transaction((tx) => {
       for (const record of documents) {
-        if (!canvas_rules.record_stays(record, this.session, kept)) tx.delete(record.id)
+        if (canvas_rules.record_stays(record, this.session, kept)) continue
+        assert(record.typeName === 'asset', 'a media sweep can only remove assets')
+        tx.delete(record.id)
       }
     })
     // Both releases must stop naming the old assets before their files can go.
