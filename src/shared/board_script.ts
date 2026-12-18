@@ -112,6 +112,10 @@ export type ShapeAdd = {
   readonly h?: number
   readonly text?: string
 }
+// A change that moves, turns or fades a shape, and with a group or frame all it holds: one of
+// its words or props alone changes only the shape itself.
+export const change_moves = (change: ShapeChange): boolean =>
+  Object.keys(change).some((key) => key !== 'id' && key !== 'text' && key !== 'props')
 export type ScriptEdit = {
   readonly update: readonly ShapeChange[]
   readonly remove: readonly string[]

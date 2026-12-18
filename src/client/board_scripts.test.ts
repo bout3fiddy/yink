@@ -73,6 +73,13 @@ test('a script edit that reaches into a locked group changes nothing at all', ()
   }
   const editor = {
     getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) =>
+      new Set(
+        ids.flatMap((id) => [
+          id,
+          ...[...shapes.values()].filter((s) => s.parentId === id).map((s) => s.id),
+        ]),
+      ),
     isShapeOrAncestorLocked: locked,
     run: () => {
       throw new Error('nothing is made')
@@ -105,6 +112,35 @@ test('a script edit that removes a group holding a locked shape changes nothing 
   }
 
   const edit = { update: [], remove: ['shape:group'], add: [] }
+  const refused = { ok: false, reason: script_edit_refused.shapes }
+  expect(edit_apply(editor as never, edit)).toEqual(refused)
+})
+
+// A group is moved with all it holds, so a locked child cannot be reached by moving its group.
+test('a script edit that moves a group holding a locked shape changes nothing at all', () => {
+  const shape = (id: string, parentId: string, isLocked: boolean) => {
+    return { id, type: 'geo', parentId, isLocked, x: 0, props: {}, meta: {} }
+  }
+  const shapes = new Map([
+    ['shape:group', shape('shape:group', 'page:p', false)],
+    ['shape:held', shape('shape:held', 'shape:group', true)],
+  ])
+  const editor = {
+    getShape: (id: string) => shapes.get(id),
+    getShapeAndDescendantIds: (ids: string[]) =>
+      new Set(
+        ids.flatMap((id) => [
+          id,
+          ...[...shapes.values()].filter((s) => s.parentId === id).map((s) => s.id),
+        ]),
+      ),
+    isShapeOrAncestorLocked: (s: { isLocked: boolean }) => s.isLocked,
+    run: () => {
+      throw new Error('nothing is made')
+    },
+  }
+
+  const edit = { update: [{ id: 'shape:group', x: 99 }], remove: [], add: [] }
   const refused = { ok: false, reason: script_edit_refused.shapes }
   expect(edit_apply(editor as never, edit)).toEqual(refused)
 })
