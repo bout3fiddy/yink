@@ -424,6 +424,7 @@ test('a session without a store id resumes and pushes without a handshake', () =
     const core = room['room']
     const snapshot = core.getSessionSnapshot('a')!
     expect(snapshot).toBeDefined()
+    expect(snapshot).not.toHaveProperty('pushStream')
     pen.close()
     const replies: string[] = []
     const socket = {

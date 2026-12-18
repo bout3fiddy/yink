@@ -1589,6 +1589,8 @@ test('an acknowledged move does not block the next offline move over a peer', as
     world.connect(peer)
     await world.advance(100)
     const shape = geo_record('shape:shared', 1)
+    pen.store.put([{ ...shape, x: 0 }])
+    await world.advance(100)
     pen.store.put([shape])
     await world.advance(100)
     expect(peer.store.get(shape.id)).toEqual(shape)

@@ -19,9 +19,9 @@ import {
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
-export const board_file_version = 3
-// After 256 newer writing streams only the squashed edits remain for conflict
-// checks. An offline undo of an unanswered create can then leave the create behind.
+export const board_file_version = 4
+// After 256 newer writing streams the library replays its squashed edits alone.
+// An offline undo of an unanswered create can then leave the create behind.
 export const push_receipts_max = 256
 // Only unanswered non-exact pushes need outcomes. After this much plus at most one
 // bounded push, reconnect before accepting more, keeping the whole receipt.
@@ -69,8 +69,8 @@ type BoardLayout = {
   readonly stamps: Map<string, string | null>
 }
 
-function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
-  assert(version === 1 || version === 2 || version === board_file_version, 'known board version')
+function board_layout_check(db: Sqlite, version: number): BoardLayout {
+  assert(version >= 1 && version <= board_file_version, 'known board version')
   const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
   const tables = new Set(rows.map((row) => String(row.name)))
   const has = (required: readonly string[]) => required.every((name) => tables.has(name))
@@ -100,7 +100,7 @@ function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
     else if (version !== 2 && columns.length === 3 && outcomes?.name === 'outcomes' &&
              outcomes.type === 'TEXT' && !outcomes.notnull) receipts = 'current'
     else throw Error('Unknown canvas receipts.')
-  } else if (version === board_file_version) throw Error('Missing canvas receipts.')
+  } else if (version >= 3) throw Error('Missing canvas receipts.')
   const stamp_rows = db.prepare('SELECT name, header FROM stamp LIMIT ?').all(stamp_names.size + 1)
   if (stamp_rows.length > stamp_names.size) throw Error('Incomplete board file.')
   const stamps = new Map<string, string | null>()
@@ -151,14 +151,15 @@ function push_receipts(db: Sqlite) {
   return {
     getPushStream(meta: { holder: string }, store: unknown) {
       if (typeof store !== 'string' || !push_store_id.test(store)) return
-      const id = meta.holder + ':' + store
+      // A live id has one holder. A parked receipt belongs to that holder alone.
+      const key = meta.holder + ':' + store
       const outcomes: Record<number, unknown[]> = {}
-      const rewrites: Record<number, object> = {}
       return {
-        id,
+        id: store,
+        holder: meta.holder,
         full: false,
         read() {
-          const row = read.get(id)
+          const row = read.get(key)
           if (!row) return { nextClientClock: 0 }
           const { clock, outcomes } = row
           assert(typeof clock === 'number' && Number.isSafeInteger(clock), 'exact push clock')
@@ -167,23 +168,17 @@ function push_receipts(db: Sqlite) {
           if (typeof outcomes !== 'string') {
             return { nextClientClock, lastCommittedClientClock: clock }
           }
-          const { pushRewrites, ...pushOutcomes } = JSON.parse(outcomes)
-          return { nextClientClock, pushOutcomes, pushRewrites }
+          return { nextClientClock, pushOutcomes: JSON.parse(outcomes) }
         },
-        write(clock: number, first: number, outcome: unknown[] | undefined, changes: object) {
+        write(clock: number, first: number, outcome: unknown[] | undefined) {
           assert(Number.isSafeInteger(clock) && clock >= 0, 'the room accepted the next clock')
           if (!Number.isSafeInteger(first) || first < 0 || first > clock) first = 0
           for (const n of Object.keys(outcomes).map(Number)) {
-            if (n >= first) continue
-            delete outcomes[n]
-            delete rewrites[n]
+            if (n < first) delete outcomes[n]
           }
           if (outcome) outcomes[clock] = outcome
-          if (Object.keys(changes).length) rewrites[clock] = changes
-          const pushRewrites = Object.keys(rewrites).length ? rewrites : undefined
-          const text = Object.keys(outcomes).length
-            ? JSON.stringify({ ...outcomes, pushRewrites }) : null
-          save.run(id, clock, text)
+          const text = Object.keys(outcomes).length ? JSON.stringify(outcomes) : null
+          save.run(key, clock, text)
           prune.run(push_receipts_max)
           this.full = (text?.length ?? 0) >= outcome_chars_max
         },
@@ -210,7 +205,8 @@ class BoardFile {
       const version = db.prepare('PRAGMA user_version').get()?.user_version
       // An interrupted first transaction can leave an empty database.
       if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) return
-      if (version !== 1 && version !== 2 && version !== board_file_version) {
+      if (typeof version !== 'number' || !Number.isInteger(version) ||
+          version < 1 || version > board_file_version) {
         throw Error('Unknown board file version.')
       }
       const layout = board_layout_check(db, version)
@@ -223,6 +219,11 @@ class BoardFile {
           if (layout.receipts === 'absent') db.exec(receipt_schema)
           if (layout.receipts === 'unscoped') {
             db.exec('ALTER TABLE canvas_receipts ADD COLUMN outcomes TEXT')
+          }
+          if (version === 3) {
+            // Keep the accepted operations and their clocks in the same eviction order.
+            db.exec(`UPDATE canvas_receipts SET outcomes=json_remove(outcomes, '$.pushRewrites')
+              WHERE json_type(outcomes, '$.pushRewrites') IS NOT NULL`)
           }
           db.exec(`PRAGMA user_version=${board_file_version}`)
         })

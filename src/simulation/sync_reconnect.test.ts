@@ -33,10 +33,10 @@ async function advance(time: VirtualTime, ms: number) {
 }
 
 type Fault = 'clock mismatch' | 'full stream' | 'another grant'
-type Request = { type: string; connectRequestId: string; storeId: string; clientClock: number }
+type Frame = { type: string; connectRequestId?: string; storeId?: string }
 
 // Only the browser and the network are simulated. The adapter owns the retry timer.
-function network(time: VirtualTime, board: Board, fault: Fault, requests: Request[]) {
+function network(time: VirtualTime, board: Board, fault: Fault, requests: Frame[]) {
   let attempt = 0
   class Wire {
     static OPEN = 1
@@ -105,7 +105,7 @@ for (const fault of ['clock mismatch', 'full stream', 'another grant'] as const)
     const time = new VirtualTime()
     const restore = globals_install(time, new Prng(924))
     const board = open_board(time)
-    const requests: Request[] = []
+    const requests: Frame[] = []
     const unplug = network(time, board, fault, requests)
     const holder = { readyState: 1, send() {}, close() { this.readyState = 3 } }
     const join = new SyncJoin(address, schema.serialize(), 8, stream)
@@ -142,14 +142,21 @@ for (const fault of ['clock mismatch', 'full stream', 'another grant'] as const)
       store.put([pending])
       await advance(time, 100)
       expect(events).toEqual(['online', 'offline'])
-      if (fault === 'another grant') board.session_close('holder', holder)
       store.put([offline])
+      if (fault === 'another grant') {
+        // The second handshake also arrives before the other grant lets go.
+        await advance(time, 500)
+        expect(events).toEqual(['online', 'offline', 'online', 'offline'])
+        board.session_close('holder', holder)
+      }
       await advance(time, 900)
-      expect(events).toEqual(['online', 'offline', 'online'])
+      const attempts = fault === 'another grant' ? 3 : 2
+      expect(events).toEqual(Array.from({ length: 2 * attempts - 1 },
+        (_, i) => i % 2 ? 'offline' : 'online'))
       const ids = requests.filter(r => r.type === 'connect')
-      expect(ids.map(r => r.storeId)).toEqual([stream, stream])
+      expect(ids.map(r => r.storeId)).toEqual(Array(attempts).fill(stream))
       expect(ids[0]!.connectRequestId).toBe('yink-open')
-      expect(ids[1]!.connectRequestId).not.toBe('yink-open')
+      expect(new Set(ids.map(r => r.connectRequestId)).size).toBe(attempts)
       const expected = fault === 'full stream' ? [changed, pending, offline] : [pending, offline]
       expect(board.shapes()).toEqual(expected)
       for (const shape of expected) expect(store.get(shape.id)).toEqual(shape)
@@ -176,7 +183,7 @@ async function reconnect(Client: typeof TLSyncClient, Room: typeof TLSocketRoom,
   if (!track) Reflect.deleteProperty(storage, 'getPushStream')
   expect('getPushStream' in storage).toBe(track)
   const room = new Room<TLRecord, { holder: string }>({ schema, storage })
-  const frames: Request[] = []
+  const frames: Frame[] = []
   const wire = {
     readyState: 1,
     send(text: string) {
@@ -218,8 +225,7 @@ async function reconnect(Client: typeof TLSyncClient, Room: typeof TLSocketRoom,
     const start = frames.length
     connect()
     await advance(time, 200)
-    const replay = frames.slice(start).map(f => f.type)
-    expect(replay).toEqual(['connect', 'connect', 'push', 'data'])
+    expect(frames.slice(start).map(f => f.type)).toEqual(['connect', 'connect', 'push', 'data'])
     expect(room.getRecord(shape.id)).toEqual(moved)
     expect(store.get(shape.id)).toEqual(moved)
     // Request ids are random. Check both echoes before naming them by order.
@@ -230,7 +236,8 @@ async function reconnect(Client: typeof TLSyncClient, Room: typeof TLSocketRoom,
       expect(response.connectRequestId).toBe(request.connectRequestId)
       request.connectRequestId = response.connectRequestId = String(i)
     }
-    return { frames, room: room.getCurrentSnapshot(), page: store.serialize('document') }
+    return { hello: frames.shift(), frames, room: room.getCurrentSnapshot(),
+      page: store.serialize('document') }
   } finally {
     client.close()
     room.close()
@@ -243,8 +250,7 @@ test('patched page reconnects without getPushStream like the original pair', asy
   const expected = await reconnect(TLSyncClient, TLSocketRoom, false)
   const actual = await reconnect(sync.TLSyncClient, sync.TLSocketRoom, false)
   // Only the very first connect can advertise a stream to an unknown room.
-  Object.assign(expected.frames[0]!, { storeId: stream })
-  expect(actual).toEqual(expected)
+  expect(actual).toEqual({ ...expected, hello: { ...expected.hello, storeId: stream } })
 })
 
 test('page without storeId reconnects to the patched room like the original pair', async () => {

@@ -830,6 +830,8 @@ test('version 2 gains an empty receipt table without losing chat, ink or revisio
 test('an inconsistent receipt layout is refused before migration or repair', () => {
   for (const sql of [
     'DROP TABLE canvas_receipts',
+    'PRAGMA user_version=3; DROP TABLE canvas_receipts',
+    'PRAGMA user_version=3; ALTER TABLE canvas_receipts DROP COLUMN outcomes',
     'ALTER TABLE canvas_receipts DROP COLUMN outcomes',
     'ALTER TABLE canvas_receipts RENAME COLUMN clock TO other',
     'PRAGMA user_version=2',
