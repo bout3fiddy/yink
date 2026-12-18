@@ -435,6 +435,23 @@ test('a port the router has given another is left as it is', async () => {
   expect(map.known).toBe(true)
 })
 
+// Left open by a computer that fell, a way the router has since given another is not taken
+// from it, and nothing is owed for it any more (#141).
+test('a port left open and since given another is left as it is', async () => {
+  const router = new Router(['upnp'])
+  const fallen = new PortMap(router.deps())
+  await fallen.look()
+  expect(await fallen.open(50_000, seen)).not.toBeNull()
+  router.ways.set(50_000, { internal: 9, nonce: 'another' })
+  const started = new PortMap(router.deps())
+  await started.recover()
+  await started.look()
+  await started.close_all()
+  expect(ways(router)).toEqual([[50_000, 9]])
+  expect(router.asked.filter((ask) => ask.endsWith(' 0'))).toEqual([])
+  expect(router.kept).toBe('[]')
+})
+
 test('what is owed back does not stand in the way of new ways, nor wait for ever', async () => {
   const router = new Router(['upnp'])
   const day_ms = 24 * 60 * 60_000

@@ -198,7 +198,11 @@ export function upnp_control(description: string, from: URL): { url: URL; servic
   return null
 }
 
-export type UpnpAction = 'AddPortMapping' | 'DeletePortMapping' | 'GetExternalIPAddress'
+export type UpnpAction =
+  | 'AddPortMapping'
+  | 'DeletePortMapping'
+  | 'GetExternalIPAddress'
+  | 'GetSpecificPortMappingEntry'
 
 // An order for the router, as its kind of service takes one.
 export function upnp_order(
@@ -234,4 +238,15 @@ export function upnp_address_read(answer: string): string | null {
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part > 255)) return null
   // Said again plainly: a router may write its numbers in ways another reader takes otherwise.
   return parts.join('.')
+}
+
+// Whether the router's way at a port leads to this computer's port, from its answer to
+// GetSpecificPortMappingEntry. Null: the answer does not say.
+export function upnp_mapping_read(answer: string, local: string, internal: number): boolean | null {
+  assert(typeof answer === 'string' && local.length > 0, 'an answer and an address')
+  if (answer.length > 64 * 1024) return null
+  const client = /<NewInternalClient>\s*([^<\s]+)\s*<\/NewInternalClient>/i.exec(answer)?.[1]
+  const port = /<NewInternalPort>\s*(\d{1,5})\s*<\/NewInternalPort>/i.exec(answer)?.[1]
+  if (client === undefined || port === undefined) return null
+  return client === local && Number(port) === internal
 }

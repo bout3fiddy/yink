@@ -24,7 +24,7 @@ export class Router {
   lifetime_s: number | null = null
   // Its ways in, by its port outside: the computer's port each leads to, and for PCP the word
   // it was asked with, without which it is neither renewed nor given back.
-  readonly ways = new Map<number, { internal: number; nonce: string }>()
+  readonly ways = new Map<number, { internal: number; nonce: string; client?: string }>()
   readonly asked: string[] = []
   now_ms = 1_000_000
   // What else comes as from the router's address before its own answer does.
@@ -169,6 +169,12 @@ export class Router {
       return new Response(`<NewExternalIPAddress>${this.address}</NewExternalIPAddress>`)
     }
     const external = Number(field('NewExternalPort'))
+    if (body.includes('GetSpecificPortMappingEntry')) {
+      const held = this.ways.get(external)
+      if (held === undefined) return new Response('<errorCode>714</errorCode>', { status: 500 })
+      const client = `<NewInternalClient>${held.client ?? '192.168.1.99'}</NewInternalClient>`
+      return new Response(`${client}<NewInternalPort>${held.internal}</NewInternalPort>`)
+    }
     if (body.includes('DeletePortMapping')) {
       this.asked.push(`upnp ${external} 0`)
       // As UPnP does: giving back what is not there is refused.
@@ -181,7 +187,8 @@ export class Router {
     if (this.shift !== 0 || others || field('NewInternalClient') !== this.local) {
       return new Response('<errorCode>718</errorCode>', { status: 500 })
     }
-    this.ways.set(external, { internal: Number(field('NewInternalPort')), nonce: '' })
+    const client = field('NewInternalClient')
+    this.ways.set(external, { internal: Number(field('NewInternalPort')), nonce: '', client })
     return new Response('<ok/>')
   }
 }

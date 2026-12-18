@@ -33,6 +33,7 @@ import {
   upnp_address_read,
   upnp_control,
   upnp_found,
+  upnp_mapping_read,
   upnp_order,
   upnp_search,
   upnp_services,
@@ -145,7 +146,8 @@ type Cleanup =
   | { phase: 'ready' | 'draining' | 'closed' }
   | { phase: 'scheduled'; timer: TimerHandle }
 
-type Owed = { phase: 'pending' | 'releasing'; since_ms: number }
+// Left: owed from before this start, when the router may have given its port to another since.
+type Owed = { phase: 'pending' | 'releasing'; since_ms: number; left?: true }
 
 export class PortMap {
   private discovery: Discovery = { phase: 'unknown', via: null }
@@ -491,7 +493,8 @@ export class PortMap {
     if (owed?.phase !== 'pending') return
     if (shared_any(way, [...this.open_ways, ...this.asking])) return
     owed.phase = 'releasing'
-    const got = await this.map(way.via, way.nonce, way.internal, way.port, 0).catch(() => null)
+    const asked = this.map(way.via, way.nonce, way.internal, way.port, 0, owed.left === true)
+    const got = await asked.catch(() => null)
     // A renewal that completed after close can have made this way anew.
     if (this.owed.get(way) !== owed) return
     const renewing = this.renewing.get(way) === 'asked'
@@ -589,7 +592,7 @@ export class PortMap {
       const since_ms = way.since_ms
       const written = typeof since_ms === 'number' && since_ms <= now_ms
       const age = written ? now_ms - since_ms : 0
-      this.owed.set(way, { phase: 'pending', since_ms: elapsed - age })
+      this.owed.set(way, { phase: 'pending', since_ms: elapsed - age, left: true })
     }
     assert(this.owed.size === left.length, 'recovery keeps even debts that share a port')
     if (!this.deps.ports) this.keep()
@@ -646,10 +649,11 @@ export class PortMap {
     internal: number,
     external: number,
     life_s: number,
+    left = false,
   ): Promise<Answered> {
     assert(life_s === 0 || life_s >= 120, 'a way is asked for a while, or given back')
     assert(internal > 0 && internal <= 0xffff && external >= 0, 'ports are ports')
-    if (via.by === 'upnp') return this.upnp(via, internal, external, life_s)
+    if (via.by === 'upnp') return this.upnp(via, internal, external, life_s, left)
     if (via.by === 'pcp') return this.pcp(via.route, unhex(nonce), internal, external, life_s)
     return this.pmp(via.route, internal, external, life_s)
   }
@@ -672,16 +676,24 @@ export class PortMap {
     return this.deps.udp(route.gateway, router_port, ask, ask_wait_ms, read)
   }
 
-  // UPnP gives the port asked for or refuses. A port it says it has no way at is given back.
+  // UPnP gives the port asked for or refuses. A port it says it has no way at is given back,
+  // and so is one left from before that now leads elsewhere: that way is another's (#141).
   private async upnp(
     via: Orders & { route: Route },
     internal: number,
     external: number,
     life_s: number,
+    left: boolean,
   ): Promise<Answered> {
     assert(via.control.startsWith('http://'), 'a router takes its orders over plain http, at home')
     assert(external > 0 && external <= 0xffff, 'UPnP is asked for a port by its number')
     const port = { NewRemoteHost: '', NewExternalPort: external, NewProtocol: 'UDP' }
+    if (life_s === 0 && left) {
+      const held = await this.order(via, 'GetSpecificPortMappingEntry', port)
+      if (held === null) return null
+      const mine = held.status !== 200 || upnp_mapping_read(held.text, via.route.local, internal)
+      if (mine === false) return { port: 0, lifetime_s: 0, address: null }
+    }
     if (life_s === 0) {
       const gone = await this.order(via, 'DeletePortMapping', port)
       if (gone === null) return null
