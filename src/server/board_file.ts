@@ -6,12 +6,15 @@ import type { TLRecord } from '@tldraw/tlschema'
 import path from 'node:path'
 import { sqlite_open, sqlite_write, type Sqlite } from '../runtime/sqlite'
 import { assert, AssertionError } from '../shared/assert'
+import type { RevisionJournal } from './native_edit_revision'
+import { revision_rows_read, revision_rows_write } from './revision_rows'
 import {
   journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
   journal_file_present, journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
 import {
-  board_file_limits, BoardFileError, envelope_encode, header_size_bytes_max, StorageError,
+  board_file_limits, BoardFileError, envelope_decode, envelope_encode, header_size_bytes_max,
+  StorageError,
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
@@ -22,8 +25,9 @@ export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as 
 export type HeldName = (typeof board_file_held)[number]
 export const board_file_holds = (name: string): name is HeldName =>
   board_file_held.some((held) => held === name)
+type Mirror = 'board.snapshot' | 'native.journal'
 export type OldFiles = {
-  snapshot_header?(): string | null
+  mirror_header?(name: Mirror): string | null
   before_canvas_commit?(): void
   canvas_committed?(): void
   header(name: HeldName): string | null
@@ -73,7 +77,8 @@ class BoardFile {
       if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) return
       if (version !== 1) throw Error('Unknown board file version.')
       const stamps = db.prepare(
-        "SELECT name, header FROM stamp WHERE name != 'board.snapshot' LIMIT ?",
+        `SELECT name, header FROM stamp
+          WHERE name NOT IN ('board.snapshot', 'native.journal') LIMIT ?`,
       ).all(board_file_held.length + 1)
       if (stamps.length !== board_file_held.length) throw Error('Incomplete board file.')
 
@@ -142,15 +147,57 @@ class BoardFile {
     this.pending.set('events.state', { bytes: new Uint8Array(bytes), approval, journal: state })
   }
 
-  // The snapshot has its own stamp. A chat write by an older build cannot displace
-  // ink newer than the last copy. Only a replacement of the snapshot itself can.
-  private canvas_current(): boolean {
+  // The two room copies each have their own stamp. An older build writing chat
+  // cannot displace either. A missing copy can be remade from the committed rows.
+  private mirror_current(name: Mirror, header?: string | null): boolean {
     if (!this.db || this.state === 'empty') return false
-    const stamp = this.db.prepare("SELECT header FROM stamp WHERE name='board.snapshot'").get()
+    const stamp = this.db.prepare('SELECT header FROM stamp WHERE name=?').get(name)
     if (!stamp) return false
-    assert(!!this.old.snapshot_header, 'a mirrored canvas has a header reader')
-    const header = this.old.snapshot_header()
+    assert(!!this.old.mirror_header, 'a mirrored room has a header reader')
+    if (header === undefined) header = this.old.mirror_header(name)
     return header === null || (header !== '' && stamp.header === header)
+  }
+
+  revisions_read(): Uint8Array | null {
+    assert(!this.closed, 'revision reads end with the board file')
+    try {
+      if (!this.canvas && !this.mirror_current('native.journal')) return null
+      assert(!!this.db, 'a current journal has a database')
+      const bytes = revision_rows_read(this.db)
+      // Missing or changed rows are damage to this board file. The registry
+      // can still open the other boards in the same home.
+      const decoded = envelope_decode(bytes, 'native')
+      if (!decoded.ok) throw Error(decoded.reason)
+      return bytes
+    } catch (cause) {
+      if (cause instanceof AssertionError) throw cause
+      throw new BoardFileError('Damaged revisions.', { cause })
+    }
+  }
+
+  // On the first open or after a downgrade, the caller has already checked the
+  // old envelope and settled any old intent against the imported room.
+  revisions_open(journal: RevisionJournal, bytes: Uint8Array): boolean {
+    assert(!!this.db && !!this.pending, 'import belongs to the opening transaction')
+    assert(!!this.old.mirror_header, 'the journal copy can be inspected')
+    const header = this.old.mirror_header('native.journal')
+    const settled = board_file_header(bytes)
+    if (!this.mirror_current('native.journal', header)) {
+      assert(!!header, 'an imported journal has a validated header')
+      revision_rows_write(this.db, journal, settled)
+      const size = Buffer.byteLength(header) + 1 + Number(header.split(' ')[4])
+      this.db.prepare("INSERT OR REPLACE INTO stamp VALUES('native.journal', ?, ?)")
+        .run(header, size)
+    }
+    return header !== settled
+  }
+
+  revisions_write(journal: RevisionJournal, previous: RevisionJournal, bytes: Uint8Array): void {
+    assert(!!this.db && !!this.pending, 'the receipt joins the room transaction')
+    assert(!!this.canvas, 'only a live room can append a revision')
+    const clock = this.canvas.storage.getClock()
+    assert(clock === journal.clock_observed, 'the receipt observes this room change')
+    revision_rows_write(this.db, journal, board_file_header(bytes), previous)
   }
 
   // Inspections must not open a room. Even constructing SQLiteSyncStorage writes
@@ -158,7 +205,7 @@ class BoardFile {
   canvas_read(): Uint8Array | null {
     assert(!this.closed, 'canvas reads end with the board file')
     try {
-      if (!this.canvas && !this.canvas_current()) return null
+      if (!this.canvas && !this.mirror_current('board.snapshot')) return null
       const db = this.db
       assert(db !== undefined, 'a current snapshot has a board file')
       const meta = db.prepare('SELECT * FROM canvas_metadata').get()
@@ -211,14 +258,14 @@ class BoardFile {
     connect: (storage: SQLiteSyncStorage<TLRecord>) => T,
   ): T {
     assert(!this.canvas && !this.pending, 'a board opens one room outside any other write')
-    assert(!!this.old.snapshot_header, 'the board can inspect the 1.13.0 copy')
+    assert(!!this.old.mirror_header, 'the board can inspect the 1.13.0 copy')
     const clock = snapshot.documentClock
     assert(clock !== undefined && Number.isSafeInteger(clock), 'the restart clock is exact')
     assert(snapshot.clock === clock, 'the old and new clocks start on the same timeline')
     assert(snapshot.tombstoneHistoryStartsAtClock === clock, 'older pages must fully resync')
     assert(!Object.keys(snapshot.tombstones ?? {}).length, 'no pre-restart deletion is replayed')
-    const current = this.canvas_current()
-    const header = current ? null : this.old.snapshot_header()
+    const current = this.mirror_current('board.snapshot')
+    const header = current ? null : this.old.mirror_header('board.snapshot')
     return this.transaction(() => {
       const db = this.db
       assert(db !== undefined, 'the room opens inside the board transaction')
@@ -267,13 +314,13 @@ class BoardFile {
     }, true)
   }
 
-  canvas_stamp(bytes: Uint8Array): void {
+  mirror_stamp(name: Mirror, bytes: Uint8Array): void {
     if (!this.canvas) return
     assert(!!this.db && !this.pending, 'the copy follows a committed canvas')
     const header = board_file_header(bytes)
     assert(header.length > 0, 'a copy has a complete header')
-    this.db.prepare("UPDATE stamp SET header=?, bytes=? WHERE name='board.snapshot'")
-      .run(header, bytes.length)
+    this.db.prepare('UPDATE stamp SET header=?, bytes=? WHERE name=?')
+      .run(header, bytes.length, name)
   }
 
   canvas_close(): void {

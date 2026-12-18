@@ -42,12 +42,7 @@ import {
 } from '../shared/whiteboard'
 import { takes_named } from '../shared/take'
 import { picture_asset, pictures_page_max, type Picture } from '../shared/board_picture'
-import {
-  canvas_video_asset,
-  canvas_video_playable,
-  mp4_picture_size,
-  type CanvasVideo,
-} from '../shared/canvas_video'
+import { canvas_video_asset, canvas_video_playable, type CanvasVideo } from '../shared/canvas_video'
 import type { VideoKept } from '../shared/chat_video'
 import { BoardEvents, type HandoffCut } from './board_events'
 import type { BoardFile } from './board_file'
@@ -176,11 +171,14 @@ export class Board {
       changed: () => this.copy_schedule(),
       failed: () => { this.commit_failed = true },
     }
-    this.room = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
+    const opened = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
       const options = { schema, storage, authorizeRecord, clientTimeout }
       opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
-      return opening.room
+      const native = NativeScene.open(opening.file, opening.room, () => this.copy_now(), journal)
+      return { room: opening.room, native }
     })
+    this.room = opened.room
+    this.native = opened.native
     this.clock_opened = this.room.getCurrentDocumentClock()
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
     this.takes = new BoardTakes(environment.disk, environment.time)
@@ -199,7 +197,6 @@ export class Board {
 
     // The restart clock is committed. Bring the copy for 1.13.0 up to it too.
     this.copy_now()
-    this.native = NativeScene.open(environment.disk, this.room, () => this.copy_now(), journal)
     assert(this.copy_due === undefined, 'the room opens with a current copy')
   }
 
@@ -286,9 +283,7 @@ export class Board {
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
   // A full board first lets go of the pictures nothing shows any more. A picture for a page
   // that already shows as many as a page holds is refused, unless that page shows it already.
-  async picture_put(
-    bytes: Uint8Array, page: string | null = null, grant?: Grant,
-  ): Promise<PicturePut> {
+  picture_put(bytes: Uint8Array, page: string | null = null): PicturePut {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
 
@@ -300,17 +295,13 @@ export class Board {
 
     let kept = this.pictures.put(bytes)
 
-    if (kept === 'full' && (await this.pictures_sweep()) > 0 && grant?.live !== false) {
+    if (kept === 'full' && this.pictures_sweep() > 0) {
       kept = this.pictures.put(bytes)
     }
 
     if (typeof kept === 'string') return kept
 
-    if (!this.picture_kept(kept.hash)) {
-      const asset = picture_asset(this.session, kept) as unknown as TLRecord
-      await this.room.updateStore((store) => store.put(asset))
-      this.copy_now()
-    }
+    if (!this.picture_kept(kept.hash)) this.asset_put(picture_asset(this.session, kept))
 
     assert(this.picture_kept(kept.hash), 'a kept picture has its record on the canvas')
     return kept
@@ -336,40 +327,29 @@ export class Board {
     return canvas_rules.picture_kept(hash, this.canvas)
   }
 
-  // Show a video the board keeps on the canvas: its record goes there, sized as its file
-  // says. A video shape may then name it. Its bytes are not read, only its movie's header.
-  async video_show(
-    video: VideoKept, grant?: Grant,
-  ): Promise<CanvasVideo | 'not_kept' | 'not_playable'> {
+  // The file may have been swept while its header was being read.
+  video_record_put(video: CanvasVideo): CanvasVideo | 'not_kept' | 'not_playable' {
     assert(!this.closed, 'videos are shown only by an open board')
-    assert(video.bytes > 0, 'a video has bytes')
-
     if (!this.videos.kept(video)) return 'not_kept'
-
     if (!canvas_video_playable(video.type)) return 'not_playable'
 
-    const blob = await this.videos.blob(video)
-
-    if (blob === null) return 'not_kept'
-
-    const read = async (from: number, length: number) =>
-      new Uint8Array(await blob.slice(from, from + length).arrayBuffer())
-    const size = await mp4_picture_size(read, video.bytes)
-
-    if (size === null || this.closed || grant?.live === false) {
-      return size === null ? 'not_playable' : 'not_kept'
-    }
-
-    const shown: CanvasVideo = { ...video, ...size }
-
     if (this.video_shown(video.sha256) === null) {
-      const asset = canvas_video_asset(this.session, shown) as unknown as TLRecord
-      await this.room.updateStore((store) => store.put(asset))
-      this.copy_now()
+      this.asset_put(canvas_video_asset(this.session, video))
     }
 
     assert(this.video_shown(video.sha256) !== null, 'a shown video has its record on the canvas')
-    return shown
+    return video
+  }
+
+  // Storage broadcasts committed changes but leaves schema validation to the writer.
+  private asset_put(asset: ReturnType<typeof picture_asset | typeof canvas_video_asset>): void {
+    const record = schema.types.asset.validate(asset)
+    this.room.storage.transaction((tx) => {
+      const before = tx.getClock()
+      tx.set(record.id, record)
+      assert(tx.getClock() === before + 1, 'a new asset advances the room clock once')
+    })
+    this.copy_now()
   }
 
   // The video a video shape may name: one the board keeps whole, with the board's own record
@@ -388,17 +368,21 @@ export class Board {
     return shown
   }
 
-  private async pictures_sweep(): Promise<number> {
+  private pictures_sweep(): number {
     assert(!this.closed, 'only an open board lets pictures go')
-    const retained = this.native.records_retained()
-    const named = pictures_named([...this.document_records(), ...retained])
-    const shown = this.videos_on_canvas()
+    const documents = this.document_records()
+    const records = [...documents, ...this.native.records_retained()]
+    const named = pictures_named(records)
+    const shown = videos_shown_named(records)
     const kept = { ...this.canvas, pictures_named: named, videos_shown: shown }
-    await this.room.updateStore((store) => {
-      for (const record of store.getAll()) {
-        if (!canvas_rules.record_stays(record, this.session, kept)) store.delete(record.id)
+    this.room.storage.transaction((tx) => {
+      for (const record of documents) {
+        if (canvas_rules.record_stays(record, this.session, kept)) continue
+        assert(record.typeName === 'asset', 'a media sweep can only remove assets')
+        tx.delete(record.id)
       }
     })
+    // Both releases must stop naming the old assets before their files can go.
     this.copy_now()
     const dropped = this.pictures.keep(named)
     assert(dropped >= 0, 'a sweep never adds a picture')
@@ -496,12 +480,12 @@ export class Board {
   }
 
   // Whether nothing here holds the board open: no page or stage connected, no picture or render
-  // waited for, no edit being written. The registry closes a board idle for long enough.
+  // waited for. The registry closes a board idle for long enough.
   idle(): boolean {
     assert(!this.closed, 'only open rooms can be considered for eviction')
     assert(this.waiters.size <= fetch_waiters_count_max, 'waiting image readers are bounded')
     const waiting = this.waiters.size > 0 || !this.renders.idle()
-    return this.sessions.size === 0 && !waiting && this.native.idle()
+    return this.sessions.size === 0 && !waiting
   }
 
   sessions_count(role: Role): number {
@@ -903,7 +887,7 @@ export class Board {
     this.copy_due = { deadline_ms, timer }
   }
 
-  // Native journal settlement and media removal still need the old snapshot to
+  // Native receipts and media removal still need the old snapshot to
   // match the other files an earlier release would open after an interruption.
   private copy_now(): void {
     assert(!this.closed, 'only an open room is copied')
@@ -915,6 +899,7 @@ export class Board {
       const current = disk.read('board.snapshot')
       assert(current !== null, 'the open room has a committed canvas')
       snapshot_save(disk, current)
+      this.native.copy_to(disk)
     } catch (error) {
       // Retry a failed copy even if the pen never moves again.
       if (due) this.copy_schedule()

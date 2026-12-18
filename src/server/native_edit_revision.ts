@@ -13,17 +13,15 @@
 // is no longer exactly as the journal last left it (room clock and bytes), or when the result
 // would leave a child or binding added since pointing at nothing. Redo is a revert of a revert.
 //
-// Writes follow a write-ahead protocol: persist the intent with its full delta, apply
-// it in one `updateStore` call guarded by every record the plan read, then persist the settled
-// journal. After a crash, `revision_settle(journal, view, 'observe')` resolves the pending
-// revision from the room alone, so no applied revision goes untracked while evidence remains.
-// The push that applies a revision on a native board also writes `revision_marker` into the
-// document's meta. It survives a restart, which empties the room's tombstones, so it is the
-// evidence that a revision which only deleted records was applied.
+// The room's storage transaction commits the records, marker and journal rows together.
+// Only import needs evidence of a write left pending by 1.13.0. The document marker
+// survives the restart that clears the tombstones, even for a delete-only revision.
 
-import { TLDOCUMENT_ID } from '@tldraw/tlschema'
+import type { TLSocketRoom } from '@tldraw/sync-core'
+import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
+import { record_schema_problem } from './canvas_records'
 import { member_valid, type BoardMember } from '../shared/board_member'
-import { assert, AssertionError } from '../shared/assert'
+import { assert } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
 import { sketch_present, sketch_read } from '../shared/living_sketch'
@@ -49,12 +47,15 @@ import {
   record_reference_fields,
   scene_operations_max,
   type SceneRequest,
-  type SceneRoom,
   type SceneStore,
 } from './native_scene_request'
 import { edit_filled, type EditDefaults } from './native_edit_fill'
-import { error_reason } from '../shared/error_reason'
 import { pages_max } from '../shared/page_name'
+import {
+  entry_json, journal_format, journal_text_bytes_max, journal_version,
+  revisions_retained_max, type EntryJson,
+} from './revision_rows'
+export { revisions_retained_max } from './revision_rows'
 
 export type RevisionChange = {
   readonly id: string
@@ -74,8 +75,6 @@ export type RevisionEntry = {
   readonly changes: readonly RevisionChange[]
 }
 
-export type RevisionPending = { readonly entry: RevisionEntry; readonly id_sequence_next: number }
-
 // A page reads only `sequence` and `reverts`. The rest names the transaction (its write clock
 // and request) and the room lineage it was written in, so a marker from another journal or
 // another revision is never taken as evidence.
@@ -94,7 +93,12 @@ export type RevisionJournal = {
   readonly sequence_next: number
   readonly id_sequence_next: number
   readonly entries: readonly RevisionEntry[]
-  readonly pending: RevisionPending | null
+}
+
+// Only the old file can carry an uncommitted entry. Its reserved ids are
+// already included in id_sequence_next, even if the entry never landed.
+export type SavedJournal = RevisionJournal & {
+  readonly pending: { readonly entry: RevisionEntry } | null
 }
 
 export type RevisionConflictReason =
@@ -124,8 +128,6 @@ export type RevisionMissing = { readonly id: string; readonly base_hash: string 
 export type RevisionProblem =
   | 'room_epoch_mismatch'
   | 'room_clock_regressed'
-  | 'revision_pending'
-  | 'revision_stale'
   | 'revision_too_large'
   | 'request_id_reused'
 
@@ -134,7 +136,6 @@ export type RevisionMinted = { readonly placeholder: string; readonly id: string
 
 export type RevisionPlan = {
   readonly scan_clock: number | null
-  readonly room_epoch: string
   readonly entry: RevisionEntry
   readonly guards: readonly RevisionGuard[]
   readonly minted: readonly RevisionMinted[]
@@ -156,20 +157,12 @@ export type RevisionPlanOutcome =
     }
   | { readonly kind: 'unavailable'; readonly problem: RevisionProblem }
 
-export type RevisionJournalOutcome =
-  | { readonly ok: true; readonly journal: RevisionJournal }
-  | { readonly ok: false; readonly problem: RevisionProblem }
-
 // Eight revisions match the Agent canvas history. Each holds at most one request of records
 // after and the same count before, so a full journal and a pending revision encode within the
 // 32 MiB bound storage already reads for `.state` files.
-export const revisions_retained_max = 8
 export const revision_bytes_max = 2 * 1024 * 1024
 export const revision_conflicts_reported_max = 64
 export const request_id_pattern = /^[A-Za-z0-9_-]{8,64}$/
-const journal_text_bytes_max = 24 * 1024 * 1024
-const journal_format = 'native_edit_revisions'
-const journal_version = 1
 const parent_depth_max = 64
 const record_id_length_max = 256
 const placeholder_pattern = /^(shape|binding):new-[A-Za-z0-9_-]{1,64}$/
@@ -199,13 +192,14 @@ export function revision_journal_create(options: {
     sequence_next: 1,
     id_sequence_next: 1,
     entries: [],
-    pending: null,
   }
 }
 
 // A different epoch means the room's clock lineage was replaced; a lower clock means it was
 // rolled back. Every recorded clock is then meaningless, so nothing is planned or settled.
 function journal_problem(journal: RevisionJournal, view: RoomView): RevisionProblem | null {
+  assert(journal.entries.length <= revisions_retained_max, 'retained revisions are bounded')
+  assert(journal.sequence_next >= 1, 'sequences start at one')
   assert(clock_valid(view.document_clock), 'view document clock is valid')
   assert(view.document_clock <= view.clock, 'document clock never passes the room clock')
 
@@ -213,18 +207,6 @@ function journal_problem(journal: RevisionJournal, view: RoomView): RevisionProb
 
   if (view.document_clock < journal.clock_observed) return 'room_clock_regressed'
 
-  return null
-}
-
-function plan_precondition(journal: RevisionJournal, view: RoomView): RevisionProblem | null {
-  const problem = journal_problem(journal, view)
-  assert(journal.entries.length <= revisions_retained_max, 'retained revisions are bounded')
-
-  if (problem !== null) return problem
-
-  if (journal.pending !== null) return 'revision_pending'
-
-  assert(journal.sequence_next >= 1, 'sequences start at one')
   return null
 }
 
@@ -252,7 +234,7 @@ export function revision_edit_plan(
   assert(request_id_pattern.test(request_id), 'request ids are validated by the caller')
   assert(request.adds.length <= scene_operations_max, 'a parsed request is bounded')
 
-  const problem = plan_precondition(journal, view)
+  const problem = journal_problem(journal, view)
 
   if (problem !== null) return { kind: 'unavailable', problem }
 
@@ -319,7 +301,7 @@ export function revision_revert_plan(
   assert(Number.isSafeInteger(sequence), 'a revision sequence is an integer')
   assert(sequence >= 1, 'revision sequences start at one')
 
-  const problem = plan_precondition(journal, view)
+  const problem = journal_problem(journal, view)
 
   if (problem !== null) return { kind: 'unavailable', problem }
 
@@ -999,7 +981,6 @@ function plan_build(
   }
   const plan: RevisionPlan = {
     scan_clock: checking.final.has(TLDOCUMENT_ID) ? view.document_clock : null,
-    room_epoch: view.room_epoch,
     entry,
     guards: [...checking.guards].map(([id, hash]) => ({ id, hash })),
     minted: meta.minted,
@@ -1010,8 +991,7 @@ function plan_build(
   return { kind: 'planned', plan }
 }
 
-// Runs synchronously inside `updateStore`, against the snapshot that call took. If any record
-// the plan read has changed, nothing is written.
+// Check the entire read set against the transaction before changing any record.
 export function revision_apply<R>(
   store: SceneStore<R>,
   plan: RevisionPlan,
@@ -1042,62 +1022,21 @@ export function revision_apply<R>(
   return 'applied'
 }
 
-export function revision_intend(
-  journal: RevisionJournal,
-  plan: RevisionPlan,
-): RevisionJournalOutcome {
-  assert(plan.room_epoch === journal.room_epoch, 'the plan is for this lineage')
-  assert(plan.id_sequence_next >= journal.id_sequence_next, 'a plan never rewinds the ids')
-
-  if (journal.pending !== null) return { ok: false, problem: 'revision_pending' }
-
-  // A plan made from an older journal may name a clock or sequence the journal has since passed.
-  if (plan.entry.sequence !== journal.sequence_next) return { ok: false, problem: 'revision_stale' }
-
-  if (plan.entry.write_clock <= journal.clock_observed) {
-    return { ok: false, problem: 'revision_stale' }
-  }
-
-  const pending: RevisionPending = { entry: plan.entry, id_sequence_next: plan.id_sequence_next }
-  const intended = { ...journal, id_sequence_next: plan.id_sequence_next, pending }
-  assert(intended.entries === journal.entries, 'intending records no revision')
-  return { ok: true, journal: intended }
-}
-
-export type RevisionWrite = 'applied' | 'not_applied' | 'observe'
-
-// Resolves the pending revision. Pass 'applied' or 'not_applied' when the caller knows; pass
-// 'observe' for recovery after a crash, which counts the revision as applied when the room
-// holds any of its records at the write clock with the planned bytes, a tombstone there for a
-// record it deleted, or the document there with its exact marker. One push lands at one clock,
-// so nothing else produced that evidence.
-// Without evidence every touched record has changed since, so a revert would be refused anyway.
-export function revision_settle(
-  journal: RevisionJournal,
-  view: RoomView,
-  write: RevisionWrite,
-): RevisionJournalOutcome {
-  if (write !== 'observe') assert(journal.pending !== null, 'a known write was intended')
-
+// Import only. One push landed at one clock. Its records, tombstones or
+// exact document marker at that clock distinguish a lost reply from a lost edit.
+export function revision_settle(journal: SavedJournal, view: RoomView):
+  | { ok: true; journal: SavedJournal }
+  | { ok: false; problem: RevisionProblem } {
   const problem = journal_problem(journal, view)
-
   if (problem !== null) return { ok: false, problem }
 
-  const pending = journal.pending
-  let entries = journal.entries
-
-  if (pending !== null) {
-    const applied =
-      write === 'applied' || (write === 'observe' && evidence(pending, view, journal.room_epoch))
-
-    if (applied) entries = entries_append(journal.entries, pending.entry)
-  }
-
-  const settled: RevisionJournal = {
+  const entry = journal.pending?.entry
+  const landed = entry !== undefined && evidence(entry, view, journal.room_epoch)
+  const settled = {
     ...journal,
     clock_observed: view.document_clock,
-    sequence_next: entries === journal.entries ? journal.sequence_next : journal.sequence_next + 1,
-    entries,
+    sequence_next: journal.sequence_next + Number(landed),
+    entries: landed ? entries_append(journal.entries, entry) : journal.entries,
     pending: null,
   }
   assert(settled.entries.length <= revisions_retained_max, 'retention is bounded')
@@ -1118,13 +1057,13 @@ export function revision_marker(room_epoch: string, entry: RevisionEntry): Revis
   }
 }
 
-function evidence(pending: RevisionPending, view: RoomView, room_epoch: string): boolean {
-  const write_clock = pending.entry.write_clock
+function evidence(entry: RevisionEntry, view: RoomView, room_epoch: string): boolean {
+  const write_clock = entry.write_clock
   assert(clock_valid(write_clock), 'the write clock is a room clock')
 
-  if (marker_evidence(pending.entry, view, room_epoch)) return true
+  if (marker_evidence(entry, view, room_epoch)) return true
 
-  for (const change of pending.entry.changes) {
+  for (const change of entry.changes) {
     if (change.after === null) {
       if (view.tombstones.get(change.id) === write_clock) return true
 
@@ -1138,7 +1077,7 @@ function evidence(pending: RevisionPending, view: RoomView, room_epoch: string):
     if (record_hash(document.state) === record_hash(change.after)) return true
   }
 
-  assert(pending.entry.changes.length >= 1, 'a pending revision changes something')
+  assert(entry.changes.length >= 1, 'a pending revision changes something')
   return false
 }
 
@@ -1182,10 +1121,6 @@ function entries_append(entries: readonly RevisionEntry[], entry: RevisionEntry)
   return kept
 }
 
-// Durable, synchronous journal persistence. It throws on failure, before the room is touched
-// for an intent and before acknowledging for a settle.
-export type RevisionJournalSaver = { save(journal: RevisionJournal): void }
-
 export type RevisionAction =
   | {
       kind: 'edit'
@@ -1211,83 +1146,72 @@ export type RevisionWriteResult = {
   readonly rejected?: string
 }
 
-// The integration path: read, plan, persist the intent, write, persist the room, settle and
-// persist again. The read, plan, intent save and `updateStore` call run in one synchronous
-// turn, so no client push can land between the decision and the room's snapshot. Calls must be
-// serialized per room.
-//
-// `annotate` adds records outside the revision to the same push, such as a marker pages read;
-// it never changes what the journal tracks. `room_save` makes the room durable before the
-// settle is saved, so an acknowledged revision survives a crash; it throws on failure.
-// With `check` nothing is written: the result says whether the write would have been made.
-// `check` answers null when every record fits, or why one does not.
-export async function revision_write<R>(options: {
-  room: SceneRoom<R>
-  room_epoch: string
+// Unwind the transaction even if a later record is rejected after earlier puts.
+class InvalidRecord extends Error {}
+class InvalidRoom extends Error {}
+
+// SQLiteSyncStorage is backed by the board file. A callback failure rolls back all
+// its rows. The room broadcasts an external change from storage after the turn.
+export function revision_write(options: {
+  room: Pick<TLSocketRoom<TLRecord>, 'storage' | 'getCurrentSnapshot'>
   journal: RevisionJournal
   action: RevisionAction
-  saver: RevisionJournalSaver
-  annotate?: (store: SceneStore<R>, entry: RevisionEntry) => void
-  room_save?: () => void
+  save: (journal: RevisionJournal) => void
+  annotate?: (store: SceneStore<TLRecord>, entry: RevisionEntry) => void
   check?: (plan: RevisionPlan) => string | null
-}): Promise<RevisionWriteResult> {
-  const { room, room_epoch, journal, action, saver } = options
-  const viewed = room_view_create(room.getCurrentSnapshot(), room_epoch)
-  const base = { journal, plan: null, sequence: null }
+}): RevisionWriteResult {
+  const { room, journal, action } = options
+  const base = { journal, plan: null, sequence: null, room_problem: null }
+  try {
+    return room.storage.transaction<RevisionWriteResult>((tx) => {
+      const viewed = room_view_create(room.getCurrentSnapshot(), journal.room_epoch)
+      if (!viewed.ok) return { ...base, kind: 'unavailable', room_problem: viewed.reason }
+      const planned = action.kind === 'edit'
+        ? revision_edit_plan(
+            journal, viewed.view, action.request_id, action.request, action.author, action.defaults,
+          )
+        : revision_revert_plan(journal, viewed.view, action.sequence)
 
-  if (!viewed.ok) return { ...base, kind: 'unavailable', room_problem: viewed.reason }
+      if (planned.kind !== 'planned') {
+        const sequence = 'sequence' in planned ? planned.sequence : null
+        return { ...base, kind: planned.kind, plan: planned, sequence }
+      }
+      if (options.check) return dry_decided(journal, planned, options.check)
 
-  const planned =
-    action.kind === 'edit'
-      ? revision_edit_plan(
-          journal, viewed.view, action.request_id, action.request, action.author, action.defaults,
-        )
-      : revision_revert_plan(journal, viewed.view, action.sequence)
-
-  if (planned.kind !== 'planned') {
-    const sequence = 'sequence' in planned ? planned.sequence : null
-    return { ...base, kind: planned.kind, plan: planned, sequence, room_problem: null }
-  }
-
-  if (options.check !== undefined) return dry_decided(journal, planned, options.check)
-
-  const intended = revision_intend(journal, planned.plan)
-  assert(intended.ok, 'a plan made from this journal can be intended')
-  saver.save(intended.journal)
-  const written = await revision_store_update(room, planned.plan, options.annotate ?? null)
-  const after = room_view_create(room.getCurrentSnapshot(), room_epoch)
-  const pending_base = { journal: intended.journal, plan: planned, sequence: null }
-
-  // The intent stays saved: recovery settles it once the host has a readable room again.
-  if (!after.ok) return { ...pending_base, kind: 'unavailable', room_problem: after.reason }
-
-  // Nothing is acknowledged that a crash could take back. The intent stays pending, so the
-  // caller settles it from the room once the room can be saved again.
-  if (written === 'applied' && options.room_save !== undefined) {
-    try {
-      options.room_save()
-    } catch (error) {
-      if (error instanceof AssertionError) throw error
-
-      return { ...pending_base, kind: 'unavailable', room_problem: 'room_save_failed' }
+      const store: SceneStore<TLRecord> = {
+        get: (id) => tx.get(id) ?? null,
+        delete: (id) => tx.delete(id),
+        put(record) {
+          const problem = record_schema_problem(record, tx.get(record.id))
+          if (problem !== null) throw new InvalidRecord(problem)
+          tx.set(record.id, record)
+        },
+      }
+      const { entry, id_sequence_next } = planned.plan
+      if (revision_apply(store, planned.plan, tx.getClock()) === 'diverged') {
+        return { ...base, kind: 'diverged', plan: planned }
+      }
+      options.annotate?.(store, entry)
+      assert(tx.getClock() === entry.write_clock, 'the records share the planned clock')
+      assert(entry.sequence === journal.sequence_next, 'the receipt extends this journal')
+      const after = room_view_create(room.getCurrentSnapshot(), journal.room_epoch)
+      if (!after.ok) throw new InvalidRoom(after.reason)
+      const next = {
+        ...journal, id_sequence_next, clock_observed: entry.write_clock,
+        entries: entries_append(journal.entries, entry), sequence_next: entry.sequence + 1,
+      }
+      options.save(next)
+      return { ...base, kind: 'written', plan: planned, sequence: entry.sequence, journal: next }
+    }).result
+  } catch (error) {
+    if (error instanceof InvalidRecord) {
+      return { ...base, kind: 'rejected', rejected: error.message }
     }
+    if (error instanceof InvalidRoom) {
+      return { ...base, kind: 'unavailable', room_problem: error.message }
+    }
+    throw error
   }
-
-  const settled = revision_settle(
-    intended.journal,
-    after.view,
-    written === 'applied' ? 'applied' : 'not_applied',
-  )
-
-  if (!settled.ok) return { ...pending_base, kind: 'unavailable', room_problem: settled.problem }
-
-  saver.save(settled.journal)
-  const sequence = written === 'applied' ? planned.plan.entry.sequence : null
-  const result = { journal: settled.journal, plan: planned, sequence, room_problem: null }
-
-  if (typeof written !== 'string') return { ...result, kind: 'rejected', ...written }
-
-  return { ...result, kind: written === 'applied' ? 'written' : written }
 }
 
 // A dry run is decided exactly as a write is, and stops before it: nothing is saved or pushed.
@@ -1307,53 +1231,6 @@ function dry_decided(
     : { ...decided, kind: 'rejected', rejected }
 }
 
-// The room refuses a push with an invalid record whole, and says why: the schema's message
-// names the record and the field.
-type StoreWrite = 'applied' | 'diverged' | { readonly rejected: string }
-
-async function revision_store_update<R>(
-  room: SceneRoom<R>,
-  plan: RevisionPlan,
-  annotate: ((store: SceneStore<R>, entry: RevisionEntry) => void) | null,
-): Promise<StoreWrite> {
-  assert(plan.entry.changes.length >= 1, 'a plan writes something')
-
-  const result: { applied: 'applied' | 'diverged' | null } = { applied: null }
-
-  let validating = false
-  try {
-    await room.updateStore((store) => {
-      validating = true
-      result.applied = revision_apply(store, plan, room.getCurrentDocumentClock())
-
-      if (result.applied === 'applied' && annotate !== null) annotate(store, plan.entry)
-      validating = false
-    })
-  } catch (error) {
-    // tldraw validates inside the updater. A failed read before it or commit after it
-    // leaves the intent for recovery, just as a failed journal write does.
-    if (!validating || error instanceof AssertionError) throw error
-
-    return { rejected: error_reason(error) }
-  }
-
-  assert(result.applied !== null, 'the updater ran to completion')
-  return result.applied
-}
-
-type ChangeJson = [string, SceneRecord | null, SceneRecord | null]
-
-type EntryJson = {
-  author?: BoardMember
-  sequence: number
-  request_id: string | null
-  request_hash: string | null
-  reverts: number | null
-  reverted_by: number | null
-  write_clock: number
-  changes: ChangeJson[]
-}
-
 type JournalJson = {
   format: string
   version: number
@@ -1366,21 +1243,9 @@ type JournalJson = {
   pending: null | { entry: EntryJson; id_sequence_next: number }
 }
 
-function entry_json(entry: RevisionEntry): EntryJson {
-  const changes: ChangeJson[] = entry.changes.map((change) => [
-    change.id,
-    change.before,
-    change.after,
-  ])
-  assert(changes.length === entry.changes.length, 'every change is encoded')
-  assert(changes.length <= scene_operations_max, 'encoded changes are bounded')
-  return { ...entry, changes }
-}
-
 export function revision_journal_encode(journal: RevisionJournal): string {
   assert(journal.entries.length <= revisions_retained_max, 'entries are bounded')
 
-  const pending = journal.pending
   const json: JournalJson = {
     format: journal_format,
     version: journal_version,
@@ -1390,10 +1255,7 @@ export function revision_journal_encode(journal: RevisionJournal): string {
     sequence_next: journal.sequence_next,
     id_sequence_next: journal.id_sequence_next,
     entries: journal.entries.map(entry_json),
-    pending:
-      pending === null
-        ? null
-        : { entry: entry_json(pending.entry), id_sequence_next: pending.id_sequence_next },
+    pending: null, // Required even when empty by the 1.13.0 reader.
   }
   const text = JSON.stringify(json)
   assert(Buffer.byteLength(text, 'utf8') <= journal_text_bytes_max, 'the encoding is bounded')
@@ -1401,7 +1263,7 @@ export function revision_journal_encode(journal: RevisionJournal): string {
 }
 
 export type RevisionJournalDecode =
-  | { readonly ok: true; readonly journal: RevisionJournal }
+  | { readonly ok: true; readonly journal: SavedJournal }
   | { readonly ok: false; readonly reason: string }
 
 // Saved data is untrusted: damage is reported, never repaired by guessing.
@@ -1433,12 +1295,12 @@ export function revision_journal_decode(text: string): RevisionJournalDecode {
 
   if (typeof pending === 'string') return { ok: false, reason: pending }
 
-  const journal: RevisionJournal = { ...header, entries, pending }
+  const journal: SavedJournal = { ...header, entries, pending }
   assert(journal.entries.length <= revisions_retained_max, 'decoded entries are bounded')
   return { ok: true, journal }
 }
 
-type JournalHeader = Omit<RevisionJournal, 'entries' | 'pending'>
+type JournalHeader = Omit<RevisionJournal, 'entries'>
 
 function journal_header_read(value: unknown): JournalHeader | string {
   assert(journal_version === 1, 'this reader knows one version')
@@ -1510,7 +1372,7 @@ function entries_read(value: unknown, header: JournalHeader): RevisionEntry[] | 
   return entries
 }
 
-function pending_read(value: unknown, header: JournalHeader): RevisionPending | null | string {
+function pending_read(value: unknown, header: JournalHeader): SavedJournal['pending'] | string {
   assert(clock_valid(header.clock_observed), 'the header was validated first')
 
   if (value === null) return null
@@ -1531,9 +1393,8 @@ function pending_read(value: unknown, header: JournalHeader): RevisionPending | 
 
   if (entry.write_clock <= header.clock_observed) return 'the pending write clock is malformed'
 
-  const pending = { entry, id_sequence_next: header.id_sequence_next }
-  assert(pending.entry.changes.length >= 1, 'a pending revision changes something')
-  return pending
+  assert(entry.changes.length >= 1, 'a pending revision changes something')
+  return { entry }
 }
 
 function entry_read(value: unknown): RevisionEntry | string {

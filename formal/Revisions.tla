@@ -1,73 +1,79 @@
 ----------------------------- MODULE Revisions -----------------------------
 EXTENDS Naturals, Sequences
-\* Serialized append-only edits, one unique record per request. A record
-\* surviving at the intended clock is unambiguous recovery evidence here.
-CONSTANTS Count, Window, AckEarly, RetryExpired, IgnoreRoom
+\* Serialized append-only revisions, one unique record per request. Each edit or
+\* Undo commits its room records, its journal entry and its sequence head in one
+\* atomic transaction, with no pending intent and no recovery phase. A fault
+\* before commit changes nothing and answers nothing; a crash after commit may
+\* lose the reply, which a retry recovers from the bounded journal. One-time
+\* Import settles a 1.13.0 journal left pending against the room's evidence.
+CONSTANTS Count, Window, AckEarly, RetryExpired, IgnoreRoom, SplitCommit
 ASSUME /\ Window >= 1 /\ Count > Window
 Ids == 1..Count
-VARIABLES base, pending, phase, room, journal, head, replies, expired
-vars == <<base, pending, phase, room, journal, head, replies, expired>>
+VARIABLES base, room, journal, head, replies, expired
+vars == <<base, room, journal, head, replies, expired>>
 \* room is the durable sequence of record ids. journal is a bounded suffix.
 \* base is captured once per client request. replies holds acknowledged
 \* revision numbers, including those whose journal entries have rolled off.
 Init ==
-  /\ base = [i \in Ids |-> 0] /\ pending = 0 /\ phase = "idle"
+  /\ base = [i \in Ids |-> 0]
   /\ room = <<>> /\ journal = <<>> /\ head = 1
   /\ replies = [i \in Ids |-> 0] /\ expired = {}
 Oldest == head - Len(journal)
-Retained == {journal[i] : i \in DOMAIN journal}
-NextJournal == Append(IF Len(journal) = Window THEN Tail(journal) ELSE journal, pending)
+Retained == {journal[k] : k \in DOMAIN journal}
+NextJournal(i) == Append(IF Len(journal) = Window THEN Tail(journal) ELSE journal, i)
 
 \* A client may delay an edit across any number of other writes.
-Read(i) == /\ base[i] = 0 /\ base' = [base EXCEPT ![i] = head]
-           /\ UNCHANGED <<pending, phase, room, journal, head, replies, expired>>
+Read(i) ==
+  /\ base[i] = 0 /\ base' = [base EXCEPT ![i] = head]
+  /\ UNCHANGED <<room, journal, head, replies, expired>>
 Replay(i) ==
   /\ i \in Retained
   /\ LET pos == CHOOSE k \in DOMAIN journal : journal[k] = i
      IN replies' = [replies EXCEPT ![i] = Oldest + pos - 1]
-  /\ UNCHANGED <<base, pending, phase, room, journal, head, expired>>
+  /\ UNCHANGED <<base, room, journal, head, replies, expired>>
 Expire(i) ==
   /\ i \notin Retained /\ base[i] > 0 /\ base[i] < Oldest
   /\ expired' = expired \cup {i}
-  /\ UNCHANGED <<base, pending, phase, room, journal, head, replies>>
-Intend(i) ==
-  /\ i \notin Retained /\ base[i] > 0 /\ (RetryExpired \/ base[i] >= Oldest)
-  /\ pending' = i /\ phase' = "intended"
-  /\ UNCHANGED <<base, room, journal, head, replies, expired>>
-Submit == /\ phase = "idle"
-          /\ \E i \in Ids : Read(i) \/ Replay(i) \/ Expire(i) \/ Intend(i)
+  /\ UNCHANGED <<base, room, journal, head, replies>>
 
-Apply == /\ phase = "intended" /\ phase' = "applied"
-         /\ replies' = IF AckEarly THEN [replies EXCEPT ![pending] = head] ELSE replies
-         /\ UNCHANGED <<base, pending, room, journal, head, expired>>
-Save == /\ phase = "applied" /\ phase' = "saved"
-        /\ room' = Append(room, pending)
-        /\ UNCHANGED <<base, pending, journal, head, replies, expired>>
-\* A fault before a file replacement leaves the preceding state. A fault
-\* after replacement leaves the next state. No volatile change survives.
-Crash == /\ pending # 0 /\ phase' = "recovering"
-         /\ UNCHANGED <<base, pending, room, journal, head, replies, expired>>
-Discard == /\ phase = "intended" \/ (phase = "recovering" /\ (Len(room) < head \/ IgnoreRoom))
-           /\ phase' = "idle" /\ pending' = 0
-           /\ UNCHANGED <<base, room, journal, head, replies, expired>>
-Settle ==
-  /\ phase = "saved" \/ (phase = "recovering" /\ Len(room) = head /\ ~IgnoreRoom)
-  /\ journal' = NextJournal /\ head' = head + 1
-  /\ phase' = "idle" /\ pending' = 0
-  /\ \/ UNCHANGED replies
-     \/ /\ phase = "saved" /\ replies' = [replies EXCEPT ![pending] = head]
-  /\ UNCHANGED <<base, room, expired>>
-Next == Submit \/ Apply \/ Save \/ Crash \/ Discard \/ Settle
-Spec == Init /\ [][Next]_vars /\ WF_vars(Discard \/ Settle)
+\* One atomic commit of records, journal entry and head. A reply may reach the
+\* caller or be lost after commit. A fault before commit rolls back everything.
+\* AckEarly answers a failed commit; SplitCommit commits only one of room or
+\* journal and acknowledges it; RetryExpired admits a request past the window.
+Write(i) ==
+  /\ i \notin Retained /\ base[i] > 0 /\ (RetryExpired \/ base[i] >= Oldest)
+  /\ \/ /\ room' = Append(room, i) /\ journal' = NextJournal(i) /\ head' = head + 1
+        /\ (replies' = [replies EXCEPT ![i] = head] \/ UNCHANGED replies)
+     \/ /\ UNCHANGED <<room, journal, head>>
+        /\ replies' = IF AckEarly THEN [replies EXCEPT ![i] = head] ELSE replies
+     \/ /\ SplitCommit /\ replies' = [replies EXCEPT ![i] = head]
+        /\ \/ /\ room' = Append(room, i) /\ UNCHANGED <<journal, head>>
+           \/ /\ journal' = NextJournal(i) /\ head' = head + 1 /\ UNCHANGED room
+  /\ UNCHANGED <<base, expired>>
+
+\* Opening a 1.13.0 board crashed after saving its room with i and before
+\* settling its pending journal entry. Settle reads room evidence; IgnoreRoom
+\* discards the pending entry even though the room holds i.
+Import(i) ==
+  /\ i \notin Retained /\ base[i] > 0 /\ base[i] >= Oldest
+  /\ room' = Append(room, i)
+  /\ IF IgnoreRoom
+     THEN UNCHANGED <<journal, head>>
+     ELSE /\ journal' = NextJournal(i) /\ head' = head + 1
+  /\ UNCHANGED <<base, replies, expired>>
+
+Next == \E i \in Ids : Read(i) \/ Replay(i) \/ Expire(i) \/ Write(i) \/ Import(i)
+Spec == Init /\ [][Next]_vars
 
 Durable == \A i \in Ids : replies[i] # 0 =>
-              /\ replies[i] < head /\ room[replies[i]] = i
+              /\ replies[i] < head
+              /\ replies[i] <= Len(room) /\ room[replies[i]] = i
+              /\ (replies[i] >= Oldest => journal[replies[i] - Oldest + 1] = i)
 Once == \A j, k \in DOMAIN room : j # k => room[j] # room[k]
-Settled == /\ (phase = "idle" => Len(room) = head - 1)
+Settled == /\ Len(room) = head - 1
            /\ Len(journal) <= Window
            /\ journal = SubSeq(room, Oldest, head - 1)
-NoReturn == /\ pending = 0 \/ (pending \notin expired /\ base[pending] >= Oldest)
+NoReturn == /\ \A k \in DOMAIN room : base[room[k]] > 0 /\ k <= base[room[k]] + Window
             /\ expired \cap Retained = {}
 ReplayStable == [][\A i \in Ids : replies[i] # 0 => replies'[i] = replies[i]]_vars
-Recovery == (phase = "recovering") ~> (phase = "idle")
 =============================================================================

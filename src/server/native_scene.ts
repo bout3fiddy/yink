@@ -37,6 +37,7 @@ import {
   type RevisionConflict,
   type RevisionEntry,
   type RevisionJournal,
+  type SavedJournal,
   type RevisionMarker,
   type RevisionMinted,
   type RevisionMissing,
@@ -44,7 +45,7 @@ import {
   type RevisionWriteResult,
   revisions_retained_max,
 } from './native_edit_revision'
-import type { Grant } from './grant'
+import type { BoardFile } from './board_file'
 import type { EditDefaults } from './native_edit_fill'
 import { record_schema_problem } from './canvas_records'
 import { record_hash, room_view_create, type SceneRecord } from './native_room_view'
@@ -109,27 +110,18 @@ const journal_file = 'native.journal'
 const journal_label = '-'
 const scene_type_names = ['page', 'shape', 'binding']
 
-// Writers share one room queue. Refuse excess concurrent edits rather than growing a backlog.
-const writes_queued_max = 16
-
 assert(native_trail_max === revisions_retained_max, 'the trail names every retained revision')
 
 type Room = Pick<
   TLSocketRoom<TLRecord, never>,
-  'getCurrentSnapshot' | 'getRecord' | 'updateStore' | 'getCurrentDocumentClock'
+  'getCurrentSnapshot' | 'getRecord' | 'storage'
 >
 
-type WriteState =
-  | { phase: 'ready' | 'recovering' }
-  | { phase: 'writing'; member: string | null }
-
 export class NativeScene {
-  private readonly writes = new Set<() => Promise<void>>()
-  private draining = false
-  private state: WriteState = { phase: 'ready' }
+  private copy?: Uint8Array
 
   private constructor(
-    private readonly disk: Disk,
+    private readonly file: BoardFile,
     private readonly room: Room,
     private journal: RevisionJournal,
     private readonly room_save: () => void,
@@ -141,7 +133,7 @@ export class NativeScene {
     assert(disk.read(journal_file) === null, 'a board becomes native only when it is new')
 
     const journal = revision_journal_create({ ...ids, document_clock: 0 })
-    journal_save(disk, journal)
+    disk.write_atomic(journal_file, journal_bytes(journal))
     assert(disk.read(journal_file) !== null, 'the native journal was saved')
   }
 
@@ -153,25 +145,35 @@ export class NativeScene {
     return records
   }
 
-  // Settle a pending revision left by a crash before anyone connects.
+  // The only pending entry we can meet is from 1.13.0. Settle it once,
+  // alongside room migration, before either part of the import commits.
   static open(
-    disk: Disk,
+    file: BoardFile,
     room: Room,
     room_save: () => void,
-    journal: RevisionJournal,
+    saved: SavedJournal,
   ): NativeScene {
-    const scene = new NativeScene(disk, room, journal, room_save)
-    const problem = journal.pending === null ? null : scene.recover()
-
-    if (problem !== null) throw new StorageError(`native.journal cannot be settled: ${problem}`)
-
-    assert(scene.journal.pending === null, 'an opened native scene has nothing pending')
+    if (saved.pending !== null) {
+      const view = room_view_create(room.getCurrentSnapshot(), saved.room_epoch)
+      if (!view.ok) throw new StorageError(view.reason)
+      const settled = revision_settle(saved, view.view)
+      if (!settled.ok) throw new StorageError(`Cannot import revisions: ${settled.problem}`)
+      saved = settled.journal
+    }
+    const { pending, ...journal } = saved
+    assert(pending === null, 'the room opens with a settled journal')
+    const scene = new NativeScene(file, room, journal, room_save)
+    const bytes = journal_bytes(journal)
+    if (file.revisions_open(journal, bytes)) scene.copy = bytes
     return scene
   }
 
-  idle(): boolean {
-    assert(this.writes.size >= 0 && this.writes.size <= writes_queued_max, 'writes are bounded')
-    return this.writes.size === 0
+  // The old release must see the snapshot before the receipt. An interrupted
+  // copy is retried with the next snapshot, or on opening from the rows.
+  copy_to(disk: Disk): void {
+    if (!this.copy) return
+    disk.write_atomic(journal_file, this.copy)
+    this.copy = undefined
   }
 
   get revision(): number {
@@ -252,167 +254,72 @@ export class NativeScene {
     return { base_sequence: this.journal.sequence_next, records, hashes, view_controls }
   }
 
-  writing(member: string) {
-    return this.state.phase === 'writing' && this.state.member === member
-  }
-
-  edit(edit: NativeEdit, authorized: () => boolean, grant?: Grant): Promise<NativeOutcome> {
+  edit(edit: NativeEdit, authorized: () => boolean): NativeOutcome {
     assert(edit.base_sequence >= 1, 'a base sequence was validated')
+    if (!authorized()) return { kind: 'not_authorized' }
 
-    return this.serialized(grant, async () => {
-      if (!authorized()) return { kind: 'not_authorized' }
+    const window = replay_window(this.journal, edit)
+    if (window === 'base_unknown' || window === 'replay_expired') return { kind: window }
 
-      const window = replay_window(this.journal, edit)
-
-      if (window === 'base_unknown' || window === 'replay_expired') return { kind: window }
-
-      const action: RevisionAction = {
-        kind: 'edit',
-        author: edit.author,
-        request_id: edit.request_id,
-        request: edit.request,
-        defaults: edit.defaults,
-      }
-
-      // A prepared intent must settle before the operator revokes this writer. Requests still
-      // queued behind it recheck their own binding, not this one, before preparing an intent.
-      const result = await this.write(action, edit.dry === true)
-
-      if (result.kind !== 'replayed') return outcome(result)
-
-      assert(window === 'retained', 'only a known request can replay')
-      // The ids and hashes the revision gave, as it wrote them: the records may have changed
-      // since, and an edit from these hashes is then refused as stale.
-      const entry = this.journal.entries.find((candidate) => candidate.sequence === result.sequence)
-      assert(entry !== undefined, 'a replayed revision is retained')
-      const minted = minted_replayed(entry, edit.request)
-      return { ...outcome(result), minted, hashes: revision_hashes(entry) }
-    })
+    const action: RevisionAction = {
+      kind: 'edit',
+      author: edit.author,
+      request_id: edit.request_id,
+      request: edit.request,
+      defaults: edit.defaults,
+    }
+    const result = this.write(action, edit.dry === true)
+    assert(result.kind !== 'replayed' || window === 'retained', 'only a known request can replay')
+    return outcome(result, edit.request)
   }
 
   revert(
     sequence: number,
     seen: number | undefined,
     authorized: () => boolean,
-    grant?: Grant,
-  ): Promise<NativeOutcome> {
+  ): NativeOutcome {
     assert(Number.isSafeInteger(sequence) && sequence >= 1, 'a sequence was validated')
+    if (!authorized()) return { kind: 'not_authorized' }
 
-    return this.serialized(grant, async () => {
-      if (!authorized()) return { kind: 'not_authorized' }
+    // A disjoint later edit passes record CAS but is still the newer Undo step.
+    if (seen !== undefined && seen !== this.revision) return { kind: 'stale_history' }
 
-      // A disjoint later edit passes record CAS but is still the newer Undo step.
-      if (seen !== undefined && seen !== this.revision) return { kind: 'stale_history' }
-
-      return outcome(await this.write({ kind: 'revert', sequence }))
-    })
+    return outcome(this.write({ kind: 'revert', sequence }))
   }
 
-  // Writes run one at a time, in arrival order. A full queue is refused, never grown.
-  private serialized(
-    grant: Grant | undefined, work: () => Promise<NativeOutcome>,
-  ): Promise<NativeOutcome> {
-    if (this.writes.size === writes_queued_max) {
-      return Promise.resolve({ kind: 'unavailable', reason: 'busy' })
-    }
-    const result = Promise.withResolvers<NativeOutcome>()
-    let release: (() => void) | null | undefined
-    // A prepared intent belongs to recovery. Before that point, a queued job can be dropped.
-    const start = async () => {
-      release?.()
-      try {
-        if (this.state.phase === 'recovering') {
-          const problem = this.recover()
-          if (problem !== null) return result.resolve({ kind: 'unavailable', reason: problem })
-        }
-        result.resolve(await work())
-      } catch (error) {
-        if (error instanceof AssertionError) return result.reject(error)
-        assert(this.state.phase === 'recovering', 'a failed save leaves the scene to recover')
-        result.resolve({ kind: 'unavailable', reason: 'storage_failure' })
-      } finally {
-        this.writes.delete(start)
-      }
-    }
-    this.writes.add(start)
-    assert(this.writes.size <= writes_queued_max, 'queued writes are bounded')
-    release = grant?.own(() => {
-      this.writes.delete(start)
-      result.resolve({ kind: 'not_authorized' })
-    })
-    if (release !== null && !this.draining) {
-      this.draining = true
-      void Promise.resolve().then(async () => {
-        for (const next of this.writes) await next()
-        this.draining = false
-        assert(this.writes.size === 0, 'every admitted write settled or was cancelled')
-      })
-    }
-    return result.promise
-  }
-
-  private async write(action: RevisionAction, dry = false): Promise<RevisionWriteResult> {
-    assert(this.state.phase === 'ready', 'only one settled writer can admit the next')
-    assert(this.journal.pending === null, 'a write starts with nothing pending')
+  private write(action: RevisionAction, dry = false): RevisionWriteResult {
     assert(!dry || action.kind === 'edit', 'only an edit is tried dry')
-
-    const member = action.kind === 'edit' ? action.author?.id ?? 'initial' : null
-    this.state = { phase: 'writing', member }
     try {
-      const result = await revision_write({
-        room: this.room,
-        room_epoch: this.journal.room_epoch,
-        journal: this.journal,
-        action,
-        saver: { save: (journal) => journal_save(this.disk, journal) },
+      let copy: Uint8Array | undefined
+      const result = revision_write({
+        room: this.room, journal: this.journal, action,
+        save: (journal) => {
+          copy = journal_bytes(journal)
+          this.file.revisions_write(journal, this.journal, copy)
+        },
         annotate: (store, entry) => marker_put(store, this.journal, entry),
-        room_save: this.room_save,
         ...(dry && { check: plan_fits }),
       })
       assert(!dry || result.journal === this.journal, 'a dry run leaves the journal alone')
-      assert(this.state.member === member, 'the write never changes owners')
-      this.journal = result.journal
-      this.state = { phase: result.journal.pending === null ? 'ready' : 'recovering' }
+      if (result.kind === 'written') {
+        assert(copy !== undefined, 'the new revision has a settled envelope')
+        this.journal = result.journal
+        this.copy = copy
+        // COMMIT has succeeded. Retry a transient mirror failure before answering.
+        try {
+          this.room_save()
+        } catch (error) {
+          if (error instanceof AssertionError) throw error
+          this.room_save()
+        }
+      }
       return result
     } catch (error) {
       if (error instanceof AssertionError) throw error
-
-      // A save failed somewhere: what is on disk, not what is in memory, decides what happened.
-      this.state = { phase: 'recovering' }
-      throw error
-    }
-  }
-
-  // Reads the journal back from disk, saves the room, then settles any pending revision from
-  // the room. Returns why it cannot, and stays in need of recovery.
-  private recover(): string | null {
-    try {
-      const journal = journal_read(this.disk)
-
-      if (journal === null) return 'native.journal is missing'
-
-      if (journal.pending !== null) this.room_save()
-
-      const view = room_view_create(this.room.getCurrentSnapshot(), journal.room_epoch)
-
-      if (!view.ok) return view.reason
-
-      const settled = revision_settle(journal, view.view, 'observe')
-
-      if (!settled.ok) return settled.problem
-
-      if (journal.pending !== null) journal_save(this.disk, settled.journal)
-
-      this.journal = journal.pending === null ? journal : settled.journal
-      this.state = { phase: 'ready' }
-      assert(this.journal.pending === null, 'recovery settles what was pending')
-      return null
-    } catch (error) {
-      if (error instanceof AssertionError) throw error
-
-      // Said in a word: the message may name a path, and a paired pad hears the reason.
-      this.state = { phase: 'recovering' }
-      return error instanceof StorageError ? 'storage_damaged' : 'storage_failure'
+      return {
+        kind: 'unavailable', room_problem: 'storage_failure', journal: this.journal,
+        plan: null, sequence: null,
+      }
     }
   }
 }
@@ -423,8 +330,6 @@ function replay_window(
   journal: RevisionJournal,
   edit: NativeEdit,
 ): 'replay_expired' | 'base_unknown' | 'retained' | 'fresh' {
-  assert(journal.pending === null, 'the window is read from a settled journal')
-
   if (edit.base_sequence > journal.sequence_next) return 'base_unknown'
 
   if (
@@ -473,7 +378,7 @@ function plan_fits(plan: RevisionPlan): string | null {
   return null
 }
 
-function outcome(result: RevisionWriteResult): NativeOutcome {
+function outcome(result: RevisionWriteResult, request?: SceneRequest): NativeOutcome {
   const plan = result.plan
   const base_sequence = result.journal.sequence_next
 
@@ -486,9 +391,14 @@ function outcome(result: RevisionWriteResult): NativeOutcome {
   }
 
   if (result.kind === 'replayed') {
-    assert(result.sequence !== null, 'a replay names its revision')
+    // Give the original ids and hashes, even if a later edit changed these records.
     const sequence = result.sequence
-    return { kind: 'replayed', sequence, reverts: null, minted: [], hashes: {}, base_sequence }
+    assert(sequence !== null && request !== undefined, 'a replay names its edit')
+    const entry = result.journal.entries.find((candidate) => candidate.sequence === sequence)
+    assert(entry !== undefined, 'a replayed revision is retained')
+    const minted = minted_replayed(entry, request)
+    const hashes = revision_hashes(entry)
+    return { kind: 'replayed', sequence, reverts: null, minted, hashes, base_sequence }
   }
 
   if (result.kind === 'refused') {
@@ -530,7 +440,7 @@ function unavailable(result: RevisionWriteResult): NativeOutcome {
 }
 
 // Runs inside the revision's own push: the marker lands at the same clock as its records, and
-// recovery reads it back as evidence the push was applied. The trail beside it is for pages
+// import reads old markers as evidence a push landed. The trail beside it is for pages
 // only: it is written from the journal as it was before this revision, and never read back.
 function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry: RevisionEntry) {
   const document = store.get(TLDOCUMENT_ID)
@@ -544,7 +454,7 @@ function marker_put(store: SceneStore<TLRecord>, journal: RevisionJournal, entry
 }
 
 // Read without settling: activation must not mutate any board while checking the root.
-export function journal_read(disk: Disk): RevisionJournal | null {
+export function journal_read(disk: Disk): SavedJournal | null {
   const bytes = disk.read(journal_file)
 
   if (bytes === null) return null
@@ -569,19 +479,17 @@ export function journal_read(disk: Disk): RevisionJournal | null {
   return journal.journal
 }
 
-export function journal_records(journal: RevisionJournal): SceneRecord[] {
-  const entries = journal.pending ? [...journal.entries, journal.pending.entry] : journal.entries
+export function journal_records(journal: RevisionJournal | SavedJournal): SceneRecord[] {
+  const entries = 'pending' in journal && journal.pending
+    ? [...journal.entries, journal.pending.entry] : journal.entries
   const sides = entries.flatMap((entry) => entry.changes.flatMap((c) => [c.before, c.after]))
   assert(entries.length <= revisions_retained_max + 1, 'retained revisions are bounded')
   assert(sides.length % 2 === 0, 'every change has a before and an after')
   return sides.filter((record) => record !== null)
 }
 
-function journal_save(disk: Disk, journal: RevisionJournal): void {
+function journal_bytes(journal: RevisionJournal): Uint8Array {
   const payload = new TextEncoder().encode(revision_journal_encode(journal))
-  disk.write_atomic(
-    journal_file,
-    envelope_encode({ kind: 'native', label: journal_label, payload }),
-  )
   assert(payload.byteLength > 0, 'a journal is never empty')
+  return envelope_encode({ kind: 'native', label: journal_label, payload })
 }

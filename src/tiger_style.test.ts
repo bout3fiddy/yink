@@ -78,6 +78,30 @@ test('file names are snake_case', () => {
   expect(misnamed).toEqual([])
 })
 
+// The sync-core tests deliberately exercise overlapping updates. Server writes must
+// decide and commit in one turn, without the wait inside the library's updater.
+test('production server code never calls updateStore', () => {
+  const calls: string[] = []
+  for (const file of files) {
+    if (!/^server\/.*\.tsx?$/.test(file) || file.includes('.test.')) continue
+    if (!fs.readFileSync(path.join(root, file), 'utf8').includes('updateStore')) continue
+    const source = source_parse(file)
+    nodes_visit(source, (node) => {
+      if (!ts.isCallExpression(node)) return
+      const target = node.expression
+      if (ts.isPropertyAccessExpression(target)) {
+        if (target.name.text !== 'updateStore') return
+      } else if (ts.isElementAccessExpression(target)) {
+        const name = target.argumentExpression
+        if (!ts.isStringLiteralLike(name) || name.text !== 'updateStore') return
+      } else return
+      const line = source.getLineAndCharacterOfPosition(node.getStart()).line
+      calls.push(`${file}:${line + 1}`)
+    })
+  }
+  expect(calls).toEqual([])
+})
+
 test('the server and shared code average two assertions per function', () => {
   let assertions_count = 0
   let functions_count = 0

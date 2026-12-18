@@ -148,9 +148,10 @@ export class SimulatedDisk implements Disk {
     if (this.dead) throw new SimulatedCrash()
     if (this.board && board_file_holds(name)) return this.board.read(name)
 
-    // The canvas already returns a fresh envelope. Only stored bytes need copying.
-    if (name === 'board.snapshot') {
-      const current = this.board?.canvas_read()
+    // Both SQLite readers return fresh envelopes. Only stored bytes need copying.
+    if (name === 'board.snapshot' || name === 'native.journal') {
+      const current = name === 'board.snapshot'
+        ? this.board?.canvas_read() : this.board?.revisions_read()
       if (current) return current
     }
     return this.files.get(name)?.slice() ?? null
@@ -172,8 +173,8 @@ export class SimulatedDisk implements Disk {
 
   private board_open(): BoardFile {
     return (this.board ??= board_file_open(':memory:', {
-      snapshot_header: () => {
-        const bytes = this.files.get('board.snapshot')
+      mirror_header: (name) => {
+        const bytes = this.files.get(name)
         return bytes ? board_file_header(bytes) : null
       },
       before_canvas_commit: () => this.before_write(),
@@ -241,7 +242,9 @@ export class SimulatedDisk implements Disk {
     assert(this.tx_depth === 0, 'only held board files join a transaction')
     this.replace(name, bytes)
     // The 1.13.0 copy is another crash point, even when it follows the commit at once.
-    if (name === 'board.snapshot') this.board?.canvas_stamp(bytes)
+    if (name === 'board.snapshot' || name === 'native.journal') {
+      this.board?.mirror_stamp(name, bytes)
+    }
     this.on_write?.(name, bytes)
   }
 }

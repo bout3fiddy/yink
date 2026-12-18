@@ -20,9 +20,7 @@ import { png_size } from '../shared/png'
 import { native_program } from '../cli/board_process'
 import { PictureCopies } from './picture_copies'
 import type { BoardRegistry } from './board_registry'
-import {
-  body_grant, body_read, body_revoked, body_wait, json_error, lookup_error,
-} from './http_body'
+import { body_read, body_revoked, body_wait, json_error, lookup_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 const body_bytes_max = picture_base64_max + 1024
@@ -68,9 +66,7 @@ export async function picture_put_route(
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
-  const kept = await lookup.board.picture_put(bytes, page, body_grant(request))
-  const denied = body_revoked(request)
-  if (denied) return denied
+  const kept = lookup.board.picture_put(bytes, page)
 
   if (kept === 'not_png') {
     const limits = `up to ${megabytes} MiB and 8192 pixels a side`

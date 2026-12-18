@@ -15,8 +15,8 @@ export type SceneRecord = {
 
 export type RoomDocument = { readonly state: SceneRecord; readonly lastChangedClock: number }
 
-// A synchronous read of one room. `clock` is the room's logical clock: the next push, including
-// one made by `updateStore`, lands at `clock + 1`. `document_clock` is the last document change.
+// A synchronous read of one room. The next document change, from a page or a server
+// transaction, lands at `clock + 1`. `document_clock` is the last document change.
 export type RoomView = {
   readonly room_epoch: string
   readonly clock: number

@@ -26,6 +26,7 @@ import {
   registry_environment_simulated,
   type SimulatedRegistryEnvironment,
 } from '../simulation/simulated_registry'
+import { SimulatedCrash, type SimulatedDisk } from '../simulation/simulated_disk'
 import { VirtualTime } from '../simulation/virtual_time'
 import type { Board } from './board'
 import { BoardRegistry } from './board_registry'
@@ -427,15 +428,28 @@ test('a retried edit is answered from the journal across a restart, never twice'
   expect(board_of(native).shapes()).toHaveLength(shapes_count)
 })
 
-// The three durable steps are intent, room and settled journal. Both sides of the
-// 1.13.0 copy are at step two: the room has committed and the journal is pending.
-const edit_steps_after_write = [0, 1, 2, 2, 3] as const
+// The first two failures leave no edit. Each later crash loses the reply
+// after the one commit, including either side of each copy for 1.13.0.
+const edit_crashes = ['rows', 'commit', 1, 2, 3, 'answered'] as const
 
-// Every save an edit makes, crashed in turn: the intent, the room, the copy, the journal, and
-// last a crash just after the acknowledgement. After the restart the edit is either applied and
-// remembered, or absent and unacknowledged; a retry lands it exactly once.
+function crash_edit(disk: SimulatedDisk, at: typeof edit_crashes[number]): void {
+  if (at === 'rows') {
+    disk['board']!['db']!.exec(`CREATE TRIGGER refuse BEFORE INSERT ON revisions
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END;`)
+  } else if (at === 'commit') disk.write_fault_armed = true
+  else if (at !== 'answered') {
+    let writes = 0
+    disk.on_write = () => {
+      if (++writes === at) {
+        disk.dead = true
+        throw new SimulatedCrash()
+      }
+    }
+  }
+}
+
 test('a crash at any save leaves the edit acknowledged or absent; a retry lands once', async () => {
-  for (const [write_index, crash_at] of edit_steps_after_write.entries()) {
+  for (const crash_at of edit_crashes) {
     const native = await native_linked()
     const push = human(board_of(native))
     push(stroke('shape:rough', rough_points))
@@ -446,21 +460,17 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
     edit.view_controls = { ...config, controls }
     edit.updates[0].record.meta = { view: { on_tap: { control: 'labels', value: 'on' } } }
     const disk = native.env.disks.get(native.session)!
-    let writes = 0
-    disk.on_write = () => {
-      writes += 1
-      disk.write_fault_armed = writes === write_index
-    }
-    disk.write_fault_armed = write_index === 0
+    crash_edit(disk, crash_at)
     const answer = await native.run(request('native/edit', native.host, edit))
-    expect(answer.status).toBe(crash_at === 3 ? 200 : 503)
+    expect(answer.status).toBe(crash_at === 'answered' ? 200 : 503)
+    if (crash_at === 'rows') disk['board']!['db']!.exec('DROP TRIGGER refuse')
     disk.on_write = () => undefined
-    disk.write_fault_armed = false
+    disk.revive()
 
     // The process dies; everything in memory is lost, the disk is what is left.
     restart(native, false)
     const points = kept_points(record(board_of(native), 'shape:rough')!)
-    const landed = crash_at >= 2
+    const landed = crash_at !== 'rows' && crash_at !== 'commit'
     expect(points).toEqual(packed(landed ? tidy_points : rough_points))
     expect((await scene(native)).view_controls.controls).toEqual(landed ? controls : [])
     const retry = (await (
@@ -477,11 +487,10 @@ test('a crash at any save leaves the edit acknowledged or absent; a retry lands 
   }
 })
 
-// A delete leaves no record at the write clock, and a restart empties the room's tombstones, so
-// the only evidence of a delete-only edit that crashed before its settle is the document marker
-// its push wrote. Each crash point is replayed; the retry is answered once and never reapplied.
+// A restart empties the room's tombstones. A delete-only edit still has its
+// receipt and document marker. Each crash point is replayed exactly once.
 test('a delete-only edit crashed before its settle is still known after a restart', async () => {
-  for (const [write_index, crash_at] of edit_steps_after_write.entries()) {
+  for (const crash_at of edit_crashes) {
     const native = await native_linked()
     human(board_of(native))(stroke('shape:rough', rough_points))
     timers_settle(native)
@@ -494,20 +503,16 @@ test('a delete-only edit crashed before its settle is still known after a restar
       deletes: [{ id: 'shape:rough', base_hash: read.hashes['shape:rough'] }],
     }
     const disk = native.env.disks.get(native.session)!
-    let writes = 0
-    disk.on_write = () => {
-      writes += 1
-      disk.write_fault_armed = writes === write_index
-    }
-    disk.write_fault_armed = write_index === 0
+    crash_edit(disk, crash_at)
     const answer = await native.run(request('native/edit', native.host, edit))
-    expect(answer.status).toBe(crash_at === 3 ? 200 : 503)
+    expect(answer.status).toBe(crash_at === 'answered' ? 200 : 503)
+    if (crash_at === 'rows') disk['board']!['db']!.exec('DROP TRIGGER refuse')
     disk.on_write = () => undefined
-    disk.write_fault_armed = false
+    disk.revive()
     restart(native, false)
 
     // The room on disk decides: the delete landed exactly when the room was saved with it.
-    const landed = crash_at >= 2
+    const landed = crash_at !== 'rows' && crash_at !== 'commit'
     expect(record(board_of(native), 'shape:rough') === undefined).toBe(landed)
     const retry = (await (
       await native.run(request('native/edit', native.host, edit))
@@ -703,23 +708,35 @@ test('independent writers share CAS and Undo but not their edit replay keys', as
   human(board_of(native))(initial)
   const a = await tidy_edit(native)
 
-  // Inject an operator action at the WAL write, after auth but before the room commit.
+  // Ask to revoke at the first durable write. Even the earliest subsequent
+  // turn has to see the receipt. The writer holds its grant through both copies.
   const disk = native.env.disks.get(session)!
   const proof = registry.membership_revision(key, session)
-  const refusals: unknown[] = []
-  disk.on_write = (name) => {
-    if (name === 'native.journal') {
-      refusals.push(registry.change_members(key, session, null, 'initial', proof))
-    }
+  const grant = registry.agent_grant(session, 'initial')
+  const held: boolean[] = []
+  let removal: Promise<unknown> | undefined
+  disk.on_write = () => {
+    held.push(grant.live)
+    removal ??= Promise.resolve().then(() => {
+      expect(board_of(native).native.revision).toBe(1)
+      expect(journal_read(disk)?.entries[0]?.author?.id).toBe('initial')
+      return registry.change_members(key, session, null, 'initial', proof)
+    })
   }
   expect((await native.run(request('native/edit', native.host, a))).status).toBe(200)
-  expect(refusals).toEqual(['member_writing', 'member_writing'])
   disk.on_write = () => {}
+  expect(held).toEqual([true, true, true])
+  expect(await removal).toEqual({ member: null })
+  expect(grant.live).toBe(false)
+  expect((await native.run(request('native/edit', native.host, a))).status).toBe(403)
 
   // Even identical request bytes from the second member are a new transaction, not a replay.
   expect((await second(a)).status).toBe(409)
-  const b = await tidy_edit(native)
-  b.updates[0].record.x = 500
+  const read = await native.run(request('native/scene', token, undefined, undefined, member.id))
+  expect(read.status).toBe(200)
+  const { base_sequence, hashes } = await read.json() as Json
+  const update = { record: { ...a.updates[0].record, x: 500 }, base_hash: hashes[initial.id] }
+  const b = { ...a, base_sequence, updates: [update] }
   expect(await (await second(b)).json()).toMatchObject({ sequence: 2 })
   restart(native, false)
   expect(await (await second(b)).json()).toMatchObject({ sequence: 2 })

@@ -16,7 +16,7 @@
 // The native scene runs in the same world: a host agent edits it and retries its requests
 // (`simulated_agent.ts`), and both pens carry the board's shared Undo history
 // (`simulated_pad.ts`), tapping Undo and Redo while revisions arrive, the socket drops and the
-// board dies between a journal write and a room write. On top of the four above:
+// board dies on either side of the revision commit. On top of the four above:
 //
 //   Acknowledged A revision the board acknowledged is still a revision after any restart.
 //   Exactly once A request is written at most once, however often and whenever it is retried.
@@ -196,9 +196,13 @@ class Simulator {
         assert(!this.piece_kept, 'the recorded piece was written once')
         this.piece_kept = true
       }
-      if (name === 'native.journal') {
+      // A room commit is already a revision commit, even if the old-file
+      // copies never happen. Only the very first snapshot predates the journal.
+      if (name === 'native.journal' || (name === 'board.snapshot' && this.journal !== null)) {
         this.journal = journal_read(this.disk)
-        const entry = this.journal?.entries.at(-1)
+        assert(this.journal?.pending === null, 'Revisions: Settled at every write')
+        assert(this.journal.sequence_next - 1 === this.revision_saved, 'Revisions: same head')
+        const entry = this.journal.entries.at(-1)
         if (entry?.request_id) {
           // A lost reply leaves no trace at the agent. Count the commits independently.
           const prior = this.committed.get(entry.request_id)
@@ -325,7 +329,7 @@ class Simulator {
           const board = this.board
 
           if (board === null) resolve(lost)
-          else void board.native.revert(sequence, seen, () => true).then(answer).catch(this.failed)
+          else answer(board.native.revert(sequence, seen, () => true))
         }, this.prng.between(1, latency_ms_max))
       })
   }
@@ -645,8 +649,8 @@ class Simulator {
     this.canvas(this.board)
   }
 
-  // Revisions.Durable (Acknowledged). A pending intent can be newer than the last
-  // confirmation. It cannot stand in for the settled journal or for the saved room.
+  // Revisions.Durable (Acknowledged). The room and the journal can be newer
+  // than the last confirmation if a reply was lost.
   private revisions_acknowledged(board: Board): void {
     const acknowledged = this.revision_acknowledged
     assert(this.journal !== null, 'the board has a durable journal')
@@ -813,7 +817,7 @@ class Simulator {
         const sequence = this.agent.decided(request, outcome)
         if (sequence !== null && this.board === board) this.acknowledge(sequence)
       }
-      void board.native.edit(request.edit, () => true).then(decided).catch(this.failed)
+      decided(board.native.edit(request.edit, () => true))
     }, this.prng.between(1, latency_ms_max))
   }
 

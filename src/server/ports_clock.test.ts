@@ -13,7 +13,7 @@ import { hearer_fresh_ms } from '../shared/take'
 import { time_real, type Time, type TimerHandle } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
-import { sketch_stroke } from '../simulation/test_sketch'
+import { sketch_stroke, sketch_write } from '../simulation/test_sketch'
 import { VirtualTime } from '../simulation/virtual_time'
 import { Board } from './board'
 import { BoardRegistry, board_idle_close_ms } from './board_registry'
@@ -253,11 +253,11 @@ test('Board dirty-save deadline uses elapsed time across backward and forward st
       [10, 10],
     ])
   try {
-    await board['room'].updateStore((store) => store.put(stroke('shape:one', 0)))
+    sketch_write(board['room'], (store) => store.put(stroke('shape:one', 0)))
     time.wall_step(-60_000)
-    await board['room'].updateStore((store) => store.put(stroke('shape:two', 20)))
+    sketch_write(board['room'], (store) => store.put(stroke('shape:two', 20)))
     time.wall_step(120_000)
-    await board['room'].updateStore((store) => store.put(stroke('shape:three', 40)))
+    sketch_write(board['room'], (store) => store.put(stroke('shape:three', 40)))
     time.advance(save_delay_ms_max)
     expect(board.document_state().shapes_count).toBe(3)
   } finally {

@@ -144,26 +144,31 @@ export const boards = {
   // Native write admission
   B12: {
     source: 'src/server/native_scene.ts',
-    initial: 'idle',
+    initial: 'checking',
     states: {
-      idle: { admit: 'queued', capacity: 'idle' },
-      queued: { incomplete: 'recovering', ready: 'writing' },
-      recovering: { reconciled: 'writing', failed: 'blocked' },
-      writing: { settled: 'idle', interrupted: 'recovering' },
-      blocked: {},
+      checking: { revoked: 'refused', stale: 'refused', authorized: 'deciding' },
+      deciding: { conflict: 'refused', dry: 'checked', replay: 'answered',
+        commit: 'committed', rollback: 'unavailable' },
+      committed: { copied: 'answered', interrupted: 'unconfirmed' },
+      unconfirmed: { retry: 'answered' },
+      unavailable: { retry: 'checking' },
+      refused: {},
+      checked: {},
+      answered: {},
     },
   },
-  // Revision commit and recovery
+  // Import and atomic revision write
   B13: {
     source: 'src/server/native_edit_revision.ts',
-    initial: 'clean',
+    initial: 'opening',
     states: {
-      clean: { log: 'pending' },
-      pending: { apply: 'mutated', restart: 'inspecting' },
-      mutated: { save: 'saved', restart: 'inspecting' },
-      saved: { settle: 'committed', restart: 'inspecting' },
-      inspecting: { evidence: 'committed', no_evidence: 'clean' },
-      committed: {},
+      opening: { current: 'settled', old_intent: 'inspecting' },
+      inspecting: { evidence: 'importing', no_evidence: 'importing', invalid: 'blocked' },
+      importing: { commit: 'settled', restart: 'opening' },
+      settled: { plan: 'writing', restart: 'opening' },
+      writing: { invalid: 'settled', rollback: 'settled', commit: 'committed' },
+      committed: { reply: 'settled', restart: 'opening' },
+      blocked: {},
     },
   },
   // Edit replay and conflict

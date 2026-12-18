@@ -1,7 +1,7 @@
 // Fixtures for canvas tests: a disk holding a saved sketch of a few squares, as an older
 // version of the board would have left it, and a valid scene proposal for any snapshot.
 
-import { segments_free } from '../shared/ink_points'
+import type { TLSocketRoom } from '@tldraw/sync-core'
 import {
   createTLSchema,
   DocumentRecordType,
@@ -10,13 +10,33 @@ import {
   type TLPage,
   type TLRecord,
 } from '@tldraw/tlschema'
+import { record_schema_problem } from '../server/canvas_records'
+import type { SceneStore } from '../server/native_scene_request'
 import { envelope_encode } from '../server/storage'
 import { assert } from '../shared/assert'
 import { board_default_id } from '../shared/board_session'
+import { segments_free } from '../shared/ink_points'
 import { scene_format } from '../shared/scene_types'
 import { SimulatedDisk } from './simulated_disk'
 
 const schema = createTLSchema()
+
+// A change to a live room without a revision receipt, including the room side
+// of a 1.13.0 edit interrupted before settlement. Validate every fixture put.
+export function sketch_write(
+  room: Pick<TLSocketRoom<TLRecord>, 'storage'>,
+  write: (store: SceneStore<TLRecord>) => void,
+): void {
+  room.storage.transaction((tx) => write({
+    get: (id) => tx.get(id) ?? null,
+    delete: (id) => tx.delete(id),
+    put(record) {
+      const problem = record_schema_problem(record, tx.get(record.id))
+      assert(problem === null, problem ?? 'a fixture record fits the room schema')
+      tx.set(record.id, record)
+    },
+  }))
+}
 
 export function sketch_square(shape_id: string, x: number): TLRecord {
   assert(shape_id.startsWith('shape:'), 'a shape id has the shape prefix')

@@ -45,7 +45,7 @@ let those disagree.
 | M08 | `media_kept` | A retired generation rejects stale reads and releases displayed URLs. Existing storage limits bound outgoing media. |
 | M09 | `server/board_videos.video_admit` | Reserve space for one upload and return it exactly once. |
 | M10 | `server/http_video.Probe` | Accumulate a split header, then write or drain. Only a whole validated upload may be kept. |
-| M11 | `server/board.video_show` | Reuse the explicit missing and unplayable outcomes. A success requires a matching canvas record. |
+| M11 | `server/http_canvas_video.video_show_route`, `server/board.video_record_put` | After reading the header, check access, room identity and file retention. Reuse the explicit missing and unplayable outcomes. A success requires a matching canvas record. |
 | M12 | `server/board_videos.retention` | Preserve named files and the grace interval before admitting a file for deletion. |
 | M13 | `canvas_video.Playback` | The source owns inline playback, recovery and opening. Preserve synchronous opening on a direct tap. |
 | M14 | `canvas_video.CanvasVideoViewer` | Opening, mounted, closing and detached distinguish dismissal from late media events. |

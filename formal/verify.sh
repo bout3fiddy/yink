@@ -114,6 +114,7 @@ check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
+mutate Revisions SplitCommit Durable
 
 check WorkspaceStore WorkspaceStore pass
 mutate WorkspaceStore PublishFirst Durable
@@ -505,6 +506,14 @@ mutate Pending MarkOnSend NoLostInk
 mutate Pending ForgetOnRestart Once
 mutate Pending ShareClock NoLostInk
 mutate Pending SquashOffline NoLostInk
+
+check Room Room pass
+mutate Room CheckBeforeWait PageLimit
+mutate Room SweepBeforeWait ShownKept
+mutate Room GuestBeforeWait GuestCap
+mutate Room StaleBatchCap GuestCap
+mutate Room WriteAfterClose NoWriteAfterClose
+mutate Room TrustStaleVideo VideoKept
 
 bun "$source_dir/boards.ts"
 bun "$source_dir/composers.ts"

@@ -82,7 +82,8 @@ export async function sketches_route(request: Request, registry: BoardRegistry, 
   assert(board.session === id, 'the drawing belongs to this board')
   assert(scene.base_sequence > 0, 'a read has a revision')
   const edit = { request_id: randomUUID(), base_sequence: scene.base_sequence, request: plan }
-  const result = await board.native.edit(edit, () => !!registry.find(id), body_grant(request))
+  const grant = body_grant(request)
+  const result = board.native.edit(edit, () => (grant?.live ?? true) && !!registry.find(id))
   return result.kind === 'written' || result.kind === 'unchanged'
     ? Response.json({ ok: true })
     : invalid()
