@@ -9,7 +9,7 @@ import type { Ask } from '../shared/board_asks'
 import type { BoardSession } from '../shared/board_session'
 import { PageSheets } from './late_pages'
 import type { SessionsState } from './board_sessions'
-import { asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
+import { agent_ask, asks_listed, asks_now, asks_with_unread, use_ticks } from './home_asks'
 import { agents_shown, use_latest } from './home_latest'
 import { HomeLines } from './home_lines'
 import { agent_open } from './agent_open'
@@ -51,7 +51,12 @@ function HomeOverview(props: {
       list={list}
       onAsk={props.onOpen}
       onCheck={props.onCheck}
-      onAgent={(agent) => agent_open(agent, props.onChoose)}
+      onAgent={(agent) => {
+        // Working on an ask, its panel opens, as a line that waits does; else the board, on the
+        // page the agent last worked on, with its chat open.
+        const ask = agent_ask(agent, asks)
+        return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
+      }}
     />
   )
 }

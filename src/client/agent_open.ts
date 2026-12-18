@@ -1,4 +1,5 @@
-// An agent pressed anywhere opens its board on the page it last worked on, with its chat open;
+// An agent pressed anywhere opens its board on the page it last worked on, with its chat open
+// (one working on an ask opens that ask's panel on Home, and its Open in chat goes there too);
 // and on the board, the chat and the page in front keep to one agent (shared/agent_pages.ts).
 // From Home, before the board is chosen, this device keeps the page, the chat and that the chat
 // is open, as another device's choice is kept before it is followed (follow_bindings.ts): the
@@ -70,7 +71,8 @@ export function on_page_turned(listener: PageTurned): () => void {
   return () => pages_turned.delete(listener)
 }
 
-// An agent pressed on Home or a project's page: its board opens on its page, its chat open.
+// An agent with no ask pressed on Home or a project's page: its board opens on its page, its
+// chat open.
 export function agent_open(agent: AgentNow, choose: (board: string) => void): void {
   assert(agent.name.length > 0, 'an agent has a name')
   agent_place_keep('draw', agent.board, agent.page, agent.name)

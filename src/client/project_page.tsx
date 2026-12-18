@@ -13,6 +13,7 @@ import { board_label, type BoardSession } from '../shared/board_session'
 import { PageSheets } from './page_sheets'
 import type { SessionsState } from './board_sessions'
 import {
+  agent_ask,
   ask_latest,
   asks_listed,
   asks_now,
@@ -72,7 +73,10 @@ function ProjectBody(props: BodyProps) {
   const { check } = asks_now(asks)
   const days = new Map((latest?.days ?? []).map((one) => [one.board, one.days]))
   const workflows = workflows_shown(flow.snapshot.state, new Set(boards.map((one) => one.id)))
-  const onAgent = (agent: AgentNow) => agent_open(agent, props.onChoose)
+  const onAgent = (agent: AgentNow) => {
+    const ask = agent_ask(agent, asks)
+    return ask === null ? agent_open(agent, props.onChoose) : props.onOpen(ask)
+  }
   return (
     <>
       <p className="work__sub">
