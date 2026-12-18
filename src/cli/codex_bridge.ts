@@ -7,6 +7,7 @@
 
 import { helpers_max, tasks_line, type Helper } from '../shared/agent_helpers'
 import { assert } from '../shared/assert'
+import { carried_message, events_count_max } from '../shared/whiteboard'
 
 // How the thread works: where, whether it asks first, and what it is told of the board.
 export type CodexThread = {
@@ -40,6 +41,39 @@ export type Bridged = {
 
 type Message = Record<string, unknown>
 type Call = 'initialize' | 'thread' | 'interrupt' | { uuid: string }
+
+// A saved thread is evidence only for the requests in a completed turn. Match the first
+// line the host wrote, never a request quoted in a prompt, a tool result or an answer.
+export function codex_answers(resume: string, value: unknown): ReadonlyMap<string, string> {
+  const thread = value as { id?: unknown; turns?: unknown } | null
+  const answers = new Map<string, string>()
+  if (thread?.id !== resume || !Array.isArray(thread.turns)) return answers
+
+  for (const turn of thread.turns.slice(-events_count_max)) {
+    if (!Array.isArray(turn?.items)) continue
+    const ids: string[] = []
+    let words: string | null = null
+    for (const item of turn.items) {
+      if (item?.type === 'userMessage') {
+        words = null
+        const block = item.content?.[0]
+        if (block?.type !== 'text' || typeof block.text !== 'string') continue
+        const header = /^[^\n]+ says on the board \(request ([a-f0-9-]{36})\):\n\n/u
+        const id = header.exec(block.text)?.[1]
+        if (id === undefined) continue
+        // A later attempt supersedes an earlier one even when it did not finish.
+        answers.delete(id)
+        ids.push(id)
+      } else if (item?.type === 'agentMessage' && item.phase === 'final_answer') {
+        words = typeof item.text === 'string' ? item.text : null
+      }
+    }
+
+    if (turn.status !== 'completed' || turn.error || !words?.trim()) continue
+    for (const id of ids) answers.set(id, id === ids.at(-1) ? words : carried_message)
+  }
+  return answers
+}
 
 const client = { name: 'yink', title: 'Yink', version: '1' }
 const unanswerable = { code: -32601, message: 'The board cannot answer this.' }

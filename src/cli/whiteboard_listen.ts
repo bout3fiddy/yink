@@ -1,10 +1,12 @@
 import { createWriteStream, existsSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { grant_open, type Grant } from '../server/grant'
 import { daemon_gone_ms_default, hearer_idle_ms_default } from '../shared/agent_idle'
 import { assert, AssertionError } from '../shared/assert'
 import { board_query } from '../shared/board_session'
 import { request_line, stream_busy, stream_detached, stream_path } from '../shared/request_stream'
+import { time_real } from '../shared/time'
 import { type Binding, whiteboard_path, whiteboard_protocol } from '../shared/whiteboard'
 import { api_request, board_find } from './board_client'
 import { data_directory } from './board_process'
@@ -217,14 +219,23 @@ async function listen(
 
   for (const signal of signals) process.once(signal, stop)
 
+  const grant = grant_open({
+    kind: 'worker',
+    id: 'listener',
+    board: binding.session,
+    time: time_real,
+  })
+  controller.signal.addEventListener('abort', () => grant.end(), { once: true })
+
   try {
     const { signal } = controller
-    const result = await listen_until(binding, signal, output.write, hears, sleep)
+    const result = await listen_until(binding, signal, grant, output.write, hears, sleep)
 
     if (signal.reason === owner_unavailable) return fail(owner_unavailable)
 
     return result === 'stopped' ? 0 : fail(result)
   } finally {
+    grant.end()
     release()
 
     for (const signal of signals) process.off(signal, stop)
@@ -239,6 +250,7 @@ async function listen(
 function listen_until(
   binding: Binding,
   signal: AbortSignal,
+  grant: Grant,
   write: WriteLine,
   hears: Hears,
   sleep: HostSleep | null,
@@ -246,9 +258,9 @@ function listen_until(
   const idle_ms = env_ms('TLDRAW_SYNC_HEARER_IDLE_MS', hearer_idle_ms_default, 100, 3_600_000)
   const gone_ms = env_ms('TLDRAW_SYNC_DAEMON_GONE_MS', daemon_gone_ms_default, 100, 86_400_000)
   const open = hears?.stays
-    ? (program: string, cancel: AbortSignal) => hearer_staying(program, cancel, idle_ms)
+    ? (program: string, owner: Grant) => hearer_staying(program, owner, idle_ms)
     : hearer_each
-  const hearer = hears === null ? null : open(hears.program, signal)
+  const hearer = hears === null ? null : open(hears.program, grant)
   const dial = () => attempt_stream(binding, signal, write, hearer, sleep, !!hears?.stays)
   return listen_retry(signal, dial, undefined, undefined, gone_ms)
 }
@@ -268,16 +280,29 @@ export function listen_hosted(
   transcriber: string | null,
   sleeping: boolean,
   each: (line: string) => void,
+  owner?: Grant,
 ): HostedListener {
   assert(path.isAbsolute(binding_file), 'a hosted listener reads its binding by its whole path')
   const controller = new AbortController()
+  const grant = grant_open({
+    kind: 'worker',
+    id: 'listener',
+    time: owner?.time ?? time_real,
+    ...(owner?.board ? { board: owner.board } : {}),
+  })
   const sleep = new HostSleep(sleeping)
-  const stop = () => controller.abort()
+  const stop = () => {
+    controller.abort()
+    grant.end()
+  }
+  const release_owner = owner?.own(stop)
   const write: WriteLine = (line, done) => {
     each(line)
     done()
   }
   const result = (): Promise<StreamResult | string> => {
+    if (!grant.live) return Promise.resolve('stopped')
+
     let binding: Binding
 
     try {
@@ -293,9 +318,14 @@ export function listen_hosted(
     if (program !== null && !transcriber_usable(program)) return Promise.resolve(transcriber_not)
 
     const hears = program === null ? null : { program, stays: true }
-    return listen_until(binding, controller.signal, write, hears, sleep)
+    return listen_until(binding, controller.signal, grant, write, hears, sleep)
   }
-  const ended = result().then((reason) => (reason === 'stopped' ? '' : reason))
+  const ended = result()
+    .finally(() => {
+      release_owner?.()
+      grant.end()
+    })
+    .then((reason) => (reason === 'stopped' ? '' : reason))
   const quiet = (ms: number) => sleep.idle.quiet(ms)
   return { quiet, sleeping: (sleeping) => sleep.set(sleeping), stop, ended }
 }

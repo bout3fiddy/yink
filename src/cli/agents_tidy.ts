@@ -5,7 +5,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { grant_open, type Grant } from '../server/grant'
+import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
+import { time_real } from '../shared/time'
 import { agents_rule, agents_target_chars, text_write } from './board_context'
 
 export const tidy_at_chars = agents_target_chars
@@ -91,12 +94,53 @@ function tidy_start(argv: readonly string[]): ChildProcess | null {
   }
 }
 
+function kill_group(pid: number | undefined): void {
+  try {
+    if (pid !== undefined) process.kill(-pid, 'SIGTERM')
+  } catch {
+    // Gone already.
+  }
+}
+
+function tidy_write(folder: string, before: string, out: string): boolean {
+  const after = tidy_accept(before, out)
+  if (after === null) return false
+
+  // The board may have been deleted, or an agent may have added to the file, meanwhile.
+  try {
+    if (file_read(agents_file(folder)) !== before) return false
+
+    text_write(before_file(folder), before)
+    text_write(agents_file(folder), `${after}\n`)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function tidy_feed(
+  child: ChildProcess,
+  board: string,
+  before: string,
+  abort: () => void,
+  on_chunk: (chunk: string) => void,
+): void {
+  child.stdout!.setEncoding('utf8')
+  child.stdout!.on('data', on_chunk)
+  child.stdin!.on('error', abort)
+  child.stdin!.end(tidy_prompt(board, before))
+}
+
 // One tidy, by one run of the notes model. Stopped, failed, unfit, or the file changed while it
 // ran (an agent added to it): nothing is written, and the next quiet moment tries again.
-export function tidy_run(argv: readonly string[], folder: string, board: string): TidyRun {
+export function tidy_run(
+  argv: readonly string[],
+  folder: string,
+  board: string,
+  owner?: Grant,
+): TidyRun {
   assert(argv.length > 0, 'a tidy is done by a program')
   const before = tidy_wanted(folder)
-
   const idle: TidyRun = {
     stop: () => {},
     interrupted: () => false,
@@ -104,52 +148,45 @@ export function tidy_run(argv: readonly string[], folder: string, board: string)
   }
   if (before === null) return idle
 
-  const child = tidy_start(argv)
-  if (child === null) return idle
-
-  let out = ''
-  let stopped = false
-  const kill = () => {
-    stopped = true
-
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGTERM')
-    } catch {
-      // Gone already.
-    }
-  }
+  const own =
+    owner === undefined ? grant_open({ kind: 'worker', id: 'tidy', time: time_real }) : null
+  const finished = Promise.withResolvers<boolean>()
   let interrupted = false
+  let worker_ref: Worker | null = null
+  const finish = (ok: boolean) => {
+    own?.end()
+    finished.resolve(ok)
+  }
+  worker_ref = worker_open(owner ?? own!, 'tidy', tidy_run_ms_max, (run) => {
+    const child = tidy_start(argv)
+    if (child === null) {
+      run.exited()
+      finish(false)
+      return () => {}
+    }
+    let out = ''
+    const abort = () => worker_ref?.stop()
+    tidy_feed(child, board, before, abort, (chunk) => {
+      if (out.length + chunk.length > 32_000) return abort()
+      out += chunk
+    })
+    child.on('error', () => {
+      worker_ref?.stop()
+      run.exited()
+      finish(false)
+    })
+    child.on('close', (code) => {
+      const live = run.grant.live
+      if (!live) worker_ref?.stop()
+      run.exited()
+      finish(live && code === 0 && tidy_write(folder, before, out))
+    })
+    return () => kill_group(child.pid)
+  })
+  if (worker_ref === null) return (finish(false), idle)
   const stop = () => {
     interrupted = true
-    kill()
+    worker_ref.stop()
   }
-  const timer = setTimeout(kill, tidy_run_ms_max)
-  child.stdout!.setEncoding('utf8')
-  child.stdout!.on('data', (chunk: string) => {
-    if (out.length + chunk.length > 32_000) return kill()
-    out += chunk
-  })
-  child.stdin!.on('error', kill)
-  child.stdin!.end(tidy_prompt(board, before))
-  const done = new Promise<boolean>((resolve) => {
-    child.on('error', () => resolve(false))
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      const after = tidy_accept(before, out)
-
-      if (stopped || code !== 0 || after === null) return resolve(false)
-
-      // The board may have been deleted, or an agent may have added to the file, meanwhile.
-      try {
-        if (file_read(agents_file(folder)) !== before) return resolve(false)
-
-        text_write(before_file(folder), before)
-        text_write(agents_file(folder), `${after}\n`)
-        resolve(true)
-      } catch {
-        resolve(false)
-      }
-    })
-  })
-  return { stop, interrupted: () => interrupted, done }
+  return { stop, interrupted: () => interrupted, done: finished.promise }
 }

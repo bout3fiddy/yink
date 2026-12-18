@@ -7,7 +7,10 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { grant_open, type Grant } from '../server/grant'
+import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
+import { time_real } from '../shared/time'
 import { note_read, note_write, text_write, type PageSeen } from './board_context'
 
 export const quiet_ms = 30_000
@@ -68,51 +71,72 @@ function seen_write(folder: string, seen: Record<string, string>): void {
 
 export type NoteRun = { stop: () => void; done: Promise<boolean> }
 
+function kill_group(pid: number | undefined): void {
+  try {
+    if (pid !== undefined) process.kill(-pid, 'SIGTERM')
+  } catch {
+    // Gone already.
+  }
+}
+
+function note_save(folder: string, page: PageSeen, out: string): boolean {
+  const note = out.trim()
+  if (note === '') return false
+
+  // The board may have been deleted, and its folder with it, while the note was written.
+  try {
+    note_write(folder, page.name, note)
+    seen_write(folder, { ...seen_read(folder), [page.name]: words_hash(page) })
+    return true
+  } catch {
+    return false
+  }
+}
+
 // One note, written by one run of the notes model. Stopped, failed or silent, nothing is kept.
 export function note_run(
   argv: readonly string[],
   folder: string,
   board: string,
   page: PageSeen,
+  owner?: Grant,
 ): NoteRun {
   assert(argv.length > 0, 'a note is written by a program')
-  const child: ChildProcess = spawn(argv[0]!, argv.slice(1), {
-    cwd: folder,
-    stdio: ['pipe', 'pipe', 'ignore'],
-    detached: true,
-  })
-  let out = ''
-  let stopped = false
-  const stop = () => {
-    stopped = true
-
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGTERM')
-    } catch {
-      // Gone already.
-    }
+  const own =
+    owner === undefined ? grant_open({ kind: 'worker', id: 'note', time: time_real }) : null
+  const finished = Promise.withResolvers<boolean>()
+  let worker_ref: Worker | null = null
+  const finish = (ok: boolean) => {
+    own?.end()
+    finished.resolve(ok)
   }
-  const timer = setTimeout(stop, note_run_ms_max)
-  child.stdout!.setEncoding('utf8')
-  child.stdout!.on('data', (chunk: string) => (out = (out + chunk).slice(-16_000)))
-  child.stdin!.end(note_prompt(board, page, note_read(folder, page.name)))
-  const done = new Promise<boolean>((resolve) => {
-    child.on('error', () => resolve(false))
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      const note = out.trim()
-
-      if (stopped || code !== 0 || note === '') return resolve(false)
-
-      // The board may have been deleted, and its folder with it, while the note was written.
-      try {
-        note_write(folder, page.name, note)
-        seen_write(folder, { ...seen_read(folder), [page.name]: words_hash(page) })
-        resolve(true)
-      } catch {
-        resolve(false)
-      }
+  worker_ref = worker_open(owner ?? own!, 'note', note_run_ms_max, (run) => {
+    const child: ChildProcess = spawn(argv[0]!, argv.slice(1), {
+      cwd: folder,
+      stdio: ['pipe', 'pipe', 'ignore'],
+      detached: true,
     })
+    let out = ''
+    child.stdout!.setEncoding('utf8')
+    child.stdout!.on('data', (chunk: string) => (out = (out + chunk).slice(-16_000)))
+    child.stdin!.on('error', () => {})
+    child.stdin!.end(note_prompt(board, page, note_read(folder, page.name)))
+    child.on('error', () => {
+      worker_ref?.stop()
+      run.exited()
+      finish(false)
+    })
+    child.on('close', (code) => {
+      const live = run.grant.live
+      if (!live) worker_ref?.stop()
+      run.exited()
+      finish(live && code === 0 && note_save(folder, page, out))
+    })
+    return () => kill_group(child.pid)
   })
-  return { stop, done }
+  if (worker_ref === null) {
+    finish(false)
+    return { stop: () => {}, done: finished.promise }
+  }
+  return { stop: () => worker_ref.stop(), done: finished.promise }
 }

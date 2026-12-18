@@ -7,13 +7,16 @@
 // names on its own command line, run on the agent's machine and told the recording's path,
 // and what it prints is the transcript. Nothing from the board chooses it.
 
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { grant_open, grant_timer, type Grant } from '../server/grant'
+import { worker_open, type Run as WorkerRun, type Worker } from '../server/supervisor'
 import { hearer_idle_ms_default } from '../shared/agent_idle'
 import { assert } from '../shared/assert'
 import { board_query } from '../shared/board_session'
+import { time_real } from '../shared/time'
 import {
   request_text_valid,
   whiteboard_path,
@@ -56,20 +59,46 @@ const words_of = (printed: string) => {
   return words !== '' && request_text_valid(words) ? words : null
 }
 
+type EarOwner = AbortSignal | Grant
+
+function owner_grant(owner: EarOwner, id: string): { grant: Grant; close: () => void } {
+  if ('own' in owner) return { grant: owner, close: () => {} }
+
+  const grant = grant_open({ kind: 'worker', id, time: time_real })
+  if (owner.aborted) {
+    grant.end()
+    return { grant, close: () => {} }
+  }
+  const end = () => grant.end()
+  owner.addEventListener('abort', end, { once: true })
+  return {
+    grant,
+    close: () => {
+      owner.removeEventListener('abort', end)
+      grant.end()
+    },
+  }
+}
+
 // A transcriber run afresh for each recording, with the recording's path as its argument.
-export function hearer_each(program: string, signal: AbortSignal): Hearer {
+export function hearer_each(program: string, owner: EarOwner): Hearer {
   assert(path.isAbsolute(program), 'the transcriber is named whole')
-  return (file) => transcribed(program, file, signal)
+  return (file) => transcribed(program, file, owner)
 }
 
 function staying_spawn(
   program: string,
-  signal: AbortSignal,
-  on_line: (born: ChildProcess, words: string | null) => void,
-  on_close: (born: ChildProcess) => void,
+  on_line: (words: string | null) => void,
+  on_close: () => void,
 ): ChildProcess {
-  const born = spawn(program, [], { stdio: ['pipe', 'pipe', 'ignore'], signal })
+  const born = spawn(program, [], { stdio: ['pipe', 'pipe', 'ignore'] })
   let printed = ''
+  let closed = false
+  const finish = () => {
+    if (closed) return
+    closed = true
+    on_close()
+  }
   born.stdout!.setEncoding('utf8')
   born.stdout!.on('data', (text: string) => {
     printed += text
@@ -79,97 +108,175 @@ function staying_spawn(
 
     const line = end < 0 ? '' : printed.slice(0, end)
     printed = end < 0 ? '' : printed.slice(end + 1)
-    on_line(born, words_of(line))
+    on_line(words_of(line))
   })
   born.stdin!.on('error', () => {})
-  born.on('error', () => {})
-  born.on('close', () => on_close(born))
+  born.on('error', finish)
+  born.on('close', finish)
   return born
 }
 
-type Transcriber =
-  | { phase: 'cold' }
-  | { phase: 'idle'; child: ChildProcess; timer: ReturnType<typeof setTimeout> }
-  | {
-      phase: 'busy' | 'killed'
-      child: ChildProcess
-      timer: ReturnType<typeof setTimeout>
-      done: (words: string | null) => void
+type Warm = {
+  run: WorkerRun
+  child: ChildProcess
+  idle_clear: (() => void) | null
+  pending: ((words: string | null) => void) | null
+  shedding: boolean
+  stop: () => void
+}
+
+type StayingFirst = { file: string; done: (words: string | null) => void }
+
+function staying_stop(slot: Warm, grant: Grant): void {
+  if (slot.shedding || !grant.live) {
+    slot.child.kill('SIGTERM')
+    const done = slot.pending
+    slot.pending = null
+    done?.(null)
+    return
+  }
+  slot.child.kill('SIGKILL')
+}
+
+function staying_open(
+  program: string,
+  grant: Grant,
+  idle_ms: number,
+  first: StayingFirst,
+  on_warm: (slot: Warm | null, replace?: Warm) => void,
+): void {
+  let initial: StayingFirst | null = first
+  let worker_ref: Worker | null = null
+  const shed = (slot: Warm) => {
+    on_warm(null, slot)
+    slot.shedding = true
+    slot.stop()
+  }
+  const idle_arm = (slot: Warm) => {
+    slot.idle_clear?.()
+    slot.idle_clear = grant_timer(slot.run.grant, () => shed(slot), idle_ms)
+  }
+  worker_ref = worker_open(grant, 'voice', transcriber_timeout_ms, (run) => {
+    const start_job = initial
+    initial = null
+    const slot: Warm = {
+      run,
+      child: undefined as unknown as ChildProcess,
+      idle_clear: null,
+      pending: start_job?.done ?? null,
+      shedding: false,
+      stop: () => worker_ref?.stop(),
     }
+    const born = staying_spawn(
+      program,
+      (words) => {
+        if (!run.grant.live || slot.pending === null) return
+        const done = slot.pending
+        slot.pending = null
+        done(words)
+        if (run.rest()) idle_arm(slot)
+      },
+      () => {
+        const live = run.grant.live
+        const done = slot.pending
+        slot.pending = null
+        if (live) on_warm(null, slot)
+        run.exited()
+        done?.(null)
+      },
+    )
+    slot.child = born
+    on_warm(slot)
+    if (start_job !== null) born.stdin!.write(`${start_job.file}\n`)
+    else if (run.rest()) idle_arm(slot)
+    return () => staying_stop(slot, grant)
+  })
+  if (worker_ref === null) first.done(null)
+}
 
 // A transcriber that stays: started on first recording and shed after a quiet stretch, so idle
 // agents keep no relay processes alive while an active conversation still reuses one process.
 export function hearer_staying(
   program: string,
-  signal: AbortSignal,
+  owner: EarOwner,
   idle_ms = hearer_idle_ms_default,
 ): Hearer {
   assert(path.isAbsolute(program), 'the transcriber is named whole')
   assert(idle_ms > 0, 'transcriber idle timeout is positive')
-  let state: Transcriber = { phase: 'cold' }
+  const { grant } = owner_grant(owner, 'voice')
+  let warm: Warm | null = null
   let turn: Promise<unknown> = Promise.resolve()
-  const closed = (child: ChildProcess) => {
-    if (state.phase === 'cold' || state.child !== child) return
-    clearTimeout(state.timer)
-    if (state.phase !== 'idle') state.done(null)
-    state = { phase: 'cold' }
-  }
-  const settle = (child: ChildProcess, words: string | null) => {
-    if (state.phase !== 'busy' || state.child !== child) return
-    clearTimeout(state.timer)
-    state.done(words)
-    if (signal.aborted) {
-      state = { phase: 'cold' }
-      return
-    }
-    const timer = setTimeout(() => {
-      if (state.phase !== 'idle' || state.child !== child) return
-      state = { phase: 'cold' }
-      child.kill('SIGTERM')
-    }, idle_ms)
-    timer.unref()
-    state = { phase: 'idle', child, timer }
+  const on_warm = (slot: Warm | null, replace?: Warm) => {
+    if (slot !== null) warm = slot
+    else if (warm === replace) warm = null
   }
   const hear = (file: string) =>
     new Promise<string | null>((done) => {
-      assert(state.phase === 'cold' || state.phase === 'idle', 'one recording at a time')
-      if (state.phase === 'idle') clearTimeout(state.timer)
-      const child = state.phase === 'idle'
-        ? state.child : staying_spawn(program, signal, settle, closed)
-      const timer = setTimeout(() => {
-        if (state.phase !== 'busy' || state.child !== child) return
-        state.phase = 'killed'
-        child.kill('SIGKILL')
-      }, transcriber_timeout_ms)
-      state = { phase: 'busy', child, timer, done }
-      child.stdin!.write(`${file}\n`)
+      if (warm !== null && warm.run.grant.live) {
+        warm.idle_clear?.()
+        warm.idle_clear = null
+        warm.pending = done
+        if (warm.run.step()) {
+          warm.child.stdin!.write(`${file}\n`)
+          return
+        }
+        warm.pending = null
+        warm = null
+      }
+      staying_open(program, grant, idle_ms, { file, done }, on_warm)
     })
-
-  signal.addEventListener('abort', () => {
-    if (state.phase === 'idle') closed(state.child)
-  }, { once: true })
 
   return (file) => {
     assert(path.isAbsolute(file) && !file.includes('\n'), 'the recording is named on one line')
-    const heard = turn.then(() => (signal.aborted ? null : hear(file)))
+    const heard = turn.then(() => (grant.live ? hear(file) : null))
     turn = heard
     return heard
   }
 }
 
-function transcribed(program: string, file: string, signal: AbortSignal): Promise<string | null> {
+function transcribed(program: string, file: string, owner: EarOwner): Promise<string | null> {
   assert(path.isAbsolute(file), 'the recording is named whole')
+  const { grant, close } = owner_grant(owner, 'voice')
+  if (!grant.live) {
+    close()
+    return Promise.resolve(null)
+  }
+
   return new Promise((resolve) => {
-    const options = {
-      encoding: 'utf8' as const,
-      timeout: transcriber_timeout_ms,
-      maxBuffer: transcript_bytes_max,
-      killSignal: 'SIGKILL' as const,
-      signal,
+    let worker_ref: Worker | null = null
+    const finish = (words: string | null) => {
+      close()
+      resolve(words)
     }
-    execFile(program, [file], options, (error, stdout) => {
-      resolve(error ? null : words_of(stdout))
+    worker_ref = worker_open(grant, 'voice', transcriber_timeout_ms, (run) => {
+      const child = spawn(program, [file], { stdio: ['ignore', 'pipe', 'ignore'] })
+      let out = ''
+      let overflow = false
+      child.stdout!.setEncoding('utf8')
+      child.stdout!.on('data', (chunk: string) => {
+        if (overflow) return
+        out += chunk
+        if (Buffer.byteLength(out, 'utf8') > transcript_bytes_max) {
+          overflow = true
+          worker_ref?.stop()
+        }
+      })
+      child.on('error', () => {
+        worker_ref?.stop()
+        run.exited()
+        finish(null)
+      })
+      child.on('close', (code) => {
+        const live = run.grant.live
+        if (!live) worker_ref?.stop()
+        run.exited()
+        finish(live && !overflow && code === 0 ? words_of(out) : null)
+      })
+      return () => {
+        child.kill('SIGKILL')
+      }
     })
+    if (worker_ref === null) finish(null)
   })
 }
 

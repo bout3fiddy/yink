@@ -2,7 +2,7 @@
 EXTENDS Naturals
 \* Permission follows the source hash, not the shape. A worker sends a
 \* batch touching two shapes. A screen is read-only for script edits. The left
-\* shape is a group the batch may remove, with all it holds: held is a lock inside it.
+\* shape is a group the batch may move or remove, with all it holds: held is a lock inside it.
 CONSTANTS TrustShape, IgnoreLock, HalfBatch, EditStage, SkipHeld
 VARIABLES hash, allowed, running, queued, role, locked, left, right, held
 vars == <<hash,allowed,running,queued,role,locked,left,right,held>>

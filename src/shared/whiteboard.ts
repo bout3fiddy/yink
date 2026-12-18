@@ -49,6 +49,15 @@ export const turn_valid = (value: unknown): value is Turn => {
       turn.part === 'answer' || turn.part === 'stopped')
 }
 
+// A host has to be able to send every turn it keeps. Check the same pair on both sides.
+export const turn_fits = (turn: Turn, state: EventState) => {
+  if (!turn_valid(turn)) return false
+  if (turn.part === 'active') return state === 'working'
+  if (turn.part === 'carried') return state === 'updated'
+  if (turn.part === 'stopped') return state === 'failed'
+  return event_state_terminal(state)
+}
+
 // A durable request and what became of it. `message` is a short status line while the agent
 // works, and the agent's answer for the pad once the request has ended. The board alone fills
 // `shapes_count`, `revision_sent`, `revision_answered`, `answer_seq` and `answered_at_ms`; a
@@ -231,6 +240,11 @@ export type Question = {
 }
 
 export const question_choices_max = 4
+export const recovery_question = {
+  text: "can't tell whether this finished. Run it again?",
+  choices: ['Leave it', 'Run again'],
+}
+
 const question_detail_max = 2000
 const words_short = (value: unknown, max: number) =>
   typeof value === 'string' &&

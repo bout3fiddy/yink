@@ -81,6 +81,7 @@ test('an agent idle by its requests is at work while its helpers are, in its own
     state: 'working',
     text: 'My helper is at work: Draft the vision',
     since_ms: 10,
+    step_ms: 10,
   })
   const two = helpers_report(
     [

@@ -441,13 +441,19 @@ function events_read(file: string, size: number, header = false): Uint8Array {
   }
 }
 
-function file_replace(directory: string, name: string, bytes: Uint8Array): void {
+export function file_remove(file: string): void {
+  assert(path.isAbsolute(file), 'a file is removed by its whole name')
+  fs.rmSync(file, { force: true })
+  assert(!fs.existsSync(file), 'the file is gone')
+}
+
+export function file_replace(directory: string, name: string, bytes: Uint8Array): void {
   assert(bytes.byteLength > 0, 'a file is never written empty')
   const file = path.join(directory, name)
   const file_temporary = `${file}.tmp`
   assert(path.dirname(file) === directory, 'files live directly in their directory')
 
-  // A daemon owns this directory exclusively. Retire a partial left by a crash without
+  // One writer owns this file. Retire a partial left by a crash without
   // opening it: an old symlink must never be followed, nor can partials grow without bound.
   fs.rmSync(file_temporary, { force: true })
   const descriptor = fs.openSync(file_temporary, 'wx', 0o600)

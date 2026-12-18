@@ -34,7 +34,8 @@ import { film_length, video_among, type Arriving } from './chat_film'
 import type { VideoRef } from '../shared/chat_video'
 import { icon_film, icon_retry, icon_send } from './icons'
 import { plain_text_focus, plain_text_line_break, use_plain_text } from './plain_text'
-import { use_auto_chat, use_auto_send } from './use_auto_send'
+import { use_auto_chat, use_auto_send, use_chat_scope } from './use_auto_send'
+import type { ChatScope } from './chat_scope'
 import { use_scroll_ends } from './scroll_ends'
 import { Button } from './button'
 import { Fold, Grow, Presence } from './motion'
@@ -50,12 +51,12 @@ const lost_text = {
 } as const
 
 // While the chat records, the send that happens by itself may press its Send.
-function use_sent_by_itself(voice: Voice, props: ChatProps): void {
+function use_sent_by_itself(voice: Voice, props: ChatProps, own_scope: ChatScope | null): void {
   const { composer } = props
   const board = useContext(TalkBoard)?.auto
   // Where no board says when, as on Home, this chat waits for its own microphone.
   const alone = board === undefined
-  const own = use_auto_send(alone ? props.composer_props.session : null, undefined)
+  const own = use_auto_send(alone ? own_scope : null, undefined)
   use_auto_chat(own, props)
   const auto = alone ? own : board
   useEffect(() => {
@@ -71,17 +72,24 @@ function use_sent_by_itself(voice: Voice, props: ChatProps): void {
   })
 }
 
+function use_composer_scope(session: string) {
+  const board_scope = useContext(TalkBoard)?.scope
+  const own = use_chat_scope(board_scope === undefined ? session : null)
+  return { scope: board_scope === undefined ? own : board_scope, own }
+}
+
 // The field, and what stands on it. What comes and goes beside it folds open and shut, and the
 // names an @ calls up pop over it, as the attach menu does: the field never moves in a frame.
 export function ChatComposer(props: ChatProps) {
   const composer = use_lane_names(props)
   const { composer_props, role, chat } = props
+  const { scope, own } = use_composer_scope(composer_props.session)
   const ready = composer_ready(composer, composer_props)
   const attachment = use_attachment(props)
   const drop = use_picture_drop(attachment, composer.film.choose)
-  const voice = use_voice(props)
+  const voice = use_voice(props, scope)
   const talk = use_talk_draft(props)
-  use_sent_by_itself(voice, { ...props, composer })
+  use_sent_by_itself(voice, { ...props, composer }, own)
   const caption = caption_text(props) ?? talk.caption ?? voice.caption
   const matches = address_matches(composer.text, chat.agents)
   const named = { ...props, composer }

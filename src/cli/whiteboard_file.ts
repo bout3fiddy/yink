@@ -36,7 +36,7 @@ export function binding_directory(file: string, create: boolean): string {
   return parent
 }
 
-export function private_text(file: string, recover_binding = false): string {
+export function private_text(file: string, recover_binding = false, bytes_max = 4096): string {
   const flags = fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK | fs.constants.O_RDONLY
   const fd = fs.openSync(file, flags)
 
@@ -49,7 +49,8 @@ export function private_text(file: string, recover_binding = false): string {
       : recover_binding && stat.nlink === 2 ? 'recovering' : 'refused'
     if (link === 'refused') throw refused()
 
-    const result = descriptor_read_bounded(fd, 4096)
+    if (stat.size > bytes_max) throw refused()
+    const result = descriptor_read_bounded(fd, Math.max(1, stat.size))
 
     if (result.kind !== 'read') throw refused()
 

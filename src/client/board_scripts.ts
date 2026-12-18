@@ -19,6 +19,7 @@ import { assert } from '../shared/assert'
 import {
   budget_full,
   budget_spend,
+  change_moves,
   pose_back,
   points_keyed,
   script_edit_refused,
@@ -164,8 +165,10 @@ export function edit_apply(editor: Editor, edit: ScriptEdit): { ok: boolean; rea
     return { ok: false, reason: script_edit_refused.shapes }
   }
 
-  // A group or frame goes with all it holds, each of which must be the script's to change.
-  const held = editor.getShapeAndDescendantIds(edit.remove as TLShapeId[])
+  // A group or frame goes with all it holds, moved or removed, each of which must be the script's
+  // to change.
+  const moved = edit.update.filter(change_moves).map((change) => change.id)
+  const held = editor.getShapeAndDescendantIds([...moved, ...edit.remove] as TLShapeId[])
 
   if (![...held].every((id) => editable(editor, editor.getShape(id)))) {
     return { ok: false, reason: script_edit_refused.shapes }

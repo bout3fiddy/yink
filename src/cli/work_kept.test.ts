@@ -1,0 +1,145 @@
+// The work a host kept, on disk beside its binding: the next host on that binding reads it, so an
+// answer the board has not heard outlives the host that gave it (host_work.test.ts).
+
+import { expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { work_kept_file, work_store } from './work_kept'
+import { sleep_drop, sleep_file } from '../server/agent_sleep'
+import { ask_ms } from '../server/agent_models'
+import { grant_open } from '../server/grant'
+import { VirtualTime } from '../simulation/virtual_time'
+import { saved_run } from './agent_host'
+import { HostCore, request_words } from './agent_host_core'
+
+const id = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`
+
+// A folder of agents' bindings of its own, gone after the test.
+function agents_folder(test_body: (binding: string) => void) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-work-'))
+
+  try {
+    test_body(path.join(folder, `${'b'.repeat(16)}-${id(9)}.binding`))
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+test('work kept beside a binding is read back by the next host there, written whole', () => {
+  agents_folder((binding) => {
+    const file = work_kept_file(binding)
+    expect(file).toBe(binding.replace(/\.binding$/u, '.work'))
+    expect(work_store(file).read()).toEqual([])
+
+    const answer = {
+      kind: 'ack', id: id(1), state: 'updated', message: 'Done.',
+      turn: { id: id(1), part: 'answer' },
+    } as const
+    const failed = { kind: 'ack', id: id(3), state: 'failed', message: 'Not run again.' } as const
+    const kept = [{ id: id(2) }, { id: id(1), answer }, { id: id(3), answer: failed }]
+    work_store(file).write(kept)
+    expect(work_store(file).read()).toEqual(kept)
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600)
+    expect(fs.readdirSync(path.dirname(file))).toEqual([path.basename(file)])
+
+    work_store(file).write([])
+    expect(work_store(file).read()).toEqual([])
+  })
+})
+
+test('work kept that cannot be read is none, never a reason not to start', () => {
+  agents_folder((binding) => {
+    const file = work_kept_file(binding)
+    const damaged = [
+      'not json',
+      '{"id":"x"}',
+      JSON.stringify([{ id: 7 }]),
+      JSON.stringify([{ id: id(1), answer: { kind: 'write', line: '{}' } }]),
+      JSON.stringify([{ id: id(1), answer: { kind: 'ack', id: id(2), state: 'updated' } }]),
+      JSON.stringify([{ id: id(1), answer: { kind: 'ack', id: id(1), state: 'working' } }]),
+    ]
+
+    for (const text of damaged) {
+      fs.writeFileSync(file, text, { mode: 0o600 })
+      expect(work_store(file).read()).toEqual([])
+    }
+  })
+})
+
+test('retiring a sleeping agent drops the work kept beside its binding', () => {
+  agents_folder(binding => {
+    fs.writeFileSync(binding, '')
+    const file = work_kept_file(binding)
+    work_store(file).write([{ id: id(1) }])
+    sleep_drop(sleep_file(binding))
+    expect(fs.readdirSync(path.dirname(binding))).toEqual([])
+  })
+})
+
+test('the run lookup reads exactly the adopted thread without starting or steering a turn',
+  async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-history-'))
+    const program = path.join(folder, 'codex')
+    const agent = { start: program, folder, permissions: 'ask' as const, name: 'ChatGPT' }
+    const text = request_words({ id: id(1), state: 'received', text: 'Write it' })
+    const items = [
+      { type: 'userMessage', content: [{ type: 'text', text }] },
+      { type: 'agentMessage', phase: 'final_answer', text: 'Written.' },
+    ]
+    const thread = { id: 'adopted', turns: [{ status: 'completed', items }] }
+    try {
+      fs.writeFileSync(program, [
+        `#!${process.execPath}`,
+        "import { createInterface } from 'node:readline'",
+        "if (process.argv[2] !== 'app-server') process.exit(1)",
+        "const calls = ['initialize', 'initialized', 'thread/read']",
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const { id, method, params } = JSON.parse(line)',
+        '  if (calls.shift() !== method) process.exit(2)',
+        '  if (calls.length > 0) continue',
+        "  if (params.threadId !== 'adopted' || params.includeTurns !== true) process.exit(3)",
+        `  console.log(JSON.stringify({ id, result: { thread: ${JSON.stringify(thread)} } }))`,
+        '}',
+      ].join('\n'), { mode: 0o700 })
+      expect((await saved_run(agent, 'adopted'))?.get(id(1))).toBe('Written.')
+      expect(await saved_run(agent, null)).toBeNull()
+      for (const start of ['claude', 'agy']) {
+        expect(await saved_run({ ...agent, start }, 'adopted')).toBeNull()
+      }
+
+      const time = new VirtualTime()
+      const owner = grant_open({ kind: 'worker', id: 'host', time })
+      const silent = saved_run(agent, 'adopted', owner)
+      time.wall_step(ask_ms * 2)
+      time.advance(ask_ms - 1)
+      expect(owner.owned).toBe(1)
+      time.advance(1)
+      expect(await silent).toBeNull()
+      expect(owner.live).toBe(true)
+      expect(owner.owned).toBe(0)
+      const reading = saved_run(agent, 'adopted', owner)
+      owner.end()
+      expect(await reading).toBeNull()
+      expect(time.run_next_elapsed(ask_ms * 2)).toBe(false)
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true })
+    }
+  },
+)
+
+test('a failed store write sends nothing to the vendor and leaves the request ready', () => {
+  let failed = true
+  const core = new HostCore(() => id(9), undefined, undefined, {
+    read: () => [],
+    write() {
+      if (failed) throw new Error('disk full')
+    },
+  })
+  const request = { id: id(1), state: 'queued', text: 'Send it' }
+  expect(() => core.request(request)).toThrow('disk full')
+  expect(core.idle()).toBe(true)
+  expect(core.holding()).toEqual([])
+  failed = false
+  expect(core.request(request).map(action => action.kind)).toEqual(['ack', 'write'])
+})
