@@ -270,7 +270,7 @@ export class TalkTake implements TakeShown {
 
   bind_scope(scope: ChatScope | null): void {
     if (this.bound === scope) return
-    if (this.run !== null || this.opening !== null) this.stop()
+    this.stop()
     this.owned?.close()
     this.owned = null
     this.bound = scope
@@ -488,9 +488,7 @@ export class TalkTake implements TakeShown {
     this.capture.set({ phase: 'running', run })
     this.segment_start(run)
     run.stop_tick = start_tick()
-    run.unhook = rt.on_end(() => {
-      if (this.run === run) this.stop()
-    })
+    run.unhook = rt.on_end(this.stop)
 
     document.addEventListener('visibilitychange', this.hidden)
     window.addEventListener('pagehide', this.stop)
@@ -509,12 +507,9 @@ export class TalkTake implements TakeShown {
 
   private microphone_back(run: Run, stream: MediaStream): void {
     assert(this.run === run, 'a take that has ended opens no microphone')
+    assert(this.phase.get() === 'running', 'a paused take opens no microphone')
     run.stream = stream
     run.turning = false
-
-    // Paused meanwhile, it goes on when the person does.
-    if (this.phase.get() !== 'running') return
-
     run.live_since_ms = run.now_ms()
     this.segment_start(run)
   }
@@ -632,8 +627,6 @@ export class TalkTake implements TakeShown {
 
   private tick(editor: Editor, run: Run): void {
     const segment = run.segment
-
-    if (this.run !== run || this.phase.get() !== 'running') return
 
     const dead = run.dead()
 

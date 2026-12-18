@@ -166,12 +166,11 @@ export class ChatEar implements ScopeEar {
   private listen(stream: MediaStream, live: () => boolean): () => void {
     if (typeof AudioWorkletNode === 'undefined') return noop
 
-    const sig = this.host.signal()
     const context = new AudioContext()
     let closed = false
     let node: AudioWorkletNode | null = null
     const wake = () => {
-      if (!closed && !sig.aborted && context.state === 'suspended') {
+      if (!closed && context.state === 'suspended') {
         void context.resume().catch(() => undefined)
       }
     }
@@ -183,11 +182,11 @@ export class ChatEar implements ScopeEar {
       } finally {
         URL.revokeObjectURL(url)
       }
-      if (closed || sig.aborted) return
+      if (closed) return
 
       node = new AudioWorkletNode(context, 'auto-ear')
       node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-        if (closed || sig.aborted || !live()) return
+        if (closed || !live()) return
 
         this.sound.push(Int16Array.from(data, (v) => Math.max(-1, Math.min(1, v)) * 32767))
       }

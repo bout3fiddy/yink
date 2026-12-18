@@ -48,14 +48,12 @@ export type ChatScope = {
 }
 
 export type ScopeRuntime = {
-  readonly session: string
   readonly time: Time
   now_ms(): number
   signal(): AbortSignal
-  after(ms: number, run: () => void): Stop
   every(ms: number, run: () => void): Stop
   on_end(run: Stop): Stop
-  take_microphone(extra?: AbortSignal): Promise<Held | null>
+  take_microphone(): Promise<Held | null>
   mending(
     held: Held,
     live: () => boolean,
@@ -71,25 +69,6 @@ export function scope_runtime(scope: ChatScope): ScopeRuntime {
   const runtime = runtimes.get(scope)
   assert(runtime !== undefined, 'scope came from chat_scope')
   return runtime
-}
-
-function join_signals(a: AbortSignal, b: AbortSignal): [AbortSignal, Stop] {
-  const controller = new AbortController()
-  if (a.aborted || b.aborted) {
-    controller.abort()
-    return [controller.signal, noop]
-  }
-  const abort = () => {
-    a.removeEventListener('abort', abort)
-    b.removeEventListener('abort', abort)
-    controller.abort()
-  }
-  a.addEventListener('abort', abort, { once: true })
-  b.addEventListener('abort', abort, { once: true })
-  return [controller.signal, () => {
-    a.removeEventListener('abort', abort)
-    b.removeEventListener('abort', abort)
-  }]
 }
 
 type Prime =
@@ -134,24 +113,20 @@ function scope_primer(life: Lifetime, time: Time) {
     primed.stop_timer()
     primed.stop_timer = life.after(lifted_ms, unprime)
   }
-  const take = async (extra?: AbortSignal): Promise<Held | null> => {
-    if (life.phase !== 'live' || extra?.aborted) return null
-    const [sig, release_sig] = extra ? join_signals(life.signal, extra) : [life.signal, noop]
-    try {
-      const taken = prime_take()
-      if (taken !== null) {
-        const held = await taken.catch(() => null)
-        if (sig.aborted) {
-          if (held !== null) held_release(held)
-          return null
-        }
-        if (held !== null && sounding(held)) return held
+  const take = async (): Promise<Held | null> => {
+    if (life.phase !== 'live') return null
+    const sig = life.signal
+    const taken = prime_take()
+    if (taken !== null) {
+      const held = await taken.catch(() => null)
+      if (sig.aborted) {
         if (held !== null) held_release(held)
+        return null
       }
-      return await microphone_open(plain_wanted(), time, sig)
-    } finally {
-      release_sig()
+      if (held !== null && sounding(held)) return held
+      if (held !== null) held_release(held)
     }
+    return await microphone_open(plain_wanted(), time, sig)
   }
   const events: PrimeEvents = {
     onPointerDown: prime,
@@ -275,11 +250,9 @@ export function chat_scope(session: string, time: Time = browser_time): ChatScop
     },
   }
   runtimes.set(scope, {
-    session,
     time,
     now_ms: life.now_ms,
     signal: () => life.signal,
-    after: life.after,
     every: life.every,
     on_end: life.on_end,
     take_microphone: primer.take,

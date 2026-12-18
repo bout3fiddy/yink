@@ -148,11 +148,6 @@ function let_go(mending: Mending): void {
 }
 
 function wait_turn(mending: Mending, way: Way, rest_until_ms: number, delay_ms: number): void {
-  if (mending.paused) {
-    mending.state = { phase: 'waiting', way, rest_until_ms, cancel_wait: noop }
-    return
-  }
-
   const gen = mending.gen
   const cancel_wait = mending.timers.after(delay_ms, () => {
     void Promise.resolve().then(() => {
@@ -176,7 +171,6 @@ function turn_ready(mending: Mending): void {
 
   const { way, rest_until_ms } = mending.state
   mending.state.cancel_wait = noop
-  if (mending.paused) return
 
   if (mending.healing.paused() || document.hidden) {
     return wait_turn(mending, way, rest_until_ms, look_ms)
@@ -202,7 +196,7 @@ function ask(mending: Mending, way: Way): void {
         if (next !== null) release_held(next)
         return
       }
-      if (mending.paused || mending.healing.paused() || document.hidden) {
+      if (mending.healing.paused() || document.hidden) {
         if (next !== null) release_held(next)
         session_say(false)
         wait_turn(mending, way, 0, look_ms)

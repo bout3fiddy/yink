@@ -55,8 +55,6 @@ export type Lifetime = {
   after(ms: number, run: () => void): Stop
   every(ms: number, run: () => void): Stop
   on_end(run: Stop): Stop
-  on_resume(run: () => void): Stop
-  on_close(run: Stop): Stop
   pause(): void
   resume(): void
   close(): void
@@ -113,8 +111,6 @@ export function lifetime_create(time: Time): Lifetime {
   let phase: 'live' | 'paused' | 'closed' = 'live'
   let controller = new AbortController()
   const ends = new Set<Stop>()
-  const resumes = new Set<() => void>()
-  const closes = new Set<Stop>()
   return {
     get signal() { return controller.signal },
     get phase() { return phase },
@@ -128,16 +124,6 @@ export function lifetime_create(time: Time): Lifetime {
       ends.add(run)
       return () => void ends.delete(run)
     },
-    on_resume: (run) => {
-      if (phase === 'closed') return noop
-      resumes.add(run)
-      return () => void resumes.delete(run)
-    },
-    on_close: (run) => {
-      if (phase === 'closed') return noop
-      closes.add(run)
-      return () => void closes.delete(run)
-    },
     pause() {
       if (phase !== 'live') return
       phase = 'paused'
@@ -148,10 +134,6 @@ export function lifetime_create(time: Time): Lifetime {
       if (phase !== 'paused') return
       phase = 'live'
       controller = new AbortController()
-      for (const run of [...resumes]) {
-        if (phase !== 'live') break
-        run()
-      }
     },
     close() {
       if (phase === 'closed') return
@@ -159,8 +141,6 @@ export function lifetime_create(time: Time): Lifetime {
       phase = 'closed'
       if (live) controller.abort()
       drain(ends)
-      drain(closes)
-      resumes.clear()
     },
   }
 }
@@ -574,17 +554,6 @@ export async function microphone_open(
   }
 }
 
-// The microphone, with the way back to what the page said of its sound before, which a
-// recording that is done with it takes.
-export async function microphone_held(
-  plain = plain_wanted(),
-  time: Time = browser_time,
-): Promise<Held> {
-  const held = await microphone_open(plain, time)
-  assert(held !== null, 'an uncanceled microphone request opens or throws')
-  return held
-}
-
 // A press is felt before it is a click. Each chat scope primes its own microphone as the
 // finger or Pencil comes down, and releases it when left, cancelled, lifted without a click,
 // or after this bound.
@@ -605,8 +574,10 @@ export const sounding = ({ stream }: Held) =>
   stream.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)
 
 // Opens a microphone directly without any shared prime cache.
-export function microphone_taken(): Promise<Held> {
-  return microphone_held()
+export async function microphone_taken(): Promise<Held> {
+  const held = await microphone_open()
+  assert(held !== null, 'an uncanceled microphone request opens or throws')
+  return held
 }
 
 export type PrimeEvents = {
@@ -867,8 +838,8 @@ function pieces_recorder(
   return { pieces, begin, away, able, early: () => early?.named() }
 }
 
-// Holds the recording and goes on with it. Paused as one microphone made way for another, the
-// next waits until the person goes on.
+// Holds the recording and goes on with it. Replacement microphones are paused and released
+// by `microphone_healing`, so `back` only arrives while unpaused.
 function pieces_pausing(
   { pieces, begin }: ReturnType<typeof pieces_recorder>,
   clock: ReturnType<typeof spoken_clock>,
@@ -876,10 +847,8 @@ function pieces_pausing(
 ) {
   const pauses: number[] = []
   let paused = false
-  let waits: MediaStream | null = null
   const back = (stream: MediaStream) => {
-    if (paused) return void (waits = stream)
-
+    assert(!paused, 'a paused recording opens no replacement microphone')
     clock.go()
     begin(stream, levels().length)
   }
@@ -898,11 +867,6 @@ function pieces_pausing(
     if (!paused) return
 
     paused = false
-    const stream = waits
-    waits = null
-
-    if (stream) return back(stream)
-
     const recorder = pieces.at(-1)?.recorder
 
     if (recorder?.state !== 'paused') return
