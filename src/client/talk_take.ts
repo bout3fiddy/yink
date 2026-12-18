@@ -134,6 +134,7 @@ type Segment = {
 
 type Run = {
   readonly id: string
+  readonly editor: Editor
   readonly mode: TalkMode
   readonly page: string
   stream: MediaStream
@@ -146,6 +147,8 @@ type Run = {
   // Whether the microphone gives nothing, and whether the person has been told.
   readonly dead: () => boolean
   dead_said: boolean
+  readonly pause_mic: () => void
+  readonly resume_mic: () => void
   readonly release: () => void
   readonly gather: Gather
   readonly shapes: Map<string, DrawnMs>
@@ -401,6 +404,7 @@ export class TalkTake implements TakeShown {
     })
     const run: Run = {
       id: crypto.randomUUID(),
+      editor,
       mode,
       page: gather.page,
       stream: held.stream,
@@ -409,6 +413,8 @@ export class TalkTake implements TakeShown {
       levels: heard.levels,
       dead: heard.dead,
       dead_said: false,
+      pause_mic: heard.pause,
+      resume_mic: heard.resume,
       release: heard.stop,
       gather,
       shapes: gather.shapes,
@@ -758,6 +764,9 @@ export class TalkTake implements TakeShown {
     if (run.segment !== null) this.segment_end(run, this.ended_phrase(run, run.segment))
     run.spoken_ms = this.said_ms(run)
     run.live_since_ms = null
+    window.clearInterval(this.timer)
+    this.timer = 0
+    run.pause_mic()
     this.capture.set({ phase: 'paused', run })
     this.clock.set({ seconds: run.spoken_ms / 1000, level: 0 })
   }
@@ -768,6 +777,8 @@ export class TalkTake implements TakeShown {
     if (run === null || this.phase.get() !== 'paused') return
 
     this.capture.set({ phase: 'running', run })
+    this.timer = window.setInterval(() => this.tick(run.editor, run), tick_ms)
+    run.resume_mic()
 
     if (run.turning) return
 

@@ -9,6 +9,27 @@
 import { session_say } from './script_tones'
 import type { meter } from './voice_record'
 
+type Stop = () => void
+const noop: Stop = () => undefined
+
+export type HealTimers = {
+  now_ms(): number
+  after(ms: number, run: () => void): Stop
+  every(ms: number, run: () => void): Stop
+}
+
+const window_timers: HealTimers = {
+  now_ms: () => performance.now(),
+  after: (ms, run) => {
+    const id = window.setTimeout(run, ms)
+    return () => window.clearTimeout?.(id)
+  },
+  every: (ms, run) => {
+    const id = window.setInterval(run, ms)
+    return () => window.clearInterval(id)
+  },
+}
+
 type Way = {
   // How long nothing at all is heard before this way is tried.
   readonly unheard_ms: number
@@ -67,7 +88,7 @@ export type Turns = {
 type Healing = Turns & {
   live: () => boolean
   ended: () => void
-  open: (plain: boolean) => Promise<Held>
+  open: (plain: boolean) => Promise<Held | null>
   listen: (stream: MediaStream, live: () => boolean, ended: () => void, levels: number[]) =>
     ReturnType<typeof meter>
 
@@ -77,26 +98,33 @@ type Healing = Turns & {
 
 type State =
   | { phase: 'open'; held: Held; heard: ReturnType<typeof meter> }
-  | { phase: 'turning' | 'lost' | 'closed' }
+  | { phase: 'waiting'; way: Way; rest_until_ms: number; cancel_wait: Stop }
+  | { phase: 'opening'; way: Way }
+  | { phase: 'lost' | 'closed' }
 
 // Whether only a microphone without echo cancellation was heard, so the next begins there.
 let plain_heard = false
 export const plain_wanted = () => plain_heard
 
-const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
+const release_held = ({ stream, session_back }: Held) => {
+  for (const track of stream.getTracks()) track.stop()
+  session_back()
+}
 
 // A recording's microphones: the one it has, how many were tried since one was last heard, and
 // how many times it has turned from one to another in all.
 type Mending = {
   readonly healing: Healing
+  readonly timers: HealTimers
   readonly levels: number[]
   state: State
   tries: number
   turns: number
   silent_since_ms: number
+  gen: number
+  paused: boolean
+  stop_look: Stop
 }
-
-const closed = (mending: Mending) => mending.state.phase === 'closed'
 
 function hear(mending: Mending, held: Held): void {
   const { listen, live } = mending.healing
@@ -114,7 +142,7 @@ function taken(mending: Mending): void {
   const way = heal_ways[tries]
   const going = healing.live() && !document.hidden && turns < heal_turns_max
 
-  if (way && going && healing.able(state.heard.hearing().ever)) void turn(mending, way)
+  if (way && going && healing.able(state.heard.hearing().ever)) turn(mending, way)
   else healing.ended()
 }
 
@@ -124,47 +152,86 @@ function let_go(mending: Mending): void {
 
   if (state.phase !== 'open') return
 
-  mending.state = { phase: 'turning' }
-
-  if (mending.tries === 0) mending.silent_since_ms = performance.now()
+  if (mending.tries === 0) mending.silent_since_ms = mending.timers.now_ms()
 
   healing.away(state.heard.hearing().ever)
   state.heard.stop()
   state.held.session_back()
 }
 
-async function turn(mending: Mending, way: Way): Promise<void> {
-  const { healing } = mending
+function wait_turn(mending: Mending, way: Way, rest_until_ms: number, delay_ms: number): void {
+  if (mending.paused) {
+    mending.state = { phase: 'waiting', way, rest_until_ms, cancel_wait: noop }
+    return
+  }
+
+  const gen = mending.gen
+  const cancel_wait = mending.timers.after(delay_ms, () => {
+    void Promise.resolve().then(() => {
+      if (mending.gen === gen) turn_ready(mending)
+    })
+  })
+  mending.state = { phase: 'waiting', way, rest_until_ms, cancel_wait }
+}
+
+function turn(mending: Mending, way: Way): void {
   let_go(mending)
   mending.tries += 1
   mending.turns += 1
-
   if (way.session) session_say(true)
+  const rest_until_ms = mending.timers.now_ms() + way.rest_ms
+  wait_turn(mending, way, rest_until_ms, way.rest_ms)
+}
 
-  await wait(way.rest_ms)
+function turn_ready(mending: Mending): void {
+  if (mending.state.phase !== 'waiting') return
 
-  // Paused or out of sight meanwhile, the next waits to be asked for.
-  while (!closed(mending) && (healing.paused() || document.hidden)) await wait(look_ms)
+  const { way, rest_until_ms } = mending.state
+  mending.state.cancel_wait = noop
+  if (mending.paused) return
 
-  if (closed(mending)) return session_say(false)
-
-  const next = await healing.open(way.plain || plain_heard).catch(() => null)
-
-  if (closed(mending)) {
-    for (const track of next?.stream.getTracks() ?? []) track.stop()
-    return next?.session_back()
+  if (mending.healing.paused() || document.hidden) {
+    return wait_turn(mending, way, rest_until_ms, look_ms)
   }
 
-  if (next !== null) {
-    hear(mending, next)
-    return healing.back(next.stream)
-  }
+  ask(mending, way)
+}
 
+function try_next(mending: Mending): void {
   const another = heal_ways[mending.tries]
-
   if (another) return turn(mending, another)
 
+  session_say(false)
   mending.state = { phase: 'lost' }
+}
+
+function ask(mending: Mending, way: Way): void {
+  const gen = (mending.gen += 1)
+  mending.state = { phase: 'opening', way }
+  void mending.healing.open(way.plain || plain_heard).then(
+    (next) => {
+      if (mending.gen !== gen || mending.state.phase !== 'opening') {
+        if (next !== null) release_held(next)
+        return
+      }
+      if (mending.paused || mending.healing.paused() || document.hidden) {
+        if (next !== null) release_held(next)
+        session_say(false)
+        wait_turn(mending, way, 0, look_ms)
+        return
+      }
+      if (next !== null) {
+        hear(mending, next)
+        mending.healing.back(next.stream)
+        return
+      }
+      try_next(mending)
+    },
+    () => {
+      if (mending.gen !== gen || mending.state.phase !== 'opening') return
+      try_next(mending)
+    },
+  )
 }
 
 function look(mending: Mending): void {
@@ -179,7 +246,7 @@ function look(mending: Mending): void {
 
     if (way) {
       plain_heard ||= way.plain
-      healing.healed(way, tries, performance.now() - silent_since_ms)
+      healing.healed(way, tries, mending.timers.now_ms() - silent_since_ms)
     }
 
     mending.tries = 0
@@ -189,34 +256,102 @@ function look(mending: Mending): void {
   const muted = state.held.stream.getAudioTracks().every((track) => track.muted)
   const way = heal_way({ tries, turns }, { ...hearing, muted })
 
-  if (way && healing.able(hearing.ever)) void turn(mending, way)
+  if (way && healing.able(hearing.ever)) turn(mending, way)
 }
 
 const dead = ({ state }: Mending) =>
   state.phase === 'lost' || (state.phase === 'open' && state.heard.dead())
 
-export function microphone_healing(first: Held, healing: Healing) {
+function mending_pause(mending: Mending): void {
+  if (mending.state.phase === 'closed' || mending.paused) return
+  mending.paused = true
+  mending.stop_look()
+  mending.stop_look = noop
+  if (mending.state.phase === 'open') mending.state.heard.pause?.()
+  if (mending.state.phase === 'waiting') {
+    mending.gen += 1
+    mending.state.cancel_wait()
+    mending.state.cancel_wait = noop
+    session_say(false)
+  } else if (mending.state.phase === 'opening') {
+    mending.gen += 1
+    session_say(false)
+    mending.state = {
+      phase: 'waiting',
+      way: mending.state.way,
+      rest_until_ms: 0,
+      cancel_wait: noop,
+    }
+  }
+}
+
+function mending_resume(mending: Mending): void {
+  if (mending.state.phase === 'closed' || !mending.paused) return
+  mending.paused = false
+  mending.stop_look = mending.timers.every(look_ms, () => look(mending))
+  if (mending.state.phase === 'open') mending.state.heard.resume?.()
+  if (mending.state.phase === 'waiting') {
+    const { way, rest_until_ms } = mending.state
+    const left = rest_until_ms - mending.timers.now_ms()
+    if (left > 0) {
+      if (way.session) session_say(true)
+      wait_turn(mending, way, rest_until_ms, left)
+    } else {
+      turn_ready(mending)
+    }
+  }
+}
+
+function mending_stop(mending: Mending): void {
+  const was = mending.state
+  if (was.phase === 'closed') return
+  mending.state = { phase: 'closed' }
+  mending.gen += 1
+  mending.stop_look()
+  mending.stop_look = noop
+  if (was.phase === 'waiting') {
+    was.cancel_wait()
+    session_say(false)
+  } else if (was.phase === 'opening') {
+    session_say(false)
+  } else if (was.phase === 'open') {
+    was.heard.stop()
+    was.held.session_back()
+  }
+}
+
+export function microphone_healing(
+  first: Held,
+  healing: Healing,
+  timers: HealTimers = window_timers,
+) {
   const levels: number[] = []
-  const state: State = { phase: 'turning' }
-  const mending: Mending = { healing, levels, state, tries: 0, turns: 0, silent_since_ms: 0 }
+  const mending: Mending = {
+    healing,
+    timers,
+    levels,
+    state: { phase: 'lost' },
+    tries: 0,
+    turns: 0,
+    silent_since_ms: 0,
+    gen: 0,
+    paused: false,
+    stop_look: noop,
+  }
   hear(mending, first)
-  const timer = window.setInterval(() => look(mending), look_ms)
+  mending.stop_look = timers.every(look_ms, () => look(mending))
   return {
     levels,
 
     // Whether another microphone is being tried, and is not heard yet.
-    waking: () => mending.state.phase === 'turning' || (mending.tries > 0 && !dead(mending)),
+    waking: () =>
+      mending.state.phase === 'waiting' ||
+      mending.state.phase === 'opening' ||
+      (mending.tries > 0 && !dead(mending)),
     heard: () => mending.state.phase === 'open' && mending.state.heard.hearing().ever,
     dead: () => dead(mending),
-    stop: () => {
-      window.clearInterval(timer)
-      const was = mending.state
-      mending.state = { phase: 'closed' }
-
-      if (was.phase !== 'open') return
-
-      was.heard.stop()
-      was.held.session_back()
-    },
+    pause: () => mending_pause(mending),
+    resume: () => mending_resume(mending),
+    stop: () => mending_stop(mending),
   }
 }
