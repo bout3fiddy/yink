@@ -236,6 +236,9 @@ test('a request sent again after its answer went unheard is answered again, not 
   expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
   core.heard(ack, 409)
   expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
+
+  // Its receipt lost too, it is queued still: the receipt goes before the answer.
+  expect(core.request(request)).toEqual([{ kind: 'ack', id: id(1), state: 'received' }, answer!])
 })
 
 test('the person waits on an agent’s question only for its turn, says why, and goes first', () => {
