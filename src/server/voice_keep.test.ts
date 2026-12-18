@@ -366,3 +366,24 @@ test('over its bytes, the oldest days go first', async () => {
   await voice_prune(directory, today, () => undefined)
   expect(fs.readdirSync(directory).sort()).toEqual([days[2]!, today])
 })
+
+test('a recording sent again while many others wait is still passed by', async () => {
+  const keep = new VoiceKeep({
+    directory: '/dev/null/voice',
+    now_ms: () => now,
+    log: () => undefined,
+  })
+  const queued = (n: number) => note(n.toString(16).padStart(64, '0'), 1)
+
+  const first = queued(1)
+  expect(keep.keep(first)).toBe(true)
+  let last = first
+  for (let n = 2; n <= 4097; n += 1) {
+    last = queued(n)
+    expect(keep.keep(last)).toBe(true)
+  }
+
+  expect(keep.keep(first)).toBe(false)
+  expect(keep.keep(last)).toBe(false)
+  await keep.settled()
+})
