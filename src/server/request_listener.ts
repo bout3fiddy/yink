@@ -4,6 +4,7 @@ import type { BoardMember } from '../shared/board_member'
 import { assert, AssertionError } from '../shared/assert'
 import { request_frame, stream_busy, stream_detached } from '../shared/request_stream'
 import { events_count_max, whiteboard_protocol } from '../shared/whiteboard'
+import type { Grant } from './grant'
 import type { BoardRegistry } from './board_registry'
 import { thinking_wanted } from './http_agents'
 import { authorized } from './whiteboard_keys'
@@ -26,7 +27,7 @@ export class RequestListener {
     private session: string,
     private owner: string,
     private member: BoardMember,
-    private current: () => boolean,
+    private grant: Grant,
     private pictures: PicturesLevel,
   ) {}
 
@@ -49,15 +50,12 @@ export class RequestListener {
 
     if (!authorized(request, term)) return null
 
-    const current = () =>
-      registry.member_for_owner(session, owner)?.id === member.id &&
-      registry.credential(key, session, owner) === term
     return new RequestListener(
       registry,
       session,
       owner,
       member,
-      current,
+      registry.agent_grant(session, member.id),
       pictures_level(request.headers),
     )
   }
@@ -65,7 +63,7 @@ export class RequestListener {
   open(peer: Peer): void {
     assert(this.subscription.phase === 'admitted', 'one subscription per upgraded peer')
 
-    if (!this.current()) return this.stop(peer, stream_detached)
+    if (!this.grant.live) return this.stop(peer, stream_detached)
 
     assert(this.seen.size === 0, 'catch-up starts with no prior deliveries')
     const unsubscribe = this.registry.subscribe(this.session, (detached) => {
@@ -96,8 +94,6 @@ export class RequestListener {
   }
 
   private pump(peer: Peer): void {
-    if (!this.current()) return this.stop(peer, stream_detached)
-
     const subscription = this.subscription
     assert('unsubscribe' in subscription, 'registration precedes catch-up')
 

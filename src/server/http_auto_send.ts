@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { repo_root } from '../cli/board_process'
-import { body_read, json_error } from './http_body'
+import { body_read, body_revoked, body_timeout, json_error } from './http_body'
 import { json_no_store } from './http_sessions'
 
 export const auto_send_path = '/api/autosend'
@@ -44,16 +44,19 @@ export async function auto_send_route(request: Request): Promise<Response> {
 
   if (!body.ok) return body.response
 
+  const { signal, cancel } = body_timeout(request, worker_timeout_ms)
   try {
     const answer = await fetch(`http://127.0.0.1:${worker_port()}/`, {
       method: 'POST',
       body: JSON.stringify(body.value),
       headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(worker_timeout_ms),
+      signal,
     })
     return json_no_store(await answer.json())
   } catch {
-    worker_start()
-    return json_error(503, 'auto_send_away', 'The models are starting, or cannot run here.')
-  }
+    return body_revoked(request) ?? (
+      worker_start(),
+      json_error(503, 'auto_send_away', 'The models are starting, or cannot run here.')
+    )
+  } finally { cancel?.() }
 }
