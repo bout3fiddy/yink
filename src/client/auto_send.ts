@@ -25,27 +25,24 @@ const tick_ms = 100
 
 // How long a voice rests before its words go, in seconds. The model on this computer hears from
 // the sound alone, in any language, how likely the speaker has finished their turn
-// (tools/auto_send.py, Smart Turn). Finished, the words go after a short rest; not, or while the
-// model is away, the voice is given time to go on. Half a second cut Nanda off in 21 of 60
-// messages (2026-12-18): their pauses mid-thought run 0.5 to 0.8 s; a second cut 1 in 101.
-export const rest = { finished: 1, going: 2 } as const
-export const finished_likely = 0.5
+// (tools/auto_send.py, Smart Turn). The surer it is, the sooner the words go, as OpenAI's
+// semantic VAD waits; with the model away, the voice is given the longest. Replayed on Nanda's
+// 101 kept notes (2026-12-18), this waits 0.8 s at a median end, and the few it sends mid-thought
+// the microphone carries on with (`linger`), so nobody need hurry to meet it.
+export const rest = { least: 0.6, most: 1.8, away: 2 } as const
 const recording_quiet_max_ms = 15_000
 
 export function voice_rest({ done }: { done: number | null }): number {
-  return done !== null && done >= finished_likely ? rest.finished : rest.going
+  if (done === null) return rest.away
+  return Math.min(rest.most, Math.max(rest.least, rest.most - 1.2 * done))
 }
 
-// How long the microphone stays open after a message has gone, for words that follow it, in
-// seconds. A finished turn closes it as it goes: the person stops talking and it stops. A message
-// that went though the model heard it unfinished leaves it open a while for the rest.
-export const linger = { done: 0, more: 6 } as const
+// How long the microphone stays open after a voice message has gone, for words that follow it,
+// in seconds: a guess at the end that the speaker takes back by going on, as Deepgram's Flux and
+// Cartesia's turns do. Words in it go as the next message; none, and it closes.
+export const linger = { done: 0, voice: 2 } as const
 // A microphone gone this long was closed, not only begun again after a message.
 const mic_gone_ms = 1500
-
-export function mic_linger({ done }: { done: number | null }): number {
-  return done !== null && done < finished_likely ? linger.more : linger.done
-}
 
 // How long a hand rests: twice what it has been resting between these strokes, within bounds.
 export const hand = { least: 1.5, most: 4, paper_least: 2.5 } as const
@@ -236,7 +233,7 @@ export class AutoSend {
     const sig = this.host.signal()
     const sent = [...this.ink.keys()]
     this.sending = true
-    const lingers = said ? mic_linger(heard) : linger.done
+    const lingers = said ? linger.voice : linger.done
     try {
       const on = lingers > 0
       if (board && phase === 'running') await this.take_go(chat, board, on)

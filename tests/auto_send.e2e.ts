@@ -4,7 +4,7 @@
 import type { Page, Route } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { hand } from '../src/client/auto_send'
+import { hand, linger } from '../src/client/auto_send'
 import { hold_ms } from '../src/client/press_hold'
 import { canvas_editor } from './canvas_editor'
 import { finger_hold, pencil_owned } from './finger'
@@ -26,6 +26,8 @@ import {
 
 
 const drawn = '"selection"'
+// After a message the microphone listens a while for words that go on from it, then closes.
+const closed_ms = (linger.voice + 1.5) * 1000
 
 // Nothing goes of itself on a board with no agent, so one listens.
 function agent_listening(root: string, binding: string) {
@@ -112,19 +114,20 @@ test('what is drawn or said goes by itself, and the microphone closes as it goes
       await expect(rail.locator('.strip__talk')).toHaveAccessibleName('Talking')
       await said(ipad)
       await expect.poll(() => sent).toEqual([drawn, 'Talked while sketching'])
-      await expect(rail.locator('.strip__talk')).toBeHidden({ timeout: 1500 })
+      await expect(rail.locator('.strip__talk')).toBeHidden({ timeout: closed_ms })
       await expect(ipad.getByRole('button', { name: 'Send', exact: true })).toBeHidden()
 
-      // The chat's microphone: each message goes and the microphone closes with it.
+      // The chat's microphone: a message goes, and words said soon after go on from it with
+      // nothing pressed. Then nothing is said, and the microphone closes.
       await chat_open(ipad)
       const row = ipad.getByRole('group', { name: 'Recording', exact: true })
-      for (const count of [3, 4]) {
-        await ipad.getByRole('button', { name: 'Record a voice message' }).click()
-        await expect(row).toBeVisible()
-        await said(ipad)
-        await expect.poll(() => sent.length).toBe(count)
-        await expect(row).toBeHidden({ timeout: 1500 })
-      }
+      await ipad.getByRole('button', { name: 'Record a voice message' }).click()
+      await expect(row).toBeVisible()
+      await said(ipad)
+      await expect.poll(() => sent.length).toBe(3)
+      await said(ipad)
+      await expect.poll(() => sent.length).toBe(4)
+      await expect(row).toBeHidden({ timeout: closed_ms })
       expect(sent.slice(2)).toEqual(['"voice"', '"voice"'])
 
       // Nothing more said, nothing more goes.
@@ -163,7 +166,7 @@ test('it goes by itself from the sheet on Home too, and the microphone closes wi
         await expect(row).toBeVisible()
         await said(ipad)
         await expect.poll(() => sent).toEqual(Array(count).fill('"voice"'))
-        await expect(row).toBeHidden({ timeout: 1500 })
+        await expect(row).toBeHidden({ timeout: closed_ms })
       }
       expect(given.sounded).toBeGreaterThan(0)
     } finally {

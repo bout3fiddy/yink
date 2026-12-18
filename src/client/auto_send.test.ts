@@ -2,12 +2,13 @@ import { expect, test } from 'bun:test'
 import { createShapeId } from 'tldraw'
 import { microtasks_drain } from '../simulation/virtual_time'
 import { heard_levels } from './auto_ear'
-import { AutoSend, hand, hand_rest, linger, mic_linger, rest, voice_rest } from './auto_send'
+import { AutoSend, hand, hand_rest, rest, voice_rest } from './auto_send'
 
-test('a finished turn goes after a short rest, and an unfinished one is given time', () => {
-  expect(voice_rest({ done: 0.97 })).toBe(rest.finished)
-  expect(voice_rest({ done: 0.04 })).toBe(rest.going)
-  expect(voice_rest({ done: null })).toBe(rest.going)
+test('the surer the turn is finished, the sooner it goes', () => {
+  expect(voice_rest({ done: 0.99 })).toBe(rest.least)
+  expect(voice_rest({ done: 0.5 })).toBeCloseTo(1.2)
+  expect(voice_rest({ done: 0.01 })).toBe(rest.most)
+  expect(voice_rest({ done: null })).toBe(rest.away)
 })
 
 test('the hand is given twice its own rest, within bounds', () => {
@@ -24,12 +25,6 @@ test('with the models away, the loudness alone says when a voice rests', () => {
   const rested = heard_levels([...loud, ...quiet])
   expect(rested).toMatchObject({ speaking: false, done: null })
   expect(rested!.quiet).toBeGreaterThan(0.9)
-})
-
-test('the microphone closes with a finished turn, and waits after an unfinished one', () => {
-  expect(mic_linger({ done: 0.9 })).toBe(linger.done)
-  expect(mic_linger({ done: null })).toBe(linger.done)
-  expect(mic_linger({ done: 0.1 })).toBe(linger.more)
 })
 
 test('a stroke drawn while an automatic message is in flight is sent next', async () => {
