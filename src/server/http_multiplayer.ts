@@ -31,6 +31,7 @@ const small_body_bytes_max = 16 * 1024
 export type MultiplayerContext = {
   readonly registry: BoardRegistry
   readonly home: string | null
+  readonly home_file?: import('./home_file').HomeFile
   readonly owner: boolean
   readonly guest: GuestSession | null
   readonly secure: boolean
@@ -95,7 +96,7 @@ function invite_info_route(request: Request, url: URL, ctx: MultiplayerContext):
   const listed = ctx.registry.find(board_id)
   if (listed === null) return json_error(404, 'not_found', 'That board is no longer available.')
 
-  const owner_name = profile_name_read(ctx.home) || 'Host'
+  const owner_name = profile_name_read(ctx.home, ctx.home_file) || 'Host'
   assert(owner_name.length > 0, 'owner display label is non-empty')
   return json_no_store({ board: board_id, board_name: board_label(listed), owner_name })
 }
@@ -114,7 +115,7 @@ async function knock_route(request: Request, ctx: MultiplayerContext): Promise<R
   if (board_id === null) return json_error(404, 'invalid_code', 'This invite expired or was used.')
 
   const agents = ctx.registry.members(board_id).map((m) => m.label)
-  const owner_name = profile_name_read(ctx.home)
+  const owner_name = profile_name_read(ctx.home, ctx.home_file)
   const outcome = guests_store().knock(code, name, agents, owner_name)
 
   if (outcome === 'invalid_code') {
@@ -164,7 +165,7 @@ function me_route(request: Request, ctx: MultiplayerContext): Response {
   assert(request.url.length > 0, 'request carries a url')
   if (request.method !== 'GET') return json_error(405, 'method_not_allowed', 'Use GET.')
 
-  const owner_name = profile_name_read(ctx.home) ?? ''
+  const owner_name = profile_name_read(ctx.home, ctx.home_file) ?? ''
   if (ctx.guest !== null) {
     const listed = ctx.registry.find(ctx.guest.board)
     assert(ctx.guest.board.length > 0, 'guest is bound to a board')
@@ -186,7 +187,7 @@ async function name_route(request: Request, ctx: MultiplayerContext): Promise<Re
     return json_error(403, 'owner_only', 'Only the owner may change their display name.')
   }
   if (request.method === 'GET') {
-    return json_no_store({ name: profile_name_read(ctx.home) ?? '' })
+    return json_no_store({ name: profile_name_read(ctx.home, ctx.home_file) ?? '' })
   }
   if (request.method !== 'POST') {
     await body_discard(request)
@@ -198,7 +199,7 @@ async function name_route(request: Request, ctx: MultiplayerContext): Promise<Re
   if (!body.ok) return body.response
 
   const raw = (body.value as { name?: unknown } | null)?.name
-  const saved = profile_name_write(ctx.home, raw)
+  const saved = profile_name_write(ctx.home, raw, ctx.home_file)
   if (saved === null) {
     return json_error(400, 'invalid_name', `Use up to ${person_name_length_max} plain characters.`)
   }
@@ -311,7 +312,7 @@ async function people_chat_route(
   if (request.method === 'GET') {
     const messages = board.multiplayer.list_messages(ctx.guest?.admitted_order)
     const drafts = board.multiplayer.list_drafts(ctx.guest?.id ?? null)
-    const owner_name = profile_name_read(ctx.home) || 'Host'
+    const owner_name = profile_name_read(ctx.home, ctx.home_file) || 'Host'
     const guest_shapes_count = board.shapes().filter(shape_is_guest).length
     if (ctx.guest !== null) {
       return json_no_store({
@@ -345,7 +346,7 @@ async function people_chat_route(
   const text = (body.value as { text?: unknown } | null)?.text
   const kind = ctx.guest !== null ? 'guest' : 'owner'
   const author_id = ctx.guest?.id ?? null
-  const author_name = ctx.guest?.name ?? (profile_name_read(ctx.home) || 'Owner')
+  const author_name = ctx.guest?.name ?? (profile_name_read(ctx.home, ctx.home_file) || 'Owner')
   const text_raw = String(text ?? '')
   const posted = board.multiplayer.post_message(kind, author_id, author_name, text_raw)
   if (posted === null) return json_error(400, 'invalid_text', 'Write a plain non-empty message.')

@@ -46,7 +46,7 @@ const tables = [
   'CREATE TABLE stamps (name TEXT PRIMARY KEY, stamp TEXT)',
 ]
 
-const stamp_of = (bytes: Uint8Array | null) =>
+export const stamp_of = (bytes: Uint8Array | null) =>
   bytes === null ? null : createHash('sha256').update(bytes).digest('hex')
 const date_valid = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
@@ -287,27 +287,40 @@ export class HomeFile {
     })
   }
 
-  device_add(device: DeviceRecord): void {
-    this.commit('devices.registry', () => device_insert(this.db, device))
+  // The registry used to carry every pending sighting along on any device write.
+  // Keep the same hourly throttle and crash window, even for the other devices.
+  private change_devices(seen: readonly DeviceRecord[], change: () => void): void {
+    assert(seen.length <= devices_max, 'only paired devices can have a sighting')
+    this.commit('devices.registry', () => {
+      change()
+      const touch = this.db.prepare('UPDATE devices SET seen_ms=? WHERE digest=? AND seen_ms<?')
+      for (const device of seen) touch.run(device.seen_ms, device.digest, device.seen_ms)
+    })
   }
 
-  device_rename(digest: string, name: string): boolean {
-    return this.update_device('UPDATE devices SET name=? WHERE digest=?', name, digest)
+  device_add(device: DeviceRecord, seen: readonly DeviceRecord[] = []): void {
+    this.change_devices(seen, () => device_insert(this.db, device))
   }
 
-  device_seen(digest: string, seen_ms: number): boolean {
+  device_rename(digest: string, name: string, seen: readonly DeviceRecord[] = []): boolean {
+    return this.update_device(seen, 'UPDATE devices SET name=? WHERE digest=?', name, digest)
+  }
+
+  device_seen(digest: string, seen_ms: number, seen: readonly DeviceRecord[] = []): boolean {
     if (!date_valid(seen_ms)) throw new StorageError('Invalid device date.')
-    return this.update_device('UPDATE devices SET seen_ms=max(seen_ms,?) WHERE digest=?',
+    return this.update_device(seen, 'UPDATE devices SET seen_ms=max(seen_ms,?) WHERE digest=?',
       seen_ms, digest)
   }
 
-  device_remove(digest: string): boolean {
-    return this.update_device('DELETE FROM devices WHERE digest=?', digest)
+  device_remove(digest: string, seen: readonly DeviceRecord[] = []): boolean {
+    return this.update_device(seen, 'DELETE FROM devices WHERE digest=?', digest)
   }
 
-  private update_device(sql: string, ...args: (string | number)[]): boolean {
+  private update_device(
+    seen: readonly DeviceRecord[], sql: string, ...args: (string | number)[]
+  ): boolean {
     let found = false
-    this.commit('devices.registry', () => {
+    this.change_devices(seen, () => {
       found = !!this.db.prepare(sql + ' RETURNING digest').get(...args)
     })
     return found

@@ -502,7 +502,8 @@ async function host_port(place: Place): Promise<number | null> {
 // The name the person gave in Settings, read each time so a new one is used from their next
 // message on. None until they give one.
 function person_name(): string | null {
-  return profile_name_read(context_home(data_directory(), path.join(home_root, 'data')))
+  const directory = data_directory()
+  return profile_name_read(context_home(directory, path.join(home_root, 'data')), directory)
 }
 
 type Admission =
