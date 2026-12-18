@@ -140,6 +140,27 @@ test('pruning keeps the release current names, though another update put it ther
   }
 })
 
+// Nor is the stage of an update still placing it taken; one whose update has ended is (#165).
+test('pruning keeps the stage of an update still running', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-prune-'))
+  try {
+    const result = run_fixture(root, `
+      home=$HOME data=$HOME/data package_files='' previous_release=''
+      mkdir -p releases/2.0.0.mine releases/2.0.0.placing releases/2.0.0.ended data
+      ln -s releases/2.0.0.mine current
+      stage=$home/releases/2.0.0.mine
+      echo "$$" > releases/2.0.0.placing/.staging
+      sh -c 'exit 0' & ended=$!; wait
+      echo "$ended" > releases/2.0.0.ended/.staging
+      releases_prune && ls releases
+    `)
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
+    expect(result.stdout.toString()).toBe('2.0.0.mine\n2.0.0.placing\n')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 // A release from each side of the name change. The old one has only its original CLI.
 function archive_make(root: string, name: string) {
   const folder = path.join(root, name)

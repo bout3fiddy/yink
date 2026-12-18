@@ -673,6 +673,8 @@ releases_prune() {
     [ ! -e "$old_rel/data" ] || continue
     case $data in "$old_rel" | "$old_rel"/*) continue ;; esac
     old_name=$(basename "$old_rel")
+    # A stage another update is still placing stays: it says whose it is until then (#165).
+    [ ! -f "$old_rel/.staging" ] || ! kill -0 "$(cat "$old_rel/.staging")" 2>/dev/null || continue
     if [ "$old_name" != "$keep_now" ] && [ "$old_name" != "$keep_prev" ] &&
       [ "$old_name" != "$keep_live" ]; then
       rm -rf "$old_rel"
@@ -1052,6 +1054,7 @@ install_finish() {
     board_up || note "The previous service did not answer on port $port."
   fi
   if [ "$discard_stage" = yes ] && [ ! "$home/current" -ef "$stage" ]; then rm -rf "$stage"; fi
+  if [ -n "$stage" ]; then rm -f "$stage/.staging"; fi
   rm -rf "$tmp"
 }
 
@@ -1086,6 +1089,7 @@ install_native() {
     chmod 755 "$stage"
     cp -RP "$tmp/code/." "$stage/"
   fi
+  echo "$$" >"$stage/.staging"
   if [ -n "$target_version" ] || { [ "$legacy" = yes ] && [ -n "$old_link" ] && [ -f "$agent" ]; }; then
     [ -f "$agent" ] &&
       BOARD_DATA_DIR="$data" "$runtime" "$entry" session-list --quiet >"$tmp/before" &&
@@ -1227,7 +1231,7 @@ main() {
   tmp=$(mktemp -d)
   rows=$tmp/rows
   mkdir "$rows"
-  restore=no discard_stage=no
+  restore=no discard_stage=no stage=''
   trap install_finish EXIT
   trap 'exit 130' INT TERM
   docker_choose
