@@ -156,8 +156,9 @@ const style_props = new Set([
   'textAlign', 'spline', 'arrowheadStart', 'arrowheadEnd', 'kind',
 ])
 
-// Every human-readable string inside a shape record (id, every string prop but styles, richText,
-// meta): surfaced verbatim in the owner's Draft & Approve preview so hidden text cannot ride along.
+// Every human-readable string inside a shape record (id, a group parent's id, every string prop
+// but styles, richText, meta): surfaced verbatim in the owner's Draft & Approve preview so hidden
+// text cannot ride along.
 // Null when the rich text is too large to read whole: the draft is refused, never cut short.
 export function shape_texts_extract(record: unknown): string[] | null {
   assert(guest_draft_shapes_max > 0, 'attached shapes are bounded')
@@ -166,6 +167,8 @@ export function shape_texts_extract(record: unknown): string[] | null {
   const found: string[] = []
   const id = (record as { id?: unknown }).id
   if (typeof id === 'string' && id.trim() !== '') found.push(id.trim())
+  const parent = (record as { parentId?: unknown }).parentId
+  if (typeof parent === 'string' && parent.startsWith('shape:')) found.push(parent.trim())
 
   const props = (record as { props?: Record<string, unknown> }).props
   if (props !== null && typeof props === 'object') {
