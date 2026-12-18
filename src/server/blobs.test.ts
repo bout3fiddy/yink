@@ -597,3 +597,29 @@ test('blob store marks a root used and default removal preserves other owners', 
   same_file(png, path.join(root, 'sessions', b, 'pictures', picture.sha256))
   same_file(webm, path.join(today(), entry(first).file))
 })
+
+test('a rolled-back reconcile leaves 1.13.0 files intact for retry', async () => {
+  await send(disk_open(root))
+  const file = old_put(root, 'pictures', png)
+  const before = fs.statSync(file)
+  fs.unlinkSync(path.join(root, 'videos', video.sha256))
+  const db = index()
+  try {
+    db.exec(`CREATE TRIGGER stop BEFORE DELETE ON media
+             BEGIN SELECT RAISE(ABORT, 'stop reconcile'); END`)
+    expect(() => disk_open(root)).toThrow()
+    expect(rows()).toEqual([{ session: 'default', ...video }])
+    expect(fs.statSync(file)).toMatchObject({ dev: before.dev, ino: before.ino })
+    expect(fs.readFileSync(file)).toEqual(png)
+    expect(fs.existsSync(blob(png))).toBe(false)
+    db.exec('DROP TRIGGER stop')
+  } finally {
+    db.close()
+  }
+  const reopened = disk_open(root)
+  expect(BoardPictures.open(reopened).info(picture.sha256)).toEqual(details)
+  expect(await reopened.video_blob(video.sha256)).toBeNull()
+  expect(rows()).toEqual([{ session: 'default', ...picture }])
+  same_file(png, file)
+  expect(fs.existsSync(blob(webm))).toBe(false)
+})

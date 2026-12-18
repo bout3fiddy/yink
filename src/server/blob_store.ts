@@ -411,41 +411,111 @@ function board_reconcile_plan(
   return { upsert, remove, unlink }
 }
 
+function blob_seal_file_sync(blobs_dir: string, entry: AdoptedEntry): boolean {
+  assert(path.isAbsolute(blobs_dir) && path.isAbsolute(entry.file), 'seal paths are absolute')
+  assert(blob_sha_pattern.test(entry.sha256) && entry.bytes > 0, 'sealed blob has hash and size')
+  const target = path.join(blobs_dir, entry.sha256)
+  const existing = fs.lstatSync(target, { throwIfNoEntry: false })
+  if (existing) {
+    if (!existing.isFile() || existing.size !== entry.bytes) {
+      throw new StorageError('Invalid blob file.')
+    }
+    return false
+  }
+  dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
+  const temp = path.join(blobs_dir, `${temp_prefix}${random_hex()}`)
+  active_temps.add(temp)
+  try {
+    const src = fs.openSync(entry.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+    try {
+      const dst = fs.openSync(temp, 'wx', 0o600)
+      try {
+        const chunk = new Uint8Array(64 * 1024)
+        let copied = 0
+        for (;;) {
+          const read = fs.readSync(src, chunk, 0, chunk.byteLength, null)
+          if (read === 0) break
+          for (let at = 0; at < read; ) at += fs.writeSync(dst, chunk, at, read - at)
+          copied += read
+        }
+        if (copied !== entry.bytes) throw new StorageError('Incomplete media file.')
+        if (entry.modified_ms > 0) {
+          fs.futimesSync(dst, entry.modified_ms / 1000, entry.modified_ms / 1000)
+        }
+        fs.fsyncSync(dst)
+      } finally {
+        fs.closeSync(dst)
+      }
+    } finally {
+      fs.closeSync(src)
+    }
+    return blob_link_once_sync(temp, target)
+  } finally {
+    fs.rmSync(temp, { force: true })
+    active_temps.delete(temp)
+  }
+}
+
+function board_reconcile_finish(blobs_dir: string, plan: ReconcilePlan): void {
+  assert(path.isAbsolute(blobs_dir), 'finished reconcile targets an absolute blobs dir')
+  const touched = new Set<string>()
+  for (const entry of plan.upsert) {
+    const target = path.join(blobs_dir, entry.sha256)
+    if (entry.kind === 'video') {
+      const stat = fs.lstatSync(target)
+      if (entry.modified_ms > stat.mtimeMs) {
+        fs.utimesSync(target, entry.modified_ms / 1000, entry.modified_ms / 1000)
+      }
+    }
+    blob_hardlink_sync(target, entry.file)
+    touched.add(path.dirname(entry.file))
+  }
+  for (const file of plan.unlink) {
+    fs.rmSync(file, { force: true })
+    touched.add(path.dirname(file))
+  }
+  for (const dir of touched) directory_sync(dir)
+  assert(plan.unlink.every((file) => !fs.existsSync(file)), 'unowned mirror links are gone')
+}
+
 function board_reconcile(
   db: Sqlite, blobs_dir: string, board_dir: string, session: string,
-): ReconcilePlan {
+): void {
   assert(path.isAbsolute(blobs_dir) && path.isAbsolute(board_dir), 'reconcile paths are absolute')
   assert(board_id_pattern.test(session), 'reconciled media belongs to one board')
   const has_media = has_table(db, 'media')
   const plan = board_reconcile_plan(media_rows_of(db, session), blobs_dir, board_dir)
-  if (plan.upsert.length > 0) {
-    dir_ensure_sync(blobs_dir, 'Unsafe blobs directory.')
+  const sealed: string[] = []
+  try {
     for (const entry of plan.upsert) {
-      blob_link_once_sync(entry.file, path.join(blobs_dir, entry.sha256))
+      if (blob_seal_file_sync(blobs_dir, entry)) sealed.push(entry.sha256)
     }
-    directory_sync(blobs_dir)
+    if (sealed.length > 0) directory_sync(blobs_dir)
+    if (!has_media || plan.upsert.length > 0 || plan.remove.length > 0) {
+      sqlite_write(db, () => {
+        if (!has_media) db.exec(media_schema)
+        if (plan.upsert.length > 0) {
+          const put = db.prepare(`
+            INSERT INTO media (session, kind, sha256, bytes, modified_ms)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(session, kind, sha256) DO UPDATE
+              SET bytes = excluded.bytes, modified_ms = excluded.modified_ms
+          `)
+          for (const e of plan.upsert) put.run(session, e.kind, e.sha256, e.bytes, e.modified_ms)
+        }
+        if (plan.remove.length > 0) {
+          const drop = db.prepare(
+            'DELETE FROM media WHERE session = ? AND kind = ? AND sha256 = ?',
+          )
+          for (const r of plan.remove) drop.run(session, r.kind, r.sha256)
+        }
+      })
+    }
+  } catch (error) {
+    for (const sha256 of sealed) blob_sweep_one(db, blobs_dir, sha256)
+    throw error
   }
-  if (!has_media || plan.upsert.length > 0 || plan.remove.length > 0) {
-    sqlite_write(db, () => {
-      if (!has_media) db.exec(media_schema)
-      if (plan.upsert.length > 0) {
-        const put = db.prepare(`
-          INSERT INTO media (session, kind, sha256, bytes, modified_ms)
-          VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(session, kind, sha256) DO UPDATE
-            SET bytes = excluded.bytes, modified_ms = excluded.modified_ms
-        `)
-        for (const e of plan.upsert) put.run(session, e.kind, e.sha256, e.bytes, e.modified_ms)
-      }
-      if (plan.remove.length > 0) {
-        const drop = db.prepare(
-          'DELETE FROM media WHERE session = ? AND kind = ? AND sha256 = ?',
-        )
-        for (const r of plan.remove) drop.run(session, r.kind, r.sha256)
-      }
-    })
-  }
-  return plan
+  board_reconcile_finish(blobs_dir, plan)
 }
 
 function video_partials(vid_dir: string): VideoFile[] {
@@ -706,19 +776,22 @@ function picture_store(
 function picture_drop(ctx: UploadContext, pic_dir: string, hash: string): void {
   assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
   const has_dir = dir_check_sync(pic_dir, 'Unsafe pictures directory.')
-  ctx.use_existing((db) => {
+  const unlink_mirror = () => {
+    if (!has_dir) return
+    fs.rmSync(path.join(pic_dir, hash), { force: true })
+    directory_sync(pic_dir)
+  }
+  const dropped = ctx.use_existing((db) => {
     sqlite_write(db, () => {
       db.prepare(
         "DELETE FROM media WHERE session = ? AND kind = 'picture' AND sha256 = ?",
       ).run(ctx.session, hash)
     })
+    unlink_mirror()
     blob_sweep_one(db, ctx.blobs_dir, hash)
+    return true
   })
-  if (has_dir) {
-    const file = path.join(pic_dir, hash)
-    fs.rmSync(file, { force: true })
-    directory_sync(pic_dir)
-  }
+  if (!dropped) unlink_mirror()
   assert(!has_dir || !fs.existsSync(path.join(pic_dir, hash)), 'the picture is gone')
 }
 
@@ -801,7 +874,10 @@ function video_drop(ctx: UploadContext, name: string): void {
     if (has_dir) {
       const file = path.join(ctx.vid_dir, name)
       const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-      if (stat?.isFile()) fs.rmSync(file, { force: true })
+      if (stat?.isFile()) {
+        fs.rmSync(file, { force: true })
+        directory_sync(ctx.vid_dir)
+      }
     }
     blob_sweep_one(db, ctx.blobs_dir, name)
   })
