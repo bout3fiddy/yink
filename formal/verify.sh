@@ -380,6 +380,11 @@ check KeptPage KeptPage pass
 mutate KeptPage KeepBeforeFiles Whole
 mutate KeptPage KeepRefusal Forgotten
 mutate KeptPage ReloadTouched Untaken
+mutate KeptPage StripHeaders HeadersKept
+mutate KeptPage HardcodeHeaders HeadersKept
+mutate KeptPage SkipHeaderUpdate HeadersKept
+mutate KeptPage IgnoreHandshakeRefusal Forgotten
+mutate KeptPage StaleAfterRefusal Forgotten
 
 check Composers Composers pass
 mutate Composers CrossChat Separate
