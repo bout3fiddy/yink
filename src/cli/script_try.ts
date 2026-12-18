@@ -18,6 +18,7 @@ import { shape_extent, type Extent } from '../shared/board_block'
 import {
   budget_full,
   budget_spend,
+  change_moves,
   points_keyed,
   pose_back,
   script_edit_refused,
@@ -306,12 +307,16 @@ export class Drawing {
 
     if (!targets.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
 
-    // A group or frame goes with all it holds, each of which must be the script's to change.
-    const removed = new Set(edit.remove)
-    const held = [...this.records.keys()].filter((id) =>
-      this.lineage(id).some((one) => removed.has(one)))
+    // A group or frame goes with all it holds, moved or removed, each of which must be the
+    // script's to change.
+    const within = (ids: Set<string>) => [...this.records.keys()].filter((id) =>
+      this.lineage(id).some((one) => ids.has(one)))
+    const held = within(new Set(edit.remove))
+    const moved = within(new Set(edit.update.filter(change_moves).map((change) => change.id)))
 
-    if (!held.every(editable)) return { ok: false, reason: script_edit_refused.shapes }
+    if (![...held, ...moved].every(editable)) {
+      return { ok: false, reason: script_edit_refused.shapes }
+    }
 
     // Props are checked by tldraw's schema before anything is made, as a screen checks them.
     const changed = edit.update.map(({ id, text, props: laid, ...placed }): Json => {
