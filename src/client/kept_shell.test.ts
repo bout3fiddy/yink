@@ -603,3 +603,23 @@ test('page side always forgets kept data on refusal even when touched', () => {
   kept_forget(store)
   expect([...held.keys()]).toEqual(['draft'])
 })
+
+test('refreshing only headers keeps the previous build available to open pages', async () => {
+  let build = 1
+  let policy = 'first'
+  const sw = worker(async (asked) => {
+    const path = url_path(asked)
+    if (path.startsWith('/assets/')) return new Response(path, { status: build === 3 ? 404 : 200 })
+    return new Response(html_of([`/assets/v${build}.js`]), { headers: { 'x-policy': policy } })
+  })
+  await sw.open()
+  build = 2
+  await sw.open()
+  const page = sw.client_open()
+  policy = 'second'
+  await sw.open()
+  expect(sw.kept_page()!.headers.get('x-policy')).toBe('second')
+  expect(page.messages).toEqual([])
+  build = 3
+  expect((await sw.asset('/assets/v1.js'))!.status).toBe(200)
+})

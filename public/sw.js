@@ -30,26 +30,18 @@ function page_refused(status) {
 }
 
 function page_headers(sent) {
-  const kept = new Headers()
-  for (const [name, value] of sent.entries()) {
-    if (
-      name === 'set-cookie' ||
-      name === 'content-encoding' ||
-      name === 'content-length' ||
-      name === 'transfer-encoding'
-    ) continue
-    kept.append(name, value)
+  // The browser has already taken the cookie and decoded the body.
+  const kept = new Headers(sent)
+  for (const name of ['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding']) {
+    kept.delete(name)
   }
   return kept
 }
 
 function page_headers_same(a, b) {
-  const left = [...a.entries()].sort(([first], [second]) => (first < second ? -1 : 1))
-  const right = [...b.entries()].sort(([first], [second]) => (first < second ? -1 : 1))
-  return (
-    left.length === right.length &&
-    left.every(([name, value], at) => name === right[at][0] && value === right[at][1])
-  )
+  for (const [name, value] of a) if (b.get(name) !== value) return false
+  for (const name of b.keys()) if (!a.has(name)) return false
+  return true
 }
 
 self.addEventListener('install', () => self.skipWaiting())
@@ -161,7 +153,14 @@ async function page_kept(answer, started) {
 
   const before = await cache.match(app_page)
   const old = before === undefined ? null : await before.text()
-  if (old === html && page_headers_same(before.headers, answer.headers)) return true
+  const headers = page_headers(answer.headers)
+  // A change of headers alone leaves both builds' files in use.
+  if (old === html) {
+    if (!page_headers_same(before.headers, headers)) {
+      await cache.put(app_page, new Response(html, { headers }))
+    }
+    return true
+  }
 
   for (const path of files) {
     if (await cache.match(path)) continue
@@ -169,13 +168,13 @@ async function page_kept(answer, started) {
     if (!file.ok) return false
     await cache.put(path, file)
   }
-  await cache.put(app_page, new Response(html, { headers: page_headers(answer.headers) }))
+  await cache.put(app_page, new Response(html, { headers }))
   // A page of the build before may still be open, and ask for the rest of its files.
   const wanted = new Set([app_page, app_code, ...files, ...(files_named(old || '') || [])])
   for (const request of await cache.keys()) {
     if (!wanted.has(new URL(request.url).pathname)) await cache.delete(request)
   }
-  if (old !== null && old !== html) await tell({ board_page: 'newer' })
+  if (old !== null) await tell({ board_page: 'newer' })
   turned_away = false
   return true
 }
