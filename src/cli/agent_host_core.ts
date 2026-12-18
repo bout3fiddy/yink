@@ -30,6 +30,8 @@ export const work_kept_max = 256
 
 export type HostAction =
   | { kind: 'write'; line: string }
+  | { kind: 'recall'; id: string }
+  | { kind: 'unsure'; id: string; key: string }
   | {
       kind: 'ack'
       id: string
@@ -215,6 +217,8 @@ export class HostCore {
   private readonly stopped = new Set<string>()
   private readonly said = new Map<string, string>()
   private kept: readonly WorkKept[]
+  // Waiting for the vendor's run, then for the person's choice under its question key.
+  private readonly recovering = new Map<string, { request: HostRequest; key?: string }>()
 
   private naming = false
   private naming_echoed = false
@@ -304,26 +308,44 @@ export class HostCore {
 
   request(request: HostRequest): HostAction[] {
     assert(!this.naming, 'requests come once the agent has joined')
-    const known = this.held_all().includes(request.id)
-    const answer = this.kept.find(one => one.id === request.id)?.answer
+    const { id, state } = request
+    if (this.stopped.has(id)) return []
 
-    // Queued still, the board lost the receipt as well: it goes first, as the board takes no
-    // answer to a queued request.
-    if (answer !== undefined && request.state === 'queued') {
-      return [{ kind: 'ack', id: request.id, state: 'received' }, answer]
+    // Neither an answer nor a question can go on a queued request. Repeat a lost receipt
+    // even when we already have the work in hand.
+    const receipt: Ack[] = state === 'queued' ? [{ kind: 'ack', id, state: 'received' }] : []
+    if (this.held_all().includes(id)) return receipt
+
+    const kept = this.kept.find(one => one.id === id)
+    if (kept?.answer) return [...receipt, kept.answer]
+    if (kept || state === 'working') {
+      this.recovering.set(id, { request })
+      return [...receipt, { kind: 'recall', id }]
     }
-    if (answer !== undefined) return [answer]
-    if (this.stopped.has(request.id)) return []
 
-    // A request sent again while queued lost its receipt: nothing else can move it on the board,
-    // so the receipt goes again. The work is already in hand.
-    if (known && request.state !== 'queued') return []
-    if (known) return [{ kind: 'ack', id: request.id, state: 'received' }]
+    return this.dispatch(request, receipt)
+  }
 
-    const actions: Ack[] = []
+  recalled(id: string, words: string | null): HostAction[] {
+    const pending = this.recovering.get(id)
+    if (!pending || pending.key !== undefined) return []
 
-    if (request.state === 'queued') actions.push({ kind: 'ack', id: request.id, state: 'received' })
+    if (words !== null) {
+      const message = answer_text(words, false)
+      return this.recovered({ kind: 'ack', id, state: 'updated', message })
+    }
 
+    pending.key = this.uuid()
+    return [{ kind: 'unsure', id, key: pending.key }]
+  }
+
+  private recovered(answer: Ack): HostAction[] {
+    this.keep([answer.id], [{ id: answer.id, answer }])
+    this.recovering.delete(answer.id)
+    return [answer]
+  }
+
+  private dispatch(request: HostRequest, actions: Ack[]): HostAction[] {
     const [first] = this.hand()
 
     // Only the person's message carries on the person's turn. Any other request waits for the
@@ -391,8 +413,9 @@ export class HostCore {
   stop(id: string): HostAction[] {
     const held = this.held.findIndex((request) => request.id === id)
 
-    if (held >= 0) {
-      this.held.splice(held, 1)
+    if (this.recovering.delete(id) || held >= 0) {
+      if (held >= 0) this.held.splice(held, 1)
+      this.keep([id])
       return []
     }
 
@@ -408,8 +431,19 @@ export class HostCore {
     return [interrupt(this.uuid())]
   }
 
-  // The person answered a question Claude asked before acting.
+  // Only an explicit yes to this request's question hands it over again, as its original
+  // sender. The ordinary rules for steering and waiting still apply.
   answer(key: string, allow: boolean): HostAction[] {
+    for (const [id, pending] of this.recovering) {
+      if (pending.key !== key) continue
+      if (!allow) {
+        return this.recovered({ kind: 'ack', id, state: 'failed', message: 'Not run again.' })
+      }
+
+      this.recovering.delete(id)
+      return this.dispatch(pending.request, [])
+    }
+
     const ask = this.asks.get(key)
 
     if (ask === undefined) return []
@@ -437,7 +471,7 @@ export class HostCore {
   }
 
   private held_all(): readonly string[] {
-    return [...this.hand(), ...this.held.map((request) => request.id)]
+    return [...this.hand(), ...this.held.map(request => request.id), ...this.recovering.keys()]
   }
 
   private hand(): readonly string[] {

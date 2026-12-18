@@ -348,3 +348,38 @@ test('an answer in a claim that has ended is refused, and nobody else may give o
   expect(events.ack(id(1), 'updated', 'Tidied.', stamp, birch.id)).toBe('missing')
   expect(events.chat().events[0]).toMatchObject({ state: 'failed', interrupted: true })
 })
+
+test('Stop during recovery cancels both a late result and a late choice', () => {
+  const { store, kept } = disk()
+  const uuid = counter()
+  const first = new HostCore(uuid, undefined, undefined, store)
+  for (const n of [1, 2]) begun(first, { id: id(n), state: 'queued', text: 'Send' })
+
+  const next = new HostCore(uuid, undefined, undefined, store)
+  for (const n of [1, 2]) next.request({ id: id(n), state: 'working', text: 'Send' })
+  expect(next.holding()).toEqual([id(1), id(2)])
+  const [asked] = next.recalled(id(2), null)
+  if (asked?.kind !== 'unsure') throw new Error('the person was not asked')
+  expect(next.recalled(id(2), null)).toEqual([])
+  for (const n of [1, 2]) expect(next.stop(id(n))).toEqual([])
+  expect(next.recalled(id(1), 'Done.')).toEqual([])
+  expect(next.answer(asked.key, true)).toEqual([])
+  expect(next.holding()).toEqual([])
+  expect(kept()).toEqual([])
+})
+
+test('a guest given another try still waits for the person’s turn to end', () => {
+  const core = new HostCore(counter())
+  const guest = { id: id(1), state: 'working', guest_name: 'Sam', text: 'Try' }
+  core.request(guest)
+  const [asked] = core.recalled(id(1), null)
+  if (asked?.kind !== 'unsure') throw new Error('the person was not asked')
+  begun(core, { id: id(2), state: 'queued', text: 'Read my notes' })
+  expect(core.answer(asked.key, true)).toEqual([])
+  expect(core.answer(asked.key, true)).toEqual([])
+  expect(core.request(guest)).toEqual([])
+  expect(core.in_hand()).toEqual([id(2)])
+  const [handed] = written(core.claude(result('Read.')))
+  expect(handed.message.content[0].text).toContain('Sam, a guest,')
+  expect(core.in_hand()).toEqual([id(1)])
+})
