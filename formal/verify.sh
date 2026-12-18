@@ -142,6 +142,21 @@ mutate InFlight LapseEarly Kept
 check Slots Slots pass
 mutate Slots GuestsFill OwnerRoom
 
+check Grant Grant pass
+mutate Grant KeepHeldRead NoActAfterEnd
+mutate Grant DropLeaseTimer ExpiryClosed
+mutate Grant KeepInstall NoActAfterEnd
+mutate Grant CrossGrantReplace SessionOwned
+mutate Grant DeferRevokedOpen NoLiveAfterEnd
+mutate Grant KeepQueued NoActAfterEnd
+mutate Grant KeepRefresh NoActAfterEnd
+mutate Grant SkipOpenExpiry NoLateOpen
+mutate Grant TrustExistingTimer NoLateOpen
+mutate Grant SkipDeviceOpenCheck NoLiveAfterEnd
+mutate Grant GuestsFillBoard OwnerRoom
+mutate Grant KeepUploadSpace SpaceReleased
+mutate Grant KeepDirectReport NoActAfterEnd
+
 check Chat Chat pass
 mutate Chat Remount SameRow
 mutate Chat Rekey Once
@@ -153,6 +168,18 @@ check Speech Speech pass
 mutate Speech PartialFinal Words
 mutate Speech KeepInterim Clears
 mutate Speech LeakAudio Privacy
+
+check VoiceKeep VoiceKeep pass
+mutate VoiceKeep ByRequest Sealed
+mutate VoiceKeep AddToday Retained
+mutate VoiceKeep TrustBlob Admitted
+mutate VoiceKeep TrustFragment Admitted
+mutate VoiceKeep ScanRows Indexed
+mutate VoiceKeep ChargeAgain Atomic
+mutate VoiceKeep ChargeFragment Atomic
+mutate VoiceKeep CheckFirst Admitted
+mutate VoiceKeep IgnoreBare Admitted
+mutate VoiceKeep IgnoreReadError ReadSafe
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped
@@ -222,6 +249,10 @@ mutate Roads RetryPost NoAutoPost
 mutate Roads BypassBlock Blocked
 mutate Roads RetryFallback RetryLine
 mutate Roads AcceptData OnlyDirect
+mutate Roads StopPolling Retry
+mutate Roads Recount Once
+mutate Roads AckNew Snapshot
+mutate Roads ReserveLate Once
 
 bun "$source_dir/roads.ts"
 
@@ -328,6 +359,13 @@ mutate JournalSwitch PublishEarly Published
 mutate JournalSwitch ReadTemp Published
 mutate JournalSwitch DropOld Preserved
 
+check BoardFile BoardFile pass
+mutate BoardFile IgnoreStamp NothingLost
+mutate BoardFile AckUnmirrored NothingLost
+mutate BoardFile RefuseAfterMirror NoGhost
+mutate BoardFile SplitImport NothingLost
+mutate BoardFile RemoveOld NothingLost
+
 check TurnReview TurnReview pass
 mutate TurnReview GuessTime FollowsAnswer
 mutate TurnReview ForgetGroup FollowsAnswer
@@ -370,6 +408,11 @@ check Release Release pass
 mutate Release StaleTag ExactCommit
 mutate Release EarlyPublish Built
 mutate Release IgnoreFailure Installed
+mutate Release InlineValues Private
+mutate Release DefaultFolder SameFolder
+mutate Release ResetState Preserved
+mutate Release SkipCheck Checked
+mutate Release SplitSwitch Whole
 
 check Transfers Transfers pass
 mutate Transfers ClearOnError Kept

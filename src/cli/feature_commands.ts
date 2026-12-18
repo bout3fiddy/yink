@@ -13,14 +13,14 @@ import {
   type Feature,
 } from '../shared/features'
 import { context_home } from './context_files'
-import { data_directory, repo_root } from './board_process'
+import { data_directory, home_root } from './board_process'
 import type { Options } from './commands'
 import { feature_switch, features_switched } from './features_kept'
 import { failure, success, type Outcome } from './output'
 
 const command_list = 'yink feature-list'
 
-const home = () => context_home(data_directory(), path.join(repo_root, 'data'))
+const home = () => context_home(data_directory(), path.join(home_root, 'data'))
 
 type Shown = {
   readonly name: Feature

@@ -145,7 +145,8 @@ export function shape_as_guest<T extends { readonly meta?: Record<string, unknow
 
 // Every human-readable string inside a shape record (props.text, props.richText, frame name):
 // surfaced verbatim in the owner's Draft & Approve preview so hidden text cannot ride along.
-export function shape_texts_extract(record: unknown): string[] {
+// Null when the rich text is too large to read whole: the draft is refused, never cut short.
+export function shape_texts_extract(record: unknown): string[] | null {
   assert(guest_draft_shapes_max > 0, 'attached shapes are bounded')
   if (record === null || typeof record !== 'object') return []
   const props = (record as { props?: Record<string, unknown> }).props
@@ -156,23 +157,29 @@ export function shape_texts_extract(record: unknown): string[] {
   if (typeof props.name === 'string' && props.name.trim() !== '') found.push(props.name.trim())
 
   const rich = rich_text_collect(props.richText)
+  if (rich === null) return null
   if (rich !== '') found.push(rich)
 
   assert(found.every((line) => line.length > 0), 'extracted text lines are non-empty')
   return found
 }
 
-function rich_text_collect(value: unknown): string {
+// More nodes than a 16 MiB sync message can carry, at two bytes a node.
+const rich_text_nodes_max = 1 << 24
+
+function rich_text_collect(value: unknown): string | null {
   assert(guest_message_length_max > 0, 'message size is bounded')
   const parts: string[] = []
   const stack: unknown[] = [value]
 
-  for (let steps = 0; stack.length > 0 && steps < 2048; steps += 1) {
-    const node = stack.shift() as { type?: unknown; text?: unknown; content?: unknown } | null
+  for (let steps = 0; stack.length > 0; steps += 1) {
+    if (steps === rich_text_nodes_max) return null
+    const node = stack.pop() as { type?: unknown; text?: unknown; content?: unknown } | null
     if (node === null || typeof node !== 'object') continue
     if (node.type === 'text' && typeof node.text === 'string') parts.push(node.text)
     if (node.type === 'paragraph' && parts.length > 0) parts.push(' ')
-    if (Array.isArray(node.content)) stack.unshift(...node.content)
+    if (!Array.isArray(node.content)) continue
+    for (let at = node.content.length - 1; at >= 0; at -= 1) stack.push(node.content[at])
   }
 
   const joined = parts.join('').replace(/\s+/gu, ' ').trim()
