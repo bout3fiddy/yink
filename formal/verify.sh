@@ -163,6 +163,8 @@ mutate VoiceKeep ScanRows Indexed
 mutate VoiceKeep ChargeAgain Atomic
 mutate VoiceKeep ChargeFragment Atomic
 mutate VoiceKeep CheckFirst Admitted
+mutate VoiceKeep IgnoreBare Admitted
+mutate VoiceKeep IgnoreReadError ReadSafe
 
 check Workspace Workspace pass
 mutate Workspace Reroute Scoped

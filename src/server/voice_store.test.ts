@@ -197,6 +197,86 @@ function check_index(...expected: VoiceNote[]) {
   }
 }
 
+test('a sound without a line still counts when the next line is one byte over', async () => {
+  const bare = note(1)
+  const fits = note(2)
+  const over = note(3, fits.ref.bytes + 1)
+  expect(charge(over)).toBe(charge(fits) + 1)
+  fs.mkdirSync(folder())
+  const sound = path.join(folder(), entry(bare).file)
+  fs.writeFileSync(sound, bare.audio)
+  const filler = path.join(folder(), 'filler.webm')
+  const size = voice_day_bytes_max - bare.ref.bytes - charge(fits)
+  fs.writeFileSync(filler, '')
+  fs.truncateSync(filler, size)
+
+  const store = start()
+  await offer(store, over)
+  expect(fs.readdirSync(folder()).sort()).toEqual([entry(bare).file, 'filler.webm'])
+  expect(fs.existsSync(blob(over))).toBe(false)
+  await offer(store, fits)
+  await offer(start(), note(4))
+  check_index(fits)
+  expect(fs.readFileSync(notes(), 'utf8')).toBe(text(fits))
+  expect(fs.readFileSync(sound)).toEqual(Buffer.from(bare.audio))
+  expect(fs.statSync(filler).size).toBe(size)
+})
+
+test('a failed read leaves the old notes intact for the next recording', async () => {
+  const older = note(1, 64, now - day_ms)
+  const whole = note(2)
+  const part = note(3)
+  const failed = note(4)
+  const next = note(5)
+  const tail = text(part).slice(0, -2)
+  legacy(older)
+  legacy(whole)
+  legacy(part, tail)
+
+  // Fault every read of today's old notes for this recording alone.
+  const store = start()
+  const readFile = fs.promises.readFile.bind(fs.promises)
+  const read = spyOn(fs.promises, 'readFile').mockImplementation(((file: string, ...rest: []) => {
+    if (String(file) === notes()) {
+      return Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+    }
+    return readFile(file, ...rest)
+  }) as typeof fs.promises.readFile)
+  try {
+    expect(store.keep(failed)).toBe(true)
+    await store.settled()
+  } finally {
+    read.mockRestore()
+  }
+  expect(errors).toHaveLength(1)
+  expect(fs.existsSync(blob(failed))).toBe(false)
+  expect(fs.existsSync(`${blob(failed)}.part`)).toBe(false)
+  expect(fs.existsSync(path.join(folder(), entry(failed).file))).toBe(false)
+  expect(fs.readFileSync(notes(), 'utf8')).toBe(text(whole) + tail)
+  expect(fs.readFileSync(notes(older.at_ms), 'utf8')).toBe(text(older))
+  for (const n of [older, whole, part]) {
+    const sound = path.join(folder(n.at_ms), entry(n).file)
+    expect(fs.readFileSync(sound)).toEqual(Buffer.from(n.audio))
+  }
+  // Opening SQLite can leave an empty file. No part of the import may have committed.
+  if (fs.existsSync(path.join(directory, 'notes.sqlite'))) {
+    const db = index()
+    try {
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'notes'").get()) {
+        expect(db.prepare('SELECT * FROM notes').all()).toEqual([])
+      }
+    } finally {
+      db.close()
+    }
+  }
+
+  errors = []
+  await offer(store, next)
+  expect(fs.readFileSync(notes(), 'utf8')).toBe(text(whole) + text(next))
+  check_last(whole, next)
+  check_index(older, whole, next)
+})
+
 test('one indexed row per sound across import, restart and next-day replay', async () => {
   const a = note(1, 64, now - day_ms)
   const b = { ...note(2, 64, now, other), request_id: a.request_id }
