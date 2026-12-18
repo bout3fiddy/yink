@@ -139,7 +139,7 @@ jobs:
           git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           git tag --list --format='%(contents)' "$GITHUB_REF_NAME" >out/notes.md
           [ -s out/notes.md ] || echo 'What https://yink.app/install installs.' >out/notes.md
-          # The installer shipped before the rename still asks for the old archive name.
+          # The installer shipped before the rename, and a return to a release, ask for the old name.
           cp yink.tar.gz tldraw-sync.tar.gz
           gh release create "$GITHUB_REF_NAME" yink.tar.gz tldraw-sync.tar.gz \
             "out/app-${{ steps.app.outputs.id }}.pack" --title "Yink $version" --latest \

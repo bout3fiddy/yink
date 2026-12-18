@@ -595,7 +595,8 @@ download() {
       row_put "$row" label "Kept Yink $target_version"
       return
     done
-    archive=https://github.com/bout3fiddy/yink/releases/download/v$target_version/yink.tar.gz
+    # Every release has this name; those up to 1.0.0 have no yink.tar.gz.
+    archive=https://github.com/bout3fiddy/yink/releases/download/v$target_version/tldraw-sync.tar.gz
   fi
   archive_get || fail "Yink did not download. Check the internet connection, then run this again."
   mkdir "$tmp/code"

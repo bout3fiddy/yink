@@ -137,6 +137,30 @@ function archive_make(root: string, name: string) {
   return 'file://' + file
 }
 
+// Rollback Fetch: a release that is not kept is downloaded under the name all releases have.
+test('a return to 1.0.0, not kept, downloads the archive it published', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-return-'))
+  try {
+    const file = archive_make(root, 'tldraw-sync').slice('file://'.length)
+    const result = run_fixture(root, `
+      home=$HOME tmp=$HOME/tmp target_version=1.0.0 archive='' row=1
+      mkdir "$tmp"
+      row_put() { :; }
+      curl() {
+        case "$*" in
+          *releases/download/v1.0.0/tldraw-sync.tar.gz*) cp "$file" "$tmp/code.tar.gz" ;;
+          *) return 22 ;;
+        esac
+      }
+      download && cat "$tmp/version"
+    `, { file })
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
+    expect(result.stdout.toString()).toBe('1.0.0')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('the first Yink upgrade keeps data, the service and both commands', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-upgrade-'))
   try {
