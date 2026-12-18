@@ -6,15 +6,17 @@
 // the server dying in the middle of a save) and checks, as it goes and at the end:
 //
 //   Fidelity     A fetch never returns an image of anything but the current document.
-//   Durability   A restart restores exactly the last board written to disk, and no change
-//                waits longer than `save_delay_ms_max` to be written.
+//   Durability   A restart restores exactly the last board written to disk, a push is answered
+//                only once the disk holds it (Canvas AckedKept), and no change waits longer
+//                than `save_delay_ms_max` to be written. A commit that fails lets its page go
+//                as a drop, to connect and push again; no page is shown a sync error.
 //   Convergence  Once faults stop, every device and the disk hold the same document.
 //   Liveness     Once faults stop, a fetch succeeds.
 //
 // The native scene runs in the same world: a host agent edits it and retries its requests
 // (`simulated_agent.ts`), and both pens carry the board's shared Undo history
 // (`simulated_pad.ts`), tapping Undo and Redo while revisions arrive, the socket drops and the
-// board dies between a journal write and a room write. On top of the four above:
+// board dies on either side of the revision commit. On top of the four above:
 //
 //   Acknowledged A revision the board acknowledged is still a revision after any restart.
 //   Exactly once A request is written at most once, however often and whenever it is retried.
@@ -23,6 +25,7 @@
 //                nothing of the board and has seen its newest revision, and Undo tapped until
 //                it ends leaves every device and the disk agreeing again.
 
+import { TLSyncErrorCloseEventCode } from '@tldraw/sync-core'
 import type { TLShape } from 'tldraw'
 import { drawing_uploader_create, type DrawingUploader } from '../client/drawing_uploader'
 import { revert_answer, type Revert } from '../client/native_history'
@@ -59,6 +62,8 @@ type Reply = 'push' | 'receipt' | 'edit' | 'revert' | 'upload' | 'piece'
 type Recording = {
   readonly steps: readonly Step[]
   readonly crash?: { readonly index: number; readonly when: 'before' | 'after' }
+  // A write that fails, as on a full disk, while the process lives on.
+  readonly fail?: number
   readonly lose_reply?: number
 }
 export type SimulationOptions = { readonly seed: number } &
@@ -71,6 +76,9 @@ export type SimulationResult = {
   readonly replies: readonly Reply[]
   readonly lost: Reply | null
   readonly receipts: number
+  // Pages the board let go as a drop, and how many writes came before each recorded step.
+  readonly drops: number
+  readonly step_writes: readonly number[]
 }
 
 const stats_zero = {
@@ -104,6 +112,8 @@ const session = 'default'
 const undo_walk_taps_max = 64
 const undo_walk_tap_ms = 400
 const recorded_step_ms = 400
+// "Try again later": a page let go with it connects again.
+const drop_code = 1013
 const png_signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 // Replaying a recording sends this exact piece again, even if its first reply never came.
 const piece = {
@@ -169,6 +179,9 @@ class Simulator {
   private at_crash: FileName[] | null = null
   private readonly replies: Reply[] = []
   private lost: Reply | null = null
+  private fail_used = false
+  private drops = 0
+  private readonly step_writes: number[] = []
 
   constructor(
     private readonly prng: Prng,
@@ -183,9 +196,13 @@ class Simulator {
         assert(!this.piece_kept, 'the recorded piece was written once')
         this.piece_kept = true
       }
-      if (name === 'native.journal') {
+      // A room commit is already a revision commit, even if the old-file
+      // copies never happen. Only the very first snapshot predates the journal.
+      if (name === 'native.journal' || (name === 'board.snapshot' && this.journal !== null)) {
         this.journal = journal_read(this.disk)
-        const entry = this.journal?.entries.at(-1)
+        assert(this.journal?.pending === null, 'Revisions: Settled at every write')
+        assert(this.journal.sequence_next - 1 === this.revision_saved, 'Revisions: same head')
+        const entry = this.journal.entries.at(-1)
         if (entry?.request_id) {
           // A lost reply leaves no trace at the agent. Count the commits independently.
           const prior = this.committed.get(entry.request_id)
@@ -229,6 +246,8 @@ class Simulator {
       replies: this.replies,
       lost: this.lost,
       receipts: this.receipts,
+      drops: this.drops,
+      step_writes: this.step_writes,
     }
   }
 
@@ -240,6 +259,7 @@ class Simulator {
     for (let step = 0; step < steps_count; step += 1) {
       if (this.recording) {
         const action = this.recording.steps[step]!
+        this.step_writes.push(this.writes.length)
         this.action(action)
         await this.run_for(recorded_step_ms)
         if (action === 'draw' && !this.at_crash) {
@@ -309,7 +329,7 @@ class Simulator {
           const board = this.board
 
           if (board === null) resolve(lost)
-          else void board.native.revert(sequence, seen, () => true).then(answer).catch(this.failed)
+          else answer(board.native.revert(sequence, seen, () => true))
         }, this.prng.between(1, latency_ms_max))
       })
   }
@@ -433,12 +453,13 @@ class Simulator {
 
   private network_to_client(client: SimulatedClient, connection: Connection, text: string): void {
     if (!connection.open) return
+    const message = JSON.parse(text)
+    if (push_committed(message)) this.acked_kept()
     const at_ms = this.delivery_at_ms(connection.to_client_at_ms)
     connection.to_client_at_ms = at_ms
     this.time.timeout_set(() => {
       if (!connection.open) return
       this.trace(`to-client ${client.name}`)
-      const message = JSON.parse(text)
       if (this.recording && push_committed(message) && this.drop('push')) {
         return this.client_restart(client)
       }
@@ -462,7 +483,7 @@ class Simulator {
       server_socket: {
         readyState: 1,
         send: (data) => this.network_to_client(client, connection, data),
-        close: () => this.connection_drop(client, connection),
+        close: (code) => this.server_closed(client, connection, code),
       },
     }
     client.connection = connection
@@ -500,6 +521,20 @@ class Simulator {
     this.trace(`disconnect ${client.name}`)
   }
 
+  // The board lets a page go. After a drop the page connects again, as a browser's does; the
+  // sync library's error code would stop it in front of the person.
+  private server_closed(client: SimulatedClient, connection: Connection, code?: number): void {
+    if (code === TLSyncErrorCloseEventCode) {
+      this.failed(new AssertionError('Canvas: a page is let go as a drop, never an error'))
+    }
+    const dropped = code === drop_code && connection.open
+    this.connection_drop(client, connection)
+    if (!dropped) return
+    this.drops += 1
+    this.trace(`drop ${client.name}`)
+    this.client_restart(client)
+  }
+
   // The sync client asks for a fresh socket when it stops hearing from the server.
   private client_restart(client: SimulatedClient): void {
     if (client.connection !== null) this.disconnect(client)
@@ -511,6 +546,12 @@ class Simulator {
   // Server lifecycle.
 
   private arm_next(): void {
+    if (this.recording?.fail === this.writes.length && !this.fail_used) {
+      this.fail_used = true
+      this.disk.dies_on_fault = false
+      this.disk.write_fault_armed = true
+      return
+    }
     const fault = this.recording?.crash
     if (this.at_crash || fault?.when !== 'before' || fault.index !== this.writes.length) return
     this.disk.dies_on_fault = true
@@ -573,8 +614,11 @@ class Simulator {
     this.trace(`restart ${this.board.document_state().hash}`)
   }
 
-  // Called by the disk when a board write has landed. The hash is recomputed from the bytes,
-  // independently of the board, so the durability check does not trust the code under test.
+  // Called by the disk when a board write has landed: a save of the whole room, or a commit of
+  // the room's own transaction, which the disk reports as the board it then holds (what
+  // `read('board.snapshot')` returns), and fails before it commits when a fault is armed.
+  // The hash is recomputed from the bytes, independently of the board, so the durability
+  // check does not trust the code under test.
   private board_written(bytes: Uint8Array): void {
     const decoded = envelope_decode(bytes, 'board')
     assert(decoded.ok, 'a written board decodes')
@@ -605,8 +649,8 @@ class Simulator {
     this.canvas(this.board)
   }
 
-  // Revisions.Durable (Acknowledged). A pending intent can be newer than the last
-  // confirmation. It cannot stand in for the settled journal or for the saved room.
+  // Revisions.Durable (Acknowledged). The room and the journal can be newer
+  // than the last confirmation if a reply was lost.
   private revisions_acknowledged(board: Board): void {
     const acknowledged = this.revision_acknowledged
     assert(this.journal !== null, 'the board has a durable journal')
@@ -629,6 +673,14 @@ class Simulator {
     assert(event.request_id === this.request.request_id, 'Requests: same request')
     assert(event.text === this.request.text, 'Requests: same words')
     assert(event.created_at_ms === expected.created_at_ms, 'Requests: same time')
+  }
+
+  // Canvas.AckedKept. Whenever the board answers a push, its disk holds the room as it is:
+  // a restart restores the last board written, so it keeps every push a page was answered.
+  private acked_kept(): void {
+    const board = this.board
+    if (board === null || board.document_state().hash === this.durable_hash) return
+    this.failed(new AssertionError('Canvas: AckedKept, a push is answered once its disk holds it'))
   }
 
   private canvas(board: Board): void {
@@ -765,7 +817,7 @@ class Simulator {
         const sequence = this.agent.decided(request, outcome)
         if (sequence !== null && this.board === board) this.acknowledge(sequence)
       }
-      void board.native.edit(request.edit, () => true).then(decided).catch(this.failed)
+      decided(board.native.edit(request.edit, () => true))
     }, this.prng.between(1, latency_ms_max))
   }
 

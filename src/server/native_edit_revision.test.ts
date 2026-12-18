@@ -34,7 +34,6 @@ import { scene_request_parse, type SceneRequest } from './native_scene_request'
 import {
   revision_apply,
   revision_edit_plan,
-  revision_intend,
   revision_journal_create,
   revision_journal_decode,
   revision_journal_encode,
@@ -45,6 +44,7 @@ import {
   revisions_retained_max,
   type RevisionConflict,
   type RevisionJournal,
+  type RevisionPlan,
   type RevisionWriteResult,
 } from './native_edit_revision'
 
@@ -107,12 +107,11 @@ class Board {
   async write(
     action: Parameters<typeof revision_write>[0]['action'],
   ): Promise<RevisionWriteResult> {
-    const result = await revision_write({
+    const result = revision_write({
       room: this.room,
-      room_epoch,
       journal: this.journal,
       action,
-      saver: { save: (journal) => this.saved.push(revision_journal_encode(journal)) },
+      save: (journal) => this.saved.push(revision_journal_encode(journal)),
     })
     this.journal = result.journal
     return result
@@ -208,18 +207,16 @@ test('a new tap after the controls scan diverges the entire write', async () => 
   const parsed = scene_request_parse({ adds: [geo('shape:new-box')], deletes: [], updates: [],
     view_controls: { ...config, controls: [] } })
   assert(parsed.ok, 'the request removes the unused control and adds a shape')
-  let raced = false
-  const result = await revision_write({
-    room: board.room, room_epoch, journal: board.journal,
+  // Feed the planner the pre-tap snapshot and the applier the live transaction.
+  const snapshot = board.room.getCurrentSnapshot()
+  board.human_put({ ...geo('shape:human'), meta: {
+    view: { on_tap: { control: 'details', value: 'on' } },
+  } })
+  const result = revision_write({
+    room: { storage: board.room.storage, getCurrentSnapshot: () => snapshot },
+    journal: board.journal,
     action: { kind: 'edit', request_id: 'race-extra', request: parsed.request },
-    saver: { save: (journal) => {
-      if (!journal.pending || raced) return
-
-      raced = true
-      board.human_put({ ...geo('shape:human'), meta: {
-        view: { on_tap: { control: 'details', value: 'on' } },
-      } })
-    } },
+    save: () => { throw Error('a diverged revision must not be saved') },
   })
   expect(result.kind).toBe('diverged')
   expect(result.journal.entries).toHaveLength(0)
@@ -475,15 +472,13 @@ test('a preview guards even the shapes it only read while a save is in flight', 
   const reads = [{ id: 'shape:b', base_hash: board.hash('shape:b') }]
   const edit = { ...request({ updates: [update(board, 'shape:a', { x: 21 })] }), reads }
   const before = board.hash('shape:a')
-  let raced = false
-  const result = await revision_write({
-    room: board.room, room_epoch, journal: board.journal,
+  const snapshot = board.room.getCurrentSnapshot()
+  board.human_put({ ...board.record('shape:b'), x: 82 })
+  const result = revision_write({
+    room: { storage: board.room.storage, getCurrentSnapshot: () => snapshot },
+    journal: board.journal,
     action: { kind: 'edit', request_id: 'race-sketch', request: edit },
-    saver: { save: (journal) => {
-      if (!journal.pending || raced) return
-      raced = true
-      board.human_put({ ...board.record('shape:b'), x: 82 })
-    } },
+    save: () => { throw Error('a diverged revision must not be saved') },
   })
   expect(result.kind).toBe('diverged')
   expect(board.hash('shape:a')).toBe(before)
@@ -700,6 +695,17 @@ test('the journal retains eight revisions; older ones expire, unknown ones refus
   saved_matches(board)
 })
 
+// Produce the old on-disk input independently. Production only writes settled receipts.
+function legacy_intent(journal: RevisionJournal, plan: RevisionPlan): string {
+  assert(plan.entry.sequence === journal.sequence_next, 'the plan is current')
+  assert(plan.entry.write_clock > journal.clock_observed, 'the write would advance the clock')
+  const { entry, id_sequence_next } = plan
+  const changes = entry.changes.map(({ id, before, after }) => [id, before, after])
+  const pending = { entry: { ...entry, changes }, id_sequence_next }
+  return JSON.stringify({ ...JSON.parse(revision_journal_encode(journal)), id_sequence_next,
+    pending })
+}
+
 test('a restart settles a pending revision from the room and never reuses minted ids', async () => {
   const board = board_open()
   board.human_put(stroke('shape:rough'))
@@ -709,9 +715,7 @@ test('a restart settles a pending revision from the room and never reuses minted
   })
   const planned = revision_edit_plan(board.journal, board.view(), 'request-crash', parsed)
   assert(planned.kind === 'planned', 'the edit is plannable')
-  const intended = revision_intend(board.journal, planned.plan)
-  assert(intended.ok, 'the plan is current')
-  const saved_intent = revision_journal_encode(intended.journal)
+  const saved_intent = legacy_intent(board.journal, planned.plan)
   await board.room.updateStore((store) => {
     const clock = board.room.getCurrentDocumentClock()
     expect(revision_apply(store, planned.plan, clock)).toBe('applied')
@@ -725,7 +729,7 @@ test('a restart settles a pending revision from the room and never reuses minted
   const viewed = room_view_create(restarted.getCurrentSnapshot(), room_epoch)
   const decoded = revision_journal_decode(saved_intent)
   assert(viewed.ok && decoded.ok, 'both survive the restart')
-  const settled = revision_settle(decoded.journal, viewed.view, 'observe')
+  const settled = revision_settle(decoded.journal, viewed.view)
   assert(settled.ok, 'the lineage is unchanged')
   restarted.close()
   expect(settled.journal.entries.map((entry) => entry.request_id)).toEqual(['request-crash'])
@@ -743,9 +747,9 @@ test('a restart settles a pending revision from the room and never reuses minted
     }),
   )
   assert(second.kind === 'planned', 'the add is plannable')
-  const reserved = revision_intend(board.journal, second.plan)
+  const reserved = revision_journal_decode(legacy_intent(board.journal, second.plan))
   assert(reserved.ok, 'the plan is current')
-  const recovered = revision_settle(reserved.journal, board.view(), 'observe')
+  const recovered = revision_settle(reserved.journal, board.view())
   assert(recovered.ok, 'the lineage is unchanged')
   expect(recovered.journal.entries.length).toBe(2)
   expect(recovered.journal.sequence_next).toBe(3)
@@ -790,7 +794,7 @@ test('a delete-only revision is recognized after a restart by its exact marker o
   const parsed = request({ deletes: [removal(board, 'shape:rough')] })
   const planned = revision_edit_plan(board.journal, board.view(), 'request-delete', parsed)
   assert(planned.kind === 'planned', 'the delete is plannable')
-  const intended = revision_intend(board.journal, planned.plan)
+  const intended = revision_journal_decode(legacy_intent(board.journal, planned.plan))
   assert(intended.ok, 'the plan is current')
   const marker = revision_marker(room_epoch, planned.plan.entry)
   await board.room.updateStore((store) => {
@@ -804,7 +808,7 @@ test('a delete-only revision is recognized after a restart by its exact marker o
   // Crash before the settle. The restart drops the tombstone; the marker is what remains.
   const saved = board.room.getCurrentSnapshot()
   const settle = (snapshot: RoomSnapshot) => {
-    const settled = revision_settle(intended.journal, restarted_view(snapshot), 'observe')
+    const settled = revision_settle(intended.journal, restarted_view(snapshot))
     assert(settled.ok, 'the lineage is unchanged')
     expect(settled.journal.pending).toBeNull()
     return settled.journal
@@ -843,22 +847,17 @@ test('a failed intent save or a diverged write leaves the room and journal untou
   board.human_put(stroke('shape:rough'))
   const before = board.state()
   const journal_before = board.journal
-  const failing = revision_write({
+  const failing = () => revision_write({
     room: board.room,
-    room_epoch,
     journal: board.journal,
     action: {
       kind: 'edit',
       request_id: 'request-disk',
       request: request({ updates: [update(board, 'shape:rough', { x: 5 })] }),
     },
-    saver: {
-      save: () => {
-        throw new Error('disk full')
-      },
-    },
+    save: () => { throw new Error('disk full') },
   })
-  await expect(failing).rejects.toThrow('disk full')
+  expect(failing).toThrow('disk full')
   expect(board.state()).toEqual(before)
   expect(board.journal).toBe(journal_before)
 
@@ -872,7 +871,7 @@ test('a failed intent save or a diverged write leaves the room and journal untou
     }),
   )
   assert(planned.kind === 'planned', 'the edit is plannable')
-  const intended = revision_intend(journal_before, planned.plan)
+  const intended = revision_journal_decode(legacy_intent(journal_before, planned.plan))
   assert(intended.ok, 'the plan is current')
   board.human_put({ ...board.record('shape:rough'), x: 7 })
   const raced = board.state()
@@ -881,7 +880,7 @@ test('a failed intent save or a diverged write leaves the room and journal untou
     expect(revision_apply(store, planned.plan, clock)).toBe('diverged')
   })
   expect(board.state()).toEqual(raced)
-  const settled = revision_settle(intended.journal, board.view(), 'not_applied')
+  const settled = revision_settle(intended.journal, board.view())
   assert(settled.ok, 'the lineage is unchanged')
   expect(settled.journal.entries).toEqual([])
   expect(settled.journal.pending).toBeNull()
@@ -902,7 +901,7 @@ test('a replaced or rolled-back room lineage plans and settles nothing', async (
     kind: 'unavailable',
     problem: 'room_clock_regressed',
   })
-  expect(revision_settle(board.journal, rolled, 'observe')).toEqual({
+  expect(revision_settle({ ...board.journal, pending: null }, rolled)).toEqual({
     ok: false,
     problem: 'room_clock_regressed',
   })

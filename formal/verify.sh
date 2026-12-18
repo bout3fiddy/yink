@@ -114,6 +114,7 @@ check Revisions Revisions pass
 mutate Revisions AckEarly Durable
 mutate Revisions RetryExpired NoReturn
 mutate Revisions IgnoreRoom Settled
+mutate Revisions SplitCommit Durable
 
 check WorkspaceStore WorkspaceStore pass
 mutate WorkspaceStore PublishFirst Durable
@@ -277,6 +278,9 @@ mutate Canvas IgnoreHash UnchangedTarget
 mutate Canvas SkipHead Latest
 mutate Canvas ReuseRoot NoOldWrites
 mutate Canvas PartialEdit Whole
+mutate Canvas AckEarly AckedKept
+mutate Canvas AckFailed AckedKept
+mutate Canvas FailAsError AckedKept
 
 check Media Media pass
 mutate Media SweepNamed Available

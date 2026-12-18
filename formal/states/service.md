@@ -19,8 +19,8 @@ marks boundaries that already had an explicit owner.
 | B09 | `Board.connection` checks socket identity on replacement and detach. |
 | B10 | `Persistence` binds a deadline to dirty data and keeps a failed save unsaved. |
 | B11 | `BoardEvents.commit` reads back uncertain writes before publishing a new state. |
-| B12 | `NativeScene.WriteState` owns the writer until ready or recovering. |
-| B13 | Retained `RevisionWrite` and `revision_settle` resolve pending intent by observation. |
+| B12 | `NativeScene` checks authorization and decides the write in the same turn. |
+| B13 | `revision_write` commits records and receipt together. Only 1.13.0 import uses `revision_settle`. |
 | B14 | `replay_window` distinguishes fresh, retained, expired and unknown edits. |
 | B15 | Retained `change_members` checks roster revision and records reconciliation debt. |
 | B16 | `BoardRegistry.attach` selects preservation or interruption at the handoff. |

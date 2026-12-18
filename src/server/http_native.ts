@@ -122,7 +122,7 @@ export async function native_edit_route(
   if (foreign.length > 0) return edit_invalid(foreign.slice(0, 8))
 
   const grant = body_grant(request)
-  return outcome_response(session, await board.native.edit(edit, () => grant?.live ?? true, grant))
+  return outcome_response(session, board.native.edit(edit, () => grant?.live ?? true))
 }
 
 // Words an agent wrote plainly as props.text, kept as the rich text the canvas draws. A shape
@@ -205,7 +205,8 @@ export async function native_revert_route(
 
   assert(lookup.board.session === session, 'a pad reverts on its own board only')
   const grant = body_grant(request)
-  return outcome_response(session, await lookup.board.native.revert(sequence, seen, current, grant))
+  const authorized = () => (grant?.live ?? true) && current()
+  return outcome_response(session, lookup.board.native.revert(sequence, seen, authorized))
 }
 
 function edit_invalid(errors: readonly string[]): Response {

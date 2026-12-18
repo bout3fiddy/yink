@@ -74,15 +74,19 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
   }
 }
 
-// Why tldraw's schema refuses a shape or binding, in its own words, which name the record and
-// the field; null when it fits.
-export function record_schema_problem(record: TLRecord): string | null {
+// The room's low-level storage accepts raw records. Check every native put against
+// the same schema and prior record as the room updater, including page and marker puts.
+export function record_schema_problem(record: TLRecord, before?: TLRecord): string | null {
   assert(record !== null && typeof record === 'object', 'a record to judge is an object')
-  assert(record.typeName === 'shape' || record.typeName === 'binding', 'a shape or binding')
+  assert(!before || before.id === record.id, 'a previous version has the same id')
 
   try {
-    if (record.typeName === 'shape') schema.types.shape.validate(record)
-    else schema.types.binding.validate(record)
+    if (!Object.hasOwn(schema.types, record.typeName)) {
+      return `Missing definition for record type ${record.typeName}`
+    }
+    const type: { validate(record: unknown, before?: TLRecord): unknown } =
+      schema.types[record.typeName]
+    type.validate(record, before)
 
     return null
   } catch (error) {

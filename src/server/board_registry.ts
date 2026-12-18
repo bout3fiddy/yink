@@ -79,7 +79,9 @@ import { ChangeBell } from './change_bell'
 import { workflows_board_remove, type Workflows } from './workflow_store'
 import { WorkflowHost } from './workflow_host'
 import { generation_valid } from '../shared/generation'
-import { envelope_decode, envelope_encode, StorageError, type Disk } from './storage'
+import {
+  BoardFileError, envelope_decode, envelope_encode, StorageError, type Disk,
+} from './storage'
 
 export type RegistryEnvironment = {
   readonly time: Time
@@ -544,7 +546,15 @@ export class BoardRegistry {
         }
 
         const disk = id === board_default_id ? env.disk : env.disk_board(id)
-        Board.verify_native(disk, activating)
+        try {
+          Board.verify_native(disk, activating)
+        } catch (error) {
+          // A damaged SQLite file belongs to this board. On a normal restart its
+          // lookup reports the damage. Activation still requires every board.
+          if (activating || id === board_default_id || !(error instanceof BoardFileError)) {
+            throw error
+          }
+        }
       }
     }
 
@@ -705,7 +715,6 @@ export class BoardRegistry {
 
     const room = this.board(id)
     if (room.kind !== 'board') return 'unavailable'
-    if (remove && room.board.native.writing(remove)) return 'member_writing'
 
     const roster = this.rosters.get(id)
     const version = (roster?.version ?? 0) + 1
@@ -895,8 +904,6 @@ export class BoardRegistry {
       const room = this.board(id)
 
       if (room.kind !== 'board') return room.kind
-
-      if (!room.board.native.idle()) return 'busy'
 
       const cut = handoff.kind === 'interrupt' ? handoff.cuts.get(id) : undefined
 
@@ -1239,14 +1246,12 @@ export class BoardRegistry {
     )
   }
 
-  remove(id: string): 'removed' | 'not_found' | 'busy' {
+  remove(id: string): 'removed' | 'not_found' {
 
     // Retry the previous cleanup before recording another. One durable slot bounds recovery.
     const retry = this.pending === id
 
     if (!retry && this.find(id) === null) return 'not_found'
-
-    if (this.boards.get(id)?.native.idle() === false) return 'busy'
 
     this.cleanup()
 
@@ -1272,7 +1277,6 @@ export class BoardRegistry {
     this.boards.delete(id)
     this.used_ms.delete(id)
     this.summary_forget(id)
-    assert(board === undefined || board.native.idle(), 'no native writer can outlive deletion')
     board?.destroy()
     this.cleanup()
     assert(this.find(id) === null, 'a deleted board cannot reopen')
