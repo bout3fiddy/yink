@@ -120,7 +120,7 @@ test('closing a socket can finish a read before revocation reaches its reservati
   expect(returned).toBe(1)
 })
 
-test('a device forgotten while its picture is drawn is refused, not told the render failed', async () => {
+test('a device forgotten while its picture is drawn is only refused', async () => {
   const time = new VirtualTime()
   const registry = BoardRegistry.open(registry_environment_simulated(time))
   try {
