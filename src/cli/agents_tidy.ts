@@ -176,7 +176,8 @@ export function tidy_run(
       finish(false)
     })
     child.on('close', (code) => {
-      const live = run.grant.live
+      // Check quiet first so an overdue silence deadline ends the run before it is read.
+      const live = worker_ref?.quiet !== true && run.grant.live
       if (!live) worker_ref?.stop()
       run.exited()
       finish(live && code === 0 && tidy_write(folder, before, out))

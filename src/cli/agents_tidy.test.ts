@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { tidy_argv } from '../server/agents_config'
+import { grant_open } from '../server/grant'
+import { VirtualTime } from '../simulation/virtual_time'
 import { folder_ensure } from './board_context'
 import { tidy_accept, tidy_at_chars, tidy_prompt, tidy_run, tidy_wanted } from './agents_tidy'
 
@@ -75,6 +77,23 @@ test('a stopped tidy writes nothing', async () => {
   expect(slow.interrupted()).toBe(true)
   expect(await slow.done).toBe(false)
   expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
+})
+
+// The tidy ends at the silence limit before the supervisor's timer runs at that instant (#118).
+test('a tidy that returns at its silence limit writes nothing', async () => {
+  const folder = board(long(''))
+  const time = new VirtualTime()
+  const owner = grant_open({ kind: 'worker', id: 'host', time })
+  const [ready, go] = [path.join(folder, 'ready'), path.join(folder, 'go')]
+  const answer = 'printf "# Mechanics\\n\\nAbout: how the board works.\\n"'
+  const waits = `cat >/dev/null; touch '${ready}'; while [ ! -f '${go}' ]; do sleep 0.01; done`
+  time.timeout_set(() => fs.writeFileSync(go, 'go'), 180_000)
+  const run = tidy_run(['sh', '-c', `${waits}; ${answer}`], folder, 'Mechanics', owner)
+  while (!fs.existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(time.run_next(time.now_ms() + 180_000)).toBe(true)
+  expect(await run.done).toBe(false)
+  expect(fs.readFileSync(path.join(folder, 'AGENTS.md'), 'utf8')).toBe(long(''))
+  owner.end()
 })
 
 test('a Codex notes model reads the board text on stdin and returns the new file', async () => {
