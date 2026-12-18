@@ -37,10 +37,7 @@ import { bound_agent } from './http_todos'
 import { StorageError } from './storage'
 import { model_always, type ScheduleAsked } from './workflow_store'
 
-export type WorkflowsContext = {
-  readonly registry: BoardRegistry
-  readonly machine_key?: string
-}
+export type WorkflowsContext = { readonly registry: BoardRegistry }
 
 const refusal_status: Record<WorkflowRefusal, number> = {
   not_found: 404,
@@ -59,12 +56,11 @@ export async function workflows_route(
   context: WorkflowsContext,
 ): Promise<Response> {
   assert(url.pathname === path_workflows, 'only the workflows route comes here')
-  assert(context.machine_key === undefined || context.machine_key !== '', 'a machine key is set')
 
   try {
     if (request.method === 'GET') return await workflows_get(request, url, context.registry)
 
-    if (request.method === 'POST') return await workflows_post(request, url, context)
+    if (request.method === 'POST') return await workflows_post(request, context)
   } catch (error) {
     if (!(error instanceof StorageError) || error instanceof AssertionError) throw error
 
@@ -328,7 +324,7 @@ function post_named(
   return change_response(workflows.play(id, key, by))
 }
 
-async function workflows_post(request: Request, url: URL, context: WorkflowsContext) {
+async function workflows_post(request: Request, context: WorkflowsContext) {
   const body = await body_read(request, workflows_body_bytes_max)
 
   if (!body.ok) return body.response
@@ -339,7 +335,7 @@ async function workflows_post(request: Request, url: URL, context: WorkflowsCont
     return json_error(400, 'invalid_workflow', 'Send a JSON object.')
   }
 
-  const agent = bound_agent(request, url, context.registry, context.machine_key)
+  const agent = bound_agent(request, context.registry)
 
   if (request.headers.has('x-board-owner') && agent === null) {
     return json_error(403, 'unauthorized_agent', 'Board binding is not valid for this session.')

@@ -62,7 +62,7 @@ import {
 } from '../shared/whiteboard'
 import type { BoardEvent } from '../shared/whiteboard'
 import { helpers_valid, type HelpersReport } from '../shared/agent_helpers'
-import { grant_end, grant_open, type Grant } from './grant'
+import { grant_open, type Grant } from './grant'
 import type { Time } from '../shared/time'
 import { Board } from './board'
 import { board_summary, type BoardSummary } from './board_summary'
@@ -244,13 +244,14 @@ export class BoardRegistry {
 
   // A membership lasts across listener reconnects, up to removal or a binding handoff.
   agent_grant(board: string, member: string): Grant {
-    const lane = board + ':' + member
-    const prior = this.agent_grants.get(lane)
-    if (prior) return prior
-    assert(this.member_owner(board, member) !== null, 'a grant belongs to a member')
-    const grant = grant_open({ kind: 'agent', id: member, board, time: this.clock() })
-    this.agent_grants.set(lane, grant)
-    assert(this.find(board) !== null, 'an agent works on a listed board')
+    const lane = `${board}:${member}`
+    let grant = this.agent_grants.get(lane)
+    if (!grant) {
+      assert(this.member_owner(board, member) !== null, 'a grant belongs to a member')
+      grant = grant_open({ kind: 'agent', id: member, board, time: this.clock() })
+      this.agent_grants.set(lane, grant)
+      assert(this.find(board) !== null, 'an agent works on a listed board')
+    }
     return grant
   }
 
@@ -316,14 +317,13 @@ export class BoardRegistry {
 
   private detach(session: string, member = 'initial'): void {
     const id = `${session}:${member}`
-    const notify = this.listeners.get(id)?.notify
-    this.listeners.delete(id)
+    const had = this.listeners.delete(id)
     const grant = this.agent_grants.get(id)
     this.agent_grants.delete(id)
-    if (grant) grant_end(grant)
+    grant?.end()
     assert(!this.listeners.has(id), 'a displaced writer cannot subscribe during revocation')
 
-    if (notify) this.listeners_told(session)
+    if (had) this.listeners_told(session)
   }
 
   listener_seen(id: string): void {
@@ -1486,19 +1486,11 @@ export class BoardRegistry {
     return live
   }
 
-  private agents_end(): void {
-    for (const grant of this.agent_grants.values()) {
-      assert(grant.board !== null, 'a member belongs to a board')
-      this.detach(grant.board, grant.id)
-    }
-    assert(this.agent_grants.size === 0, 'every agent has stopped')
-  }
-
   // An orderly stop: every open board is saved.
   close(): void {
     assert(this.boards.size <= this.sessions.length, 'only listed rooms need closing')
     this.workflows_held?.close()
-    this.agents_end()
+    for (const grant of this.agent_grants.values()) this.detach(grant.board!, grant.id)
     this.summaries_load()
     const closing = [...this.boards].filter(([id]) => id !== board_default_id)
     const told = closing.map(([id, board]) => {
@@ -1525,7 +1517,7 @@ export class BoardRegistry {
 
   destroy(): void {
     this.workflows_held?.close()
-    this.agents_end()
+    for (const grant of this.agent_grants.values()) this.detach(grant.board!, grant.id)
 
     for (const board of this.boards.values()) board.destroy()
 

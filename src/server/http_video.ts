@@ -110,9 +110,7 @@ async function video_arrive(arrival: Arrival): Promise<Response> {
   let kept = false
   let discarded: Promise<void> | undefined
   const discard = () => (discarded ??= upload.discard())
-  const { reader, release } = body_reader(request, () => {
-    void discard().catch(() => undefined) // Joined in finally.
-  })
+  const { reader, release } = body_reader(request, () => void discard().catch(() => {}))
   assert(reader !== undefined, 'a video body has a reader')
   try {
     const signal = body_grant(request)?.signal

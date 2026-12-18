@@ -37,7 +37,7 @@ import {
   type Role,
 } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
-import { grant_open, grant_place_take, grant_places_open, type Grant } from './grant'
+import { grant_open, grant_place_take, grant_places_open, grant_timer, type Grant } from './grant'
 import type { Time, TimerHandle } from '../shared/time'
 import {
   text_code_points_max, type BoardEvent, type EventRequest, type EventState,
@@ -104,11 +104,6 @@ type Session = { role: Role; socket: WebSocketMinimal }
 type SyncMeta = { readonly guest: GuestStamp | null }
 type Image = { document_hash: string; bytes: Uint8Array }
 type DocumentState = { clock: number; hash: string; shapes_count: number }
-type Waiter = {
-  resolve: (result: ImageResult) => void
-  timer: TimerHandle
-  release?: (() => void) | null
-}
 // The first edit sets a deadline. Rescheduling may move the timer, never the deadline.
 // A failed flush leaves an unsaved clock, and an open board tries it again as a new edit.
 type Persistence =
@@ -126,7 +121,7 @@ export class Board {
   private readonly places = grant_places_open<Session>(sessions_count_max, sessions_guests_max)
   private readonly sessions = this.places.sessions
   private readonly local: Grant
-  private readonly waiters: Waiter[] = []
+  private readonly waiters = new Set<(result: ImageResult) => void>()
   private document_state_cached: DocumentState | null = null
   private persistence: Persistence = { phase: 'clean' }
   private readonly clock_opened: number
@@ -295,13 +290,9 @@ export class Board {
   // Keep a picture and give the canvas its record. Both are on disk before the name is told.
   // A full board first lets go of the pictures nothing shows any more. A picture for a page
   // that already shows as many as a page holds is refused, unless that page shows it already.
-  async picture_put(bytes: Uint8Array, page?: string | null): Promise<PicturePut>
-  async picture_put(
-    bytes: Uint8Array, page: string | null, grant?: Grant,
-  ): Promise<PicturePut | 'cancelled'>
   async picture_put(
     bytes: Uint8Array, page: string | null = null, grant?: Grant,
-  ): Promise<PicturePut | 'cancelled'> {
+  ): Promise<PicturePut> {
     assert(!this.closed, 'pictures are kept only by an open board')
     assert(bytes.byteLength > 0, 'a picture has bytes')
 
@@ -313,8 +304,7 @@ export class Board {
 
     let kept = this.pictures.put(bytes)
 
-    if (kept === 'full' && (await this.pictures_sweep()) > 0) {
-      if (grant && !grant.live) return 'cancelled'
+    if (kept === 'full' && (await this.pictures_sweep()) > 0 && grant?.live !== false) {
       kept = this.pictures.put(bytes)
     }
 
@@ -376,9 +366,10 @@ export class Board {
       new Uint8Array(await blob.slice(from, from + length).arrayBuffer())
     const size = await mp4_picture_size(read, video.bytes)
 
-    if (size === null || this.closed) return size === null ? 'not_playable' : 'not_kept'
+    if (size === null || this.closed || grant?.live === false) {
+      return size === null ? 'not_playable' : 'not_kept'
+    }
 
-    if (grant && !grant.live) return 'not_kept'
     const shown: CanvasVideo = { ...video, ...size }
 
     if (this.video_shown(video.sha256) === null) {
@@ -454,28 +445,18 @@ export class Board {
     assert(!this.closed, 'board is open')
     assert(session_id.length > 0, 'session id is not empty')
     // Network connections carry their admission. In-process pages use the board's clock.
-    const count = this.places.guests
-    assert(count <= sessions_guests_max, 'guests leave the owner places')
-    if (!holder && guest) {
-      for (const { grant } of this.sessions.values()) {
-        if (grant.kind === 'guest' && grant.id === guest.id) holder = grant
-      }
-      holder ??= grant_open({
-        kind: 'guest', id: guest.id, board: this.session, time: this.environment.time,
-      })
-    }
-    const grant = holder ?? this.local
+    const prior = this.sessions.get(session_id)?.grant
+    const { time } = this.environment
+    const grant = holder ?? (!guest ? this.local
+      : prior?.kind === 'guest' && prior.id === guest.id ? prior
+      : grant_open({ kind: 'guest', id: guest.id, board: this.session, time }))
     assert(grant.board === null || grant.board === this.session, 'a page stays on its board')
     assert((guest !== null) === (grant.kind === 'guest'), 'only guest sockets carry guest ink')
     assert(!guest || guest.id === grant.id, 'a page has its own stamp')
-    let connected = false
-    const close = () => {
-      if (!grant.signal.aborted) return socket.close() // A reconnect.
-      if (connected) this.room.handleSocketClose(session_id)
-    }
-    const place = grant_place_take(this.places, grant, session_id, close, { role, socket })
-    if (!place.ok) return false
-    connected = true
+    if (!grant.live) return false
+    const close = () =>
+      grant.signal.aborted ? this.room.handleSocketClose(session_id) : socket.close()
+    if (!grant_place_take(this.places, grant, session_id, close, { role, socket }).ok) return false
 
     this.room.handleSocketConnect({
       sessionId: session_id,
@@ -519,8 +500,8 @@ export class Board {
   // waited for, no edit being written. The registry closes a board idle for long enough.
   idle(): boolean {
     assert(!this.closed, 'only open rooms can be considered for eviction')
-    assert(this.waiters.length <= fetch_waiters_count_max, 'waiting image readers are bounded')
-    const waiting = this.waiters.length > 0 || !this.renders.idle()
+    assert(this.waiters.size <= fetch_waiters_count_max, 'waiting image readers are bounded')
+    const waiting = this.waiters.size > 0 || !this.renders.idle()
     return this.sessions.size === 0 && !waiting && this.native.idle()
   }
 
@@ -611,17 +592,13 @@ export class Board {
 
     if (result.kind === 'stale') return true
 
-    for (const waiter of this.waiters.splice(0)) {
-      this.environment.time.timeout_clear(waiter.timer)
-      waiter.release?.()
-      waiter.resolve(result)
-    }
+    for (const settle of this.waiters) settle(result)
 
-    assert(this.waiters.length === 0, 'every image waiter was settled')
+    assert(this.waiters.size === 0, 'every image waiter was settled')
     return true
   }
 
-  image_get(grant?: Grant): Promise<ImageResult> {
+  image_get(grant = this.local): Promise<ImageResult> {
     assert(!this.closed, 'board is open')
     const result = this.image_current()
 
@@ -631,30 +608,22 @@ export class Board {
       return Promise.resolve({ kind: 'stale', reason: 'stage_absent' })
     }
 
-    if (this.waiters.length === fetch_waiters_count_max) {
+    if (this.waiters.size === fetch_waiters_count_max) {
       return Promise.resolve({ kind: 'stale', reason: 'busy' })
     }
 
     return new Promise((resolve) => {
-      const waiter: Waiter = {
-        resolve,
-        timer: this.environment.time.timeout_set(() => {
-          const index = this.waiters.indexOf(waiter)
-          assert(index >= 0, 'a waiter that times out is still waiting')
-          this.waiters.splice(index, 1)
-          waiter.release?.()
-          resolve(this.image_current())
-        }, fetch_wait_ms_max),
+      let cancel: (() => void) | null = null, detach: (() => void) | null = null
+      const settle = (outcome: ImageResult) => {
+        if (!this.waiters.delete(settle)) return
+        cancel?.()
+        detach?.()
+        resolve(outcome)
       }
-      this.waiters.push(waiter)
-      waiter.release = grant?.own(() => {
-        const index = this.waiters.indexOf(waiter)
-        assert(index >= 0, 'only a waiting reader can be cancelled')
-        this.waiters.splice(index, 1)
-        this.environment.time.timeout_clear(waiter.timer)
-        resolve({ kind: 'stale', reason: 'busy' })
-      })
-      assert(this.waiters.length <= fetch_waiters_count_max, 'waiters are bounded')
+      this.waiters.add(settle)
+      cancel = grant_timer(grant, () => settle(this.image_current()), fetch_wait_ms_max)
+      detach = grant.own(() => settle({ kind: 'stale', reason: 'busy' }))
+      assert(this.waiters.size <= fetch_waiters_count_max, 'waiters are bounded')
     })
   }
 
@@ -971,16 +940,12 @@ export class Board {
 
     if (due.phase === 'dirty') time.timeout_clear(due.timer)
 
-    for (const waiter of this.waiters.splice(0)) {
-      time.timeout_clear(waiter.timer)
-      waiter.release?.()
-      waiter.resolve({ kind: 'stale', reason: 'busy' })
-    }
+    for (const settle of this.waiters) settle({ kind: 'stale', reason: 'busy' })
 
     this.renders.close()
     for (const place of this.sessions.values()) place.release()
     this.room.close()
-    assert(this.waiters.length === 0, 'no image fetch is left waiting')
+    assert(this.waiters.size === 0, 'no image fetch is left waiting')
     assert(this.room.isClosed(), 'the room is closed')
   }
 }

@@ -11,29 +11,21 @@ import {
   type RenderRequest,
 } from '../shared/board_render'
 import type { Grant } from './grant'
-import type { Time, TimerHandle } from '../shared/time'
+import type { Time } from '../shared/time'
 
 export type RenderResult =
   | { readonly kind: 'answer'; readonly answer: RenderAnswer }
   | { readonly kind: 'stage_absent' | 'stage_slow' | 'busy' }
 
-type Waiting = {
-  readonly resolve: (result: RenderResult) => void
-  readonly timer: TimerHandle
-  release?: (() => void) | null
-}
-
 export class BoardRenders {
-  private readonly waiting = new Map<string, Waiting>()
+  private readonly waiting = new Map<string, (result: RenderResult) => void>()
 
   constructor(private readonly time: Time) {}
 
   // Sends the request to the stages `send` reaches, and resolves with the first answer.
   // `send` returns how many stages it reached.
   ask(
-    request: RenderRequest,
-    send: (request: RenderRequest) => number,
-    grant?: Grant,
+    request: RenderRequest, send: (request: RenderRequest) => number, grant?: Grant,
   ): Promise<RenderResult> {
     assert(render_id_pattern.test(request.id), 'a request is named')
     assert(!this.waiting.has(request.id), 'a request is asked once')
@@ -43,18 +35,20 @@ export class BoardRenders {
     // Register before sending. Even a synchronous reply or a board closed
     // during dispatch must find its waiter and settle exactly once.
     return new Promise((resolve, reject) => {
-      const timer = this.time.timeout_set(() => {
-        this.settle(request.id, { kind: 'stage_slow' })
-      }, render_wait_ms_max)
-      const waiting: Waiting = { resolve, timer }
-      this.waiting.set(request.id, waiting)
-      waiting.release = grant?.own(() => this.settle(request.id, { kind: 'busy' }))
-      if (waiting.release === null) return
+      let release: (() => void) | null | undefined
+      const timer = this.time.timeout_set(
+        () => this.settle(request.id, { kind: 'stage_slow' }), render_wait_ms_max,
+      )
+      this.waiting.set(request.id, (result) => {
+        release?.(); this.time.timeout_clear(timer); resolve(result)
+      })
+      release = grant?.own(() => this.settle(request.id, { kind: 'busy' }))
+      if (release === null) return
       assert(this.waiting.size <= render_requests_count_max, 'waiting requests are bounded')
       try {
         if (send(request) === 0) this.settle(request.id, { kind: 'stage_absent' })
       } catch (error) {
-        waiting.release?.()
+        release?.()
         if (this.waiting.delete(request.id)) this.time.timeout_clear(timer)
         reject(error)
       }
@@ -70,12 +64,10 @@ export class BoardRenders {
 
   private settle(id: string, result: RenderResult): boolean {
     assert(render_id_pattern.test(id) || !this.waiting.has(id), 'a waiter has a valid id')
-    const waiting = this.waiting.get(id)
-    if (!waiting) return false
+    const done = this.waiting.get(id)
+    if (!done) return false
     this.waiting.delete(id)
-    waiting.release?.()
-    this.time.timeout_clear(waiting.timer)
-    waiting.resolve(result)
+    done(result)
     assert(!this.waiting.has(id), 'a receipt settles only once')
     return true
   }

@@ -9,8 +9,8 @@ import { chat_wait_ms } from '../shared/constants'
 import { news_encode, news_unchanged, news_version_valid } from '../shared/news'
 import { sha256 } from './board_pictures'
 import type { ChangeBell } from './change_bell'
-import { time_real, type Time } from '../shared/time'
-import { body_grant, body_signal, json_error } from './http_body'
+import { time_real } from '../shared/time'
+import { body_grant, json_error } from './http_body'
 import { wait_for_change } from './http_wait'
 
 type Waits = {
@@ -56,19 +56,23 @@ export async function held_look(
 ): Promise<Response | null> {
   assert(waits.settle_ms > 0 && waits.recheck_ms > waits.settle_ms, 'a held read yields')
   assert(Number.isFinite(waits.held_ms) && waits.held_ms > 0, 'a held read ends')
-  const signal = reader instanceof Request ? body_signal(reader) : reader
-  const time = reader instanceof Request ? body_grant(reader)?.time ?? time_real : time_real
+  const grant = reader instanceof Request ? body_grant(reader) : undefined
+  const signal = reader instanceof Request ? reader.signal : reader
+  const live = () => !signal.aborted && grant?.live !== false
+  const time = grant?.time ?? time_real
   const ends_ms = time.now_ms() + waits.held_ms
 
   for (;;) {
     const answer = await look()
     const left_ms = ends_ms - time.now_ms()
-    if (answer !== null || left_ms <= 0 || signal.aborted) return answer
+    if (answer !== null || left_ms <= 0 || !live()) return answer
 
     const woken = await wait_for_change(reader, bell, Math.min(left_ms, waits.recheck_ms))
     if (woken === 'refused') return null
-    if (woken === 'changed') await pause(signal, waits.settle_ms, time)
-    if (signal.aborted) return null
+    if (woken === 'changed') {
+      await wait_for_change(reader, { watch: () => () => {} }, waits.settle_ms)
+    }
+    if (!live()) return null
   }
 }
 
@@ -88,19 +92,4 @@ function json_text(text: string): Response {
   assert(text.startsWith('{"version":"'), 'a list goes out under its version')
   const headers = { 'content-type': 'application/json;charset=utf-8', 'cache-control': 'no-store' }
   return new Response(text, { headers })
-}
-
-function pause(signal: AbortSignal, ms: number, time: Time): Promise<void> {
-  assert(ms > 0 && ms < 1000, 'a change waits hardly at all for the next')
-  if (signal.aborted) return Promise.resolve()
-
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      time.timeout_clear(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    const timer = time.timeout_set(done, ms)
-    signal.addEventListener('abort', done, { once: true })
-  })
 }

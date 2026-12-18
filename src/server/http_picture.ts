@@ -36,10 +36,8 @@ export async function picture_put_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
 ): Promise<Response> {
   assert(board_id_pattern.test(session), 'a picture is kept by one board')
-  assert(typeof current === 'function', 'the sender is checked again after the body')
   const body = await body_read(request, body_bytes_max)
 
   if (!body.ok) return body.response
@@ -65,15 +63,14 @@ export async function picture_put_route(
 
   if (bytes.toString('base64') !== png) return unreadable()
 
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
-
   // Looked up after the body has arrived: the board may have been set aside meanwhile.
   const lookup = registry.board(session)
 
   if (lookup.kind !== 'board') return lookup_error(lookup)
 
   const kept = await lookup.board.picture_put(bytes, page, body_grant(request))
-  if (kept === 'cancelled') return body_revoked(request)!
+  const denied = body_revoked(request)
+  if (denied) return denied
 
   if (kept === 'not_png') {
     const limits = `up to ${megabytes} MiB and 8192 pixels a side`
@@ -133,8 +130,7 @@ export function picture_get_route(
 
   const pending = picture_copy_response(board, hash, width)
   // Two readers can share a job. Each answer belongs to its own admission.
-  if (!request) return pending
-  return body_wait(request, pending).then((answer) => body_revoked(request) ?? answer!)
+  return request ? body_wait(request, pending).then((a) => body_revoked(request) ?? a!) : pending
 }
 
 async function picture_copy_response(board: Board, hash: string, width: number) {

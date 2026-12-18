@@ -40,14 +40,12 @@ export class HttpWork {
 
     if (!(result instanceof Promise)) return result
 
-    if (held) this.held++
-    else this.pending++
+    if (held) this.held++; else this.pending++
     assert(this.pending <= requests_max && this.held <= held_waiting_max, 'one slot each')
     this.joining++
     const release = body_reserve(request, () => {
       assert((held ? this.held : this.pending) > 0, 'a completed operation held a slot')
-      if (held) this.held--
-      else this.pending--
+      if (held) this.held--; else this.pending--
     })
     return result.finally(() => {
       release()

@@ -35,16 +35,17 @@ export function grant_open({ kind, id, time, board, until_ms }: Admission): Gran
     if (timer !== undefined) time.timeout_clear(timer)
     controller.abort()
     // Set iteration skips work released by a preceding callback.
-    const failures: unknown[] = []
+    let failed: unknown
+    let threw = false
     for (const item of work) {
       try {
         item.stop()
       } catch (error) {
-        failures.push(error)
+        if (!threw) [failed, threw] = [error, true]
       }
     }
     work.clear()
-    if (failures.length) throw failures[0]
+    if (threw) throw failed
   }
   const watch = () => {
     if (until_ms === undefined) return
@@ -91,15 +92,13 @@ export function grant_timer(grant: Grant, run: Stop, delay_ms: number): Stop | n
   const release = grant_own(grant, clear)
   if (!release) return null
   timer = time.timeout_set(() => {
-    release()
-    if (timer !== undefined && grant.live) run()
+    const live = timer !== undefined
     timer = undefined
+    release()
+    if (live && grant.live) run()
   }, delay_ms)
   timer.unref?.()
-  return () => {
-    release()
-    clear()
-  }
+  return () => { release(); clear() }
 }
 
 type Place<T> = { grant: Grant; release: Stop; close: Stop; data: T }
@@ -145,10 +144,7 @@ export function grant_place_take<T>(
     sessions.delete(session_id)
     detach?.()
   }
-  const detach = grant_own(grant, () => {
-    release()
-    close()
-  })
+  const detach = grant_own(grant, () => { release(); close() })
   if (!detach) return { ok: false, reason: 'ended' }
   prior?.release()
   assert(!sessions.has(session_id), 'the prior socket has given up its place')

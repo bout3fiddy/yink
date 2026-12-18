@@ -54,11 +54,9 @@ export async function auto_send_route(request: Request): Promise<Response> {
     })
     return json_no_store(await answer.json())
   } catch {
-    const denied = body_revoked(request)
-    if (denied) return denied
-    worker_start()
-    return json_error(503, 'auto_send_away', 'The models are starting, or cannot run here.')
-  } finally {
-    cancel?.()
-  }
+    return body_revoked(request) ?? (
+      worker_start(),
+      json_error(503, 'auto_send_away', 'The models are starting, or cannot run here.')
+    )
+  } finally { cancel?.() }
 }

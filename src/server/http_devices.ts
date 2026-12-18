@@ -10,7 +10,9 @@
 
 import { assert } from '../shared/assert'
 import { device_name_length_max, devices_max } from './devices'
-import { device_named, device_paired, devices_serving, unpaired } from './http_agents'
+import {
+  device_named, device_paired, devices_end, devices_serving, unpaired,
+} from './http_agents'
 import {
   admission_revoked,
   body_discard,
@@ -24,13 +26,11 @@ import { json_no_store } from './http_sessions'
 
 export const device_paths = ['/api/devices', '/api/devices/name', '/api/devices/forget-one']
 
-// `closed` closes the live connections of the one device named, by its id, and no other's.
 export async function devices_settings_route(
   request: Request,
   pathname: string,
   mac: boolean,
   relay: boolean,
-  closed: (id: string) => void,
 ): Promise<Response> {
   assert(device_paths.includes(pathname), 'only the settings routes come here')
   assert(!mac || !relay, 'nothing over the handshake server is the Mac')
@@ -57,16 +57,9 @@ export async function devices_settings_route(
 
   if (!body.ok) return body.response
 
-  // A Mac request can also carry a token. Only that token needs separate authentication.
-  const grant = body_grant(request)
-  const shown = grant?.kind === 'device' ? (grant.live ? token : null)
-    : device_token(request, relay, device_paired)
+  if (pathname === '/api/devices/name') return device_name(request, token, body.value)
 
-  if (shown === null && !mac) return unpaired()
-
-  if (pathname === '/api/devices/name') return device_name(request, shown, body.value)
-
-  return device_forget_one(request, mac && shown === null, body.value, closed)
+  return device_forget_one(request, mac && token === null, body.value)
 }
 
 function device_name(request: Request, token: string | null, body: unknown): Response {
@@ -74,7 +67,7 @@ function device_name(request: Request, token: string | null, body: unknown): Res
   assert(serving !== null, 'a name is given on a board that serves devices')
 
   // The Mac's key is no device: there is no entry of its own to name.
-  if (token === null) return unpaired()
+  if (token === null || (!body_grant(request) && !device_paired(token))) return unpaired()
 
   const name = (body as { name?: unknown } | null)?.name
 
@@ -89,12 +82,7 @@ function device_name(request: Request, token: string | null, body: unknown): Res
   return json_no_store({ status: 'success', code: 'named', name: own.name })
 }
 
-function device_forget_one(
-  request: Request,
-  mac: boolean,
-  body: unknown,
-  closed: (id: string) => void,
-): Response {
+function device_forget_one(request: Request, mac: boolean, body: unknown): Response {
   const serving = devices_serving()
   assert(serving !== null, 'a device is forgotten on a board that serves devices')
   const id = (body as { id?: unknown } | null)?.id
@@ -104,7 +92,7 @@ function device_forget_one(
   }
 
   assert(!serving.devices.list(null).some((device) => device.id === id), 'a forgotten device left')
-  closed(id)
+  devices_end(id)
   if (admission_revoked(request)) body_released(request)
   console.error(`pairing: one device forgotten by ${mac ? 'this computer' : device_named(request)}`)
   return json_no_store({ status: 'success', code: 'forgotten', id })

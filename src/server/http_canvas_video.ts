@@ -19,10 +19,8 @@ export async function video_show_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
 ): Promise<Response> {
   assert(board_id_pattern.test(session), 'a video is shown by one board')
-  assert(typeof current === 'function', 'the sender is checked again after the body')
   const body = await body_read(request, body_bytes_max)
 
   if (!body.ok) return body.response
@@ -33,8 +31,6 @@ export async function video_show_route(
     const message = 'Send {"video": {"type", "bytes", "sha256"}}, as the board kept it.'
     return json_error(400, 'invalid_video', message)
   }
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const lookup = registry.board(session)
 

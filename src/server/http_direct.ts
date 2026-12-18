@@ -27,10 +27,6 @@ export function direct_peers(deps: Partial<DirectDeps> = {}): DirectPeers {
   return peers
 }
 
-export function direct_revoke(): void {
-  peers?.revoke()
-}
-
 export function direct_peers_forget(): Promise<void> {
   const stopped = peers?.stop()
   assert(peers === null || peers.size === 0, 'forgotten lines are closed')
@@ -61,12 +57,11 @@ export async function direct_route(
   }
 
   const device = device_token(request, true, device_paired)
-  if (device === null) return unpaired()
+  const id = device_socket_id(device)
+  if (!device || !id) return unpaired()
 
   const admitted = peers ?? direct_peers({ time: body_grant(request)?.time })
-  const id = device_socket_id(device)
-  if (!id) return unpaired()
-  const grant = device_grant(id, admitted.worker.time)
+  const grant = body_grant(request) ?? device_grant(id, admitted.worker.time)
   if (!body_grant(request)) body_admit(request, () => device_paired(device), grant)
   const body = await body_read(request, body_bytes_max, admitted.worker)
   if (!admitted.worker.live || !grant.live) {
@@ -80,8 +75,9 @@ export async function direct_route(
 
   if (url.pathname === direct_path) {
     if (said.saw !== undefined) admitted.saw(device, said.saw)
-    const job = admitted.meet(device, local, relay_origin, said.offer, grant)
-    const met = await body_wait(request, job, admitted.worker)
+    const met = await body_wait(
+      request, admitted.meet(device, local, relay_origin, said.offer, grant), admitted.worker,
+    )
     if (!met) return not_met()
     if ('full' in met) {
       return json_error(429, 'pages_full', 'This device has a line for every page it may have.')
@@ -90,10 +86,10 @@ export async function direct_route(
   }
 
   const meeting = typeof said.id === 'string' ? said.id : ''
-  const job = admitted.more(device, meeting, said.candidates, said.from)
-  const found = await body_wait(request, job, admitted.worker)
-  if (found) return answered({ candidates: found })
-  return over()
+  const found = await body_wait(
+    request, admitted.more(device, meeting, said.candidates, said.from), admitted.worker,
+  )
+  return found ? answered({ candidates: found }) : over()
 }
 
 const over = () =>

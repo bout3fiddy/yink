@@ -33,10 +33,8 @@ export async function render_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
 ): Promise<Response> {
   assert(board_id_pattern.test(session), 'a picture is of one board')
-  assert(typeof current === 'function', 'the host is checked again after the body')
   const body = await body_read(request, render_ask_bytes_max)
 
   if (!body.ok) return body.response
@@ -44,8 +42,6 @@ export async function render_route(
   const ask = render_ask_read(body.value)
 
   if (ask === null) return ask_unreadable()
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const lookup = registry.board(session)
 

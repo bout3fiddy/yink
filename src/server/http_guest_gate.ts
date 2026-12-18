@@ -20,7 +20,6 @@ const id_pattern = /^[0-9a-f]{16}$/
 let active_guests = new Guests()
 
 type Closable = { close(code?: number, reason?: string): void }
-const guest_sockets = new Map<string, Set<Closable>>()
 const guest_leases = new Map<string, Grant>()
 
 export function guests_store(): Guests {
@@ -29,31 +28,30 @@ export function guests_store(): Guests {
   return active_guests
 }
 
+const guest_end = (guest_id: string) => {
+  assert(id_pattern.test(guest_id), 'closing sockets names a valid guest id')
+  const grant = guest_leases.get(guest_id)
+  if (grant) grant_end(grant)
+}
+
 // Used by tests to isolate each run with a fresh Guests instance.
 export function guests_reset(replacement: Guests = new Guests()): Guests {
   assert(replacement instanceof Guests, 'replacement is a Guests instance')
-  for (const grant of guest_leases.values()) grant_end(grant)
+  for (const grant of [...guest_leases.values()]) grant_end(grant)
   assert(guest_leases.size === 0, 'reset ends even guests with no socket')
   active_guests = replacement
-  active_guests.on_revoke((guest_id) => guest_sockets_close(guest_id))
-  assert(guest_sockets.size === 0, 'reset leaves no lingering guest sockets')
+  active_guests.on_revoke(guest_end)
   return active_guests
 }
 
-active_guests.on_revoke((guest_id) => guest_sockets_close(guest_id))
+active_guests.on_revoke(guest_end)
 
 export function guest_socket_track(guest_id: string, socket: Closable, time = time_real) {
   assert(id_pattern.test(guest_id), 'tracked socket names a valid guest id')
-  let set = guest_sockets.get(guest_id)
-  if (set === undefined) {
-    set = new Set()
-    guest_sockets.set(guest_id, set)
-  }
-  set.add(socket)
-  assert(set.has(socket), 'socket is tracked under its guest')
   const grant = guest_grant(guest_id, time)
-  if (!grant.live) assert(!guest_sockets.has(guest_id), 'late opens close synchronously')
-  return grant
+  const release = grant_own(grant, () => socket.close(4002, 'Your guest session ended.'))
+  assert(release !== null || !grant.live, 'late opens close synchronously')
+  return { grant, release }
 }
 
 // The first request or socket starts the guest's single lease. Expiry withdraws the
@@ -61,43 +59,23 @@ export function guest_socket_track(guest_id: string, socket: Closable, time = ti
 export function guest_grant(guest_id: string, time: Time): Grant {
   assert(id_pattern.test(guest_id), 'a watched lease names a valid guest id')
   const existing = guest_leases.get(guest_id)
-  if (existing) {
-    assert(id_pattern.test(guest_id), 'a held lease names a valid guest id')
-    return existing
-  }
+  if (existing) return existing
   const guest = active_guests.session(guest_id)
   const grant = grant_open({
     kind: 'guest', id: guest_id, time, board: guest?.board, until_ms: guest?.expires_ms ?? 0,
   })
+  if (!grant.live) {
+    if (guest) active_guests.kick(guest.board, guest_id)
+    return grant
+  }
   guest_leases.set(guest_id, grant)
   assert(guest_leases.has(guest_id), 'a tracked guest has its lease watched')
   grant_own(grant, () => {
     guest_leases.delete(guest_id)
-    if (guest) active_guests.kick(guest.board, guest_id)
-    guest_sockets_close(guest_id)
+    active_guests.kick(guest!.board, guest_id)
     assert(active_guests.expiry(guest_id) === null, 'an ended lease is gone')
   })
   return grant
-}
-
-export function guest_socket_untrack(guest_id: string, socket: Closable): void {
-  assert(id_pattern.test(guest_id), 'untracked socket names a valid guest id')
-  const set = guest_sockets.get(guest_id)
-  if (set === undefined) return
-  set.delete(socket)
-  if (set.size === 0) guest_sockets.delete(guest_id)
-  assert(!set.has(socket), 'socket was removed from tracking')
-}
-
-export function guest_sockets_close(guest_id: string): void {
-  assert(id_pattern.test(guest_id), 'closing sockets names a valid guest id')
-  const grant = guest_leases.get(guest_id)
-  if (grant) return grant_end(grant)
-  const set = guest_sockets.get(guest_id)
-  if (set === undefined) return
-  guest_sockets.delete(guest_id)
-  for (const socket of [...set]) socket.close(4002, 'Your guest session ended.')
-  assert(!guest_sockets.has(guest_id), 'kicked guest keeps no live socket')
 }
 
 // Extract the guest token from the request's guest cookie or header, and authenticate it.

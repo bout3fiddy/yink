@@ -64,7 +64,6 @@ export async function native_edit_route(
   request: Request,
   registry: BoardRegistry,
   session: string,
-  current: () => boolean,
   author?: BoardMember,
 ): Promise<Response> {
   const body = await body_read(request, native_edit_bytes_max)
@@ -72,8 +71,6 @@ export async function native_edit_route(
   if (!registry.find(session)) return lookup_error({ kind: 'not_found' })
 
   if (!body.ok) return body.response
-
-  if (!current()) return json_error(403, 'not_authorized', 'The host assignment changed.')
 
   const value = body.value as Record<string, unknown> | null
 
@@ -124,7 +121,8 @@ export async function native_edit_route(
 
   if (foreign.length > 0) return edit_invalid(foreign.slice(0, 8))
 
-  return outcome_response(session, await board.native.edit(edit, current, body_grant(request)))
+  const grant = body_grant(request)
+  return outcome_response(session, await board.native.edit(edit, () => grant?.live ?? true, grant))
 }
 
 // Words an agent wrote plainly as props.text, kept as the rich text the canvas draws. A shape

@@ -229,14 +229,9 @@ export class DirectPeers {
   constructor(private readonly deps: DirectDeps) {
     assert(typeof deps.paired === 'function', 'a line is only ever a paired device own')
     this.worker = grant_open({ kind: 'worker', id: 'direct', time: deps.time ?? time_real })
-    this.worker.own(() => {
-      for (const peer of this.peers.values()) this.close(peer, null)
-    })
-    const again = () => {
-      this.sweep()
-      grant_timer(this.worker, again, sweep_ms)
-    }
-    grant_timer(this.worker, again, sweep_ms)
+    this.worker.own(() => { for (const peer of this.peers.values()) this.close(peer, null) })
+    const tick = () => { this.sweep(); grant_timer(this.worker, tick, sweep_ms) }
+    grant_timer(this.worker, tick, sweep_ms)
   }
 
   get size(): number {
@@ -704,12 +699,6 @@ export class DirectPeers {
       }
     }
     assert(this.peers.size <= peers_max, 'the devices met stay few')
-  }
-
-  // Forget runs before returning to the caller, including for devices still negotiating.
-  revoke(): void {
-    assert(this.peers.size <= peers_max, 'revocation visits only admitted peers')
-    for (const peer of this.peers.values()) this.current(peer)
   }
 
   async stop(): Promise<void> {

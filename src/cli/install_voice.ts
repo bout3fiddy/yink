@@ -71,9 +71,8 @@ export function voice_text(voice: Voice): string {
   return `${lines.join('\n')}\n`
 }
 
-export type KeyCheck = (
-  hear: Exclude<Hear, 'here'>, key: string, signal?: AbortSignal,
-) => Promise<boolean | null>
+export type KeyCheck = (h: Exclude<Hear, 'here'>, key: string, signal?: AbortSignal) =>
+  Promise<boolean | null>
 
 // Whether the service takes the key: true or false, or null when it could not be asked.
 export const key_check: KeyCheck = async (hear, key, signal) => {
