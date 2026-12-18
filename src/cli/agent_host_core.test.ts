@@ -229,6 +229,13 @@ test('a request sent again after its answer went unheard is answered again, not 
   const [answer] = core.claude(result('All 12 pass.'))
   expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
   expect(core.busy()).toBe(false)
+
+  // Refused or failed on the board, it is not taken: sent again, it is answered again.
+  const ack = answer as Extract<HostAction, { kind: 'ack' }>
+  core.heard(ack, 500)
+  expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
+  core.heard(ack, 409)
+  expect(core.request({ ...request, state: 'working' })).toEqual([answer!])
 })
 
 test('the person waits on an agent’s question only for its turn, says why, and goes first', () => {

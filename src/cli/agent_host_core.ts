@@ -190,6 +190,9 @@ type RunningTurn =
   | { phase: 'idle'; ids: [] }
   | { phase: 'running' | 'interrupting'; ids: string[] }
 
+// The answers kept until the board takes them.
+const unheard_max = 256
+
 export class HostCore {
   // Handed to Claude and not yet taken into a turn, by the uuid of the message that carried it.
   private readonly sent = new Map<string, string>()
@@ -522,12 +525,15 @@ export class HostCore {
     for (const action of answered) {
       if (action.kind === 'ack' && !this.owned.has(action.id)) this.unheard.set(action.id, action)
     }
+    // Those the board will never send again are few: the oldest go past a bound.
+    for (const id of [...this.unheard.keys()].slice(0, -unheard_max)) this.unheard.delete(id)
     return [...answered, ...this.released()]
   }
 
-  // The board heard an answer: a request sent again after it is the board's to refuse.
-  heard(action: Ack): void {
-    if (this.unheard.get(action.id) === action) this.unheard.delete(action.id)
+  // The board took an answer: a request sent again after it is the board's to refuse. One it
+  // did not take, a failure or a refusal, is given again.
+  heard(action: Ack, status: number): void {
+    if (status === 200 && this.unheard.get(action.id) === action) this.unheard.delete(action.id)
   }
 
   private answered(
