@@ -528,3 +528,37 @@ test('each board file companion marks a used root and leaves with the board', ()
     fs.rmSync(root, { recursive: true })
   }
 })
+
+test('an unreadable asks file stays untouched and does not stop chat', () => {
+  const root = directory_temporary('asks')
+  try {
+    const file = path.join(root, 'asks.state')
+    fs.mkdirSync(file)
+    const disk = disk_open(root)
+    const message = BoardEvents.open(disk).say(key(1), 'Still here', now_ms)
+    expect(typeof message).toBe('object')
+    expect(said(root)).toEqual(['Still here'])
+    expect(fs.readdirSync(file)).toEqual([])
+    expect(() => disk.read('asks.state')).toThrow(StorageError)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('writing a take imports an old request without rewriting its envelope', () => {
+  const root = directory_temporary('legacy')
+  try {
+    const bytes = kept('events.state', JSON.stringify([legacy], null, 2))
+    const events = path.join(root, 'events.state')
+    fs.writeFileSync(events, bytes, { mode: 0o600 })
+    const before = BoardEvents.open(disk_open(root)).chat()
+    disk_open(root).write_atomic('takes.state', kept('takes.state', '{"takes":[]}'))
+    expect(new Uint8Array(fs.readFileSync(events))).toEqual(bytes)
+    const file = board_file_open(root, headers_only(root))
+    expect(file.read('events.state')).toEqual(bytes)
+    file.close()
+    expect(BoardEvents.open(disk_open(root)).chat()).toEqual(before)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})

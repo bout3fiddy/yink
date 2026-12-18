@@ -49,12 +49,15 @@ export function journal_open(file: string): Sqlite {
   }
 }
 
-export function journal_read(file: string, limit: number): Uint8Array {
+export function journal_read(file: string, limit: number, header = false): Uint8Array {
   assert(limit > 0, 'a journal has a positive byte budget')
   assert(path.basename(file) === 'events.state', 'a staging file is never read as committed')
   const db = journal_open(file)
   try {
-    return journal_rows_read(db, limit)
+    if (!header) return journal_rows_read(db, limit)
+    const row = db.prepare('SELECT header FROM journal WHERE id=1').get()
+    if (!(row?.header instanceof Uint8Array)) throw Error('Missing journal envelope.')
+    return row.header
   } finally {
     db.close()
   }
@@ -68,13 +71,15 @@ export function journal_rows_read(db: Sqlite, limit: number): Uint8Array {
   }
 
   const entries = db.prepare('SELECT entry FROM events ORDER BY position LIMIT ?')
-    .all(events_count_max + 1)
-  if (entries.length > events_count_max) throw Error('Too many requests.')
-
-  const events = entries.map(({ entry }) => {
+  const events = []
+  let size = row.header.length + Buffer.byteLength(row.metadata)
+  for (const { entry } of entries.iterate(events_count_max + 1)) {
+    if (events.length === events_count_max) throw Error('Too many requests.')
     if (typeof entry !== 'string') throw Error('Invalid request row.')
-    return JSON.parse(entry)
-  })
+    size += Buffer.byteLength(entry)
+    if (size > limit) throw Error('Oversized journal.')
+    events.push(JSON.parse(entry))
+  }
   const meta = JSON.parse(row.metadata)
   if (Object.hasOwn(meta, 'events')) throw Error('Duplicate event sequence.')
   const payload = JSON.stringify({ events, ...meta })

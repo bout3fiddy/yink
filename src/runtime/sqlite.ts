@@ -9,6 +9,7 @@ export type Sqlite = {
   exec(sql: string): void
   prepare(sql: string): {
     all(...params: Value[]): Row[]
+    iterate(...params: Value[]): IterableIterator<Row>
     get(...params: Value[]): Row | null | undefined
     run(...params: Value[]): unknown
   }

@@ -8,7 +8,7 @@ import { assert, AssertionError } from '../shared/assert'
 import {
   journal_open, journal_rows_read, journal_rows_write, journal_schema,
 } from './approval_journal'
-import { event_journal_bytes_max, StorageError } from './storage'
+import { event_journal_bytes_max, header_size_bytes_max, StorageError } from './storage'
 
 export const board_file_name = 'board.sqlite'
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
@@ -29,7 +29,6 @@ const schema = `
 `
 
 // A null header stamps absence. An incomplete header never matches a stamp.
-export const header_size_bytes_max = 256
 export function board_file_header(bytes: Uint8Array): string {
   const end = bytes.subarray(0, header_size_bytes_max).indexOf(10)
   return end < 0 ? '' : new TextDecoder().decode(bytes.subarray(0, end))
@@ -145,9 +144,21 @@ class BoardFile {
       db.exec('BEGIN IMMEDIATE')
       try {
         if (this.state === 'empty') db.exec(schema)
+        let complete = true
         if (this.state !== 'current') {
           for (const name of board_file_held) {
-            if (!pending.has(name)) this.store(db, name, this.old.read(name))
+            if (pending.has(name)) continue
+            let bytes
+            try {
+              bytes = this.old.read(name)
+            } catch (error) {
+              // Home can still use chat with an unreadable asks file. Leave that file
+              // alone and the board stale, so its reader sees the original error.
+              if (name === 'events.state' || !(error instanceof StorageError)) throw error
+              bytes = new Uint8Array()
+              complete = false
+            }
+            this.store(db, name, bytes)
           }
         }
         for (const [name, change] of pending) this.store(db, name, change.bytes)
@@ -159,7 +170,7 @@ class BoardFile {
           this.old.write(name, change.bytes, change.approval)
         }
         db.exec('COMMIT')
-        this.state = 'current'
+        this.state = complete ? 'current' : 'stale'
       } catch (error) {
         db.exec('ROLLBACK')
         throw error
