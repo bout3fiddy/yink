@@ -16,6 +16,7 @@ import {
   blob_directory, blob_hardlink_async, blob_index_file, blob_index_open, blob_link_once_async,
   blob_publish_async, blob_sha_pattern, blob_sweep_all, blob_sweep_one,
 } from './blob_store'
+import { directory_sync } from './storage'
 import { telemetry_day, telemetry_days_kept } from './telemetry_store'
 
 export const voice_days_kept = telemetry_days_kept
@@ -117,28 +118,35 @@ export class VoiceKeep {
     if (blob_root !== undefined) {
       await fs.promises.mkdir(blob_root, { recursive: true, mode: 0o700 })
     }
-    this.index ??= await index_open(directory, blob_root)
-    await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
+    const opened = this.index === null
+    const index = this.index ?? await index_open(directory, blob_root)
+    try {
+      await reconcile_voice_days(index, directory, blobs_dir, day)
+      await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 })
 
-    const by_day = this.index.prepare(
-      'SELECT line, file, sha256 FROM notes WHERE day = ? ORDER BY rowid',
-    )
-    const rows = by_day.all(day)
-    const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
-    // Measure complete inventory before rewriting notes.jsonl or pruning.
-    const bare = await folder_files(folder, named, false)
-    await voice_prune(directory, day, log, blob_root, this.index)
-    for (const row of rows) {
-      const blob = path.join(blobs_dir, String(row.sha256))
-      if (fs.lstatSync(blob, { throwIfNoEntry: false })?.isFile()) {
-        await blob_hardlink_async(blob, path.join(folder, String(row.file)))
+      const rows = index.prepare(
+        'SELECT line, file, sha256 FROM notes WHERE day = ? ORDER BY rowid',
+      ).all(day)
+      const named = new Set(['notes.jsonl', ...rows.map((row) => String(row.file))])
+      // Measure complete inventory before rewriting notes.jsonl or pruning.
+      const bare = await folder_files(folder, named, false)
+      await voice_prune(directory, day, log, blob_root, index)
+      for (const row of rows) {
+        const blob = path.join(blobs_dir, String(row.sha256))
+        if (fs.lstatSync(blob, { throwIfNoEntry: false })?.isFile()) {
+          await blob_hardlink_async(blob, path.join(folder, String(row.file)))
+        }
       }
+      const text = rows.map((row) => `${row.line}\n`).join('')
+      if (text) await fs.promises.writeFile(notes, text, { mode: 0o600 })
+      else await fs.promises.rm(notes, { force: true })
+      this.index = index
+      this.bare = bare
+      this.day = day
+    } catch (error) {
+      if (opened) index.close()
+      throw error
     }
-    const text = rows.map((row) => `${row.line}\n`).join('')
-    if (text) await fs.promises.writeFile(notes, text, { mode: 0o600 })
-    else await fs.promises.rm(notes, { force: true })
-    this.bare = bare
-    this.day = day
     assert(this.day === day, 'opened day matches requested date')
   }
 
@@ -195,20 +203,17 @@ export function voice_keep_install(keep: VoiceKeep | null): void {
 
 export const voice_keep_current = (): VoiceKeep | null => current
 
-// The index, made at its first opening from a prior voice index (when joining the shared host
-// store) or from what the old JSONL form kept. A line cut short, or sound without its line,
-// is not taken; an unreadable notes.jsonl fails the import so nothing is lost or written.
+// Opens the index and migrates a prior standalone notes.sqlite when joining the host store.
+// Whole additions from 1.13.0 and pruned days are reconciled on every day opening.
 async function index_open(directory: string, blob_root?: string): Promise<Sqlite> {
   assert(path.isAbsolute(directory), 'voice is indexed in a definite place')
   const { blobs_dir, db_file } = store_paths(directory, blob_root)
   const index = blob_index_open(db_file, true)
   try {
-    if (index.prepare(has_notes).get()) return index
-    if (blob_root !== undefined && await migrate_standalone(index, directory, blobs_dir)) {
-      return index
+    if (!index.prepare(has_notes).get() && blob_root !== undefined) {
+      await migrate_standalone(index, directory, blobs_dir)
     }
-    await import_legacy_jsonl(index, directory, blobs_dir)
-    assert(Boolean(index.prepare(has_notes).get()), 'notes table exists after opening')
+    assert(index !== null, 'opened voice index is live')
     return index
   } catch (error) {
     index.close()
@@ -231,7 +236,8 @@ async function migrate_standalone(
     old.close()
   }
   await fs.promises.mkdir(blobs_dir, { recursive: true, mode: 0o700 })
-  const imported: [string, string, number][] = []
+  const imported: { day: string; line: string; charged: number; target: string; shown: string }[] =
+    []
   for (const row of rows) {
     const day = String(row.day)
     const file = String(row.file)
@@ -243,16 +249,19 @@ async function migrate_standalone(
     const source = fs.lstatSync(old_blob, { throwIfNoEntry: false })?.isFile() ? old_blob : shown
     if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) continue
     await blob_link_once_async(source, target)
-    if (fs.lstatSync(shown, { throwIfNoEntry: false })?.isFile()) {
-      await blob_hardlink_async(target, shown)
-    }
-    imported.push([day, String(row.line), Number(row.charged)])
+    imported.push({ day, line: String(row.line), charged: Number(row.charged), target, shown })
   }
+  if (imported.length > 0) directory_sync(blobs_dir)
   sqlite_write(index, () => {
     index.exec(schema)
     const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?, ?, ?)')
-    for (const [day, line, charged] of imported) add.run(day, line, charged)
+    for (const item of imported) add.run(item.day, item.line, item.charged)
   })
+  for (const item of imported) {
+    if (fs.lstatSync(item.shown, { throwIfNoEntry: false })?.isFile()) {
+      await blob_hardlink_async(item.target, item.shown)
+    }
+  }
   if (path.resolve(directory, blob_directory) !== path.resolve(blobs_dir)) {
     await fs.promises.rm(path.join(directory, blob_directory), { recursive: true, force: true })
   }
@@ -263,37 +272,83 @@ async function migrate_standalone(
   return true
 }
 
-async function import_legacy_jsonl(
-  index: Sqlite, directory: string, blobs_dir: string,
+type VoiceAddition = {
+  day: string
+  line: string
+  charged: number
+  sha256: string
+  shown: string
+  created: boolean
+}
+
+// Reconcile kept day folders against the index: drop rows whose entire day folder was pruned,
+// keep committed rows whose notes.jsonl alone disappeared, and import whole 1.13.0 additions.
+async function reconcile_voice_days(
+  index: Sqlite, directory: string, blobs_dir: string, today: string,
 ): Promise<void> {
-  assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'import paths are absolute')
-  const days = (await fs.promises.readdir(directory)).filter((n) => day_pattern.test(n)).sort()
-  const texts = await Promise.all(days.map((day) =>
-    fs.promises.readFile(path.join(directory, day, 'notes.jsonl'), 'utf8')
+  assert(path.isAbsolute(directory) && path.isAbsolute(blobs_dir), 'reconcile paths are absolute')
+  assert(day_pattern.test(today), 'reconciled day is named by its date')
+  const disk_days = (await fs.promises.readdir(directory))
+    .filter((n) => day_pattern.test(n) &&
+      fs.lstatSync(path.join(directory, n), { throwIfNoEntry: false })?.isDirectory())
+    .sort()
+  const disk_set = new Set(disk_days)
+  const kept_days = disk_days.filter((d) => d >= days_before(today, voice_days_kept - 1))
+  const texts = await Promise.all(kept_days.map((d) =>
+    fs.promises.readFile(path.join(directory, d, 'notes.jsonl'), 'utf8')
       .catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw e }),
   ))
-  await fs.promises.mkdir(blobs_dir, { recursive: true, mode: 0o700 })
-  const imported: [string, string, number][] = []
-  for (const [i, day] of days.entries()) {
+  const has_table = Boolean(index.prepare(has_notes).get())
+  const seen = new Set<string>()
+  const pruned = new Set<string>()
+  for (const row of has_table ? index.prepare('SELECT day, sha256 FROM notes').all() : []) {
+    const d = String(row.day)
+    if (disk_set.has(d)) seen.add(String(row.sha256))
+    else pruned.add(d)
+  }
+  const additions: VoiceAddition[] = []
+  for (const [i, d] of kept_days.entries()) {
     for (const line of texts[i]!.split('\n')) {
+      if (!line) continue
       let entry: Record<string, unknown>
       try { entry = JSON.parse(line) ?? {} } catch { continue }
       const { file, sha256, bytes } = entry
-      if (typeof file !== 'string' || path.basename(file) !== file) continue
-      if (!blob_sha_pattern.test(String(sha256)) || !Number.isSafeInteger(bytes)) continue
-      const shown = path.join(directory, day, file)
-      if (!fs.lstatSync(shown, { throwIfNoEntry: false })?.isFile()) continue
-      const blob = path.join(blobs_dir, String(sha256))
-      if (!await blob_link_once_async(shown, blob)) await blob_hardlink_async(blob, shown)
-      imported.push([day, line, Number(bytes) + Buffer.byteLength(line) + 1])
+      if (typeof file !== 'string' || !file || path.basename(file) !== file) continue
+      if (typeof sha256 !== 'string' || !blob_sha_pattern.test(sha256) || seen.has(sha256)) continue
+      if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes <= 0) continue
+      const shown = path.join(directory, d, file)
+      const stat = fs.lstatSync(shown, { throwIfNoEntry: false })
+      if (!stat?.isFile() || stat.size !== bytes) continue
+      seen.add(sha256)
+      const charged = bytes + Buffer.byteLength(line) + 1
+      additions.push({ day: d, line, charged, sha256, shown, created: false })
     }
   }
-  sqlite_write(index, () => {
-    index.exec(schema)
-    const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?, ?, ?)')
-    for (const [day, line, charged] of imported) add.run(day, line, charged)
-  })
-  assert(Boolean(index.prepare(has_notes).get()), 'imported notes table is committed')
+  if (additions.length > 0) {
+    await fs.promises.mkdir(blobs_dir, { recursive: true, mode: 0o700 })
+    for (const item of additions) {
+      item.created = await blob_link_once_async(item.shown, path.join(blobs_dir, item.sha256))
+    }
+    directory_sync(blobs_dir)
+  }
+  if (!has_table || pruned.size > 0 || additions.length > 0) {
+    try {
+      sqlite_write(index, () => {
+        if (!has_table) index.exec(schema)
+        const drop = index.prepare('DELETE FROM notes WHERE day = ?')
+        for (const d of pruned) drop.run(d)
+        const add = index.prepare('INSERT OR IGNORE INTO notes (day, line, charged) VALUES (?,?,?)')
+        for (const item of additions) add.run(item.day, item.line, item.charged)
+      })
+    } catch (error) {
+      for (const item of additions) blob_sweep_one(index, blobs_dir, item.sha256)
+      throw error
+    }
+  }
+  for (const item of additions) {
+    if (!item.created) await blob_hardlink_async(path.join(blobs_dir, item.sha256), item.shown)
+  }
+  assert(Boolean(index.prepare(has_notes).get()), 'reconciled notes table exists')
 }
 
 async function folder_files(
@@ -360,8 +415,14 @@ export async function voice_prune(
   const index = open_index ?? blob_index_open(db_file, false)
   try {
     if (index.prepare(has_notes).get()) {
+      const kept = new Set(days.slice(gone))
       sqlite_write(index, () => {
-        index.prepare('DELETE FROM notes WHERE day < ?').run(first)
+        const drop = index.prepare('DELETE FROM notes WHERE day = ?')
+        const older = index.prepare('SELECT DISTINCT day FROM notes WHERE day < ?').all(today)
+        for (const row of older) {
+          const d = String(row.day)
+          if (!kept.has(d)) drop.run(d)
+        }
       })
     }
     blob_sweep_all(index, blobs_dir)
