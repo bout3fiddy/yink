@@ -292,6 +292,22 @@ test('a take stopped by hand goes by itself when an earlier one went as it ran',
   }
 })
 
+// A take may begin and be stopped between two looks: none sees it run (#140).
+test('a take begun and stopped between two looks goes by itself', async () => {
+  const { auto, asides, chat, tick, begin, end } = stopping()
+  try {
+    await begin()
+    const first = await end()
+    const second = await end()
+    chat.free = true
+    await tick()
+    await tick()
+    expect(asides).toEqual([takes_text([first]), takes_text([second])])
+  } finally {
+    auto.dispose()
+  }
+})
+
 // Paused, the words heard so far stay in view; closed, they go with it (#136).
 test('a closed recording leaves no words for the next to show', () => {
   const auto = new AutoSend('default', null, {

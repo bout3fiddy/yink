@@ -105,7 +105,7 @@ export class AutoSend {
   // After a message went: how long the microphone waits for more before it closes.
   private lingers: number | null = null
   private sent_ms = 0
-  // The takes held while one ran. Takes stopped by hand are held besides them and go by
+  // The takes held at the last look. Takes stopped by hand are held besides them and go by
   // themselves, in turn.
   private held_ids: ReadonlySet<string> | null = null
   private readonly stopped: string[] = []
@@ -282,16 +282,15 @@ export class AutoSend {
     return !talking && !awaited && now - this.talking_ms > mic_gone_ms
   }
 
-  // A take that ended with none of ours is held beside those held while it ran: the person
-  // stopped it. The lasso stops one and starts another at once, so no idle may be seen (#134).
+  // A take held since the last look, and not by us, the person stopped. Every look counts: the
+  // lasso stops one and starts another at once (#134), and one may run between two looks (#140).
   private stop_seen(take: TalkTake): void {
-    const phase = take.phase.get()
     const before = this.held_ids
-    if (phase !== 'running' && (phase !== 'idle' || before === null)) return
+    if (before === null && take.phase.get() !== 'running') return
     const held = take.held.get().map(({ id }) => id)
     const fresh = held.filter((id) => before?.has(id) === false && !this.stopped.includes(id))
     this.stopped.push(...fresh)
-    this.held_ids = phase === 'running' ? new Set(held) : null
+    this.held_ids = new Set(held)
   }
 
   // Ends the listening the person began, keeping nothing: nothing was said since the last message.
@@ -314,7 +313,7 @@ export class AutoSend {
     on: boolean,
   ) {
     take.stop()
-    this.held_ids = null
+    this.held_ids = new Set(take.held.get().map(({ id }) => id))
     const held = take.held.get().at(-1)
     if (on) take.start(editor)
 
