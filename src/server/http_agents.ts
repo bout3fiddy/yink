@@ -213,12 +213,12 @@ export function agent_started(registry: BoardRegistry, session: string): { start
   return { started: label }
 }
 
-export function agents_power(request: Request, local: boolean): boolean {
+export function agents_power(request: Request, local: boolean, relay = false): boolean {
   assert(typeof local === 'boolean', 'a request is from the Mac or not')
   const grant = body_grant(request)
   const paired = grant?.kind === 'device'
     ? grant.live
-    : device_token(request, false, device_paired) !== null
+    : device_token(request, relay, device_paired) !== null
   if (!local && !paired) {
     console.error(`pairing: ${device_named(request)}, not paired, asked for an agent`)
   }
@@ -480,14 +480,14 @@ export async function device_pair_route(request: Request, secure: boolean, relay
 
 // A page paired before cookies keeps its token in its own storage: it trades it for the cookie
 // that now opens the board.
-export async function device_cookie_route(request: Request, secure: boolean) {
+export async function device_cookie_route(request: Request, secure: boolean, relay = false) {
   assert(request.method === 'POST', 'a cookie is asked for by a POST')
   assert(typeof secure === 'boolean', 'a cookie is secure or plain')
   const body = await body_read(request, 1024)
 
   if (!body.ok) return body.response
 
-  const token = device_token(request, false, device_paired)
+  const token = device_token(request, relay, device_paired)
 
   if (token === null) return unpaired()
 

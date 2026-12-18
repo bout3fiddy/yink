@@ -292,6 +292,40 @@ test('over the handshake server nothing is the Mac; only the secure cookie count
   }
 })
 
+test('relay listener itself rejects plain cookies and cross-site fetches', async () => {
+  const board = await listener(handshake)
+  const token = paired()
+  const chat = `/api/whiteboard/chat?session=${board.id}`
+  const secure = { cookie: `__Host-tldraw-sync-device=${token}` }
+
+  try {
+    const plain_cookie = await board.call('/api/devices/cookie', {
+      method: 'POST',
+      headers: {
+        cookie: `tldraw-sync-device=${token}`,
+        origin: handshake,
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    })
+    await refused(plain_cookie)
+
+    for (const site of ['same-site', 'cross-site']) {
+      const sub = await board.call(chat, {
+        headers: { ...secure, 'sec-fetch-site': site, 'sec-fetch-mode': 'cors' },
+      })
+      await refused(sub, 'foreign_origin')
+    }
+    const nav = await board.call(`/s/${board.id}/draw`, {
+      headers: { ...secure, 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' },
+    })
+    expect(nav.status).toBe(200)
+    await nav.arrayBuffer()
+  } finally {
+    board.close()
+  }
+})
+
 test('a page opened with a good code pairs once per code, and keeps a secure cookie', async () => {
   const board = await listener(handshake)
   const route = `/s/${board.id}/draw`

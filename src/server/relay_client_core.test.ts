@@ -23,31 +23,44 @@ const visit = (path: string) => ({
 const to_mac = (actions: HandshakeAction[]) =>
   actions.flatMap((a) => (a.kind === 'mac' ? [a.bytes] : []))
 
-// A handshake server that sleeps keeps the Mac's socket and its live connections, but not the
-// requests it carried, and numbers new streams from one again. The request the Mac is still
-// answering gives way to the new one of the same number; the line stays.
+// An older handshake server without epochs numbers streams from one again after sleep: the request
+// the Mac is still answering gives way to a new request of the same number; the line stays.
+// An epoch-advancing handshake server keeps post-sleep requests disjoint so both remain in flight.
 test('a request after the handshake server sleeps replaces the one of its number', () => {
+  const mac = new RelayClientCore()
+  const first_req = frame_encode({
+    type: frame.request, id: 1, method: 'GET', path: '/api/status?first', headers: [],
+  })
+  const end = frame_encode({ type: frame.end, id: 1 })
+  mac.from_handshake(first_req)
+  mac.from_handshake(end)
+  expect(mac.streams_open).toBe(1)
+
+  const second_req = frame_encode({
+    type: frame.request, id: 1, method: 'GET', path: '/api/status?second', headers: [],
+  })
+  const heard = [...mac.from_handshake(second_req), ...mac.from_handshake(end)]
+  expect(heard.map((a) => a.kind)).toEqual(['cancel', 'fetch', 'fetch_done'])
+  expect(mac.streams_open).toBe(1)
+
   const handshake = new HandshakeCore(own)
   handshake.restore({ devices: [key], codes: [] }, [], false, null)
   handshake.mac_open()
   const named = { type: frame.app, id: 0, app: app.id, generation: app.generation } as const
   handshake.from_mac(frame_encode(named), 0)
-  const mac = new RelayClientCore()
-
   const first = handshake.visit(visit('/api/status?first'), 1)
   if (!('id' in first)) throw new Error('the first request was refused')
-  to_mac(first.actions).forEach((bytes) => mac.from_handshake(bytes))
-  expect(mac.streams_open).toBe(1)
-
   const woken = new HandshakeCore(own)
-  woken.restore({ devices: [key], codes: [] }, [], true, app)
+  woken.restore({ devices: [key], codes: [] }, [], true, { app, epoch: 0 })
   const second = woken.visit(visit('/api/status?second'), 2)
   if (!('id' in second)) throw new Error('the second request was refused')
-  expect(second.id).toBe(first.id)
-
-  const heard = to_mac(second.actions).flatMap((bytes) => mac.from_handshake(bytes))
-  expect(heard.map((a) => a.kind)).toEqual(['cancel', 'fetch', 'fetch_done'])
-  expect(mac.streams_open).toBe(1)
+  expect(second.id).not.toBe(first.id)
+  expect(second.id >>> 16).toBeGreaterThan(first.id >>> 16)
+  const disjoint = new RelayClientCore()
+  to_mac(first.actions).forEach((bytes) => disjoint.from_handshake(bytes))
+  const after = to_mac(second.actions).flatMap((bytes) => disjoint.from_handshake(bytes))
+  expect(after.map((a) => a.kind)).toEqual(['fetch', 'fetch_done'])
+  expect(disjoint.streams_open).toBe(2)
 })
 
 test('a live connection may replace a request, but not another live connection', () => {

@@ -45,12 +45,16 @@ test('a closing Mac cannot break a paired visit or keep a disconnected Mac onlin
   const stale = {
     readyState: WebSocket.CLOSING,
     deserializeAttachment: () => ({ id: 'b'.repeat(64), generation: null }),
+    serializeAttachment() {},
+    close() {},
     send() { throw new TypeError("Can't call WebSocket send() after close().") },
   } as unknown as WebSocket
   const sent: number[] = []
   const current = {
     readyState: WebSocket.OPEN,
     deserializeAttachment: stale.deserializeAttachment,
+    serializeAttachment() {},
+    close() {},
     send(bytes: Uint8Array) {
       const f = frame_decode(bytes)
       if ('refused' in f) throw Error(f.refused)
@@ -75,6 +79,8 @@ test('a visitor that left while the handshake server slept is told to the Mac', 
   const mac = {
     readyState: WebSocket.OPEN,
     deserializeAttachment: () => ({ id: 'b'.repeat(64), generation: null }),
+    serializeAttachment() {},
+    close() {},
     send: (bytes: Uint8Array) => void sent.push((frame_decode(bytes) as { type: number }).type),
   } as unknown as WebSocket
   const visitor = { readyState: WebSocket.CLOSED, deserializeAttachment: () => ({ id: 1 }) }

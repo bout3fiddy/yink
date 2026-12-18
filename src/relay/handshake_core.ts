@@ -53,6 +53,11 @@ export type Keys = {
   readonly heard?: readonly [string, number][]
 }
 
+export type MacState = {
+  readonly app: App | null
+  readonly epoch: number
+}
+
 export type Refusal = { readonly status: 400 | 404 | 405 | 503; readonly words: string }
 
 export type HandshakeAction =
@@ -67,7 +72,7 @@ export type HandshakeAction =
   | { kind: 'shut'; id: number; code: number; reason: string }
   | { kind: 'drop_mac'; reason: string }
   | { kind: 'keys_keep'; keys: Keys }
-  | { kind: 'app_keep'; app: App }
+  | { kind: 'mac_keep'; state: MacState }
   // The Mac answered a page: the handshake server shows the app's own, with the device's cookie if
   // it set one.
   | { kind: 'page'; id: number; status: number; cookie: string | null }
@@ -114,6 +119,8 @@ const codes_heard_max = 64
 // them: two boards at their largest. Cloudflare may run other people's handshake servers in the
 // same memory.
 const live_held_bytes_max = 2 * live_message_bytes_max
+const epoch_max = 0xffff
+const seq_max = 0xffff
 
 type VisitResult =
   | { refused: Refusal }
@@ -127,7 +134,8 @@ export class HandshakeCore {
   private admission = { devices: new Set<string>(), codes: new Set<string>() }
   private heard = new Map<string, number>()
   private readonly streams = new Map<number, Http | Live>()
-  private next_id = 1
+  private epoch = 0
+  private seq = 0
 
   constructor(private readonly own_origin: string) {
     const https_origin = /^https:\/\/[a-z0-9]+\.[a-z0-9.-]+$/.test(own_origin)
@@ -135,21 +143,57 @@ export class HandshakeCore {
   }
 
   // After the handshake server slept: the keys it kept, the live connections still open, and the
-  // build the Mac connected now said it runs.
-  restore(keys: Keys | null, live: readonly number[], mac: boolean, app: App | null): void {
+  // Mac socket state (its build and stream-id epoch). Waking advances the epoch past any surviving
+  // stream so post-sleep streams never collide with in-flight work on the Mac.
+  restore(
+    keys: Keys | null,
+    live: readonly number[],
+    mac: boolean,
+    state: MacState | App | null,
+  ): HandshakeAction[] {
     assert(this.streams.size === 0, 'a handshake server is restored before it serves')
-    assert(mac || app === null, 'only a Mac connected runs a build')
+    assert(mac || state === null, 'only a Mac connected has state')
     if (keys !== null) {
       this.heard = new Map(keys.heard ?? keys.codes)
       const codes = new Set(keys.codes.map(([d]) => d).filter((d) => this.heard.has(d)))
       this.admission = { devices: new Set(keys.devices), codes }
     }
     for (const id of live) {
-      assert(Number.isInteger(id) && id > 0, 'a live connection has its id')
-      this.streams.set(id, { kind: 'live', phase: 'open', parts: [], part_bytes: 0 })
-      this.next_id = Math.max(this.next_id, id + 1)
+      assert(Number.isInteger(id) && id > 0 && id <= 0xffff_ffff, 'a live connection has its id')
     }
-    this.binding = mac ? { phase: 'bound', app } : { phase: 'waiting' }
+    if (!mac) {
+      this.binding = { phase: 'waiting' }
+      this.epoch = 0
+      this.seq = 0
+      return live.map((id) => ({ kind: 'shut', id, code: 1012, reason: 'The computer went away.' }))
+    }
+    const kept: MacState = state === null
+      ? { app: null, epoch: 0 }
+      : 'epoch' in state
+        ? state
+        : { app: state, epoch: 0 }
+    assert(
+      Number.isInteger(kept.epoch) && kept.epoch >= 0 && kept.epoch <= epoch_max,
+      'an epoch fits sixteen bits',
+    )
+    let high = kept.epoch
+    for (const id of live) high = Math.max(high, id >>> 16)
+    if (high >= epoch_max) {
+      this.binding = { phase: 'waiting' }
+      this.epoch = 0
+      this.seq = 0
+      const shut: HandshakeAction[] = live.map((id) => ({
+        kind: 'shut', id, code: 1012, reason: 'The computer went away.',
+      }))
+      return [...shut, { kind: 'drop_mac', reason: 'stream ids exhausted' }]
+    }
+    this.epoch = high + 1
+    this.seq = 0
+    for (const id of live) {
+      this.streams.set(id, { kind: 'live', phase: 'open', parts: [], part_bytes: 0 })
+    }
+    this.binding = { phase: 'bound', app: kept.app }
+    return [{ kind: 'mac_keep', state: { app: kept.app, epoch: this.epoch } }]
   }
 
   get mac_here(): boolean {
@@ -169,13 +213,17 @@ export class HandshakeCore {
   mac_open(): HandshakeAction[] {
     const actions = this.all_failed()
     this.binding = { phase: 'bound', app: null }
+    this.epoch = 0
+    this.seq = 0
     assert(this.streams.size === 0, 'a new Mac starts with no streams')
-    return actions
+    return [...actions, { kind: 'mac_keep', state: { app: null, epoch: 0 } }]
   }
 
   mac_closed(): HandshakeAction[] {
     const actions = this.all_failed()
     this.binding = { phase: 'waiting' }
+    this.epoch = 0
+    this.seq = 0
     return actions
   }
 
@@ -221,14 +269,14 @@ export class HandshakeCore {
 
     if (this.streams.size >= streams_max) return { refused: busy }
 
-    const id = this.next_id
-    this.next_id = id === 0xffff_ffff ? 1 : id + 1
-    assert(!this.streams.has(id), 'a new stream has a new id')
+    const actions: HandshakeAction[] = []
+    const id = this.next_stream(actions)
+    if (id === null) return { refused: busy }
 
     if (v.websocket) {
       this.streams.set(id, { kind: 'live', phase: 'connecting', parts: [], part_bytes: 0 })
       const open = { type: frame.ws_open, id, path: v.path, headers: v.headers } as const
-      return { id, actions: [mac(open)] }
+      return { id, actions: [...actions, mac(open)] }
     }
 
     const stream: Http = {
@@ -241,9 +289,23 @@ export class HandshakeCore {
     }
     this.streams.set(id, stream)
     const request = { type: frame.request, id, method: v.method, path: v.path, headers: v.headers }
-    const actions: HandshakeAction[] = [mac(request as Frame)]
+    actions.push(mac(request as Frame))
     actions.push(v.body ? { kind: 'pull', id } : mac({ type: frame.end, id }))
     return { id, actions }
+  }
+
+  private next_stream(extra: HandshakeAction[]): number | null {
+    assert(this.binding.phase === 'bound', 'a stream opens only for a bound Mac')
+    if (this.seq >= seq_max) {
+      if (this.epoch >= epoch_max) return null
+      this.epoch += 1
+      this.seq = 0
+      extra.push({ kind: 'mac_keep', state: { app: this.binding.app, epoch: this.epoch } })
+    }
+    this.seq += 1
+    const id = ((this.epoch << 16) | this.seq) >>> 0
+    assert(id > 0 && !this.streams.has(id), 'a new stream has a fresh id')
+    return id
   }
 
   // A piece of a visitor's body, read after a pull.
@@ -266,12 +328,18 @@ export class HandshakeCore {
   }
 
   // The visitor went away before the answer ended, or closed its live connection.
+  // Removing a live stream always closes its socket too so no socket outlives its stream.
   visitor_gone(id: number, code = 1001, reason = ''): HandshakeAction[] {
     const stream = this.streams.get(id)
     if (stream === undefined) return []
     this.streams.delete(id)
-    if (stream.kind === 'live' && stream.phase !== 'connecting') {
-      return [mac({ type: frame.ws_close, id, code: code_sent(code), reason: reason_cut(reason) })]
+    if (stream.kind === 'live') {
+      const cut = reason_cut(reason)
+      const close = close_code_ok(code) ? code : 1001
+      const tell = stream.phase === 'connecting'
+        ? mac({ type: frame.abort, id })
+        : mac({ type: frame.ws_close, id, code: code_sent(code), reason: cut })
+      return [tell, { kind: 'shut', id, code: close, reason: cut }]
     }
     return [mac({ type: frame.abort, id })]
   }
@@ -288,12 +356,13 @@ export class HandshakeCore {
   // A live message from the visitor, cut into pieces for the Mac.
   visitor_live(id: number, data: string | Uint8Array): HandshakeAction[] {
     const stream = this.streams.get(id)
-    if (stream?.kind !== 'live' || stream.phase === 'connecting') return []
+    if (stream?.kind !== 'live' || stream.phase === 'connecting') {
+      return [{ kind: 'shut', id, code: 1011, reason: 'The handshake server lost its place.' }]
+    }
     const binary = typeof data !== 'string'
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
     if (bytes.length > live_message_bytes_max) {
-      const reason = 'Too large.'
-      return [...this.visitor_gone(id, 1009, reason), { kind: 'shut', id, code: 1009, reason }]
+      return this.visitor_gone(id, 1009, 'Too large.')
     }
     const step = piece_bytes_max - 1
     const actions: HandshakeAction[] = []
@@ -333,7 +402,7 @@ export class HandshakeCore {
       this.binding.app = direct
         ? { id: f.app, generation: f.generation, direct }
         : { id: f.app, generation: f.generation }
-      return [{ kind: 'app_keep', app: this.binding.app }]
+      return [{ kind: 'mac_keep', state: { app: this.binding.app, epoch: this.epoch } }]
     }
 
     const stream = this.streams.get(f.id)

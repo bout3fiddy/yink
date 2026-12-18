@@ -9,12 +9,12 @@ import { time_real, type Time } from '../shared/time'
 import type { App } from '../shared/app_pack'
 import { cookie_read, device_cookie, headers_crossing } from '../shared/relay_frames'
 import { piece_bytes_max } from '../shared/relay_frames'
-import { app_file, app_page, app_pack, app_said } from './handshake_app'
+import { app_file, app_page, app_pack, mac_state_said } from './handshake_app'
 import { build_unknown, handshake_headers } from './handshake_app'
 import { pair_first } from './handshake_app'
 import type { AppEnv } from './handshake_app'
 import { HandshakeCore, nothing_here } from './handshake_core'
-import type { HandshakeAction, Keys, Refusal } from './handshake_core'
+import type { HandshakeAction, Keys, MacState, Refusal } from './handshake_core'
 
 export const handshake_label_pattern = /^[a-km-np-z2-9]{26}$/
 
@@ -135,15 +135,15 @@ export class Door {
     if (this.core !== null) return this.core
     const core = new HandshakeCore(origin)
     const macs = this.open_sockets('mac')
-    const said = app_said(macs.map((ws) => ws.deserializeAttachment()))
+    const state = mac_state_said(macs.map((ws) => ws.deserializeAttachment()))
     // A visitor's socket that closed while the handshake server slept is restored too: its close,
     // still to come, tells the Mac the stream ended.
     const live = this.ctx.getWebSockets()
       .filter((ws) => !this.ctx.getTags(ws).includes('mac'))
       .map((ws) => (ws.deserializeAttachment() as { id?: number } | null)?.id)
       .filter((id): id is number => typeof id === 'number')
-    core.restore(this.keys, live, macs.length > 0, macs.length > 0 ? said : null)
     this.core = core
+    this.act(core.restore(this.keys, live, macs.length > 0, macs.length > 0 ? state : null))
     return core
   }
 
@@ -335,8 +335,8 @@ export class Door {
         console.warn(`handshake: the Mac broke a rule: ${a.reason}`)
         for (const ws of this.open_sockets('mac')) ws.close(1008, a.reason.slice(0, 60))
         return
-      case 'app_keep':
-        return this.app_keep(a.app)
+      case 'mac_keep':
+        return this.mac_keep(core, a.state)
       case 'page':
         return this.page_one(a.id, { status: a.status, cookie: a.cookie })
       case 'keys_keep':
@@ -386,13 +386,17 @@ export class Door {
     }
   }
 
-  // Kept with the Mac's connection, so a handshake server woken from sleep knows the build it runs.
-  private app_keep(app: App): void {
-    for (const ws of this.open_sockets('mac')) {
+  // Kept on the Mac's socket so waking knows its build and advances its stream-id epoch.
+  // If state cannot be persisted, close the Mac so the next wake cannot reuse an epoch.
+  private mac_keep(core: HandshakeCore, state: MacState): void {
+    const macs = this.open_sockets('mac')
+    for (const ws of macs) {
       try {
-        ws.serializeAttachment(app)
+        ws.serializeAttachment(state)
       } catch {
-        // A connection already closing keeps nothing.
+        for (const open of macs) close_safely(open, 1012, 'Could not keep state.')
+        this.act(core.mac_closed())
+        return
       }
     }
   }

@@ -968,7 +968,7 @@ function devices_route(
   }
 
   if (request.method === 'POST' && url.pathname === '/api/devices/cookie') {
-    return device_cookie_route(request, secure)
+    return device_cookie_route(request, secure, relay)
   }
 
   const local = loopback_request(url, server, request, options)
@@ -1017,6 +1017,14 @@ function gate(
   // elsewhere on the home network shows its binding's own credential; a browser, the page it
   // writes from.
   const agent = relay === null && agent_credential(request, url, options, false)
+  const site = request.headers.get('sec-fetch-site')
+  const navigates = request.headers.get('sec-fetch-mode') === 'navigate'
+
+  if (relay !== null && (site === 'same-site' || site === 'cross-site') && !navigates) {
+    return body_discard(request).then(() =>
+      json_error(403, 'foreign_origin', 'Only a page of this board may read or write here.'),
+    )
+  }
 
   if (request_writes(request) && !agent && !origin_ours(request, url, relay)) {
     return body_discard(request).then(() =>

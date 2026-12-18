@@ -5,7 +5,15 @@
 import { afterEach, expect, test } from 'bun:test'
 import { app_files, app_id, app_pack_encode } from '../shared/app_pack'
 import { license_ours } from '../shared/canvas_license_key'
-import { app_file, app_pack, app_page, app_said, build_unknown, type AppEnv } from './handshake_app'
+import {
+  app_file,
+  app_pack,
+  app_page,
+  app_said,
+  build_unknown,
+  mac_state_said,
+  type AppEnv,
+} from './handshake_app'
 
 const real_fetch = globalThis.fetch
 afterEach(() => {
@@ -147,6 +155,24 @@ test('a handshake server woken from sleep knows the build its Mac named, or know
   expect(app_said([{ id: '../x', generation: null }])).toBeNull()
   expect(app_said([{ id: 'a'.repeat(64), generation: '"><script>' }])).toBeNull()
   expect(app_said([])).toBeNull()
+})
+
+test('mac_state_said reads epoch state and legacy App attachments', () => {
+  const app = { id: 'a'.repeat(64), generation: `n1-${'b'.repeat(32)}` }
+  expect(mac_state_said([app])).toEqual({ app, epoch: 0 })
+  expect(mac_state_said([{ ...app, direct: true }])).toEqual({
+    app: { ...app, direct: true },
+    epoch: 0,
+  })
+  expect(mac_state_said([{ app, epoch: 3 }])).toEqual({ app, epoch: 3 })
+  expect(mac_state_said([{ app: null, epoch: 5 }])).toEqual({ app: null, epoch: 5 })
+  expect(mac_state_said([{ app, epoch: 1 }, { app, epoch: 4 }])).toEqual({ app, epoch: 4 })
+  const other = { id: 'c'.repeat(64), generation: null }
+  expect(mac_state_said([{ app, epoch: 1 }, { app: other, epoch: 4 }])).toEqual({
+    app: null,
+    epoch: 4,
+  })
+  expect(mac_state_said([{ app, epoch: -1 }, { app, epoch: 0x10000 }, null])).toBeNull()
 })
 
 // Found in review: a handshake server's Mac could name build after build, and the copy of the

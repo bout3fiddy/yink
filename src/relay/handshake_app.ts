@@ -16,6 +16,7 @@ import {
 import { assert } from '../shared/assert'
 import { license_bind, license_ours } from '../shared/canvas_license_key'
 import { generation_valid } from '../shared/generation'
+import type { MacState } from './handshake_core'
 
 export type AppStore = {
   get(key: string, options: { type: 'arrayBuffer'; cacheTtl: number }): Promise<ArrayBuffer | null>
@@ -217,16 +218,41 @@ export function handshake_text(status: number, words: string): Response {
   return new Response(`${words}\n`, { status, headers: { ...handshake_headers, ...headers } })
 }
 
+function app_valid(a: unknown): a is App {
+  return (
+    typeof a === 'object' &&
+    a !== null &&
+    typeof (a as App).id === 'string' &&
+    app_id_pattern.test((a as App).id) &&
+    ((a as App).generation === null || generation_valid((a as App).generation)) &&
+    ((a as App).direct === undefined || typeof (a as App).direct === 'boolean')
+  )
+}
+
 // The build the Mac's connection keeps, as the handshake server kept it: one, or none when it
 // cannot tell.
 export function app_said(kept: unknown[]): App | null {
-  const apps = kept.filter(
-    (a): a is App =>
-      typeof a === 'object' &&
-      a !== null &&
-      typeof (a as App).id === 'string' &&
-      app_id_pattern.test((a as App).id) &&
-      ((a as App).generation === null || generation_valid((a as App).generation)),
-  )
+  const apps = kept.filter(app_valid)
   return new Set(apps.map((a) => JSON.stringify(a))).size === 1 ? apps[0]! : null
+}
+
+// The state kept on the Mac's socket: { app, epoch }, or the legacy App alone (treated as epoch 0)
+// so a hibernated socket from before epochs still wakes cleanly.
+export function mac_state_said(kept: unknown[]): MacState | null {
+  const states: MacState[] = []
+  for (const item of kept) {
+    if (app_valid(item)) {
+      states.push({ app: item, epoch: 0 })
+      continue
+    }
+    if (typeof item !== 'object' || item === null) continue
+    const { app, epoch } = item as { app?: unknown; epoch?: unknown }
+    if (typeof epoch !== 'number' || !Number.isInteger(epoch) || epoch < 0 || epoch > 0xffff) {
+      continue
+    }
+    if (app !== null && !app_valid(app)) continue
+    states.push({ app, epoch })
+  }
+  if (states.length === 0) return null
+  return { app: app_said(states.map((s) => s.app)), epoch: Math.max(...states.map((s) => s.epoch)) }
 }

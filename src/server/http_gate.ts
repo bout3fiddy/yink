@@ -2,9 +2,9 @@
 // The built app's files are open, as they are the same for everyone and hold nothing of the
 // person's. A board's page, its drawing, chat, pictures, voice and agents need a paired device,
 // which shows its token in a cookie the board set when it paired, or in a header from the page.
-// Over the handshake server (relay_client.ts) the handshake server has checked the same already:
-// this is the second look. A page elsewhere may not write here nor open a live connection: a write
-// must come from a page of this same address.
+// Over the handshake server (relay_client.ts) this computer judges every device and code itself,
+// relying on nothing the handshake server filtered. A page elsewhere may not write here nor open
+// a live connection: a write must come from a page of this same address.
 
 import { assert } from '../shared/assert'
 import { board_page_parse } from '../shared/board_session'

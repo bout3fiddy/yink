@@ -123,13 +123,19 @@ class World {
         v!.done = 'page'
         this.stats.pages += 1
         return
-      case 'app_keep':
-        expect(a.app.id).toBe(app)
+      case 'mac_keep':
+        if (a.state.app !== null) expect(a.state.app.id).toBe(app)
         return
-      case 'piece':
-        v!.got.push(a.bytes)
-        this.tasks.push(() => this.handshake_do(this.handshake.visitor_took(a.id)))
+      case 'piece': {
+        const who = v!
+        who.got.push(a.bytes)
+        this.tasks.push(() => {
+          if (this.visitors.get(a.id) === who && who.done === 'no') {
+            this.handshake_do(this.handshake.visitor_took(a.id))
+          }
+        })
         return
+      }
       case 'end':
         v!.done = 'ended'
         answer_check(v!)
@@ -171,27 +177,38 @@ class World {
       case 'fetch':
       case 'ws_open':
         return this.board_sees(a.id, a.path, a.kind === 'ws_open')
-      case 'fetch_piece':
-        this.served.get(a.id)!.body.push(a.bytes)
-        this.tasks.push(() => this.client_do(this.client.local_took(a.id)))
+      case 'fetch_piece': {
+        const s = this.served.get(a.id)!
+        s.body.push(a.bytes)
+        this.tasks.push(() => {
+          if (this.served.get(a.id) === s) this.client_do(this.client.local_took(a.id))
+        })
         return
+      }
       case 'fetch_done':
         return this.board_answers(a.id)
-      case 'resume':
-        this.tasks.push(() => this.mac_send(a.id))
+      case 'resume': {
+        const s = this.served.get(a.id)
+        this.tasks.push(() => {
+          if (s !== undefined && this.served.get(a.id) === s) this.mac_send(a.id)
+        })
         return
+      }
       case 'cancel':
       case 'ws_close':
         this.served.delete(a.id)
         return
-      case 'ws_send':
+      case 'ws_send': {
         // The board answers each message in the order it came, as a server on one socket does.
-        this.served.get(a.id)!.echo.push(a.data as string)
+        const s = this.served.get(a.id)!
+        s.echo.push(a.data as string)
         this.tasks.push(() => {
-          const next = this.served.get(a.id)?.echo.shift()
+          if (this.served.get(a.id) !== s) return
+          const next = s.echo.shift()
           if (next !== undefined) this.client_do(this.client.ws_message(a.id, `echo ${next}`))
         })
         return
+      }
     }
   }
 
@@ -204,12 +221,12 @@ class World {
     expect(visitor!.asked === 'file' && !visitor!.live).toBe(false)
     expect(path).toBe(visitor!.path)
     const served = { body: [], done: false, answer: null, at: 0, open: false, echo: [] }
-    this.served.set(id, { visitor: visitor!, live, ...served })
+    const entry = { visitor: visitor!, live, ...served }
+    this.served.set(id, entry)
     if (!live) return
     this.tasks.push(() => {
-      const s = this.served.get(id)
-      if (s === undefined || s.open) return
-      s.open = true
+      if (this.served.get(id) !== entry || entry.open) return
+      entry.open = true
       this.client_do(this.client.ws_opened(id, null))
     })
   }
@@ -223,7 +240,9 @@ class World {
     const page = s.visitor.asked === 'page' || s.visitor.paged
     const type = page ? 'text/html; charset=utf-8' : 'application/octet-stream'
     this.client_do(this.client.local_head(id, 200, [['content-type', type]]))
-    this.tasks.push(() => this.mac_send(id))
+    this.tasks.push(() => {
+      if (this.served.get(id) === s) this.mac_send(id)
+    })
   }
 
   mac_send(id: number): void {
@@ -239,7 +258,9 @@ class World {
       this.client_do(this.client.local_end(id))
       this.served.delete(id)
     } else if (this.client.can_send(id)) {
-      this.tasks.push(() => this.mac_send(id))
+      this.tasks.push(() => {
+        if (this.served.get(id) === s) this.mac_send(id)
+      })
     }
   }
 
