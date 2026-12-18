@@ -46,6 +46,7 @@
   },
   "patchedDependencies": {
     "playwright@1.57.0": "patches/playwright@1.57.0.patch",
+    "@tldraw/sync-core@5.7.0": "patches/@tldraw%2Fsync-core@5.7.0.patch",
     "playwright-core@1.57.0": "patches/playwright-core@1.57.0.patch",
   },
   "packages": {

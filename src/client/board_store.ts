@@ -5,6 +5,7 @@ import { useSync } from '@tldraw/sync'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   atom,
+  uniqueId,
   useTLSchemaFromUtils,
   CollaboratorBrushOverlayUtil,
   CollaboratorHintOverlayUtil,
@@ -185,7 +186,7 @@ export function use_board_store(screen: Role | 'guest', session: string) {
       })
 
       const join = screen === 'draw' && gzip && sdk.getTlsyncProtocolVersion
-        ? new SyncJoin(first, schema.serialize(), sdk.getTlsyncProtocolVersion())
+        ? new SyncJoin(first, schema.serialize(), sdk.getTlsyncProtocolVersion(), uniqueId())
         : undefined
       const staged = watched(new StagedSocket(plain, after_paint, loading.whole, join))
       socket.current = staged

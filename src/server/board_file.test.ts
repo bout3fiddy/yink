@@ -716,7 +716,8 @@ test('boards from split-journal, canvas and revision v1 rebuild layouts all open
   const rewind = (sql: string) => {
     const db = sqlite_open(file)
     try {
-      db.exec(`PRAGMA wal_checkpoint(TRUNCATE); ${sql} PRAGMA user_version=1;`)
+      db.exec(`PRAGMA wal_checkpoint(TRUNCATE); DROP TABLE canvas_receipts;
+        ${sql} PRAGMA user_version=1;`)
     } finally {
       db.close()
     }
@@ -789,5 +790,89 @@ test('a board file from a newer or unknown layout is refused without touching it
     } finally {
       fs.rmSync(root, { recursive: true })
     }
+  }
+})
+
+test('version 2 gains an empty receipt table without losing chat, ink or revisions', () => {
+  const root = directory_temporary('v2-receipts')
+  const file = path.join(root, board_file_name)
+  try {
+    const time = new VirtualTime()
+    Board.initialize_native(disk_open(root), '0000000000000001', '0000000000000002')
+    const board = Board.open({ disk: disk_open(root), time })
+    expect(typeof board.events.say(key(1), 'First', now_ms)).toBe('object')
+    expect(board.native.edit({
+      base_sequence: 1,
+      request_id: 'add-square',
+      request: { adds: [sketch_square('shape:keep', 10) as never], updates: [], deletes: [] },
+    }, () => true).kind).toBe('written')
+    const shapes = board.shapes()
+    board.close()
+    const db = sqlite_open(file)
+    db.exec('DROP TABLE canvas_receipts; PRAGMA user_version=2')
+    db.close()
+
+    board_file_open(root, headers_only(root)).close()
+    expect(user_version_of(file)).toBe(3)
+    const migrated = sqlite_open(file)
+    expect(migrated.prepare('SELECT store, clock, outcomes FROM canvas_receipts').all()).toEqual([])
+    migrated.close()
+    const again = Board.open({ disk: disk_open(root), time })
+    expect(again.events.chat().messages.map(m => m.text)).toEqual(['First'])
+    expect(again.shapes()).toEqual(shapes)
+    expect(again.native.revision).toBe(1)
+    again.close()
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
+test('an inconsistent receipt layout is refused before migration or repair', () => {
+  for (const sql of [
+    'DROP TABLE canvas_receipts',
+    'ALTER TABLE canvas_receipts DROP COLUMN outcomes',
+    'ALTER TABLE canvas_receipts RENAME COLUMN clock TO other',
+    'PRAGMA user_version=2',
+    'DROP TABLE canvas_receipts; DROP TABLE revisions; PRAGMA user_version=2',
+    'PRAGMA user_version=1; ALTER TABLE canvas_receipts ADD COLUMN future TEXT',
+  ]) {
+    const root = directory_temporary('inconsistent-receipts')
+    try {
+      BoardEvents.open(disk_open(root)).say(key(1), 'First', now_ms)
+      const file = path.join(root, board_file_name)
+      const db = sqlite_open(file)
+      db.exec(sql)
+      db.close()
+      const before = sha(file)
+      expect(() => board_file_open(root, headers_only(root)), sql).toThrow(StorageError)
+      expect(sha(file), sql).toBe(before)
+    } finally {
+      fs.rmSync(root, { recursive: true })
+    }
+  }
+})
+
+test('the private version 1 layout with scoped receipts keeps its outcomes', () => {
+  const root = directory_temporary('v1-scoped')
+  try {
+    const { old } = old_files()
+    const board = board_file_open(root, old)
+    board.write('asks.state', kept('asks.state', '[1]'))
+    board.close()
+    const file = path.join(root, board_file_name)
+    const db = sqlite_open(file)
+    const outcomes = '{"0":[1,0]}'
+    db.prepare('INSERT INTO canvas_receipts VALUES(?, 0, ?)').run('device:pen', outcomes)
+    db.exec('PRAGMA user_version=1')
+    db.close()
+    board_file_open(root, old).close()
+    expect(user_version_of(file)).toBe(board_file_version)
+    const migrated = sqlite_open(file)
+    expect(migrated.prepare('SELECT * FROM canvas_receipts').all()).toEqual([
+      { store: 'device:pen', clock: 0, outcomes },
+    ])
+    migrated.close()
+  } finally {
+    fs.rmSync(root, { recursive: true })
   }
 })

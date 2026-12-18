@@ -1,0 +1,240 @@
+diff --git a/dist-esm/lib/TLSyncClient.mjs b/dist-esm/lib/TLSyncClient.mjs
+index 2812027fe72c07505de0b529d6caced68cae91dd..75e46ec9c4ca5f5d7fc1bc0fa9950ce42f5b2382 100644
+--- a/dist-esm/lib/TLSyncClient.mjs
++++ b/dist-esm/lib/TLSyncClient.mjs
+@@ -12,6 +12,7 @@ import {
+ } from "@tldraw/utils";
+ import {
+   RecordOpType,
++  ValueOpType,
+   applyObjectDiff,
+   diffRecord,
+   getNetworkDiff
+@@ -66,6 +67,27 @@ function getPresenceOp(lastPushedPresenceState, nextPresence) {
+   }
+   return void 0;
+ }
++// Only subtract the operations the room took. A missing outcome means exact
++// commit, an empty array means discard and a nested array selects a patch.
++function committedDiff(diff, outcome) {
++  if (!outcome) return diff;
++  const result = {};
++  let i = 0;
++  for (const [id, op] of objectMapEntries(diff)) {
++    const part = outcome[i++];
++    if (part === 1) result[id] = op;
++    else if (part) result[id] = [ValueOpType.Patch, committedDiff(op[1], part)];
++  }
++  return result;
++}
++// Leave later changes to the same fields alone, including during an offline undo.
++function keepChange(op, before, current) {
++  if (op[0] !== ValueOpType.Patch) return isEqual(before, current);
++  for (const [key, part] of objectMapEntries(op[1])) {
++    if (!keepChange(part, before?.[key], current?.[key])) delete op[1][key];
++  }
++  return true;
++}
+ class TLSyncClient {
+   /** The last clock time from the most recent server update */
+   lastServerClock = -1;
+@@ -177,6 +199,7 @@ class TLSyncClient {
+       }
+       const pushRequest = {
+         type: "push",
++        firstPendingClock: this.pendingPushRequests[0]?.clientClock ?? this.clientClock,
+         clientClock: this.clientClock,
+         diff,
+         presence
+@@ -198,6 +221,8 @@ class TLSyncClient {
+     }
+     this.store = config.store;
+     this.socket = config.socket;
++    // A socket may have already sent the initial connect.
++    this.pushStoreId = config.socket.pushStoreId ?? uniqueId();
+     this.onAfterConnect = config.onAfterConnect;
+     this.onCustomMessageReceived = config.onCustomMessageReceived;
+     let didLoad = false;
+@@ -307,6 +332,7 @@ class TLSyncClient {
+     this.latestConnectRequestId = uniqueId();
+     this.socket.sendMessage({
+       type: "connect",
++      storeId: this.pushStoreId,
+       connectRequestId: this.latestConnectRequestId,
+       schema: this.store.schema.serialize(),
+       protocolVersion: getTlsyncProtocolVersion(),
+@@ -328,7 +354,6 @@ class TLSyncClient {
+     this.lastPushedPresenceState = null;
+     this.isConnectedToRoom = false;
+     this.firstUnansweredPingAt = null;
+-    this.pendingPushRequests = [];
+     this.incomingDiffBuffer = [];
+     this.unsentChanges.nextDiff = void 0;
+     this.unsentChanges.nextPresence = void 0;
+@@ -352,25 +377,42 @@ class TLSyncClient {
+       this.resetConnection(true);
+       return;
+     }
+-    if (this.pendingPushRequests.length > 0) {
+-      console.error("pendingPushRequests should already be empty when we reconnect");
+-      this.resetConnection(true);
+-      return;
+-    }
+     try {
+       this.store._flushHistory();
+     } catch (e) {
+       console.error(e);
+     }
+     transact(() => {
+-      const stashedChanges = this.speculativeChanges;
++      let stashedChanges = this.speculativeChanges;
++      const sent = this.pendingPushRequests;
++      const last = event.pushOutcomes ? event.nextClientClock - 1 : event.lastCommittedClientClock;
++      const through = sent.findIndex((p) => p.diff && p.clientClock === last);
++      const rewrites = {};
++      this.clientClock = event.nextClientClock ?? this.clientClock;
++      this.pendingPushRequests = [];
+       this.speculativeChanges = { added: {}, updated: {}, removed: {} };
+       this.store.mergeRemoteChanges(() => {
+         const wipeDiff = {};
+         const wipeAll = event.hydrationType === "wipe_all";
+-        if (!wipeAll) {
++        if (!wipeAll || through >= 0) {
+           this.store.applyDiff(reverseRecordsDiff(stashedChanges), { runCallbacks: false });
+         }
++        // Subtract the accepted edits on the old base before hydration. This
++        // leaves offline undos and the parts the room didn't take for replay.
++        if (through >= 0) {
++          const prefix = this.store.extractingChanges(() => {
++            for (let i = 0; i <= through; i++) {
++              const { diff, clientClock } = sent[i];
++              if (!diff) continue;
++              Object.assign(rewrites, event.pushRewrites?.[clientClock]);
++              this.applyNetworkDiff(committedDiff(diff, event.pushOutcomes?.[clientClock]), false);
++            }
++          });
++          const undo = reverseRecordsDiff(prefix);
++          this.store.applyDiff(undo, { runCallbacks: false });
++          squashRecordDiffsMutable(undo, [stashedChanges]);
++          stashedChanges = undo;
++        }
+         for (const [id, record] of objectMapEntries(this.store.serialize("all"))) {
+           if (wipeAll && this.store.scopedTypes.document.has(record.typeName) || record.typeName === this.presenceType) {
+             wipeDiff[id] = [RecordOpType.Remove];
+@@ -380,6 +422,18 @@ class TLSyncClient {
+         this.isConnectedToRoom = true;
+         const networkDiff = getNetworkDiff(stashedChanges);
+         if (!networkDiff) return;
++        if (event.nextClientClock !== void 0) {
++          for (const [id, op] of objectMapEntries(networkDiff)) {
++            const current = this.store.get(id);
++            let before = stashedChanges.updated[id]?.[0] ?? stashedChanges.removed[id];
++            // After eviction a moved create may still match the unanswered put.
++            if (!before && current && event.nextClientClock === 0) {
++              before = sent.find((p) => p.diff?.[id]?.[0] === RecordOpType.Put)?.diff[id][1];
++            }
++            if (before && rewrites[id]) before = applyObjectDiff(before, rewrites[id]);
++            if (!keepChange(op, before, current)) delete networkDiff[id];
++          }
++        }
+         const speculativeChanges = this.store.filterChangesByScope(
+           this.store.extractingChanges(() => {
+             this.applyNetworkDiff(networkDiff, true);
+@@ -564,6 +618,8 @@ class TLSyncClient {
+         } catch (e) {
+           console.error(e);
+           this.speculativeChanges = { added: {}, updated: {}, removed: {} };
++          // There is no longer a local diff to subtract these pushes from.
++          this.pendingPushRequests = [];
+           this.resetConnection();
+         }
+       });
+diff --git a/dist-esm/lib/TLSyncRoom.mjs b/dist-esm/lib/TLSyncRoom.mjs
+index f5df6799c9874fbbb8f3120acde49e97fbce449f..a6923c4b5989b1a1bef4b531747a3fcc5faa07d0 100644
+--- a/dist-esm/lib/TLSyncRoom.mjs
++++ b/dist-esm/lib/TLSyncRoom.mjs
+@@ -54,6 +54,20 @@ function truncateCloseReason(reason) {
+   }
+   return out + truncatedSuffix(totalBytes - outBytes);
+ }
++// Index accepted operations in send order. Only rewritten creates need values.
++function pushOutcome(sent, applied, rewrites) {
++  if (!applied) return [];
++  return Object.entries(sent).map(([id, op]) => {
++    const actual = getOwnProperty(applied, id);
++    if (!actual) return 0;
++    if (rewrites && op[0] === RecordOpType.Put && actual[0] === RecordOpType.Put) {
++      const change = diffRecord(op[1], actual[1]);
++      if (change) rewrites[id] = change;
++    }
++    if (op[0] !== ValueOpType.Patch || actual[0] !== ValueOpType.Patch) return 1;
++    return pushOutcome(op[1], actual[1]);
++  });
++}
+ class TLSyncRoom {
+   // A table of connected clients
+   sessions = /* @__PURE__ */ new Map();
+@@ -477,7 +491,8 @@ class TLSyncRoom {
+       requiresLegacyRejection,
+       supportsStringAppend
+     } = opts;
+-    if (this._isClosed) {
++    // A resumed socket has no receipt clock. Require a new connect.
++    if (this._isClosed || this.storage.getPushStream) {
+       socket.close();
+       return;
+     }
+@@ -754,9 +769,15 @@ class TLSyncRoom {
+     }
+     const sessionSchema = isEqual(message.schema, this.serializedSchema) ? this.serializedSchema : message.schema;
+     const requiresDownMigrations = migrations.value.length > 0;
++    const stream = this.storage.getPushStream?.(session.meta, message.storeId);
++    if (stream && Array.from(this.sessions.values()).some(
++      (other) => other.state === RoomSessionState.Connected && other.stream?.id === stream.id
++    )) return this.rejectSession(session.sessionId);
+     const connect = (msg) => {
+       this.sessions.set(session.sessionId, {
+         state: RoomSessionState.Connected,
++        stream,
++        nextClientClock: msg.nextClientClock,
+         sessionId: session.sessionId,
+         presenceId: session.presenceId,
+         socket: session.socket,
+@@ -818,6 +839,7 @@ class TLSyncRoom {
+       return {
+         type: "connect",
+         connectRequestId: message.connectRequestId,
++        ...stream?.read(),
+         hydrationType: docChanges?.wipeAll ? "wipe_all" : "wipe_presence",
+         protocolVersion: getTlsyncProtocolVersion(),
+         schema: this.schema.serialize(),
+@@ -836,6 +858,9 @@ class TLSyncRoom {
+     if (session && session.state !== RoomSessionState.Connected) {
+       return;
+     }
++    if (session?.stream && (message.clientClock !== session.nextClientClock || session.stream.full)) {
++      return this.rejectSession(session.sessionId);
++    }
+     if (session) {
+       session.lastInteractionTime = Date.now();
+     }
+@@ -1043,11 +1068,19 @@ class TLSyncRoom {
+             }
+           }
+         }
++        if (session?.stream && message.diff) {
++          const applied = docChanges.diffs?.networkDiff;
++          const rewrites = {};
++          const outcome = isEqual(applied, message.diff) ? void 0 :
++            pushOutcome(message.diff, applied, rewrites);
++          session.stream.write(message.clientClock, message.firstPendingClock, outcome, rewrites);
++        }
+         return { docChanges, presenceChanges };
+       },
+       { id: this.internalTxnId, emitChanges: "when-different" }
+     );
+     this.lastDocumentClock = documentClock;
++    if (session?.stream) session.nextClientClock++;
+     let pushResult;
+     if (changes && session) {
+       result.docChanges.diffs = {

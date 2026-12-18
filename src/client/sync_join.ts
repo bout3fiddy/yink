@@ -21,7 +21,10 @@ export class SyncJoin {
   private readonly href: string
   resume: Resume | undefined
 
-  constructor(url: URL, private readonly schema: object, private readonly version: number) {
+  constructor(
+    url: URL, private readonly schema: object, private readonly version: number,
+    readonly pushStoreId?: string,
+  ) {
     this.href = url.href
     if (waiting.size < 64) waiting.set(this.href, this)
   }
@@ -38,7 +41,7 @@ export class SyncJoin {
     this.stop()
     const body = JSON.stringify({
       type: 'connect', connectRequestId: join_id, schema: this.schema,
-      protocolVersion: this.version, lastServerClock: -1,
+      protocolVersion: this.version, lastServerClock: -1, storeId: this.pushStoreId,
     })
     if (body.length > join_chars_max || !/^[ -~]+$/.test(body)) return null
     this.state = 'offered'

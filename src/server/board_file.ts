@@ -19,7 +19,14 @@ import {
 } from './storage'
 
 export const board_file_name = 'board.sqlite'
-export const board_file_version = 2
+export const board_file_version = 3
+// After 256 newer writing streams only the squashed edits remain for conflict
+// checks. An offline undo of an unanswered create can then leave the create behind.
+export const push_receipts_max = 256
+// Only unanswered non-exact pushes need outcomes. After this much plus at most one
+// bounded push, reconnect before accepting more, keeping the whole receipt.
+const outcome_chars_max = 64 * 1024
+const push_store_id = /^[a-zA-Z0-9_-]{21}$/
 // About SQLite's default checkpoint threshold of 1,000 four-KiB pages.
 const checkpoint_bytes = 4 * 1024 * 1024
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
@@ -37,12 +44,16 @@ export type OldFiles = {
   restore(name: HeldName, bytes: Uint8Array | null): void
 }
 
+const receipt_schema = `
+  CREATE TABLE canvas_receipts (store TEXT PRIMARY KEY, clock INTEGER NOT NULL, outcomes TEXT);
+`
 const schema = `
   CREATE TABLE stamp (name TEXT PRIMARY KEY, header TEXT, bytes INTEGER NOT NULL);
   CREATE TABLE files (name TEXT PRIMARY KEY, bytes BLOB NOT NULL,
     CHECK(name IN ('takes.state', 'asks.state', 'events.state')));
   ${journal_board_schema}
   ${revision_schema}
+  ${receipt_schema}
   PRAGMA user_version=${board_file_version};
 `
 
@@ -53,20 +64,20 @@ const canvas_tables = ['canvas_documents', 'canvas_tombstones', 'canvas_metadata
 const stamp_names = new Set<string>([...board_file_held, 'board.snapshot', 'native.journal'])
 
 type BoardLayout = {
-  readonly migrate: boolean
+  readonly receipts: 'absent' | 'unscoped' | 'current'
   readonly has_chat_retired: boolean
   readonly stamps: Map<string, string | null>
 }
 
 function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
-  assert(version === 1 || version === board_file_version, 'only known versions are checked')
+  assert(version === 1 || version === 2 || version === board_file_version, 'known board version')
   const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
   const tables = new Set(rows.map((row) => String(row.name)))
   const has = (required: readonly string[]) => required.every((name) => tables.has(name))
   if (!has(base_tables)) throw Error('Incomplete board file.')
   const cols = db.prepare('PRAGMA table_info(journal)').all().map((col) => String(col.name))
   const has_chat_retired = cols.includes('chat_retired')
-  if (version === board_file_version) {
+  if (version >= 2) {
     if (!has_chat_retired || !has(journal_v2_tables) || !has(revision_tables)) {
       throw Error('Incomplete board file.')
     }
@@ -75,6 +86,21 @@ function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
   } else if (tables.has('event_crops') || tables.has('event_messages')) {
     throw Error('Incomplete board file.')
   }
+  // Two private builds wrote receipts under version 1. Version 2 never did.
+  let receipts: BoardLayout['receipts'] = 'absent'
+  if (tables.has('canvas_receipts')) {
+    const columns = db.prepare('PRAGMA table_xinfo(canvas_receipts)').all()
+    const [store, clock, outcomes] = columns
+    if (store?.name !== 'store' || store.type !== 'TEXT' || store.notnull ||
+        clock?.name !== 'clock' || clock.type !== 'INTEGER' || clock.notnull !== 1 ||
+        columns.some(c => c.hidden || c.pk !== (c === store ? 1 : 0))) {
+      throw Error('Invalid canvas receipts.')
+    }
+    if (version === 1 && columns.length === 2) receipts = 'unscoped'
+    else if (version !== 2 && columns.length === 3 && outcomes?.name === 'outcomes' &&
+             outcomes.type === 'TEXT' && !outcomes.notnull) receipts = 'current'
+    else throw Error('Unknown canvas receipts.')
+  } else if (version === board_file_version) throw Error('Missing canvas receipts.')
   const stamp_rows = db.prepare('SELECT name, header FROM stamp LIMIT ?').all(stamp_names.size + 1)
   if (stamp_rows.length > stamp_names.size) throw Error('Incomplete board file.')
   const stamps = new Map<string, string | null>()
@@ -92,7 +118,7 @@ function board_layout_check(db: Sqlite, version: unknown): BoardLayout {
     throw Error('Incomplete revision tables.')
   }
   assert(stamps.size >= board_file_held.length, 'every held file has a stamp')
-  return { migrate: version === 1, has_chat_retired, stamps }
+  return { receipts, has_chat_retired, stamps }
 }
 
 // A null header stamps absence. An incomplete header never matches a stamp.
@@ -114,6 +140,58 @@ export function board_file_open(directory: string, old: OldFiles): BoardFile {
   return new BoardFile(file, old)
 }
 
+// The room reads on connect and writes inside the same transaction as the ink.
+// A fresh socket replays its outstanding edits before starting the next batch.
+function push_receipts(db: Sqlite) {
+  const read = db.prepare('SELECT clock, outcomes FROM canvas_receipts WHERE store=?')
+  // REPLACE moves this stream to the newest row.
+  const save = db.prepare('INSERT OR REPLACE INTO canvas_receipts VALUES(?, ?, ?)')
+  const prune = db.prepare(`DELETE FROM canvas_receipts WHERE rowid <= (
+    SELECT rowid FROM canvas_receipts ORDER BY rowid DESC LIMIT 1 OFFSET ?)`)
+  return {
+    getPushStream(meta: { holder: string }, store: unknown) {
+      if (typeof store !== 'string' || !push_store_id.test(store)) return
+      const id = meta.holder + ':' + store
+      const outcomes: Record<number, unknown[]> = {}
+      const rewrites: Record<number, object> = {}
+      return {
+        id,
+        full: false,
+        read() {
+          const row = read.get(id)
+          if (!row) return { nextClientClock: 0 }
+          const { clock, outcomes } = row
+          assert(typeof clock === 'number' && Number.isSafeInteger(clock), 'exact push clock')
+          assert(clock >= 0 && clock < Number.MAX_SAFE_INTEGER, 'the next clock fits')
+          const nextClientClock = clock + 1
+          if (typeof outcomes !== 'string') {
+            return { nextClientClock, lastCommittedClientClock: clock }
+          }
+          const { pushRewrites, ...pushOutcomes } = JSON.parse(outcomes)
+          return { nextClientClock, pushOutcomes, pushRewrites }
+        },
+        write(clock: number, first: number, outcome: unknown[] | undefined, changes: object) {
+          assert(Number.isSafeInteger(clock) && clock >= 0, 'the room accepted the next clock')
+          if (!Number.isSafeInteger(first) || first < 0 || first > clock) first = 0
+          for (const n of Object.keys(outcomes).map(Number)) {
+            if (n >= first) continue
+            delete outcomes[n]
+            delete rewrites[n]
+          }
+          if (outcome) outcomes[clock] = outcome
+          if (Object.keys(changes).length) rewrites[clock] = changes
+          const pushRewrites = Object.keys(rewrites).length ? rewrites : undefined
+          const text = Object.keys(outcomes).length
+            ? JSON.stringify({ ...outcomes, pushRewrites }) : null
+          save.run(id, clock, text)
+          prune.run(push_receipts_max)
+          this.full = (text?.length ?? 0) >= outcome_chars_max
+        },
+      }
+    },
+  }
+}
+
 export type { BoardFile }
 class BoardFile {
   private db?: Sqlite
@@ -132,16 +210,20 @@ class BoardFile {
       const version = db.prepare('PRAGMA user_version').get()?.user_version
       // An interrupted first transaction can leave an empty database.
       if (version === 0 && !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get()) return
-      if (version !== 1 && version !== board_file_version) {
+      if (version !== 1 && version !== 2 && version !== board_file_version) {
         throw Error('Unknown board file version.')
       }
       const layout = board_layout_check(db, version)
-      if (layout.migrate) {
+      if (version < board_file_version) {
         sqlite_write(db, () => {
           if (!layout.has_chat_retired) {
             journal_board_migrate_v1(db, board_file_limits['events.state'])
           }
-          db.exec(revision_schema)
+          if (version === 1) db.exec(revision_schema)
+          if (layout.receipts === 'absent') db.exec(receipt_schema)
+          if (layout.receipts === 'unscoped') {
+            db.exec('ALTER TABLE canvas_receipts ADD COLUMN outcomes TEXT')
+          }
           db.exec(`PRAGMA user_version=${board_file_version}`)
         })
       }
@@ -351,6 +433,7 @@ class BoardFile {
       const storage = new SQLiteSyncStorage<TLRecord>({
         sql, snapshot: current ? undefined : snapshot,
       })
+      Object.assign(storage, push_receipts(db))
       // Only sync-core's handlePushRequest tags its transaction with this id.
       // Enter the board transaction here, before the SQL wrapper loses the tag.
       const transact = storage.transaction.bind(storage)
@@ -358,6 +441,7 @@ class BoardFile {
         ? this.transaction(() => transact(work, options), 'push')
         : transact(work, options)
       if (!current) {
+        db.exec('DELETE FROM canvas_receipts')
         assert(!!header, 'a first import has a validated envelope')
         const size = new TextEncoder().encode(header).length + 1 + Number(header.split(' ')[4])
         db.prepare("INSERT OR REPLACE INTO stamp VALUES('board.snapshot', ?, ?)").run(header, size)

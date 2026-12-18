@@ -79,7 +79,7 @@ export type ImageResult =
   | { kind: 'empty' }
   | { kind: 'stale'; reason: 'stage_absent' | 'stage_slow' | 'busy' }
 type Session = { role: Role; socket: WebSocketMinimal }
-type SyncMeta = { readonly guest: GuestStamp | null }
+type SyncMeta = { readonly guest: GuestStamp | null; readonly holder: string }
 type Opening = {
   file: BoardFile
   discarded: string[]
@@ -443,7 +443,7 @@ export class Board {
       sessionId: session_id,
       socket,
       isReadonly: role === 'stage',
-      meta: { guest },
+      meta: { guest, holder: grant.kind + ':' + grant.id },
     })
     assert(this.sessions.size <= sessions_count_max, 'sessions are bounded')
     return true
