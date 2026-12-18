@@ -10,10 +10,11 @@ import {
   board_file_header, board_file_held, board_file_holds, board_file_name, board_file_open,
   type BoardFile, type OldFiles,
 } from './board_file'
-import { file_blob, wyhash } from '../runtime/runtime'
+import { blob_board_open, blob_board_remove } from './blob_store'
+import { wyhash } from '../runtime/runtime'
 import { board_default_id, board_id_pattern } from '../shared/board_session'
-import { picture_bytes_max, picture_hash_pattern } from '../shared/board_picture'
-import { video_bytes_max, video_hash_pattern, video_head_bytes } from '../shared/chat_video'
+import { picture_hash_pattern } from '../shared/board_picture'
+import { video_hash_pattern, video_head_bytes } from '../shared/chat_video'
 import { asks_kept_max } from '../shared/board_asks'
 
 // A board's pictures and videos are files of their own beside its named files, each named by
@@ -230,6 +231,19 @@ function checksum_hex(payload: Uint8Array): string {
   return checksum
 }
 
+function board_location(directory: string): { blob_root: string; session: string } {
+  assert(path.isAbsolute(directory), 'board directory is an absolute path')
+  const normalized = path.resolve(directory)
+  const base = path.basename(normalized)
+  const parent = path.dirname(normalized)
+  const named =
+    path.basename(parent) === 'sessions' && board_id_pattern.test(base) && base !== board_default_id
+  assert(named || board_default_id === 'default', 'unscoped directories open the default board')
+  return named
+    ? { blob_root: path.dirname(parent), session: base }
+    : { blob_root: normalized, session: board_default_id }
+}
+
 // The real disk. Writes are synchronous on purpose: a save runs to completion, so there is no
 // interleaving to reason about, and it happens only after the pen has rested.
 export function disk_open(directory: string): Disk {
@@ -271,10 +285,11 @@ export function disk_open(directory: string): Disk {
       file.close()
     }
   }
+  const { blob_root, session } = board_location(directory)
+  const { set_active, ...media } = blob_board_open(blob_root, directory, session)
 
   return {
-    ...pictures_open(path.join(directory, pictures_directory)),
-    ...videos_open(path.join(directory, videos_directory)),
+    ...media,
     board_active(active) {
       assert(active === !held, 'a board holds one file from opening until close')
       if (active) held = board_file_open(directory, old)
@@ -282,6 +297,7 @@ export function disk_open(directory: string): Disk {
         held!.close()
         held = undefined
       }
+      set_active(active)
     },
     read: (name) => board_file_holds(name)
       ? use((file) => file.read(name)) : file_read(directory, name),
@@ -378,145 +394,11 @@ function file_replace(directory: string, name: string, bytes: Uint8Array): void 
   assert(!fs.existsSync(file_temporary), 'the temporary file was renamed away')
 }
 
-// A board's pictures, in a directory of their own beside its files. The directory is made
-// with the first picture, never followed if it is a link, and only names that are a sha256
-// are read, listed or removed in it.
 export const pictures_directory = 'pictures'
-type Pictures = Pick<Disk, 'picture_hashes' | 'picture_read' | 'picture_write' | 'picture_remove'>
-
-function pictures_open(directory: string): Pictures {
-  assert(path.isAbsolute(directory), 'pictures live under the data directory')
-  assert(path.basename(directory) === pictures_directory, 'pictures have their own directory')
-  const present = () => {
-    const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
-
-    if (stat && !stat.isDirectory()) throw new StorageError('Unsafe pictures directory.')
-
-    return stat !== undefined
-  }
-  const file_of = (hash: string) => {
-    assert(picture_hash_pattern.test(hash), 'a picture is named by its sha256')
-    return path.join(directory, hash)
-  }
-
-  return {
-    picture_hashes: () =>
-      present() ? fs.readdirSync(directory).filter((name) => picture_hash_pattern.test(name)) : [],
-    picture_read(hash) {
-      const file = file_of(hash)
-      assert(path.dirname(file) === directory, 'a picture is read from its own directory')
-      const stat = present() ? fs.lstatSync(file, { throwIfNoEntry: false }) : undefined
-
-      if (!stat) return null
-
-      if (!stat.isFile() || stat.size === 0 || stat.size > picture_bytes_max) {
-        throw new StorageError('Invalid picture file.')
-      }
-
-      return new Uint8Array(fs.readFileSync(file))
-    },
-    picture_write(hash, bytes) {
-      assert(bytes.byteLength <= picture_bytes_max, 'a picture is bounded')
-      assert(bytes.byteLength > 0, 'a picture has bytes')
-
-      if (!present()) fs.mkdirSync(directory, { mode: 0o700 })
-
-      file_replace(directory, path.basename(file_of(hash)), bytes)
-    },
-    picture_remove(hash) {
-      const file = file_of(hash)
-      assert(path.dirname(file) === directory, 'a picture is removed from its own directory')
-
-      if (!present()) return
-
-      fs.rmSync(file, { force: true })
-      fs.rmSync(`${file}.tmp`, { force: true })
-      directory_sync(directory)
-      assert(!fs.existsSync(file), 'the picture is gone')
-    },
-  }
-}
-
-// A board's videos, in a directory of their own beside its pictures, made with the first and
-// never followed if it is a link. Only names that are a sha256, or a partial's, are read,
-// listed or removed in it. A video arrives in chunks: each is written as it comes, without
-// holding up the board's other work, and the file is synced before it is renamed into place.
 export const videos_directory = 'videos'
-type Videos = Pick<
-  Disk,
-  'video_files' | 'video_info' | 'video_blob' | 'video_upload' | 'video_remove'
->
-
-function videos_open(directory: string): Videos {
-  assert(path.isAbsolute(directory), 'videos live under the data directory')
-  assert(path.basename(directory) === videos_directory, 'videos have their own directory')
-  const present = () => {
-    const stat = fs.lstatSync(directory, { throwIfNoEntry: false })
-
-    if (stat && !stat.isDirectory()) throw new StorageError('Unsafe videos directory.')
-
-    return stat !== undefined
-  }
-  const file_of = (name: string) => {
-    assert(video_name_valid(name), 'a video is named by its sha256, or as a partial')
-    return path.join(directory, name)
-  }
-
-  // Anything but a plain file of a video's size is not one the board wrote: it is left alone.
-  const stat_of = (name: string): VideoFile | null => {
-    const stat = present() ? fs.lstatSync(file_of(name), { throwIfNoEntry: false }) : undefined
-
-    if (!stat?.isFile() || stat.size > video_bytes_max) return null
-
-    return { name, bytes: stat.size, modified_ms: stat.mtimeMs }
-  }
-
-  return {
-    video_files: () =>
-      present()
-        ? fs.readdirSync(directory).filter(video_name_valid).flatMap((name) => stat_of(name) ?? [])
-        : [],
-    video_info(hash) {
-      assert(video_hash_pattern.test(hash), 'only a kept video is read')
-      const file = stat_of(hash)
-
-      if (file === null) return null
-
-      const head = file_head(file_of(hash))
-      assert(head.length <= file.bytes, 'the first bytes are of this file')
-      return { ...file, head }
-    },
-    async video_blob(hash) {
-      assert(video_hash_pattern.test(hash), 'only a kept video is served')
-      const file = stat_of(hash)
-      const blob = file === null ? null : await file_blob(file_of(hash))
-      assert(blob === null || blob.size === file!.bytes, 'a video is served from its own file')
-      return blob
-    },
-    async video_upload() {
-      if (!present()) fs.mkdirSync(directory, { mode: 0o700 })
-
-      const random = crypto.getRandomValues(new Uint8Array(16))
-      const name = `${Buffer.from(random).toString('hex')}.part`
-      assert(video_part_pattern.test(name), 'a video arrives under a partial name')
-      const handle = await fs.promises.open(file_of(name), 'wx', 0o600)
-      assert(present(), 'a video arrives into the videos directory')
-      return video_upload_open(directory, name, handle)
-    },
-    video_remove(name) {
-      const file = file_of(name)
-      assert(path.dirname(file) === directory, 'a video is removed from its own directory')
-
-      if (stat_of(name) === null) return
-
-      fs.rmSync(file, { force: true })
-      assert(!fs.existsSync(file), 'the video is gone')
-    },
-  }
-}
 
 // The first bytes of a file, which name its container. Never through a link.
-function file_head(file: string, limit = video_head_bytes): Uint8Array {
+export function file_head(file: string, limit = video_head_bytes): Uint8Array {
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
   const descriptor = fs.openSync(file, flags)
 
@@ -527,52 +409,6 @@ function file_head(file: string, limit = video_head_bytes): Uint8Array {
     return head.subarray(0, read)
   } finally {
     fs.closeSync(descriptor)
-  }
-}
-
-function video_upload_open(
-  directory: string,
-  name: string,
-  handle: fs.promises.FileHandle,
-): VideoUpload {
-  assert(video_part_pattern.test(name), 'a video arrives under a partial name')
-  const part = path.join(directory, name)
-  assert(path.dirname(part) === directory, 'a partial lies in the videos directory')
-  let open = true
-  let size_bytes = 0
-  const close = async () => {
-    if (!open) return
-
-    open = false
-    await handle.close()
-  }
-
-  return {
-    async write(chunk) {
-      assert(open, 'a video is written only while it arrives')
-      size_bytes += chunk.byteLength
-      assert(size_bytes <= video_bytes_max, 'the caller stops a video past its bound')
-
-      for (let at = 0; at < chunk.byteLength; ) {
-        at += (await handle.write(chunk, at)).bytesWritten
-      }
-    },
-    async keep(hash, now_ms, signal) {
-      assert(open && video_hash_pattern.test(hash), 'a whole video is kept under its hash')
-      await handle.sync()
-      await close()
-      await fs.promises.utimes(part, now_ms / 1000, now_ms / 1000)
-      if (signal?.aborted) return
-      await fs.promises.rename(part, path.join(directory, hash))
-      directory_sync(directory)
-      assert(!open, 'a kept video is closed')
-    },
-    async discard() {
-      await close()
-      await fs.promises.rm(part, { force: true })
-      assert(!open, 'a discarded video is closed')
-      assert(!fs.existsSync(part), 'a discarded partial is gone')
-    },
   }
 }
 
@@ -590,6 +426,33 @@ function board_files_on_disk() {
     `${board_file_name}-shm`,
   ]
 }
+
+const root_marker_names = [
+  'sessions',
+  pictures_directory,
+  videos_directory,
+  'whiteboard.key',
+  'takeover.key',
+  'bindings',
+  'sessions.registry.tmp',
+  'wake.registry',
+  'wake.registry.tmp',
+  'follow.state',
+  'follow.state.tmp',
+  'todos.state',
+  'todos.state.tmp',
+  'stream.state',
+  'stream.state.tmp',
+  'workflows.state',
+  'workflows.state.tmp',
+  'browser.pairings',
+  'browser.pairings.tmp',
+  'devices.registry',
+  'devices.registry.tmp',
+  'agents.state',
+  'agents.state.tmp',
+  'summaries.state', 'summaries.state.tmp',
+]
 
 // Only registered board files under real session directories are ours. Never recurse or
 // follow a directory symlink, and leave unrelated contents in place. The daemon exclusively
@@ -611,33 +474,9 @@ export function session_storage(root: string) {
 
   return {
     root_unused: () =>
-      [
-        'sessions',
-        pictures_directory,
-        videos_directory,
-        'whiteboard.key',
-        'takeover.key',
-        'bindings',
-        'sessions.registry.tmp',
-        'wake.registry',
-        'wake.registry.tmp',
-        'follow.state',
-        'follow.state.tmp',
-        'todos.state',
-        'todos.state.tmp',
-        'stream.state',
-        'stream.state.tmp',
-        'workflows.state',
-        'workflows.state.tmp',
-        'browser.pairings',
-        'browser.pairings.tmp',
-        'devices.registry',
-        'devices.registry.tmp',
-        'agents.state',
-        'agents.state.tmp',
-        'summaries.state', 'summaries.state.tmp',
-        ...board_files_on_disk(),
-      ].every((name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false })),
+      [...root_marker_names, ...board_files_on_disk()].every(
+        (name) => !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }),
+      ),
     disk_board: (id: string) => disk_open(location(id)),
     disk_exists: (id: string) => fs.existsSync(location(id)),
     disk_remove(id: string) {
@@ -645,12 +484,18 @@ export function session_storage(root: string) {
       // The original board shares its directory with registry, keys, and unrelated files.
       // Unlink only the known board files. Never remove or enumerate the root directory.
       try {
-        if (id === board_default_id) return board_files_unlink(root)
+        if (id === board_default_id) {
+          board_files_unlink(root)
+          blob_board_remove(root, board_default_id)
+          return
+        }
 
         const directory = location(id)
         assert(path.dirname(directory) === parent, 'cleanup stays in the session namespace')
 
         if (fs.existsSync(directory)) session_files_remove(directory)
+
+        blob_board_remove(root, id)
 
         if (fs.existsSync(parent)) directory_sync(parent)
       } catch (error) {
@@ -773,7 +618,7 @@ function key_read(file: string): Uint8Array | null {
 }
 
 // Without this, the rename itself may not survive a power cut.
-function directory_sync(directory: string): void {
+export function directory_sync(directory: string): void {
   assert(fs.statSync(directory).isDirectory(), 'the data directory is a directory')
   const descriptor = fs.openSync(directory, 'r')
 
