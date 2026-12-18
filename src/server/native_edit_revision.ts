@@ -13,17 +13,15 @@
 // is no longer exactly as the journal last left it (room clock and bytes), or when the result
 // would leave a child or binding added since pointing at nothing. Redo is a revert of a revert.
 //
-// Writes follow a write-ahead protocol: persist the intent with its full delta, apply
-// it in one `updateStore` call guarded by every record the plan read, then persist the settled
-// journal. After a crash, `revision_settle(journal, view, 'observe')` resolves the pending
-// revision from the room alone, so no applied revision goes untracked while evidence remains.
-// The push that applies a revision on a native board also writes `revision_marker` into the
-// document's meta. It survives a restart, which empties the room's tombstones, so it is the
-// evidence that a revision which only deleted records was applied.
+// The room's storage transaction commits the records, marker and journal rows together.
+// Only import needs evidence of a write left pending by 1.13.0. The document marker
+// survives the restart that clears the tombstones, even for a delete-only revision.
 
-import { TLDOCUMENT_ID } from '@tldraw/tlschema'
+import type { TLSocketRoom } from '@tldraw/sync-core'
+import { TLDOCUMENT_ID, type TLRecord } from '@tldraw/tlschema'
+import { record_schema_problem } from './canvas_records'
 import { member_valid, type BoardMember } from '../shared/board_member'
-import { assert, AssertionError } from '../shared/assert'
+import { assert } from '../shared/assert'
 import { JsonReader, type Json } from '../shared/json_reader'
 import { view_controls_key, view_shape_key } from '../shared/native_views'
 import { sketch_present, sketch_read } from '../shared/living_sketch'
@@ -49,11 +47,9 @@ import {
   record_reference_fields,
   scene_operations_max,
   type SceneRequest,
-  type SceneRoom,
   type SceneStore,
 } from './native_scene_request'
 import { edit_filled, type EditDefaults } from './native_edit_fill'
-import { error_reason } from '../shared/error_reason'
 import { pages_max } from '../shared/page_name'
 import {
   entry_json, journal_format, journal_text_bytes_max, journal_version,
@@ -1011,8 +1007,7 @@ function plan_build(
   return { kind: 'planned', plan }
 }
 
-// Runs synchronously inside `updateStore`, against the snapshot that call took. If any record
-// the plan read has changed, nothing is written.
+// Check the entire read set against the transaction before changing any record.
 export function revision_apply<R>(
   store: SceneStore<R>,
   plan: RevisionPlan,
@@ -1183,10 +1178,6 @@ function entries_append(entries: readonly RevisionEntry[], entry: RevisionEntry)
   return kept
 }
 
-// Durable, synchronous journal persistence. It throws on failure, before the room is touched
-// for an intent and before acknowledging for a settle.
-export type RevisionJournalSaver = { save(journal: RevisionJournal): void }
-
 export type RevisionAction =
   | {
       kind: 'edit'
@@ -1212,83 +1203,72 @@ export type RevisionWriteResult = {
   readonly rejected?: string
 }
 
-// The integration path: read, plan, persist the intent, write, persist the room, settle and
-// persist again. The read, plan, intent save and `updateStore` call run in one synchronous
-// turn, so no client push can land between the decision and the room's snapshot. Calls must be
-// serialized per room.
-//
-// `annotate` adds records outside the revision to the same push, such as a marker pages read;
-// it never changes what the journal tracks. `room_save` makes the room durable before the
-// settle is saved, so an acknowledged revision survives a crash; it throws on failure.
-// With `check` nothing is written: the result says whether the write would have been made.
-// `check` answers null when every record fits, or why one does not.
-export async function revision_write<R>(options: {
-  room: SceneRoom<R>
-  room_epoch: string
+// Unwind the transaction even if a later record is rejected after earlier puts.
+class InvalidRecord extends Error {}
+class InvalidRoom extends Error {}
+
+// SQLiteSyncStorage is backed by the board file. A callback failure rolls back all
+// its rows. The room broadcasts an external change from storage after the turn.
+export function revision_write(options: {
+  room: Pick<TLSocketRoom<TLRecord>, 'storage' | 'getCurrentSnapshot'>
   journal: RevisionJournal
   action: RevisionAction
-  saver: RevisionJournalSaver
-  annotate?: (store: SceneStore<R>, entry: RevisionEntry) => void
-  room_save?: () => void
+  save: (journal: RevisionJournal) => void
+  annotate?: (store: SceneStore<TLRecord>, entry: RevisionEntry) => void
   check?: (plan: RevisionPlan) => string | null
-}): Promise<RevisionWriteResult> {
-  const { room, room_epoch, journal, action, saver } = options
-  const viewed = room_view_create(room.getCurrentSnapshot(), room_epoch)
-  const base = { journal, plan: null, sequence: null }
+}): RevisionWriteResult {
+  const { room, journal, action } = options
+  const base = { journal, plan: null, sequence: null, room_problem: null }
+  try {
+    return room.storage.transaction<RevisionWriteResult>((tx) => {
+      const viewed = room_view_create(room.getCurrentSnapshot(), journal.room_epoch)
+      if (!viewed.ok) return { ...base, kind: 'unavailable', room_problem: viewed.reason }
+      const planned = action.kind === 'edit'
+        ? revision_edit_plan(
+            journal, viewed.view, action.request_id, action.request, action.author, action.defaults,
+          )
+        : revision_revert_plan(journal, viewed.view, action.sequence)
 
-  if (!viewed.ok) return { ...base, kind: 'unavailable', room_problem: viewed.reason }
+      if (planned.kind !== 'planned') {
+        const sequence = 'sequence' in planned ? planned.sequence : null
+        return { ...base, kind: planned.kind, plan: planned, sequence }
+      }
+      if (options.check) return dry_decided(journal, planned, options.check)
 
-  const planned =
-    action.kind === 'edit'
-      ? revision_edit_plan(
-          journal, viewed.view, action.request_id, action.request, action.author, action.defaults,
-        )
-      : revision_revert_plan(journal, viewed.view, action.sequence)
-
-  if (planned.kind !== 'planned') {
-    const sequence = 'sequence' in planned ? planned.sequence : null
-    return { ...base, kind: planned.kind, plan: planned, sequence, room_problem: null }
-  }
-
-  if (options.check !== undefined) return dry_decided(journal, planned, options.check)
-
-  const intended = revision_intend(journal, planned.plan)
-  assert(intended.ok, 'a plan made from this journal can be intended')
-  saver.save(intended.journal)
-  const written = await revision_store_update(room, planned.plan, options.annotate ?? null)
-  const after = room_view_create(room.getCurrentSnapshot(), room_epoch)
-  const pending_base = { journal: intended.journal, plan: planned, sequence: null }
-
-  // The intent stays saved: recovery settles it once the host has a readable room again.
-  if (!after.ok) return { ...pending_base, kind: 'unavailable', room_problem: after.reason }
-
-  // Nothing is acknowledged that a crash could take back. The intent stays pending, so the
-  // caller settles it from the room once the room can be saved again.
-  if (written === 'applied' && options.room_save !== undefined) {
-    try {
-      options.room_save()
-    } catch (error) {
-      if (error instanceof AssertionError) throw error
-
-      return { ...pending_base, kind: 'unavailable', room_problem: 'room_save_failed' }
+      const store: SceneStore<TLRecord> = {
+        get: (id) => tx.get(id) ?? null,
+        delete: (id) => tx.delete(id),
+        put(record) {
+          const problem = record_schema_problem(record, tx.get(record.id))
+          if (problem !== null) throw new InvalidRecord(problem)
+          tx.set(record.id, record)
+        },
+      }
+      const { entry, id_sequence_next } = planned.plan
+      if (revision_apply(store, planned.plan, tx.getClock()) === 'diverged') {
+        return { ...base, kind: 'diverged', plan: planned }
+      }
+      options.annotate?.(store, entry)
+      assert(tx.getClock() === entry.write_clock, 'the records share the planned clock')
+      assert(entry.sequence === journal.sequence_next, 'the receipt extends this journal')
+      const after = room_view_create(room.getCurrentSnapshot(), journal.room_epoch)
+      if (!after.ok) throw new InvalidRoom(after.reason)
+      const next = {
+        ...journal, id_sequence_next, clock_observed: entry.write_clock,
+        entries: entries_append(journal.entries, entry), sequence_next: entry.sequence + 1,
+      }
+      options.save(next)
+      return { ...base, kind: 'written', plan: planned, sequence: entry.sequence, journal: next }
+    }).result
+  } catch (error) {
+    if (error instanceof InvalidRecord) {
+      return { ...base, kind: 'rejected', rejected: error.message }
     }
+    if (error instanceof InvalidRoom) {
+      return { ...base, kind: 'unavailable', room_problem: error.message }
+    }
+    throw error
   }
-
-  const settled = revision_settle(
-    intended.journal,
-    after.view,
-    written === 'applied' ? 'applied' : 'not_applied',
-  )
-
-  if (!settled.ok) return { ...pending_base, kind: 'unavailable', room_problem: settled.problem }
-
-  saver.save(settled.journal)
-  const sequence = written === 'applied' ? planned.plan.entry.sequence : null
-  const result = { journal: settled.journal, plan: planned, sequence, room_problem: null }
-
-  if (typeof written !== 'string') return { ...result, kind: 'rejected', ...written }
-
-  return { ...result, kind: written === 'applied' ? 'written' : written }
 }
 
 // A dry run is decided exactly as a write is, and stops before it: nothing is saved or pushed.
@@ -1306,40 +1286,6 @@ function dry_decided(
   return rejected === null
     ? { ...decided, kind: 'checked' }
     : { ...decided, kind: 'rejected', rejected }
-}
-
-// The room refuses a push with an invalid record whole, and says why: the schema's message
-// names the record and the field.
-type StoreWrite = 'applied' | 'diverged' | { readonly rejected: string }
-
-async function revision_store_update<R>(
-  room: SceneRoom<R>,
-  plan: RevisionPlan,
-  annotate: ((store: SceneStore<R>, entry: RevisionEntry) => void) | null,
-): Promise<StoreWrite> {
-  assert(plan.entry.changes.length >= 1, 'a plan writes something')
-
-  const result: { applied: 'applied' | 'diverged' | null } = { applied: null }
-
-  let validating = false
-  try {
-    await room.updateStore((store) => {
-      validating = true
-      result.applied = revision_apply(store, plan, room.getCurrentDocumentClock())
-
-      if (result.applied === 'applied' && annotate !== null) annotate(store, plan.entry)
-      validating = false
-    })
-  } catch (error) {
-    // tldraw validates inside the updater. A failed read before it or commit after it
-    // leaves the intent for recovery, just as a failed journal write does.
-    if (!validating || error instanceof AssertionError) throw error
-
-    return { rejected: error_reason(error) }
-  }
-
-  assert(result.applied !== null, 'the updater ran to completion')
-  return result.applied
 }
 
 type JournalJson = {

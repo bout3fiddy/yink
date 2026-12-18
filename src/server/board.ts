@@ -176,11 +176,14 @@ export class Board {
       changed: () => this.copy_schedule(),
       failed: () => { this.commit_failed = true },
     }
-    this.room = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
+    const opened = opening.file.canvas_open(snapshot, opening.discarded, notify, (storage) => {
       const options = { schema, storage, authorizeRecord, clientTimeout }
       opening.room = new TLSocketRoom<TLRecord, SyncMeta>(options)
-      return opening.room
+      const native = NativeScene.open(opening.file, opening.room, () => this.copy_now(), journal)
+      return { room: opening.room, native }
     })
+    this.room = opened.room
+    this.native = opened.native
     this.clock_opened = this.room.getCurrentDocumentClock()
     this.local = grant_open({ kind: 'device', id: 'local', time: environment.time })
     this.takes = new BoardTakes(environment.disk, environment.time)
@@ -199,7 +202,6 @@ export class Board {
 
     // The restart clock is committed. Bring the copy for 1.13.0 up to it too.
     this.copy_now()
-    this.native = NativeScene.open(environment.disk, this.room, () => this.copy_now(), journal)
     assert(this.copy_due === undefined, 'the room opens with a current copy')
   }
 
@@ -899,7 +901,7 @@ export class Board {
     this.copy_due = { deadline_ms, timer }
   }
 
-  // Native journal settlement and media removal still need the old snapshot to
+  // Native receipts and media removal still need the old snapshot to
   // match the other files an earlier release would open after an interruption.
   private copy_now(): void {
     assert(!this.closed, 'only an open room is copied')
@@ -909,6 +911,7 @@ export class Board {
     this.copy_due = undefined
     try {
       snapshot_save(disk, this.room.getCurrentSnapshot())
+      this.native.copy_to(disk)
     } catch (error) {
       // Retry a failed copy even if the pen never moves again.
       if (due) this.copy_schedule()

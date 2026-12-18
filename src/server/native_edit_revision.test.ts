@@ -107,12 +107,11 @@ class Board {
   async write(
     action: Parameters<typeof revision_write>[0]['action'],
   ): Promise<RevisionWriteResult> {
-    const result = await revision_write({
+    const result = revision_write({
       room: this.room,
-      room_epoch,
       journal: this.journal,
       action,
-      saver: { save: (journal) => this.saved.push(revision_journal_encode(journal)) },
+      save: (journal) => this.saved.push(revision_journal_encode(journal)),
     })
     this.journal = result.journal
     return result
@@ -208,18 +207,16 @@ test('a new tap after the controls scan diverges the entire write', async () => 
   const parsed = scene_request_parse({ adds: [geo('shape:new-box')], deletes: [], updates: [],
     view_controls: { ...config, controls: [] } })
   assert(parsed.ok, 'the request removes the unused control and adds a shape')
-  let raced = false
-  const result = await revision_write({
-    room: board.room, room_epoch, journal: board.journal,
+  // Feed the planner the pre-tap snapshot and the applier the live transaction.
+  const snapshot = board.room.getCurrentSnapshot()
+  board.human_put({ ...geo('shape:human'), meta: {
+    view: { on_tap: { control: 'details', value: 'on' } },
+  } })
+  const result = revision_write({
+    room: { storage: board.room.storage, getCurrentSnapshot: () => snapshot },
+    journal: board.journal,
     action: { kind: 'edit', request_id: 'race-extra', request: parsed.request },
-    saver: { save: (journal) => {
-      if (!journal.pending || raced) return
-
-      raced = true
-      board.human_put({ ...geo('shape:human'), meta: {
-        view: { on_tap: { control: 'details', value: 'on' } },
-      } })
-    } },
+    save: () => { throw Error('a diverged revision must not be saved') },
   })
   expect(result.kind).toBe('diverged')
   expect(result.journal.entries).toHaveLength(0)
@@ -475,15 +472,13 @@ test('a preview guards even the shapes it only read while a save is in flight', 
   const reads = [{ id: 'shape:b', base_hash: board.hash('shape:b') }]
   const edit = { ...request({ updates: [update(board, 'shape:a', { x: 21 })] }), reads }
   const before = board.hash('shape:a')
-  let raced = false
-  const result = await revision_write({
-    room: board.room, room_epoch, journal: board.journal,
+  const snapshot = board.room.getCurrentSnapshot()
+  board.human_put({ ...board.record('shape:b'), x: 82 })
+  const result = revision_write({
+    room: { storage: board.room.storage, getCurrentSnapshot: () => snapshot },
+    journal: board.journal,
     action: { kind: 'edit', request_id: 'race-sketch', request: edit },
-    saver: { save: (journal) => {
-      if (!journal.pending || raced) return
-      raced = true
-      board.human_put({ ...board.record('shape:b'), x: 82 })
-    } },
+    save: () => { throw Error('a diverged revision must not be saved') },
   })
   expect(result.kind).toBe('diverged')
   expect(board.hash('shape:a')).toBe(before)
@@ -843,22 +838,17 @@ test('a failed intent save or a diverged write leaves the room and journal untou
   board.human_put(stroke('shape:rough'))
   const before = board.state()
   const journal_before = board.journal
-  const failing = revision_write({
+  const failing = () => revision_write({
     room: board.room,
-    room_epoch,
     journal: board.journal,
     action: {
       kind: 'edit',
       request_id: 'request-disk',
       request: request({ updates: [update(board, 'shape:rough', { x: 5 })] }),
     },
-    saver: {
-      save: () => {
-        throw new Error('disk full')
-      },
-    },
+    save: () => { throw new Error('disk full') },
   })
-  await expect(failing).rejects.toThrow('disk full')
+  expect(failing).toThrow('disk full')
   expect(board.state()).toEqual(before)
   expect(board.journal).toBe(journal_before)
 

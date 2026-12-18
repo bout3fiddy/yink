@@ -10,7 +10,6 @@ import { page_name_clean, page_name_length_max } from '../shared/page_name'
 import {
   record_canonical,
   record_hash_pattern,
-  type RoomSnapshotLike,
   type SceneRecord,
 } from './native_room_view'
 
@@ -458,18 +457,10 @@ function record_references(record: SceneRecord): string[] {
   return references
 }
 
-// The store `updateStore` hands its updater. `R` is the room's record type; the room validates
+// A view of the current transaction. `R` is the room record type. The writer validates
 // each put against its schema and refuses the whole push when one fails.
 export type SceneStore<R> = {
   get(id: string): R | null
   put(record: R): void
   delete(id: string): void
-}
-
-// The room surface a write needs; `TLSocketRoom` provides it. Calls must be serialized by the
-// caller: `updateStore` snapshots the room when called, so overlapping writes lose each other.
-export type SceneRoom<R> = {
-  getCurrentDocumentClock(): number
-  getCurrentSnapshot(): RoomSnapshotLike
-  updateStore(updater: (store: SceneStore<R>) => void): Promise<void>
 }

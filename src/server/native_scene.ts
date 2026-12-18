@@ -44,6 +44,7 @@ import {
   type RevisionWriteResult,
   revisions_retained_max,
 } from './native_edit_revision'
+import type { BoardFile } from './board_file'
 import type { Grant } from './grant'
 import type { EditDefaults } from './native_edit_fill'
 import { record_schema_problem } from './canvas_records'
@@ -116,11 +117,11 @@ assert(native_trail_max === revisions_retained_max, 'the trail names every retai
 
 type Room = Pick<
   TLSocketRoom<TLRecord, never>,
-  'getCurrentSnapshot' | 'getRecord' | 'updateStore' | 'getCurrentDocumentClock'
+  'getCurrentSnapshot' | 'getRecord' | 'storage'
 >
 
 type WriteState =
-  | { phase: 'ready' | 'recovering' }
+  | { phase: 'ready' }
   | { phase: 'writing'; member: string | null }
 
 export class NativeScene {
@@ -128,8 +129,10 @@ export class NativeScene {
   private draining = false
   private state: WriteState = { phase: 'ready' }
 
+  private copy?: Uint8Array
+
   private constructor(
-    private readonly disk: Disk,
+    private readonly file: BoardFile,
     private readonly room: Room,
     private journal: RevisionJournal,
     private readonly room_save: () => void,
@@ -141,7 +144,7 @@ export class NativeScene {
     assert(disk.read(journal_file) === null, 'a board becomes native only when it is new')
 
     const journal = revision_journal_create({ ...ids, document_clock: 0 })
-    journal_save(disk, journal)
+    disk.write_atomic(journal_file, journal_bytes(journal))
     assert(disk.read(journal_file) !== null, 'the native journal was saved')
   }
 
@@ -153,20 +156,34 @@ export class NativeScene {
     return records
   }
 
-  // Settle a pending revision left by a crash before anyone connects.
+  // The only pending entry we can meet is from 1.13.0. Settle it once,
+  // alongside room migration, before either part of the import commits.
   static open(
-    disk: Disk,
+    file: BoardFile,
     room: Room,
     room_save: () => void,
     journal: RevisionJournal,
   ): NativeScene {
-    const scene = new NativeScene(disk, room, journal, room_save)
-    const problem = journal.pending === null ? null : scene.recover()
-
-    if (problem !== null) throw new StorageError(`native.journal cannot be settled: ${problem}`)
-
-    assert(scene.journal.pending === null, 'an opened native scene has nothing pending')
+    if (journal.pending !== null) {
+      const view = room_view_create(room.getCurrentSnapshot(), journal.room_epoch)
+      if (!view.ok) throw new StorageError(view.reason)
+      const settled = revision_settle(journal, view.view, 'observe')
+      if (!settled.ok) throw new StorageError(`Cannot import revisions: ${settled.problem}`)
+      journal = settled.journal
+    }
+    assert(journal.pending === null, 'the room opens with a settled journal')
+    const scene = new NativeScene(file, room, journal, room_save)
+    const bytes = journal_bytes(journal)
+    if (file.revisions_open(journal, bytes)) scene.copy = bytes
     return scene
+  }
+
+  // The old release must see the snapshot before the receipt. An interrupted
+  // copy is retried with the next snapshot, or on opening from the rows.
+  copy_to(disk: Disk): void {
+    if (!this.copy) return
+    disk.write_atomic(journal_file, this.copy)
+    this.copy = undefined
   }
 
   idle(): boolean {
@@ -317,18 +334,12 @@ export class NativeScene {
     }
     const result = Promise.withResolvers<NativeOutcome>()
     let release: (() => void) | null | undefined
-    // A prepared intent belongs to recovery. Before that point, a queued job can be dropped.
     const start = async () => {
       release?.()
       try {
-        if (this.state.phase === 'recovering') {
-          const problem = this.recover()
-          if (problem !== null) return result.resolve({ kind: 'unavailable', reason: problem })
-        }
         result.resolve(await work())
       } catch (error) {
         if (error instanceof AssertionError) return result.reject(error)
-        assert(this.state.phase === 'recovering', 'a failed save leaves the scene to recover')
         result.resolve({ kind: 'unavailable', reason: 'storage_failure' })
       } finally {
         this.writes.delete(start)
@@ -351,68 +362,37 @@ export class NativeScene {
     return result.promise
   }
 
-  private async write(action: RevisionAction, dry = false): Promise<RevisionWriteResult> {
-    assert(this.state.phase === 'ready', 'only one settled writer can admit the next')
-    assert(this.journal.pending === null, 'a write starts with nothing pending')
+  private write(action: RevisionAction, dry = false): RevisionWriteResult {
     assert(!dry || action.kind === 'edit', 'only an edit is tried dry')
-
     const member = action.kind === 'edit' ? action.author?.id ?? 'initial' : null
     this.state = { phase: 'writing', member }
     try {
-      const result = await revision_write({
-        room: this.room,
-        room_epoch: this.journal.room_epoch,
-        journal: this.journal,
-        action,
-        saver: { save: (journal) => journal_save(this.disk, journal) },
+      let copy: Uint8Array | undefined
+      const result = revision_write({
+        room: this.room, journal: this.journal, action,
+        save: (journal) => {
+          copy = journal_bytes(journal)
+          this.file.revisions_write(journal, this.journal, copy)
+        },
         annotate: (store, entry) => marker_put(store, this.journal, entry),
-        room_save: this.room_save,
         ...(dry && { check: plan_fits }),
       })
       assert(!dry || result.journal === this.journal, 'a dry run leaves the journal alone')
-      assert(this.state.member === member, 'the write never changes owners')
-      this.journal = result.journal
-      this.state = { phase: result.journal.pending === null ? 'ready' : 'recovering' }
+      if (result.kind === 'written') {
+        assert(copy !== undefined, 'the new revision has a settled envelope')
+        this.journal = result.journal
+        this.copy = copy
+        // COMMIT has succeeded. Retry a transient mirror failure before answering.
+        try {
+          this.room_save()
+        } catch (error) {
+          if (error instanceof AssertionError) throw error
+          this.room_save()
+        }
+      }
       return result
-    } catch (error) {
-      if (error instanceof AssertionError) throw error
-
-      // A save failed somewhere: what is on disk, not what is in memory, decides what happened.
-      this.state = { phase: 'recovering' }
-      throw error
-    }
-  }
-
-  // Reads the journal back from disk, saves the room, then settles any pending revision from
-  // the room. Returns why it cannot, and stays in need of recovery.
-  private recover(): string | null {
-    try {
-      const journal = journal_read(this.disk)
-
-      if (journal === null) return 'native.journal is missing'
-
-      if (journal.pending !== null) this.room_save()
-
-      const view = room_view_create(this.room.getCurrentSnapshot(), journal.room_epoch)
-
-      if (!view.ok) return view.reason
-
-      const settled = revision_settle(journal, view.view, 'observe')
-
-      if (!settled.ok) return settled.problem
-
-      if (journal.pending !== null) journal_save(this.disk, settled.journal)
-
-      this.journal = journal.pending === null ? journal : settled.journal
+    } finally {
       this.state = { phase: 'ready' }
-      assert(this.journal.pending === null, 'recovery settles what was pending')
-      return null
-    } catch (error) {
-      if (error instanceof AssertionError) throw error
-
-      // Said in a word: the message may name a path, and a paired pad hears the reason.
-      this.state = { phase: 'recovering' }
-      return error instanceof StorageError ? 'storage_damaged' : 'storage_failure'
     }
   }
 }
@@ -577,11 +557,8 @@ export function journal_records(journal: RevisionJournal): SceneRecord[] {
   return sides.filter((record) => record !== null)
 }
 
-function journal_save(disk: Disk, journal: RevisionJournal): void {
+function journal_bytes(journal: RevisionJournal): Uint8Array {
   const payload = new TextEncoder().encode(revision_journal_encode(journal))
-  disk.write_atomic(
-    journal_file,
-    envelope_encode({ kind: 'native', label: journal_label, payload }),
-  )
   assert(payload.byteLength > 0, 'a journal is never empty')
+  return envelope_encode({ kind: 'native', label: journal_label, payload })
 }
