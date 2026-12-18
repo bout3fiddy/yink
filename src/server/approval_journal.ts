@@ -84,10 +84,14 @@ export function journal_sqlite(file: string): boolean {
 
 // A database and each of its companions must be regular files with no other links.
 export function journal_file_present(file: string): boolean {
+  return journal_file_size(file) !== null
+}
+
+export function journal_file_size(file: string): number | null {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-  if (!stat) return false
+  if (!stat) return null
   if (!stat.isFile() || stat.nlink !== 1) throw Error('Invalid SQLite file.')
-  return true
+  return stat.size
 }
 
 export function journal_open(file: string, create = false): Sqlite {

@@ -10,7 +10,7 @@ import type { RevisionJournal } from './native_edit_revision'
 import { revision_rows_read, revision_rows_write } from './revision_rows'
 import {
   journal_board_clear, journal_board_read, journal_board_schema, journal_board_write,
-  journal_file_present, journal_open, journal_tables_write, type JournalState,
+  journal_file_present, journal_file_size, journal_open, journal_tables_write, type JournalState,
 } from './approval_journal'
 import {
   board_file_limits, BoardFileError, envelope_decode, envelope_encode, header_size_bytes_max,
@@ -21,6 +21,8 @@ export const board_file_name = 'board.sqlite'
 // Keep the most recent writing pages, including those offline during a restart.
 export const push_receipts_max = 256
 const push_store_id = /^[a-zA-Z0-9_-]{21}$/
+// About SQLite's default checkpoint threshold of 1,000 four-KiB pages.
+const checkpoint_bytes = 4 * 1024 * 1024
 export const board_file_held = ['events.state', 'takes.state', 'asks.state'] as const
 export type HeldName = (typeof board_file_held)[number]
 export const board_file_holds = (name: string): name is HeldName =>
@@ -270,8 +272,9 @@ class BoardFile {
       const db = this.db
       assert(db !== undefined, 'the room opens inside the board transaction')
       const sql = new NodeSqliteWrapper(db, { tablePrefix: 'canvas_' })
+      db.exec('PRAGMA wal_autocheckpoint=0')
       // An authorizer can call room.getRecord in the middle of a push.
-      sql.transaction = (work) => this.transaction(work)
+      sql.transaction = (work) => this.transaction(work, 'room')
       const storage = new SQLiteSyncStorage<TLRecord>({
         sql, snapshot: current ? undefined : snapshot,
       })
@@ -295,6 +298,12 @@ class BoardFile {
           prune.run(push_receipts_max)
         },
       })
+      // Only sync-core's handlePushRequest tags its transaction with this id.
+      // Enter the board transaction here, before the SQL wrapper loses the tag.
+      const transact = storage.transaction.bind(storage)
+      storage.transaction = (work, options) => options?.id === 'TLSyncRoom.txn'
+        ? this.transaction(() => transact(work, options), 'push')
+        : transact(work, options)
       if (!current) {
         db.exec('DELETE FROM canvas_receipts')
         assert(!!header, 'a first import has a validated envelope')
@@ -311,7 +320,18 @@ class BoardFile {
       assert(storage.getClock() === clock, 'migration starts at the persisted restart clock')
       this.canvas = { storage, ...notify }
       return connect(storage)
-    }, true)
+    }, 'open')
+  }
+
+  // SQLite also syncs the WAL header on the first write AFTER a checkpoint. Do both
+  // on a FULL write: the copy's stamp (at most five seconds into continuous drawing)
+  // or a held file write on a board with no drawing. Truncate so size measures the
+  // next run. A busy reader can defer the checkpoint until the next such write.
+  private checkpoint(db: Sqlite): void {
+    assert(db === this.db && !!this.canvas, 'only a live room defers checkpoints')
+    if (this.file === ':memory:') return
+    const bytes = journal_file_size(this.file + '-wal') ?? 0
+    if (bytes >= checkpoint_bytes) db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   }
 
   mirror_stamp(name: Mirror, bytes: Uint8Array): void {
@@ -319,19 +339,27 @@ class BoardFile {
     assert(!!this.db && !this.pending, 'the copy follows a committed canvas')
     const header = board_file_header(bytes)
     assert(header.length > 0, 'a copy has a complete header')
+    this.checkpoint(this.db)
     this.db.prepare('UPDATE stamp SET header=?, bytes=? WHERE name=?')
       .run(header, bytes.length, name)
   }
 
   canvas_close(): void {
     assert(!this.pending, 'a room closes outside a transaction')
+    if (!this.canvas) return
+    // TLSocketRoom.close cancels its own timers. The storage's trailing throttle
+    // still owns a prepared statement. sync-core omits it from the public types.
+    const storage = this.canvas.storage as unknown as { pruneTombstones: { cancel(): void } }
+    storage.pruneTombstones.cancel()
     this.canvas = undefined
   }
 
   // Flat nesting. Before a room opens, a read or a failed callback creates no
   // file. With a room, the callback itself can write rows and must run inside BEGIN.
-  transaction<T>(work: () => T, opening = false): T {
+  transaction<T>(work: () => T, kind: 'files' | 'open' | 'room' | 'push' = 'files'): T {
     assert(!this.closed, 'transactions end when the board file closes')
+    const push = kind === 'push'
+    assert(!push || (!!this.canvas && !this.pending), 'a page push owns its transaction')
     if (this.pending) {
       const result = work()
       assert(!(result instanceof Promise), 'nested work finishes before the outer commit')
@@ -340,6 +368,7 @@ class BoardFile {
     const pending = new Map<HeldName, Change>()
     this.pending = pending
     const room = this.canvas
+    const opening = kind === 'open'
     let changed = false
     let result!: T
     try {
@@ -356,21 +385,30 @@ class BoardFile {
       if (this.state === 'empty' && this.file !== ':memory:') {
         db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL')
       }
-
+      if (room && kind === 'files') this.checkpoint(db)
       let complete = this.state === 'current'
-      sqlite_write(db, () => {
-        if (this.state === 'empty') db.exec(schema)
-        if (room || opening) {
-          const before = room?.storage.getClock()
-          result = work()
-          assert(!(result instanceof Promise), 'a room transaction is synchronous')
-          const after = room?.storage.getClock()
-          assert(before === undefined || after! >= before, 'a room write never rewinds the clock')
-          changed = opening || before !== after
-          if (changed) this.old.before_canvas_commit?.()
-        }
-        if (pending.size || opening) complete = this.files_write(db, pending)
-      })
+      // FULL for imports, restart clocks, requests, approvals, revisions, Undo and media.
+      // A page push and any receipt in it reach the WAL before the answer. NORMAL keeps
+      // them through process death. A power cut can lose the last moments of ink.
+      try {
+        if (push) db.exec('PRAGMA synchronous=NORMAL')
+        sqlite_write(db, () => {
+          if (this.state === 'empty') db.exec(schema)
+          if (room || opening) {
+            const before = room?.storage.getClock()
+            result = work()
+            assert(!(result instanceof Promise), 'a room transaction is synchronous')
+            const after = room?.storage.getClock()
+            assert(before === undefined || after! >= before, 'a room write never rewinds the clock')
+            changed = opening || before !== after
+            if (changed) this.old.before_canvas_commit?.()
+          }
+          assert(!push || !pending.size, 'a page push cannot write events, asks or takes')
+          if (pending.size || opening) complete = this.files_write(db, pending)
+        })
+      } finally {
+        if (push) db.exec('PRAGMA synchronous=FULL')
+      }
       this.state = complete ? 'current' : 'stale'
       this.pending = undefined
       assert(!changed || !!this.canvas, 'a canvas commit has a room to read back')
@@ -452,7 +490,7 @@ class BoardFile {
 
   close(): void {
     assert(!this.closed, 'a board file is closed once')
-    assert(!this.pending, 'close outside a transaction')
+    this.canvas_close()
     this.db?.close()
     this.db = undefined
     this.closed = true
