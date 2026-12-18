@@ -409,7 +409,10 @@ export class HostCore {
     const waiting = [...this.sent.values()].some(request => request.id === id)
 
     const running = this.turn.requests.some(one => one.id === id)
-    if (this.owned.has(id) || (!waiting && !running)) return []
+    if (this.owned.has(id) || (!waiting && !running)) {
+      if (!this.owned.has(id)) this.keep([id])
+      return []
+    }
 
     this.stopped.add(id)
 
@@ -485,9 +488,14 @@ export class HostCore {
     return this.sender !== null
   }
 
-  // Recovery holds a request without running the engine. A waiting host cannot go to sleep.
+  // Recovery or an unacknowledged answer holds the host open: it cannot sleep or retire while
+  // it still owes the board work or an answer.
   idle(): boolean {
-    return !this.busy() && this.recovering.size === 0
+    return (
+      !this.busy() &&
+      this.recovering.size === 0 &&
+      !this.kept.some((one) => one.answer !== undefined)
+    )
   }
 
   // The supervisor replaced a silent engine. The listener stays up, so there may be no
@@ -621,6 +629,14 @@ export class HostCore {
   // did not take, a failure or a refusal, is given again.
   heard(action: Ack, status: number): void {
     if (status === 200 && this.kept.some(one => one.answer === action)) this.keep([action.id])
+  }
+
+  // The board's chat already holds a final outcome for a request we kept an obligation for: drop
+  // the kept record so a lost 200 followed by a 409 retry does not hold the host open forever.
+  settled(id: string): void {
+    if (this.held_all().includes(id) || !this.kept.some((one) => one.id === id)) return
+
+    this.keep([id])
   }
 
   private answered(

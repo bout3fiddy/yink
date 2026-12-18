@@ -470,7 +470,9 @@ test('program exit keeps failures for both the current and waiting senders', () 
   core.request({ id: id(2), state: 'received', guest_name: 'Sam', text: 'Read it' })
   const failed = core.gone('Agent stopped working.')
   expect(failed).toHaveLength(2)
-  expect(core.idle()).toBe(true)
+  expect(core.busy()).toBe(false)
+  expect(core.holding()).toEqual([])
+  expect(core.idle()).toBe(false)
   expect(kept()).toEqual(failed.map((answer, n) => ({ id: id(n + 1), answer })))
   const next = new HostCore(uuid, undefined, undefined, store)
   for (const n of [1, 2]) {
@@ -478,6 +480,8 @@ test('program exit keeps failures for both the current and waiting senders', () 
       { kind: 'ack', id: id(n), state: 'failed', message: 'Agent stopped working.' },
     ])
   }
+  for (const answer of failed) core.heard(answer, 200)
+  expect(core.idle()).toBe(true)
 })
 
 test('a silent engine is replaced without losing its turn or replaying an unechoed request', () => {
@@ -513,4 +517,28 @@ test('a silent engine is replaced without losing its turn or replaying an unecho
   const [retry] = written(core.claude(result('Hello Sam.')))
   expect(retry.message.content[0].text).toContain('Sign it')
   expect(core.in_hand()).toEqual([next.id])
+})
+
+test('a host with an answer the board has not taken is not idle', () => {
+  const { store, kept } = disk()
+  const uuid = counter()
+  const core = new HostCore(uuid, undefined, undefined, store)
+
+  begun(core, { id: id(1), state: 'queued', text: 'Finish the work' })
+  const [answer] = core.claude(result('Done.'))
+  if (!answer || answer.kind !== 'ack') throw new Error('the work was not answered')
+
+  // Unheard (in flight or unreachable), refused, or read back after restart: never idle yet.
+  expect(core.idle()).toBe(false)
+  core.heard(answer, 500)
+  expect(kept()).toEqual([{ id: id(1), answer }])
+  expect(core.idle()).toBe(false)
+  const reopened = new HostCore(uuid, undefined, undefined, store)
+  expect(reopened.idle()).toBe(false)
+
+  // Once the board takes the answer, or chat confirms it ended, the host is idle again.
+  core.heard(answer, 200)
+  expect(core.idle()).toBe(true)
+  reopened.settled(id(1))
+  expect(reopened.idle()).toBe(true)
 })

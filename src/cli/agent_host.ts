@@ -1692,8 +1692,12 @@ class AgentHost {
   private chat_seen(items: readonly ChatSeen[]) {
     if (this.ending) return
     for (const item of items) {
-      if (this.run_phase === 'taken' && item.request_id === this.place.take &&
-        (item.state === 'updated' || item.state === 'failed')) this.run_phase = 'settled'
+      if (item.state === 'updated' || item.state === 'failed') {
+        if (this.run_phase === 'taken' && item.request_id === this.place.take) {
+          this.run_phase = 'settled'
+        }
+        this.core.settled(item.id)
+      }
 
       if (item.stopped === true) {
         this.act(this.core.stop(item.id))
