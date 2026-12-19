@@ -1151,3 +1151,48 @@ test('a guest cannot fill a board with bindings past the record limit', () => {
     visitor.close()
   }
 })
+
+test('guest chat and drafts refuse every Unicode bidi control mark', () => {
+  const multiplayer = new BoardMultiplayer()
+  const guest = { id: '0123456789abcdef', name: 'Guest' }
+  expect(
+    multiplayer.post_message('guest', guest.id, guest.name, 'hello \u{1f469}\u200d\u{1f4bb}'),
+  ).not.toBeNull()
+
+  const draft = multiplayer.draft_create({
+    guest_id: guest.id,
+    guest_name: guest.name,
+    agent: 'Birch',
+    text: 'Check this',
+    shapes: [],
+    now_ms: 1,
+  })
+  if (typeof draft === 'string') throw new Error('draft refused: ' + draft)
+
+  for (const mark of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066']) {
+    expect(multiplayer.post_message('guest', guest.id, guest.name, `safe${mark}text`)).toBeNull()
+    expect(
+      multiplayer.draft_create({
+        guest_id: guest.id,
+        guest_name: guest.name,
+        agent: 'Birch',
+        text: `safe${mark}text`,
+        shapes: [],
+        now_ms: 2,
+      }),
+    ).toBe('invalid')
+    expect(
+      multiplayer.draft_create({
+        guest_id: guest.id,
+        guest_name: guest.name,
+        agent: `Birch${mark}`,
+        text: 'safe text',
+        shapes: [],
+        now_ms: 2,
+      }),
+    ).toBe('invalid')
+    expect(
+      multiplayer.draft_decide(draft.id, draft.bundle_hash, 'accept', `safe${mark}text`),
+    ).toEqual({ ok: false, code: 'invalid_text' })
+  }
+})

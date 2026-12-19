@@ -32,6 +32,7 @@ import { drawing_uploader_create, type DrawingUploader } from '../client/drawing
 import { revert_answer, type Revert } from '../client/native_history'
 import { Board, type ImageResult } from '../server/board'
 import { BoardEvents } from '../server/board_events'
+import { plain_words_valid } from '../server/board_multiplayer'
 import { native_outcome_reply, native_reply_json } from '../server/http_native'
 import { journal_read, type NativeOutcome } from '../server/native_scene'
 import { envelope_decode, type FileName } from '../server/storage'
@@ -997,6 +998,28 @@ class Simulator {
     }
   }
 
+  private multiplayer_check(): void {
+    assert(this.board !== null, 'a settled board checks multiplayer plain text')
+    assert(plain_words_valid('hello \u{1f469}\u200d\u{1f4bb}'), 'plain words keep ZWJ emoji')
+    const now_ms = this.time.now_ms()
+    for (const mark of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066']) {
+      const hidden = `safe${mark}text`
+      assert(
+        this.board.multiplayer.post_message('guest', '0123456789abcdef', 'Guest', hidden) === null,
+        'guest chat refuses every bidi control mark',
+      )
+      const draft = this.board.multiplayer.draft_create({
+        guest_id: '0123456789abcdef',
+        guest_name: 'Guest',
+        agent: 'Birch',
+        text: hidden,
+        shapes: [],
+        now_ms,
+      })
+      assert(draft === 'invalid', 'guest draft refuses every bidi control mark')
+    }
+  }
+
   // Undo, tapped on one pen until it ends: the walk back through the person's steps and the
   // agent's revisions together, which must leave everyone agreeing again.
   private async undo_walk(): Promise<void> {
@@ -1030,6 +1053,7 @@ class Simulator {
     this.native_check()
     this.talker.check(this.board.takes)
     this.pads_check()
+    this.multiplayer_check()
 
     let result: ImageResult | null = null
     void this.board.image_get().then((settled) => {

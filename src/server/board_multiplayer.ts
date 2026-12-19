@@ -14,13 +14,11 @@ import {
   guest_meta_key,
   shape_guest_stamp,
   shape_texts_extract,
+  unplain_pattern,
   type GuestDraftView,
   type PeopleMessage,
 } from '../shared/multiplayer'
 import type { DocumentRecord } from '../shared/document_hash'
-
-const unplain_pattern =
-  /[\0-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}\p{Cs}]/u
 
 export type FrozenDraft = GuestDraftView & {
   readonly shapes: readonly DocumentRecord[]
