@@ -100,7 +100,14 @@ export function identity_read(directory: string): Identity | { refused: string }
   if (read.kind === 'refused') return { refused: read.reason }
   assert(read.text.length <= identity_bytes_max, 'a name file was read with a bound')
 
-  const parsed = JSON.parse(read.text) as Partial<Identity>
+  let parsed: Partial<Identity> | null
+  try {
+    const value = JSON.parse(read.text)
+    parsed = value !== null && typeof value === 'object' ? (value as Partial<Identity>) : null
+  } catch {
+    parsed = null
+  }
+  if (parsed === null) return { refused: `${https_name_file} holds damaged JSON` }
   if (typeof parsed.secret !== 'string' || !secret_pattern.test(parsed.secret)) {
     return { refused: `${https_name_file} holds no secret` }
   }
