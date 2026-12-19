@@ -140,3 +140,49 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   const far = { ...fall_schedule, from: null, until: '9999-12-31' }
   expect(schedule_ended(far, Date.UTC(2026, 10, 2, 5, 0), () => 0)).toBe(false)
 })
+
+test('a window handles dateline-skipped days, multi-hour jumps and midnight-crossing gaps', () => {
+  // Pacific/Apia skipped 2011-12-30: 23:59 -10 was followed by 2011-12-31 00:00 +14.
+  const apia = (at_ms: number) => (at_ms < Date.UTC(2011, 11, 30, 10) ? -600 : 840)
+  const next_midnight = Date.UTC(2011, 11, 30, 10)
+  expect(schedule_day_start_ms('2011-12-30', apia)).toBe(next_midnight)
+  expect(schedule_day_start_ms('2011-12-31', apia)).toBe(next_midnight)
+  const skipped = {
+    days: [5] as const,
+    minute: 0,
+    due_ms: next_midnight,
+    on: true,
+    from: '2011-12-30',
+    until: '2011-12-30',
+  }
+  expect(schedule_ended(skipped, next_midnight - 60_000, apia)).toBe(false)
+  expect(schedule_ended(skipped, next_midnight, apia)).toBe(true)
+  expect(schedule_within(skipped, next_midnight, next_midnight, apia)).toBe(false)
+
+  // Windows ending or starting on the skipped day resolve without running backward.
+  const prev_moment = next_midnight - 60_000
+  const ending_on_skip = { ...skipped, from: '2011-12-29', until: '2011-12-30' }
+  expect(schedule_within(ending_on_skip, prev_moment, prev_moment, apia)).toBe(true)
+  expect(schedule_ended(ending_on_skip, next_midnight, apia)).toBe(true)
+  const starting_on_skip = { ...skipped, from: '2011-12-30', until: '2011-12-31' }
+  expect(schedule_within(starting_on_skip, next_midnight, next_midnight, apia)).toBe(true)
+  expect(schedule_ended(starting_on_skip, next_midnight + day_ms, apia)).toBe(true)
+
+  // Antarctica/Casey shifted +08 -> +11 at 00:01 local on 2020-10-04 (a 21-hour calendar day).
+  const casey = (at_ms: number) => (at_ms < Date.UTC(2020, 9, 3, 16, 1) ? 480 : 660)
+  const casey_due = Date.UTC(2020, 9, 4, 12, 0) // 2020-10-04 23:00 +11
+  const casey_sched = {
+    days: [0] as const,
+    minute: 23 * 60,
+    due_ms: casey_due,
+    on: true,
+    from: '2020-10-04',
+    until: '2020-10-04',
+  }
+  expect(schedule_within(casey_sched, casey_due, casey_due, casey)).toBe(true)
+  expect(schedule_ended(casey_sched, Date.UTC(2020, 9, 4, 13, 0), casey)).toBe(true)
+
+  // A spring-forward jumping across midnight (23:30 -> 00:30) starts the next day at 00:30.
+  const across = (at_ms: number) => (at_ms < Date.UTC(2026, 5, 16, 1, 30) ? -120 : -60)
+  expect(schedule_day_start_ms('2026-06-16', across)).toBe(Date.UTC(2026, 5, 16, 1, 30))
+})

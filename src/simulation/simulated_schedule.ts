@@ -67,6 +67,20 @@ const dst_cases: readonly DstCase[] = [
     zone: (at_ms) => (at_ms < Date.UTC(2026, 8, 26, 14, 0) ? 720 : 780),
     minutes: [0, 120, 150, 23 * 60 + 30],
   },
+  {
+    name: 'casey_spring',
+    date: '2020-10-04',
+    next_date: '2020-10-05',
+    zone: (at_ms) => (at_ms < Date.UTC(2020, 9, 3, 16, 1) ? 480 : 660),
+    minutes: [0, 60, 180, 23 * 60 + 30],
+  },
+  {
+    name: 'cross_midnight_spring',
+    date: '2026-06-16',
+    next_date: '2026-06-17',
+    zone: (at_ms) => (at_ms < Date.UTC(2026, 5, 16, 1, 30) ? -120 : -60),
+    minutes: [0, 15, 30, 60, 23 * 60 + 30],
+  },
 ]
 
 function date_format(utc_ms: number): ScheduleDate {
@@ -250,11 +264,88 @@ function store_dst_run(item: DstCase, minute: number, prng: Prng): void {
   assert(schedule_ended(sched, time.now_ms(), item.zone), `${item.name} schedule ended`)
 }
 
+function skipped_day_check(
+  name: string,
+  prev_date: ScheduleDate,
+  date: ScheduleDate,
+  next_date: ScheduleDate,
+  zone: ZoneOffset,
+  prng: Prng,
+): void {
+  const local_midnight = Date.parse(`${date}T00:00:00Z`)
+  const weekday = new Date(local_midnight).getUTCDay() as Weekday
+  const start_ms = schedule_day_start_ms(date, zone)
+  const end_ms = schedule_day_start_ms(next_date, zone)
+  assert(start_ms === end_ms, `${name} skipped day has zero length`)
+
+  const minute = prng.below(24 * 60)
+  const before_ms = start_ms - prng.between(60_000, 12 * 60 * 60_000)
+  const due_ms = schedule_after([weekday], minute, before_ms, zone)
+  assert(due_ms === end_ms, `${name} due lands at the moment after the skipped day`)
+
+  const empty = { days: [weekday] as const, minute, due_ms, on: true, from: date, until: date }
+  assert(!schedule_ended(empty, end_ms - 60_000, zone), `${name} open before dateline jump`)
+  assert(schedule_ended(empty, end_ms, zone), `${name} ended once skipped day passed`)
+  assert(!schedule_within(empty, end_ms, end_ms, zone), `${name} never within empty day`)
+
+  const trailing = { ...empty, from: prev_date, until: date }
+  assert(schedule_within(trailing, end_ms - 60_000, end_ms - 60_000, zone), `${name} prev day in`)
+  assert(schedule_ended(trailing, end_ms, zone), `${name} trailing skip ended`)
+  const leading = { ...empty, from: date, until: next_date }
+  assert(schedule_within(leading, end_ms, end_ms, zone), `${name} next day in`)
+  assert(schedule_ended(leading, end_ms + day_ms, zone), `${name} leading skip ended`)
+
+  const time = new VirtualTime()
+  time.wall_step(before_ms - time.now_ms())
+  const disk = new SimulatedDisk()
+  const seq = { n: 0 }
+  let host = store_open(disk, time, zone, seq)
+  const reopen = () => {
+    disk.revive()
+    host = store_open(disk, time, zone, seq)
+    host.workflows.recover()
+  }
+  const input = {
+    name: `Skip ${name}`,
+    board: schedule_board,
+    recipe: 'Run on time.',
+    schedule: { days: [weekday], minute, from: date, until: date, on: true },
+  }
+  fault_try(disk, prng, () => void host.workflows.add(input), reopen)
+  if (host.workflows.read().workflows.length === 0) {
+    const added = host.workflows.add(input)
+    assert(added.ok, `${name} skipped-day workflow added`)
+  }
+  time.run_next(end_ms + prng.below(60 * 60_000))
+  fault_try(disk, prng, () => host.workflows.pump(), reopen)
+  host.workflows.pump()
+  const runs = host.workflows.read().runs.filter((r) => r.by.kind === 'schedule')
+  assert(runs.length === 0, `${name} skipped day never fires`)
+  const sched = host.workflows.read().workflows[0]!.schedule!
+  assert(sched.due_ms > time.now_ms(), `${name} skipped day due moves past now`)
+  assert(schedule_ended(sched, time.now_ms(), zone), `${name} skipped day shows ended`)
+}
+
 export function schedule_simulate(prng: Prng, trace: (event: string) => void): void {
   const random_case = random_dst_case(prng)
   trace(`schedule ${random_case.name}`)
   for (const item of dst_cases) schedule_case_check(item, prng)
   schedule_case_check(random_case, prng)
+
+  const apia: ZoneOffset = (at_ms) => (at_ms < Date.UTC(2011, 11, 30, 10) ? -600 : 840)
+  skipped_day_check('apia_skip', '2011-12-29', '2011-12-30', '2011-12-31', apia, prng)
+  const skip_day = Date.UTC(2026, 0, 1) + prng.between(2, 360) * day_ms
+  const skip_base = -60 * prng.between(10, 12)
+  const skip_at = skip_day - skip_base * 60_000
+  const rand_skip: ZoneOffset = (at_ms) => (at_ms < skip_at ? skip_base : skip_base + 1440)
+  skipped_day_check(
+    `rand_skip_${skip_base}`,
+    date_format(skip_day - day_ms),
+    date_format(skip_day),
+    date_format(skip_day + day_ms),
+    rand_skip,
+    prng,
+  )
 
   store_dst_run(dst_cases[0]!, 23 * 60 + 30, prng) // ny_fall 25h last-day final hour
   store_dst_run(dst_cases[1]!, 2 * 60 + 30, prng) // ny_spring skipped 02:30 & 23h end

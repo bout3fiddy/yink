@@ -126,3 +126,33 @@ test('a daily-midnight workflow fires on a day whose local midnight is skipped',
   expect(fired.decided).toHaveLength(1)
   expect(due_of(fired.state)).toBe(Date.UTC(2026, 2, 9, 4, 0))
 })
+
+test('a workflow bounded to a dateline-skipped day moves on without crashing', () => {
+  const apia = (at_ms: number) => (at_ms < Date.UTC(2011, 11, 30, 10) ? -600 : 840)
+  const before = Date.UTC(2011, 11, 28, 12)
+  const due_ms = schedule_after([5], 0, before, apia)
+  expect(due_ms).toBe(Date.UTC(2011, 11, 30, 10))
+  const added = workflow_add(
+    workflows_empty(),
+    {
+      id: '000000000000000d',
+      name: 'Friday digest',
+      board,
+      recipe: 'Summarize the day.',
+      schedule: {
+        days: [5],
+        minute: 0,
+        due_ms,
+        on: true,
+        from: '2011-12-30',
+        until: '2011-12-30',
+      },
+    },
+    before,
+  )
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  const fired = schedule_fire(added.state, due_ms, ids, apia)
+  expect(fired.decided).toEqual([])
+  expect(due_of(fired.state)).toBe(Date.UTC(2012, 0, 5, 10))
+})

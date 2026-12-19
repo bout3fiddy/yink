@@ -154,6 +154,21 @@ export function schedule_date_valid(value: unknown): value is ScheduleDate {
   )
 }
 
+// Earliest minute in [lo, hi] whose local clock has reached `target`.
+function gap_end_ms(lo: number, hi: number, target: number, zone: ZoneOffset): number {
+  assert(hi >= lo && hi + zone(hi) * 60_000 >= target, 'a bracket reaches the target time')
+  let low = lo
+  let high = hi
+  while (high - low > 60_000) {
+    const mid = low + Math.floor((high - low) / 120_000) * 60_000
+    if (mid + zone(mid) * 60_000 >= target) high = mid
+    else low = mid + 60_000
+  }
+  const at_ms = low + zone(low) * 60_000 >= target ? low : high
+  assert(at_ms >= lo && at_ms + zone(at_ms) * 60_000 >= target, 'the gap ends on or after target')
+  return at_ms
+}
+
 // The first moment of a calendar day on this computer's clock, refining the zone offset once so
 // eastern zones and midnight transitions resolve to exact local midnight.
 function day_start_ms(local: number, zone: ZoneOffset): number {
@@ -164,9 +179,17 @@ function day_start_ms(local: number, zone: ZoneOffset): number {
   const before_ms = start_ms - 60_000
   if (before_ms + zone(before_ms) * 60_000 >= local) {
     const earlier = local - zone(before_ms) * 60_000
-    if (earlier < start_ms && earlier + zone(earlier) * 60_000 >= local) start_ms = earlier
+    if (earlier < start_ms) {
+      start_ms =
+        earlier + zone(earlier) * 60_000 >= local
+          ? earlier
+          : gap_end_ms(earlier, start_ms, local, zone)
+    }
   }
-  assert(Number.isSafeInteger(start_ms), 'a day starts at a moment')
+  assert(
+    Number.isSafeInteger(start_ms) && start_ms + zone(start_ms) * 60_000 >= local,
+    'a day starts at or after its midnight',
+  )
   return start_ms
 }
 
@@ -190,14 +213,7 @@ function local_due_ms(local: number, minute: number, zone: ZoneOffset): number {
   let hi = Math.max(start_ms, t1, t2)
   if (lo + zone(lo) * 60_000 >= local_due) lo = start_ms
   if (hi + zone(hi) * 60_000 < local_due) hi = start_ms + 2 * day_ms
-
-  assert(hi >= lo && hi + zone(hi) * 60_000 >= local_due, 'a day holds every time of day')
-  while (hi - lo > 60_000) {
-    const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000
-    if (mid + zone(mid) * 60_000 >= local_due) hi = mid
-    else lo = mid + 60_000
-  }
-  const due_ms = lo + zone(lo) * 60_000 >= local_due ? lo : hi
+  const due_ms = gap_end_ms(lo, hi, local_due, zone)
   assert(due_ms >= start_ms && due_ms + zone(due_ms) * 60_000 >= local_due, 'due is in the day')
   return due_ms
 }
@@ -210,21 +226,25 @@ export function schedule_day_start_ms(date: ScheduleDate, zone: ZoneOffset): num
   return start_ms
 }
 
-// The first moment after a day, which is not always 24 hours away when the clock changes.
+// The first moment after a day, which is not always 24 hours away when the clock changes, and
+// equals the day's own start when a dateline change skips the entire calendar day.
 function schedule_day_end_ms(date: ScheduleDate, zone: ZoneOffset): number {
   assert(schedule_date_valid(date), 'a last day is named as year, month and day')
   const end_ms = day_start_ms(Date.parse(`${date}T00:00:00Z`) + day_ms, zone)
-  assert(end_ms > schedule_day_start_ms(date, zone), 'a day ends after it starts')
+  assert(end_ms >= schedule_day_start_ms(date, zone), 'a day does not end before it starts')
   return end_ms
 }
 
 // The window's ends as moments: from the first moment of `from` to the first moment after
-// `until`. An open end is no bound.
+// `until`. An open end is no bound; a skipped day yields an empty window (`start_ms === end_ms`).
 function window_of(schedule: Schedule, zone: ZoneOffset) {
+  assert(
+    schedule.from === null || schedule.until === null || schedule.from <= schedule.until,
+    'a window orders its days',
+  )
   const start_ms = schedule.from === null ? -Infinity : schedule_day_start_ms(schedule.from, zone)
   const end_ms = schedule.until === null ? Infinity : schedule_day_end_ms(schedule.until, zone)
-  assert(start_ms < end_ms, 'a window runs forward')
-  assert(end_ms - start_ms >= day_ms - 2 * 60 * 60_000, 'a window holds its last day')
+  assert(start_ms <= end_ms, 'a window does not run backward')
   return { start_ms, end_ms }
 }
 
