@@ -6,16 +6,20 @@ export const grid_major_every = 5
 const dot_spacing_units = 24
 const dot_gap_px_min = 24
 const dot_gap_px_max = 48
-const dot_steps_max = 64
 
 export function dot_gap_px(zoom: number): number {
   assert(zoom > 0 && Number.isFinite(zoom), 'a zoom is positive')
-  let gap = dot_spacing_units * zoom
-
-  for (let step = 0; step < dot_steps_max && gap < dot_gap_px_min; step += 1) gap *= 2
-
-  for (let step = 0; step < dot_steps_max && gap >= dot_gap_px_max; step += 1) gap /= 2
-
+  // Scale by exact powers of two so the grid stays page-aligned across every positive finite
+  // IEEE-754 zoom (including subnormals and values near Number.MAX_VALUE).
+  let unit = zoom
+  if (unit < 2 ** -512) unit *= 2 ** 540
+  if (unit > 2 ** 512) unit *= 2 ** -540
+  unit *= 2 ** -Math.floor(Math.log2(unit))
+  if (unit >= 2) unit /= 2
+  if (unit < 1) unit *= 2
+  let gap = dot_spacing_units * unit
+  if (gap >= dot_gap_px_max) gap /= 2
+  assert(gap >= dot_gap_px_min && gap < dot_gap_px_max, 'a square stays in the grid band')
   return gap
 }
 
