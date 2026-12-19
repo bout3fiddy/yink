@@ -201,7 +201,10 @@ export function where_now(page: Document, at: Location): Where {
   const tab_word = (tab?.firstChild?.textContent ?? 'overview').trim().toLowerCase()
   const tab_said = tab_word === 'to do' ? 'todo' : tab_word
   const place = place_named(at.search)
-  const scr = board !== null ? (parsed?.role === 'draw' ? 'board' : 'stage')
+  const board_home = board !== null && parsed?.role === 'draw' &&
+    page.querySelector('.board-home:not([data-leaving])') !== null
+  const scr = board !== null
+    ? (board_home ? 'board_home' : parsed?.role === 'draw' ? 'board' : 'stage')
     : parsed?.role === 'stage' ? 'stage'
     : place === 'home' ? `home/${tab_said}`
     : place.startsWith('project-') ? `project/${tab_said}`

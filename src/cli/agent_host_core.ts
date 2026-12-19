@@ -216,6 +216,7 @@ export class HostCore {
   // Requests whose final outcome the board already holds, so a stale delivery never re-runs them.
   private readonly finished = new Set<string>()
   private readonly said = new Map<string, string>()
+  private readonly spoken = new Map<string, string>()
   private kept: readonly WorkKept[]
   // Waiting for the vendor's run, then for the person's choice under its question key.
   private readonly recovering = new Map<string, { request: HostRequest; key?: string }>()
@@ -538,6 +539,7 @@ export class HostCore {
     this.sender = null
     this.stopped.clear()
     this.said.clear()
+    this.spoken.clear()
     this.asks.clear()
   }
 
@@ -578,6 +580,17 @@ export class HostCore {
     return [{ kind: 'ack', id, state: 'working', turn: { id: first, part: 'active' } }]
   }
 
+  // A periodic heartbeat from the host while a long-running child job keeps the engine quiet.
+  heartbeat(message: string): HostAction[] {
+    const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
+    const text = message.trim()
+
+    if (id === undefined || this.naming || text === '' || text === this.said.get(id)) return []
+
+    this.said.set(id, text)
+    return this.outward([{ kind: 'ack', id, state: 'working', message: text }])
+  }
+
   // A progress update belongs to the newest request in this turn.
   private spoke(message: Record<string, unknown>): HostAction[] {
     const id = this.turn.requests.filter(one => !this.stopped.has(one.id)).at(-1)?.id
@@ -596,6 +609,33 @@ export class HostCore {
     const content = (message.message as { content?: unknown } | undefined)?.content
     const blocks = Array.isArray(content) ? content : []
     const actions: HostAction[] = []
+
+    // Claude Code writes mid-turn progress updates as text blocks alongside a tool_use block.
+    // Bridges that already emit their own `said` messages set `line` on tool_use, so skip those.
+    const raw_tool = blocks.some(
+      (block) =>
+        block &&
+        typeof block === 'object' &&
+        block.type === 'tool_use' &&
+        typeof (block as { line?: unknown }).line !== 'string',
+    )
+    if (raw_tool) {
+      const prose = blocks
+        .filter(
+          (block): block is { type: 'text'; text: string } =>
+            Boolean(block) &&
+            typeof block === 'object' &&
+            (block as { type?: unknown }).type === 'text' &&
+            typeof (block as { text?: unknown }).text === 'string',
+        )
+        .map((block) => block.text.trim())
+        .filter((part) => part !== '')
+        .join('\n\n')
+      if (prose !== '' && prose !== this.spoken.get(id)) {
+        this.spoken.set(id, prose)
+        actions.push({ kind: 'ack', id, state: 'working', said: answer_text(prose, false) })
+      }
+    }
 
     for (const block of blocks) {
       if (!block || typeof block !== 'object' || block.type !== 'tool_use') continue

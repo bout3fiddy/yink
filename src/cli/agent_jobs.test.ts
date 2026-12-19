@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { live_child_jobs } from './agent_jobs'
+import { child_job_heartbeat, live_child_job_details, live_child_jobs } from './agent_jobs'
 
 describe('live_child_jobs', () => {
   test('ignores startup MCP helpers and git fsmonitor while catching background jobs', () => {
@@ -53,5 +53,21 @@ describe('live_child_jobs', () => {
       '25876 25454 00:09:00 /opt/homebrew/Caskroom/codex/0.167.0/bin/codex-code-mode-host',
     ].join('\n')
     expect(live_child_jobs(listed, 25454, started_ms, now_ms)).toEqual([])
+  })
+
+  test('formats a heartbeat from the deepest non-shell live child job', () => {
+    const now_ms = 10_000_000
+    const started_ms = now_ms - 3600_000
+    const listed = [
+      '40418 40417 01:00:00 claude -p --input-format stream-json',
+      '77777 40418 00:05:00 /bin/sh -c bun run gate',
+      '77778 77777 00:05:00 bun src/dev/gate.ts',
+    ].join('\n')
+    const details = live_child_job_details(listed, 40418, started_ms, now_ms)
+    expect(child_job_heartbeat(details)).toBe('Waiting on gate, 5 min')
+    expect(child_job_heartbeat([])).toBeNull()
+    expect(
+      child_job_heartbeat([{ pid: 1, elapsed_ms: 9 * 60_000, args: 'gh run watch 12345' }]),
+    ).toBe('Waiting on CI, 9 min')
   })
 })

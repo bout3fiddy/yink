@@ -271,11 +271,20 @@ function claude_tool(name: string, input: Message): { name: string; input: Messa
         name: `mcp__${String(input.ServerName)}__${String(input.ToolName)}`,
         input: {},
       }
+    case 'schedule': {
+      const secs = typeof input.DurationSeconds === 'number' ? input.DurationSeconds : null
+      const description =
+        secs !== null && secs >= 60
+          ? `Waiting ${Math.round(secs / 60)} min`
+          : secs !== null && secs > 0
+            ? `Waiting ${Math.round(secs)}s`
+            : 'Waiting'
+      return { name: 'Bash', input: { description } }
+    }
     // Its own bookkeeping, as Claude's to-do list is: no line of its own.
     case 'manage_task':
     case 'manage_subagents':
     case 'update_steps':
-    case 'schedule':
       return { name: 'TodoWrite', input: {} }
     default:
       return { name, input }

@@ -8,7 +8,7 @@ import { assert } from '../shared/assert'
 import type { WorkStep } from '../shared/whiteboard'
 import { AnswerText } from './chat_message'
 import type { Answer } from './chat_thread'
-import { StopButton, Typed, WorkDone } from './chat_work'
+import { StopButton, Typed, WorkDone, use_now, work_silence } from './chat_work'
 
 // A stop on the track: the steps that led to it, and what was told there, with when.
 export type Leg = { readonly steps: readonly WorkStep[]; readonly at_ms: number; text: string }
@@ -53,9 +53,11 @@ type TrackProps = {
 export function AnswerTrack({ answer, said, time_of, stop }: TrackProps) {
   const writing = answer.writing === true
   const final = writing || answer.text === '' ? null : { text: answer.text, at_ms: answer.at_ms }
-  const { legs, ahead } = track_legs(said, answer.steps ?? no_steps, final)
+  const steps = answer.steps ?? no_steps
+  const { legs, ahead } = track_legs(said, steps, final)
   const last = legs.length - 1
   const request = answer.request
+  const quiet_min = work_silence(steps, use_now(writing && steps.length > 0))
 
   return (
     <ol className="chat__track" aria-label="Messages">
@@ -76,8 +78,14 @@ export function AnswerTrack({ answer, said, time_of, stop }: TrackProps) {
         </li>
       ))}
       {writing && (
-        <li className="chat__stop chat__stop--now" data-at-work={answer.at_work === true}>
-          {ahead.length > 0 && <WorkSoFar count={ahead.length} />}
+        <li
+          className="chat__stop chat__stop--now"
+          data-at-work={answer.at_work === true}
+          data-quiet={quiet_min !== null}
+        >
+          {(ahead.length > 0 || quiet_min !== null) && (
+            <WorkSoFar count={ahead.length} quiet_min={quiet_min} />
+          )}
           <p className="chat__stop-head">
             <span className="chat__stop-mark" aria-hidden="true" />
             <span className="chat__stop-now">
@@ -92,12 +100,11 @@ export function AnswerTrack({ answer, said, time_of, stop }: TrackProps) {
   )
 }
 
-// The steps since the last stop, while they still go on: only how many.
-function WorkSoFar({ count }: { count: number }) {
-  assert(count > 0, 'work so far has steps')
-  return (
-    <span className="chat__stop-work">
-      {count} {count === 1 ? 'step' : 'steps'}
-    </span>
-  )
+// The steps since the last stop, while they still go on, and how long it has been quiet.
+function WorkSoFar({ count, quiet_min }: { count: number; quiet_min: number | null }) {
+  assert(count > 0 || quiet_min !== null, 'work so far has steps or silence')
+  const parts: string[] = []
+  if (count > 0) parts.push(`${count} ${count === 1 ? 'step' : 'steps'}`)
+  if (quiet_min !== null) parts.push(`quiet ${quiet_min} min`)
+  return <span className="chat__stop-work">{parts.join(', ')}</span>
 }

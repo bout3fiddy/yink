@@ -52,6 +52,8 @@ import { UndoLogPanel, use_undo_log } from './undo_log_panel'
 import { follow_page_turned } from './follow_bindings'
 import { page_turned_by_hand } from './agent_open'
 import { BoardHome } from './board_home'
+import { board_home_set, use_board_home } from './board_home_open'
+import { use_media } from './use_media'
 import { use_follow_page } from './follow_page'
 import { use_features } from './features_data'
 import { use_board_menu } from './board_menu'
@@ -323,10 +325,24 @@ function DrawChat({
   }, [chat.editor, chat.viewing])
   const close = useCallback(() => setOpen(false), [setOpen])
   const go = use_place_go(chat.editor, chat.viewing, close)
+  const narrow = use_media('(max-width: 720px)')
+  const home = use_board_home(chat.session)
+  // On a phone, the board's home hides the chat drawer (board_home.css), so the chat button
+  // shows closed there and one tap closes the home and reveals the chat.
+  const chat_hidden = narrow && home
+  const chat_shown = chat.viewing && !chat_hidden
+  const toggle_chat = useCallback(() => {
+    if (chat_hidden) {
+      board_home_set(null)
+      setOpen(true)
+      return
+    }
+    setOpen(!chat.viewing)
+  }, [chat_hidden, chat.viewing, setOpen])
   return (
     <PlaceGo.Provider value={go}>
       <div className="corner">
-        <ChatButton open={chat.viewing} {...talk} onToggle={() => setOpen(!chat.viewing)} />
+        <ChatButton open={chat_shown} {...talk} onToggle={toggle_chat} />
       </div>
       <ChatDrawer role="draw" open={chat.viewing} onClose={() => setOpen(false)}>
         <ChatPane

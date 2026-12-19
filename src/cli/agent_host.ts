@@ -85,7 +85,12 @@ import {
 import { tidy_run, tidy_wanted, type TidyRun } from './agents_tidy'
 import { effort_valid, model_pattern, type Effort } from '../shared/agent_models'
 import { AgyBridge, agy_quota, type Bridged as AgyBridged } from './agy_bridge'
-import { engine_boot_grace_ms, live_child_jobs } from './agent_jobs'
+import {
+  child_job_heartbeat,
+  engine_boot_grace_ms,
+  live_child_job_details,
+  type LiveChildJob,
+} from './agent_jobs'
 import type { ThinkingWanted } from '../shared/agent_models'
 import { gauges_line, gauges_of, gauges_told_now, type GaugesRead } from '../shared/agent_gauges'
 import {
@@ -639,7 +644,9 @@ class AgentHost {
   private readonly idle_policy: IdlePolicy = idle_policy_from_env()
   private readonly idle_tick_ms = idle_tick_from_env()
   private readonly job_grace_ms = env_ms('TLDRAW_SYNC_JOB_GRACE_MS', engine_boot_grace_ms, 0)
+  private readonly heartbeat_ms = 60_000
   private last_activity_ms = Date.now()
+  private last_step_ms = Date.now()
   private drawer_used_ms = 0
   private idle_phase: 'ready' | 'checking' | 'rechecking' = 'ready'
 
@@ -712,6 +719,7 @@ class AgentHost {
     this.listen()
     this.back_office_start()
     this.idle_start()
+    this.heartbeat_start()
     void chat_watch(
       this.place,
       () => this.ending,
@@ -895,6 +903,7 @@ class AgentHost {
     }
 
     const stepped = message.type !== 'system' || message.subtype === 'background_tasks_changed'
+    if (stepped) this.last_step_ms = Date.now()
     this.thinker_pace(stepped)
 
     if (message.type !== 'result' || this.binding === null || this.core.busy()) return
@@ -1881,6 +1890,26 @@ class AgentHost {
     this.grant.own(() => clearInterval(timer))
   }
 
+  // While a turn waits silently on a long-running child job (like CI or tests), keep the board
+  // told what it is waiting on and for how long so the person can tell live work from a hang.
+  private heartbeat_start() {
+    const timer = setInterval(() => this.heartbeat_tick(), this.heartbeat_ms)
+    timer.unref()
+    this.grant.own(() => clearInterval(timer))
+  }
+
+  private heartbeat_tick() {
+    if (this.ending || this.binding === null || !this.core.busy()) return
+
+    const now = Date.now()
+    if (now - this.last_step_ms < this.heartbeat_ms) return
+
+    const line = child_job_heartbeat(this.thinker_child_jobs(now))
+    if (line === null) return
+
+    this.act(this.core.heartbeat(line))
+  }
+
   private local_busy(): boolean {
     const draw_busy =
       this.lanes().some((lane) => !lane.core.idle()) ||
@@ -1897,14 +1926,17 @@ class AgentHost {
     )
   }
 
-  private thinker_has_jobs(now_ms: number): boolean {
+  private thinker_child_jobs(now_ms: number): LiveChildJob[] {
     const claude = this.claude
-    if (claude === null || claude.process.pid === undefined) return false
+    if (claude === null || claude.process.pid === undefined) return []
 
     const listed = run_sync(['ps', '-A', '-ww', '-o', 'pid=,ppid=,etime=,args=']).stdout
     const pid = claude.process.pid
-    const jobs = live_child_jobs(listed, pid, claude.started_ms, now_ms, this.job_grace_ms)
-    return jobs.length > 0
+    return live_child_job_details(listed, pid, claude.started_ms, now_ms, this.job_grace_ms)
+  }
+
+  private thinker_has_jobs(now_ms: number): boolean {
+    return this.thinker_child_jobs(now_ms).length > 0
   }
 
   private async idle_verdict(): Promise<IdleVerdict | null> {

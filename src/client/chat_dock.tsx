@@ -169,9 +169,9 @@ export function crew_doing(crew: Crew): string | undefined {
   return inline_words(latest.status!)
 }
 
-// Under it: the agent, how many messages it has in hand where there is more than one, and how
-// many steps it has taken on them, once it has.
-export function crew_line(crew: Crew): string {
+// Under it: the agent, how many messages it has in hand where there is more than one, how
+// many steps it has taken on them, and how long it has been quiet once past the quiet mark.
+export function crew_line(crew: Crew, quiet_min: number | null = null): string {
   const count = crew.answers.length
   assert(count > 0, 'a crew has work in hand')
   const parts = [crew.author ?? 'Agent']
@@ -179,6 +179,8 @@ export function crew_line(crew: Crew): string {
   if (count > 1) parts.push(`${count} messages`)
 
   if (crew.steps.length > 0) parts.push(counted(crew.steps))
+
+  if (quiet_min !== null) parts.push(`quiet ${quiet_min} min`)
 
   return parts.join(', ')
 }
@@ -273,7 +275,8 @@ type RowProps = Omit<DockProps, 'answers'> & { crew: Crew }
 function CrewRow({ crew, titles, agents, stop, time_of }: RowProps) {
   const [open, open_set] = useState(false)
   const { answers, steps } = crew
-  const quiet = work_silence(steps, use_now(steps.length > 0)) !== null
+  const quiet_min = work_silence(steps, use_now(steps.length > 0))
+  const quiet = quiet_min !== null
   const doing = crew_doing(crew)
   // A message sent from the agent's own chat names it first; here that goes without saying.
   const names = crew.author === undefined ? [] : [crew.author]
@@ -302,7 +305,7 @@ function CrewRow({ crew, titles, agents, stop, time_of }: RowProps) {
             </span>
             {doing === undefined && <span aria-hidden="true">{asks.at(-1)!.words}</span>}
           </p>
-          <p className="chat__task-line">{crew_line(crew)}</p>
+          <p className="chat__task-line">{crew_line(crew, quiet_min)}</p>
         </div>
         <RowToggle count={answers.length} open={open} press={toggle} />
         {requests.length > 0 && (

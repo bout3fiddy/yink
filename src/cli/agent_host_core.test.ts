@@ -512,3 +512,44 @@ test('the first echo names a turn and an unconsumed follow-up starts a new one',
     { id: id(3), turn: { id: id(3), part: 'active' } },
   ])
 })
+
+test('Claude mid-turn text beside a tool is said, and heartbeats update the active turn', () => {
+  const { core, written } = host()
+  const sent = written(core.request({ id: id(1), state: 'queued', text: 'Check CI' }))[0].uuid
+  core.claude(replay(sent))
+
+  const progress = core.claude({
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'text', text: 'Waiting for the CI run to finish.' },
+        { type: 'tool_use', name: 'Bash', input: { description: 'Check CI' } },
+      ],
+    },
+  })
+  expect(progress).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', said: 'Waiting for the CI run to finish.' },
+    { kind: 'ack', id: id(1), state: 'working', message: 'Check CI' },
+  ])
+
+  // Bridges that already set `line` on tool_use emit their own `said`, so don't duplicate.
+  const bridged = core.claude({
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'text', text: 'Running tests' },
+        { type: 'tool_use', name: 'Bash', input: {}, line: 'Running tests' },
+      ],
+    },
+  })
+  expect(bridged).toEqual([{ kind: 'ack', id: id(1), state: 'working', message: 'Running tests' }])
+
+  // Periodic heartbeats report live child work and deduplicate identical lines.
+  expect(core.heartbeat('Waiting on gate, 3 min')).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 3 min' },
+  ])
+  expect(core.heartbeat('Waiting on gate, 3 min')).toEqual([])
+  expect(core.heartbeat('Waiting on gate, 4 min')).toEqual([
+    { kind: 'ack', id: id(1), state: 'working', message: 'Waiting on gate, 4 min' },
+  ])
+})

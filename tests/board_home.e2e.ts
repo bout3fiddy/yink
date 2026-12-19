@@ -69,6 +69,17 @@ test('pages go in folders on the board’s home, and every device sees them', as
     const there = await board_home_open(other)
     await expect(there.getByRole('region', { name: 'Sketches' })).toBeVisible()
     await shot_checked(other, 'board-home-phone.png')
+    // On a phone, tapping the chat button on Board home closes Board home and reveals chat,
+    // and tapping it again closes chat.
+    const chat_button = other.locator('.chat-toggle__button')
+    await expect(chat_button).toHaveAttribute('aria-expanded', 'false')
+    await chat_button.click()
+    await expect(other.locator('.board-home')).toHaveCount(0)
+    await expect(chat_button).toHaveAttribute('aria-expanded', 'true')
+    await expect(other.locator('#board-chat')).toBeVisible()
+    await chat_button.click()
+    await expect(chat_button).toHaveAttribute('aria-expanded', 'false')
+    await expect(other.locator('#board-chat')).toHaveCount(0)
     await phone.close()
 
     // Renamed and deleted from its menu, its pages stay, at the top.
