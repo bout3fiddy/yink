@@ -26,7 +26,7 @@ import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { BoardRenders, type RenderResult } from '../server/board_renders'
 import { VirtualTime } from '../simulation/virtual_time'
 import type { Options } from './commands'
-import { render_kept_ms, scene_kept_ms } from './native_commands'
+import { agent_log_kept_ms, render_kept_ms, scene_kept_ms } from './native_commands'
 import { render_ask_of, render_command } from './whiteboard_render'
 
 const ask_of = (flags: Partial<Options>) => render_ask_of(flags as Options)
@@ -329,6 +329,46 @@ test('render_command keeps writing inside the held folder when sessions is swapp
     expect(fs.readdirSync(outside)).toEqual([])
   } finally {
     swap?.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+// A default whiteboard-render save also sweeps aged logs of ended agent hosts.
+test('render_command prunes aged logs of ended agent hosts', async () => {
+  const session = '0123456789abcdef'
+  const now = 1_700_000_000_000
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const options = { no_open: true, out: null, session, shapes: 'shape:a' } as Options
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'render-logs-'))
+  const data = path.join(base, 'data')
+  const agents = path.join(data, 'agents')
+  const root = path.join(base, 'tldraw-sync')
+  const old_data = process.env.BOARD_DATA_DIR
+  const clock = spyOn(Date, 'now').mockReturnValue(now)
+
+  try {
+    fs.mkdirSync(agents, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    const ended = Bun.spawnSync(['true']).pid
+    const ended_log = path.join(agents, `${session}-${ended}.log`)
+    const live_log = path.join(agents, `${session}-${process.pid}.log`)
+    const old_log = (now - agent_log_kept_ms - 60_000) / 1000
+    for (const log of [ended_log, live_log]) {
+      fs.writeFileSync(log, 'log')
+      fs.utimesSync(log, old_log, old_log)
+    }
+
+    const saved = await render_command(binding, options, root)
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.existsSync(ended_log)).toBe(false)
+    expect(fs.existsSync(live_log)).toBe(true)
+  } finally {
+    clock.mockRestore()
     if (old_data === undefined) delete process.env.BOARD_DATA_DIR
     else process.env.BOARD_DATA_DIR = old_data
     server.close()

@@ -18,6 +18,7 @@ import { png_size } from '../shared/png'
 import { page_id_pattern } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
+import { data_directory } from './board_process'
 import {
   output_directory,
   output_directory_root,
@@ -169,7 +170,7 @@ function render_saved(
         command: `${render_help.replace(' --help', '')} --out <file>`,
       })
     }
-    outputs_prune(file, Date.now(), null)
+    outputs_prune(file, Date.now(), path.join(data_directory(), 'agents'))
   } else {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     png_write(file, png!)
