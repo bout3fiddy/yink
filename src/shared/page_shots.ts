@@ -19,7 +19,6 @@ export const page_shot_edge_px_max = 1024
 export const page_shots_count_max = pages_max
 
 const page_prefix = 'page:'
-const depth_max = 64
 
 type Drawn = DocumentRecord & {
   readonly meta?: Record<string, unknown>
@@ -35,6 +34,7 @@ export function page_hashes(
   only?: ReadonlySet<string>,
 ): Map<string, string> {
   const by_id = new Map<string, Drawn>(records.map((record) => [record.id, record]))
+  const page_cache = new Map<string, string | null>()
   const pages = new Map<string, Drawn[]>()
   // Views and running scripts can hide shapes on just one screen, without changing
   // any records. In that case each screen keeps its own pictures.
@@ -54,7 +54,7 @@ export function page_hashes(
 
   for (const record of by_id.values()) {
     if (record.typeName === 'shape') {
-      const page = page_of(by_id, record)
+      const page = page_of(by_id, record, page_cache)
       on(page, record)
       const asset = record.props?.assetId
       if (typeof asset === 'string') on(page, by_id.get(asset))
@@ -62,7 +62,7 @@ export function page_hashes(
 
     if (record.typeName === 'binding' && typeof record.fromId === 'string') {
       const from = by_id.get(record.fromId)
-      if (from?.typeName === 'shape') on(page_of(by_id, from), record)
+      if (from?.typeName === 'shape') on(page_of(by_id, from, page_cache), record)
     }
   }
 
@@ -81,26 +81,43 @@ export function page_hashes(
   return hashes
 }
 
-// The page a shape is drawn on, through the groups and frames that hold it, or null for one
-// that has lost its way.
-function page_of(by_id: ReadonlyMap<string, Drawn>, shape: Drawn): string | null {
+// The page a shape is drawn on, through the groups and frames that hold it, however deeply they
+// nest, or null for one that has lost its way or loops. Memoized per pass so deep chains stay
+// linear in the number of records.
+function page_of(
+  by_id: ReadonlyMap<string, Drawn>,
+  shape: Drawn,
+  cache: Map<string, string | null>,
+): string | null {
   assert(shape.typeName === 'shape', 'only a shape is on a page')
+  const cached = cache.get(shape.id)
+  if (cached !== undefined) return cached
+
+  const trail: string[] = [shape.id]
+  const seen = new Set<string>(trail)
   let at: unknown = shape.parentId
+  let resolved: string | null = null
 
-  for (let depth = 0; depth < depth_max; depth++) {
-    if (typeof at !== 'string') return null
-
+  for (let depth = 0; depth < by_id.size; depth++) {
+    if (typeof at !== 'string') break
     if (at.startsWith(page_prefix)) {
-      return page_id_pattern.test(at) && by_id.get(at)?.typeName === 'page' ? at : null
+      resolved = page_id_pattern.test(at) && by_id.get(at)?.typeName === 'page' ? at : null
+      break
     }
-
+    const known = cache.get(at)
+    if (known !== undefined) {
+      resolved = known
+      break
+    }
+    if (seen.has(at)) break
     const above = by_id.get(at)
-
-    if (above?.typeName !== 'shape') return null
-
+    if (above?.typeName !== 'shape') break
+    seen.add(at)
+    trail.push(at)
     at = above.parentId
   }
 
-  assert(depth_max > 0, 'a shape is looked for within a bounded depth')
-  return null
+  for (const id of trail) cache.set(id, resolved)
+  assert(trail.length <= by_id.size, 'a lineage walk stays within the board records')
+  return resolved
 }

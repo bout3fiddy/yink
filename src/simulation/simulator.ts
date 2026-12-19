@@ -50,6 +50,7 @@ import { record_plain } from '../shared/ink_points'
 import { shape_as_guest } from '../shared/multiplayer'
 import { native_marker_read } from '../shared/native_scene'
 import { page_name_length_max } from '../shared/page_name'
+import { page_hashes } from '../shared/page_shots'
 import type { BoardEvent } from '../shared/whiteboard'
 import { Prng } from './prng'
 import {
@@ -1226,6 +1227,28 @@ class Simulator {
       document_hash([first]) !== document_hash([second]),
       'document_hash keeps own __proto__ keys as data',
     )
+    const page = 'page:deep'
+    const chain: DocumentRecord[] = [{ id: page, typeName: 'page' }]
+    let parent = page
+    for (let depth = 0; depth < 65; depth += 1) {
+      const id = `shape:g${depth}`
+      chain.push({ id, typeName: 'shape', parentId: parent } as DocumentRecord)
+      parent = id
+    }
+    const leaf = (x: number) =>
+      ({ id: 'shape:leaf', typeName: 'shape', parentId: parent, x }) as DocumentRecord
+    const before = page_hashes([...chain, leaf(1)]).get(page)
+    const after = page_hashes([...chain, leaf(2)]).get(page)
+    assert(
+      before !== undefined && before !== after,
+      'page_hashes follows groups nested past 64 deep',
+    )
+    const cycle = [
+      { id: page, typeName: 'page' },
+      { id: 'shape:ca', typeName: 'shape', parentId: 'shape:cb' },
+      { id: 'shape:cb', typeName: 'shape', parentId: 'shape:ca' },
+    ] as DocumentRecord[]
+    assert(page_hashes(cycle).size === 0, 'page_hashes terminates on parent cycles')
   }
 
   // Undo, tapped on one pen until it ends: the walk back through the person's steps and the

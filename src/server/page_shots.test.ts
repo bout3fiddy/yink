@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import type { DocumentRecord } from '../shared/document_hash'
 import { page_hashes, page_shot_bytes_max, path_page_shots } from '../shared/page_shots'
 import { png_blank } from '../shared/png'
 import { preview_put } from './http_body'
@@ -43,6 +44,27 @@ test('the hash follows groups, bindings and shared pictures, only on the pages u
   expect(changed.get(b.id)).toBe(hashes.get(b.id))
   expect(page_hashes(records, new Set([page])).size).toBe(1)
   expect(page_hashes([shape, child, arrow, asset]).size).toBe(0)
+})
+
+test('the hash follows group nesting deeper than 64 and terminates on parent cycles', () => {
+  let parent = page
+  const records: DocumentRecord[] = [paper]
+
+  for (let depth = 0; depth < 70; depth += 1) {
+    const id = `shape:group-${depth}`
+    records.push({ ...shape, id, parentId: parent } as DocumentRecord)
+    parent = id
+  }
+
+  const leaf = (x: number) => ({ ...shape, id: 'shape:leaf', parentId: parent, x })
+  const before = page_hashes([...records, leaf(1)])
+  const after = page_hashes([...records, leaf(2)])
+  expect(before.get(page)).toBeDefined()
+  expect(after.get(page)).not.toBe(before.get(page))
+
+  const cycle_a = { ...shape, id: 'shape:ca', parentId: 'shape:cb' } as DocumentRecord
+  const cycle_b = { ...shape, id: 'shape:cb', parentId: 'shape:ca' } as DocumentRecord
+  expect(page_hashes([paper, cycle_a, cycle_b]).size).toBe(0)
 })
 
 test('the board takes one snapshot per clock, even across a full list of reads', () => {

@@ -16,6 +16,7 @@
 
 import { atom, Box, type Editor, type TLPageId, type TLRecord } from 'tldraw'
 import { assert } from '../shared/assert'
+import { canvas_records_count_max } from '../shared/constants'
 import { background_turn } from './after_paint'
 import { export_lane, preview_changes } from './export_lane'
 import { preview_draw } from './preview_layers'
@@ -387,9 +388,12 @@ export class PageThumbs {
 
   private page_of(parent: string): string | null {
     let at = parent
+    const seen = new Set<string>()
 
-    for (let depth = 0; depth < 64; depth++) {
+    for (let depth = 0; depth <= canvas_records_count_max; depth++) {
       if (at.startsWith('page:')) return at
+      if (seen.has(at)) return null
+      seen.add(at)
 
       const above = this.editor.store.get(at as TLRecord['id'])
 
