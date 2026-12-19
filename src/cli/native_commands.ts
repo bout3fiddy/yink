@@ -361,8 +361,10 @@ function native_prune(directory: string, now_ms: number, written?: string): bool
 
 function prune_held(held: string, now_ms: number, written?: string): void {
   for (const name of names_read(held)) {
-    const scene = written !== undefined && /^scene-\d+-\d+\.json$/u.test(name)
-    const picture = /^(?:render|bundle)-\d+-\d+\.png$/u.test(name)
+    const scene =
+      (written !== undefined && /^scene-\d+-\d+\.json$/u.test(name)) ||
+      /^scene-\d+-\d+\.json\.\d+\.tmp$/u.test(name)
+    const picture = /^(?:render|bundle)-\d+-\d+\.png(?:\.\d+\.partial)?$/u.test(name)
 
     if (name === written || !(scene || picture)) continue
 

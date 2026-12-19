@@ -85,8 +85,12 @@ test('rendered pictures go a day after, and agent logs a week after their host h
   const kept = [
     file(native, 'render-2-1.png', render_kept_ms - 60_000),
     file(other, 'render-2-1.png', render_kept_ms - 60_000),
+    file(native, 'render-2-1.png.1.partial', render_kept_ms - 60_000),
     file(native, 'bundle-2-1.png', render_kept_ms - 60_000),
     file(other, 'bundle-2-1.png', render_kept_ms - 60_000),
+    file(native, 'bundle-2-1.png.1.partial', render_kept_ms - 60_000),
+    file(other, 'bundle-2-1.png.1.partial', render_kept_ms - 60_000),
+    file(native, 'scene-2-2.json.1.tmp', scene_kept_ms - 60_000),
     file(agents, `acc4ecca1f00000c-${process.pid}.log`, agent_log_kept_ms + 60_000),
     file(agents, `acc4ecca1f00000c-${ended}0.log`, agent_log_kept_ms - 60_000),
     file(agents, 'acc4ecca1f00000c-0123.binding', agent_log_kept_ms + 60_000),
@@ -94,8 +98,13 @@ test('rendered pictures go a day after, and agent logs a week after their host h
   const gone = [
     file(native, 'render-1-1.png', render_kept_ms + 60_000),
     file(other, 'render-1-1.png', render_kept_ms + 60_000),
+    file(native, 'render-1-1.png.1.partial', render_kept_ms + 60_000),
     file(native, 'bundle-1-1.png', render_kept_ms + 60_000),
     file(other, 'bundle-1-1.png', render_kept_ms + 60_000),
+    file(native, 'bundle-1-1.png.1.partial', render_kept_ms + 60_000),
+    file(other, 'bundle-1-1.png.1.partial', render_kept_ms + 60_000),
+    file(native, 'scene-1-1.json.1.tmp', scene_kept_ms + 60_000),
+    file(other, 'scene-1-1.json.1.tmp', scene_kept_ms + 60_000),
     file(agents, `acc4ecca1f00000c-${ended}.log`, agent_log_kept_ms + 60_000),
   ]
   const written = file(native, 'scene-3-3.json', 0)
