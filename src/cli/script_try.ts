@@ -9,6 +9,8 @@
 // or modules, but that is no wall: so a script found in the scene, which may be anyone's, is
 // never run here. Only the source in the agent's own edit file, or a file it names, is.
 
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { parseArgs } from 'node:util'
 import { createTLSchema, toRichText } from '@tldraw/tlschema'
@@ -64,7 +66,12 @@ const labels_max = 64
 // One call into the program may take this long, in the Mac's own time, and a run this many
 // turns of timers, frames, touches and answers. A program past either is stopped, as one that
 // never pauses holds up its worker for good.
+const try_child_flag = '--script-try-child'
 const entry_ms_max = 2000
+const worker_stall_ms_max = entry_ms_max + 250
+const worker_start_ms_max = 15_000
+const run_wall_ms_max = 30_000
+const watchdog_poll_ms = 50
 const turns_max = 200_000
 const waiting_max = 10_000
 const touches_max = 1000
@@ -528,14 +535,25 @@ class Run {
   private readonly errors: Entry[] = []
   private readonly tally = { unlisted: 0, refused: 0, kept: 0, unkept: 0 }
 
+  private last_pulse_ms = 0
+
   constructor(
     private readonly drawing: Drawing,
     private readonly sketch: Sketch | null = null,
+    private readonly on_pulse: ((ms: number) => void) | null = null,
   ) {
-    this.context = vm.createContext(this.globals())
+    this.context = vm.createContext(this.globals(), { microtaskMode: 'afterEvaluate' })
     this.inside = vm.runInContext('JSON.parse', this.context) as (json: string) => unknown
     const clock = '{ const begun = Date.now(); Date.now = () => begun + performance.now() }'
     vm.runInContext(clock, this.context)
+  }
+
+  private pulse(force = false): void {
+    if (this.on_pulse === null) return
+    const now = Date.now()
+    if (!force && now - this.last_pulse_ms < watchdog_poll_ms) return
+    this.last_pulse_ms = now
+    this.on_pulse(Math.round(this.now_ms))
   }
 
   // What a worker offers the program, with this run's clock in place of the Mac's.
@@ -580,6 +598,7 @@ class Run {
     if (this.stopped()) return
 
     this.execution = { phase: 'callback', call }
+    this.pulse()
 
     try {
       const timeout = entry_ms_max
@@ -591,6 +610,7 @@ class Run {
     } catch (error) {
       this.fail(message_of(error))
     } finally {
+      this.pulse()
       if (!this.stopped()) this.execution = { phase: 'running' }
     }
   }
@@ -877,6 +897,7 @@ class Run {
 
   async go(source: string, touches: readonly Touch[], end_ms: number): Promise<void> {
     assert(end_ms > 0 && end_ms <= try_seconds_max * 1000, 'a run is bounded in time')
+    this.pulse(true)
     let program: vm.Script
 
     try {
@@ -893,12 +914,15 @@ class Run {
       return this.fail(message_of(error))
     }
 
+    this.pulse()
     this.at(0, () => this.scene_tell())
 
     for (const touch of touches) this.at(touch.at * 1000, () => this.touch(touch))
 
     for (let turns = 0; !this.stopped(); turns += 1) {
+      this.pulse()
       await turn()
+      this.pulse()
       const next = this.tasks.peek()
 
       if (this.stopped() || next === undefined || next.ms > end_ms) break
@@ -938,6 +962,157 @@ class Run {
   }
 }
 
+type EncodedSketch = {
+  readonly source: string
+  readonly action: string
+  readonly roles: [string, string][]
+  readonly controls: string[]
+  readonly starts: string[]
+  readonly writable: string[]
+  readonly gather: [string, string][]
+}
+
+type ChildInput = {
+  readonly records: [string, Json][]
+  readonly page: string
+  readonly source: string
+  readonly touches: readonly Touch[]
+  readonly seconds: number
+  readonly sketch: EncodedSketch | null
+}
+
+type ChildResult = { readonly tried: Tried; readonly records: [string, Json][] }
+
+function sketch_encode(sketch: Sketch | null): EncodedSketch | null {
+  if (sketch === null) return null
+  return {
+    source: sketch.source,
+    action: sketch.action,
+    roles: [...sketch.roles],
+    controls: [...sketch.controls],
+    starts: [...sketch.starts],
+    writable: [...sketch.writable],
+    gather: [...sketch.gather],
+  }
+}
+
+function sketch_decode(sketch: EncodedSketch | null): Sketch | null {
+  if (sketch === null) return null
+  return {
+    source: sketch.source,
+    action: sketch.action,
+    roles: new Map(sketch.roles),
+    controls: new Set(sketch.controls),
+    starts: new Set(sketch.starts),
+    writable: new Set(sketch.writable),
+    gather: new Map(sketch.gather),
+  }
+}
+
+function timed_out(ms: number, message: string): Tried {
+  return {
+    calls: [],
+    calls_unlisted: 0,
+    refused: [],
+    errors: [{ ms, message }],
+    logs: [],
+    summary: {
+      seconds: Math.round(ms) / 1000,
+      calls: {},
+      poses_per_second: 0,
+      edits: { kept: 0, refused: 0 },
+      refused: 0,
+      ended: 'failed',
+    },
+  }
+}
+
+let child_started = false
+
+// Runs a script in a dedicated child process so microtask loops that bypass vm's synchronous
+// timeout on Bun are stopped cleanly via SIGKILL at the entry deadline.
+export async function script_try_child(): Promise<void> {
+  if (child_started) return
+  child_started = true
+  const chunks: Buffer[] = []
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk as Uint8Array))
+  const input = JSON.parse(Buffer.concat(chunks).toString('utf8')) as ChildInput
+  const drawing = new Drawing(new Map(input.records), input.page)
+  const run = new Run(drawing, sketch_decode(input.sketch), (ms) => {
+    process.stdout.write(`b:${ms}\n`)
+  })
+  await run.go(input.source, input.touches, input.seconds * 1000)
+  const done: ChildResult = { tried: run.tried(), records: [...drawing.records] }
+  await new Promise<void>((resolve) => {
+    process.stdout.write(`d:${JSON.stringify(done)}\n`, () => resolve())
+  })
+  process.exit(0)
+}
+
+function records_apply(drawing: Drawing, records: readonly [string, Json][]): void {
+  drawing.records.clear()
+  for (const [id, record] of records) drawing.records.set(id, record)
+}
+
+function child_watched(child: ChildProcessWithoutNullStreams, drawing: Drawing): Promise<Tried> {
+  return new Promise<Tried>((resolve) => {
+    let settled = false
+    const opened = Date.now()
+    let begun = 0
+    let stalled = opened
+    let last_ms = 0
+    let buffer = ''
+
+    const finish = (tried: Tried, kill: boolean, records?: readonly [string, Json][]) => {
+      if (settled) return
+      settled = true
+      clearInterval(watch)
+      if (records !== undefined) records_apply(drawing, records)
+      const alive = child.pid !== undefined && child.exitCode === null && child.signalCode === null
+      if (alive) {
+        child.once('close', () => resolve(tried))
+        if (kill) child.kill('SIGKILL')
+        return
+      }
+      resolve(tried)
+    }
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8')
+      for (let nl = buffer.indexOf('\n'); nl >= 0; nl = buffer.indexOf('\n')) {
+        const line = buffer.slice(0, nl)
+        buffer = buffer.slice(nl + 1)
+        if (line.startsWith('b:')) {
+          const now = Date.now()
+          if (begun === 0) begun = now
+          stalled = now
+          const ms = Number(line.slice(2))
+          if (Number.isFinite(ms)) last_ms = ms
+        } else if (line.startsWith('d:')) {
+          const done = JSON.parse(line.slice(2)) as ChildResult
+          finish(done.tried, false, done.records)
+        }
+      }
+    })
+
+    const watch = setInterval(() => {
+      const now = Date.now()
+      if (begun === 0) {
+        if (now - opened > worker_start_ms_max) {
+          finish(timed_out(0, 'Script runner failed to start in time'), true)
+        }
+      } else if (now - stalled > worker_stall_ms_max) {
+        finish(timed_out(last_ms, `Script execution timed out after ${entry_ms_max}ms`), true)
+      } else if (now - begun > run_wall_ms_max) {
+        finish(timed_out(last_ms, `Script execution exceeded ${run_wall_ms_max / 1000}s`), true)
+      }
+    }, watchdog_poll_ms)
+
+    child.on('error', (error: Error) => finish(timed_out(last_ms, message_of(error)), true))
+    child.on('close', () => finish(timed_out(last_ms, 'Script runner stopped'), false))
+  })
+}
+
 // Runs a program against a drawing for some seconds of its own clock, with the person's touches.
 export async function script_try(
   drawing: Drawing,
@@ -948,9 +1123,22 @@ export async function script_try(
 ): Promise<Tried> {
   assert(seconds > 0 && seconds <= try_seconds_max, 'a try is bounded in time')
   assert(touches.length <= touches_max, 'a try has a bounded number of touches')
-  const run = new Run(drawing, sketch)
-  await run.go(source, touches, seconds * 1000)
-  return run.tried()
+  const entry = fileURLToPath(import.meta.url)
+  const child = spawn(process.execPath, [entry, try_child_flag], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const input: ChildInput = {
+    records: [...drawing.records],
+    page: drawing.page,
+    source,
+    touches,
+    seconds,
+    sketch: sketch_encode(sketch),
+  }
+  const result = child_watched(child, drawing)
+  child.stdin.on('error', () => undefined)
+  child.stdin.end(JSON.stringify(input))
+  return await result
 }
 
 type Read<T> = { readonly value: T } | { readonly problem: string }
@@ -1286,4 +1474,8 @@ function tried_outcome(tried: Tried, args: readonly string[]): Outcome {
 
 function usage(message: string): Outcome {
   return failure('usage_error', message, { action: 'fix_usage', command: try_help })
+}
+
+if (process.argv[2] === try_child_flag && import.meta.url.endsWith('.ts')) {
+  void script_try_child()
 }

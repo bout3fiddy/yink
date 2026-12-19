@@ -560,3 +560,22 @@ test('a gathering sketch sees marks drawn inside its area, as a screen gathers t
   expect(ran.json.calls).toContainEqual(expect.objectContaining({ kind: 'pose' }))
   expect(ran.json.refused ?? []).toEqual([])
 })
+
+test('a promise microtask loop or chain is stopped at the entry deadline', async () => {
+  const runner = shape('shape:runner', 0)
+  const microtask_loop = 'Promise.resolve().then(() => { for (;;) {} })'
+  const microtask_chain = 'function f() { Promise.resolve().then(f) }; f()'
+
+  const direct = await script_try(drawing_of([page, runner]), microtask_chain, [], 0.1)
+  expect(direct.summary.ended).toBe('failed')
+  expect(direct.errors).toHaveLength(1)
+
+  const scene = file('microtask-scene.json', { records: [page, runner] })
+  const source = path.join(root, 'microtask.js')
+  fs.writeFileSync(source, microtask_loop)
+  const ran = await cli(
+    '--scene', scene, '--shape', 'shape:runner', '--source', source, '--seconds', '0.1',
+  )
+  expect(ran.code).toBe(1)
+  expect(ran.json).toMatchObject({ status: 'failure', code: 'script_threw' })
+}, 15_000)

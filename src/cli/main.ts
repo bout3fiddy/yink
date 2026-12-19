@@ -407,9 +407,13 @@ function usage_error(message: string, help_command: string): Outcome {
   return failure('usage_error', message, { action: 'fix_usage', command: help_command })
 }
 
-const exit_code = await main(process.argv.slice(2))
+if (process.argv[2] === '--script-try-child') {
+  await (await import('./script_try')).script_try_child()
+} else {
+  const exit_code = await main(process.argv.slice(2))
 
-if (exit_code >= 0) {
-  await (await import('./output')).printed
-  process.exit(exit_code)
+  if (exit_code >= 0) {
+    await (await import('./output')).printed
+    process.exit(exit_code)
+  }
 }
