@@ -125,3 +125,21 @@ test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follow
     fs.rmSync(root, { recursive: true })
   }
 })
+
+// Nor is the folder a scene was just written to, when that is a link (#206).
+test('cleanup beside a scene written through a link removes nothing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-link-'))
+  const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
+  const elsewhere = path.join(root, 'elsewhere')
+  for (const folder of [path.dirname(native), elsewhere]) fs.mkdirSync(folder, { recursive: true })
+  fs.symlinkSync(elsewhere, native)
+  const [written, old] = ['scene-3-3.json', 'scene-1-1.json'].map((name) => path.join(native, name))
+  for (const file of [written!, old!]) fs.writeFileSync(file, '')
+  fs.utimesSync(old!, new Date(0), new Date(0))
+  try {
+    outputs_prune(written!, Date.now(), null)
+    expect(fs.readdirSync(elsewhere).sort()).toEqual(['scene-1-1.json', 'scene-3-3.json'])
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})

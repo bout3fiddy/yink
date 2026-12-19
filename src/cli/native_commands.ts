@@ -281,6 +281,8 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   const directory = path.dirname(written)
   assert(path.basename(written).startsWith('scene-'), 'only scene files are pruned beside')
   assert(agents === null || path.isAbsolute(agents), 'agent logs are named by their full path')
+  // Written through a link: what is beside it is not ours to remove.
+  if (!fs.lstatSync(directory).isDirectory()) return
 
   for (const name of fs.readdirSync(directory).slice(0, 10_000)) {
     const file = path.join(directory, name)
