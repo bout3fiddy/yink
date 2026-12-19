@@ -30,6 +30,7 @@ import type { TLPage, TLShape } from 'tldraw'
 import { pages_listed, type PageLike } from '../client/board_pages'
 import { drawing_uploader_create, type DrawingUploader } from '../client/drawing_uploader'
 import { revert_answer, type Revert } from '../client/native_history'
+import { StagedSocket } from '../client/staged_socket'
 import { Board, type ImageResult } from '../server/board'
 import { BoardEvents } from '../server/board_events'
 import { plain_words_valid } from '../server/board_multiplayer'
@@ -50,7 +51,7 @@ import {
   SimulatedAgent,
   type AgentRequest,
 } from './simulated_agent'
-import { push_committed, SimulatedClient, type Connection } from './simulated_client'
+import { ClientSocket, push_committed, SimulatedClient, type Connection } from './simulated_client'
 import { SimulatedCrash, SimulatedDisk } from './simulated_disk'
 import { SimulatedPad } from './simulated_pad'
 import { SimulatedTalker, talker_stats_zero } from './simulated_talker'
@@ -998,6 +999,56 @@ class Simulator {
     }
   }
 
+  private staged_opening_check(): void {
+    const parts = this.prng.between(8, 12)
+    const gap = this.prng.between(80, 120)
+    for (const stalled of [false, true]) {
+      let restarts = 0
+      let whole = true
+      const turns: (() => void)[] = []
+      const inner = new ClientSocket(
+        () => {},
+        () => {
+          restarts += 1
+          inner.status_set('offline')
+          inner.status_set('online')
+        },
+      )
+      const staged = new StagedSocket(
+        inner,
+        (run) => {
+          turns.push(run)
+          return () => {
+            const at = turns.indexOf(run)
+            if (at >= 0) turns.splice(at, 1)
+          }
+        },
+        { set: (value) => { whole = value } },
+      )
+      staged.watch(() => true)
+      inner.status_set('online')
+      inner.message_deliver({ type: 'connect', hydrationType: 'wipe_all', serverClock: 1, parts })
+      staged.finish()
+      const delivered = stalled ? 1 : parts
+      const frames = Math.max(parts * gap + 10, gap + 610)
+      for (let turn = 1; turn <= frames; turn += 1) {
+        if (turn % gap === 0) {
+          const part = turn / gap - 1
+          if (part < delivered) {
+            inner.message_deliver({
+              type: 'custom',
+              data: { part, diff: { [`shape:p${part}`]: ['put', {}] } },
+            })
+          }
+        }
+        turns.shift()?.()
+      }
+      assert(restarts === (stalled ? 1 : 0), 'Opening Progress: hurried batches reset idle timeout')
+      assert(whole === !stalled, 'Opening Progress: flowing hurried opening completes')
+      staged.close()
+    }
+  }
+
   private multiplayer_check(): void {
     assert(this.board !== null, 'a settled board checks multiplayer plain text')
     assert(plain_words_valid('hello \u{1f469}\u200d\u{1f4bb}'), 'plain words keep ZWJ emoji')
@@ -1053,6 +1104,7 @@ class Simulator {
     this.native_check()
     this.talker.check(this.board.takes)
     this.pads_check()
+    this.staged_opening_check()
     this.multiplayer_check()
 
     let result: ImageResult | null = null

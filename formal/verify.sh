@@ -418,6 +418,7 @@ mutate Join SkipMatch Matching
 mutate Opening EarlyWhole Complete
 mutate Opening ResumePartial Reconnect
 mutate Opening SkipFlush Ordered
+mutate Opening HurryKeepsWaits Progress
 
 check Pages Pages pass
 mutate Pages EmptyPad HasPage

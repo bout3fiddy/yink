@@ -24,12 +24,13 @@ function opening(): Machine {
   let whole = true
   let phase = 'online'
   let full = false
+  let waits = 0
   const inner: Socket = {
     connectionStatus: 'online',
     onReceiveMessage(fn) { receive = fn; return () => {} },
     onStatusChange(fn) { offline = () => fn({ status: 'offline' }); return () => {} },
     sendMessage(message) { full = (message as { lastServerClock: number }).lastServerClock === clock_unreached },
-    restart() { assert.fail('unexpected restart') },
+    restart() { phase = 'offline'; waits = 0; offline() },
     close() {},
   }
   const socket = new StagedSocket(inner, (fn) => {
@@ -46,12 +47,13 @@ function opening(): Machine {
   const connect = { type: 'connect', hydrationType: 'wipe_all', serverClock: 1 }
   receive!({ ...connect, parts: 3 })
   return {
-    read: () => ({ arrived, told, hurry, stored, whole, phase, full }),
+    read: () => ({ arrived, told, hurry, stored, whole, phase, full, waits }),
     close: () => socket.close(),
     actions: {
       Part() {
         const part = arrived++
         receive({ type: 'custom', data: { part, diff: { ['shape:' + arrived]: {} } } })
+        waits = 0
       },
       Turn() {
         if (whole) return
@@ -60,10 +62,15 @@ function opening(): Machine {
           next!()
           if (before === arrived || told !== before) break
         }
+        if (told !== before || whole) waits = 0
+      },
+      Wait() {
+        for (let i = 0; i < 301 && phase === 'online'; i++) next!()
+        if (phase === 'online') waits = 1
       },
       Switch() { hurry = true; socket.finish() },
       Apply() { stored = true },
-      Loss() { phase = 'offline'; offline(); assert.equal(next, null) },
+      Loss() { phase = 'offline'; waits = 0; offline(); assert.equal(next, null) },
       Connect() {
         phase = 'connecting'
         socket.sendMessage({ type: 'connect', lastServerClock: 1 })
@@ -73,6 +80,7 @@ function opening(): Machine {
         receive(connect)
         arrived = told = 3
         stored = true
+        waits = 0
       },
       Rest() {},
     },

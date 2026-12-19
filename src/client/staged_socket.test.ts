@@ -662,3 +662,53 @@ for (const during of ['opening', 'batch']) {
     })
   }
 }
+
+test('a hurried staged opening stays connected while batches arrive, and restarts on stall', () => {
+  for (const stalled of [false, true]) {
+    let restarts = 0
+    const whole = atom('board whole', true)
+    const turns: (() => void)[] = []
+    const inner = new ClientSocket(
+      () => {},
+      () => {
+        restarts += 1
+        inner.status_set('offline')
+        inner.status_set('online')
+      },
+    )
+    const staged = new StagedSocket(
+      inner,
+      (run) => {
+        turns.push(run)
+        return () => {
+          const at = turns.indexOf(run)
+          if (at >= 0) turns.splice(at, 1)
+        }
+      },
+      whole,
+    )
+    staged.watch(() => true)
+    inner.status_set('online')
+    inner.message_deliver({ type: 'connect', hydrationType: 'wipe_all', serverClock: 1, parts: 10 })
+    staged.finish()
+    expect(whole.get()).toBe(false)
+
+    const limit = stalled ? 2 : 10
+    for (let turn = 1; turn <= 1010; turn += 1) {
+      if (turn % 100 === 0) {
+        const part = turn / 100 - 1
+        if (part < limit) {
+          inner.message_deliver({
+            type: 'custom',
+            data: { part, diff: { [`shape:s${part}`]: ['put', {}] } },
+          })
+        }
+      }
+      turns.shift()?.()
+    }
+
+    expect(restarts).toBe(stalled ? 1 : 0)
+    expect(whole.get()).toBe(!stalled)
+    staged.close()
+  }
+})

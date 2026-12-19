@@ -18,7 +18,7 @@ const focused_max = 4
 const integration = new Set([
   'drawing_uploader', 'native_local_history', 'page_generation', 'native_timeline',
   'native_history_flow', 'native_history', 'sync_resume', 'sync_join', 'sync_inbox',
-  'direct_line', 'board_pages', 'native_views',
+  'direct_line', 'board_pages', 'native_views', 'staged_socket',
 ])
 const client = /^src\/client\/([a-z0-9_]+)\.(ts|tsx|css)$/
 

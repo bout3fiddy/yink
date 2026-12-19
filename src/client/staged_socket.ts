@@ -244,6 +244,7 @@ export class StagedSocket implements Socket {
     this.expected++
     this.due -= 1
     this.rest = [...this.rest, diff as OpenDiff]
+    this.looks = 0
     assert(this.partial, 'a batch that is due belongs to a staged opening')
 
     if (this.phase === 'hurry') this.finish()
