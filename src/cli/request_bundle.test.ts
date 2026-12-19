@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -217,16 +217,6 @@ test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when clos
     expect(fs.existsSync(png_match![1]!)).toBe(true)
     fs.rmSync(png_match![1]!, { force: true })
 
-    // A link in the place of the output folder is not written through (#203): no picture then.
-    const native = path.dirname(png_match![1]!)
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-link-'))
-    fs.rmSync(native, { recursive: true })
-    fs.symlinkSync(outside, native)
-    expect(await take_bundle_fetch(request, port, binding)).not.toContain('rendered_png:')
-    expect(fs.readdirSync(outside)).toEqual([])
-    fs.unlinkSync(native)
-    fs.rmdirSync(outside)
-
     stage_open = false
     const closed = await take_bundle_fetch(request, port, binding)
     expect(closed).toContain('base_sequence: 19')
@@ -234,6 +224,59 @@ test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when clos
     expect(closed).not.toContain('rendered_png:')
   } finally {
     server.close()
+  }
+})
+
+// A link in the place of the output folder (#203), the board's output folder, or the partial file
+// name (#211) is never written through.
+test('take_bundle_fetch never writes through a link in board outputs', async () => {
+  const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const stroke = draw_stroke('shape:bird', 300, 400, false)
+  const server = mock_board_server(take_id, stroke, () => true)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const binding: Binding = { session: '0123456789abcdef', owner: 'm-1', token: 'tok-1' }
+  const request = {
+    id: 'ev-1',
+    state: 'received',
+    text: `@Fern Talked while sketching: take ${take_id}`,
+  }
+  const board = path.join(os.tmpdir(), 'tldraw-sync', 'sessions', binding.session)
+  const native = path.join(board, 'native')
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-link-'))
+  const owned = path.join(outside, 'owned')
+  const clock = spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+
+  try {
+    fs.rmSync(board, { recursive: true, force: true })
+    fs.mkdirSync(native, { recursive: true })
+    fs.writeFileSync(owned, 'private')
+    const partial = path.join(
+      native,
+      `bundle-1700000000000-${process.pid}.png.${process.pid}.partial`,
+    )
+    fs.symlinkSync(owned, partial)
+    const written = await take_bundle_fetch(request, port, binding)
+    expect(written).toContain('rendered_png:')
+    expect(fs.readFileSync(owned, 'utf8')).toBe('private')
+    fs.rmSync(owned, { force: true })
+
+    fs.rmSync(native, { recursive: true })
+    fs.symlinkSync(outside, native)
+    expect(await take_bundle_fetch(request, port, binding)).not.toContain('rendered_png:')
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(native)
+
+    fs.rmSync(board, { recursive: true })
+    fs.symlinkSync(outside, board)
+    expect(await take_bundle_fetch(request, port, binding)).not.toContain('rendered_png:')
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(board)
+  } finally {
+    clock.mockRestore()
+    server.close()
+    fs.rmSync(board, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
   }
 })
 

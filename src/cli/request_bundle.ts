@@ -303,15 +303,25 @@ async function render_if_open(
     return null
   }
 
-  const directory = path.join(output_directory(binding.session), 'native')
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  const board = output_directory(binding.session)
+  fs.mkdirSync(board, { recursive: true, mode: 0o700 })
   const name = `bundle-${Date.now()}-${process.pid}.png`
-  folder_use([path.dirname(directory), 'native'], (held) => {
-    const partial = path.join(held, `${name}.${process.pid}.partial`)
-    fs.writeFileSync(partial, png!, { mode: 0o600 })
-    fs.renameSync(partial, path.join(held, name))
+  folder_use([board], (held_board) => {
+    const native = path.join(held_board, 'native')
+    try {
+      fs.mkdirSync(native, { mode: 0o700 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    folder_use([native], (held) => {
+      const partial = path.join(held, `${name}.${process.pid}.partial`)
+      // Made anew, so that a link put under its name is not written through.
+      fs.rmSync(partial, { force: true })
+      fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
+      fs.renameSync(partial, path.join(held, name))
+    })
   })
-  return { png_path: path.join(directory, name), boxes: render_boxes_of(shapes) }
+  return { png_path: path.join(board, 'native', name), boxes: render_boxes_of(shapes) }
 }
 
 // Words still being heard: sound kept that the ear has not yet made into words.
