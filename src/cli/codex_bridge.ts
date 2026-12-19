@@ -42,6 +42,9 @@ export type Bridged = {
 type Message = Record<string, unknown>
 type Call = 'initialize' | 'thread' | 'interrupt' | { uuid: string }
 
+const object_of = (value: unknown): Message | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Message) : null
+
 // A saved thread is evidence only for the requests in a completed turn. Match the first
 // line the host wrote, never a request quoted in a prompt, a tool result or an answer.
 export function codex_answers(resume: string, value: unknown): ReadonlyMap<string, string> {
@@ -143,7 +146,7 @@ export class CodexBridge {
   // A line Codex printed: what the host reads of it, and anything said back.
   codex(message: Message): Bridged {
     const { id, method } = message
-    const params = (message.params ?? {}) as Message
+    const params = object_of(message.params) ?? {}
 
     if (typeof method !== 'string') return this.returned(message)
 
@@ -186,13 +189,13 @@ export class CodexBridge {
   }
 
   private allowed(message: Message): string[] {
-    const response = (message.response ?? {}) as Message
+    const response = object_of(message.response) ?? {}
     const id = this.asks.get(String(response.request_id))
 
     if (id === undefined) return []
 
     this.asks.delete(String(response.request_id))
-    const behavior = (response.response as Message | undefined)?.behavior
+    const behavior = object_of(response.response)?.behavior
 
     // Declined, Codex carries on and says what it could not do, as Claude does; offered or not.
     const decision = behavior === 'allow' ? 'accept' : 'decline'
@@ -203,16 +206,16 @@ export class CodexBridge {
   private returned(message: Message): Bridged {
     const call = this.calls.get(Number(message.id))
     this.calls.delete(Number(message.id))
-    const error = (message.error as { message?: unknown } | undefined)?.message
+    const error = object_of(message.error)?.message
     const why = typeof error === 'string' ? error : 'Codex refused.'
 
     if (call === 'thread') {
-      const started = message.result as { thread?: { id?: unknown }; model?: unknown } | undefined
-      const thread = started?.thread
+      const started = object_of(message.result)
+      const thread = object_of(started?.thread)
       // The model it works with, as Claude's stream says it when it starts.
       const model = typeof started?.model === 'string' ? started.model : undefined
       const said = model === undefined ? [] : [{ type: 'system', subtype: 'init', model }]
-      return typeof thread?.id === 'string'
+      return typeof thread?.id === 'string' && thread.id !== ''
         ? { host: said, codex: this.thread_ready(thread.id) }
         : { host: [], codex: [], failed: `Codex could not start: ${why}` }
     }
@@ -259,19 +262,27 @@ export class CodexBridge {
   private noticed(method: string, params: Message): Message[] {
     if (method === 'turn/started') {
       if (this.state.phase === 'starting') return []
-      const turn = String((params.turn as Message).id)
-      this.state = { phase: 'running', thread: this.state.thread, turn }
+      const turn = object_of(params.turn)
+      const id =
+        turn !== null && (typeof turn.id === 'string' || typeof turn.id === 'number')
+          ? String(turn.id)
+          : ''
+      if (id === '') return []
+      this.state = { phase: 'running', thread: this.state.thread, turn: id }
       this.words = ''
       return []
     }
 
-    if (method === 'turn/completed') return [this.turn_ended(params.turn as Message)]
+    if (method === 'turn/completed') {
+      const turn = object_of(params.turn)
+      return turn === null ? [] : [this.turn_ended(turn)]
+    }
 
     if (method === 'thread/tokenUsage/updated') return context_used(params.tokenUsage)
 
     if (method === 'account/rateLimits/updated') return plan_used(params.rateLimits)
 
-    const item = (params.item ?? {}) as Message
+    const item = object_of(params.item) ?? {}
 
     if (item.type === 'subAgentActivity') return this.helper_seen(item)
 
@@ -316,7 +327,7 @@ export class CodexBridge {
 
   private turn_ended(turn: Message): Message {
     const status = turn.status
-    const error = (turn.error as { message?: unknown } | null)?.message
+    const error = object_of(turn.error)?.message
     const words = this.words !== '' ? this.words : typeof error === 'string' ? error : ''
     if (this.state.phase !== 'starting') this.state = { phase: 'idle', thread: this.state.thread }
     this.words = ''

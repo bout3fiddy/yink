@@ -109,6 +109,42 @@ test('the chosen thinking level reaches each Codex turn and Default omits it', (
   }
 })
 
+test('malformed turn notifications and empty thread ids do not crash the bridge', () => {
+  const unstarted = new CodexBridge(thread)
+  unstarted.open()
+  expect(unstarted.codex({ id: 2, result: { thread: { id: '' } } }).failed).toContain(
+    'Codex could not start',
+  )
+  expect(unstarted.codex({ method: 'turn/started', params: { threadId: '' } })).toEqual({
+    codex: [],
+    host: [],
+  })
+
+  const { host } = joined()
+  const bad_notices: Record<string, unknown>[] = [
+    { method: 'turn/started', params: { threadId: thread_id } },
+    { method: 'turn/started', params: { threadId: thread_id, turn: null } },
+    { method: 'turn/started', params: { threadId: thread_id, turn: {} } },
+    { method: 'turn/started', params: { threadId: thread_id, turn: { id: '' } } },
+    { method: 'turn/started', params: 'not-an-object' },
+    { method: 'turn/completed', params: { threadId: thread_id } },
+    { method: 'turn/completed', params: { threadId: thread_id, turn: null } },
+  ]
+  for (const notice_bad of bad_notices) {
+    expect(host.codex(notice_bad)).toEqual({ codex: [], host: [] })
+  }
+
+  // A valid turn after malformed notices still runs and finishes normally.
+  host.act(host.core.request(request('e1', 'still alive?')))
+  const [turn] = host.calls()
+  const client = (turn!.params as { clientUserMessageId: string }).clientUserMessageId
+  host.codex(turn_started())
+  host.codex(started(user_item(client)))
+  host.codex(completed(answer('Yes.')))
+  host.codex(turn_completed('completed'))
+  expect(host.acks().at(-1)).toMatchObject({ id: 'e1', state: 'updated', message: 'Yes.' })
+})
+
 test('Codex is started on a thread in its folder, and names itself from its first answer', () => {
   const host = hosted()
   const [initialize, initialized, start] = host.calls()
