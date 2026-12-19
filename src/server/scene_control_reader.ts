@@ -125,9 +125,11 @@ function control_read(reader: JsonReader, value: unknown, path: string, options_
 }
 
 const line_break_pattern = /[\t\n\r\u2028\u2029]/
-// Whitespace, format, default-ignorable code points, blank braille, and object replacement carry
-// no visible words; a kept label must contain a letter, digit, punctuation, or visible symbol.
-const invisible_pattern = /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc]/gu
+// Whitespace, format, default-ignorable code points, blank braille, object replacement, Egyptian
+// hieroglyph blanks, and null notehead carry no visible words; a kept label must contain a letter,
+// digit, punctuation, or visible symbol.
+const invisible_pattern =
+  /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc\u{13441}\u{13442}\u{1d159}]/gu
 const visible_pattern = /[\p{L}\p{N}\p{P}\p{S}]/u
 
 function label_read(reader: JsonReader, source: Json, path: string): string {

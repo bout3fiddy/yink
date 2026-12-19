@@ -160,40 +160,32 @@ const invisible_labels = [
   '\u2800',
   '\ufffc',
   '\u0301',
+  '\u{13441}',
+  '\u{13442}',
+  '\u{1d159}',
 ] as const
 
+const control_variant = (on_option: boolean, option_label: string, toggle_label: string) =>
+  on_option
+    ? [
+        {
+          id: 'view',
+          kind: 'choice',
+          label: 'View',
+          options: [
+            { value: 'a', label: option_label },
+            { value: 'b', label: 'Beta' },
+          ],
+        },
+      ]
+    : [{ id: 'view', kind: 'toggle', label: toggle_label }]
+
 function unplain_controls_refused(base_hash: string, prng: Prng): void {
-  const index = prng.below(unplain_marks.length)
-  const mark = unplain_marks[index]!
-  const blank = invisible_labels[index % invisible_labels.length]!
+  const mark = unplain_marks[prng.below(unplain_marks.length)]!
   const on_option = prng.below(2) === 0
   const variants = [
-    on_option
-      ? [
-          {
-            id: 'view',
-            kind: 'choice',
-            label: 'View',
-            options: [
-              { value: 'a', label: `Alpha${mark}one` },
-              { value: 'b', label: 'Beta' },
-            ],
-          },
-        ]
-      : [{ id: 'view', kind: 'toggle', label: `Safe${mark}choice` }],
-    on_option
-      ? [
-          {
-            id: 'view',
-            kind: 'choice',
-            label: 'View',
-            options: [
-              { value: 'a', label: blank },
-              { value: 'b', label: 'Beta' },
-            ],
-          },
-        ]
-      : [{ id: 'view', kind: 'toggle', label: blank }],
+    control_variant(on_option, `Alpha${mark}one`, `Safe${mark}choice`),
+    ...invisible_labels.map((blank) => control_variant(on_option, blank, blank)),
   ]
   for (const controls of variants) {
     const parsed = scene_request_parse({
