@@ -56,7 +56,7 @@ const command_start = 'yink start'
 const command_fetch = 'yink fetch'
 const command_stop = 'yink stop'
 export const command_session_list = 'yink session-list --json'
-const output_directory_root = path.join(os.tmpdir(), 'tldraw-sync')
+export const output_directory_root = path.join(os.tmpdir(), 'tldraw-sync')
 
 // A suggested retry must target the same identity even if home changes.
 export function session_flag(session: string): string {
@@ -67,11 +67,11 @@ export function session_flag(session: string): string {
 // Where a command writes for a board when it is not told: the default board keeps the paths it
 // always had, and every other board has a folder of its own, so two boards never overwrite each
 // other's image or snapshot.
-export function output_directory(session: string): string {
+export function output_directory(session: string, root = output_directory_root): string {
   assert(board_id_pattern.test(session), 'a board id is well formed')
   const directory = session === board_default_id
-    ? output_directory_root
-    : path.join(output_directory_root, 'sessions', session)
+    ? root
+    : path.join(root, 'sessions', session)
   assert(path.isAbsolute(directory), 'an output directory is absolute')
   return directory
 }

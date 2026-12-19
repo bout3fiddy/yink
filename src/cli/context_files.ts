@@ -35,17 +35,31 @@ function folder_held(fd: number, folder: string): string {
   return fs.existsSync(held) ? held : folder
 }
 
-// Gives `use` the last of `folders`, each inside the one before, by a path that stays with it. They
-// are held open meanwhile, so an agent cannot put a link in their place once they are checked.
-export function folder_use<T>(folders: readonly string[], use: (held: string) => T): T {
+function folder_open<T>(
+  folders: readonly string[],
+  create: boolean,
+  use: (held: string) => T,
+): T {
   assert(folders.length > 0, 'a folder is named')
   const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants
   const open: number[] = []
   let held = ''
 
   try {
-    for (const name of folders) {
+    for (let i = 0; i < folders.length; i += 1) {
+      const name = folders[i]!
+      assert(
+        i === 0 || (name.length > 0 && name !== '.' && name !== '..' && !name.includes(path.sep)),
+        'each inner folder is one name',
+      )
       const folder = path.join(held, name)
+      if (create && i > 0) {
+        try {
+          fs.mkdirSync(folder, { mode: 0o700 })
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+        }
+      }
       folder_check(folder)
       const fd = fs.openSync(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
       open.push(fd)
@@ -55,6 +69,18 @@ export function folder_use<T>(folders: readonly string[], use: (held: string) =>
   } finally {
     for (const fd of open) fs.closeSync(fd)
   }
+}
+
+// Gives `use` the last of `folders`, each inside the one before, by a path that stays with it. They
+// are held open meanwhile, so an agent cannot put a link in their place once they are checked.
+export function folder_use<T>(folders: readonly string[], use: (held: string) => T): T {
+  return folder_open(folders, false, use)
+}
+
+// Like folder_use, creating each inner folder inside the held parent when missing, so no link in
+// their path is followed while creating or opening them.
+export function folder_make<T>(folders: readonly string[], use: (held: string) => T): T {
+  return folder_open(folders, true, use)
 }
 
 // Writes a file of a board's folder, as the host does while the agent works there.

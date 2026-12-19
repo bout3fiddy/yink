@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assert } from '../shared/assert'
 import { area_valid, render_ids_count_max, render_route } from '../shared/board_render'
-import { board_query } from '../shared/board_session'
+import { board_default_id, board_query } from '../shared/board_session'
 import { segment_points } from '../shared/ink_points'
 import { native_route_scene } from '../shared/native_scene'
 import { png_size } from '../shared/png'
@@ -17,8 +17,8 @@ import type { HostRequest } from './agent_host_core'
 import { api_request } from './board_client'
 import { box_of, place_of, shape_words, type SceneRecord } from './board_context'
 import type { Box } from './board_map'
-import { output_directory } from './commands'
-import { folder_use } from './context_files'
+import { output_directory, output_directory_root } from './commands'
+import { folder_make } from './context_files'
 import { binding_headers } from './whiteboard_scope'
 
 export const bundle_shapes_max = render_ids_count_max
@@ -276,6 +276,7 @@ async function render_if_open(
   port: number,
   binding: Binding,
   ids: readonly string[],
+  output_root?: string,
 ): Promise<RenderResult | null> {
   if (ids.length === 0) return null
 
@@ -303,23 +304,19 @@ async function render_if_open(
     return null
   }
 
-  const board = output_directory(binding.session)
-  fs.mkdirSync(board, { recursive: true, mode: 0o700 })
+  const root = output_root ?? output_directory_root
+  const board = output_directory(binding.session, root)
   const name = `bundle-${Date.now()}-${process.pid}.png`
-  folder_use([board], (held_board) => {
-    const native = path.join(held_board, 'native')
-    try {
-      fs.mkdirSync(native, { mode: 0o700 })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    }
-    folder_use([native], (held) => {
-      const partial = path.join(held, `${name}.${process.pid}.partial`)
-      // Made anew, so that a link put under its name is not written through.
-      fs.rmSync(partial, { force: true })
-      fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
-      fs.renameSync(partial, path.join(held, name))
-    })
+  const below =
+    binding.session === board_default_id
+      ? [path.basename(root), 'native']
+      : [path.basename(root), 'sessions', binding.session, 'native']
+  folder_make([fs.realpathSync(path.dirname(root)), ...below], (held) => {
+    const partial = path.join(held, `${name}.${process.pid}.partial`)
+    // Made anew, so that a link put under its name is not written through.
+    fs.rmSync(partial, { force: true })
+    fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
+    fs.renameSync(partial, path.join(held, name))
   })
   return { png_path: path.join(board, 'native', name), boxes: render_boxes_of(shapes) }
 }
@@ -380,6 +377,7 @@ export async function take_bundle_fetch(
   request: HostRequest,
   port: number,
   binding: Binding,
+  output_root?: string,
 ): Promise<string | null> {
   const ids = request_takes(request)
   if (ids.length === 0) return null
@@ -397,7 +395,7 @@ export async function take_bundle_fetch(
     const shape_ids = ordered_take_ids(usable)
       .filter((id) => known.size === 0 || known.has(id))
       .slice(0, bundle_shapes_max)
-    const rendered = await render_if_open(port, binding, shape_ids).catch(() => null)
+    const rendered = await render_if_open(port, binding, shape_ids, output_root).catch(() => null)
     return take_bundle_format({
       takes: usable,
       base_sequence: scene?.base_sequence,

@@ -280,6 +280,63 @@ test('take_bundle_fetch never writes through a link in board outputs', async () 
   }
 })
 
+// A linked output root, sessions ancestor, or a sessions folder swapped mid-open never causes a
+// bundle render to create folders or write outside the board output tree.
+test('take_bundle_fetch never follows a linked or swapped output ancestor', async () => {
+  const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const stroke = draw_stroke('shape:bird', 300, 400, false)
+  const server = mock_board_server(take_id, stroke, () => true)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const binding: Binding = { session: '0123456789abcdef', owner: 'm-1', token: 'tok-1' }
+  const request = {
+    id: 'ev-1',
+    state: 'received',
+    text: `@Fern Talked while sketching: take ${take_id}`,
+  }
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-ancestors-'))
+  const root = path.join(base, 'tldraw-sync')
+  const sessions = path.join(root, 'sessions')
+  const outside = path.join(base, 'outside')
+  fs.mkdirSync(outside)
+
+  const open = fs.openSync
+  let swap: ReturnType<typeof spyOn> | null = null
+  try {
+    // Linked output root.
+    fs.symlinkSync(outside, root)
+    expect(await take_bundle_fetch(request, port, binding, root)).not.toContain('rendered_png:')
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(root)
+
+    // Linked sessions ancestor.
+    fs.mkdirSync(root)
+    fs.symlinkSync(outside, sessions)
+    expect(await take_bundle_fetch(request, port, binding, root)).not.toContain('rendered_png:')
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(sessions)
+
+    // Swapped sessions ancestor after it is opened: write stays in the held folder, not outside.
+    let swapped = false
+    swap = spyOn(fs, 'openSync').mockImplementation(((...args) => {
+      if (!swapped && path.basename(String(args[0])) === binding.session) {
+        swapped = true
+        fs.renameSync(sessions, path.join(root, 'sessions-away'))
+        fs.symlinkSync(outside, sessions)
+      }
+      return open(...args)
+    }) as typeof fs.openSync)
+    expect(await take_bundle_fetch(request, port, binding, root)).toContain('rendered_png:')
+    swap.mockRestore()
+    expect(fs.lstatSync(sessions).isSymbolicLink()).toBe(true)
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    swap?.mockRestore()
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test('agent sees lasso order, direction, groups, repeated regions and a blank destination', () => {
   const bundle = take_bundle_format({
     takes: [{
