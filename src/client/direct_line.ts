@@ -184,25 +184,24 @@ export class PageLine {
     const headers = this.headers(request.headers, body)
 
     // A full line is waited on, as a browser waits for a connection of its few to a server.
+    let woken = false
     while (this.core.full && !this.over && !request.signal.aborted) {
       if (this.waiting.size >= waiting_max) throw new TypeError('The line is too busy.')
-      await new Promise<void>((free) => {
-        const wake = () => {
-          // Cancellation must vacate the queue before the next stream ends.
-          this.waiting.delete(wake)
-          request.signal.removeEventListener('abort', wake)
-          free()
-        }
-        this.waiting.add(wake)
-        request.signal.addEventListener('abort', wake, { once: true })
-      })
+      woken = await this.wait_once(request.signal)
     }
 
-    if (this.over || request.signal.aborted) throw failure(request.signal)
+    if (this.over || request.signal.aborted) {
+      // A waiter woken for a vacancy and then cancelled passes that vacancy on.
+      if (woken) this.wake_next()
+      throw failure(request.signal)
+    }
 
     const opened = this.core.request(method, url.pathname + url.search, headers, sends)
 
-    if (opened === null) throw new TypeError('The line cannot carry this request.')
+    if (opened === null) {
+      if (woken) this.wake_next()
+      throw new TypeError('The line cannot carry this request.')
+    }
 
     return new Promise<Response>((resolve, reject) => {
       const abort = () => {
@@ -284,11 +283,33 @@ export class PageLine {
     return socket
   }
 
+  private wait_once(signal: AbortSignal): Promise<boolean> {
+    return new Promise<boolean>((free) => {
+      const drop = () => {
+        // Cancellation must vacate the queue before the next stream ends.
+        this.waiting.delete(wake)
+        signal.removeEventListener('abort', drop)
+        free(false)
+      }
+      const wake = () => {
+        this.waiting.delete(wake)
+        signal.removeEventListener('abort', drop)
+        free(true)
+      }
+      this.waiting.add(wake)
+      signal.addEventListener('abort', drop, { once: true })
+    })
+  }
+
+  private wake_next(): void {
+    if (!this.over && !this.core.full) this.waiting.values().next().value?.()
+  }
+
   private act(actions: VisitorAction[]): void {
     for (const a of actions) this.one(a)
     // A stream that ended made room: the request that waited longest takes it. The rest are
     // woken as theirs end.
-    if (!this.core.full) this.waiting.values().next().value?.()
+    this.wake_next()
   }
 
   private one(a: VisitorAction): void {

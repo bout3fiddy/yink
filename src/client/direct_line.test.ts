@@ -367,6 +367,48 @@ test('a full line is waited on: the next goes when a stream ends, first come fir
   for (const error of await Promise.all(ended)) expect(error).toBeInstanceOf(TypeError)
 })
 
+test('a waiter woken for a vacancy and then cancelled hands it to the next waiter', async () => {
+  const { line, board, seen, respond } = line_fixture()
+  board.answer = () => undefined
+  const full = Array.from({ length: streams_max }, (_, i) =>
+    line.fetch(new Request(`${at}/api/${i}`)),
+  )
+  await tick()
+  expect(line.streams_open).toBe(streams_max)
+
+  const gone_a = new AbortController()
+  const gone_b = new AbortController()
+  const first = line.fetch(new Request(`${at}/api/first`, { signal: gone_a.signal }))
+  const second = line.fetch(new Request(`${at}/api/second`, { signal: gone_b.signal }))
+  const third = line.fetch(new Request(`${at}/api/third`))
+  const first_err = first.then(() => null, (error) => error)
+  const second_err = second.then(() => null, (error) => error)
+  await tick()
+  expect(seen).toHaveLength(streams_max)
+
+  // Both earlier waiters abort after their wake; the vacancy must reach third without hanging.
+  board.answer = (one) => respond(one.id, 204, [], new Uint8Array(0))
+  respond(seen[0]!.id, 204, [], new Uint8Array(0))
+  queueMicrotask(() => {
+    gone_a.abort()
+    queueMicrotask(() => gone_b.abort())
+  })
+  expect(await first_err).toMatchObject({ name: 'AbortError' })
+  expect(await second_err).toMatchObject({ name: 'AbortError' })
+  const status = await Promise.race([
+    third.then((response) => response.status, () => 'failed'),
+    tick(100).then(() => 'hung'),
+  ])
+  expect(status).toBe(204)
+  expect(seen.some((one) => one.path === '/api/third')).toBe(true)
+  expect(seen.map((one) => one.path)).not.toContain('/api/first')
+  expect(seen.map((one) => one.path)).not.toContain('/api/second')
+
+  const pending = full.slice(1).map((one) => one.then(() => null, () => null))
+  line.end()
+  await Promise.all(pending)
+})
+
 // Found in review: an answer whose caller looked only at its status held its stream, and what
 // had arrived of it, for as long as the line lasted.
 test('an answer never read is let go in time, with its stream; one being read is not', async () => {
