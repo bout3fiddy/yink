@@ -81,9 +81,9 @@ export function outcome_print(outcome: Outcome, mode: OutputMode): ExitCode {
       const { status: _status, code: _code, ...data } = outcome.data
       line_write({ status: 'success', code: outcome.code, ...data })
     } else if (mode === 'quiet') {
-      if (outcome.quiet.length > 0) process.stdout.write(`${outcome.quiet}\n`)
+      if (outcome.quiet.length > 0) stream_write(process.stdout, `${outcome.quiet}\n`)
     } else {
-      process.stdout.write(`${outcome.human}\n`)
+      stream_write(process.stdout, `${outcome.human}\n`)
     }
     return exit_codes.success
   }
@@ -98,7 +98,10 @@ export function outcome_print(outcome: Outcome, mode: OutputMode): ExitCode {
       exit_code: outcome.exit_code,
     })
   } else {
-    process.stderr.write(`${outcome.message}\nNext: ${next_action_text(outcome.next_action)}\n`)
+    stream_write(
+      process.stderr,
+      `${outcome.message}\nNext: ${next_action_text(outcome.next_action)}\n`,
+    )
   }
   return outcome.exit_code
 }
@@ -113,6 +116,10 @@ function next_action_text(next_action: NextAction): string {
 // at a time, and the rest of a longer answer was lost.
 export let printed: Promise<void> = Promise.resolve()
 
+function stream_write(stream: NodeJS.WriteStream, text: string): void {
+  printed = new Promise((left) => stream.write(text, () => left()))
+}
+
 function line_write(value: Record<string, unknown>): void {
-  printed = new Promise((left) => process.stdout.write(`${JSON.stringify(value)}\n`, () => left()))
+  stream_write(process.stdout, `${JSON.stringify(value)}\n`)
 }
