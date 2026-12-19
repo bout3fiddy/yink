@@ -51,6 +51,16 @@ test('python and shell comments, triple quotes and escaped quotes', () => {
     ['literal', 'None'],
     ['comment', '# done'],
   ])
+  const compact = 'value = 1# seconds\ns = "a#b"# note\nreturn None# done'
+  expect(marked(code_tokens(compact, 'python'))).toEqual([
+    ['literal', '1'],
+    ['comment', '# seconds'],
+    ['string', '"a#b"'],
+    ['comment', '# note'],
+    ['keyword', 'return'],
+    ['literal', 'None'],
+    ['comment', '# done'],
+  ])
   expect(marked(code_tokens('echo "a\\"b" $# a#b # note', 'bash'))).toEqual([
     ['string', '"a\\"b"'],
     ['comment', '# note'],

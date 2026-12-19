@@ -15,6 +15,7 @@ type Grammar = {
   readonly keywords: ReadonlySet<string>
   readonly literals: ReadonlySet<string>
   readonly line_comment: '//' | '#' | null
+  readonly line_comment_after_space: boolean
   readonly block_comment: boolean
   readonly quotes: string
 
@@ -35,6 +36,7 @@ const javascript: Grammar = {
   ),
   literals: words('true false null undefined NaN Infinity'),
   line_comment: '//',
+  line_comment_after_space: false,
   block_comment: true,
   quotes: '\'"`',
   quotes_multiline: '`',
@@ -49,6 +51,7 @@ const grammars: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
       keywords: words(''),
       literals: words('true false null'),
       line_comment: '//',
+      line_comment_after_space: false,
       block_comment: true,
       quotes: '"',
       quotes_multiline: '',
@@ -65,6 +68,7 @@ const grammars: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
       ),
       literals: words('True False None'),
       line_comment: '#',
+      line_comment_after_space: false,
       block_comment: false,
       quotes: '\'"',
       quotes_multiline: '',
@@ -80,6 +84,7 @@ const grammars: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
       ),
       literals: words('true false'),
       line_comment: '#',
+      line_comment_after_space: true,
       block_comment: false,
       quotes: '\'"',
       quotes_multiline: '\'"',
@@ -95,6 +100,7 @@ const grammars: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
       ),
       literals: words('true false nil iota'),
       line_comment: '//',
+      line_comment_after_space: false,
       block_comment: true,
       quotes: '"\'`',
       quotes_multiline: '`',
@@ -111,6 +117,7 @@ const grammars: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
       ),
       literals: words('true false None'),
       line_comment: '//',
+      line_comment_after_space: false,
       block_comment: true,
       quotes: '"',
       quotes_multiline: '"',
@@ -129,6 +136,7 @@ const grammars: ReadonlyMap<string, Grammar> = new Map<string, Grammar>([
       ),
       literals: words('true false nil'),
       line_comment: '//',
+      line_comment_after_space: false,
       block_comment: true,
       quotes: '"',
       quotes_multiline: '',
@@ -254,7 +262,8 @@ function name_kind(code: string, index: number, name: string, grammar: Grammar):
 }
 
 // The end of a comment starting here, or null. A shell `#` starts a comment only at the
-// start of a word, so `$#` and `a#b` stay code.
+// start of a word, so `$#` and `a#b` stay code; Python's `#` starts a comment anywhere
+// outside a string.
 function comment_at(code: string, index: number, grammar: Grammar): number | null {
   const marker = grammar.line_comment
 
@@ -265,7 +274,9 @@ function comment_at(code: string, index: number, grammar: Grammar): number | nul
 
   if (marker === null || !code.startsWith(marker, index)) return null
 
-  if (marker === '#' && index > 0 && !/\s/.test(code[index - 1] ?? '')) return null
+  if (grammar.line_comment_after_space && index > 0 && !/\s/.test(code[index - 1] ?? '')) {
+    return null
+  }
 
   const line_end = code.indexOf('\n', index)
   return line_end === -1 ? code.length : line_end
