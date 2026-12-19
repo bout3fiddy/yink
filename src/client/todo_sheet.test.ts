@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import type { BoardSession } from '../shared/board_session'
 import type { TodoItem } from '../shared/todos'
 import { board_home_chosen, board_home_open_on, board_home_set } from './board_home_open'
+import { PageSheets } from './page_sheets'
 import { TodoDetailSheet } from './todo_sheet'
 
 // Regression: opening chat from a to-do must hold the board's home closed so the board opens
@@ -37,6 +38,34 @@ test('opening chat from a to-do opens the board page, not its home', async () =>
     await act(async () => {
       root.unmount()
     })
+    board_home_set(null)
+    env.restore()
+  }
+})
+
+// Home left while the sheet is still going down chooses no board, so the next choice of that board
+// opens on its home again (#192).
+test('a page left before its sheet has gone holds no board to its page', async () => {
+  const env = browser_install('1000ms')
+  const board = '0123456789abcdef'
+  const none = { note: null, project: null, who: null, due_date: null }
+  const item = { id: '12345678', status: 'open', title: 'Check the answer', board, ...none }
+  const list = [{ id: board, name: 'Plans', named_by: 'person', created_at_ms: 1 }]
+  const views = {
+    ask: null,
+    todo: { enabled: true, selected: item, close_detail() {}, snapshot: { state: null } },
+    flow: { enabled: false, selected: null },
+  }
+  const props = { views, asks: [], list, projects: [], agents: [], onChoose: board_home_chosen }
+  const root = createRoot(env.doc.createElement('DIV') as unknown as Element)
+  try {
+    await act(async () => root.render(createElement(PageSheets, props as never)))
+    await act(async () => react_props(find_button(root_container(root), 'Chat')!).onClick())
+    await act(async () => root.unmount())
+    expect(board_home_open_on()).toBeNull()
+    board_home_chosen(board)
+    expect(board_home_open_on()).toBe(board)
+  } finally {
     board_home_set(null)
     env.restore()
   }
@@ -148,7 +177,7 @@ class StubDoc extends StubNode {
   getSelection() { return null }
 }
 
-function browser_install() {
+function browser_install(motion = '') {
   const doc = new StubDoc()
   const media = { matches: true, addEventListener() {}, removeEventListener() {} }
   const entries: Record<string, unknown> = {
@@ -156,13 +185,14 @@ function browser_install() {
     window: Object.assign(new EventTarget(), {
       document: doc, matchMedia: () => media, location: { reload() {} },
       requestAnimationFrame: () => 0, cancelAnimationFrame() {}, HTMLIFrameElement: class {},
+      setTimeout, clearTimeout,
     }),
     navigator: {},
     HTMLElement: StubNode,
     Element: StubNode,
     requestAnimationFrame: () => 0,
     cancelAnimationFrame: () => {},
-    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    getComputedStyle: () => ({ getPropertyValue: () => motion }),
     IS_REACT_ACT_ENVIRONMENT: true,
   }
   const saved = Object.entries(entries).map(([key, value]) => {

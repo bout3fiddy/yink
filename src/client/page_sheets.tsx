@@ -8,6 +8,7 @@ import type { Ask } from '../shared/board_asks'
 import type { BoardProject } from '../shared/board_project'
 import type { BoardSession } from '../shared/board_session'
 import { AskSheet, use_sheet_turns } from './ask_sheet'
+import { board_home_hold } from './board_home_open'
 import { motion_ms } from './motion'
 import { TodoDetailSheet } from './todo_sheet'
 import type { use_page_views } from './workflow_view'
@@ -69,10 +70,14 @@ export function PageSheets({ views, asks, list, projects, agents, ...props }: Pr
 }
 
 // Going to a board, a sheet is put away first, and the page is left once it has gone: the
-// board's chat comes in where the sheet stood only after the sheet has gone from there.
+// board's chat comes in where the sheet stood only after the sheet has gone from there. A page left
+// before that chooses no board, and holds none to its page.
 function use_left_first(go: (id: string) => void) {
   const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  useEffect(() => () => {
+    window.clearTimeout(timer.current)
+    board_home_hold(null)
+  }, [])
   return (id: string) => {
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => go(id), motion_ms('standard'))

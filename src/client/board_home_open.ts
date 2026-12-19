@@ -28,11 +28,11 @@ export function board_home_close(session: string): void {
 }
 
 // A board opened for its chat or a place on it opens on its page, not its home: said before it is
-// chosen, since Home chooses only once its sheet has gone (page_sheets.tsx).
+// chosen, since Home chooses only once its sheet has gone (page_sheets.tsx). Null lets go of it.
 let held: string | null = null
 
-export function board_home_hold(session: string): void {
-  assert(board_id_pattern.test(session), 'a home is a board’s')
+export function board_home_hold(session: string | null): void {
+  assert(session === null || board_id_pattern.test(session), 'a home is a board’s')
   held = session
 }
 
