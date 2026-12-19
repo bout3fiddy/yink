@@ -461,6 +461,10 @@ async function boards_apart({ ipad, bound, cli, session }: Linked) {
   await field_holds(field(ipad), 'A draft for this board')
   await field(ipad).fill('')
   await sketch_open(ipad)
+  // Choosing a board from the list opens on its home; return to its page for drawing.
+  const pages = ipad.getByRole('navigation', { name: 'Pages' })
+  await pages.getByRole('button', { name: 'Page 1', exact: true }).click()
+  await expect(pages).toBeHidden()
 }
 
 // The stage opens its own board's link on the Mac. It shows what the iPad sent and what the
