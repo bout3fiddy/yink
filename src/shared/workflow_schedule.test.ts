@@ -108,6 +108,35 @@ test('a window follows local midnight across DST fall-back and spring-forward da
   expect(schedule_day_start_ms('2026-09-27', auckland)).toBe(Date.UTC(2026, 8, 26, 12, 0))
   const havana = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 5, 0) ? -300 : -240)
   expect(schedule_day_start_ms('2026-03-08', havana)).toBe(Date.UTC(2026, 2, 8, 5, 0))
+  const daily = [0, 1, 2, 3, 4, 5, 6] as const
+  const havana_sat = Date.UTC(2026, 2, 7, 20, 0)
+  const havana_due = schedule_after(daily, 0, havana_sat, havana)
+  expect(havana_due).toBe(Date.UTC(2026, 2, 8, 5, 0))
+  expect(schedule_after(daily, 30, havana_sat, havana)).toBe(Date.UTC(2026, 2, 8, 5, 0))
+  const havana_schedule = {
+    days: daily,
+    minute: 0,
+    due_ms: havana_due,
+    on: true,
+    from: '2026-03-08',
+    until: '2026-03-08',
+  }
+  expect(schedule_within(havana_schedule, havana_due, havana_due, havana)).toBe(true)
+
+  // Spring-forward skipped 02:30 lands on 03:00 EDT; fall-back 01:30 runs once at first 01:30.
+  expect(schedule_after([0], 2 * 60 + 30, Date.UTC(2026, 2, 7, 20, 0), ny_spring)).toBe(
+    Date.UTC(2026, 2, 8, 7, 0),
+  )
+  const fall_first = schedule_after([0], 90, Date.UTC(2026, 9, 31, 20, 0), ny_fall)
+  expect(fall_first).toBe(Date.UTC(2026, 10, 1, 5, 30))
+  expect(schedule_after([0], 90, fall_first, ny_fall)).toBe(Date.UTC(2026, 10, 8, 6, 30))
+
+  // Eastern midnight fall-back (01:00 -> 00:00 at 22:00 UTC) starts the day at first midnight.
+  const beirut = (at_ms: number) => (at_ms < Date.UTC(2026, 9, 24, 22, 0) ? 180 : 120)
+  expect(schedule_day_start_ms('2026-10-25', beirut)).toBe(Date.UTC(2026, 9, 24, 21, 0))
+  expect(schedule_after([0], 0, Date.UTC(2026, 9, 24, 15, 0), beirut)).toBe(
+    Date.UTC(2026, 9, 24, 21, 0),
+  )
   const far = { ...fall_schedule, from: null, until: '9999-12-31' }
   expect(schedule_ended(far, Date.UTC(2026, 10, 2, 5, 0), () => 0)).toBe(false)
 })

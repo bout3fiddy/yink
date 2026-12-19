@@ -54,15 +54,16 @@ export function schedule_after(
 ): number {
   assert(schedule_days_valid(days), 'a schedule names its days')
   assert(schedule_minute_valid(minute), 'a schedule names a time of day')
-  const offset_ms = zone(after_ms) * 60_000
-  const local_midnight = Math.floor((after_ms + offset_ms) / day_ms) * day_ms
+  const local_now = after_ms + zone(after_ms) * 60_000
+  const local_midnight = Math.floor(local_now / day_ms) * day_ms
 
   for (let ahead = 0; ahead <= 7; ahead++) {
-    const local_due = local_midnight + ahead * day_ms + minute * 60_000
-    const weekday = new Date(local_due).getUTCDay() as Weekday
-    const due_ms = local_due - zone(local_due - offset_ms) * 60_000
+    const local_day = local_midnight + ahead * day_ms
+    const weekday = new Date(local_day).getUTCDay() as Weekday
+    if (!days.includes(weekday)) continue
+    const due_ms = local_due_ms(local_day, minute, zone)
 
-    if (days.includes(weekday) && due_ms > after_ms) {
+    if (due_ms > after_ms) {
       assert(due_ms - after_ms <= 8 * day_ms, 'a due time comes within the week')
       return due_ms
     }
@@ -159,9 +160,46 @@ function day_start_ms(local: number, zone: ZoneOffset): number {
   assert(Number.isSafeInteger(local), 'a day is a moment')
   const first = local - zone(local) * 60_000
   const second = local - zone(first) * 60_000
-  const start_ms = second + zone(second) * 60_000 >= local ? second : first
+  let start_ms = second + zone(second) * 60_000 >= local ? second : first
+  const before_ms = start_ms - 60_000
+  if (before_ms + zone(before_ms) * 60_000 >= local) {
+    const earlier = local - zone(before_ms) * 60_000
+    if (earlier < start_ms && earlier + zone(earlier) * 60_000 >= local) start_ms = earlier
+  }
   assert(Number.isSafeInteger(start_ms), 'a day starts at a moment')
   return start_ms
+}
+
+// A time of day as a moment on this clock. A local time the zone skips, such as a midnight or
+// 2 am it springs over, runs at the first moment on or after it.
+function local_due_ms(local: number, minute: number, zone: ZoneOffset): number {
+  assert(Number.isSafeInteger(local), 'a day is a moment')
+  assert(schedule_minute_valid(minute), 'a due time names a minute of the day')
+  const start_ms = day_start_ms(local, zone)
+  const local_due = local + minute * 60_000
+  if (start_ms + zone(start_ms) * 60_000 >= local_due) return start_ms
+
+  const t1 = local_due - zone(start_ms) * 60_000
+  if (t1 >= start_ms && t1 + zone(t1) * 60_000 === local_due) return t1
+
+  const t2 = local_due - zone(t1) * 60_000
+  if (t2 >= start_ms && t2 + zone(t2) * 60_000 === local_due) return t2
+
+  // `local_due` fell in a spring-forward gap bracketed by `t2` and `t1`: find its first minute.
+  let lo = Math.max(start_ms, Math.min(t1, t2))
+  let hi = Math.max(start_ms, t1, t2)
+  if (lo + zone(lo) * 60_000 >= local_due) lo = start_ms
+  if (hi + zone(hi) * 60_000 < local_due) hi = start_ms + 2 * day_ms
+
+  assert(hi >= lo && hi + zone(hi) * 60_000 >= local_due, 'a day holds every time of day')
+  while (hi - lo > 60_000) {
+    const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000
+    if (mid + zone(mid) * 60_000 >= local_due) hi = mid
+    else lo = mid + 60_000
+  }
+  const due_ms = lo + zone(lo) * 60_000 >= local_due ? lo : hi
+  assert(due_ms >= start_ms && due_ms + zone(due_ms) * 60_000 >= local_due, 'due is in the day')
+  return due_ms
 }
 
 // The first moment of a day on this computer's clock.

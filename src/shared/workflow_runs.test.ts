@@ -95,3 +95,34 @@ test('a workflow fires during the final hour of a 25-hour DST last day', () => {
   const fired = schedule_fire(added.state, due_ms, ids, ny)
   expect(fired.decided).toHaveLength(1)
 })
+
+test('a daily-midnight workflow fires on a day whose local midnight is skipped', () => {
+  const havana = (at_ms: number) => (at_ms < Date.UTC(2026, 2, 8, 5, 0) ? -300 : -240)
+  const before = Date.UTC(2026, 2, 7, 20, 0)
+  const days = [0, 1, 2, 3, 4, 5, 6] as const
+  const due_ms = schedule_after(days, 0, before, havana)
+  expect(due_ms).toBe(Date.UTC(2026, 2, 8, 5, 0))
+  const added = workflow_add(
+    workflows_empty(),
+    {
+      id: '000000000000000c',
+      name: 'Midnight digest',
+      board,
+      recipe: 'Summarize the day.',
+      schedule: {
+        days,
+        minute: 0,
+        due_ms,
+        on: true,
+        from: '2026-03-08',
+        until: '2026-03-08',
+      },
+    },
+    before,
+  )
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  const fired = schedule_fire(added.state, due_ms, ids, havana)
+  expect(fired.decided).toHaveLength(1)
+  expect(due_of(fired.state)).toBe(Date.UTC(2026, 2, 9, 4, 0))
+})
