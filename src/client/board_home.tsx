@@ -19,7 +19,7 @@ import type { Ask } from '../shared/board_asks'
 import { folder_of, type FolderTree } from '../shared/page_folders'
 import { pages_max } from '../shared/page_name'
 import { lane_ask, page_turned_by_hand } from './agent_open'
-import { board_home_set, use_board_home } from './board_home_open'
+import { board_home_close, board_home_set, use_board_home } from './board_home_open'
 import { page_title, pages_listed, type PageListed } from './board_pages'
 import { page_new } from './board_pages_view'
 import { files_count, use_file_pages, type PageFiles } from './board_files'
@@ -58,8 +58,8 @@ export function BoardHome(props: Props) {
   const open = use_board_home(props.session)
   const presence = use_presence<HTMLDivElement>(open)
 
-  // Another board, or none, puts this one's home away.
-  useEffect(() => () => board_home_set(null), [props.session])
+  // Leaving this board puts its home away; a board chosen from a list has opened its own.
+  useEffect(() => () => board_home_close(props.session), [props.session])
 
   if (!presence.mounted) return null
 

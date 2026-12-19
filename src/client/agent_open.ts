@@ -6,6 +6,7 @@
 // board then opens there, and tells the other devices so as it is chosen. On the board, the
 // chat and a page turned by hand tell each other here.
 
+import { board_home_set } from './board_home_open'
 import { assert } from '../shared/assert'
 import type { Role } from '../shared/constants'
 import { member_label_valid } from '../shared/board_member'
@@ -77,4 +78,5 @@ export function agent_open(agent: AgentNow, choose: (board: string) => void): vo
   assert(agent.name.length > 0, 'an agent has a name')
   agent_place_keep('draw', agent.board, agent.page, agent.name)
   choose(agent.board)
+  board_home_set(null)
 }

@@ -3,6 +3,7 @@
 // server never has to know which board anyone is looking at. Switching boards changes the
 // address and mounts the new board afresh: nothing of one board's canvas carries to the next.
 
+import { board_home_set } from './board_home_open'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { LineNotice } from './line_notice'
 import { use_turn } from './motion'
@@ -186,6 +187,12 @@ function address_write(source: Navigation, path: string): void {
   else window.history.replaceState(null, '', path)
 }
 
+// A board chosen from a list opens on its home: its pages, and what waits there.
+function board_chosen(visit: (source: Navigation, id: string) => void, id: string): void {
+  visit('person', id)
+  board_home_set(id)
+}
+
 // Where the page is: on a board, or on none, at Home, in Settings or on a project's page. The
 // address says it, and back and forward move between them as they do between pages.
 function use_address(role: Role, initial: string | null) {
@@ -233,7 +240,7 @@ function use_address(role: Role, initial: string | null) {
     [board, role, board_set],
   )
   const follow_board = useCallback((id: string) => board_visit('follow', id), [board_visit])
-  const choose = useCallback((id: string) => board_visit('person', id), [board_visit])
+  const choose = useCallback((id: string) => board_chosen(board_visit, id), [board_visit])
 
   const place_visit = useCallback((source: Navigation, to: Place) => {
     address_write(source, place_path(to, window.location.search))

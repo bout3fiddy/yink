@@ -1,7 +1,7 @@
 // Whether the board's home is open, and on which board. Its name in the top strip opens it
-// (top_strip_view.tsx) and the board draws it (board_home.tsx): two parts of the page apart,
-// so it is said here, once. It is open on one board at a time; any other board opens on its
-// canvas, as a board always has.
+// (top_strip_view.tsx), a board chosen from a list opens on it (app.tsx), and the board draws
+// it (board_home.tsx): parts of the page apart, so it is said here, once. It is open on one
+// board at a time. An agent pressed opens its board on its page instead (agent_open.ts).
 
 import { useSyncExternalStore } from 'react'
 import { assert } from '../shared/assert'
@@ -20,6 +20,18 @@ export function board_home_set(session: string | null): void {
   for (const listener of listeners) listener()
 }
 
+// The board `session` is left: its home closes, unless another board's is already open.
+export function board_home_close(session: string): void {
+  assert(board_id_pattern.test(session), 'a home is a board’s')
+
+  if (open_on === session) board_home_set(null)
+}
+
+// The board whose home is open, if any.
+export function board_home_open_on(): string | null {
+  return open_on
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -27,6 +39,6 @@ function subscribe(listener: () => void): () => void {
 
 // Whether the home of `session` is open now.
 export function use_board_home(session: string | null): boolean {
-  const on = useSyncExternalStore(subscribe, () => open_on)
+  const on = useSyncExternalStore(subscribe, board_home_open_on)
   return session !== null && on === session
 }
