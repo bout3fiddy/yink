@@ -1,0 +1,142 @@
+// Message files follow the same secret-file rules as whiteboard-show: secret names, credential
+// folders, symlinks to them, and the binding file itself are refused before any board request.
+
+import { afterEach, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import type { Options } from './commands'
+import { whiteboard } from './whiteboard_commands'
+
+const session = '0123456789abcdef'
+const key = '01890f3c-8b1a-7def-8000-000000000000'
+const event_id = '01890f3c-8b1a-7def-8000-000000000001'
+const temp_dirs: string[] = []
+const prior_data_dir = process.env.BOARD_DATA_DIR
+
+function temp_dir(prefix: string): string {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)))
+  temp_dirs.push(dir)
+  return dir
+}
+
+type MockBoard = {
+  readonly port: number
+  readonly requests: { path: string; body: string }[]
+  readonly close: () => Promise<void>
+}
+
+async function mock_board(): Promise<MockBoard> {
+  const requests: { path: string; body: string }[] = []
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === '/api/status') {
+      res.end(JSON.stringify({
+        app: 'tldraw-sync', pid: process.pid, port, session, native_only: true,
+      }))
+      return
+    }
+    let body = ''
+    req.on('data', (chunk) => { body += chunk })
+    req.on('end', () => {
+      requests.push({ path: url.pathname, body })
+      res.end(JSON.stringify({ key, session, answer_seq: 1, event: event_id, state: 'updated' }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  return {
+    port,
+    requests,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+
+function opts(extra: Record<string, unknown>): Options {
+  return {
+    message: undefined,
+    out: null,
+    file: null,
+    session: null,
+    name: null,
+    port: null,
+    terminal: false,
+    no_open: false,
+    ...extra,
+  } as unknown as Options
+}
+
+afterEach(() => {
+  if (prior_data_dir === undefined) delete process.env.BOARD_DATA_DIR
+  else process.env.BOARD_DATA_DIR = prior_data_dir
+  while (temp_dirs.length > 0) fs.rmSync(temp_dirs.pop()!, { recursive: true, force: true })
+})
+
+test('message-file refuses secret files, symlinks to secrets, and the binding file', async () => {
+  const base = temp_dir('message-secret-')
+  const data = path.join(base, 'data')
+  const binding = path.join(base, 'custom-cred-file')
+  const board = await mock_board()
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({
+      pid: process.pid, port: board.port,
+    }))
+    fs.writeFileSync(binding, JSON.stringify({
+      session, owner: 'agent', token: 'a'.repeat(64),
+    }), { mode: 0o600 })
+    process.env.BOARD_DATA_DIR = data
+
+    const write = (rel: string, text: string) => {
+      const target = path.join(base, rel)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, text, { mode: 0o600 })
+      return target
+    }
+    const env = write('.env', 'YINK_API_TOKEN=do-not-share\n')
+    const ssh = write('.ssh/id_ed25519', 'PRIVATE KEY\n')
+    const ssh_upper = write('.SSH/config', 'Host secret\n')
+    const pem = write('certs/site.pem', 'PEM SECRET\n')
+    const link_env = path.join(base, 'notes.txt')
+    fs.symlinkSync(env, link_env)
+    const link_binding = path.join(base, 'also-notes.txt')
+    fs.symlinkSync(binding, link_binding)
+
+    for (const bad of [env, ssh, ssh_upper, pem, link_env, binding, link_binding, '']) {
+      const say = await whiteboard('whiteboard-say', opts({
+        binding, 'message-file': bad, 'idempotency-key': key,
+      }))
+      expect(say).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    }
+
+    const ask = await whiteboard('whiteboard-ask', opts({
+      binding, to: 'Reed', 'message-file': env, 'idempotency-key': key,
+    }))
+    const ack = await whiteboard('whiteboard-ack', opts({
+      binding, event: event_id, state: 'updated', 'message-file': link_env,
+    }))
+    const draw = await whiteboard('whiteboard-draw', opts({
+      binding, 'message-file': env,
+    }))
+    expect(ask).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(ack).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(draw).toMatchObject({ kind: 'failure', code: 'usage_error' })
+    expect(board.requests).toEqual([])
+
+    // A regular non-secret message file and a symlink to it still work as before.
+    const ok = write('reply.md', 'Hello board\n')
+    const ok_link = path.join(base, 'reply-link.md')
+    fs.symlinkSync(ok, ok_link)
+    const sent = await whiteboard('whiteboard-say', opts({
+      binding, 'message-file': ok_link, 'idempotency-key': key,
+    }))
+    expect(sent).toMatchObject({ kind: 'success', code: 'message_sent' })
+    expect(board.requests).toHaveLength(1)
+    expect(JSON.parse(board.requests[0]!.body)).toEqual({ key, message: 'Hello board' })
+  } finally {
+    await board.close()
+  }
+})

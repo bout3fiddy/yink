@@ -49,7 +49,9 @@ export function secret_named(file: string): boolean {
   const parts = file.split(/[\\/]+/).filter((part) => part !== '')
   const base = parts.at(-1) ?? ''
   assert(parts.every((part) => part.length > 0), 'a path is read by its parts')
-  return secret_names.test(base) || parts.some((part) => secret_folders.includes(part))
+  return (
+    secret_names.test(base) || parts.some((part) => secret_folders.includes(part.toLowerCase()))
+  )
 }
 
 // `12-40` or `12`: the first and last line, counted from 1. Null when it is neither.
@@ -111,11 +113,19 @@ export function show_source(options: Options, cwd: string): Source | string {
 
   if (stat === undefined || !stat.isFile()) return 'Not shown: it is not a regular file.'
 
-  if (secret_named(path.resolve(cwd, file)) || secret_named(fs.realpathSync(file))) {
+  let resolved: string
+
+  try {
+    resolved = fs.realpathSync(file)
+  } catch {
+    return 'Not shown: it is not a regular file.'
+  }
+
+  if (secret_named(path.resolve(cwd, file)) || secret_named(resolved)) {
     return 'Not shown: it is named as a secret is (.env, binding, key, pem, id_rsa, .ssh, .aws).'
   }
 
-  const read = file_read_bounded(file, show_file_bytes_max)
+  const read = file_read_bounded(resolved, show_file_bytes_max)
 
   if (read.kind === 'too_large') return `Not shown: the file is over ${show_file_bytes_max} bytes.`
 

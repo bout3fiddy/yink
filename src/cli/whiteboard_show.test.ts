@@ -48,10 +48,12 @@ test('a secret is known by its name or its folder', () => {
     'server.KEY',
     'certs/site.pem',
     '/Users/a/.ssh/config',
+    '/Users/a/.SSH/config',
     '/Users/a/.ssh/id_ed25519.pub',
     'backup/id_rsa',
     'id_rsa.old',
     '/Users/a/.aws/credentials',
+    '/Users/a/.AWS/credentials',
     '.gnupg/pubring.kbx',
   ]) {
     expect(secret_named(file)).toBe(true)

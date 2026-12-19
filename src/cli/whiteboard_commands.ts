@@ -1,6 +1,7 @@
 import { status_focused } from '../shared/agent_marks'
 import { membership_command } from './whiteboard_members'
 import fs from 'node:fs'
+import path from 'node:path'
 import { wake_actions, wake_receiver_valid } from '../shared/wake'
 import { directives } from './whiteboard_directives'
 import { select_existing } from './whiteboard_attach'
@@ -37,6 +38,7 @@ import { error_reason, reason_sentence } from '../shared/error_reason'
 import { exit_codes, failure, success, type NextAction, type Outcome } from './output'
 import { file_read_bounded } from './proposal_reader'
 import { binding_directory, binding_install, binding_read } from './whiteboard_file'
+import { secret_named } from './whiteboard_show'
 import { binding_headers, machine_headers } from './whiteboard_scope'
 import { answer_stream } from './whiteboard_stream'
 import { port_ask, port_read, port_text_valid, port_wait_s_max } from './drawer_port'
@@ -212,35 +214,55 @@ function io_failure(error: unknown): Outcome {
 
 // Words too long or too marked up for an argument are read from a file, where no shell reads
 // them: backticks, quotes and new lines arrive as written. An answer is at most four bytes a
-// character. Null when the file cannot stand for --message.
+// character. A refusal string when the file cannot stand for --message.
 const message_file_bytes_max = reply_size_bytes_max
+const message_file_hint = 'Give --message-file alone: a readable UTF-8 file of up to 16 KiB.'
+const message_file_secret =
+  'Refused: --message-file is named as a secret (.env, binding, key, pem, id_rsa, .ssh, .aws).'
 
-function message_filed(options: Options): Options | null {
-  const file = options['message-file']
-
-  if (file === undefined) return options
-
-  if (options.message !== undefined || options.stream) return null
-
-  const read = file_read_bounded(file, message_file_bytes_max)
-
-  if (read.kind !== 'read') return null
+function realpath_or_null(file: string): string | null {
+  if (file === '') return null
 
   try {
-    const message = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes).trim()
-    return { ...options, message }
+    return fs.realpathSync(file)
   } catch {
     return null
   }
 }
 
-const message_file_usage = (command: string) =>
-  usage(command, 'Give --message-file alone: a readable UTF-8 file of up to 16 KiB.')
+function message_filed(options: Options): Options | string {
+  const file = options['message-file']
+
+  if (file === undefined) return options
+
+  if (options.message !== undefined || options.stream || file === '') return message_file_hint
+
+  if (secret_named(path.resolve(process.cwd(), file))) return message_file_secret
+
+  const resolved = realpath_or_null(file)
+
+  if (resolved === null) return message_file_hint
+
+  const bound = options.binding ? realpath_or_null(options.binding) : null
+
+  if (secret_named(resolved) || (bound !== null && resolved === bound)) return message_file_secret
+
+  const read = file_read_bounded(resolved, message_file_bytes_max)
+
+  if (read.kind !== 'read') return message_file_hint
+
+  try {
+    const message = new TextDecoder('utf-8', { fatal: true }).decode(read.bytes).trim()
+    return { ...options, message }
+  } catch {
+    return message_file_hint
+  }
+}
 
 async function say(binding: Binding, said: Options): Promise<Outcome> {
   const options = message_filed(said)
 
-  if (options === null) return message_file_usage('whiteboard-say')
+  if (typeof options === 'string') return usage('whiteboard-say', options)
 
   const key = options['idempotency-key']
   const message = options.message
@@ -281,7 +303,7 @@ async function say(binding: Binding, said: Options): Promise<Outcome> {
 async function draw(asked: Options): Promise<Outcome> {
   const options = message_filed(asked)
 
-  if (options === null) return message_file_usage('whiteboard-draw')
+  if (typeof options === 'string') return usage('whiteboard-draw', options)
 
   const wait = options.wait === undefined ? null : Number(options.wait)
 
@@ -327,7 +349,7 @@ const ask_look_ms = 2000
 async function ask(binding: Binding, asked: Options): Promise<Outcome> {
   const options = message_filed(asked)
 
-  if (options === null) return message_file_usage('whiteboard-ask')
+  if (typeof options === 'string') return usage('whiteboard-ask', options)
 
   const wait = options.wait === undefined ? 0 : Number(options.wait)
 
@@ -687,7 +709,7 @@ function streamed(port: number, binding: Binding, options: Options): Promise<Out
 async function delivery(command: string, binding: Binding, given: Options): Promise<Outcome> {
   const options = message_filed(given)
 
-  if (options === null) return message_file_usage(command)
+  if (typeof options === 'string') return usage(command, options)
 
   const port = await board_port()
 
