@@ -26,7 +26,8 @@
 //                it ends leaves every device and the disk agreeing again.
 
 import { TLSyncErrorCloseEventCode } from '@tldraw/sync-core'
-import type { TLShape } from 'tldraw'
+import type { TLPage, TLShape } from 'tldraw'
+import { pages_listed, type PageLike } from '../client/board_pages'
 import { drawing_uploader_create, type DrawingUploader } from '../client/drawing_uploader'
 import { revert_answer, type Revert } from '../client/native_history'
 import { Board, type ImageResult } from '../server/board'
@@ -39,6 +40,7 @@ import { assert, AssertionError } from '../shared/assert'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import { native_marker_read } from '../shared/native_scene'
+import { page_name_length_max } from '../shared/page_name'
 import type { BoardEvent } from '../shared/whiteboard'
 import { Prng } from './prng'
 import {
@@ -647,6 +649,7 @@ class Simulator {
     this.revisions_acknowledged(this.board)
     this.requests_receipt(this.board)
     this.canvas(this.board)
+    this.pages_check()
   }
 
   // Revisions.Durable (Acknowledged). The room and the journal can be newer
@@ -844,12 +847,60 @@ class Simulator {
     if (client !== undefined) this.disconnect(client)
   }
 
-  // A device draws, moves, or erases a shape. It may be offline while it does.
+  // A device draws, moves, or erases a shape, or renames a page. It may be offline while it does.
   private edit(): void {
     const candidates = this.clients.filter((client) => client.role === 'draw' && client.loaded)
     const client = candidates[this.prng.below(candidates.length + 1)]
     if (client === undefined) return
+    if (this.prng.chance(0.08)) return this.page_rename(client)
     this.draw(client)
+  }
+
+  private page_rename(client: SimulatedClient): void {
+    const page = client.records().find((record) => record.typeName === 'page') as
+      | TLPage
+      | undefined
+    if (page === undefined) return
+    const variant = this.prng.below(4)
+    const name =
+      variant === 0
+        ? 'x'.repeat(200)
+        : variant === 1
+          ? `${' '.repeat(2000)}Tail`
+          : variant === 2
+            ? `First\n  ${'y'.repeat(80)}`
+            : `Page ${this.prng.between(1, 3)}`
+    const pad = this.pads.find((candidate) => candidate.client === client)
+    assert(pad !== undefined, 'a loaded pen is a pad')
+    pad.person(() => {
+      client.store.put([{ ...page, name }])
+    })
+    this.stats.edits += 1
+    this.trace(`page_rename ${client.name} ${variant}`)
+  }
+
+  private pages_check(): void {
+    for (const client of this.clients) {
+      if (!client.loaded) continue
+      const pages = client
+        .records()
+        .filter((record): record is DocumentRecord & PageLike => record.typeName === 'page')
+      if (pages.length === 0) continue
+      const listed = pages_listed(pages, null)
+      const raw_by_id = new Map(pages.map((page) => [page.id, page.name ?? '']))
+      for (const item of listed) {
+        if (item.name === null) continue
+        assert(
+          Array.from(item.name).length <= page_name_length_max,
+          'synced page names stay within page_name_length_max',
+        )
+        assert(!/[\n\r\t]/.test(item.name), 'synced page names stay on one line')
+        assert(
+          !/^\s{1025}/.test(raw_by_id.get(item.id) ?? ''),
+          'synced page names stop scanning past the scan bound',
+        )
+      }
+    }
   }
 
   private draw(client: SimulatedClient): void {
