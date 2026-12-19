@@ -18,8 +18,16 @@ import { png_size } from '../shared/png'
 import { page_id_pattern } from '../shared/take'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { api_request, type ApiAnswer } from './board_client'
-import { output_directory, session_find, stage_open, type Options } from './commands'
-import { refusal } from './native_commands'
+import {
+  output_directory,
+  output_directory_root,
+  output_native_folders,
+  session_find,
+  stage_open,
+  type Options,
+} from './commands'
+import { folder_make } from './context_files'
+import { outputs_prune, refusal } from './native_commands'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { board_port } from './session_commands'
 import { binding_headers } from './whiteboard_scope'
@@ -56,7 +64,11 @@ export function render_ask_of(options: Options): RenderAsk | Outcome {
   return asked ?? usage('Give --area=<x,y,w,h> in page units, w and h above 0.')
 }
 
-export async function render_command(binding: Binding, options: Options): Promise<Outcome> {
+export async function render_command(
+  binding: Binding,
+  options: Options,
+  output_root = output_directory_root,
+): Promise<Outcome> {
   const ask = render_ask_of(options)
 
   if ('kind' in ask) return ask
@@ -67,7 +79,9 @@ export async function render_command(binding: Binding, options: Options): Promis
 
   let answer = await render_request(port, binding, ask)
 
-  if (render_next(answer, 'initial') === 'settle') return render_saved(answer, binding, options)
+  if (render_next(answer, 'initial') === 'settle') {
+    return render_saved(answer, binding, options, output_root)
+  }
 
   const stage = await stage_opened(binding, options.no_open)
 
@@ -79,7 +93,7 @@ export async function render_command(binding: Binding, options: Options): Promis
     if (render_next(answer, 'opened') === 'settle') break
   }
 
-  return render_saved(answer, binding, options)
+  return render_saved(answer, binding, options, output_root)
 }
 
 // A closed stage can be opened once. Only a stage still preparing its
@@ -115,7 +129,12 @@ async function stage_opened(binding: Binding, no_open: boolean): Promise<Outcome
   )
 }
 
-function render_saved(answer: ApiAnswer, binding: Binding, options: Options): Outcome {
+function render_saved(
+  answer: ApiAnswer,
+  binding: Binding,
+  options: Options,
+  output_root: string,
+): Outcome {
   if (answer.kind !== 'answer' || answer.status !== 200) return render_refusal(answer)
 
   const { session, document_hash, bounds, scale, width, height, shapes, shapes_count } = answer.body
@@ -137,8 +156,24 @@ function render_saved(answer: ApiAnswer, binding: Binding, options: Options): Ou
     })
   }
 
-  const file = path.resolve(options.out ?? render_path(binding.session))
-  png_write(file, png!)
+  const custom = options.out ?? null
+  const file = path.resolve(custom ?? render_path(binding.session, output_root))
+  if (custom === null) {
+    try {
+      folder_make(output_native_folders(binding.session, output_root), (held) => {
+        png_write(path.join(held, path.basename(file)), png!)
+      })
+    } catch {
+      return failure('render_not_saved', 'The rendered picture could not be saved.', {
+        action: 'fix_usage',
+        command: `${render_help.replace(' --help', '')} --out <file>`,
+      })
+    }
+    outputs_prune(file, Date.now(), null)
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    png_write(file, png!)
+  }
   const data = { path: file, session, document_hash, bounds, scale, width, height, shapes }
   const counted = { ...data, shapes_count }
   const counted_text = shapes_count === 1 ? '1 shape' : `${String(shapes_count)} shapes`
@@ -172,8 +207,8 @@ function render_refusal(answer: ApiAnswer): Outcome {
   return { ...refused, data: { missing: missing.slice(0, render_ids_count_max) } }
 }
 
-function render_path(session: string): string {
-  const directory = path.join(output_directory(session), 'native')
+function render_path(session: string, output_root = output_directory_root): string {
+  const directory = path.join(output_directory(session, output_root), 'native')
   const file = path.join(directory, `render-${Date.now()}-${process.pid}.png`)
   assert(path.isAbsolute(file), 'a picture path is absolute')
   return file
@@ -182,9 +217,10 @@ function render_path(session: string): string {
 // Written aside and renamed, so a reader never sees half a picture.
 function png_write(file: string, png: Uint8Array): void {
   assert(png.byteLength > 0, 'a picture is never empty')
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const partial = `${file}.${process.pid}.partial`
-  fs.writeFileSync(partial, png, { mode: 0o600 })
+  // Made anew, so that a link put under its name is not written through.
+  fs.rmSync(partial, { force: true })
+  fs.writeFileSync(partial, png, { mode: 0o600, flag: 'wx' })
   fs.renameSync(partial, file)
-  assert(fs.statSync(file).size === png.byteLength, 'the saved picture is whole')
+  assert(fs.lstatSync(file).size === png.byteLength, 'the saved picture is whole')
 }

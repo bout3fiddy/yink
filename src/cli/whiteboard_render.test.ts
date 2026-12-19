@@ -3,23 +3,31 @@
 // bounds, an answer is read only as one of the shapes it may take, and no host waits without
 // bound or past its board.
 
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
 import {
   area_parse,
   render_answer_read,
   render_ask_read,
   render_ids_count_max,
   render_requests_count_max,
+  render_route,
   render_scale,
   render_shapes_listed_max,
   render_wait_ms_max,
   shape_ids_parse,
   type RenderRequest,
 } from '../shared/board_render'
+import { path_status } from '../shared/constants'
+import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import { BoardRenders, type RenderResult } from '../server/board_renders'
 import { VirtualTime } from '../simulation/virtual_time'
 import type { Options } from './commands'
-import { render_ask_of } from './whiteboard_render'
+import { render_kept_ms, scene_kept_ms } from './native_commands'
+import { render_ask_of, render_command } from './whiteboard_render'
 
 const ask_of = (flags: Partial<Options>) => render_ask_of(flags as Options)
 const ids = (count: number) => Array.from({ length: count }, (_, n) => `shape:s${n}`)
@@ -178,4 +186,152 @@ test('a local stage can answer during dispatch without losing its receipt', asyn
   })
   expect(renders.idle()).toBe(true)
   expect(await result).toEqual({ kind: 'answer', answer: { error: 'nothing_there' } })
+})
+
+const tiny_png =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+async function render_server_start(session: string) {
+  let port = 0
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://127.0.0.1')
+    res.setHeader('content-type', 'application/json')
+    if (url.pathname === path_status) {
+      res.end(
+        JSON.stringify({ app: 'tldraw-sync', pid: process.pid, port, session, native_only: true }),
+      )
+      return
+    }
+    if (url.pathname === `${whiteboard_path}${render_route}`) {
+      res.end(
+        JSON.stringify({
+          session,
+          document_hash: 'a'.repeat(16),
+          bounds: { x: 0, y: 0, w: 1, h: 1 },
+          scale: 1,
+          width: 1,
+          height: 1,
+          shapes: [],
+          shapes_count: 0,
+          png: tiny_png,
+        }),
+      )
+      return
+    }
+    res.statusCode = 404
+    res.end('{}')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = (server.address() as { port: number }).port
+  return { server, port }
+}
+
+// Default whiteboard-render saves hold output folders open, write partials exclusively, and prune
+// aged renders without deleting the newest scene.
+test('render_command avoids output links and prunes old renders', async () => {
+  const session = '0123456789abcdef'
+  const now = 1_700_000_000_000
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const options = { no_open: true, out: null, session, shapes: 'shape:a' } as Options
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'render-links-'))
+  const data = path.join(base, 'data')
+  const root = path.join(base, 'tldraw-sync')
+  const sessions = path.join(root, 'sessions')
+  const board = path.join(sessions, session)
+  const native = path.join(board, 'native')
+  const outside = path.join(base, 'outside')
+  const victim = path.join(outside, 'victim.png')
+  const old_data = process.env.BOARD_DATA_DIR
+  const clock = spyOn(Date, 'now').mockReturnValue(now)
+
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    fs.mkdirSync(native, { recursive: true })
+    fs.mkdirSync(outside)
+    fs.writeFileSync(victim, 'private')
+
+    const file = path.join(native, `render-${now}-${process.pid}.png`)
+    const old_render = path.join(native, 'render-1-1.png')
+    const newest_scene = path.join(native, 'scene-19-1.json')
+    fs.writeFileSync(old_render, '')
+    fs.writeFileSync(newest_scene, '{}')
+    fs.utimesSync(old_render, 0, (now - render_kept_ms - 60_000) / 1000)
+    fs.utimesSync(newest_scene, 0, (now - scene_kept_ms - 60_000) / 1000)
+    fs.symlinkSync(victim, `${file}.${process.pid}.partial`)
+    fs.symlinkSync(victim, file)
+
+    const saved = await render_command(binding, options, root)
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.readFileSync(victim, 'utf8')).toBe('private')
+    expect(fs.existsSync(old_render)).toBe(false)
+    expect(fs.existsSync(newest_scene)).toBe(true)
+    fs.rmSync(victim)
+
+    for (const [parent, link] of [
+      [native, native],
+      [board, board],
+      [sessions, sessions],
+      [root, root],
+    ] as const) {
+      fs.rmSync(parent, { recursive: true, force: true })
+      fs.symlinkSync(outside, link)
+      const refused = await render_command(binding, options, root)
+      expect(refused).toMatchObject({ kind: 'failure', code: 'render_not_saved' })
+      expect(fs.readdirSync(outside)).toEqual([])
+      fs.unlinkSync(link)
+    }
+  } finally {
+    clock.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+// Swapping the sessions folder for a link after it is opened never redirects the saved PNG.
+test('render_command keeps writing inside the held folder when sessions is swapped', async () => {
+  const session = '0123456789abcdef'
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const options = { no_open: true, out: null, session, shapes: 'shape:a' } as Options
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'render-swap-'))
+  const data = path.join(base, 'data')
+  const root = path.join(base, 'tldraw-sync')
+  const sessions = path.join(root, 'sessions')
+  const outside = path.join(base, 'outside')
+  const old_data = process.env.BOARD_DATA_DIR
+  const open = fs.openSync
+  let swapped = false
+  let swap: ReturnType<typeof spyOn> | null = null
+
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(outside)
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    process.env.BOARD_DATA_DIR = data
+    swap = spyOn(fs, 'openSync').mockImplementation(((...args) => {
+      if (!swapped && path.basename(String(args[0])) === session) {
+        swapped = true
+        fs.renameSync(sessions, path.join(root, 'sessions-away'))
+        fs.symlinkSync(outside, sessions)
+      }
+      return open(...args)
+    }) as typeof fs.openSync)
+
+    const saved = await render_command(binding, options, root)
+    swap.mockRestore()
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.lstatSync(sessions).isSymbolicLink()).toBe(true)
+    expect(fs.readdirSync(outside)).toEqual([])
+  } finally {
+    swap?.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
 })
