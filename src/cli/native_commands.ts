@@ -303,6 +303,9 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
 
     if (board === path.dirname(directory) || !/^[0-9a-f]{16}$/u.test(name)) continue
 
+    // A link leads to files that are not ours to remove.
+    if (!fs.lstatSync(board, { throwIfNoEntry: false })?.isDirectory()) continue
+
     const idle = now_ms - newest_ms(board) > outputs_kept_ms
 
     if (idle) fs.rmSync(board, { recursive: true, force: true })

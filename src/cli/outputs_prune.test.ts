@@ -101,3 +101,22 @@ test('rendered pictures go a day after, and agent logs a week after their host h
     fs.rmSync(root, { recursive: true })
   }
 })
+
+// A board's folder that is a link is left alone, with what it leads to (#194).
+test('cleanup never follows a link in the place of a board', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-link-'))
+  const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
+  const picture = path.join(root, 'elsewhere', 'native', 'render-1-1.png')
+  for (const folder of [native, path.dirname(picture)]) fs.mkdirSync(folder, { recursive: true })
+  const written = path.join(native, 'scene-3-3.json')
+  for (const file of [written, picture]) fs.writeFileSync(file, '')
+  const now_ms = Date.now()
+  fs.utimesSync(picture, new Date(0), new Date(now_ms - render_kept_ms - 60_000))
+  fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, 'sessions', '6a4e7f0b7700000e'))
+  try {
+    outputs_prune(written, now_ms, null)
+    expect(fs.existsSync(picture)).toBe(true)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
