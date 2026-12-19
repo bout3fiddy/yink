@@ -1,9 +1,11 @@
 // Shared rules for board-scoped multiplayer: names, guest provenance on canvas shapes, frozen
 // draft bundles, and the deny-by-default route allowlist a guest may ever reach.
 
+import { path_pdf } from './artifact'
 import { assert } from './assert'
 import { script_key } from './board_script'
 import { board_id_pattern, board_name_clean, board_page_parse } from './board_session'
+import { path_canvas_video } from './canvas_video'
 import { path_sync } from './constants'
 import { path_picture } from './board_picture'
 import { whiteboard_path } from './whiteboard'
@@ -279,7 +281,12 @@ export function guest_route_allowed(method: string, url: URL, board_id: string):
     return session === board_id && searchParams.get('role') === 'draw'
   }
 
-  if (pathname === path_picture && method === 'GET') return session === board_id
+  if (
+    method === 'GET' &&
+    (pathname === path_picture || pathname === path_canvas_video || pathname === path_pdf)
+  ) {
+    return session === board_id
+  }
 
   if (pathname.startsWith(whiteboard_path)) {
     const action = pathname.slice(whiteboard_path.length)

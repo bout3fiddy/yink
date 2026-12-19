@@ -259,9 +259,19 @@ test('only a placed PDF is downloadable and it survives cleanup and restart', as
   expect((await send(mp4(), 'application/pdf', 'pdf')).status).toBe(415)
   expect((await send(bytes, 'application/pdf', 'pdf')).status).toBe(200)
   expect((await read()).status).toBe(404)
+  // A guest-stamped shape carrying meta.pdf never exposes an unshown PDF.
+  const guest_meta = {
+    pdf: hash,
+    filename: 'Report.pdf',
+    bytes: bytes.length,
+    guest: { id: '0123456789abcdef', name: 'Visitor' },
+  }
+  const guest_shape = { id: 'shape:new-guest-doc', type: 'geo', x: 0, y: 0, meta: guest_meta }
+  expect((await run('native/edit', edit([guest_shape], 'place_guest_pdf'))).status).toBe(200)
+  expect((await read()).status).toBe(404)
   const meta = { pdf: hash, filename: 'Report.pdf', bytes: bytes.length }
   const shape = { id: 'shape:new-doc', type: 'geo', x: 0, y: 0, meta }
-  const placed = await run('native/edit', edit([shape], 'place_pdf'))
+  const placed = await run('native/edit', edit([shape], 'place_pdf', 2))
   expect(placed.status).toBe(200)
   days(2)
   restart()

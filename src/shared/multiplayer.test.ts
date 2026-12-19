@@ -2,8 +2,10 @@
 // stamping, shape text extraction, and the deny-by-default guest route allowlist.
 
 import { describe, expect, test } from 'bun:test'
+import { path_pdf } from './artifact'
 import { path_picture } from './board_picture'
 import { script_key } from './board_script'
+import { path_canvas_video } from './canvas_video'
 import {
   guest_name_clean,
   guest_route_allowed,
@@ -161,6 +163,10 @@ describe('guest_route_allowed deny-by-default allowlist', () => {
     expect(allow('POST', `/api/multiplayer/draft/cancel?session=${board_a}`)).toBe(true)
     expect(allow('GET', `/sync?session=${board_a}&role=draw&sessionId=s1`)).toBe(true)
     expect(allow('GET', `${path_picture}?session=${board_a}&name=a`)).toBe(true)
+    expect(allow('GET', `${path_canvas_video}?session=${board_a}&hash=${'a'.repeat(64)}`)).toBe(
+      true,
+    )
+    expect(allow('GET', `${path_pdf}?session=${board_a}&hash=${'a'.repeat(64)}`)).toBe(true)
     expect(allow('POST', `/api/whiteboard/take/piece?session=${board_a}`)).toBe(true)
     expect(allow('GET', `/s/${board_a}/draw`)).toBe(true)
     expect(allow('GET', '/assets/index.js')).toBe(true)
@@ -184,6 +190,14 @@ describe('guest_route_allowed deny-by-default allowlist', () => {
     expect(allow('GET', `/api/whiteboard/native/scene?session=${board_a}`)).toBe(false)
     expect(allow('GET', `/sync?session=${board_a}&role=stage&sessionId=s1`)).toBe(false)
     expect(allow('GET', `/sync?session=${board_b}&role=draw&sessionId=s1`)).toBe(false)
+    expect(allow('GET', `${path_canvas_video}?session=${board_b}&hash=${'a'.repeat(64)}`)).toBe(
+      false,
+    )
+    expect(allow('POST', `${path_canvas_video}?session=${board_a}&hash=${'a'.repeat(64)}`)).toBe(
+      false,
+    )
+    expect(allow('GET', `${path_pdf}?session=${board_b}&hash=${'a'.repeat(64)}`)).toBe(false)
+    expect(allow('POST', `${path_pdf}?session=${board_a}&hash=${'a'.repeat(64)}`)).toBe(false)
     expect(allow('GET', `/api/multiplayer/chat?session=${board_b}`)).toBe(false)
     expect(allow('GET', `/s/${board_b}/draw`)).toBe(false)
     expect(allow('GET', `/s/${board_a}`)).toBe(false)
