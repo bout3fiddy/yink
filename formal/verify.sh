@@ -354,6 +354,7 @@ mutate Workflows ForgetNoted OneOutcome
 mutate Workflows IgnoreOff StartsOnlyOn
 mutate Workflows TakeTaken OneTaker
 mutate Workflows BoardTakes OwnModel
+mutate Workflows ReauthFailed CurrentAttempt
 
 check Resume Resume pass
 mutate Resume CountDial Listened

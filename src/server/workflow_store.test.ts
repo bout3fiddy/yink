@@ -757,3 +757,34 @@ test('a run falls back to its fallback model when the primary fails to launch or
     },
   })
 })
+
+// Workflows CurrentAttempt: once an attempt is launched, editing the workflow's model or fallback
+// never lets a failed primary or an unlaunched agent take the run (#175).
+test('changing a workflow model or fallback after launch keeps the launched agent bound', () => {
+  const astra: WorkflowThinking = { agent: 'ChatGPT', model: 'gpt-6.3-astra', effort: 'xhigh' }
+  const claude: WorkflowThinking = { agent: 'Claude', model: 'opus-5.5', effort: 'medium' }
+  const host = bench(
+    new SimulatedDisk(),
+    new VirtualTime(),
+    () => true,
+    (_, thinking) => (thinking?.agent === 'ChatGPT' ? 'ChatGPT is out of credits.' : 'launched'),
+    false,
+  )
+  const added = host.workflows.add({
+    name: 'Repair', board, recipe: 'repair it', schedule: null, thinking: astra, fallback: claude,
+  })
+  assert(added.ok && added.workflow !== undefined, 'added')
+
+  const fallback_run = host.workflows.play(added.workflow.id, 'k1', you)
+  assert(fallback_run.ok && fallback_run.run !== undefined, 'fallback_run')
+  expect(host.workflows.change(added.workflow.id, { fallback: null })).toMatchObject({ ok: true })
+  expect(host.workflows.take(fallback_run.run.request_id, fresh, 'ChatGPT')).toBe('refused')
+  expect(host.workflows.take(fallback_run.run.request_id, fresh, 'Claude')).toBe('taken')
+
+  expect(host.workflows.change(added.workflow.id, { thinking: claude })).toMatchObject({ ok: true })
+  const primary_run = host.workflows.play(added.workflow.id, 'k2', you)
+  assert(primary_run.ok && primary_run.run !== undefined, 'primary_run')
+  expect(host.workflows.change(added.workflow.id, { thinking: astra })).toMatchObject({ ok: true })
+  expect(host.workflows.take(primary_run.run.request_id, fresh, 'ChatGPT')).toBe('refused')
+  expect(host.workflows.take(primary_run.run.request_id, fresh, 'Claude')).toBe('taken')
+})

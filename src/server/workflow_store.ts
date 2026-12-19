@@ -150,12 +150,17 @@ export class Workflows {
   private pumping = false
   private again = false
 
-  // When an agent was started for each run of its own model still waiting to be taken, and
-  // whether it is on the primary model (0) or the fallback model (1). Kept in memory: after a
-  // restart one is started again.
+  // When an agent was started for each run of its own model still waiting to be taken, which
+  // agent was launched for that attempt, and whether it is on the primary (0) or fallback (1).
+  // Kept in memory: after a restart one is started again.
   private readonly launched = new Map<
     string,
-    { readonly at_ms: number; readonly attempt: 0 | 1; readonly primary_why?: string }
+    {
+      readonly at_ms: number
+      readonly attempt: 0 | 1
+      readonly agent: string | null
+      readonly primary_why?: string
+    }
   >()
 
   constructor(
@@ -375,7 +380,12 @@ export class Workflows {
 
     assert(workflow_thinking_valid(fallback), 'a fallback launched is a whole model')
     // Marked first: the fallback agent may take it before its start is told.
-    this.launched.set(run.id, { at_ms: now_ms, attempt: 1, primary_why })
+    this.launched.set(run.id, {
+      at_ms: now_ms,
+      attempt: 1,
+      agent: fallback.agent,
+      primary_why,
+    })
     const launched = this.ports.launch(run, fallback)
 
     if (launched === 'launched') return
@@ -409,7 +419,8 @@ export class Workflows {
 
     if (active === undefined) {
       // Marked first: the agent may take it before its start is told.
-      this.launched.set(run.id, { at_ms: now_ms, attempt: 0 })
+      const agent = thinking?.agent ?? this.ports.agent_default()
+      this.launched.set(run.id, { at_ms: now_ms, attempt: 0, agent })
       const launched = this.ports.launch(run, thinking)
 
       if (launched === 'launched') return
@@ -452,8 +463,8 @@ export class Workflows {
 
     const active = this.launched.get(run.id)
     const expected =
-      active?.attempt === 1 && workflow.fallback
-        ? workflow.fallback.agent
+      active !== undefined
+        ? active.agent
         : (workflow.thinking?.agent ?? this.ports.agent_default())
 
     if (expected !== agent) return 'refused'

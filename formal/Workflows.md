@@ -137,6 +137,7 @@ Who started the run is kept as before: the start is unchanged, only who queues i
 | OnePerKey | One run per workflow and key, whether the person or an agent plays it. |
 | SaysWho | Each run names who started it. |
 | OneTaker, OwnModel | Every run is queued by one agent started for it, and by no board agent. |
+| CurrentAttempt | Only the agent launched for the current attempt may take a run, never an earlier failed attempt. |
 | OneOutcome, OutcomeFinal | A run that ends has one outcome event and its outcome never changes. |
 | EndsReported | A request that ends is eventually the run's outcome. |
 | StartsOnlyOn | No run starts while the flag is off. |

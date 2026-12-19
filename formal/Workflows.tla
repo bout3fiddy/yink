@@ -10,7 +10,8 @@ EXTENDS Naturals, Sequences, FiniteSets
 \* one never taken in time fails. No agent already on the board takes a run
 \* (BoardTakes is the rule broken). See Workflows.md.
 CONSTANTS Wf, None, Slots, Keys, Players, PlaysMax, SwitchesMax, LaunchMax,
-          ForgetKey, FreshId, ForgetNoted, IgnoreOff, TakeTaken, BoardTakes
+          ForgetKey, FreshId, ForgetNoted, IgnoreOff, TakeTaken, BoardTakes,
+          ReauthFailed
 VARIABLES plays, phase, wf, key, by, journal, queued, outcome,
           stream, noted, cursor, on, switches, launched, asked, takers
 work == <<plays,phase,wf,key,by,journal,queued,outcome,stream,noted,cursor,
@@ -57,6 +58,7 @@ Launch(r) == /\ phase[r] = "starting" /\ on
 \* request by the run's own id: a replay returns the first receipt (FreshId breaks it).
 Take(r) == /\ asked[r] < launched[r] /\ asked' = [asked EXCEPT ![r] = @ + 1]
            /\ IF phase[r] = "starting" /\ (on \/ IgnoreOff)
+                 /\ (asked'[r] = launched[r] \/ ReauthFailed)
                  /\ (journal[r] = "none" \/ TakeTaken \/ FreshId)
               THEN /\ journal' = [journal EXCEPT ![r] = "open"]
                    /\ queued' = [queued EXCEPT ![r] =
@@ -115,5 +117,6 @@ OwnModel == \A r \in Slots : journal[r] # "none" => takers[r] = 1
 OneOutcome == \A r \in Slots : Cardinality({i \in 1..Len(stream) : stream[i].run = r}) <= 1
 OutcomeFinal == [][\A r \in Slots : outcome[r] # "none" => outcome'[r] = outcome[r]]_vars
 StartsOnlyOn == [][\A r \in Slots : queued'[r] > queued[r] => on]_vars
+CurrentAttempt == [][\A r \in Slots : takers'[r] > takers[r] => asked'[r] = launched[r]]_vars
 EndsReported == <>[]on => \A r \in Slots : journal[r] \in Ended ~> phase[r] = "ended"
 =============================================================================
