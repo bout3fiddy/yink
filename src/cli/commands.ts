@@ -26,6 +26,7 @@ import {
   static_directory,
 } from './board_process'
 import { exit_codes, failure, success, type Outcome } from './output'
+import { folder_make } from './context_files'
 
 import type { BoardFlags } from './whiteboard_commands'
 import { sleep } from '../runtime/runtime'
@@ -76,15 +77,21 @@ export function output_directory(session: string, root = output_directory_root):
   return directory
 }
 
-// The output folders to make and hold open for a board's native files: real tmpdir root, then
-// each folder we own beneath it so no link in the path is followed.
-export function output_native_folders(session: string, root = output_directory_root): string[] {
+// The output folders to make and hold open for a board: real tmpdir root, then each folder we
+// own beneath it so no link in the path is followed.
+export function output_folders(session: string, root = output_directory_root): string[] {
   assert(board_id_pattern.test(session), 'a board id is well formed')
   const below =
     session === board_default_id
-      ? [path.basename(root), 'native']
-      : [path.basename(root), 'sessions', session, 'native']
+      ? [path.basename(root)]
+      : [path.basename(root), 'sessions', session]
   return [fs.realpathSync(path.dirname(root)), ...below]
+}
+
+// The output folders to make and hold open for a board's native files: real tmpdir root, then
+// each folder we own beneath it so no link in the path is followed.
+export function output_native_folders(session: string, root = output_directory_root): string[] {
+  return [...output_folders(session, root), 'native']
 }
 
 // Finds the running board and the status of the named session, or the outcome that says why
@@ -304,12 +311,14 @@ export async function stop(): Promise<Outcome> {
     { action: 'ask_human', message: `Stop process ${pid}.` })
 }
 
-export async function fetch_drawing(options: Options): Promise<Outcome> {
+export async function fetch_drawing(
+  options: Options,
+  output_root = output_directory_root,
+): Promise<Outcome> {
   const image = await image_current(options)
   if ('kind' in image) return image
   assert(image.bytes.byteLength > 0, 'a fetch ends in an image or an outcome')
-  const out = options.out ?? path.join(output_directory(image.session), 'drawing.png')
-  return image_save(image.bytes, image.document_hash, image.session, out)
+  return image_save(image.bytes, image.document_hash, image.session, options.out, output_root)
 }
 
 export type ImageCurrent = {
@@ -382,21 +391,42 @@ export async function stage_open(
     { action: 'ask_human', message: ask }, exit_codes.not_ready)
 }
 
+function image_write(file: string, bytes: Uint8Array): void {
+  assert(bytes.byteLength > 0, 'an image is never empty')
+  // Written aside and renamed, so a reader never sees half an image.
+  const partial = `${file}.${process.pid}.partial`
+  // Made anew, so that a link put under its name is not written through.
+  fs.rmSync(partial, { force: true })
+  fs.writeFileSync(partial, bytes, { mode: 0o600, flag: 'wx' })
+  fs.renameSync(partial, file)
+  assert(fs.lstatSync(file).size === bytes.byteLength, 'the saved image is complete')
+}
+
 function image_save(
   bytes: Uint8Array,
   document_hash: string,
   session: string,
-  out: string,
+  out: string | null,
+  output_root: string,
 ): Outcome {
   assert(bytes.byteLength > 0, 'an image is never empty')
-  assert(out.length > 0, 'an image is saved somewhere')
-  const file = path.resolve(out)
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  // Written aside and renamed, so a reader never sees half an image.
-  const partial = `${file}.${process.pid}.partial`
-  fs.writeFileSync(partial, bytes)
-  fs.renameSync(partial, file)
-  assert(fs.statSync(file).size === bytes.byteLength, 'the saved image is complete')
+  assert(out === null || out.length > 0, 'an image is saved somewhere')
+  const file = path.resolve(out ?? path.join(output_directory(session, output_root), 'drawing.png'))
+  if (out === null) {
+    try {
+      folder_make(output_folders(session, output_root), (held) => {
+        image_write(path.join(held, 'drawing.png'), bytes)
+      })
+    } catch {
+      return failure('image_not_saved', 'The drawing could not be saved.', {
+        action: 'fix_usage',
+        command: `${command_fetch}${session_flag(session)} --out <file>`,
+      })
+    }
+  } else {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    image_write(file, bytes)
+  }
   return success('image_saved', `Saved the drawing to ${file}`, file, {
     path: file,
     session,
