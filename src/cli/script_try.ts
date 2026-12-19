@@ -149,7 +149,7 @@ export class Drawing {
   static page_of(records: ReadonlyMap<string, Json>, id: string): string | null {
     let at = records.get(id)
 
-    for (let depth = 0; depth < lineage_depth_max && at?.typeName === 'shape'; depth += 1) {
+    for (let depth = 0; depth < records.size && at?.typeName === 'shape'; depth += 1) {
       const parent = String(at.parentId)
 
       if (parent.startsWith('page:')) return parent
@@ -165,7 +165,7 @@ export class Drawing {
     const found: string[] = []
     let at = this.records.get(id)
 
-    while (at?.typeName === 'shape' && found.length < lineage_depth_max) {
+    while (at?.typeName === 'shape' && found.length < this.records.size) {
       found.push(String(at.id))
       at = this.records.get(at.parentId)
     }

@@ -214,6 +214,31 @@ board.on('scene', async () => {
   expect(drawing.records.has('shape:target')).toBe(true)
 })
 
+// Scripts' Held: however deep the target is in what goes (#189), and only for the lock's sake.
+test.each([true, false])('66 groups down, arrow locked: %s, as on the board', async (isLocked) => {
+  const groups = Array.from({ length: 66 }, (_, n) => ({
+    ...shape(`shape:g${n}`, 0, {}, { type: 'group', parentId: n ? `shape:g${n - 1}` : page.id }),
+    props: {},
+  }))
+  const drawing = drawing_of([
+    page,
+    ...groups,
+    shape('shape:target', 0, {}, { parentId: 'shape:g65' }),
+    shape('shape:arrow', 0, {}, { type: 'arrow', isLocked }),
+    {
+      id: 'binding:b1', typeName: 'binding', type: 'arrow',
+      fromId: 'shape:arrow', toId: 'shape:target',
+    },
+  ])
+  const removing = `
+board.on('scene', async () => {
+  console.log((await board.edit({ remove: ['shape:g0'] })).ok)
+})`
+  const tried = await script_try(drawing, removing, [], 0.2)
+  expect(tried.logs[0]?.text).toBe(String(!isLocked))
+  expect(drawing.records.has('shape:target')).toBe(isLocked)
+})
+
 // A shape on another page is not the script's to change, though it knows its id.
 test('a shape on another page is not changed here, as on the board', async () => {
   const drawing = drawing_of([
