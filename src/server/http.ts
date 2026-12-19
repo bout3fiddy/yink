@@ -1021,13 +1021,17 @@ function gate(
   const navigates = request.headers.get('sec-fetch-mode') === 'navigate'
 
   if (relay !== null && (site === 'same-site' || site === 'cross-site') && !navigates) {
-    return body_discard(request).then(() =>
+    return gate_refuse(
+      request,
+      relay,
       json_error(403, 'foreign_origin', 'Only a page of this board may read or write here.'),
     )
   }
 
   if (request_writes(request) && !agent && !origin_ours(request, url, relay)) {
-    return body_discard(request).then(() =>
+    return gate_refuse(
+      request,
+      relay,
       json_error(403, 'foreign_origin', 'Only a page of this board may write to it.'),
     )
   }
@@ -1056,9 +1060,25 @@ function gate(
     return device_cookie_header(token, request_secure(url, relay !== null))
   }
 
-  return body_discard(request).then(() =>
+  return gate_refuse(
+    request,
+    relay,
     json_error(403, 'unpaired', 'Pair this device first: scan the code on your computer.'),
   )
+}
+
+// Direct connections drain a refused upload so the browser hears the 403 rather than a reset.
+// Over the relay, the answer goes back in frames: drop the body instead of letting a stalled
+// upload hold one of the shared streams (#178).
+function gate_refuse(
+  request: Request,
+  relay: string | null,
+  response: Response,
+): Promise<Response> {
+  assert(response.status >= 400 && response.status < 500, 'a gate refusal is a 4xx')
+  assert(relay === null || relay.startsWith('http'), 'a relay names an origin')
+  const drop = relay === null ? body_discard(request) : request.body?.cancel().catch(() => {})
+  return Promise.resolve(drop).then(() => response)
 }
 
 // The Mac itself, at its own address. Never over the handshake server: its listener is on loopback

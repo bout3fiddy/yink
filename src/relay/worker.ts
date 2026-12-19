@@ -57,7 +57,9 @@ export default {
     // server would turn it away, without waking any handshake server: a flood of strangers costs no
     // handshake server anything.
     const shown = cookie_read(request.headers.get('cookie'), device_cookie) !== null
-    const code = /^[0-9a-f]{32}$/.test(url.searchParams.get('device') ?? '')
+    const code =
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      /^[0-9a-f]{32}$/.test(url.searchParams.get('device') ?? '')
     if (!shown && !code) return refusal(nothing_here)
 
     // Browsers count every address under yink.app one site, so a page of another handshake
@@ -350,6 +352,7 @@ export class Door {
         const p = this.pending.get(a.id)
         this.pending.delete(a.id)
         void p?.writer.close().catch(() => undefined)
+        void p?.reader?.cancel().catch(() => undefined)
         return
       }
       case 'fail': {

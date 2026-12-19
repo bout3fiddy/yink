@@ -7,7 +7,9 @@
 import fs from 'node:fs'
 import net from 'node:net'
 import { beforeEach, expect, test } from 'bun:test'
+import { HandshakeCore } from '../relay/handshake_core'
 import { png_blank } from '../shared/png'
+import { device_cookie, streams_max, type Header } from '../shared/relay_frames'
 import { time_real } from '../shared/time'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { registry_environment_simulated } from '../simulation/simulated_registry'
@@ -18,6 +20,7 @@ import { Devices } from './devices'
 import { server_start } from './http'
 import { agents_serve } from './http_agents'
 import { pairing_create } from './pairing'
+import { RelayCarrier } from './relay_carrier'
 
 const machine_key = '01'.repeat(32)
 const handshake = 'https://a2b3c4d5e6f7g8h9j2k3m4n5p6.tldraw-sync.com'
@@ -576,6 +579,48 @@ test('saved preview addresses cannot reopen a board for a forgotten device', asy
     expect(result.status).toBe(200)
     expect([...new Uint8Array(await result.arrayBuffer())]).toEqual([...png_blank()])
   } finally {
+    host.close()
+  }
+})
+
+// Over the relay, a refused upload drops its body instead of draining it, so slow unpaired
+// bodies release every stream back to the handshake server right away (#178).
+test('over the relay, refused uploads drop their bodies and free all streams', async () => {
+  const host = await listener(handshake)
+  const core = new HandshakeCore(handshake)
+  core.mac_open()
+  const statuses: number[] = []
+  const carrier = new RelayCarrier({
+    local: `http://127.0.0.1:${host.port}`,
+    send: (bytes) => {
+      for (const action of core.from_mac(bytes)) {
+        if (action.kind === 'head') statuses.push(action.status)
+      }
+    },
+    left: (reason) => { throw new Error(reason) },
+  })
+  try {
+    const headers: Header[] = [
+      ['origin', handshake],
+      ['cookie', `${device_cookie}=invalid`],
+      ['content-type', 'application/json'],
+      ['content-length', '1'],
+    ]
+    for (let n = 0; n < streams_max; n++) {
+      const hit = core.visit({
+        method: 'POST', path: `/api/status?session=${host.id}`, headers,
+        websocket: false, body: true, ip: '192.0.2.1', origin: handshake, navigates: false,
+      })
+      if ('id' in hit) {
+        for (const a of hit.actions) if (a.kind === 'mac') carrier.heard(a.bytes)
+      }
+    }
+    const deadline = Date.now() + 2000
+    while (core.streams_open > 0 && Date.now() < deadline) await Bun.sleep(10)
+    expect(core.streams_open).toBe(0)
+    expect(statuses).toEqual(Array(streams_max).fill(403))
+  } finally {
+    carrier.closed()
     host.close()
   }
 })

@@ -263,6 +263,10 @@ test('worker edge turns away strangers and cross-site fetches without waking Doo
     new Request(`${origin}/`),
     new Request(`${origin}/assets/app.js`),
     new Request(`${origin}/api/direct`, { method: 'POST', headers: { origin } }),
+    new Request(`${origin}/api/status?device=${'0'.repeat(32)}`, {
+      method: 'POST',
+      headers: { origin },
+    }),
     new Request(`http://${label}.yink.app/`, { headers: { cookie: `${device_cookie}=${token}` } }),
     new Request(`${origin}/api/status`, {
       headers: {
