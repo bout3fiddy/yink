@@ -1121,6 +1121,16 @@ class Simulator {
     after()
   }
 
+  private canonical_hash_check(): void {
+    const raw = '{"id":"shape:proto","typeName":"shape","meta":{"__proto__":{"shown":%s}}}'
+    const first = JSON.parse(raw.replace('%s', 'true')) as DocumentRecord
+    const second = JSON.parse(raw.replace('%s', 'false')) as DocumentRecord
+    assert(
+      document_hash([first]) !== document_hash([second]),
+      'document_hash keeps own __proto__ keys as data',
+    )
+  }
+
   // Undo, tapped on one pen until it ends: the walk back through the person's steps and the
   // agent's revisions together, which must leave everyone agreeing again.
   private async undo_walk(): Promise<void> {
@@ -1157,6 +1167,7 @@ class Simulator {
     this.staged_opening_check()
     this.multiplayer_check()
     this.early_voice_check()
+    this.canonical_hash_check()
 
     let result: ImageResult | null = null
     void this.board.image_get().then((settled) => {

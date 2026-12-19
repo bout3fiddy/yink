@@ -48,7 +48,8 @@ function canonical_json(record: DocumentRecord): string {
     if (typeof value !== 'object') return value
     if (Array.isArray(value)) return value
     const source = value as Record<string, unknown>
-    const target: Record<string, unknown> = {}
+    // Prototype-free target keeps an own `__proto__` key as ordinary data.
+    const target: Record<string, unknown> = Object.create(null)
     for (const key of Object.keys(source).sort()) {
       target[key] = source[key]
     }

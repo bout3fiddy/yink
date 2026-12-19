@@ -3,6 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { document_hash, shapes_count, type DocumentRecord } from './document_hash'
+import { page_hashes } from './page_shots'
 
 const page = { id: 'page:page', typeName: 'page', name: 'Page 1' }
 const shape = { id: 'shape:a', typeName: 'shape', x: 1, y: 2, props: { w: 3, colour: 'black' } }
@@ -26,6 +27,17 @@ test('any change to a value changes the hash', () => {
   expect(hash([page, { ...shape, props: { ...shape.props, w: 4 } }])).not.toBe(base)
   expect(document_hash([page])).not.toBe(base)
   expect(document_hash([page, shape, { id: 'shape:b', typeName: 'shape' }])).not.toBe(base)
+})
+
+test('a value under an own __proto__ key changes document and page hashes', () => {
+  const raw =
+    '{"id":"shape:a","typeName":"shape","parentId":"page:page","meta":{"__proto__":{"shown":%s}}}'
+  const before = JSON.parse(raw.replace('%s', 'true')) as DocumentRecord
+  const after = JSON.parse(raw.replace('%s', 'false')) as DocumentRecord
+  expect(document_hash([before])).not.toBe(document_hash([after]))
+  expect(page_hashes([page, before]).get('page:page')).not.toBe(
+    page_hashes([page, after]).get('page:page'),
+  )
 })
 
 test('array order is part of the value', () => {
