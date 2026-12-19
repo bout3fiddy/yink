@@ -58,6 +58,17 @@ test('a synced page name stays within the page-name bound on one line', () => {
   expect(listed[0]!.name).toBe('x'.repeat(60))
   expect(page_title(listed[0]!)).toBe('x'.repeat(60))
   expect(listed[1]!.name).toBe('First line')
+
+  // Huge whitespace tails or prefixes stop within the scan bound rather than walking the message.
+  const padded = pages_listed(
+    [
+      page('page:c', 'a3', 3, `${'x'.repeat(60)}${' '.repeat(1_000_000)}`),
+      page('page:d', 'a4', 4, `${'x'.repeat(59)}${' '.repeat(1_000_000)}`),
+      page('page:e', 'a5', 5, `${' '.repeat(1_000_000)}Tail`),
+    ],
+    null,
+  )
+  expect(padded.map((p) => p.name)).toEqual(['x'.repeat(60), 'x'.repeat(59), null])
 })
 
 test('a device opens on the page it was on, or else the newest', () => {

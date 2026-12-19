@@ -8,16 +8,26 @@ export const page_name_length_max = 60
 // tldraw's own limit: a board holds no more pages than its editor will make.
 export const pages_max = 40
 
+// Cap raw scanning so a message-sized synced name cannot stall listing with whitespace.
+const page_name_scan_max = 1024
+
 // The name as kept: one line, its spaces run together, at most `page_name_length_max`
 // characters. Null when nothing is left.
 export function page_name_clean(text: string): string | null {
   let clean = ''
   let count = 0
+  let scanned = 0
   let space = false
 
   for (const ch of text) {
+    scanned += ch.length
+    if (scanned > page_name_scan_max) break
+
     if (/\s/.test(ch)) {
-      if (count > 0) space = true
+      if (count > 0) {
+        if (count + 2 > page_name_length_max) break
+        space = true
+      }
       continue
     }
 
@@ -31,6 +41,7 @@ export function page_name_clean(text: string): string | null {
 
     clean += ch
     count += 1
+    if (count === page_name_length_max) break
   }
 
   if (count === 0) return null
