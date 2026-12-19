@@ -448,7 +448,7 @@ function listed(value: unknown): unknown {
 const message_of = (error: unknown) =>
   String((error as { message?: unknown } | null)?.message ?? error)
 
-type Task = { readonly ms: number; readonly order: number; readonly run: () => void }
+type Task = { readonly ms: number; readonly order: number; readonly run: () => void; at: number }
 
 const earlier = (a: Task, b: Task) => a.ms < b.ms || (a.ms === b.ms && a.order < b.order)
 
@@ -465,29 +465,66 @@ class Tasks {
   }
 
   push(task: Task): void {
+    assert(task.at === -1, 'a task enters the heap once')
+    const at = this.heap.length
+    this.heap.push(task)
+    task.at = at
+    this.sift_up(at)
+  }
+
+  // A cleared timer leaves the heap instead of sitting as a no-op turn.
+  remove(task: Task): void {
     const heap = this.heap
-    heap.push(task)
+    const at = task.at
 
-    for (let at = heap.length - 1; at > 0; ) {
-      const up = (at - 1) >> 1
+    if (at < 0 || at >= heap.length || heap[at] !== task) return
 
-      if (!earlier(heap[at]!, heap[up]!)) break
+    task.at = -1
+    const last = heap.pop()!
 
-      ;[heap[at], heap[up]] = [heap[up]!, heap[at]!]
-      at = up
-    }
+    if (last === task) return
+
+    heap[at] = last
+    last.at = at
+
+    if (at > 0 && earlier(heap[at]!, heap[(at - 1) >> 1]!)) this.sift_up(at)
+    else this.sift_down(at)
   }
 
   pop(): Task | undefined {
     const heap = this.heap
     const first = heap[0]
-    const last = heap.pop()
 
-    if (heap.length === 0 || last === undefined) return first
+    if (first === undefined) return undefined
+
+    first.at = -1
+    const last = heap.pop()!
+
+    if (heap.length === 0) return first
 
     heap[0] = last
+    last.at = 0
+    this.sift_down(0)
+    return first
+  }
 
-    for (let at = 0; ; ) {
+  private sift_up(start: number): void {
+    const heap = this.heap
+
+    for (let at = start; at > 0; ) {
+      const up = (at - 1) >> 1
+
+      if (!earlier(heap[at]!, heap[up]!)) break
+
+      this.swap(at, up)
+      at = up
+    }
+  }
+
+  private sift_down(start: number): void {
+    const heap = this.heap
+
+    for (let at = start; ; ) {
       const [left, right] = [2 * at + 1, 2 * at + 2]
       let soonest = at
 
@@ -495,11 +532,21 @@ class Tasks {
 
       if (right < heap.length && earlier(heap[right]!, heap[soonest]!)) soonest = right
 
-      if (soonest === at) return first
+      if (soonest === at) break
 
-      ;[heap[at], heap[soonest]] = [heap[soonest]!, heap[at]!]
+      this.swap(at, soonest)
       at = soonest
     }
+  }
+
+  private swap(a: number, b: number): void {
+    const heap = this.heap
+    const moved = heap[a]!
+    const other = heap[b]!
+    heap[a] = other
+    heap[b] = moved
+    other.at = a
+    moved.at = b
   }
 }
 
@@ -521,7 +568,7 @@ class Run {
   private frame_due = false
   private scene_wanted = 0
   private readonly tasks = new Tasks()
-  private readonly live = new Set<number>()
+  private readonly live = new Map<number, Task>()
   private readonly frames = new Map<number, (ms: number) => unknown>()
   private readonly hidden = new Set<string>()
   private readonly labels = new Set<string>()
@@ -561,7 +608,15 @@ class Run {
   private globals(): Json {
     const later = (repeat: boolean) => (callback: unknown, delay: unknown, ...rest: unknown[]) =>
       this.timer(callback, Number(delay) || 0, rest, repeat)
-    const clear = (handle: unknown) => void this.live.delete(Number(handle))
+    const clear = (handle: unknown) => {
+      const id = Number(handle)
+      const task = this.live.get(id)
+
+      if (task !== undefined) {
+        this.live.delete(id)
+        this.tasks.remove(task)
+      }
+    }
     const said = (...words: unknown[]) => this.logged(words)
     const globals: Json = {
       postMessage: (message: unknown) => this.sent(structuredClone(message)),
@@ -587,10 +642,12 @@ class Run {
     return phase !== 'running' && phase !== 'callback'
   }
 
-  private at(ms: number, run: () => void): void {
+  private at(ms: number, run: () => void): Task {
     assert(ms >= this.now_ms, 'nothing is done in the past')
     this.order += 1
-    this.tasks.push({ ms, order: this.order, run })
+    const task: Task = { ms, order: this.order, run, at: -1 }
+    this.tasks.push(task)
+    return task
   }
 
   // Calls into the program, as a worker's turn does, for at most `entry_ms_max` of the Mac's
@@ -636,8 +693,8 @@ class Run {
       return handle
     }
 
-    this.live.add(handle)
-    this.timer_set(handle, () => callback(...rest), delay_ms, repeat, this.nesting + 1)
+    const task = this.timer_set(handle, () => callback(...rest), delay_ms, repeat, this.nesting + 1)
+    this.live.set(handle, task)
     return handle
   }
 
@@ -648,18 +705,19 @@ class Run {
     delay_ms: number,
     repeat: boolean,
     nesting: number,
-  ): void {
+  ): Task {
     const wait_ms = nesting > 5 && delay_ms < 4 ? 4 : Math.max(0, delay_ms)
-    this.at(this.now_ms + wait_ms, () => {
-      if (!this.live.has(handle)) return
+    const task = this.at(this.now_ms + wait_ms, () => {
+      if (this.live.get(handle) !== task) return
 
-      if (repeat) this.timer_set(handle, call, delay_ms, repeat, nesting + 1)
+      if (repeat) this.live.set(handle, this.timer_set(handle, call, delay_ms, repeat, nesting + 1))
       else this.live.delete(handle)
 
       this.nesting = nesting
       this.enter(call)
       this.nesting = 0
     })
+    return task
   }
 
   private frame(callback: unknown): number {

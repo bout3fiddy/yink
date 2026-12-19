@@ -599,3 +599,44 @@ test('large non-ASCII results cross child output chunks without corruption', asy
   expect(tried.calls).toHaveLength(1000)
   expect(tried.calls.every((call) => call.text === label)).toBe(true)
 }, 20_000)
+
+test('cancelled timers leave the heap without spending turns or scrambling order', async () => {
+  const runner = shape('shape:runner', 0)
+  const source = `
+    // Heap indices 0..6: removing 200 (idx 3) sifts 30 up above 100, then removing 30
+    // with 500 at the end sifts 500 down past 100.
+    const ordered = [10, 100, 20, 200, 300, 25, 30]
+    const handles = ordered.map((ms) =>
+      setTimeout(() => board.label('shape:runner', 't:' + ms), ms),
+    )
+    clearTimeout(handles[3])
+    setTimeout(() => board.label('shape:runner', 't:500'), 500)
+    clearTimeout(handles[6])
+    clearTimeout(handles[6])
+    clearTimeout(999999)
+    let ticks = 0
+    const repeat = setInterval(() => {
+      ticks += 1
+      board.label('shape:runner', 'i:' + ticks)
+      clearInterval(repeat)
+    }, 15)
+    for (let i = 0; i <= 200000; i += 1) {
+      const id = setTimeout(() => board.label('shape:runner', 'never'), i % 5)
+      clearTimeout(id)
+    }
+    setTimeout(() => board.label('shape:runner', 'still runs'), 0)
+  `
+  const tried = await script_try(drawing_of([page, runner]), source, [], 1)
+  expect(tried.summary.ended).toBeNull()
+  expect(tried.errors).toEqual([])
+  expect(tried.calls.map((call) => call.text)).toEqual([
+    'still runs',
+    't:10',
+    'i:1',
+    't:20',
+    't:25',
+    't:100',
+    't:300',
+    't:500',
+  ])
+}, 20_000)
