@@ -85,6 +85,9 @@ test('an ask goes by its title, else the opening of what the person said', () =>
   expect(ask_title({ text: 'Talked while sketching: take 1234' })).toBe(
     'Talked while sketching: take 1234',
   )
+  expect(ask_title({ text: 'Safe \u202eevil\u202c \u{e0041}Done\u200e' })).toBe('Safe evil Done')
+  expect(ask_title({ text: '\u202e\u200f\u061c' })).toBe('A drawing')
+  expect(ask_title({ text: 'Home \u{1f469}\u200d\u{1f4bb}' })).toBe('Home \u{1f469}\u200d\u{1f4bb}')
   expect(ask_title({})).toBe('A drawing')
 })
 

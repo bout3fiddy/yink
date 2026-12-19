@@ -80,18 +80,42 @@ test('an answer names what was asked on its first line, and is read without it',
   expect(pinned.title).toBe('Fix overlaps')
   expect(answer_pinned(pinned.body)).toEqual({ lead: 'Moved them.', comments })
 
-  // Anything else is words, kept whole: no title, a title alone, one too long, one not first.
+  // Anything else is words, kept whole: no title, a title alone, one too long, one not first,
+  // or one carrying control, bidi, tag, or lone surrogate marks.
   const long = `Title: ${'w'.repeat(title_length_max + 1)}\nDone.`
 
-  for (const text of ['Built it.', 'Title: Only this', 'Title:\nDone.', long, 'Hi\nTitle: X']) {
+  for (const text of [
+    'Built it.',
+    'Title: Only this',
+    'Title:\nDone.',
+    long,
+    'Hi\nTitle: X',
+    'Title: Safe safe\u202eevil\u202c Done\n\nFinished.',
+    'Title: Safe\u061cevil\n\nFinished.',
+    'Title: Safe\u200eevil\n\nFinished.',
+    'Title: Safe\u200fevil\n\nFinished.',
+    'Title: Safe\u2066evil\n\nFinished.',
+    'Title: Safe\u{e0041}evil\n\nFinished.',
+    'Title: Safe\u2028evil\n\nFinished.',
+    'Title: Safe\x85evil\n\nFinished.',
+    'Title: Safe\tevil\n\nFinished.',
+    'Title: Safe\ud800evil\n\nFinished.',
+  ]) {
     expect(answer_titled(text)).toEqual({ title: null, body: text })
   }
+
+  expect(answer_titled('Title: Home \u{1f469}\u200d\u{1f4bb}\n\nDone.')).toEqual({
+    title: 'Home \u{1f469}\u200d\u{1f4bb}',
+    body: 'Done.',
+  })
 })
 
 test('an answer being written shows no title line, even one not yet ended', () => {
   expect(draft_untitled('Title: Home wo')).toBe('')
   expect(draft_untitled('Title: Home work tracker\n\nBuilt')).toBe('Built')
   expect(draft_untitled('Built it')).toBe('Built it')
+  expect(draft_untitled('Title: Safe\u202eevil')).toBe('Title: Safe\u202eevil')
+  expect(draft_untitled('Title: Safe\u202eevil\n\nDone.')).toBe('Title: Safe\u202eevil\n\nDone.')
 
   // A first line too long to be a title is the answer's own.
   const long = `Title: ${'w'.repeat(title_length_max + 1)}`

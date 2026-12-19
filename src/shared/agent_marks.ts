@@ -101,17 +101,22 @@ export function status_focused(text: string, ids: readonly string[]): string | n
 export const title_length_max = 60
 const title_pattern = /^Title:[ \t]*(\S[^\n]*?)[ \t]*(?:\n+|$)/u
 
+// Control characters, line/paragraph breaks, bidi controls, tags, and lone surrogates are
+// refused in titles, while ordinary emoji (including ZWJ sequences) remain allowed.
+const title_unplain_pattern =
+  /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]/u
+
 export type Titled = { readonly title: string | null; readonly body: string }
 
 // The title an answer begins with, and the words after it. An answer that begins with none,
-// with one too long to be a title, or with nothing after it, is all body.
+// with one too long or unplain to be a title, or with nothing after it, is all body.
 export function answer_titled(text: string): Titled {
   assert(typeof text === 'string', 'an answer is text')
   const match = title_pattern.exec(text.trimStart())
   const title = match?.[1] ?? null
   const body = match === null ? text : text.trimStart().slice(match[0].length)
 
-  if (title === null || Array.from(title).length > title_length_max || body.trim() === '') {
+  if (title === null || !title_valid(title) || body.trim() === '') {
     return { title: null, body: text }
   }
 
@@ -124,7 +129,7 @@ export const title_valid = (value: unknown): value is string =>
   value === value.trim() &&
   value.length > 0 &&
   Array.from(value).length <= title_length_max &&
-  !/[\x00-\x1f\x7f]/u.test(value)
+  !title_unplain_pattern.test(value)
 
 const title_mark = 'Title:'
 
@@ -137,7 +142,10 @@ export function draft_untitled(draft: string): string {
 
   const end = head.indexOf('\n')
   const title = head.slice(title_mark.length, end === -1 ? undefined : end).trim()
-  const titling = end === -1 && Array.from(title).length <= title_length_max
+  const titling =
+    end === -1 &&
+    Array.from(title).length <= title_length_max &&
+    !title_unplain_pattern.test(title)
 
   if (titling) return ''
 

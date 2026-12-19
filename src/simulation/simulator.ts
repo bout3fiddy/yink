@@ -40,6 +40,7 @@ import { envelope_decode, type FileName } from '../server/storage'
 import { early_watchers_max } from '../server/voice_early'
 import { uuid_v7 } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
+import { ask_title } from '../shared/board_asks'
 import { board_name_clean } from '../shared/board_session'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
@@ -1121,6 +1122,41 @@ class Simulator {
     after()
   }
 
+  private answer_title_check(): void {
+    const events = BoardEvents.open(new SimulatedDisk())
+    const hash = 'f'.repeat(16)
+    const marks = ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066', '\u{e0041}']
+    for (const [index, mark] of marks.entries()) {
+      const rid = `00000000-0000-7000-8000-${(index + 1).toString(16).padStart(12, '0')}`
+      const asked = events.queue('sketch_notify', hash, 1000 + index, rid, {
+        request_id: rid,
+        text: `Check ${mark}ask`,
+      })
+      assert(typeof asked !== 'string', 'simulated ask queues cleanly')
+      events.poll()
+      events.ack(rid, 'received')
+      const ended = events.ack(rid, 'updated', `Title: Safe${mark}title\n\nFinished.`, {
+        revision: 0,
+        now_ms: 1001 + index,
+      })
+      assert(typeof ended !== 'string', 'simulated ask finishes cleanly')
+      assert(ended.title === undefined, 'answer titles refuse bidi and tag marks')
+      assert(!ask_title(ended).includes(mark), 'ask_title strips bidi and tag marks')
+    }
+    const emoji_id = '00000000-0000-7000-8000-0000000000ff'
+    events.queue('sketch_notify', hash, 2000, emoji_id, { request_id: emoji_id, text: 'Go' })
+    events.poll()
+    events.ack(emoji_id, 'received')
+    const ok = events.ack(emoji_id, 'updated', 'Title: Home \u{1f469}\u200d\u{1f4bb}\n\nDone.', {
+      revision: 0,
+      now_ms: 2001,
+    })
+    assert(
+      typeof ok !== 'string' && ok.title === 'Home \u{1f469}\u200d\u{1f4bb}',
+      'ZWJ titles kept',
+    )
+  }
+
   private canonical_hash_check(): void {
     const raw = '{"id":"shape:proto","typeName":"shape","meta":{"__proto__":{"shown":%s}}}'
     const first = JSON.parse(raw.replace('%s', 'true')) as DocumentRecord
@@ -1166,6 +1202,7 @@ class Simulator {
     this.pads_check()
     this.staged_opening_check()
     this.multiplayer_check()
+    this.answer_title_check()
     this.early_voice_check()
     this.canonical_hash_check()
 

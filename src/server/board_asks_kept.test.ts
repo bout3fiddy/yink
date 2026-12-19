@@ -1,7 +1,7 @@
 // A board keeps the person's asks past its last 64 requests, so Home counts weeks past them.
 
 import { expect, test } from 'bun:test'
-import { asks_kept_max, type AskKept } from '../shared/board_asks'
+import { ask_title, asks_kept_max, type AskKept } from '../shared/board_asks'
 import { events_count_max } from '../shared/whiteboard'
 import { SimulatedDisk } from '../simulation/simulated_disk'
 import { asks_kept_add, asks_kept_read, asks_kept_write } from './board_asks_kept'
@@ -145,4 +145,24 @@ test('a full history fits with turns, four-byte titles, escaped names and check 
   }))
   asks_kept_write(disk, kept)
   expect(asks_kept_read(disk)).toEqual(kept)
+})
+
+test('an agent answer title keeps out bidi override and tag marks on Home', () => {
+  const events = BoardEvents.open(new SimulatedDisk())
+  const rid = '00000000-0000-7000-8000-000000000000'
+  const asked = events.queue('sketch_notify', hash, 1000, rid, {
+    request_id: rid,
+    text: 'Please \u202efinish\u202c the board',
+  })
+  expect(asked).toMatchObject({ id: rid })
+  events.poll()
+  events.ack(rid, 'received')
+  const ended = events.ack(rid, 'updated', 'Title: Safe safe\u202eevil\u202c Done\n\nFinished.', {
+    revision: 0,
+    now_ms: 1001,
+  })
+  expect(ended).toMatchObject({ state: 'updated' })
+  if (typeof ended === 'string') return
+  expect(ended.title).toBeUndefined()
+  expect(ask_title(ended)).toBe('Please finish the board')
 })

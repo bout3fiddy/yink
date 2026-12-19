@@ -55,6 +55,8 @@ export const asks_max = 160
 export const asks_tracked_from_ms = Date.UTC(2026, 11, 10, 14)
 
 const title_words_max = 8
+const ask_title_strip =
+  /[\s\x00-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}\p{Cs}]+/gu
 
 // The few words an ask goes by: the agent's title, else the opening of what the person said:
 // what was heard of it, else their words, never a take's line.
@@ -65,7 +67,7 @@ export function ask_title(event: Pick<BoardEvent, 'title' | 'heard' | 'text'>): 
 
   const text = event.text ?? ''
   const said = event.heard ?? (takes_named(text).length > 0 ? take_words(text) : text)
-  const words = (said ?? '').replace(/[\s\x00-\x1f\x7f]+/gu, ' ').trim().split(' ').filter(Boolean)
+  const words = (said ?? '').replace(ask_title_strip, ' ').trim().split(' ').filter(Boolean)
 
   if (words.length === 0) return 'A drawing'
 
