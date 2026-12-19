@@ -119,6 +119,39 @@ test('rendered pictures go a day after, and agent logs a week after their host h
   }
 })
 
+// A board that renders bundles or pictures without reading scenes still prunes expired older
+// scenes while keeping the newest finished scene whatever its age.
+test('a non-scene output prunes expired older scenes while keeping the newest', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-scenes-')))
+  const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
+  const other = path.join(root, 'sessions', '6a4e7f0b7700000e', 'native')
+  for (const directory of [native, other]) fs.mkdirSync(directory, { recursive: true })
+  const now = Date.now()
+  const file = (directory: string, name: string, ms: number) => {
+    const at = path.join(directory, name)
+    fs.writeFileSync(at, '{}')
+    const at_s = (now - ms) / 1000
+    fs.utimesSync(at, at_s, at_s)
+    return at
+  }
+  const expired = file(native, 'scene-1-1.json', scene_kept_ms + 120_000)
+  const newest = file(native, 'scene-2-2.json', scene_kept_ms + 60_000)
+  const other_expired = file(other, 'scene-1-1.json', scene_kept_ms + 120_000)
+  const other_newest = file(other, 'scene-2-2.json', scene_kept_ms + 60_000)
+
+  try {
+    outputs_prune(path.join(native, 'bundle-2-2.png'), now, null)
+    expect([expired, newest, other_expired, other_newest].map((at) => fs.existsSync(at))).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ])
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
 // A board's folder that is a link is left alone, with what it leads to (#194), and so is the
 // folder in it (#203).
 test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follows %s', (link) => {

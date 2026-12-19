@@ -361,19 +361,34 @@ function native_prune(directory: string, now_ms: number, written?: string): bool
 }
 
 function prune_held(held: string, now_ms: number, written?: string): void {
-  const scene_written = written !== undefined && written.startsWith('scene-')
-  for (const name of names_read(held)) {
-    const scene =
-      (scene_written && /^scene-\d+-\d+\.json$/u.test(name)) ||
-      /^scene-\d+-\d+\.json\.\d+\.tmp$/u.test(name)
+  const names = names_read(held)
+  const newest = scene_newest(held, names)
+  for (const name of names) {
+    const scene = /^scene-\d+-\d+\.json(?:\.\d+\.tmp)?$/u.test(name)
     const picture = /^(?:render|bundle)-\d+-\d+\.png(?:\.\d+\.partial)?$/u.test(name)
 
-    if (name === written || !(scene || picture)) continue
+    if (name === written || name === newest || !(scene || picture)) continue
 
     const file = path.join(held, name)
     const kept_ms = scene ? scene_kept_ms : render_kept_ms
     if (now_ms - mtime_ms(file) > kept_ms) fs.rmSync(file, { force: true })
   }
+}
+
+// The newest finished scene, by when it was made: that one is kept whatever its age.
+function scene_newest(held: string, names: readonly string[]): string | undefined {
+  const finished = /^scene-\d+-\d+\.json$/u
+  let newest: string | undefined
+  let newest_ms = -Infinity
+  for (const name of names) {
+    if (!finished.test(name)) continue
+    const made_ms = mtime_ms(path.join(held, name))
+    if (made_ms > newest_ms) {
+      newest = name
+      newest_ms = made_ms
+    }
+  }
+  return newest
 }
 
 // The log of each agent host, `<board>-<pid>.log`, a week after its last line, once that host
