@@ -117,7 +117,13 @@ function next_action_text(next_action: NextAction): string {
 export let printed: Promise<void> = Promise.resolve()
 
 function stream_write(stream: NodeJS.WriteStream, text: string): void {
-  printed = new Promise((left) => stream.write(text, () => left()))
+  const prior = printed
+  const wrote = new Promise<void>((left) => stream.write(text, () => left()))
+  printed = prior.then(() => wrote)
+}
+
+export function progress_print(line: string): void {
+  stream_write(process.stdout, `${line}\n`)
 }
 
 function line_write(value: Record<string, unknown>): void {

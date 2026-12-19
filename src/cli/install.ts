@@ -36,8 +36,9 @@ import {
   type Voice,
 } from './install_voice'
 import { machine_word } from './machine_word'
+import { progress_print } from './output'
 
-const say = (line: string) => process.stdout.write(`${line}\n`)
+const say = progress_print
 
 // Which of the agents' programs are on PATH.
 const programs_here = () => ({ codex: which('codex') !== null, agy: which('agy') !== null })
