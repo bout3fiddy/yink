@@ -19,6 +19,7 @@ import { box_of, place_of, shape_words, type SceneRecord } from './board_context
 import type { Box } from './board_map'
 import { output_directory, output_directory_root, output_native_folders } from './commands'
 import { folder_make } from './context_files'
+import { outputs_prune } from './native_commands'
 import { binding_headers } from './whiteboard_scope'
 
 export const bundle_shapes_max = render_ids_count_max
@@ -314,7 +315,9 @@ async function render_if_open(
     fs.writeFileSync(partial, png!, { mode: 0o600, flag: 'wx' })
     fs.renameSync(partial, path.join(held, name))
   })
-  return { png_path: path.join(board, 'native', name), boxes: render_boxes_of(shapes) }
+  const png_path = path.join(board, 'native', name)
+  outputs_prune(png_path, Date.now(), null)
+  return { png_path, boxes: render_boxes_of(shapes) }
 }
 
 // Words still being heard: sound kept that the ear has not yet made into words.

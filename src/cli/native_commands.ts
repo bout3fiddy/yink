@@ -300,9 +300,10 @@ export const agent_log_kept_ms = 7 * 24 * 3_600_000
 
 export function outputs_prune(written: string, now_ms: number, agents: string | null): void {
   const directory = path.dirname(written)
-  assert(path.basename(written).startsWith('scene-'), 'only scene files are pruned beside')
+  const base = path.basename(written)
+  assert(/^(?:scene|render|bundle)-/u.test(base), 'only outputs are pruned beside')
   assert(agents === null || path.isAbsolute(agents), 'agent logs are named by their full path')
-  if (!native_prune(directory, now_ms, path.basename(written))) return
+  if (!native_prune(directory, now_ms, base)) return
 
   const sessions = path.dirname(path.dirname(directory))
   if (path.basename(sessions) !== 'sessions') return
@@ -360,9 +361,10 @@ function native_prune(directory: string, now_ms: number, written?: string): bool
 }
 
 function prune_held(held: string, now_ms: number, written?: string): void {
+  const scene_written = written !== undefined && written.startsWith('scene-')
   for (const name of names_read(held)) {
     const scene =
-      (written !== undefined && /^scene-\d+-\d+\.json$/u.test(name)) ||
+      (scene_written && /^scene-\d+-\d+\.json$/u.test(name)) ||
       /^scene-\d+-\d+\.json\.\d+\.tmp$/u.test(name)
     const picture = /^(?:render|bundle)-\d+-\d+\.png(?:\.\d+\.partial)?$/u.test(name)
 

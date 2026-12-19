@@ -6,6 +6,7 @@ import path from 'node:path'
 import { segments_free } from '../shared/ink_points'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { SceneRecord } from './board_context'
+import { render_kept_ms, scene_kept_ms } from './native_commands'
 import {
   bundle_chars_max,
   selection_bundle_format,
@@ -332,6 +333,56 @@ test('take_bundle_fetch never follows a linked or swapped output ancestor', asyn
     expect(fs.readdirSync(outside)).toEqual([])
   } finally {
     swap?.mockRestore()
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+// A board that renders take bundles without reading scenes still prunes aged bundles and partials,
+// without removing the board's newest scene file.
+test('take_bundle_fetch prunes aged bundle renders while keeping the newest scene', async () => {
+  const take_id = '0190f3a2-7c1e-7b0a-9d3e-2f6a4c8b1e55'
+  const stroke = draw_stroke('shape:bird', 300, 400, false)
+  const server = mock_board_server(take_id, stroke, () => true)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as { port: number }).port
+  const binding: Binding = { session: '0123456789abcdef', owner: 'm-1', token: 'tok-1' }
+  const request = {
+    id: 'ev-1',
+    state: 'received',
+    text: `@Fern Talked while sketching: take ${take_id}`,
+  }
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-prune-'))
+  const root = path.join(base, 'tldraw-sync')
+  let now = 1_700_000_000_000
+  const clock = spyOn(Date, 'now').mockImplementation(() => now)
+
+  try {
+    const first = await take_bundle_fetch(request, port, binding, root)
+    const first_png = /rendered_png: (\S+)/.exec(first ?? '')?.[1]
+    expect(first_png).toBeDefined()
+    const native = path.dirname(first_png!)
+    const partial = path.join(native, 'bundle-1-1.png.1.partial')
+    const newest_scene = path.join(native, 'scene-19-1.json')
+    fs.writeFileSync(partial, '')
+    fs.writeFileSync(newest_scene, '{}')
+
+    const old_render = (now - render_kept_ms - 60_000) / 1000
+    const old_scene = (now - scene_kept_ms - 60_000) / 1000
+    fs.utimesSync(first_png!, old_render, old_render)
+    fs.utimesSync(partial, old_render, old_render)
+    fs.utimesSync(newest_scene, old_scene, old_scene)
+
+    now += 10
+    const second = await take_bundle_fetch(request, port, binding, root)
+    const second_png = /rendered_png: (\S+)/.exec(second ?? '')?.[1]
+    expect(second_png).toBeDefined()
+    expect(fs.existsSync(second_png!)).toBe(true)
+    expect(fs.existsSync(first_png!)).toBe(false)
+    expect(fs.existsSync(partial)).toBe(false)
+    expect(fs.existsSync(newest_scene)).toBe(true)
+  } finally {
+    clock.mockRestore()
     server.close()
     fs.rmSync(base, { recursive: true, force: true })
   }
