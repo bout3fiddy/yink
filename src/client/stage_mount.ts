@@ -419,6 +419,7 @@ export async function canvas_image(
           padding: image_padding_px,
           pixelRatio: pixel_ratio,
           ...(reach && { bounds: reach }),
+          ...(views && { atRest: <T>(run: () => T) => views.at_rest(run) }),
         }
         return preview_draw(editor, ids, options)
       }

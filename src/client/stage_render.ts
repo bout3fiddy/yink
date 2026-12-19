@@ -82,8 +82,15 @@ async function picture_of(
 
   const scale = render_scale(named)
   const ids = inside.map((shape) => shape.id)
-  const options = { format: 'png', background: true, padding: 0, pixelRatio: scale } as const
-  const image = await views.at_rest(() => editor.toImage(ids, { ...options, bounds: named }))
+  const options = {
+    format: 'png' as const,
+    background: true,
+    padding: 0,
+    pixelRatio: scale,
+    bounds: named,
+    atRest: <T>(run: () => T) => views.at_rest(run),
+  }
+  const image = await views.at_rest(() => editor.toImage(ids, options))
   const bytes = new Uint8Array(await image.blob.arrayBuffer())
 
   if (bytes.byteLength > render_png_bytes_max) return { error: 'render_failed' }

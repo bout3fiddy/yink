@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test'
+import { runInNewContext } from 'node:vm'
 import { Box, TLDOCUMENT_ID, type Editor } from 'tldraw'
+import { transformed } from '../../tests/latency_transform'
 
 mock.module('@tldraw/assets/imports.vite', () => ({ getAssetUrlsByImport: () => ({}) }))
 const { export_lane } = await import('./export_lane')
@@ -61,6 +63,70 @@ test('a queued whole-board export renders at rest without holding rest across aw
   expect(views.at_rest(() => views.effect(editor)?.state.view)).toBe('off')
 
   finish_image()
+  const bytes = await pending
+  expect(bytes instanceof Uint8Array).toBe(true)
+  expect(views.effect(editor)?.state.view).toBe('on')
+})
+
+test('a whole-board export runs exportToSvg at rest after fonts without holding rest', async () => {
+  const methods = transformed('editor/Editor', 'image-signal')
+  const start = methods.indexOf('  async getSvgElement(')
+  const end = methods.indexOf('  async toImageDataUrl(', start)
+  const sdk = 'class Editor {' + methods.slice(start, end) + '}'
+
+  const views = new NativeViewChoice()
+  const record = {
+    id: TLDOCUMENT_ID,
+    typeName: 'document',
+    meta: { view_controls: [{ id: 'view', kind: 'toggle', label: 'View' }] },
+  }
+  const seen: Array<string | undefined> = []
+  let fonts_ready!: () => void
+  let png_ready!: () => void
+  const fonts = new Promise<void>((done) => (fonts_ready = done))
+  const png = new Promise<{ blob: Blob }>((done) => {
+    png_ready = () => done({ blob: new Blob(['png']) })
+  })
+  const sdk_editor = runInNewContext(sdk + '\nnew Editor()', {
+    toShapeIds: (ids: string[]) => ids,
+    exportToSvg: async () => {
+      seen.push(views.effect(editor)?.state.view)
+      await Promise.resolve()
+      return { svg: {}, width: 10, height: 10, trimPadding: 0 }
+    },
+    XMLSerializer: class { serializeToString() { return '<svg />' } },
+    exhaustiveSwitchError: () => { throw new Error('unexpected format') },
+    getSvgAsImageWithOptions: () => png,
+  })
+  sdk_editor.options = { maxFontsToLoadBeforeRender: 8 }
+  sdk_editor.fonts = { loadRequiredFontsForCurrentPage: () => fonts }
+
+  const editor = {
+    store: { get: () => record },
+    getCurrentPageShapeIds: () => new Set(['shape:a']),
+    getCurrentPageShapes: () => [],
+    getCurrentPageBounds: () => new Box(0, 0, 10, 10),
+    toImage: sdk_editor.toImage.bind(sdk_editor),
+  } as unknown as Editor
+
+  expect(views.choose(editor, 'view', 'on')).toBe(true)
+  const pending = canvas_image(editor, undefined, views)
+
+  // While fonts are loading, the live view stays chosen and choose() still works.
+  expect(views.effect(editor)?.state.view).toBe('on')
+  expect(views.choose(editor, 'view', 'on')).toBe(true)
+
+  fonts_ready()
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+
+  // exportToSvg ran at rest, and the chosen view is already restored before PNG encoding finishes.
+  expect(seen).toEqual(['off'])
+  expect(views.effect(editor)?.state.view).toBe('on')
+  expect(views.choose(editor, 'view', 'on')).toBe(true)
+
+  png_ready()
   const bytes = await pending
   expect(bytes instanceof Uint8Array).toBe(true)
   expect(views.effect(editor)?.state.view).toBe('on')

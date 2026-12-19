@@ -20,6 +20,7 @@ import {
   computed,
   react,
   TLDOCUMENT_ID,
+  transact,
   useEditor,
   useValue,
   type Computed,
@@ -96,18 +97,19 @@ export class NativeViewChoice {
     return 'inherit'
   }
 
-  // Runs `render` with the view at rest in effect. A render starts by choosing what it draws,
-  // before it first waits (tldraw's export), so only that choice sees the rest view; the canvas
-  // is drawn again only after this returns, with the device's own view back in effect.
+  // Runs `render` with the view at rest in effect inside a transaction so live reactions never
+  // see the flip. Async exports pass `atRest` so tldraw's post-font `exportToSvg` runs here too.
   at_rest<T>(render: () => T): T {
     assert(this.mode.get() === 'chosen', 'renders at rest do not nest')
-    this.mode.set('rest')
+    return transact(() => {
+      this.mode.set('rest')
 
-    try {
-      return render()
-    } finally {
-      this.mode.set('chosen')
-    }
+      try {
+        return render()
+      } finally {
+        this.mode.set('chosen')
+      }
+    })
   }
 }
 

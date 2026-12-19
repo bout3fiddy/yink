@@ -213,7 +213,7 @@ const image_signal = () =>
     resumed('async getSvgElement(shapes, opts = {}) {'),
     [
       'return exportToSvg(this, ids, opts);',
-      'opts.signal?.throwIfAborted(); return exportToSvg(this, ids, opts);',
+      'opts.signal?.throwIfAborted(); return opts.atRest ? opts.atRest(() => exportToSvg(this, ids, opts)) : exportToSvg(this, ids, opts);',
     ],
     resumed('const result = await this.getSvgElement(shapes, opts);'),
     resumed('const result = await this.getSvgString(shapes, withDefaults);'),

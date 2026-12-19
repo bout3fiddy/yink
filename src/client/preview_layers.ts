@@ -89,6 +89,7 @@ type Options = {
   format: 'png'
   bounds?: Box
   signal?: AbortSignal
+  atRest?: <T>(render: () => T) => T
 }
 
 export async function preview_draw(editor: Editor, ids: TLShapeId[], options: Options) {
