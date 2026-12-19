@@ -128,6 +128,7 @@ import {
   idle_tick_from_env,
   resume_pattern,
   sleep_claim,
+  sleep_file,
   sleep_read,
   sleep_write,
 } from '../server/agent_sleep'
@@ -1281,6 +1282,17 @@ class AgentHost {
   private listener_gone(gone: ListenerGone) {
     if (this.ending) return
 
+    // A clean stop removes server.json. Let an idle host leave a wake record then.
+    // After a crash, or while work or an answer is owed, keep the same host and retry.
+    if (
+      gone.reason === 'daemon_gone' &&
+      this.run_phase === 'none' &&
+      server_state_read(data_directory()) === null
+    ) {
+      this.sleep_now('offline')
+      if (this.ending) return
+    }
+
     const after_ms = relisten_after(gone, this.listening.waited_ms)
     const why = `listener exited ${gone.code} ${gone.reason}`.trim()
 
@@ -1907,7 +1919,7 @@ class AgentHost {
 
   // Asleep, an agent has no process: the host leaves its record for the board (agent_sleep.ts),
   // which starts a host on it again when it is asked, and goes, keeping its place on the board.
-  private sleep_now() {
+  private sleep_now(board: 'connected' | 'offline' = 'connected') {
     const id = this.claude?.resume_id() ?? this.thinker.resume
     const binding = this.binding
     if (id === null || binding === null || this.local_busy()) return
@@ -1924,6 +1936,12 @@ class AgentHost {
       last_active_ms: this.last_activity_ms,
       ...(about && { about }),
     })
+    // A server starting concurrently may have scanned for sleepers before this write.
+    // Reclaim the record and reconnect unless a successor already took it.
+    if (board === 'offline' && server_state_read(data_directory()) !== null) {
+      if (sleep_claim(sleep_file(this.binding_file)) !== null) return
+    }
+
     this.end(0, `asleep (${id})`, 'kept')
   }
 

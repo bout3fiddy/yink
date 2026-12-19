@@ -10,7 +10,7 @@
 // Run: bun run build && npx playwright test tests/agent_host.e2e.ts
 
 import { expect, test, type Page } from './journey'
-import { hosts_stop } from './agent_processes'
+import { hosts_started, hosts_stop } from './agent_processes'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -470,6 +470,7 @@ test('an agent is started, worked, stopped, asked, allowed and ended from the iP
 test('a running agent still replies when the board restarts on a new port', async ({ browser }) => {
   const { root, cleanup } = agent_board()
   const page = await browser.newPage({ viewport: ipad_portrait, hasTouch: true })
+  const grace = process.env.TLDRAW_SYNC_DAEMON_GONE_MS
   const send = async (words: string) => {
     await expect(chat_pill(page)).toHaveAttribute('data-present', 'true', { timeout: joined_ms })
     await field(page).fill(words)
@@ -477,6 +478,7 @@ test('a running agent still replies when the board restarts on a new port', asyn
     await expect(answers(page, 'You said: ' + words)).toBeVisible({ timeout: joined_ms })
   }
   try {
+    process.env.TLDRAW_SYNC_DAEMON_GONE_MS = '300'
     await start_disposable(root)
     const created = command(root, 'session-create', '--name', 'Restart')
     const session = String(created.session.id)
@@ -491,11 +493,23 @@ test('a running agent still replies when the board restarts on a new port', asyn
     // Choose the next port while the first is still occupied. The listener used to follow
     // this move and show the agent as present while the host kept replying to the old port.
     const port = await port_free()
+    const [pid] = hosts_started(root, session)
+    const log = () => fs.readFileSync(path.join(root, 'agents', `${session}-${pid}.log`), 'utf8')
+    await field(page).fill('offline: finish once')
+    await send_button(page).click()
+    await expect(page.getByText('Wait for outage').first()).toBeVisible({ timeout: joined_ms })
     await page.goto('about:blank')
     command(root, 'stop')
+    fs.writeFileSync(path.join(root, 'offline'), '', { flag: 'wx' })
+    // Wait through both the listener's grace period and the answer's last delivery attempt.
+    await expect.poll(log, { timeout: joined_ms }).toContain('updated unreachable')
+    await expect.poll(log, { timeout: joined_ms }).toContain('daemon_gone: listening again')
     expect(command(root, 'start', '--no-open', '--port', String(port)).status).toBe('success')
     await open(port)
+    await expect(answers(page, 'Finished offline.')).toHaveCount(1, { timeout: joined_ms })
     await send('new port')
+    expect(hosts_started(root, session)).toEqual([pid])
+    expect(fs.readFileSync(path.join(root, 'executions'), 'utf8')).toBe('1')
 
     // The host reads decisions over a separate connection. It must follow the same restart.
     await field(page).fill('ask: after restart')
@@ -504,6 +518,8 @@ test('a running agent still replies when the board restarts on a new port', asyn
     await question.getByRole('button', { name: 'Allow' }).click()
     await expect(answers(page, /Allowed, and the lane tests pass/)).toBeVisible()
   } finally {
+    if (grace === undefined) delete process.env.TLDRAW_SYNC_DAEMON_GONE_MS
+    else process.env.TLDRAW_SYNC_DAEMON_GONE_MS = grace
     await page.close()
     cleanup()
   }

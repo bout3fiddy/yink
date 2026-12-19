@@ -436,7 +436,9 @@ test('a listener that stops is started again unless the agent was ended on the b
   expect(relisten_after(gone(1, 'invalid_binding'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'generation_changed'), 0)).toBeNull()
   expect(relisten_after(gone(1, 'board_gone'), 0)).toBeNull()
-  expect(relisten_after(gone(1, 'daemon_gone'), 0)).toBeNull()
+  // A long outage can end a listener many times without ending the host's work.
+  expect(relisten_after(gone(1, 'daemon_gone'), 0)).toBe(relisten_ms_first)
+  expect(relisten_after(gone(1, 'daemon_gone'), relisten_ms_first)).toBe(2 * relisten_ms_first)
 
   // A frame its code could not read, a board upgraded under it, a crash: listen again. So for
   // a listener stopped by a signal, which exits 0: all eleven agents on this Mac were ended when

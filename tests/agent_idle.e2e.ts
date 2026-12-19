@@ -175,9 +175,18 @@ test('helpers shed, thinker shows sleep and resumes, and guards protect live wor
     await page.waitForTimeout(3000)
     expect(fake_procs()).toBe(1)
 
-    // 6. Orphan reaping: stopping the daemon makes the host exit cleanly after daemon_gone_ms.
+    // 6. Even after a long clean stop, the same conversation wakes on the next message.
     command(root, 'stop')
     await expect.poll(host_procs, { timeout: joined_ms }).toBe(0)
+    expect(fs.existsSync(file)).toBe(true)
+    await start_disposable(root)
+    const restarted = command(root, 'status')
+    await page.goto(`http://127.0.0.1:${restarted.port}/s/${session}/draw`)
+    await chat_open(page)
+    await wake(page)
+    await expect(answers(page, `Resumed: ${session_id} (session ${session_id}).`)).toHaveCount(2, {
+      timeout: joined_ms,
+    })
   } finally {
     await context.close()
     hosts_stop(root)

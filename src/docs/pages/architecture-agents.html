@@ -84,7 +84,7 @@ at three minutes each).</p>
 <div><dt>Safe retirement</dt><dd>After 48 hours idle, an agent leaves the board cleanly.</dd></div>
 <div><dt>Active-work guards</dt><dd>An agent never hibernates or retires while a device has its board open, while it has queued or active requests or an unanswered question, or while it has live background child processes (builds, dev servers, or watchers started after the 30-second boot grace; internal helpers such as MCP servers, git’s <code>fsmonitor--daemon</code>, <code>codex-code-mode-host</code>, and <code>node_repl</code> are ignored).</dd></div>
 <div><dt>Recency floors</dt><dd>Across all boards, the 3 most recently active agents stay warm (never hibernated) and the 5 most recently active are kept (never retired). An unread reply keeps an agent warm for 2 hours and blocks retirement for 7 days.</dd></div>
-<div><dt>Orphan reaping</dt><dd>If the board server stays unreachable for 5 minutes (or its data directory is removed), listener processes exit on their own.</dd></div>
+<div><dt>Orphan reaping</dt><dd>After 5 minutes offline, standalone listeners exit. Hosted agents retry after a crash and keep undelivered answers. After a clean server stop, idle agents save their conversations and sleep. Removing the data directory ends listeners and hosts.</dd></div>
 </dl>
 <h2 id="programs">Three providers, one host</h2>
 <p>Claude Code is driven directly via its <code>stream-json</code> interface, while Codex

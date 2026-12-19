@@ -18,7 +18,7 @@
 // The old desk always swallows the message, so a regression cannot pass by forwarding it.
 
 import { spawn } from 'node:child_process'
-import { existsSync, unlinkSync } from 'node:fs'
+import { appendFileSync, existsSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
@@ -173,6 +173,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     tool('Read', { file_path: '/repo/helper.md' })
     await observed('agent-resumed', 3000)
     result('My helper found it.')
+  } else if (words.includes('offline:')) {
+    appendFileSync(join(process.env.BOARD_DATA_DIR!, 'executions'), '1')
+    tool('Bash', { command: 'sleep 1', description: 'Wait for outage' })
+    await observed('offline', 30_000)
+    result('Finished offline.')
   } else if (words.includes('busy:')) {
     tool('Bash', { command: 'bun run build', description: 'Build it' })
     const timer = setTimeout(() => {

@@ -101,7 +101,6 @@ const listener_reasons_final = [
   'invalid_binding',
   'generation_changed',
   'board_gone',
-  'daemon_gone',
 ]
 
 export type ListenerGone = { code: number | null; reason: string; ran_ms: number }
@@ -112,7 +111,9 @@ export function relisten_after(gone: ListenerGone, waited_ms: number): number | 
 
   if (listener_reasons_final.includes(gone.reason)) return null
 
-  if (gone.ran_ms >= relisten_ms_max || waited_ms === 0) return relisten_ms_first
+  // A listener can spend its whole lifetime waiting for the server to come back.
+  if (waited_ms === 0) return relisten_ms_first
+  if (gone.reason !== 'daemon_gone' && gone.ran_ms >= relisten_ms_max) return relisten_ms_first
 
   return Math.min(waited_ms * 2, relisten_ms_max)
 }
