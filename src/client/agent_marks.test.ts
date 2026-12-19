@@ -149,6 +149,59 @@ test('resolving comments across two tabs merges storage and preserves newer answ
   expect(after.marks.get().notes.map((note) => note.key)).toEqual(['3:2'])
 })
 
+test('resolving a comment stays stored after a newer pinning message retires', () => {
+  const held = new Map<string, string>()
+  const storage = () => ({
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+  })
+  const older = item(1, { state: 'updated', reply: pins('One', 'Two'), answer_seq: 1 })
+  const newer = said(2, pins('New'))
+  const marks = new AgentMarks('board', storage)
+  marks.read([older], [newer])
+  marks.resolve(marks.marks.get().notes[0]!)
+
+  // Once the newer message ages out of the log, resolving the older answer must still persist.
+  marks.read([older], [])
+  expect(marks.marks.get().notes.map((note) => note.key)).toEqual(['1:1', '1:2'])
+  marks.resolve(marks.marks.get().notes[0]!)
+  expect(marks.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+
+  const reloaded = new AgentMarks('board', storage)
+  reloaded.read([older], [])
+  expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+
+  // Resolving a second comment from another tab merges with the persisted older sequence,
+  // while keeping the higher sequence intact for any tab still reading it.
+  const second_tab = new AgentMarks('board', storage)
+  second_tab.read([older], [])
+  second_tab.resolve(second_tab.marks.get().notes[0]!)
+  const after = new AgentMarks('board', storage)
+  after.read([older], [])
+  expect(after.marks.get().notes).toEqual([])
+  after.read([older], [newer])
+  expect(after.marks.get().notes).toEqual([])
+
+  // Even after more than 7 newer sequences are stored, resolving an aged-back answer keeps it
+  // bounded and ignores malformed older entries in storage.
+  for (let seq = 3; seq <= 12; seq += 1) {
+    const fresh = said(seq, pins('Later'))
+    after.read([older], [fresh])
+    after.resolve(after.marks.get().notes[0]!)
+  }
+  const older_two = item(2, { state: 'updated', reply: pins('A', 'B'), answer_seq: 1 })
+  held.set(
+    'tldraw-sync.agent-notes.board',
+    JSON.stringify({ seq: 12, resolved: [1], older: ['bad', { seq: -1, resolved: [1] }] }),
+  )
+  const fresh_tab = new AgentMarks('board', storage)
+  fresh_tab.read([older_two], [])
+  fresh_tab.resolve(fresh_tab.marks.get().notes[0]!)
+  const reloaded_two = new AgentMarks('board', storage)
+  reloaded_two.read([older_two], [])
+  expect(reloaded_two.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+})
+
 test('what storage holds is read back, and anything else is nothing resolved', () => {
   expect(kept_parse('{"seq":3,"resolved":[1,16]}')).toEqual({ seq: 3, resolved: [1, 16] })
 

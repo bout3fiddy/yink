@@ -97,25 +97,102 @@ export function marks_read(
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 type Kept = { seq: number; resolved: number[] }
+type Stored = Kept & { older?: Kept[] }
 
 const kept_none: Kept = { seq: 0, resolved: [] }
+// Keep the highest answer sequence plus a bounded tail of recently resolved older sequences so a
+// retired pinning message or stale tab never loses resolutions or clobbers a newer answer.
+const kept_older_max = 7
+
+function kept_entry_read(raw: unknown): Kept | null {
+  if (raw === null || typeof raw !== 'object') return null
+
+  const kept = raw as Partial<Kept>
+  const numbers = Array.isArray(kept.resolved) ? kept.resolved : null
+  const valid =
+    numbers !== null &&
+    Number.isSafeInteger(kept.seq) &&
+    kept.seq! >= 0 &&
+    numbers.length <= comments_max &&
+    numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= comments_max)
+  return valid ? { seq: kept.seq!, resolved: numbers } : null
+}
 
 // What this device stored, or nothing for anything else.
 export function kept_parse(raw: string | null): Kept {
   assert(raw === null || typeof raw === 'string', 'storage holds text')
 
   try {
-    const kept = JSON.parse(raw ?? 'null') as Partial<Kept> | null
-    const numbers = Array.isArray(kept?.resolved) ? kept.resolved : null
-    const valid =
-      numbers !== null &&
-      Number.isSafeInteger(kept?.seq) &&
-      numbers.length <= comments_max &&
-      numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= comments_max)
-    return valid ? { seq: kept!.seq!, resolved: numbers } : kept_none
+    return kept_entry_read(JSON.parse(raw ?? 'null')) ?? kept_none
   } catch {
     return kept_none
   }
+}
+
+function kept_all_parse(raw: string | null): Kept[] {
+  assert(raw === null || typeof raw === 'string', 'storage holds text')
+
+  try {
+    const parsed = JSON.parse(raw ?? 'null') as (Partial<Stored> & { older?: unknown }) | null
+    const head = kept_entry_read(parsed)
+
+    if (head === null) return []
+
+    const entries: Kept[] = head.seq > 0 ? [head] : []
+    const older = Array.isArray(parsed?.older) ? parsed.older : []
+    const limit = Math.min(older.length, kept_older_max)
+
+    for (let i = 0; i < limit; i += 1) {
+      const entry = kept_entry_read(older[i])
+
+      if (entry !== null && entry.seq > 0) entries.push(entry)
+    }
+
+    return entries
+  } catch {
+    return []
+  }
+}
+
+function resolved_for(entries: readonly Kept[], seq: number): number[] {
+  const out: number[] = []
+
+  for (const entry of entries) {
+    if (entry.seq === seq) out.push(...entry.resolved)
+  }
+
+  return out
+}
+
+function stored_pack(kept: Kept, entries: readonly Kept[]): Stored {
+  const by_seq = new Map<number, Kept>()
+  by_seq.set(kept.seq, kept)
+
+  for (const entry of entries) {
+    if (entry.seq === kept.seq || entry.resolved.length === 0) continue
+
+    const prior = by_seq.get(entry.seq)
+    const resolved = prior
+      ? [...new Set([...prior.resolved, ...entry.resolved])]
+      : entry.resolved
+    by_seq.set(entry.seq, { seq: entry.seq, resolved })
+  }
+
+  let highest = kept
+
+  for (const entry of by_seq.values()) {
+    if (entry.seq > highest.seq) highest = entry
+  }
+
+  const older: Kept[] = []
+
+  for (const entry of by_seq.values()) {
+    if (entry.seq === highest.seq) continue
+
+    if (older.length < kept_older_max) older.push(entry)
+  }
+
+  return older.length > 0 ? { ...highest, older } : highest
 }
 
 export class AgentMarks {
@@ -133,23 +210,30 @@ export class AgentMarks {
   ) {
     assert(session.length > 0, 'marks belong to a board')
     this.key = `tldraw-sync.agent-notes.${session}`
-    this.kept = kept_parse(this.stored())
+    const read = this.stored()
+    this.kept = kept_parse(read.ok ? read.value : null)
   }
 
-  private stored(): string | null {
+  private stored(): { ok: true; value: string | null } | { ok: false } {
     try {
-      return this.storage()?.getItem(this.key) ?? null
+      const store = this.storage()
+      return store === null ? { ok: false } : { ok: true, value: store.getItem(this.key) ?? null }
     } catch {
-      return null
+      return { ok: false }
     }
   }
 
-  private merged(seq: number, extra: readonly number[] = []): { kept: Kept; newer: boolean } {
-    const latest = kept_parse(this.stored())
+  private merged(
+    seq: number,
+    extra: readonly number[] = [],
+  ): { kept: Kept; entries: Kept[]; readable: boolean } {
+    const read = this.stored()
+    const entries = read.ok ? kept_all_parse(read.value) : []
     const own = this.kept.seq === seq ? this.kept.resolved : []
-    const stored = latest.seq === seq ? latest.resolved : []
+    const stored = resolved_for(entries, seq)
     const resolved = [...new Set([...own, ...stored, ...extra])]
-    return { kept: { seq, resolved }, newer: latest.seq > seq }
+    assert(resolved.length <= comments_max, 'resolved comments fit the comment bound')
+    return { kept: { seq, resolved }, entries, readable: read.ok }
   }
 
   // The chat as this page now holds it.
@@ -187,12 +271,16 @@ export class AgentMarks {
   // Read and done with, on this device.
   resolve(note: Note): void {
     assert(note.n >= 1 && note.n <= comments_max, 'a note has its number')
-    const { kept, newer } = this.merged(this.marks.get().seq, [note.n])
+    const seq = this.marks.get().seq
+
+    if (seq <= 0) return
+
+    const { kept, entries, readable } = this.merged(seq, [note.n])
     this.kept = kept
 
-    if (!newer) {
+    if (readable) {
       try {
-        this.storage()?.setItem(this.key, JSON.stringify(this.kept))
+        this.storage()?.setItem(this.key, JSON.stringify(stored_pack(kept, entries)))
       } catch {
         // A device that cannot store shows the note again after a reload.
       }
