@@ -202,6 +202,83 @@ test('resolving a comment stays stored after a newer pinning message retires', (
   expect(reloaded_two.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
 })
 
+test('live older resolutions survive many newer answers while storage stays bounded', () => {
+  const held = new Map<string, string>()
+  const storage = () => ({
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+  })
+  const older = item(1, { state: 'updated', reply: pins('One', 'Two'), answer_seq: 1 })
+  const marks = new AgentMarks('board', storage)
+
+  // Resolve a newer answer, then the older answer after the newer retires, then 150 more newer
+  // pinning answers (past both 7 and the 128-entry live chat bound) while older stays in items.
+  marks.read([older], [said(2, pins('New'))])
+  marks.resolve(marks.marks.get().notes[0]!)
+  marks.read([older], [])
+  marks.resolve(marks.marks.get().notes[0]!)
+  expect(marks.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+
+  for (let seq = 3; seq <= 152; seq += 1) {
+    marks.read([older], [said(seq, pins(`Later ${seq}`))])
+    marks.resolve(marks.marks.get().notes[0]!)
+  }
+
+  // Retired messages are pruned so storage holds only live answers, never unbounded history.
+  const raw = JSON.parse(held.get('tldraw-sync.agent-notes.board') ?? 'null') as {
+    seq: number
+    older?: { seq: number; resolved: number[] }[]
+  }
+  expect(raw.seq).toBe(152)
+  expect(raw.older).toEqual([{ seq: 1, resolved: [1] }])
+
+  // Once the newer answers age out of chat, the older resolution stays gone, also after reload.
+  marks.read([older], [])
+  expect(marks.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+
+  const reloaded = new AgentMarks('board', storage)
+  reloaded.read([older], [])
+  expect(reloaded.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+})
+
+test('a full 64-item and 64-message chat keeps every live resolution within the bound', () => {
+  const held = new Map<string, string>()
+  const storage = () => ({
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+  })
+  const marks = new AgentMarks('full', storage)
+  const items_64 = Array.from({ length: 64 }, (_, i) =>
+    item(i + 1, { state: 'updated', reply: pins(`I${i + 1}`, 'Keep'), answer_seq: i + 1 }),
+  )
+  for (let i = 0; i < 64; i += 1) {
+    marks.read(items_64.slice(0, i + 1), [])
+    marks.resolve(marks.marks.get().notes[0]!)
+  }
+  const stale = new AgentMarks('full', storage)
+  stale.read(items_64, [said(65, pins('Early'))])
+
+  const window: AgentMessage[] = []
+  for (let seq = 65; seq <= 192; seq += 1) {
+    if (window.length === 64) window.shift()
+    window.push(said(seq, pins(`M${seq}`)))
+    marks.read(items_64, window)
+    marks.resolve(marks.marks.get().notes[0]!)
+  }
+  // A stale tab resolving a retired message preserves all 128 live answers within 1 + 128 entries.
+  stale.resolve(stale.marks.get().notes[0]!)
+  const packed = JSON.parse(held.get('tldraw-sync.agent-notes.full') ?? 'null') as {
+    seq: number
+    older?: { seq: number }[]
+  }
+  expect(packed.seq).toBe(192)
+  expect(packed.older?.length).toBe(128)
+
+  const check = new AgentMarks('full', storage)
+  check.read([items_64[0]!], [])
+  expect(check.marks.get().notes.map((note) => note.key)).toEqual(['1:2'])
+})
+
 test('what storage holds is read back, and anything else is nothing resolved', () => {
   expect(kept_parse('{"seq":3,"resolved":[1,16]}')).toEqual({ seq: 3, resolved: [1, 16] })
 

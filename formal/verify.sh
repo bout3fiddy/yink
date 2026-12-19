@@ -449,6 +449,12 @@ check TurnReview TurnReview pass
 mutate TurnReview GuessTime FollowsAnswer
 mutate TurnReview ForgetGroup FollowsAnswer
 
+check Marks Marks pass
+mutate Marks ClobberTab Retained
+mutate Marks DropOlder Retained
+mutate Marks EvictLive Retained
+mutate Marks Unbounded Bounded
+
 check Approvals Approvals pass
 mutate Approvals SplitWrite Atomic
 mutate Approvals MintAgain Once

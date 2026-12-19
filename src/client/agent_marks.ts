@@ -6,9 +6,9 @@
 import { atom } from 'tldraw'
 import { assert } from '../shared/assert'
 import { answer_pinned, status_focus, type Focus } from '../shared/agent_marks'
-import type { AgentMessage, ChatItem } from '../shared/board_chat'
+import { agent_messages_max, type AgentMessage, type ChatItem } from '../shared/board_chat'
 import { comments_max } from '../shared/shape_comments'
-import { event_state_terminal } from '../shared/whiteboard'
+import { event_state_terminal, events_count_max } from '../shared/whiteboard'
 import { thread_working } from './chat_thread'
 
 export type Note = {
@@ -66,6 +66,30 @@ function said_newest(items: readonly ChatItem[], messages: readonly AgentMessage
   return pinning.reduce<Said | null>((a, b) => (a === null || b.seq > a.seq ? b : a), null)
 }
 
+// Every answer sequence currently present in the chat, and those that pin comments.
+function chat_seqs(
+  items: readonly ChatItem[],
+  messages: readonly AgentMessage[],
+): { pinning: Set<number>; max_seen: number } {
+  const pinning = new Set<number>()
+  let max_seen = 0
+
+  for (const message of messages) {
+    if (message.answer_seq > max_seen) max_seen = message.answer_seq
+    if (answer_pinned(message.text) !== null) pinning.add(message.answer_seq)
+  }
+
+  for (const item of items) {
+    if (item.answer_seq === null) continue
+    if (item.answer_seq > max_seen) max_seen = item.answer_seq
+    const ended = event_state_terminal(item.state) && item.reply !== null
+    if (ended && answer_pinned(item.reply!) !== null) pinning.add(item.answer_seq)
+  }
+
+  assert(pinning.size <= items.length + messages.length, 'only chat answers can pin')
+  return { pinning, max_seen }
+}
+
 export function marks_read(
   items: readonly ChatItem[],
   messages: readonly AgentMessage[],
@@ -100,9 +124,10 @@ type Kept = { seq: number; resolved: number[] }
 type Stored = Kept & { older?: Kept[] }
 
 const kept_none: Kept = { seq: 0, resolved: [] }
-// Keep the highest answer sequence plus a bounded tail of recently resolved older sequences so a
-// retired pinning message or stale tab never loses resolutions or clobbers a newer answer.
-const kept_older_max = 7
+// The chat holds at most events_count_max + agent_messages_max answers at once, so keeping up to
+// that many older entries preserves every live pinning answer and any fresher tab while staying
+// strictly bounded (formal/Marks.tla).
+const kept_older_max = events_count_max + agent_messages_max
 
 function kept_entry_read(raw: unknown): Kept | null {
   if (raw === null || typeof raw !== 'object') return null
@@ -164,17 +189,42 @@ function resolved_for(entries: readonly Kept[], seq: number): number[] {
   return out
 }
 
-function stored_pack(kept: Kept, entries: readonly Kept[]): Stored {
+function entry_priority(
+  entry: Kept,
+  kept_seq: number,
+  pinning: ReadonlySet<number>,
+  max_seen: number,
+): number {
+  if (entry.seq > max_seen) return 0
+  if (entry.seq === kept_seq) return 1
+  if (pinning.has(entry.seq)) return 2
+  return 3
+}
+
+function packed_entries(packed: Stored): Kept[] {
+  const head: Kept = { seq: packed.seq, resolved: packed.resolved }
+  return packed.older ? [head, ...packed.older] : [head]
+}
+
+function stored_pack(
+  kept: Kept,
+  entries: readonly Kept[],
+  pinning: ReadonlySet<number>,
+  max_seen: number,
+  loaded: boolean,
+): Stored {
   const by_seq = new Map<number, Kept>()
   by_seq.set(kept.seq, kept)
 
   for (const entry of entries) {
     if (entry.seq === kept.seq || entry.resolved.length === 0) continue
+    if (loaded && entry.seq <= max_seen && !pinning.has(entry.seq)) continue
 
     const prior = by_seq.get(entry.seq)
     const resolved = prior
       ? [...new Set([...prior.resolved, ...entry.resolved])]
       : entry.resolved
+    assert(resolved.length <= comments_max, 'merged resolutions fit the comment bound')
     by_seq.set(entry.seq, { seq: entry.seq, resolved })
   }
 
@@ -184,14 +234,20 @@ function stored_pack(kept: Kept, entries: readonly Kept[]): Stored {
     if (entry.seq > highest.seq) highest = entry
   }
 
-  const older: Kept[] = []
+  const rest: Kept[] = []
 
   for (const entry of by_seq.values()) {
-    if (entry.seq === highest.seq) continue
-
-    if (older.length < kept_older_max) older.push(entry)
+    if (entry.seq !== highest.seq) rest.push(entry)
   }
 
+  rest.sort((a, b) => {
+    const tier =
+      entry_priority(a, kept.seq, pinning, max_seen) -
+      entry_priority(b, kept.seq, pinning, max_seen)
+    return tier !== 0 ? tier : b.seq - a.seq
+  })
+  const older = rest.slice(0, kept_older_max)
+  assert(older.length <= kept_older_max, 'stored older sequences stay bounded')
   return older.length > 0 ? { ...highest, older } : highest
 }
 
@@ -200,6 +256,8 @@ export class AgentMarks {
   readonly open = atom<string | null>('agent note open', null)
   private readonly key: string
   private kept: Kept
+  private memory: Kept[]
+  private loaded = false
   private items: readonly ChatItem[] = []
   private messages: readonly AgentMessage[] = []
   private agents: readonly string[] = []
@@ -211,7 +269,8 @@ export class AgentMarks {
     assert(session.length > 0, 'marks belong to a board')
     this.key = `tldraw-sync.agent-notes.${session}`
     const read = this.stored()
-    this.kept = kept_parse(read.ok ? read.value : null)
+    this.memory = read.ok ? kept_all_parse(read.value) : []
+    this.kept = this.memory[0] ?? kept_none
   }
 
   private stored(): { ok: true; value: string | null } | { ok: false } {
@@ -228,7 +287,8 @@ export class AgentMarks {
     extra: readonly number[] = [],
   ): { kept: Kept; entries: Kept[]; readable: boolean } {
     const read = this.stored()
-    const entries = read.ok ? kept_all_parse(read.value) : []
+    const saved = read.ok ? kept_all_parse(read.value) : []
+    const entries = [...this.memory, ...saved]
     const own = this.kept.seq === seq ? this.kept.resolved : []
     const stored = resolved_for(entries, seq)
     const resolved = [...new Set([...own, ...stored, ...extra])]
@@ -242,6 +302,7 @@ export class AgentMarks {
     messages: readonly AgentMessage[] = [],
     agents: readonly string[] = this.agents,
   ): void {
+    this.loaded = items !== null
     this.items = items ?? []
     this.messages = messages
     this.agents = agents
@@ -277,15 +338,18 @@ export class AgentMarks {
 
     const { kept, entries, readable } = this.merged(seq, [note.n])
     this.kept = kept
+    const { pinning, max_seen } = chat_seqs(this.items, this.messages)
+    const packed = stored_pack(kept, entries, pinning, max_seen, this.loaded)
+    this.memory = packed_entries(packed)
 
     if (readable) {
       try {
-        this.storage()?.setItem(this.key, JSON.stringify(stored_pack(kept, entries)))
+        this.storage()?.setItem(this.key, JSON.stringify(packed))
       } catch {
         // A device that cannot store shows the note again after a reload.
       }
     }
 
-    this.read(this.items, this.messages)
+    this.read(this.loaded ? this.items : null, this.messages)
   }
 }
