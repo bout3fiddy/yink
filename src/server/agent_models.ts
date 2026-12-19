@@ -142,17 +142,18 @@ function agy_variant(one: Thinker): Variant | undefined {
 
 // Antigravity's models from `agy models`: a line each, the id, a tab, and the name; only Gemini
 // models are offered in the picker (other models agy lists stay apart unless configured), and
-// any other line (it says it is fetching) is no model.
-export function agy_listed(text: string): Listed | null {
+// any other line (it says it is fetching) is no model. With no Gemini model listed, it starts
+// with the agent's own.
+export function agy_listed(text: string, own?: string): Listed | null {
   const listed = text.split('\n').flatMap((line) => {
     const [id, name] = line.trim().split('\t')
     const apart = typeof id === 'string' && !id.startsWith('gemini-')
     const one = name === undefined ? null : listing(id, name, '', apart)
     return one === null ? [] : [{ ...one, variant: agy_variant(one) }]
   })
-  const first = listed.find((one) => !one.apart)?.id
-  const said = listed_with(listed, first, true)
-  assert(said === null || said.usual === first, 'agy starts with its first offered model')
+  const first = listed.find((one) => !one.apart) ?? listed.find((one) => one.id === own)
+  const said = listed_with(listed, first?.id, true)
+  assert(said === null || said.usual === first?.id, 'agy starts with its first offered model')
   assert(said === null || said.models.length === listed.length, 'each model listed is kept')
   return said
 }
@@ -162,16 +163,11 @@ function listed_with(models: Listing[], usual: unknown, all?: true): Listed | nu
     models.every((model) => model_pattern.test(model.id)),
     'each model listed is named',
   )
-  const offered = models.filter((model) => !model.apart)
+  const known = models.find((model) => model.id === usual) ?? models.find((model) => !model.apart)
 
-  if (offered.length === 0) return null
+  if (known === undefined) return null
 
-  const known = typeof usual === 'string' && models.some((model) => model.id === usual)
-  const listed: Listed = {
-    models,
-    usual: known ? (usual as string) : offered[0]!.id,
-    ...(all && { all }),
-  }
+  const listed: Listed = { models, usual: known.id, ...(all && { all }) }
   assert(
     models.some((model) => model.id === listed.usual),
     'the usual model is listed',
@@ -500,7 +496,7 @@ function agy_models(agent: AgentConfig): Promise<Listed | null> {
       child.once('close', (code) => {
         const live = run.grant.live
         run.exited()
-        settle(live && code === 0 ? agy_listed(out) : null)
+        settle(live && code === 0 ? agy_listed(out, agent.model) : null)
       })
       return () => {
         child.kill()

@@ -229,6 +229,19 @@ test('agy lists only Gemini families and launches each thinking level as its var
   ])
 })
 
+test("agy's own model is offered when it lists no Gemini model", () => {
+  const lines = agy_models_sample.split('\n').filter((line) => !line.startsWith('gemini-'))
+  const own = 'claude-opus-5-5-medium'
+  const listed = agy_listed(lines.join('\n'), own)!
+  expect(thinkers_offered(listed, own, true)).toMatchObject({
+    chosen: own, models: [{ id: own, name: 'Claude Opus 5.5' }],
+  })
+  expect(agy_listed(lines.join('\n'))).toBeNull()
+  expect(agy_listed(lines.join('\n'), 'not-listed')).toBeNull()
+  // Beside Gemini models it is no more than added after them.
+  expect(agy_listed(agy_models_sample, own)).toEqual(agy_listed(agy_models_sample))
+})
+
 test('agy offers as many families as a picker holds, however many it lists', () => {
   const lines = (count: number) =>
     Array.from({ length: count }, (_, i) => `gemini-${i}-low\tGemini ${i} (Low)`).join('\n')
@@ -391,7 +404,7 @@ test("a program's settings are stamped with when each last changed", () => {
 const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-models-')))
 afterAll(() => fs.rmSync(folder, { recursive: true, force: true }))
 
-test('Claude Code and Codex are asked for their models; a failing program gives none', async () => {
+test('each program is asked for its models; a failing program gives none', async () => {
   const fake_claude = `${process.execPath} ${path.resolve('tests/fake_claude.ts')}`
   const asked = await models_ask({ ...claude, start: fake_claude, folder, notes: 'haiku' })
   expect(ids(asked!)).toEqual(['opus', 'fable', 'sonnet', 'haiku', 'fake-opus-1'])
@@ -422,6 +435,12 @@ test('Claude Code and Codex are asked for their models; a failing program gives 
     'gpt-6.2-astra',
     'gpt-6.1-terra',
   ])
+
+  const agy = path.join(folder, 'agy')
+  const own = 'claude-opus-5-5-low'
+  const line = JSON.stringify(`${own}\tClaude Opus 5.5 (Low)`)
+  fs.writeFileSync(agy, `#!${process.execPath}\nconsole.log(${line})\n`, { mode: 0o755 })
+  expect((await models_ask({ ...claude, start: agy, folder, model: own }))?.usual).toBe(own)
 
   expect(await models_ask({ ...claude, start: 'false', folder })).toBeNull()
   expect(await models_ask({ ...claude, start: path.join(folder, 'missing'), folder })).toBeNull()
