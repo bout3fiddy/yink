@@ -25,20 +25,32 @@ export function features_file(home: string): string {
 export function features_switched(home: string | null): Switched {
   if (home === null) return {}
 
-  const bytes = Buffer.alloc(features_file_bytes_max)
+  const bytes = Buffer.alloc(features_file_bytes_max + 1)
   let count = 0
 
   try {
     const fd = fs.openSync(features_file(home), 'r')
 
     try {
-      count = fs.readSync(fd, bytes, 0, bytes.length, 0)
+      const stat = fs.fstatSync(fd)
+
+      if (!stat.isFile() || stat.size > features_file_bytes_max) return {}
+
+      while (count < bytes.length) {
+        const read = fs.readSync(fd, bytes, count, bytes.length - count, count)
+
+        if (read === 0) break
+
+        count += read
+      }
     } finally {
       fs.closeSync(fd)
     }
   } catch {
     return {}
   }
+
+  if (count > features_file_bytes_max) return {}
 
   assert(count <= features_file_bytes_max, 'the switches read are bounded')
   return switched_parse(bytes.subarray(0, count).toString('utf8'))

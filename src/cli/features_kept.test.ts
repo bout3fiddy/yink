@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { primer, primer_chars_max } from './agent_primer'
-import { feature_names, features } from '../shared/features'
+import { feature_names, features, features_file_bytes_max } from '../shared/features'
 import { command_refusal, features_shown } from './feature_commands'
 import { feature_is_on, feature_switch, features_file, features_switched } from './features_kept'
 
@@ -53,6 +53,16 @@ test('a damaged or overlong switch file switches nothing', () => {
   fs.writeFileSync(features_file(home), `{"workflows":false,"pad":"${'x'.repeat(8192)}"}`)
   expect(features_switched(home)).toEqual({})
   expect(feature_is_on('workflows', home)).toBe(features.workflows.on)
+
+  // Exact limit applies; one byte past it is ignored even when the read prefix is valid JSON.
+  const exact = JSON.stringify({ workflows: false }).padEnd(features_file_bytes_max)
+  fs.writeFileSync(features_file(home), exact)
+  expect(features_switched(home)).toEqual({ workflows: false })
+
+  fs.writeFileSync(features_file(home), `${exact} `)
+  expect(features_switched(home)).toEqual({})
+  fs.writeFileSync(features_file(home), `${exact}x`)
+  expect(features_switched(home)).toEqual({})
 })
 
 test('every command of a feature switched off is refused, and none of any other', () => {
