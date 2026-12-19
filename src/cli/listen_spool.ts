@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { process_alive } from '../server/server_state'
 import { assert } from '../shared/assert'
 
 // Requests remembered as handed over. Past it the oldest is forgotten, and a replay of one
@@ -18,12 +19,17 @@ import { assert } from '../shared/assert'
 export const spool_taken_max = 1024
 const beat_ms = 1000
 export const spool_stale_ms = 5000
+export const spool_claim_stale_ms = 60_000
 const wait_ms = 250
 const id_pattern = /^[0-9a-f-]{36}$/
+const claim_pattern = /^([1-9]\d{0,9}) ([0-9a-f-]{36})\n$/
+const pid_pattern = /^[1-9]\d{0,9}$/
 const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
 const ready_of = (directory: string) => path.join(directory, 'ready')
+const claims_of = (directory: string) => path.join(directory, 'claims')
 const taken_of = (directory: string) => path.join(directory, 'taken')
+const claim_of = (directory: string, id: string) => path.join(claims_of(directory), `${id}.claim`)
 const beat_of = (directory: string) => path.join(directory, 'listening')
 const code_of = (error: unknown) => (error as NodeJS.ErrnoException).code
 
@@ -43,7 +49,7 @@ export function spool_listening(directory: string, now_ms: number): boolean {
 export function spool_open(directory: string): (() => void) | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
 
-  for (const part of [directory, ready_of(directory), taken_of(directory)]) {
+  for (const part of [directory, ready_of(directory), claims_of(directory), taken_of(directory)]) {
     fs.mkdirSync(part, { recursive: true, mode: 0o700 })
   }
 
@@ -92,6 +98,7 @@ export function spool_put(directory: string, line: string): void {
 }
 
 function taken_prune(directory: string): void {
+  claims_prune(directory, Date.now())
   const taken = taken_of(directory)
   const names = fs.readdirSync(taken)
 
@@ -108,12 +115,155 @@ function taken_prune(directory: string): void {
   }
 }
 
+type ClaimInfo = {
+  readonly raw: string
+  readonly mtime_ms: number
+  readonly parsed: { readonly pid: number; readonly token: string } | null
+}
+
+function claim_inspect(file: string): ClaimInfo | null {
+  const stat = fs.statSync(file, { throwIfNoEntry: false })
+  if (stat === undefined) return null
+  try {
+    const raw = fs.readFileSync(file, 'utf8')
+    const match = claim_pattern.exec(raw)
+    const parsed = match === null ? null : { pid: Number(match[1]), token: match[2]! }
+    return { raw, mtime_ms: stat.mtimeMs, parsed }
+  } catch (error) {
+    if (code_of(error) === 'ENOENT') return null
+    throw error
+  }
+}
+
+function claim_expired(held: ClaimInfo, now_ms: number): boolean {
+  if (held.parsed === null) return now_ms - held.mtime_ms >= spool_stale_ms
+  return !process_alive(held.parsed.pid) || now_ms - held.mtime_ms >= spool_claim_stale_ms
+}
+
+function claim_drop(file: string, mine: string): void {
+  try {
+    if (fs.readFileSync(file, 'utf8') === mine) fs.rmSync(file, { force: true })
+  } catch (error) {
+    if (code_of(error) !== 'ENOENT') throw error
+  }
+}
+
+function lock_stale(lock: string, now_ms: number): boolean {
+  const stat = fs.statSync(lock, { throwIfNoEntry: false })
+  if (stat === undefined) return true
+  try {
+    const raw = fs.readFileSync(lock, 'utf8').trim()
+    if (pid_pattern.test(raw) && !process_alive(Number(raw))) return true
+  } catch (error) {
+    if (code_of(error) === 'ENOENT') return true
+    throw error
+  }
+  return now_ms - stat.mtimeMs >= spool_stale_ms
+}
+
+function reclaim_lock_acquire(lock: string, now_ms: number): boolean {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      fs.writeFileSync(lock, `${process.pid}\n`, { flag: 'wx', mode: 0o600 })
+      return true
+    } catch (error) {
+      if (code_of(error) !== 'EEXIST') throw error
+    }
+    if (attempt === 1 || !lock_stale(lock, now_ms)) return false
+    fs.rmSync(lock, { force: true })
+  }
+  return false
+}
+
+// Reclaim a claim whose waiter died or timed out, gated by a per-token lock so two waiters never
+// unlink a newly acquired replacement claim.
+function claim_reclaim(directory: string, id: string, claim: string, now_ms: number): boolean {
+  const held = claim_inspect(claim)
+  if (held === null) return true
+  if (!claim_expired(held, now_ms)) return false
+
+  const key = held.parsed?.token ?? 'corrupt'
+  const lock = path.join(claims_of(directory), `${id}.reclaim-${key}`)
+  if (!reclaim_lock_acquire(lock, now_ms)) return false
+  try {
+    const again = claim_inspect(claim)
+    if (again !== null && again.raw === held.raw) fs.rmSync(claim, { force: true })
+  } finally {
+    fs.rmSync(lock, { force: true })
+  }
+  return true
+}
+
+function claim_acquire(directory: string, id: string, mine: string, now_ms: number): boolean {
+  const claim = claim_of(directory, id)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      fs.writeFileSync(claim, mine, { flag: 'wx', mode: 0o600 })
+      return true
+    } catch (error) {
+      if (code_of(error) !== 'EEXIST') throw error
+    }
+    if (attempt === 1 || !claim_reclaim(directory, id, claim, now_ms)) return false
+  }
+  return false
+}
+
+function claims_prune(directory: string, now_ms: number): void {
+  const claims = claims_of(directory)
+  let names: string[]
+  try {
+    names = fs.readdirSync(claims)
+  } catch (error) {
+    if (code_of(error) === 'ENOENT') return
+    throw error
+  }
+  if (names.length === 0) return
+  const ready_ids = new Set(fs.readdirSync(ready_of(directory)).map((name) => name.slice(17, -5)))
+  for (const name of names) {
+    const file = path.join(claims, name)
+    if (name.includes('.reclaim-')) {
+      if (lock_stale(file, now_ms)) fs.rmSync(file, { force: true })
+      continue
+    }
+    if (!name.endsWith('.claim')) continue
+    const id = name.slice(0, -6)
+    const done = !ready_ids.has(id) || fs.existsSync(path.join(taken_of(directory), `${id}.json`))
+    if (!id_pattern.test(id) || !done) continue
+    const held = claim_inspect(file)
+    if (held !== null && claim_expired(held, now_ms)) fs.rmSync(file, { force: true })
+  }
+}
+
+function taken_record(file: string, kept: string, line: string): void {
+  try {
+    fs.linkSync(file, kept)
+  } catch (error) {
+    if (code_of(error) !== 'EEXIST') {
+      if (code_of(error) !== 'ENOENT') throw error
+      try {
+        fs.writeFileSync(kept, line, { flag: 'wx', mode: 0o600 })
+      } catch (write_error) {
+        if (code_of(write_error) !== 'EEXIST') throw write_error
+      }
+    }
+  }
+  // Counted from the handing over, so that the oldest forgotten is the oldest handed over.
+  const now = new Date()
+  try {
+    fs.utimesSync(kept, now, now)
+  } catch (error) {
+    if (code_of(error) !== 'ENOENT') throw error
+  }
+}
+
 export type Taken = { line: string; done: () => void; release: () => void }
 
-// Claim the oldest waiting request. The link into taken is the claim: of two waiters, one
-// makes it. Call done once the line is handed over, or release to leave it for another.
-export function spool_take(directory: string): Taken | null {
+// Claim the oldest waiting request. An exclusive file in claims/ is the in-flight claim (reclaimed
+// if its waiter dies); taken/ records only completed hand-overs so a dead waiter never hides a
+// request from future waiters or board replays.
+export function spool_take(directory: string, now_ms = Date.now()): Taken | null {
   assert(path.isAbsolute(directory), 'the spool is named whole')
+  fs.mkdirSync(claims_of(directory), { recursive: true, mode: 0o700 })
 
   for (const name of fs.readdirSync(ready_of(directory)).sort()) {
     const id = name.slice(17, -5)
@@ -123,25 +273,40 @@ export function spool_take(directory: string): Taken | null {
     const file = path.join(ready_of(directory), name)
     const kept = path.join(taken_of(directory), `${id}.json`)
 
-    try {
-      fs.linkSync(file, kept)
-    } catch (error) {
-      if (code_of(error) === 'EEXIST' || code_of(error) === 'ENOENT') continue
+    if (fs.existsSync(kept)) {
+      fs.rmSync(file, { force: true })
+      continue
+    }
 
+    const claim = claim_of(directory, id)
+    const mine = `${process.pid} ${crypto.randomUUID()}\n`
+    if (!claim_acquire(directory, id, mine, now_ms)) continue
+
+    if (fs.existsSync(kept)) {
+      fs.rmSync(file, { force: true })
+      claim_drop(claim, mine)
+      continue
+    }
+
+    let line: string
+    try {
+      line = fs.readFileSync(file, 'utf8')
+    } catch (error) {
+      claim_drop(claim, mine)
+      if (code_of(error) === 'ENOENT') continue
       throw error
     }
 
-    // Counted from the handing over, so that the oldest forgotten is the oldest handed over.
-    const now = new Date()
-    fs.utimesSync(kept, now, now)
-    const line = fs.readFileSync(kept, 'utf8')
-    // A repeated callback must never release the next waiter's link.
+    // A repeated callback must never release the next waiter's claim.
     let phase: 'claimed' | 'handed' | 'released' = 'claimed'
     const finish = (end: 'handed' | 'released') => {
       if (phase !== 'claimed') return
-
-      fs.rmSync(end === 'handed' ? file : kept, { force: true })
       phase = end
+      if (end === 'handed') {
+        taken_record(file, kept, line)
+        fs.rmSync(file, { force: true })
+      }
+      claim_drop(claim, mine)
     }
     return { line, done: () => finish('handed'), release: () => finish('released') }
   }
