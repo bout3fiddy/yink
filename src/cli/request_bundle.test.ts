@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import fs from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
 import { segments_free } from '../shared/ink_points'
 import { whiteboard_path, type Binding } from '../shared/whiteboard'
 import type { SceneRecord } from './board_context'
@@ -214,6 +216,16 @@ test('take_bundle_fetch hydrates take, hashes and PNG when open, skips when clos
     expect(png_match).not.toBeNull()
     expect(fs.existsSync(png_match![1]!)).toBe(true)
     fs.rmSync(png_match![1]!, { force: true })
+
+    // A link in the place of the output folder is not written through (#203): no picture then.
+    const native = path.dirname(png_match![1]!)
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-link-'))
+    fs.rmSync(native, { recursive: true })
+    fs.symlinkSync(outside, native)
+    expect(await take_bundle_fetch(request, port, binding)).not.toContain('rendered_png:')
+    expect(fs.readdirSync(outside)).toEqual([])
+    fs.unlinkSync(native)
+    fs.rmdirSync(outside)
 
     stage_open = false
     const closed = await take_bundle_fetch(request, port, binding)

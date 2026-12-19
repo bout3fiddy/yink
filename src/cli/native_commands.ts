@@ -318,6 +318,7 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
 // The pictures a render left in a board's folder of outputs, a day after each was made.
 function renders_prune(directory: string, now_ms: number): void {
   assert(path.isAbsolute(directory), 'pictures are pruned by their full path')
+  if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return
 
   for (const name of names_read(directory)) {
     const file = path.join(directory, name)

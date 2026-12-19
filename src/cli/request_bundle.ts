@@ -18,6 +18,7 @@ import { api_request } from './board_client'
 import { box_of, place_of, shape_words, type SceneRecord } from './board_context'
 import type { Box } from './board_map'
 import { output_directory } from './commands'
+import { folder_check } from './context_files'
 import { binding_headers } from './whiteboard_scope'
 
 export const bundle_shapes_max = render_ids_count_max
@@ -304,6 +305,7 @@ async function render_if_open(
 
   const directory = path.join(output_directory(binding.session), 'native')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+  for (const place of [path.dirname(directory), directory]) folder_check(place)
   const file = path.join(directory, `bundle-${Date.now()}-${process.pid}.png`)
   const partial = `${file}.${process.pid}.partial`
   fs.writeFileSync(partial, png!, { mode: 0o600 })

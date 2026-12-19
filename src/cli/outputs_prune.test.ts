@@ -102,17 +102,22 @@ test('rendered pictures go a day after, and agent logs a week after their host h
   }
 })
 
-// A board's folder that is a link is left alone, with what it leads to (#194).
-test('cleanup never follows a link in the place of a board', () => {
+// A board's folder that is a link is left alone, with what it leads to (#194), and so is the
+// folder in it (#203).
+test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follows %s', (link) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-link-'))
   const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
-  const picture = path.join(root, 'elsewhere', 'native', 'render-1-1.png')
-  for (const folder of [native, path.dirname(picture)]) fs.mkdirSync(folder, { recursive: true })
+  const place = path.join(root, 'sessions', link)
+  const elsewhere = path.join(root, 'elsewhere')
+  const picture = path.join(elsewhere, link.endsWith('native') ? '' : 'native', 'render-1-1.png')
+  for (const at of [native, path.dirname(picture), path.dirname(place)]) {
+    fs.mkdirSync(at, { recursive: true })
+  }
   const written = path.join(native, 'scene-3-3.json')
   for (const file of [written, picture]) fs.writeFileSync(file, '')
   const now_ms = Date.now()
   fs.utimesSync(picture, new Date(0), new Date(now_ms - render_kept_ms - 60_000))
-  fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, 'sessions', '6a4e7f0b7700000e'))
+  fs.symlinkSync(elsewhere, place)
   try {
     outputs_prune(written, now_ms, null)
     expect(fs.existsSync(picture)).toBe(true)
