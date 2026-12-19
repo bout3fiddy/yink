@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test'
-import { segment_points, segment_points_count, segments_free } from './ink_points'
+import { b64Vecs } from '@tldraw/tlschema'
+import {
+  record_ink_problem,
+  segment_points,
+  segment_points_count,
+  segments_free,
+} from './ink_points'
 
 test('samples survive packing, are counted without unpacking, and old lists still read', () => {
   const points = Array.from({ length: 257 }, (_, i) => ({
@@ -26,4 +32,37 @@ test('samples survive packing, are counted without unpacking, and old lists stil
   expect(segment_points_count(legacy)).toBe(5)
   expect(segment_points_count(null)).toBe(0)
   expect(segment_points({ type: 'free', path: '' })).toEqual([])
+})
+
+test('record_ink_problem refuses malformed, short, ragged, or non-finite packed paths', () => {
+  const draw = (segments: unknown[]) => ({ typeName: 'shape', type: 'draw', props: { segments } })
+  const highlight = (segments: unknown[]) => ({
+    typeName: 'shape',
+    type: 'highlight',
+    props: { segments },
+  })
+  const path_2d = b64Vecs.encodePoints(
+    [
+      { x: 1, y: 2, z: 0.5 },
+      { x: 5, y: 8, z: 0.5 },
+    ],
+    2,
+  )
+
+  expect(record_ink_problem(draw(segments_free([{ x: 1, y: 2, z: 0.5 }])))).toBeNull()
+  expect(record_ink_problem(draw([{ type: 'free', path: path_2d, dim: 2 }]))).toBeNull()
+  expect(record_ink_problem(draw([{ type: 'free', path: '' }]))).toBeNull()
+  expect(record_ink_problem({ typeName: 'shape', type: 'geo', props: {} })).toBeNull()
+
+  for (const bad of [
+    { type: 'free', path: 'A' },
+    { type: 'free', path: 'AAAA\nAAAA\nAAAA\nAAAA' },
+    { type: 'free', path: 'AAAA' },
+    { type: 'free', path: 'AAAAAAAAAAA=' },
+    { type: 'free', path: 'AAAAAAAAAAAAAAAAAA==' },
+    { type: 'free', path: '////////////////' },
+  ]) {
+    expect(record_ink_problem(draw([bad]))).not.toBeNull()
+    expect(record_ink_problem(highlight([bad]))).not.toBeNull()
+  }
 })

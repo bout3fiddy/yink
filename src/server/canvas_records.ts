@@ -6,7 +6,7 @@
 // Records made here are checked against tldraw's own schema. Records read back from a saved
 // canvas are untrusted like any input, and are checked the same way before they are served.
 
-import { segment_points_count } from '../shared/ink_points'
+import { record_ink_problem, segment_points_count } from '../shared/ink_points'
 import { createTLSchema, type TLRecord } from '@tldraw/tlschema'
 import { assert } from '../shared/assert'
 import { error_reason } from '../shared/error_reason'
@@ -66,7 +66,7 @@ export function record_valid(record: TLRecord, quiet = false): boolean {
     else if (record.typeName === 'binding') schema.types.binding.validate(record)
     else return false
 
-    return true
+    return record_ink_problem(record) === null
   } catch (error) {
     if (!quiet) console.error(error)
 
@@ -88,7 +88,7 @@ export function record_schema_problem(record: TLRecord, before?: TLRecord): stri
       schema.types[record.typeName]
     type.validate(record, before)
 
-    return null
+    return record_ink_problem(record)
   } catch (error) {
     return error_reason(error)
   }

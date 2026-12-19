@@ -36,14 +36,17 @@ import { BoardEvents } from '../server/board_events'
 import { plain_words_valid } from '../server/board_multiplayer'
 import { native_outcome_reply, native_reply_json } from '../server/http_native'
 import { journal_read, type NativeOutcome } from '../server/native_scene'
+import { scene_request_parse } from '../server/native_scene_request'
 import { envelope_decode, type FileName } from '../server/storage'
 import { early_watchers_max } from '../server/voice_early'
 import { uuid_v7 } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
 import { ask_title } from '../shared/board_asks'
 import { board_name_clean } from '../shared/board_session'
+import { record_authorize } from '../shared/canvas_rules'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
+import { record_plain } from '../shared/ink_points'
 import { shape_as_guest } from '../shared/multiplayer'
 import { native_marker_read } from '../shared/native_scene'
 import { page_name_length_max } from '../shared/page_name'
@@ -1157,6 +1160,64 @@ class Simulator {
     )
   }
 
+  private packed_ink_check(): void {
+    assert(this.board !== null, 'a settled board checks packed stroke validation')
+    const read = this.board.native.scene_read()
+    const bad = {
+      id: 'shape:new-bad-ink',
+      typeName: 'shape',
+      type: 'draw',
+      x: 0,
+      y: 0,
+      rotation: 0,
+      index: 'a1',
+      parentId: 'page:page',
+      isLocked: false,
+      opacity: 1,
+      meta: {},
+      props: {
+        color: 'black',
+        fill: 'none',
+        dash: 'draw',
+        size: 'm',
+        segments: [{ type: 'free', path: 'A' }],
+        isComplete: true,
+        isClosed: false,
+        isPen: true,
+        scale: 1,
+        scaleX: 1,
+        scaleY: 1,
+      },
+    }
+    const parsed = scene_request_parse({ adds: [bad], updates: [], deletes: [] })
+    assert(parsed.ok, 'syntax check passes packed draw shape to schema validation')
+    const outcome = this.board.native.edit(
+      {
+        request_id: 'sim-bad-packed-ink',
+        base_sequence: read.base_sequence,
+        request: parsed.request,
+      },
+      () => true,
+    )
+    assert(
+      outcome.kind === 'rejected' && outcome.reason.includes('packed segment'),
+      'native edit refuses malformed packed stroke paths',
+    )
+    const auth = record_authorize(
+      { guest: null, prev: null, next: bad },
+      {
+        session: this.board.session,
+        picture: () => null,
+        video: () => null,
+        record_get: () => undefined,
+        guest_shapes_count: () => 0,
+        canvas_records_count: () => 0,
+      },
+    )
+    assert(auth.kind === 'refused', 'sync authorize refuses malformed packed stroke paths')
+    for (const record of this.board.native.scene_read().records) record_plain(record)
+  }
+
   private canonical_hash_check(): void {
     const raw = '{"id":"shape:proto","typeName":"shape","meta":{"__proto__":{"shown":%s}}}'
     const first = JSON.parse(raw.replace('%s', 'true')) as DocumentRecord
@@ -1203,6 +1264,7 @@ class Simulator {
     this.staged_opening_check()
     this.multiplayer_check()
     this.answer_title_check()
+    this.packed_ink_check()
     this.early_voice_check()
     this.canonical_hash_check()
 

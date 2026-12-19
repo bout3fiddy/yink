@@ -1264,3 +1264,36 @@ test('a chat link keeps its page past undo expiry and restart', async () => {
   const chat = await native.run(request(`chat?session=${native.session}`, ''))
   expect((await chat.json()).items[0]).toMatchObject({ canvas_revision: 1, canvas_page: second.id })
 })
+
+test('a native edit and sync push refuse a packed stroke with an unreadable path', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const run = edit_run(native)
+
+  for (const path of ['A', 'AAAA', '////////////////']) {
+    const rejected = await run({
+      request_id: `bad-ink-${path.length}`,
+      base_sequence: read.base_sequence,
+      adds: [
+        {
+          id: 'shape:new-bad-ink',
+          type: 'draw',
+          x: 0,
+          y: 0,
+          props: { segments: [{ type: 'free', path }] },
+        },
+      ],
+      updates: [],
+      deletes: [],
+    })
+    expect(rejected).toMatchObject({ status: 400, code: 'invalid_records' })
+  }
+
+  const bad_sync = stroke('shape:bad-sync', rough_points)
+  ;(bad_sync.props as Json).segments = [{ type: 'free', path: 'A' }]
+  human(board_of(native))(bad_sync)
+  expect(record(board_of(native), 'shape:bad-sync')).toBeUndefined()
+
+  const after = await scene(native)
+  expect(after.base_sequence).toBe(read.base_sequence)
+})

@@ -12,6 +12,7 @@ import { script_key } from './board_script'
 import { canvas_video_asset_id, canvas_video_asset_proper } from './canvas_video'
 import { video_hash_pattern, type VideoKept } from './chat_video'
 import { canvas_records_count_max } from './constants'
+import { record_ink_problem } from './ink_points'
 import {
   guest_shape_id_pattern,
   guest_shapes_max,
@@ -175,6 +176,7 @@ export function record_authorize<T extends CanvasRuleRecord>(
   const kept = (hash: string) => picture_kept(hash, context)
   const shown = (hash: string) => video_shown(hash, context) !== null
   if (picture_shape_problem(next, kept, false, shown)) return refused
+  if (record_ink_problem(next) !== null) return refused
   if (guest === null || prev !== null) return { kind: 'kept', record: next }
 
   const stamped = shape_as_guest(next, guest)

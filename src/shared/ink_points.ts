@@ -66,6 +66,42 @@ const point_plain = (point: unknown): point is InkPoint => {
   return !!p && [p.x, p.y, p.z ?? 0.5].every((n) => typeof n === 'number' && Number.isFinite(n))
 }
 
+const packed_base64_pattern =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
+// Why a stroke cannot be read back, or null if it can. The tldraw schema checks a packed
+// segment's path only as a string, so malformed base64, ragged payloads, and non-finite points
+// are refused here.
+export function record_ink_problem(record: unknown): string | null {
+  assert(record !== undefined, 'a record was named')
+  if (!inked(record)) return null
+
+  for (const segment of record.props.segments) {
+    if (segment === null || typeof segment !== 'object' || typeof segment.path !== 'string') {
+      continue
+    }
+    if (segment.path === '') continue
+    if (!packed_base64_pattern.test(segment.path)) return 'A packed segment is a readable path.'
+
+    const padding = segment.path.endsWith('==') ? 2 : segment.path.endsWith('=') ? 1 : 0
+    const bytes = (segment.path.length / 4) * 3 - padding
+    const [first, step] = dim_of(segment) === 2 ? [8, 4] : [12, 6]
+    if (bytes < first || (bytes - first) % step !== 0) {
+      return 'A packed segment is a readable path.'
+    }
+
+    try {
+      const points = segment_points(segment)
+      if (!points.every(point_plain)) return 'A packed segment holds only finite points.'
+    } catch {
+      return 'A packed segment is a readable path.'
+    }
+  }
+
+  assert(record.props.segments.length >= 0, 'segments were checked')
+  return null
+}
+
 // A stroke as an agent reads it: each segment's samples as a plain list of points. Any other
 // record is given as it is.
 export function record_plain<R>(record: R): R {

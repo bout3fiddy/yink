@@ -672,7 +672,7 @@ test('event/crop accepts a selection alongside one ghost-ink crop and rejects ex
       fill: 'none',
       dash: 'draw',
       size: 'm',
-      segments: [{ type: 'straight', path: 'AAAAAAAAAAA=' }],
+      segments: [{ type: 'straight', path: 'AAAAAAAAAAAAAAAA' }],
       isComplete: true,
       isClosed: false,
       isPen: true,
