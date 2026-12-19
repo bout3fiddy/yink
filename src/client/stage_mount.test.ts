@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test'
 import { runInNewContext } from 'node:vm'
-import { Box, TLDOCUMENT_ID, type Editor } from 'tldraw'
+import { Box, TLDOCUMENT_ID, type Editor, type TLShape } from 'tldraw'
 import { transformed } from '../../tests/latency_transform'
 
 mock.module('@tldraw/assets/imports.vite', () => ({ getAssetUrlsByImport: () => ({}) }))
@@ -21,7 +21,8 @@ test('a queued whole-board export renders at rest without holding rest across aw
   const editor = {
     store: { get: () => document_record },
     getCurrentPageShapeIds: () => new Set(['shape:a']),
-    getCurrentPageShapes: () => [],
+    getCurrentPageShapes: () => [{ id: 'shape:a', type: 'geo', meta: {} }] as unknown as TLShape[],
+    isShapeOfType: (shape: TLShape, type: string) => shape.type === type,
     getCurrentPageBounds: () => {
       bounds_seen.push(views.effect(editor as unknown as Editor)!.state.view!)
       return new Box(0, 0, 10, 10)
@@ -104,7 +105,8 @@ test('a whole-board export runs exportToSvg at rest after fonts without holding 
   const editor = {
     store: { get: () => record },
     getCurrentPageShapeIds: () => new Set(['shape:a']),
-    getCurrentPageShapes: () => [],
+    getCurrentPageShapes: () => [{ id: 'shape:a', type: 'geo', meta: {} }] as unknown as TLShape[],
+    isShapeOfType: (shape: TLShape, type: string) => shape.type === type,
     getCurrentPageBounds: () => new Box(0, 0, 10, 10),
     toImage: sdk_editor.toImage.bind(sdk_editor),
   } as unknown as Editor
@@ -130,4 +132,34 @@ test('a whole-board export runs exportToSvg at rest after fonts without holding 
   const bytes = await pending
   expect(bytes instanceof Uint8Array).toBe(true)
   expect(views.effect(editor)?.state.view).toBe('on')
+})
+
+test('whole-board agent PNGs and rest visibility exclude unapproved guest shapes', async () => {
+  const views = new NativeViewChoice()
+  const guest = {
+    id: 'shape:guest',
+    type: 'geo',
+    meta: { guest: { id: '0123456789abcdef', name: 'Visitor' } },
+  } as unknown as TLShape
+  const owner = { id: 'shape:owner', type: 'geo', meta: {} } as unknown as TLShape
+  let rendered: readonly string[] = []
+  const editor = {
+    store: { get: () => ({ id: TLDOCUMENT_ID, typeName: 'document', meta: {} }) },
+    getCurrentPageShapeIds: () => new Set([guest.id, owner.id]),
+    getCurrentPageShapes: () => [guest, owner],
+    getCurrentPageBounds: () => new Box(0, 0, 100, 100),
+    isShapeOfType: (shape: TLShape, type: string) => shape.type === type,
+    toImage: (ids: readonly string[]) => {
+      rendered = ids
+      return Promise.resolve({ blob: new Blob(['png']) })
+    },
+  } as unknown as Editor
+
+  expect(views.visibility(guest, editor)).toBe('inherit')
+  expect(views.at_rest(() => views.visibility(guest, editor))).toBe('hidden')
+  expect(views.at_rest(() => views.visibility(owner, editor))).toBe('inherit')
+  expect(views.visibility(guest, editor)).toBe('inherit')
+
+  await canvas_image(editor, undefined, views)
+  expect(rendered).toEqual([owner.id])
 })

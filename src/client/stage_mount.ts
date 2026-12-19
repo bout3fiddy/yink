@@ -27,6 +27,7 @@ import {
 import { motion_curve, motion_ms } from './motion'
 import { preview_turn } from './after_paint'
 import { page_quiet_start } from './page_quiet'
+import { shape_is_guest } from '../shared/multiplayer'
 import { export_lane, preview_changes } from './export_lane'
 import { preview_draw } from './preview_layers'
 import { page_thumbs_for } from './page_thumbs'
@@ -403,7 +404,10 @@ export async function canvas_image(
   const image = await export_lane(
     () => {
       const draw = () => {
-        const ids = [...editor.getCurrentPageShapeIds()]
+        const ids = editor
+          .getCurrentPageShapes()
+          .filter((shape) => !shape_is_guest(shape))
+          .map((shape) => shape.id)
         const reach = blocks_reach(editor)
         const bounds = reach ?? editor.getCurrentPageBounds()
 

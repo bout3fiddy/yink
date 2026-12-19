@@ -29,6 +29,7 @@ import {
   type TLShapeId,
 } from 'tldraw'
 import { assert } from '../shared/assert'
+import { shape_is_guest } from '../shared/multiplayer'
 import type { SceneTap, ViewState } from '../shared/scene_controls'
 import {
   shape_view_read,
@@ -85,7 +86,10 @@ export class NativeViewChoice {
 
   // Given to the canvas once, before it mounts. Re-run by the canvas whenever what it reads
   // changes: the shape, the document's controls, the choice, or an arrow's bindings.
+  // During agent rest renders, unapproved guest shapes stay hidden even on unviewed boards.
   readonly visibility = (shape: TLShape, editor: Editor): 'hidden' | 'inherit' => {
+    if (this.mode.get() === 'rest' && shape_is_guest(shape)) return 'hidden'
+
     const effect = this.effect(editor)
 
     if (effect === null) return 'inherit'

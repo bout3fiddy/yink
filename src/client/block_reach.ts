@@ -5,6 +5,7 @@
 
 import { Box, type Editor, type TLShape } from 'tldraw'
 import { block_overhang, block_read } from '../shared/board_block'
+import { shape_is_guest } from '../shared/multiplayer'
 
 const size_px: Readonly<Record<string, number>> = { s: 18, m: 24, l: 36, xl: 44 }
 
@@ -33,6 +34,7 @@ export function blocks_reach(editor: Editor): Box | undefined {
   let reach: Box | undefined
 
   for (const shape of editor.getCurrentPageShapes()) {
+    if (shape_is_guest(shape)) continue
     const card = block_card_box(editor, shape)
 
     if (card !== undefined) reach = (reach ?? page?.clone() ?? card.clone()).union(card)
