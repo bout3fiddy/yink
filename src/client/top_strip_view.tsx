@@ -16,7 +16,7 @@ import {
 import type { BoardProject } from '../shared/board_project'
 import { button_taps } from './contacts'
 import { icon_boards, icon_home } from './icons'
-import { path_home, place_path, type Place } from './home_place'
+import { place_path, type Place } from './home_place'
 import { motion_ease, motion_ms } from './motion'
 import { strip_folds, strip_open, type StripPress } from './top_strip'
 import { board_home_set, use_board_home } from './board_home_open'
@@ -141,7 +141,7 @@ export function TopStrip({ board, toggle, open, title, project, rail, ...moves }
   const home = (
     <a
       className="rail-toggle title__home"
-      href={path_home}
+      href={place_path('home', window_search())}
       draggable={false}
       aria-label="Home"
       title="Home"
@@ -216,7 +216,7 @@ function StripName({ board, name, project, open, onPlace }: NameProps) {
       {project !== null && to !== null && open && (
         <a
           className="title__project"
-          href={place_path(to, '')}
+          href={place_path(to, window_search())}
           draggable={false}
           onClick={(event) => place_go(event, to, onPlace)}
         >
@@ -238,6 +238,10 @@ function StripName({ board, name, project, open, onPlace }: NameProps) {
       )}
     </h1>
   )
+}
+
+function window_search(): string {
+  return typeof window === 'undefined' ? '' : window.location.search
 }
 
 // A place is a real link, so it opens in a tab of its own with the usual modifier click.

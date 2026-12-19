@@ -55,6 +55,6 @@ function subscribe(listener: () => void): () => void {
 
 // Whether the home of `session` is open now.
 export function use_board_home(session: string | null): boolean {
-  const on = useSyncExternalStore(subscribe, board_home_open_on)
+  const on = useSyncExternalStore(subscribe, board_home_open_on, board_home_open_on)
   return session !== null && on === session
 }
