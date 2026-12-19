@@ -135,7 +135,9 @@ function use_checked(onCheck: Props['onCheck']) {
 }
 
 // What waits on the person: the answers not yet opened and the questions, then those opened.
-export function Waiting({ waiting, named, now_ms, onAsk, onCheck, hideEmpty = false }: WaitingProps) {
+export function Waiting({
+  waiting, named, now_ms, onAsk, onCheck, hideEmpty = false,
+}: WaitingProps) {
   const checked = use_checked(onCheck)
   const { back, check } = checked
   // A check taken back puts the answer back where it was, though checking it read it.

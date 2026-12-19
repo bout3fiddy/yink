@@ -41,7 +41,9 @@ import {
   PagesTree,
   type PageMarks,
 } from './page_folders_view'
-import { page_visit_keep, page_visits_listed, page_visits_read, type PageVisit } from './page_visits'
+import {
+  page_visit_keep, page_visits_listed, page_visits_read, type PageVisit,
+} from './page_visits'
 import { place_go } from './place_go'
 import { tally_none } from './rail_mark'
 
@@ -141,19 +143,12 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
       <h2 className="board-home__title">{title}</h2>
       {about !== '' && <p className="board-home__about">{about}</p>}
       <LastVisited
-        visits={visits}
-        listed={listed}
-        tree={tree}
-        current={current}
-        agents={agents}
-        now_ms={now_ms}
-        onTurn={go.page}
+        visits={visits} listed={listed} tree={tree} current={current}
+        agents={agents} now_ms={now_ms} onTurn={go.page}
       />
       <div className="board-home__waiting">
         <Waiting
-          waiting={waiting}
-          named={(ask) => where(ask.page)}
-          now_ms={now_ms}
+          waiting={waiting} named={(ask) => where(ask.page)} now_ms={now_ms}
           onAsk={(ask) => go.chat(ask.chat ?? ask.who, ask.page)}
           onCheck={tick}
           hideEmpty
@@ -167,11 +162,8 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
           onPage={() => go.page_new(listed, tree, null)}
         />
         <PagesTree
-          editor={editor}
-          tree={tree}
-          listed={listed}
-          current={current}
-          editable={editable}
+          editor={editor} tree={tree} listed={listed}
+          current={current} editable={editable}
           marks={page_marks(waiting, agents)}
           opening={opening(tree, current, working)}
           naming={naming}
@@ -184,9 +176,7 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
         />
       </section>
       <AtWork
-        working={working}
-        where={where}
-        now_ms={now_ms}
+        working={working} where={where} now_ms={now_ms}
         onAgent={(agent) => go.chat(agent.name, agent.page)}
       />
       <HomeFiles editor={editor} session={session} onFiles={onFiles} onGo={go.file} />

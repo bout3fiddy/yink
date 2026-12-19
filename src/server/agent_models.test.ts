@@ -178,7 +178,7 @@ const agy_models_sample = [
   'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
 ].join('\n')
 
-test('agy offers only Gemini families and launches each thinking level as its variant', async () => {
+test('agy lists only Gemini families and launches each thinking level as its variant', async () => {
   const listed = agy_listed(agy_models_sample)!
   const model = 'gemini-4-neon-xhigh'
   const agent = { ...claude, start: 'agy', model }
