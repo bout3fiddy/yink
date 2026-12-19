@@ -28,7 +28,7 @@ import { use_features } from './features_data'
 import { FileGlyph, FileIconAction, FileLineSaid, file_title } from './file_card'
 import { follow_page_turned } from './follow_bindings'
 import { asks_now, asks_with_unread, use_ticks } from './home_asks'
-import { use_latest } from './home_latest'
+import { ago_words, use_latest } from './home_latest'
 import { AgentLine, ask_unread, Waiting } from './home_lines'
 import { agents_listed } from './home_summary'
 import { icon_plus_page, icon_project_new, icon_row_opens } from './icons'
@@ -41,6 +41,7 @@ import {
   PagesTree,
   type PageMarks,
 } from './page_folders_view'
+import { page_visit_keep, page_visits_listed, page_visits_read, type PageVisit } from './page_visits'
 import { place_go } from './place_go'
 import { tally_none } from './rail_mark'
 
@@ -57,6 +58,14 @@ type Props = {
 export function BoardHome(props: Props) {
   const open = use_board_home(props.session)
   const presence = use_presence<HTMLDivElement>(open)
+  const current = useValue('board home current page', () => props.editor.getCurrentPageId(), [
+    props.editor,
+  ])
+
+  // Remember which page this device is on while the drawing is in front, not while home is open.
+  useEffect(() => {
+    if (!open) page_visit_keep(props.session, current)
+  }, [open, props.session, current])
 
   // Leaving this board puts its home away; a board chosen from a list has opened its own.
   useEffect(() => () => board_home_close(props.session), [props.session])
@@ -117,6 +126,10 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
   const now_ms = Date.now()
   const go = use_goes(editor, session, onChat)
   const working = agents_listed(agents.filter((agent) => agent.state !== 'idle'), now_ms)
+  const visits = useMemo(
+    () => page_visits_listed(page_visits_read(session), listed),
+    [session, listed],
+  )
   const where = (page: string | null) => page_named(listed, page) ?? title
   useEffect(() => {
     const escape = (event: KeyboardEvent) => event.key === 'Escape' && board_home_set(null)
@@ -127,6 +140,15 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
     <div className="board-home__body">
       <h2 className="board-home__title">{title}</h2>
       {about !== '' && <p className="board-home__about">{about}</p>}
+      <LastVisited
+        visits={visits}
+        listed={listed}
+        tree={tree}
+        current={current}
+        agents={agents}
+        now_ms={now_ms}
+        onTurn={go.page}
+      />
       <div className="board-home__waiting">
         <Waiting
           waiting={waiting}
@@ -134,6 +156,7 @@ function HomeOpen({ editor, session, title, onChat, onFiles }: Props) {
           now_ms={now_ms}
           onAsk={(ask) => go.chat(ask.chat ?? ask.who, ask.page)}
           onCheck={tick}
+          hideEmpty
         />
       </div>
       <section className="board-home__pages" aria-label="Pages">
@@ -265,25 +288,77 @@ type WorkProps = {
   onAgent: (agent: AgentNow) => void
 }
 
+type RecentProps = {
+  visits: readonly PageVisit[]
+  listed: readonly PageListed[]
+  tree: FolderTree
+  current: string
+  agents: readonly AgentNow[]
+  now_ms: number
+  onTurn: (page: string) => void
+}
+
+function LastVisited({ visits, listed, tree, current, agents, now_ms, onTurn }: RecentProps) {
+  if (visits.length === 0) return null
+
+  const folder_name = (page: string): string | null => {
+    const id = folder_of(tree, page)
+    return id === null ? null : (tree.folders.find((one) => one.id === id)?.name ?? null)
+  }
+
+  return (
+    <section className="lines__part board-home__recent" aria-label="Last visited">
+      <h3 className="lines__head">Last visited</h3>
+      <ul className="lines__list board-home__lines">
+        {visits.map((visit) => {
+          const name = page_named(listed, visit.id)
+          if (name === null) return null
+
+          const folder = folder_name(visit.id)
+          const here = visit.id === current
+          const has_agent = agents.some((agent) => agent.page === visit.id)
+          return (
+            <li key={visit.id}>
+              <Button
+                kind="row"
+                className="board-home__recent-row"
+                aria-current={here ? 'page' : undefined}
+                onClick={() => onTurn(visit.id)}
+              >
+                <span className="board-home__recent-slot" aria-hidden="true">
+                  {has_agent && <span className="board-home__recent-dot" />}
+                </span>
+                <span className="board-home__recent-name">{name}</span>
+                <span className="board-home__recent-meta">
+                  {folder !== null && <span className="board-home__recent-folder">{folder}</span>}
+                  <span className="board-home__recent-when">{ago_words(visit.at_ms, now_ms)}</span>
+                </span>
+              </Button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function AtWork({ working, where, now_ms, onAgent }: WorkProps) {
+  if (working.length === 0) return null
+
   return (
     <section className="lines__part board-home__work" aria-label="At work">
       <h3 className="lines__head">At work</h3>
-      {working.length === 0 ? (
-        <p className="lines__none">An agent at work here shows here.</p>
-      ) : (
-        <ul className="lines__lanes board-home__lines">
-          {working.map((agent) => (
-            <AgentLine
-              key={agent.id}
-              agent={agent}
-              where={where(agent.page)}
-              now_ms={now_ms}
-              onAgent={onAgent}
-            />
-          ))}
-        </ul>
-      )}
+      <ul className="lines__lanes board-home__lines">
+        {working.map((agent) => (
+          <AgentLine
+            key={agent.id}
+            agent={agent}
+            where={where(agent.page)}
+            now_ms={now_ms}
+            onAgent={onAgent}
+          />
+        ))}
+      </ul>
     </section>
   )
 }
@@ -309,12 +384,11 @@ function HomeFiles({ editor, session, onFiles, onGo }: FilesProps) {
   const pages = use_file_pages(editor, flags?.files === true ? session : null)
   const count = files_count(pages)
 
-  if (flags?.files !== true) return null
+  if (flags?.files !== true || count === 0) return null
 
   return (
     <section className="lines__part board-home__files" aria-label="Files">
       <h3 className="lines__head">Files</h3>
-      {count === 0 && <p className="lines__none">A PDF or video shared here shows here.</p>}
       <ul className="lines__list board-home__lines">
         {files_newest(pages).map(({ id, file }) => (
           <li key={id} className="file-line">

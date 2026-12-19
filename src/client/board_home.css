@@ -21,46 +21,111 @@
    right, from the top to the foot. */
 .board-home__body {
   display: grid;
-  grid-template-columns: minmax(0, 540px) minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto auto 1fr;
+  grid-template-columns: minmax(0, 492px) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto auto auto 1fr;
   align-content: start;
-  column-gap: 64px;
+  column-gap: 48px;
   box-sizing: border-box;
   min-height: 100%;
-  padding: calc(max(var(--edge), env(safe-area-inset-top)) + var(--module) + 24px)
-    max(64px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom))
-    max(64px, env(safe-area-inset-left));
+  padding: calc(max(var(--edge), env(safe-area-inset-top)) + var(--module) + 16px)
+    max(48px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom))
+    max(48px, env(safe-area-inset-left));
 }
 
 .board-home__title {
   grid-column: 1;
   margin: 0;
   color: var(--ink);
-  font: var(--text-title);
+  font: var(--text-heading);
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .board-home__about {
   grid-column: 1;
   margin: 0;
-  padding-top: 8px;
+  padding-top: 6px;
   color: var(--lead);
   font: var(--text-waits);
 }
 
+.board-home__recent {
+  grid-column: 1;
+  padding-top: 20px;
+}
+
+.button.board-home__recent-row {
+  width: 100%;
+  gap: 10px;
+  min-width: 0;
+}
+
+.button.board-home__recent-row[aria-current='page'] {
+  background: var(--moss);
+}
+
+.board-home__recent-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.board-home__recent-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sprout);
+}
+
+.board-home__recent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-home__recent-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-shrink: 0;
+  color: var(--lead);
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.board-home__recent-folder {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-home__recent-when {
+  white-space: nowrap;
+}
+
 .board-home__waiting {
   grid-column: 1;
-  padding-top: 36px;
+  padding-top: 24px;
+}
+
+.board-home__waiting:empty {
+  display: none;
 }
 
 .board-home__work {
   grid-column: 1;
-  padding-top: 28px;
+  padding-top: 24px;
 }
 
 .board-home__files {
   grid-column: 1;
-  padding-top: 28px;
+  padding-top: 24px;
 }
 
 /* A line reaches past the column's edge by its own room, so its words stand on the column's. */
@@ -155,7 +220,11 @@
   .board-home__pages {
     grid-row: auto;
     grid-column: 1;
-    padding-top: 36px;
+    padding-top: 24px;
+  }
+
+  .board-home__recent-folder {
+    display: none;
   }
 }
 

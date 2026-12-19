@@ -106,6 +106,7 @@ export function HomeLines({ waiting, working, list, onAsk, onAgent, onCheck }: P
 export type WaitingProps = Pick<Props, 'waiting' | 'onAsk' | 'onCheck'> & {
   named: (ask: Ask) => string
   now_ms: number
+  hideEmpty?: boolean
 }
 
 // The answer last checked by a swipe, said for a few seconds with Undo, and the one taken back.
@@ -134,11 +135,12 @@ function use_checked(onCheck: Props['onCheck']) {
 }
 
 // What waits on the person: the answers not yet opened and the questions, then those opened.
-export function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps) {
+export function Waiting({ waiting, named, now_ms, onAsk, onCheck, hideEmpty = false }: WaitingProps) {
   const checked = use_checked(onCheck)
   const { back, check } = checked
   // A check taken back puts the answer back where it was, though checking it read it.
   const { open, opened } = waiting_split(waiting, (ask) => ask_id(ask) === back || ask_unread(ask))
+  if (hideEmpty && waiting.length === 0 && !checked.open) return null
   return (
     <section className="lines__part" aria-label="Waiting for you">
       <h2 className="lines__head">Waiting for you</h2>
@@ -151,7 +153,9 @@ export function Waiting({ waiting, named, now_ms, onAsk, onCheck }: WaitingProps
           </Button>
         </p>
       </Fold>
-      {waiting.length === 0 && <p className="lines__none">Questions and answers wait here.</p>}
+      {!hideEmpty && waiting.length === 0 && (
+        <p className="lines__none">Questions and answers wait here.</p>
+      )}
       {open.length > 0 && (
         <ul className="lines__list">
           {open.map((ask) => (

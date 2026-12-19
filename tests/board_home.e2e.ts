@@ -35,6 +35,12 @@ test('pages go in folders on the board’s home, and every device sees them', as
 
     let tree = await board_home_open(ipad)
     await expect(tree.getByRole('button', { name: /^Page 1/ })).toHaveAttribute('aria-current', 'page')
+    // Empty sections are omitted completely: no empty states on Board home.
+    await expect(ipad.locator('.board-home').getByRole('region', { name: 'Waiting for you' })).toHaveCount(0)
+    await expect(ipad.locator('.board-home').getByRole('region', { name: 'At work' })).toHaveCount(0)
+    await expect(ipad.locator('.board-home').getByRole('region', { name: 'Files' })).toHaveCount(0)
+    const recent = ipad.locator('.board-home').getByRole('region', { name: 'Last visited' })
+    await expect(recent.getByRole('button', { name: /^Page 1/ })).toHaveAttribute('aria-current', 'page')
     await ipad.getByRole('button', { name: 'New folder' }).click()
     await ipad.getByRole('textbox', { name: 'Folder name' }).fill('Sketches')
     await ipad.keyboard.press('Enter')
@@ -80,8 +86,12 @@ test('pages go in folders on the board’s home, and every device sees them', as
     await expect(tree.getByRole('region')).toHaveCount(0)
     await expect(tree.locator('.rail__item')).toHaveCount(2)
 
-    // A page pressed turns the canvas to it.
-    await tree.getByRole('button', { name: /^Page 1/ }).click()
+    // Last visited lists the newest page first and jumps straight back to an earlier page.
+    const recent_now = ipad.locator('.board-home').getByRole('region', { name: 'Last visited' })
+    await expect(recent_now.getByRole('button')).toHaveCount(2)
+    await expect(recent_now.getByRole('button').first()).toHaveAttribute('aria-current', 'page')
+    await recent_now.getByRole('button', { name: /^Page 1/ }).click()
+    await expect(ipad.locator('.board-home')).toHaveCount(0)
     await expect.poll(() => page_in_front(ipad)).toBe('page:page')
   })
 })
