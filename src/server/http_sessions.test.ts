@@ -78,11 +78,34 @@ test('boards are listed, made and renamed; names are plain text and bounded', as
   const renamed = await post('/api/sessions/rename', { session: id, name: '<b>Ops</b>' })
   expect(await json(renamed)).toMatchObject({ session: { id, name: '<b>Ops</b>' } })
 
-  for (const name of ['', '   ', 'two\nlines', 'x'.repeat(81), 7]) {
+  for (const name of [
+    '',
+    '   ',
+    'two\nlines',
+    'Ledger\u061capproved',
+    'Ledger\u200eapproved',
+    'Ledger\u200fapproved',
+    'Ledger\u202eapproved',
+    'Ledger\u2066approved',
+    'Ledger\u{e0001}approved',
+    'x'.repeat(81),
+    7,
+  ]) {
     const refused = await post('/api/sessions/rename', { session: id, name })
     expect(refused.status, String(name)).toBe(400)
     expect(await json(refused)).toMatchObject({ code: 'invalid_name' })
+    const created_bad = await post('/api/sessions', { name })
+    expect(created_bad.status, String(name)).toBe(400)
+    expect(await json(created_bad)).toMatchObject({ code: 'invalid_name' })
   }
+  const emoji = await post('/api/sessions/rename', {
+    session: id,
+    name: 'Board \u{1f469}\u200d\u{1f4bb}',
+  })
+  expect(emoji.status).toBe(200)
+  expect(await post('/api/sessions/rename', { session: id, name: '<b>Ops</b>' })).toMatchObject({
+    status: 200,
+  })
 
   const unknown = await post('/api/sessions/rename', { session: 'ffffffffffffffff', name: 'X' })
   expect(unknown.status).toBe(404)

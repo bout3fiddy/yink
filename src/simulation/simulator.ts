@@ -39,6 +39,7 @@ import { journal_read, type NativeOutcome } from '../server/native_scene'
 import { envelope_decode, type FileName } from '../server/storage'
 import { uuid_v7 } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
+import { board_name_clean } from '../shared/board_session'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
 import { shape_as_guest } from '../shared/multiplayer'
@@ -1053,10 +1054,15 @@ class Simulator {
   private multiplayer_check(): void {
     assert(this.board !== null, 'a settled board checks multiplayer plain text')
     assert(plain_words_valid('hello \u{1f469}\u200d\u{1f4bb}'), 'plain words keep ZWJ emoji')
+    assert(
+      board_name_clean('Board \u{1f469}\u200d\u{1f4bb}', 80) !== null,
+      'board names keep ZWJ emoji',
+    )
     const now_ms = this.time.now_ms()
     const guest = { id: '0123456789abcdef', name: 'Guest' }
     for (const mark of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066']) {
       const hidden = `safe${mark}text`
+      assert(board_name_clean(hidden, 80) === null, 'board names refuse every bidi control mark')
       assert(
         this.board.multiplayer.post_message('guest', guest.id, guest.name, hidden) === null,
         'guest chat refuses every bidi control mark',

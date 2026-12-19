@@ -24,21 +24,19 @@ export type BoardSession = {
 // A deep link names the board and the role: `/s/<id>` presents it and `/s/<id>/draw` draws.
 const path_session_pattern = /^\/s\/([^/]{1,64})(\/draw)?$/
 
-// The two Unicode separators that end a line, as the C0 and C1 controls do.
-const line_separator_code = 0x2028
-const paragraph_separator_code = 0x2029
+// Control characters, line/paragraph breaks, bidi controls, and tags are refused in names,
+// while ordinary emoji (including ZWJ sequences) remain allowed.
+const unplain_name_pattern =
+  /[\0-\x1f\x7f-\x9f\u2028\u2029\p{Bidi_Control}\u{e0000}-\u{e007f}]/u
 
-// A name is plain text: one line, no control characters, spaces collapsed, within its limit.
-// Null means the value cannot be a name; the caller refuses it rather than correct it.
+// A name is plain text: one line, no control or bidi characters, spaces collapsed, within its
+// limit. Null means the value cannot be a name; the caller refuses it rather than correct it.
 export function board_name_clean(value: unknown, length_max: number): string | null {
   assert(length_max > 0, 'a name limit is positive')
 
   if (typeof value !== 'string' || value.length > length_max * 4) return null
 
-  // Control characters, line breaks included, are refused, not stripped.
-  for (let index = 0; index < value.length; index += 1) {
-    if (character_forbidden(value.charCodeAt(index))) return null
-  }
+  if (unplain_name_pattern.test(value)) return null
 
   const name = value.trim().replace(/\s+/g, ' ')
 
@@ -46,16 +44,6 @@ export function board_name_clean(value: unknown, length_max: number): string | n
 
   assert(name === name.trim(), 'a clean name has no outer spaces')
   return name
-}
-
-function character_forbidden(code: number): boolean {
-  assert(Number.isInteger(code) && code >= 0, 'a character code is a whole number')
-  return (
-    code < 0x20 ||
-    (code >= 0x7f && code <= 0x9f) ||
-    code === line_separator_code ||
-    code === paragraph_separator_code
-  )
 }
 
 export function board_stage_path(id: string): string {
