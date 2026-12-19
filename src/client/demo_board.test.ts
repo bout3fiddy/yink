@@ -63,6 +63,32 @@ test('a picture from anywhere but the board’s folder fails the whole board', (
   }
 })
 
+test('foreign shapes, linked images and non-image assets fail the whole board', () => {
+  for (const type of ['bookmark', 'embed', 'video']) {
+    const shape = { 'shape:b': { id: 'shape:b', typeName: 'shape', type, props: {} } }
+    expect(demo_board_read('alerts', board(shape))).toBeNull()
+  }
+  const linked = {
+    'shape:b': {
+      id: 'shape:b',
+      typeName: 'shape',
+      type: 'image',
+      props: { url: 'https://example.com' },
+    },
+  }
+  expect(demo_board_read('alerts', board(linked))).toBeNull()
+  const local_image = {
+    'shape:b': { id: 'shape:b', typeName: 'shape', type: 'image', props: { url: '' } },
+  }
+  expect(demo_board_read('alerts', board(local_image))).not.toBeNull()
+  for (const type of ['bookmark', 'video']) {
+    const asset = {
+      'asset:b': { id: 'asset:b', typeName: 'asset', type, props: { src: picture } },
+    }
+    expect(demo_board_read('alerts', board(asset))).toBeNull()
+  }
+})
+
 test('an empty board, or one past the bound on records, is refused', () => {
   const empty = { format: demo_format, snapshot: { store: {}, schema: {} } }
   expect(demo_board_read('alerts', empty)).toBeNull()

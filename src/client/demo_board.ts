@@ -5,6 +5,7 @@
 
 import type { TLAssetStore, TLStoreSnapshot } from 'tldraw'
 import { assert } from '../shared/assert'
+import { shape_types_foreign } from '../shared/board_picture'
 
 export const demo_format = 'tldraw-sync.demo.1'
 export const demo_chars_max = 8 * 1024 * 1024
@@ -31,9 +32,22 @@ const plain = (value: unknown): value is Plain =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const picture_held = (record: Plain): boolean =>
+  (record.type === undefined || record.type === 'image') &&
   plain(record.props) &&
   typeof record.props.src === 'string' &&
   picture_pattern.test(record.props.src)
+
+// A demo board renders only local ink and pictures: no foreign embeds, bookmarks, videos or
+// linked images.
+const shape_held = (record: Plain): boolean => {
+  if ((shape_types_foreign as readonly unknown[]).includes(record.type)) return false
+  if (record.type === 'video') return false
+  if (record.type === 'image' && plain(record.props)) {
+    const { url } = record.props
+    if (url !== undefined && url !== '') return false
+  }
+  return true
+}
 
 // The board in a file, or null when it is not one: nothing of a file that fails is shown.
 export function demo_board_read(name: string, value: unknown): DemoBoard | null {
@@ -55,6 +69,8 @@ export function demo_board_read(name: string, value: unknown): DemoBoard | null 
     if (!kinds.has(record.typeName)) return null
 
     if (record.typeName === 'asset' && !picture_held(record)) return null
+
+    if (record.typeName === 'shape' && !shape_held(record)) return null
   }
 
   return { name, snapshot: { store, schema } as unknown as TLStoreSnapshot }
@@ -86,6 +102,7 @@ export function demo_assets(folder: URL): TLAssetStore {
       throw new Error('Pictures cannot be added to this board.')
     },
     resolve: (asset) => {
+      if (asset.type !== undefined && asset.type !== 'image') return null
       const src = asset.props.src
       return typeof src === 'string' && picture_pattern.test(src) ? new URL(src, folder).href : null
     },
