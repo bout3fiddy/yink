@@ -109,6 +109,10 @@ function next_action_text(next_action: NextAction): string {
   return `run ${next_action.command}`
 }
 
+// Settled when what was printed has left. main waits for it before it exits: a pipe takes 64 KB
+// at a time, and the rest of a longer answer was lost.
+export let printed: Promise<void> = Promise.resolve()
+
 function line_write(value: Record<string, unknown>): void {
-  process.stdout.write(`${JSON.stringify(value)}\n`)
+  printed = new Promise((left) => process.stdout.write(`${JSON.stringify(value)}\n`, () => left()))
 }

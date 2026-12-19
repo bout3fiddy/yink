@@ -917,8 +917,8 @@ muted for 30 days.`,
 Add a to-do directly to the open list. Bound agents must pass --requested-by naming the human
 request event that asked for the reminder; unasked follow-ups must use todo-suggest.`,
   'workflow-list': `Usage: yink workflow-list [--binding <file>] [--board <id>] [--json]
-List the workflows, when each runs, the model it runs on if it has its own, and how its last
-run ended. --json adds the runs.`,
+List the workflows, when each runs, the model it runs on if it has its own (after an arrow, its
+fallback), and how its last run ended. --json adds the runs.`,
   'workflow-add': `Usage: yink workflow-add (--binding <file> | --board <id>) --name <words>
     --recipe <what to do> [--at <HH:MM> [--days <days>] [--from <day>] [--until <day>]]
     [--model <model> [--thinking <level>]] [--json]

@@ -120,9 +120,16 @@ export function thinking_said(thinking: WorkflowThinking | null | undefined): st
   return `${thinking.agent} ${thinking.model}${level}`
 }
 
+// Its model, then the one tried when that cannot start or take the run, as the board's Model row.
+export function models_said(workflow: Pick<Workflow, 'thinking' | 'fallback'>): string | null {
+  const first = thinking_said(workflow.thinking)
+  const second = thinking_said(workflow.fallback)
+  return first !== null && second !== null ? `${first} → ${second}` : first
+}
+
 function line_of(workflow: Workflow, state: WorkflowState): string {
   const last = state.runs.filter((r) => r.workflow === workflow.id).at(-1)
-  const said = [when_said(workflow), thinking_said(workflow.thinking), run_said(last)]
+  const said = [when_said(workflow), models_said(workflow), run_said(last)]
   return `  ${workflow.name}  (${said.filter((one) => one !== null).join(', ')})  ${workflow.id}`
 }
 

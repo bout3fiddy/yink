@@ -409,4 +409,7 @@ function usage_error(message: string, help_command: string): Outcome {
 
 const exit_code = await main(process.argv.slice(2))
 
-if (exit_code >= 0) process.exit(exit_code)
+if (exit_code >= 0) {
+  await (await import('./output')).printed
+  process.exit(exit_code)
+}
