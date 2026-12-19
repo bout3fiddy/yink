@@ -19,7 +19,12 @@ import {
   sync_encoding_header,
 } from '../shared/line_parts'
 import { Lanes, type Lane } from '../shared/line_lanes'
-import { headers_crossing, piece_bytes_max, type Header } from '../shared/relay_frames'
+import {
+  headers_crossing,
+  live_message_bytes_max,
+  piece_bytes_max,
+  type Header,
+} from '../shared/relay_frames'
 import { VisitorCore, type VisitorAction } from '../shared/relay_visitor'
 import { SavedOpenings } from './sync_resume'
 import { join_take } from './sync_join'
@@ -467,10 +472,25 @@ type SocketDeps = {
 
 type Listener = ((event: Event) => void) | null
 
+type Outgoing = { readonly data: string | Uint8Array | Blob; readonly size: number }
+// How many sends may wait behind a Blob before closing rather than growing without bound.
+const outgoing_max = 1024
+const outgoing_bytes_max = live_message_bytes_max * 2
+
+function outgoing_size(data: string | Uint8Array | Blob): number {
+  if (typeof data === 'string') return data.length * 2
+  return data instanceof Blob ? data.size : data.byteLength
+}
+
 // A live connection on the line, as a page knows a WebSocket: the same states, the same events,
 // in the same order.
 export class DirectSocket extends EventTarget {
   private readonly inbox?: SyncInbox
+  private readonly outgoing: Outgoing[] = []
+  private outgoing_head = 0
+  private outgoing_bytes = 0
+  private outgoing_open = true
+  private draining = false
   static readonly CONNECTING = 0
   static readonly OPEN = 1
   static readonly CLOSING = 2
@@ -505,18 +525,85 @@ export class DirectSocket extends EventTarget {
 
   send(data: string | ArrayBufferLike | ArrayBufferView | Blob): void {
     if (this.readyState === 0) throw new DOMException('Still connecting.', 'InvalidStateError')
-    if (this.readyState !== 1) return
-    if (typeof data === 'string') return this.deps.say(data)
-    if (data instanceof Blob) {
-      void data.arrayBuffer().then((bytes) => {
-        if (this.readyState === 1) this.deps.say(new Uint8Array(bytes))
-      })
+    if (this.readyState !== 1 || !this.outgoing_open) return
+    const item: string | Uint8Array | Blob =
+      typeof data === 'string' || data instanceof Blob
+        ? data
+        : ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+          : new Uint8Array(data).slice()
+    if (!this.draining && !(item instanceof Blob)) return this.deps.say(item)
+    const size = outgoing_size(item)
+    if (
+      this.outgoing.length - this.outgoing_head >= outgoing_max ||
+      this.outgoing_bytes + size > outgoing_bytes_max
+    ) {
+      this.fail_outgoing(1009, 'Too much waiting to send.')
       return
     }
-    if (ArrayBuffer.isView(data)) {
-      return this.deps.say(new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice())
+    this.outgoing.push({ data: item, size })
+    this.outgoing_bytes += size
+    if (!this.draining) void this.drain_outgoing()
+  }
+
+  private async drain_outgoing(): Promise<void> {
+    assert(!this.draining, 'one outgoing drain runs at a time')
+    this.draining = true
+    try {
+      while (this.outgoing_head < this.outgoing.length) {
+        if (this.readyState !== 1 || !this.outgoing_open) return
+        const next = this.outgoing[this.outgoing_head]!
+        if (next.data instanceof Blob) {
+          if (next.data.size > live_message_bytes_max) {
+            this.fail_outgoing(1009, 'A message too large.')
+            return
+          }
+          let bytes: ArrayBuffer
+          try {
+            bytes = await next.data.arrayBuffer()
+          } catch {
+            if (this.readyState === 1 && this.outgoing_open) this.fail_outgoing(1006, '')
+            return
+          }
+          if (this.readyState !== 1 || !this.outgoing_open) return
+          this.outgoing_advance(next.size)
+          this.deps.say(new Uint8Array(bytes))
+        } else {
+          this.outgoing_advance(next.size)
+          this.deps.say(next.data)
+        }
+      }
+    } finally {
+      this.draining = false
+      if (this.outgoing_head >= this.outgoing.length) {
+        assert(this.outgoing_bytes === 0, 'drained queue holds zero bytes')
+        this.outgoing_clear()
+      }
     }
-    this.deps.say(new Uint8Array(data).slice())
+  }
+
+  private outgoing_advance(size: number): void {
+    this.outgoing[this.outgoing_head] = { data: '', size: 0 }
+    this.outgoing_head += 1
+    this.outgoing_bytes -= size
+    assert(this.outgoing_bytes >= 0, 'queued outgoing bytes never go negative')
+    if (this.outgoing_head >= 64 && this.outgoing_head * 2 >= this.outgoing.length) {
+      this.outgoing.splice(0, this.outgoing_head)
+      this.outgoing_head = 0
+    }
+  }
+
+  private outgoing_clear(): void {
+    this.outgoing.length = 0
+    this.outgoing_head = 0
+    this.outgoing_bytes = 0
+  }
+
+  private fail_outgoing(code: number, reason: string): void {
+    this.outgoing_open = false
+    this.outgoing_clear()
+    this.deps.close(code, reason)
+    this.shut(code, reason)
   }
 
   close(code = 1000, reason = ''): void {
@@ -526,6 +613,8 @@ export class DirectSocket extends EventTarget {
     if (this.readyState >= 2) return
     const was_open = this.readyState === 1
     this.readyState = 2
+    this.outgoing_open = false
+    this.outgoing_clear()
     this.inbox?.stop()
     this.deps.close(code, reason)
     // The far side is told; this side is closed once the page has gone on.
@@ -555,6 +644,8 @@ export class DirectSocket extends EventTarget {
   }
 
   shut(code: number, reason: string): void {
+    this.outgoing_open = false
+    this.outgoing_clear()
     if (this.inbox) return this.inbox.close(() => this.closed(code, reason))
     this.closed(code, reason)
   }

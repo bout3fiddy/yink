@@ -231,6 +231,83 @@ test('a live connection is a WebSocket to the page: its states and events', asyn
   expect(lives[1]!.heard).toEqual(['closed 3000'])
 })
 
+test('a live connection preserves send order across Blobs and synchronous close', async () => {
+  const { line, lives } = line_fixture()
+  const socket = line.socket(`${at}/sync`)
+  await tick()
+  const view = new Uint8Array([9, 8])
+  socket.send(new Blob([new Uint8Array([1, 2, 3])]))
+  socket.send(view)
+  view[0] = 0
+  socket.send(new Blob([new Uint8Array([4, 5])]))
+  socket.send('after')
+  await tick()
+  await tick()
+  expect(lives[0]!.heard).toEqual(['1,2,3', '9,8', '4,5', 'after'])
+  expect(socket.readyState).toBe(socket.OPEN)
+
+  // Synchronous string sends before close still arrive in order ahead of the close frame.
+  socket.send('last-a')
+  socket.send('last-b')
+  socket.close(3000)
+  await tick()
+  expect(lives[0]!.heard).toEqual([
+    '1,2,3',
+    '9,8',
+    '4,5',
+    'after',
+    'last-a',
+    'last-b',
+    'closed 3000',
+  ])
+
+  // Closing while a Blob is reading drops both the Blob and anything queued behind it.
+  const closing = line.socket(`${at}/sync`)
+  await tick()
+  closing.send(new Blob([new Uint8Array([7])]))
+  closing.send('never')
+  closing.close(3001)
+  await tick()
+  await tick()
+  expect(lives[1]!.heard).toEqual(['closed 3001'])
+})
+
+test('a live connection closes cleanly on Blob read failure or a full send queue', async () => {
+  const { line, lives } = line_fixture()
+  const broken = line.socket(`${at}/sync`)
+  const broken_events: string[] = []
+  broken.onerror = () => broken_events.push('error')
+  broken.onclose = (event) => broken_events.push(`close ${(event as CloseEvent).code}`)
+  await tick()
+  const bad = new Blob([new Uint8Array([1])])
+  bad.arrayBuffer = () => Promise.reject(new Error('unreadable'))
+  broken.send(bad)
+  broken.send('skipped')
+  await tick()
+  await tick()
+  expect(broken_events).toEqual(['error', 'close 1006'])
+  expect(lives[0]!.heard).toEqual(['closed 1001'])
+
+  // Queueing past the outgoing cap closes with 1009 instead of growing without bound.
+  const full = line.socket(`${at}/sync`)
+  const full_closes: number[] = []
+  full.onclose = (event) => full_closes.push((event as CloseEvent).code)
+  await tick()
+  let release = () => {}
+  const held = new Blob([new Uint8Array([1])])
+  held.arrayBuffer = () =>
+    new Promise<ArrayBuffer>((resolve) => {
+      release = () => resolve(new Uint8Array([1]).buffer)
+    })
+  full.send(held)
+  for (let i = 0; i < 1024; i += 1) full.send(`m${i}`)
+  await tick()
+  expect(full_closes).toEqual([1009])
+  release()
+  await tick()
+  expect(lives[1]!.heard).toEqual(['closed 1009'])
+})
+
 test('a live connection the board will not open closes as one that never connected', async () => {
   const { line, board, close_live } = line_fixture()
   board.live = (one) => close_live(one.id, 1006)
