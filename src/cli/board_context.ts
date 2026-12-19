@@ -55,15 +55,18 @@ export function name_cleaned(name: string): string {
 export const folder_name = (name: string | null, session: string) =>
   `${name_cleaned(name ?? 'Untitled board')} (${session})`
 
-// The board's folder, found by its id whatever it was called, and named as the board is now.
+// The board's folder, found by its id whatever it was called, and named as the board is now. Never
+// a link: an agent can put one in its folder's place, and the host would write where it leads.
 export function folder_find(home: string, session: string): string | null {
   const boards = path.join(home, 'boards')
   const suffix = ` (${session})`
 
   if (!fs.existsSync(boards)) return null
 
-  const found = fs.readdirSync(boards).find((entry) => entry.endsWith(suffix))
-  return found === undefined ? null : path.join(boards, found)
+  const found = fs
+    .readdirSync(boards, { withFileTypes: true })
+    .find((entry) => entry.isDirectory() && entry.name.endsWith(suffix))
+  return found === undefined ? null : path.join(boards, found.name)
 }
 
 export type BoardFolder = { folder: string; created: boolean }
@@ -86,6 +89,8 @@ export function folder_ensure(
   else if (found !== wanted && !fs.existsSync(wanted)) fs.renameSync(found, wanted)
 
   const folder = found !== null && fs.existsSync(found) ? found : wanted
+  if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+
   fs.mkdirSync(path.join(folder, 'pages'), { recursive: true, mode: 0o700 })
   file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
   file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')

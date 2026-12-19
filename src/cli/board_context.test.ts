@@ -8,6 +8,7 @@ import {
   chat_lines,
   context_home,
   folder_ensure,
+  folder_find,
   folder_remove,
   note_read,
   note_write,
@@ -83,6 +84,21 @@ describe('the board folder', () => {
     expect(fs.readFileSync(path.join(other.folder, 'folders.txt'), 'utf8')).toBe('')
     expect(fs.existsSync(path.join(other.folder, 'code'))).toBe(false)
   })
+})
+
+// An agent kept to its folder can still put a link in the folder's place, and its next start would
+// make the linked folder its own (#190).
+test("a link in the place of a board's folder is never followed", () => {
+  const home = temporary()
+  const outside = temporary()
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  fs.rmSync(folder, { recursive: true })
+  fs.symlinkSync(outside, folder)
+  expect(folder_find(home, 'acc4ecca1f00000c')).toBeNull()
+  expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow('is a link')
+  const renamed = folder_ensure(home, 'acc4ecca1f00000c', 'Optics')
+  expect(fs.lstatSync(renamed.folder).isDirectory()).toBe(true)
+  expect(fs.readdirSync(outside)).toEqual([])
 })
 
 test("a deleted board's folder goes, but not its code or the parts it saved", () => {
