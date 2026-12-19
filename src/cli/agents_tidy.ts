@@ -9,7 +9,7 @@ import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
-import { agents_rule, agents_target_chars, text_write } from './board_context'
+import { agents_rule, agents_target_chars, board_write } from './board_context'
 
 export const tidy_at_chars = agents_target_chars
 const tidy_run_ms_max = 180_000
@@ -110,8 +110,8 @@ function tidy_write(folder: string, before: string, out: string): boolean {
   try {
     if (file_read(agents_file(folder)) !== before) return false
 
-    text_write(before_file(folder), before)
-    text_write(agents_file(folder), `${after}\n`)
+    board_write(folder, before_file(folder), before)
+    board_write(folder, agents_file(folder), `${after}\n`)
     return true
   } catch {
     return false

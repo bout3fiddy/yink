@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  board_write,
   brief_chars_max,
   brief_text,
   chat_lines,
@@ -99,6 +100,40 @@ test("a link in the place of a board's folder is never followed", () => {
   const renamed = folder_ensure(home, 'acc4ecca1f00000c', 'Optics')
   expect(fs.lstatSync(renamed.folder).isDirectory()).toBe(true)
   expect(fs.readdirSync(outside)).toEqual([])
+})
+
+// The same inside the folder, while the host goes on writing there (#202).
+test('a link inside the folder never takes what the host writes out of it', () => {
+  const home = temporary()
+  const outside = temporary()
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  const pages = path.join(folder, 'pages')
+  const brief = path.join(folder, 'brief.md')
+  const write = () => note_write(folder, 'Plan', 'What the plan is.')
+
+  // In the place of pages/: refused, until the next start makes the folder again.
+  fs.rmSync(pages, { recursive: true })
+  fs.symlinkSync(outside, pages)
+  expect(write).toThrow('is a link')
+  folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  write()
+  expect(note_read(folder, 'Plan')).toBe('What the plan is.')
+
+  // Under the name a file has while it is written, and in the place of one not there yet.
+  fs.symlinkSync(path.join(outside, 'brief'), `${brief}.${process.pid}.tmp`)
+  board_write(folder, brief, 'The board now.')
+  expect(fs.readFileSync(brief, 'utf8')).toBe('The board now.')
+  fs.rmSync(path.join(folder, 'CLAUDE.md'))
+  fs.symlinkSync(path.join(outside, 'claude'), path.join(folder, 'CLAUDE.md'))
+  expect(() => folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')).toThrow('EEXIST')
+
+  // In the folder's own place, after the agent has started.
+  fs.renameSync(folder, `${folder} away`)
+  fs.mkdirSync(path.join(outside, 'pages'))
+  fs.symlinkSync(outside, folder)
+  expect(write).toThrow('is a link')
+  expect(() => board_write(folder, brief, 'The board now.')).toThrow('is a link')
+  expect(fs.readdirSync(outside, { recursive: true })).toEqual(['pages'])
 })
 
 test("a deleted board's folder goes, but not its code or the parts it saved", () => {

@@ -60,6 +60,7 @@ import { native_route_scene } from '../shared/native_scene'
 import { primer } from './agent_primer'
 import {
   agents_rule,
+  board_write,
   brief_chars_max,
   brief_text,
   chat_lines,
@@ -1802,7 +1803,7 @@ class AgentHost {
     const text = brief_text({ board: board.title, records, agents, chat }, new Date())
 
     try {
-      text_write(path.join(board.folder, 'brief.md'), `${text}\n`)
+      board_write(board.folder, path.join(board.folder, 'brief.md'), `${text}\n`)
     } catch (error) {
       this.log(`brief: ${String(error)}`)
     }

@@ -11,7 +11,7 @@ import { grant_open, type Grant } from '../server/grant'
 import { worker_open, type Worker } from '../server/supervisor'
 import { assert } from '../shared/assert'
 import { time_real } from '../shared/time'
-import { note_read, note_write, text_write, type PageSeen } from './board_context'
+import { board_write, note_read, note_write, type PageSeen } from './board_context'
 
 export const quiet_ms = 30_000
 export const notes_per_hour_max = 20
@@ -66,7 +66,7 @@ export function seen_read(folder: string): Record<string, string> {
 
 function seen_write(folder: string, seen: Record<string, string>): void {
   const kept = Object.fromEntries(Object.entries(seen).slice(-seen_pages_max))
-  text_write(seen_file(folder), JSON.stringify(kept))
+  board_write(folder, seen_file(folder), JSON.stringify(kept))
 }
 
 export type NoteRun = { stop: () => void; done: Promise<boolean> }

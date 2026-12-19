@@ -18,9 +18,9 @@ import { board_id_pattern } from '../shared/board_session'
 import { shape_is_guest } from '../shared/multiplayer'
 import { segment_points } from '../shared/ink_points'
 import { area_text, regions_of, type Box, type MapItem, type Region } from './board_map'
-import { text_write } from './context_files'
+import { board_write, folder_check } from './context_files'
 
-export { context_home, text_write } from './context_files'
+export { board_write, context_home, text_write } from './context_files'
 
 export const brief_chars_max = 8000
 const page_words_max = 40
@@ -89,9 +89,11 @@ export function folder_ensure(
   else if (found !== wanted && !fs.existsSync(wanted)) fs.renameSync(found, wanted)
 
   const folder = found !== null && fs.existsSync(found) ? found : wanted
-  if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+  folder_check(folder)
 
-  fs.mkdirSync(path.join(folder, 'pages'), { recursive: true, mode: 0o700 })
+  const pages = path.join(folder, 'pages')
+  if (fs.lstatSync(pages, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(pages)
+  fs.mkdirSync(pages, { recursive: true, mode: 0o700 })
   file_ensure(path.join(folder, 'AGENTS.md'), agents_template(name ?? session))
   file_ensure(path.join(folder, 'CLAUDE.md'), '@AGENTS.md\n')
 
@@ -163,7 +165,7 @@ function readme_ensure(home: string): void {
 }
 
 function file_ensure(file: string, text: string): void {
-  if (!fs.existsSync(file)) fs.writeFileSync(file, text, { mode: 0o600 })
+  if (!fs.existsSync(file)) fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' })
 }
 
 const agents_template = (board: string) => `# ${board}\n\nAbout: \n`
@@ -213,7 +215,7 @@ export const agents_md_read = (folder: string) =>
 export function note_write(folder: string, page_name: string, text: string): void {
   const note = text.trim().slice(0, note_chars_max)
   assert(note !== '', 'a note has words')
-  text_write(note_file(folder, page_name), `${note}\n`)
+  board_write(folder, note_file(folder, page_name), `${note}\n`)
 }
 
 // ---- The brief: the board as it is now, from its records and its chat. ----

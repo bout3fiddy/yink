@@ -15,6 +15,22 @@ export function context_home(data: string, data_own: string, home_dir = os.homed
 
 export function text_write(file: string, text: string): void {
   const temporary = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temporary, text, { mode: 0o600 })
+  // Made anew, so that a link put under its name is not written through.
+  fs.rmSync(temporary, { force: true })
+  fs.writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' })
   fs.renameSync(temporary, file)
+}
+
+// A board's folder, and pages/ in it, are never links: an agent kept to the folder can put one in
+// their place, and the host would write where it leads.
+export function folder_check(folder: string): void {
+  if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} is a link, not a folder`)
+}
+
+// Writes a file of a board's folder, as the host does while the agent works there.
+export function board_write(folder: string, file: string, text: string): void {
+  assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
+  folder_check(folder)
+  folder_check(path.dirname(file))
+  text_write(file, text)
 }
