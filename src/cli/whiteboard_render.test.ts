@@ -375,3 +375,43 @@ test('render_command prunes aged logs of ended agent hosts', async () => {
     fs.rmSync(base, { recursive: true, force: true })
   }
 })
+
+// Output cleanup during render_command never follows a linked agents folder.
+test('render_command never follows a linked agents folder during cleanup', async () => {
+  const session = '0123456789abcdef'
+  const now = 1_700_000_000_000
+  const { server, port } = await render_server_start(session)
+  const binding: Binding = { session, owner: 'm-1', token: 'tok-1' }
+  const options = { no_open: true, out: null, session, shapes: 'shape:a' } as Options
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'render-linked-agents-')))
+  const data = path.join(base, 'data')
+  const root = path.join(base, 'output')
+  const outside = path.join(base, 'outside')
+  const agents = path.join(data, 'agents')
+  const old_data = process.env.BOARD_DATA_DIR
+  const clock = spyOn(Date, 'now').mockReturnValue(now)
+
+  try {
+    fs.mkdirSync(data, { recursive: true })
+    fs.mkdirSync(outside, { recursive: true })
+    fs.writeFileSync(path.join(data, 'server.json'), JSON.stringify({ pid: process.pid, port }))
+    fs.symlinkSync(outside, agents)
+    process.env.BOARD_DATA_DIR = data
+
+    const ended = Bun.spawnSync(['true']).pid
+    const victim = path.join(outside, `${session}-${ended}.log`)
+    fs.writeFileSync(victim, 'retained outside file')
+    const old_log = (now - agent_log_kept_ms - 60_000) / 1000
+    fs.utimesSync(victim, old_log, old_log)
+
+    const saved = await render_command(binding, options, root)
+    expect(saved).toMatchObject({ kind: 'success', code: 'render_saved' })
+    expect(fs.existsSync(victim)).toBe(true)
+  } finally {
+    clock.mockRestore()
+    if (old_data === undefined) delete process.env.BOARD_DATA_DIR
+    else process.env.BOARD_DATA_DIR = old_data
+    server.close()
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})

@@ -176,6 +176,70 @@ test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follow
   }
 })
 
+// Nor is the agents folder, its parent data folder, or a link swapped in after it is read.
+test.each(['agents', 'parent', 'swapped'])(
+  'cleanup never follows a linked or swapped agents folder: %s',
+  (way) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-link-'))
+    const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
+    const data = path.join(root, 'data')
+    const agents = path.join(data, 'agents')
+    const outside = path.join(root, 'outside')
+    const victim_dir = way === 'parent' ? path.join(outside, 'agents') : outside
+    const ended = Bun.spawnSync(['true']).pid
+    const log_name = `acc4ecca1f00000c-${ended}.log`
+    const now = Date.now()
+    const old_s = (now - agent_log_kept_ms - 60_000) / 1000
+    fs.mkdirSync(native, { recursive: true })
+    fs.mkdirSync(victim_dir, { recursive: true })
+    const victim = path.join(victim_dir, log_name)
+    fs.writeFileSync(victim, 'theirs')
+    fs.utimesSync(victim, old_s, old_s)
+    const written = path.join(native, 'scene-3-3.json')
+    fs.writeFileSync(written, '{}')
+
+    if (way === 'parent') {
+      fs.symlinkSync(outside, data)
+    } else if (way === 'agents') {
+      fs.mkdirSync(data, { recursive: true })
+      fs.symlinkSync(outside, agents)
+    } else {
+      fs.mkdirSync(agents, { recursive: true })
+      const ours = path.join(agents, log_name)
+      fs.writeFileSync(ours, 'ours')
+      fs.utimesSync(ours, old_s, old_s)
+      fs.symlinkSync(victim, path.join(agents, `6a4e7f0b7700000e-${ended}.log`))
+    }
+
+    const read = fs.readdirSync
+    let swapped = false
+    const swap = spyOn(fs, 'readdirSync').mockImplementation(((...args) => {
+      const entries = (read as (...a: unknown[]) => string[])(...args)
+      if (way === 'swapped' && !swapped && entries.includes(log_name)) {
+        swapped = true
+        fs.renameSync(agents, path.join(data, 'agents-away'))
+        fs.symlinkSync(outside, agents)
+      }
+      return entries
+    }) as typeof fs.readdirSync)
+
+    try {
+      outputs_prune(written, now, agents)
+      swap.mockRestore()
+      expect(fs.existsSync(victim)).toBe(true)
+      if (way === 'swapped') {
+        const link = path.join(data, 'agents-away', `6a4e7f0b7700000e-${ended}.log`)
+        expect(fs.lstatSync(agents).isSymbolicLink()).toBe(true)
+        expect(fs.existsSync(path.join(data, 'agents-away', log_name))).toBe(false)
+        expect(fs.lstatSync(link).isSymbolicLink()).toBe(true)
+      }
+    } finally {
+      swap.mockRestore()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  },
+)
+
 // Nor is the folder a scene was just written to, when that is a link (#206), or the board's is
 // (#209), or one is put there once it has been checked (#210).
 test.each(['native', 'board', 'swapped'])('cleanup beside a scene removes nothing: %s', (way) => {

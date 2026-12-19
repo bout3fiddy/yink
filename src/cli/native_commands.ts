@@ -392,17 +392,30 @@ function scene_newest(held: string, names: readonly string[]): string | undefine
 }
 
 // The log of each agent host, `<board>-<pid>.log`, a week after its last line, once that host
-// has ended: a host that runs on keeps its log, however quiet.
+// has ended: a host that runs on keeps its log, however quiet. A link in its place, or in its
+// parent's, leads to files that are not ours to remove.
 function agent_logs_prune(directory: string, now_ms: number): void {
   assert(path.isAbsolute(directory), 'agent logs are pruned by their full path')
+  const parent = path.dirname(directory)
+  const folders = parent === directory ? [directory] : [parent, path.basename(directory)]
 
-  for (const name of names_read(directory)) {
+  try {
+    folder_use(folders, (held) => agent_logs_held(held, now_ms))
+  } catch {
+    // Missing folder, or a link in its path: leave it alone.
+  }
+}
+
+function agent_logs_held(held: string, now_ms: number): void {
+  for (const name of names_read(held)) {
     const pid = /^[0-9a-f]{16}-(\d{1,10})\.log$/u.exec(name)?.[1]
-    const file = path.join(directory, name)
-
     if (pid === undefined) continue
 
-    const state = now_ms - mtime_ms(file) <= agent_log_kept_ms ? 'retained'
+    const file = path.join(held, name)
+    const info = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (!info?.isFile()) continue
+
+    const state = now_ms - info.mtimeMs <= agent_log_kept_ms ? 'retained'
       : process_running(Number(pid)) ? 'protected' : 'eligible'
     if (state === 'eligible') fs.rmSync(file, { force: true })
   }
