@@ -150,7 +150,17 @@ const unplain_marks = [
   '\u0007',
 ] as const
 
-const invisible_labels = ['\u200b', '\u200c', '\u200d', '\u2060', '\u00ad', '\u3164'] as const
+const invisible_labels = [
+  '\u200b',
+  '\u200c',
+  '\u200d',
+  '\u2060',
+  '\u00ad',
+  '\u3164',
+  '\u2800',
+  '\ufffc',
+  '\u0301',
+] as const
 
 function unplain_controls_refused(base_hash: string, prng: Prng): void {
   const index = prng.below(unplain_marks.length)

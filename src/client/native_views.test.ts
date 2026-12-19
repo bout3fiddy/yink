@@ -150,7 +150,19 @@ test('view control and option labels reject bidi, tag, control, and line-break m
 })
 
 test('view control and option labels reject invisible-only format characters', () => {
-  const invisible = ['\u200b', ' \ufeff ', '\u200c', '\u200d', '\u2060', '\u00ad', '\u3164']
+  const invisible = [
+    '\u200b',
+    ' \ufeff ',
+    '\u200c',
+    '\u200d',
+    '\u2060',
+    '\u00ad',
+    '\u3164',
+    '\u2800',
+    '\ufffc',
+    '\u0301',
+    '\ue000',
+  ]
 
   for (const blank of invisible) {
     const toggle = { ...controls_json[1], label: blank }

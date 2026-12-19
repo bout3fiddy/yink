@@ -125,19 +125,22 @@ function control_read(reader: JsonReader, value: unknown, path: string, options_
 }
 
 const line_break_pattern = /[\t\n\r\u2028\u2029]/
-// Whitespace, format, and default-ignorable code points carry no visible words on their own.
-const invisible_pattern = /[\s\p{Default_Ignorable_Code_Point}\p{Cf}]/gu
+// Whitespace, format, default-ignorable code points, blank braille, and object replacement carry
+// no visible words; a kept label must contain a letter, digit, punctuation, or visible symbol.
+const invisible_pattern = /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\u2800\ufffc]/gu
+const visible_pattern = /[\p{L}\p{N}\p{P}\p{S}]/u
 
 function label_read(reader: JsonReader, source: Json, path: string): string {
   const label = reader.text(source, 'label', path, scene_control_label_length_max, null)
   const words = label.replace(invisible_pattern, '')
+  const visible = visible_pattern.test(words)
 
-  if (words.length === 0 || line_break_pattern.test(label) || unplain_pattern.test(label)) {
+  if (!visible || line_break_pattern.test(label) || unplain_pattern.test(label)) {
     reader.fail(`${path}.label`, 'Expected a label of words on one line.')
   }
 
   assert(label.length <= scene_control_label_length_max, 'a read label is bounded')
-  assert(words.length > 0 || reader.problem !== null, 'a kept label has visible words')
+  assert(visible || reader.problem !== null, 'a kept label has visible words')
   assert(!line_break_pattern.test(label) || reader.problem !== null, 'a kept label is one line')
   assert(!unplain_pattern.test(label) || reader.problem !== null, 'a kept label is plain text')
   return label
