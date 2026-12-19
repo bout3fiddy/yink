@@ -39,3 +39,21 @@ test('blank lines after a full answer do not make it too long', async () => {
   expect(read()).toBe(3)
   expect(outcome).toBe(refused)
 })
+
+test('leading and trailing blank lines around a full answer still fit', async () => {
+  const { outcome, read } = await piped(['  \n', 'x'.repeat(reply_size_bytes_max), '\n\n'])
+  expect(read()).toBe(3)
+  expect(outcome).toBe(refused)
+})
+
+test('a pipe of pure padding stops once raw bytes exceed the stream bound', async () => {
+  const { outcome, read } = await piped(Array(256).fill(' '.repeat(reply_size_bytes_max)))
+  expect(read()).toBe(3)
+  expect(outcome).toMatchObject({ code: 'usage_error' })
+})
+
+test('excessive padding after a prefix is refused instead of truncating later words', async () => {
+  const { outcome, read } = await piped(['hello', ' '.repeat(reply_size_bytes_max * 2), 'world'])
+  expect(read()).toBe(2)
+  expect(outcome).toMatchObject({ code: 'usage_error' })
+})

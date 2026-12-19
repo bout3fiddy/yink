@@ -17,11 +17,34 @@ import { binding_headers } from './whiteboard_scope'
 
 // Often enough to read as writing; each telling is saved by the board before it is shown.
 export const draft_pace_ms = 150
+// Enough raw headroom for a full answer with surrounding blank lines while bounding pure padding.
+const stream_bytes_max = reply_size_bytes_max * 2
 
 type Chunks = AsyncIterable<Uint8Array | string>
 type Publication =
   | { phase: 'receiving' | 'dirty' }
   | { phase: 'writing' | 'draining'; done: Promise<unknown> }
+
+async function stream_read(input: Chunks, on_piece: (text: string) => void): Promise<string> {
+  const decoder = new TextDecoder('utf-8')
+  let text = ''
+  let raw_bytes = 0
+  let seen_text = false
+
+  for await (const chunk of input) {
+    raw_bytes += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.byteLength
+    if (raw_bytes > stream_bytes_max) return ''
+
+    const piece = typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+    text += piece
+    if (!seen_text && /\S/u.test(piece)) seen_text = true
+    on_piece(text)
+    // Already too long to be an answer, whatever follows: the rest is not read.
+    if (seen_text && Buffer.byteLength(text.trim()) > reply_size_bytes_max) return ''
+  }
+
+  return (text + decoder.decode()).trim()
+}
 
 export async function answer_stream(
   port: number,
@@ -56,15 +79,13 @@ export async function answer_stream(
     stream.current = { phase: 'writing', done }
   }
   const pace = setInterval(show, draft_pace_ms)
-  const decoder = new TextDecoder('utf-8')
+  let message: string
 
   try {
-    for await (const chunk of input) {
-      text += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+    message = await stream_read(input, (latest) => {
+      text = latest
       if (stream.current.phase === 'receiving') stream.current.phase = 'dirty'
-      // Already too long to be an answer, whatever follows: the rest is not read.
-      if (Buffer.byteLength(text.trim()) > reply_size_bytes_max) break
-    }
+    })
   } finally {
     clearInterval(pace)
   }
@@ -73,7 +94,6 @@ export async function answer_stream(
     stream.current.phase = 'draining'
     await stream.current.done
   }
-  const message = (text + decoder.decode()).trim()
 
   if (message === '' || !reply_text_valid(message)) {
     return failure('usage_error', 'The answer piped in is up to 16 KiB of text.', {
