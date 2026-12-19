@@ -1144,6 +1144,8 @@ export async function script_try(
 type Read<T> = { readonly value: T } | { readonly problem: string }
 
 function json_read(file: string, bytes_max: number, what: string): Read<unknown> {
+  if (file === '') return { problem: `The ${what} cannot be read.` }
+
   const read = file_read_bounded(file, bytes_max)
 
   if (read.kind === 'too_large') return { problem: `Keep the ${what} to ${bytes_max} bytes.` }
@@ -1220,12 +1222,15 @@ type Program = { readonly source: string; readonly sketch: Sketch | null }
 // The program to run: the source the agent wrote, in its edit file or a file of its own. Never
 // a script or sketch that is only in the scene.
 function program_read(edit: Json | null, shape: string, file: string | undefined): Read<Program> {
-  const written = [...(edit?.adds ?? []), ...(edit?.updates ?? []).map((u: Json) => u?.record)]
+  const adds = Array.isArray(edit?.adds) ? edit.adds : []
+  const updates = Array.isArray(edit?.updates) ? edit.updates : []
+  const written = [...adds, ...updates.map((u: Json) => u?.record)]
   const carried = written.find((record) => is_record(record) && record.id === shape)
   let override: string | undefined
 
   if (file !== undefined) {
-    const read = file_read_bounded(file, script_source_bytes_max)
+    const read = file === '' ? { kind: 'unreadable' as const }
+      : file_read_bounded(file, script_source_bytes_max)
     if (read.kind !== 'read') {
       return { problem: `--source is a file of at most ${script_source_bytes_max} bytes.` }
     }
@@ -1378,7 +1383,9 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
   }
 
   const scene = json_read(asked.scene, scene_file_bytes_max, 'scene file')
-  const edit = asked.edit && json_read(asked.edit, native_edit_bytes_max, 'edit file')
+  const edit = asked.edit !== undefined
+    ? json_read(asked.edit, native_edit_bytes_max, 'edit file')
+    : null
 
   if ('problem' in scene) return scene
 
@@ -1386,11 +1393,12 @@ async function given_read(asked: Asked): Promise<Read<Given>> {
 
   const written = edit ? (edit.value as Json | null) : null
   const laid = await records_laid(scene.value, written)
+  if ('problem' in laid) return laid
+
   const program = program_read(written, asked.shape, asked.source)
   const touches = touches_read(asked.touches, seconds)
   const quick = quick_tap_read(asked.tap, seconds)
 
-  if ('problem' in laid) return laid
   if ('problem' in program) return program
   if ('problem' in touches) return touches
   if ('problem' in quick) return quick

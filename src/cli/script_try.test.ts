@@ -409,6 +409,15 @@ test('the edit file is read as whiteboard-edit reads it: short and partial recor
   const no_hash = file('no-hash.json', unhashed)
   const refused = await cli('--scene', scene, '--edit', no_hash, '--shape', 'shape:kept')
   expect(refused.json.message).toContain('update 1 (shape:kept) needs a record and a base_hash')
+
+  // Non-list adds/updates report the board parser's usage refusal instead of throwing TypeError.
+  for (const bad of [{ adds: {}, updates: [] }, { adds: [], updates: {} }, ['not-an-object']]) {
+    const bad_edit = file('bad-edit.json', bad)
+    const rejected = await cli('--scene', scene, '--edit', bad_edit, '--shape', 'shape:kept')
+    expect(rejected.code).toBe(1)
+    expect(rejected.json).toMatchObject({ status: 'failure', code: 'usage_error' })
+    expect(rejected.json.message).toContain('whiteboard-edit would refuse the edit file')
+  }
 })
 
 test('agents are told how to name shapes, try a script, and pose with scale and opacity', () => {
