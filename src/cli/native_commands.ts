@@ -26,6 +26,7 @@ import { record_hash_pattern } from '../server/native_room_view'
 import { api_request, type ApiAnswer } from './board_client'
 import { data_directory } from './board_process'
 import { output_directory, type Options } from './commands'
+import { folder_use } from './context_files'
 import { exit_codes, failure, success, type Outcome } from './output'
 import { file_read_bounded, stream_read_bounded } from './proposal_reader'
 import { binding_headers } from './whiteboard_scope'
@@ -281,18 +282,8 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
   const directory = path.dirname(written)
   assert(path.basename(written).startsWith('scene-'), 'only scene files are pruned beside')
   assert(agents === null || path.isAbsolute(agents), 'agent logs are named by their full path')
-  // Written through a link: what is beside it is not ours to remove.
-  if (!fs.lstatSync(directory).isDirectory()) return
+  if (!native_prune(directory, now_ms, path.basename(written))) return
 
-  for (const name of fs.readdirSync(directory).slice(0, 10_000)) {
-    const file = path.join(directory, name)
-
-    if (file === written || !/^scene-\d+-\d+\.json$/u.test(name)) continue
-
-    if (now_ms - mtime_ms(file) > scene_kept_ms) fs.rmSync(file, { force: true })
-  }
-
-  renders_prune(directory, now_ms)
   const sessions = path.dirname(path.dirname(directory))
   const marker = path.join(sessions, '.pruned')
 
@@ -311,23 +302,33 @@ export function outputs_prune(written: string, now_ms: number, agents: string | 
     const idle = now_ms - newest_ms(board) > outputs_kept_ms
 
     if (idle) fs.rmSync(board, { recursive: true, force: true })
-    else renders_prune(path.join(board, 'native'), now_ms)
+    else native_prune(path.join(board, 'native'), now_ms)
   }
 
   if (agents !== null) agent_logs_prune(agents, now_ms)
 }
 
-// The pictures a render left in a board's folder of outputs, a day after each was made.
-function renders_prune(directory: string, now_ms: number): void {
-  assert(path.isAbsolute(directory), 'pictures are pruned by their full path')
-  if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return
+// The pictures a render left in a board's folder of outputs, a day after each was made, and, in the
+// folder just written to, its older scenes. False when there is no such folder, or a link is in its
+// place or the board's: that leads to files that are not ours to remove.
+function native_prune(directory: string, now_ms: number, written?: string): boolean {
+  assert(path.isAbsolute(directory), 'outputs are pruned by their full path')
 
-  for (const name of names_read(directory)) {
-    const file = path.join(directory, name)
+  try {
+    folder_use([path.dirname(directory), path.basename(directory)], (held) => {
+      for (const name of names_read(held)) {
+        const scene = written !== undefined && /^scene-\d+-\d+\.json$/u.test(name)
 
-    if (!/^render-\d+-\d+\.png$/u.test(name)) continue
+        if (name === written || !(scene || /^render-\d+-\d+\.png$/u.test(name))) continue
 
-    if (now_ms - mtime_ms(file) > render_kept_ms) fs.rmSync(file, { force: true })
+        const file = path.join(held, name)
+        const kept_ms = scene ? scene_kept_ms : render_kept_ms
+        if (now_ms - mtime_ms(file) > kept_ms) fs.rmSync(file, { force: true })
+      }
+    })
+    return true
+  } catch {
+    return false
   }
 }
 

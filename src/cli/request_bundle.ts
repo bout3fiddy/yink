@@ -18,7 +18,7 @@ import { api_request } from './board_client'
 import { box_of, place_of, shape_words, type SceneRecord } from './board_context'
 import type { Box } from './board_map'
 import { output_directory } from './commands'
-import { folder_check } from './context_files'
+import { folder_use } from './context_files'
 import { binding_headers } from './whiteboard_scope'
 
 export const bundle_shapes_max = render_ids_count_max
@@ -305,12 +305,13 @@ async function render_if_open(
 
   const directory = path.join(output_directory(binding.session), 'native')
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  for (const place of [path.dirname(directory), directory]) folder_check(place)
-  const file = path.join(directory, `bundle-${Date.now()}-${process.pid}.png`)
-  const partial = `${file}.${process.pid}.partial`
-  fs.writeFileSync(partial, png!, { mode: 0o600 })
-  fs.renameSync(partial, file)
-  return { png_path: file, boxes: render_boxes_of(shapes) }
+  const name = `bundle-${Date.now()}-${process.pid}.png`
+  folder_use([path.dirname(directory), 'native'], (held) => {
+    const partial = path.join(held, `${name}.${process.pid}.partial`)
+    fs.writeFileSync(partial, png!, { mode: 0o600 })
+    fs.renameSync(partial, path.join(held, name))
+  })
+  return { png_path: path.join(directory, name), boxes: render_boxes_of(shapes) }
 }
 
 // Words still being heard: sound kept that the ear has not yet made into words.

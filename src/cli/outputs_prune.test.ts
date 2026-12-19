@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -126,20 +126,41 @@ test.each(['6a4e7f0b7700000e', '6a4e7f0b7700000e/native'])('cleanup never follow
   }
 })
 
-// Nor is the folder a scene was just written to, when that is a link (#206).
-test('cleanup beside a scene written through a link removes nothing', () => {
+// Nor is the folder a scene was just written to, when that is a link (#206), or the board's is
+// (#209), or one is put there once it has been checked (#210).
+test.each(['native', 'board', 'swapped'])('cleanup beside a scene removes nothing: %s', (way) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outputs-link-'))
-  const native = path.join(root, 'sessions', 'acc4ecca1f00000c', 'native')
-  const elsewhere = path.join(root, 'elsewhere')
-  for (const folder of [path.dirname(native), elsewhere]) fs.mkdirSync(folder, { recursive: true })
-  fs.symlinkSync(elsewhere, native)
-  const [written, old] = ['scene-3-3.json', 'scene-1-1.json'].map((name) => path.join(native, name))
-  for (const file of [written!, old!]) fs.writeFileSync(file, '')
-  fs.utimesSync(old!, new Date(0), new Date(0))
+  const board = path.join(root, 'sessions', 'acc4ecca1f00000c')
+  const native = path.join(board, 'native')
+  const elsewhere = path.join(root, 'elsewhere', 'native')
+  const link = () =>
+    way === 'board'
+      ? fs.symlinkSync(path.dirname(elsewhere), board)
+      : fs.symlinkSync(elsewhere, native)
+  fs.mkdirSync(elsewhere, { recursive: true })
+  fs.mkdirSync(way === 'swapped' ? native : way === 'native' ? board : path.dirname(board), {
+    recursive: true,
+  })
+  const names = ['render-1-1.png', 'scene-1-1.json', 'scene-3-3.json']
+  for (const name of names) fs.writeFileSync(path.join(elsewhere, name), '')
+  for (const name of names.slice(0, 2)) fs.utimesSync(path.join(elsewhere, name), 0, 0)
+  const read = fs.readdirSync
+  const swap = spyOn(fs, 'readdirSync')
+  if (way !== 'swapped') link()
+  else {
+    swap.mockImplementationOnce(((at: string) => {
+      fs.renameSync(native, `${native} away`)
+      link()
+      return read(at)
+    }) as typeof fs.readdirSync)
+  }
   try {
-    outputs_prune(written!, Date.now(), null)
-    expect(fs.readdirSync(elsewhere).sort()).toEqual(['scene-1-1.json', 'scene-3-3.json'])
+    outputs_prune(path.join(native, 'scene-3-3.json'), Date.now(), null)
+    swap.mockRestore()
+    expect(fs.lstatSync(way === 'board' ? board : native).isSymbolicLink()).toBe(true)
+    expect(fs.readdirSync(elsewhere).sort()).toEqual(names)
   } finally {
+    swap.mockRestore()
     fs.rmSync(root, { recursive: true })
   }
 })
