@@ -41,6 +41,7 @@ import { uuid_v7 } from '../runtime/runtime'
 import { assert, AssertionError } from '../shared/assert'
 import { fetch_wait_ms_max, save_delay_ms_max } from '../shared/constants'
 import { document_hash, shapes_count, type DocumentRecord } from '../shared/document_hash'
+import { shape_as_guest } from '../shared/multiplayer'
 import { native_marker_read } from '../shared/native_scene'
 import { page_name_length_max } from '../shared/page_name'
 import type { BoardEvent } from '../shared/whiteboard'
@@ -1053,21 +1054,43 @@ class Simulator {
     assert(this.board !== null, 'a settled board checks multiplayer plain text')
     assert(plain_words_valid('hello \u{1f469}\u200d\u{1f4bb}'), 'plain words keep ZWJ emoji')
     const now_ms = this.time.now_ms()
+    const guest = { id: '0123456789abcdef', name: 'Guest' }
     for (const mark of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066']) {
       const hidden = `safe${mark}text`
       assert(
-        this.board.multiplayer.post_message('guest', '0123456789abcdef', 'Guest', hidden) === null,
+        this.board.multiplayer.post_message('guest', guest.id, guest.name, hidden) === null,
         'guest chat refuses every bidi control mark',
       )
       const draft = this.board.multiplayer.draft_create({
-        guest_id: '0123456789abcdef',
-        guest_name: 'Guest',
+        guest_id: guest.id,
+        guest_name: guest.name,
         agent: 'Birch',
         text: hidden,
         shapes: [],
         now_ms,
       })
       assert(draft === 'invalid', 'guest draft refuses every bidi control mark')
+      const raw_attached = {
+        id: 'shape:guest_bidi',
+        typeName: 'shape',
+        meta: {},
+        props: {
+          richText: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: hidden }] }],
+          },
+        },
+      }
+      const attached = shape_as_guest(raw_attached, guest) as unknown as DocumentRecord
+      const shape_draft = this.board.multiplayer.draft_create({
+        guest_id: guest.id,
+        guest_name: guest.name,
+        agent: 'Birch',
+        text: 'Please review',
+        shapes: [attached],
+        now_ms,
+      })
+      assert(shape_draft === 'invalid', 'guest draft refuses bidi control marks in attached shapes')
     }
   }
 

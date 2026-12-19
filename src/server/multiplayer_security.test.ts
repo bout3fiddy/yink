@@ -35,8 +35,10 @@ import {
   sessions_count_max,
   sessions_guests_max,
 } from '../shared/constants'
+import type { DocumentRecord } from '../shared/document_hash'
 import {
   guest_header,
+  shape_as_guest,
   shape_guest_stamp,
   shape_is_guest,
   type GuestStamp,
@@ -1195,4 +1197,49 @@ test('guest chat and drafts refuse every Unicode bidi control mark', () => {
       multiplayer.draft_decide(draft.id, draft.bundle_hash, 'accept', `safe${mark}text`),
     ).toEqual({ ok: false, code: 'invalid_text' })
   }
+})
+
+test('guest draft attachments refuse Unicode bidi marks while keeping long plain text', () => {
+  const multiplayer = new BoardMultiplayer()
+  const guest = { id: '0123456789abcdef', name: 'Guest' }
+  const submit = (shape: DocumentRecord, now_ms: number) =>
+    multiplayer.draft_create({
+      guest_id: guest.id,
+      guest_name: guest.name,
+      agent: 'Birch',
+      text: 'Please review',
+      shapes: [shape],
+      now_ms,
+    })
+  const text_doc = (text: string) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  })
+
+  for (const mark of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066']) {
+    const raw_bidi = {
+      id: 'shape:guest_bidi',
+      typeName: 'shape',
+      meta: {},
+      props: { richText: text_doc(`safe${mark}text`) },
+    }
+    const raw_meta = {
+      id: 'shape:guest_meta',
+      typeName: 'shape',
+      props: {},
+      meta: { note: `safe${mark}text` },
+    }
+    expect(submit(shape_as_guest(raw_bidi, guest) as unknown as DocumentRecord, 2)).toBe('invalid')
+    expect(submit(shape_as_guest(raw_meta, guest) as unknown as DocumentRecord, 2)).toBe('invalid')
+  }
+
+  const raw_long = {
+    id: 'shape:guest_long',
+    typeName: 'shape',
+    meta: {},
+    props: { richText: text_doc(`ok \u{1f469}\u200d\u{1f4bb} ${'a'.repeat(4500)}`) },
+  }
+  expect(typeof submit(shape_as_guest(raw_long, guest) as unknown as DocumentRecord, 3)).toBe(
+    'object',
+  )
 })

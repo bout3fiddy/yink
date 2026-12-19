@@ -155,7 +155,10 @@ export class BoardMultiplayer {
       const texts = shape_texts_extract(clean)
       if (texts === null) return 'invalid'
       frozen_shapes.push(clean)
-      for (const line of texts) extracted.push(line)
+      for (const line of texts) {
+        if (unplain_pattern.test(line)) return 'invalid'
+        extracted.push(line)
+      }
     }
 
     const text = input.text.trim()
