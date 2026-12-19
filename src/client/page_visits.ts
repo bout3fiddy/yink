@@ -36,7 +36,8 @@ function valid_visit(value: unknown): PageVisit | null {
   return { id, at_ms }
 }
 
-// The pages this device visited on `session`, newest first, deduplicated and capped.
+// The pages this device visited on `session`, newest first, deduplicated and capped. The order is
+// the one they were kept in: the clock may have been put back between two visits.
 export function page_visits_read(
   session: string,
   storage: () => Storage | null = () => window.localStorage,
@@ -64,7 +65,6 @@ export function page_visits_read(
   const valid = parsed
     .map(valid_visit)
     .filter((one): one is PageVisit => one !== null)
-    .sort((a, b) => b.at_ms - a.at_ms)
 
   for (const visit of valid) {
     if (seen.has(visit.id)) continue

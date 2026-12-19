@@ -46,6 +46,17 @@ describe('page_visits', () => {
     expect(page_visits_read(session, storage)).toEqual(after)
   })
 
+  // Clock's OrderScoped (formal/Clock.tla): a wall clock put back reorders nothing (#191).
+  test('the page visited last stays first when the clock is put back', () => {
+    const store = memory_storage()
+    page_visit_keep(session, 'page:old', 7_200_000, () => store)
+    page_visit_keep(session, 'page:now', 10_000, () => store)
+    expect(page_visits_read(session, () => store).map((one) => one.id)).toEqual([
+      'page:now',
+      'page:old',
+    ])
+  })
+
   test('ignores corrupt storage and unavailable storage', () => {
     const store = memory_storage()
     store.setItem(`yink-page-visits-${session}`, '{not json')
