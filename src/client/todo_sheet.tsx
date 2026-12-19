@@ -7,6 +7,7 @@ import type { BoardProject } from '../shared/board_project'
 import { board_label, type BoardSession } from '../shared/board_session'
 import { due_label, due_tone, today_iso, type TodoItem } from '../shared/todos'
 import { use_sheet_turn } from './ask_sheet'
+import { board_home_hold } from './board_home_open'
 import { BottomSheet } from './bottom_sheet'
 import { Button } from './button'
 import { chat_open_keep } from './chat_drawer'
@@ -144,6 +145,7 @@ function BoardRows(props: {
               props.onClose()
               chat_open_keep('draw', true)
               if (one.who !== null) chat_lane_keep(one.board!, one.who)
+              board_home_hold(one.board!)
               props.onChooseBoard(one.board!)
             }}
           >
