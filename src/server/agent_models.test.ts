@@ -178,7 +178,7 @@ const agy_models_sample = [
   'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
 ].join('\n')
 
-test('agy groups all listed families and launches each thinking level as its variant', async () => {
+test('agy offers only Gemini families and launches each thinking level as its variant', async () => {
   const listed = agy_listed(agy_models_sample)!
   const model = 'gemini-4-neon-xhigh'
   const agent = { ...claude, start: 'agy', model }
@@ -189,7 +189,7 @@ test('agy groups all listed families and launches each thinking level as its var
   expect(offer?.chosen).toBe(model)
   expect(offer?.models.map((one) => one.name)).toEqual([
     'Gemini Neon', 'Gemini Carbon', 'Gemini Helium', 'Gemini Hydrogen',
-    'Orchestrator (Neon)', 'Orchestrator (Carbon)', 'Claude Opus 5.5',
+    'Orchestrator (Neon)', 'Orchestrator (Carbon)',
   ])
   expect(offer?.models[0]).toEqual({
     id: model, name: 'Gemini Neon', about: '', efforts: levels, level_required: true,
@@ -199,10 +199,6 @@ test('agy groups all listed families and launches each thinking level as its var
     level_required: true,
   })
   expect(offer?.models[4]).not.toHaveProperty('efforts')
-  expect(offer?.models[6]).toEqual({
-    id: 'claude-opus-5-5-low', name: 'Claude Opus 5.5', about: '',
-    efforts: ['low', 'medium', 'high'], level_required: true,
-  })
   expect(thinkers_checked({ Antigravity: offer }, 8)).not.toBeNull()
   for (const effort of levels) {
     expect(book.resolve_effort(agent, model, effort)).toEqual({
@@ -214,11 +210,14 @@ test('agy groups all listed families and launches each thinking level as its var
   }
   expect(book.resolve_effort(agent, model, 'max')).toBeNull()
   expect(book.resolve_effort(agent, 'gemini-4-carbon-medium', 'xhigh')).toBeNull()
-  expect(book.resolve_effort(agent, 'claude-opus-5-5-low', 'high')).toEqual({
-    model: 'claude-opus-5-5-high', effort: undefined,
-  })
   expect(book.levels(agent, 'gemini-helium-medium')).toEqual({
     model: 'gemini-helium-high', efforts: levels, level: 'medium',
+  })
+  // Non-Gemini models listed by agy stay hidden unless configured as the agent's own model.
+  const configured = { ...agent, model: 'claude-opus-5-5-medium' }
+  expect((await book.offered(configured))?.models.at(-1)?.name).toBe('Claude Opus 5.5')
+  expect(book.resolve_effort(configured, 'claude-opus-5-5-medium', 'high')).toEqual({
+    model: 'claude-opus-5-5-high', effort: undefined,
   })
   const carbon = { ...agent, model: 'gemini-4-carbon-medium' }
   expect((await book.offered(carbon))?.chosen).toBe('gemini-4-carbon-medium')

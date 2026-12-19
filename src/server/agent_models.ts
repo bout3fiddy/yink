@@ -140,16 +140,19 @@ function agy_variant(one: Thinker): Variant | undefined {
   return { family, name: name.trim(), level }
 }
 
-// Antigravity's models from `agy models`: a line each, the id, a tab, and the name; the first is
-// the one it starts with, and any other line (it says it is fetching) is no model.
+// Antigravity's models from `agy models`: a line each, the id, a tab, and the name; only Gemini
+// models are offered in the picker (other models agy lists stay apart unless configured), and
+// any other line (it says it is fetching) is no model.
 export function agy_listed(text: string): Listed | null {
   const listed = text.split('\n').flatMap((line) => {
     const [id, name] = line.trim().split('\t')
-    const one = name === undefined ? null : listing(id, name, '', false)
+    const apart = typeof id === 'string' && !id.startsWith('gemini-')
+    const one = name === undefined ? null : listing(id, name, '', apart)
     return one === null ? [] : [{ ...one, variant: agy_variant(one) }]
   })
-  const said = listed_with(listed, listed[0]?.id, true)
-  assert(said === null || said.usual === listed[0]!.id, 'agy starts with its first model')
+  const first = listed.find((one) => !one.apart)?.id
+  const said = listed_with(listed, first, true)
+  assert(said === null || said.usual === first, 'agy starts with its first offered model')
   assert(said === null || said.models.length === listed.length, 'each model listed is kept')
   return said
 }
