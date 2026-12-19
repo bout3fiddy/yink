@@ -115,3 +115,21 @@ test('a choice is of these controls, and a stale one falls back to the view at r
   expect(view_after_choice(chosen, 'season', 'spring')).toBeNull()
   expect(view_after_choice(chosen, 'weather', 'rain')).toBeNull()
 })
+
+test('view control and option labels reject bidi, tag, control, and line-break marks', () => {
+  const marks = ['\u202e', '\u2066', '\u{e0041}', '\u2028', '\u2029', '\t', '\u0007', '\ud800']
+
+  for (const mark of marks) {
+    const toggle = { ...controls_json[1], label: `Safe${mark}choice` }
+    expect(views_controls_read({ view_controls: [toggle] })).toBeNull()
+
+    const choice = {
+      ...controls_json[0],
+      options: [
+        { value: 'summer', label: `Sum${mark}mer` },
+        { value: 'winter', label: 'Winter' },
+      ],
+    }
+    expect(views_controls_read({ view_controls: [choice] })).toBeNull()
+  }
+})

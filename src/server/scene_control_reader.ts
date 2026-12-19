@@ -14,6 +14,7 @@ import {
   scene_controls_count_max,
 } from '../shared/constants'
 import type { JsonReader, Json } from '../shared/json_reader'
+import { unplain_pattern } from '../shared/multiplayer'
 import {
   control_id_pattern,
   control_values,
@@ -122,15 +123,18 @@ function control_read(reader: JsonReader, value: unknown, path: string, options_
   return { id, kind, label, options }
 }
 
+const line_break_pattern = /[\t\n\r\u2028\u2029]/
+
 function label_read(reader: JsonReader, source: Json, path: string): string {
   const label = reader.text(source, 'label', path, scene_control_label_length_max, null)
 
-  if (label.trim().length === 0 || /[\n\r]/.test(label)) {
+  if (label.trim().length === 0 || line_break_pattern.test(label) || unplain_pattern.test(label)) {
     reader.fail(`${path}.label`, 'Expected a label of words on one line.')
   }
 
   assert(label.length <= scene_control_label_length_max, 'a read label is bounded')
-  assert(!/[\n\r]/.test(label) || reader.problem !== null, 'a kept label is one line')
+  assert(!line_break_pattern.test(label) || reader.problem !== null, 'a kept label is one line')
+  assert(!unplain_pattern.test(label) || reader.problem !== null, 'a kept label is plain text')
   return label
 }
 

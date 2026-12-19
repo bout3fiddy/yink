@@ -6,9 +6,11 @@
 //                  revision with the same ids, or refused as too old to check. Never again.
 //   No way back    A request refused as too old to check is never written later.
 
+import { views_controls_read } from '../client/native_views'
 import type { NativeEdit, NativeOutcome, NativeSceneRead } from '../server/native_scene'
 import { scene_request_parse } from '../server/native_scene_request'
 import { assert } from '../shared/assert'
+import { view_controls_key } from '../shared/native_views'
 import type { Prng } from './prng'
 
 export type AgentRequest = {
@@ -68,6 +70,10 @@ export class SimulatedAgent {
     this.requests.push(request)
 
     if (this.requests.length > requests_retried_max) this.requests.shift()
+
+    if (read.view_controls !== null) {
+      unplain_controls_refused(read.view_controls.base_hash, this.prng)
+    }
 
     this.stats.agent_edits += 1
     return request
@@ -129,6 +135,45 @@ export function shape_token(record: { typeName: string; props?: unknown }): numb
 
   const width = (record.props as { w?: unknown } | undefined)?.w
   return typeof width === 'number' && width > token_first ? width : null
+}
+
+const unplain_marks = [
+  '\u202e',
+  '\u2066',
+  '\u{e0041}',
+  '\u2028',
+  '\u2029',
+  '\t',
+  '\u0007',
+] as const
+
+function unplain_controls_refused(base_hash: string, prng: Prng): void {
+  const mark = unplain_marks[prng.below(unplain_marks.length)]!
+  const on_option = prng.below(2) === 0
+  const controls = on_option
+    ? [
+        {
+          id: 'view',
+          kind: 'choice',
+          label: 'View',
+          options: [
+            { value: 'a', label: `Alpha${mark}one` },
+            { value: 'b', label: 'Beta' },
+          ],
+        },
+      ]
+    : [{ id: 'view', kind: 'toggle', label: `Safe${mark}choice` }]
+  const parsed = scene_request_parse({
+    adds: [],
+    updates: [],
+    deletes: [],
+    view_controls: { base_hash, controls },
+  })
+  assert(!parsed.ok, 'unplain view control labels are refused on edit')
+  assert(
+    views_controls_read({ [view_controls_key]: controls }) === null,
+    'unplain view control labels are refused on read',
+  )
 }
 
 function shape_new(id: string, token: number, prng: Prng) {

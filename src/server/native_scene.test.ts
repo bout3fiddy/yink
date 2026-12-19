@@ -667,6 +667,39 @@ test('malformed page-authored controls cannot crash undo or leak document fields
   expect(await scene(native)).toEqual(broken)
 })
 
+test('view control edits refuse bidi, tag, and control characters in labels', async () => {
+  const native = await native_linked()
+  const read = await scene(native)
+  const cases = [
+    [{ kind: 'toggle', id: 'extra', label: 'Safe\u202edangerous\u202c' }],
+    [
+      {
+        kind: 'choice',
+        id: 'mode',
+        label: 'Mode',
+        options: [
+          { value: 'a', label: 'First\u2028line' },
+          { value: 'b', label: 'Second' },
+        ],
+      },
+    ],
+  ]
+
+  for (const controls of cases) {
+    const edit = {
+      request_id: 'bad-control-label',
+      base_sequence: read.base_sequence,
+      adds: [],
+      updates: [],
+      deletes: [],
+      view_controls: { ...read.view_controls, controls },
+    }
+    expect((await native.run(request('native/edit', native.host, edit))).status).toBe(400)
+  }
+
+  expect(await scene(native)).toEqual(read)
+})
+
 // An agent wrote an update as the bare record, and the board's process stopped on it.
 test('an update without its record is refused, and the board stays up', async () => {
   const native = await native_linked()
