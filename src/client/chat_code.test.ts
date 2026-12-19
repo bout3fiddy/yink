@@ -67,6 +67,36 @@ test('python and shell comments, triple quotes and escaped quotes', () => {
   ])
 })
 
+test('triple-quoted strings skip escaped quotes so inner # or // stays string', () => {
+  const escaped = String.raw`x = """a\"""#b"""`
+  expect(code_tokens(escaped, 'python')).toEqual([
+    { kind: 'plain', text: 'x = ' },
+    { kind: 'string', text: String.raw`"""a\"""#b"""` },
+  ])
+  const single = String.raw`y = '''a\'''#b'''`
+  expect(code_tokens(single, 'python')).toEqual([
+    { kind: 'plain', text: 'y = ' },
+    { kind: 'string', text: String.raw`'''a\'''#b'''` },
+  ])
+  const closed = String.raw`z = """a\\"""#note`
+  expect(marked(code_tokens(closed, 'python'))).toEqual([
+    ['string', String.raw`"""a\\"""`],
+    ['comment', '#note'],
+  ])
+  const four = String.raw`w = """a\""""#end`
+  expect(marked(code_tokens(four, 'python'))).toEqual([
+    ['string', String.raw`"""a\""""`],
+    ['comment', '#end'],
+  ])
+  const swift = String.raw`let s = """a\"""//not comment"""`
+  expect(marked(code_tokens(swift, 'swift'))).toEqual([
+    ['keyword', 'let'],
+    ['string', String.raw`"""a\"""//not comment"""`],
+  ])
+  const open = 's = """trailing\\'
+  expect(marked(code_tokens(open, 'python'))).toEqual([['string', '"""trailing\\']])
+})
+
 test('an unknown or missing language is all ink, never guessed', () => {
   const code = 'kitchen  21:54  armed  #42\nif true return "x"'
   expect(code_tokens(code, null)).toEqual([{ kind: 'plain', text: code }])

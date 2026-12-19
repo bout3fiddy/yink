@@ -219,9 +219,12 @@ function token_at(code: string, index: number, grammar: Grammar): Token {
 
   if (comment !== null) return { kind: 'comment', end: comment }
 
-  if (grammar.triple_quotes && (code.startsWith('"""', index) || code.startsWith("'''", index))) {
-    const close = code.indexOf(code.slice(index, index + 3), index + 3)
-    return { kind: 'string', end: close === -1 ? code.length : close + 3 }
+  if (
+    grammar.triple_quotes &&
+    grammar.quotes.includes(char) &&
+    code.startsWith(char.repeat(3), index)
+  ) {
+    return { kind: 'string', end: triple_quote_end(code, index) }
   }
 
   if (grammar.quotes.includes(char)) {
@@ -280,6 +283,27 @@ function comment_at(code: string, index: number, grammar: Grammar): number | nul
 
   const line_end = code.indexOf('\n', index)
   return line_end === -1 ? code.length : line_end
+}
+
+// The end of a triple-quoted string opened here: after its closing quotes, or, left open,
+// at the end of the code. An escaped quote does not close it.
+function triple_quote_end(code: string, index: number): number {
+  const quote = code.slice(index, index + 3)
+  assert(quote === '"""' || quote === "'''", 'a triple quote opens a string')
+  let at = index + 3
+
+  while (at < code.length) {
+    if (code[at] === '\\') {
+      at += 2
+      continue
+    }
+
+    if (code.startsWith(quote, at)) return at + 3
+
+    at += 1
+  }
+
+  return code.length
 }
 
 // The end of a string opened here: after its closing quote, or, left open, at the end of its
