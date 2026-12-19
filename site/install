@@ -648,6 +648,20 @@ release_link() {
   fi
 }
 
+process_started() {
+  LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//'
+}
+
+stage_owner_alive() {
+  [ -f "$1" ] || return 1
+  owner_pid='' owner_started=''
+  IFS=' ' read -r owner_pid owner_started <"$1" || [ -n "$owner_pid" ] || return 1
+  case $owner_pid in '' | *[!0-9]*) return 1 ;; esac
+  [ -n "$owner_started" ] || return 1
+  live_started=$(process_started "$owner_pid")
+  [ -n "$live_started" ] && [ "$owner_started" = "$live_started" ]
+}
+
 code_place() {
   release_link "${stage#"$home/"}" || fail "Yink could not switch to $staged_version."
   row_put "$row" label "In $(home_short "$home")"
@@ -673,8 +687,8 @@ releases_prune() {
     [ ! -e "$old_rel/data" ] || continue
     case $data in "$old_rel" | "$old_rel"/*) continue ;; esac
     old_name=$(basename "$old_rel")
-    # A stage another update is still placing stays: it says whose it is until then (#165).
-    [ ! -f "$old_rel/.staging" ] || ! kill -0 "$(cat "$old_rel/.staging")" 2>/dev/null || continue
+    # A stage another update is still placing stays: it says whose it is until then (#165, #172).
+    [ ! -f "$old_rel/.staging" ] || ! stage_owner_alive "$old_rel/.staging" || continue
     if [ "$old_name" != "$keep_now" ] && [ "$old_name" != "$keep_prev" ] &&
       [ "$old_name" != "$keep_live" ]; then
       rm -rf "$old_rel"
@@ -1089,7 +1103,7 @@ install_native() {
     chmod 755 "$stage"
     cp -RP "$tmp/code/." "$stage/"
   fi
-  echo "$$" >"$stage/.staging"
+  printf '%s %s\n' "$$" "$(process_started "$$")" >"$stage/.staging"
   if [ -n "$target_version" ] || { [ "$legacy" = yes ] && [ -n "$old_link" ] && [ -f "$agent" ]; }; then
     [ -f "$agent" ] &&
       BOARD_DATA_DIR="$data" "$runtime" "$entry" session-list --quiet >"$tmp/before" &&

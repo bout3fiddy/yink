@@ -140,19 +140,27 @@ test('pruning keeps the release current names, though another update put it ther
   }
 })
 
-// Nor is the stage of an update still placing it taken; one whose update has ended is (#165).
+// Nor is the stage of an update still placing it taken; one whose update has ended (even if
+// its PID was reused) is (#165, #172).
 test('pruning keeps the stage of an update still running', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yink-prune-'))
   try {
     const result = run_fixture(root, `
       home=$HOME data=$HOME/data package_files='' previous_release=''
-      mkdir -p releases/2.0.0.mine releases/2.0.0.placing releases/2.0.0.ended data
+      mkdir -p releases/2.0.0.mine releases/2.0.0.placing releases/2.0.0.ended \
+        releases/1.0.0.reused releases/1.0.0.legacy data
       ln -s releases/2.0.0.mine current
       stage=$home/releases/2.0.0.mine
-      echo "$$" > releases/2.0.0.placing/.staging
-      sh -c 'exit 0' & ended=$!; wait
-      echo "$ended" > releases/2.0.0.ended/.staging
-      releases_prune && ls releases
+      printf '%s %s\\n' "$$" "$(process_started "$$")" > releases/2.0.0.placing/.staging
+      sh -c 'exit 0' & ended=$!; wait "$ended"
+      printf '%s %s\\n' "$ended" "Mon Jan 1 00:00:00 2020" > releases/2.0.0.ended/.staging
+      sleep 10 & reused=$!
+      printf '%s %s\\n' "$reused" "Mon Jan 1 00:00:00 2020" > releases/1.0.0.reused/.staging
+      printf '%s\\n' "$reused" > releases/1.0.0.legacy/.staging
+      releases_prune
+      kill "$reused" 2>/dev/null || true
+      wait "$reused" 2>/dev/null || true
+      ls releases
     `)
     expect(result.exitCode, result.stderr.toString()).toBe(0)
     expect(result.stdout.toString()).toBe('2.0.0.mine\n2.0.0.placing\n')
