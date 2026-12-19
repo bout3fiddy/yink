@@ -49,6 +49,31 @@ test('an agent asking for Markdown is given the page in Markdown', async () => {
   expect(asked.at(-1)).toBe(`HEAD ${page_markdown}`)
 })
 
+test('non-GET and non-HEAD methods pass through unchanged with Accept Markdown', async () => {
+  const seen: string[] = []
+  const strict = {
+    ASSETS: {
+      async fetch(request: Request): Promise<Response> {
+        seen.push(`${request.method} ${new URL(request.url).pathname}`)
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
+        }
+        return new Response('# Yink', { headers: { 'Content-Type': 'text/markdown' } })
+      },
+    },
+  }
+  for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
+    const answer = await worker.fetch(
+      new Request('https://yink.app/', { method, headers: { Accept: 'text/markdown' } }),
+      strict,
+    )
+    expect(answer.status).toBe(405)
+    expect(answer.headers.get('Allow')).toBe('GET, HEAD')
+    expect(answer.headers.get('Vary')).toBeNull()
+    expect(seen.at(-1)).toBe(`${method} /`)
+  }
+})
+
 test('a browser is given the page, which says where its Markdown is', async () => {
   const browser = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
   const asks = [

@@ -44,8 +44,10 @@ export async function site_fetch(request: Request, assets: Assets): Promise<Resp
   const url = new URL(request.url)
   if (url.pathname !== '/') return assets.fetch(request)
 
+  const method = request.method
+  if (method !== 'GET' && method !== 'HEAD') return assets.fetch(request)
+
   if (wants_markdown(request.headers.get('Accept'))) {
-    const method = request.method === 'HEAD' ? 'HEAD' : 'GET'
     const markdown = await assets.fetch(new Request(new URL(page_markdown, url), { method }))
     return negotiated(markdown, 'text/markdown; charset=utf-8')
   }
