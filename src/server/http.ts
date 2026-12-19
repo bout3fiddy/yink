@@ -554,7 +554,7 @@ const request_route = (
   held: Answer,
 ): Route => {
   const routed = body_oversized(request)
-    ? body_refused(request)
+    ? body_refused(request, options.relay_origin ?? null)
     : route(request, server, options, native_html, fronted_html, held)
 
   if (routed === undefined) return routed
@@ -1069,15 +1069,18 @@ function gate(
 
 // Direct connections drain a refused upload so the browser hears the 403 rather than a reset.
 // Over the relay, the answer goes back in frames: drop the body instead of letting a stalled
-// upload hold one of the shared streams (#178, #181).
+// upload hold one of the shared streams (#178, #181, #188).
 function gate_refuse(
   request: Request,
   relay: string | null,
   response: Response,
+  drain_bytes_max = image_size_bytes_max,
 ): Promise<Response> {
   assert(response.status >= 400 && response.status < 500, 'a gate refusal is a 4xx')
   assert(relay === null || relay.startsWith('http'), 'a relay names an origin')
-  const drop = relay === null ? body_discard(request) : request.body?.cancel().catch(() => {})
+  const drop = relay === null
+    ? body_discard(request, drain_bytes_max)
+    : request.body?.cancel().catch(() => {})
   return Promise.resolve(drop).then(() => response)
 }
 
@@ -1514,11 +1517,11 @@ function body_oversized(request: Request): boolean {
 
 // Read to its end first, as the server's own limit is, so the connection is clean for the next
 // request on it. That end is bounded by the server's limit.
-async function body_refused(request: Request): Promise<Response> {
+function body_refused(request: Request, relay: string | null): Promise<Response> {
   const declared = Number(request.headers.get('content-length'))
   assert(declared > image_size_bytes_max, 'only an oversized body is refused here')
-  await body_discard(request, Math.min(declared, video_bytes_max))
-  return text(413, 'The request body is too large.')
+  const refusal = text(413, 'The request body is too large.')
+  return gate_refuse(request, relay, refusal, Math.min(declared, video_bytes_max))
 }
 
 function text(status: number, message: string): Response {

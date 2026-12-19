@@ -11,6 +11,7 @@ import path from 'node:path'
 import { beforeEach, expect, test } from 'bun:test'
 import { feature_switch } from '../cli/features_kept'
 import { HandshakeCore } from '../relay/handshake_core'
+import { image_size_bytes_max } from '../shared/constants'
 import { png_blank } from '../shared/png'
 import { device_cookie, streams_max, type Header } from '../shared/relay_frames'
 import { time_real } from '../shared/time'
@@ -590,8 +591,12 @@ test('saved preview addresses cannot reopen a board for a forgotten device', asy
 })
 
 // Over the relay, a refused upload drops its body instead of draining it, so slow unpaired
-// bodies release every stream back to the handshake server right away (#178).
-test('over the relay, refused uploads drop their bodies and free all streams', async () => {
+// bodies release every stream back to the handshake server right away (#178), as does one too
+// large, refused before its route (#188).
+test.each([
+  [1, 403],
+  [image_size_bytes_max + 1, 413],
+])('over the relay, refused uploads of %d bytes free all streams: %d', async (size, status) => {
   const host = await listener(handshake)
   const core = new HandshakeCore(handshake)
   core.mac_open()
@@ -610,7 +615,7 @@ test('over the relay, refused uploads drop their bodies and free all streams', a
       ['origin', handshake],
       ['cookie', `${device_cookie}=invalid`],
       ['content-type', 'application/json'],
-      ['content-length', '1'],
+      ['content-length', String(size)],
     ]
     for (let n = 0; n < streams_max; n++) {
       const hit = core.visit({
@@ -624,7 +629,7 @@ test('over the relay, refused uploads drop their bodies and free all streams', a
     const deadline = Date.now() + 2000
     while (core.streams_open > 0 && Date.now() < deadline) await Bun.sleep(10)
     expect(core.streams_open).toBe(0)
-    expect(statuses).toEqual(Array(streams_max).fill(403))
+    expect(statuses).toEqual(Array(streams_max).fill(status))
   } finally {
     carrier.closed()
     host.close()
