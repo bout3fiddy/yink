@@ -449,9 +449,13 @@ test("a board named with half a character still keeps its words", async () => {
 })
 
 test('words that turn text about or hide it from the eye are refused', async () => {
-  for (const hidden of ['\u202e', '\u2066', '\u{e0041}']) {
+  const id = board_new('Plain')
+  const board_address = `/api/board/prompt?session=${id}`
+  for (const hidden of ['\u061c', '\u200e', '\u200f', '\u202e', '\u2066', '\u{e0041}']) {
     await refused(await prompt_post(`Fine${hidden}words`), 400, 'text_not_plain')
+    await refused(await post(board_address, { text: `Fine${hidden}words` }), 400, 'text_not_plain')
   }
 
   expect(fs.existsSync(prompt_config_path())).toBe(false)
+  expect((await prompt_post('Fine \u{1f469}\u200d\u{1f4bb} words')).status).toBe(200)
 })

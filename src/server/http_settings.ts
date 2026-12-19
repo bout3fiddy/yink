@@ -30,6 +30,7 @@ import { assert, AssertionError } from '../shared/assert'
 import { about_of } from '../shared/board_about'
 import { board_id_pattern } from '../shared/board_session'
 import { board_sessions_count_max } from '../shared/constants'
+import { unplain_pattern } from '../shared/multiplayer'
 import {
   agents_config_path,
   agents_max,
@@ -57,11 +58,6 @@ export const settings_paths = [path_settings, ...paths_setting, path_board_promp
 // 8000 characters, each at most six bytes as JSON writes it, and the braces around them.
 export const settings_request_size_bytes_max = 64 * 1024
 const hears: readonly Hear[] = ['here', 'openai', 'groq']
-
-// Any control character but the newline and the tab, half of a pair, and the marks that turn
-// text about or hide it from the eye (an agent would still read them): not a person's words.
-const unplain_pattern =
-  /[\0-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}\p{Cs}]/u
 
 // Where the boards' folders are, and how a key is checked with its service. A board under test
 // is given neither, and serves no settings, so a test never writes into the person's own folders.
