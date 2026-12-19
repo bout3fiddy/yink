@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -134,6 +134,28 @@ test('a link inside the folder never takes what the host writes out of it', () =
   expect(write).toThrow('is a link')
   expect(() => board_write(folder, brief, 'The board now.')).toThrow('is a link')
   expect(fs.readdirSync(outside, { recursive: true })).toEqual(['pages'])
+})
+
+// An agent quick enough to swap the folder after it is checked changes nothing either (#207).
+test.each(['', 'pages'])('a link put at "%s" as a note is written is not followed', (at) => {
+  const home = temporary()
+  const outside = temporary()
+  fs.mkdirSync(path.join(outside, 'pages'))
+  const { folder } = folder_ensure(home, 'acc4ecca1f00000c', 'Mechanics')
+  const place = path.join(folder, at)
+  const away = path.join(home, 'away')
+  const write = fs.writeFileSync
+  const swap = spyOn(fs, 'writeFileSync').mockImplementation((...args) => {
+    swap.mockRestore()
+    fs.renameSync(place, away)
+    fs.symlinkSync(path.join(outside, at), place)
+    write(...args)
+  })
+  note_write(folder, 'Plan', 'What the plan is.')
+  expect(fs.lstatSync(place).isSymbolicLink()).toBe(true)
+  expect(fs.readdirSync(outside, { recursive: true })).toEqual(['pages'])
+  const kept = path.join(away, at === '' ? 'pages' : '', 'Plan.md')
+  expect(fs.readFileSync(kept, 'utf8')).toBe('What the plan is.\n')
 })
 
 test("a deleted board's folder goes, but not its code or the parts it saved", () => {

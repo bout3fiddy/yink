@@ -27,10 +27,39 @@ export function folder_check(folder: string): void {
   if (!fs.lstatSync(folder).isDirectory()) throw new Error(`${folder} is a link, not a folder`)
 }
 
+// An open folder's own path, which stays with it when a link is put in its place: macOS has one by
+// its number, Linux by the open file. A disk without one is written by name.
+function folder_held(fd: number, folder: string): string {
+  const { dev, ino } = fs.fstatSync(fd)
+  const held = process.platform === 'darwin' ? `/.vol/${dev}/${ino}` : `/proc/self/fd/${fd}`
+  return fs.existsSync(held) ? held : folder
+}
+
+// Gives `use` the last of `folders`, each inside the one before, by a path that stays with it. They
+// are held open meanwhile, so an agent cannot put a link in their place once they are checked.
+export function folder_use<T>(folders: readonly string[], use: (held: string) => T): T {
+  assert(folders.length > 0, 'a folder is named')
+  const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants
+  const open: number[] = []
+  let held = ''
+
+  try {
+    for (const name of folders) {
+      const folder = path.join(held, name)
+      folder_check(folder)
+      const fd = fs.openSync(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      open.push(fd)
+      held = folder_held(fd, folder)
+    }
+    return use(held)
+  } finally {
+    for (const fd of open) fs.closeSync(fd)
+  }
+}
+
 // Writes a file of a board's folder, as the host does while the agent works there.
 export function board_write(folder: string, file: string, text: string): void {
   assert(file.startsWith(folder + path.sep), "a board's file is in its folder")
-  folder_check(folder)
-  folder_check(path.dirname(file))
-  text_write(file, text)
+  const inner = path.relative(folder, path.dirname(file)).split(path.sep).filter(Boolean)
+  folder_use([folder, ...inner], (held) => text_write(path.join(held, path.basename(file)), text))
 }
