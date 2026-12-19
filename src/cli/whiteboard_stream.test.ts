@@ -28,6 +28,12 @@ test('a pipe is read no further once it is too long to be an answer', async () =
   expect(outcome).toMatchObject({ code: 'usage_error' })
 })
 
+test('a pipe of wide letters is read no more than bytes allow', async () => {
+  const { outcome, read } = await piped(Array(128).fill('\u20ac'.repeat(1024)))
+  expect(read()).toBe(Math.floor(reply_size_bytes_max / 3072) + 1)
+  expect(outcome).toMatchObject({ code: 'usage_error' })
+})
+
 test('blank lines after a full answer do not make it too long', async () => {
   const { outcome, read } = await piped(['x'.repeat(reply_size_bytes_max), '\n\n', '\n'])
   expect(read()).toBe(3)

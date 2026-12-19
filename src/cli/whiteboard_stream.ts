@@ -63,7 +63,7 @@ export async function answer_stream(
       text += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
       if (stream.current.phase === 'receiving') stream.current.phase = 'dirty'
       // Already too long to be an answer, whatever follows: the rest is not read.
-      if (text.trim().length > reply_size_bytes_max) break
+      if (Buffer.byteLength(text.trim()) > reply_size_bytes_max) break
     }
   } finally {
     clearInterval(pace)
