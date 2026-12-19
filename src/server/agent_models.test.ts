@@ -229,6 +229,26 @@ test('agy lists only Gemini families and launches each thinking level as its var
   ])
 })
 
+test('agy offers as many families as a picker holds, however many it lists', () => {
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, i) => `gemini-${i}-low\tGemini ${i} (Low)`).join('\n')
+  const names = (listed: Listed, own?: string) =>
+    thinkers_offered(listed, own, true).models.map((one) => one.name)
+  const full = names(agy_listed(lines(offer_max))!)
+  expect(full).toHaveLength(offer_max)
+
+  // Of a thousand, each is looked at once for each family offered, not once for every other.
+  const many = agy_listed(lines(1000))!
+  const last = many.models.at(-1)!
+  const { variant } = last
+  let looks = 0
+  Object.defineProperty(last, 'variant', { get: () => (looks++, variant) })
+  expect(names(many)).toEqual(full)
+  expect(looks).toBeLessThanOrEqual(offer_max)
+  // The agent's own, from further down, takes the last place.
+  expect(names(many, last.id)).toEqual([...full.slice(0, -1), 'Gemini 999'])
+})
+
 test('levels are read from each program and checked again at the page', () => {
   const levels = ['low', 'low', null, 'high', '--flag']
   const listed = claude_listed([

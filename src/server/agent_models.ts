@@ -180,11 +180,13 @@ function listed_with(models: Listing[], usual: unknown, all?: true): Listed | nu
 }
 
 // Keep the families the picker offered. Use a real model id for the tick and agents.toml.
-// The selected level only changes this launch.
+// The selected level only changes this launch. No more are grouped than a picker offers: each
+// family reads the whole list, which may name thousands.
 function picker_models(listed: Listed, shown: Listing[], chosen: string, thinking: boolean) {
   const models: Thinker[] = []
   const seen = new Set<string>()
   for (const { id, name, about, efforts, variant } of shown) {
+    if (models.length === offer_max) break
     if (!thinking || !variant) {
       models.push({ id, name, about, ...(thinking && efforts && { efforts }) })
       continue
@@ -222,10 +224,10 @@ export function thinkers_offered(
   let models: Thinker[]
 
   if (thinking && listed.all) {
-    const grouped = picker_models(listed, available, chosen, true).slice(0, offer_max - 1)
+    const grouped = picker_models(listed, available, chosen, true)
     models = grouped.some((model) => model.id === chosen)
       ? grouped
-      : [...grouped, ...picker_models(listed, [its], chosen, true)]
+      : [...grouped.slice(0, offer_max - 1), ...picker_models(listed, [its], chosen, true)]
   } else {
     const offered = available.slice(0, thinkers_max)
     if (haiku !== undefined && !offered.includes(haiku)) offered.push(haiku)
