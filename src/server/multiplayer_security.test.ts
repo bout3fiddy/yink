@@ -609,6 +609,25 @@ test('an address cannot silently cut the end off an approved guest draft', async
   expect(board.events.latest()?.text).toBe('@Birch Shorter')
 })
 
+test('a guest draft refuses agent names carrying line or direction controls', async () => {
+  feature_switch(home, 'multiplayer', true)
+  const { id, board } = open_new_board('Draft agent label')
+  registry.change_members(machine_key, id, 'Birch')
+  const { headers } = await admit_guest(id, 'Sam')
+  for (const agent of [
+    'Birch\u2029extra',
+    'Birch\u2028extra',
+    'Birch\nextra',
+    'Birch\u202eextra',
+    'Birch\u{e0041}extra',
+  ]) {
+    const res = await post(`/api/multiplayer/draft?session=${id}`, { text: 'Draw', agent }, headers)
+    expect(res.status).toBe(400)
+    expect(await json_of(res)).toMatchObject({ code: 'invalid_draft' })
+  }
+  expect(board.multiplayer.list_drafts()).toEqual([])
+})
+
 test('an oversized guest selection stays pending without a partial send', async () => {
   feature_switch(home, 'multiplayer', true)
   const { id, board } = open_new_board('Draft selection')

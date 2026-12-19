@@ -389,8 +389,7 @@ async function draft_create_route(
     return json_error(409, 'missing_shape', 'Some attached scribbles are no longer on the board.')
   }
 
-  const target_agent =
-    typeof agent === 'string' && agent.trim() !== '' ? agent.trim().slice(0, 40) : null
+  const target_agent = typeof agent === 'string' && agent.trim() !== '' ? agent.trim() : null
   const created = lookup.board.multiplayer.draft_create({
     guest_id: ctx.guest.id,
     guest_name: ctx.guest.name,

@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { time_real, type Time } from '../shared/time'
 import { assert } from '../shared/assert'
+import { member_label_valid } from '../shared/board_member'
 import { script_key } from '../shared/board_script'
 import {
   guest_chat_messages_max,
@@ -135,6 +136,12 @@ export class BoardMultiplayer {
   draft_create(input: DraftCreateInput): FrozenDraft | 'invalid' | 'forbidden_shape' | 'full' {
     assert(Number.isFinite(input.now_ms) && input.now_ms >= 0, 'draft has a timestamp')
     if (!plain_words_valid(input.text)) return 'invalid'
+    if (
+      input.agent !== null &&
+      (!member_label_valid(input.agent) || !plain_words_valid(input.agent))
+    ) {
+      return 'invalid'
+    }
     if (input.shapes.length > guest_draft_shapes_max) return 'invalid'
 
     const pending_count = this.drafts.filter((d) => d.state === 'pending').length
