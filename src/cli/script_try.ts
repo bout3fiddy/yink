@@ -10,6 +10,7 @@
 // never run here. Only the source in the agent's own edit file, or a file it names, is.
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { parseArgs } from 'node:util'
@@ -1062,6 +1063,7 @@ function child_watched(child: ChildProcessWithoutNullStreams, drawing: Drawing):
     let stalled = opened
     let last_ms = 0
     let buffer = ''
+    const decoder = new StringDecoder('utf8')
 
     const finish = (tried: Tried, kill: boolean, records?: readonly [string, Json][]) => {
       if (settled) return
@@ -1078,7 +1080,7 @@ function child_watched(child: ChildProcessWithoutNullStreams, drawing: Drawing):
     }
 
     child.stdout.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString('utf8')
+      buffer += decoder.write(chunk)
       for (let nl = buffer.indexOf('\n'); nl >= 0; nl = buffer.indexOf('\n')) {
         const line = buffer.slice(0, nl)
         buffer = buffer.slice(nl + 1)

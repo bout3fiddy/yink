@@ -588,3 +588,14 @@ test('a promise microtask loop or chain is stopped at the entry deadline', async
   expect(ran.code).toBe(1)
   expect(ran.json).toMatchObject({ status: 'failure', code: 'script_threw' })
 }, 15_000)
+
+test('large non-ASCII results cross child output chunks without corruption', async () => {
+  const target = shape('shape:utf8', 0)
+  const label = '\u20ac'.repeat(200)
+  const source = `board.on('scene', () => {
+    for (let i = 0; i < 1000; i += 1) board.label('shape:utf8', '${label}')
+  })`
+  const tried = await script_try(drawing_of([page, target]), source, [], 0.1)
+  expect(tried.calls).toHaveLength(1000)
+  expect(tried.calls.every((call) => call.text === label)).toBe(true)
+}, 20_000)
